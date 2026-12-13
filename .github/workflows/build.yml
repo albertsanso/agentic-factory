@@ -12,8 +12,6 @@ env:
   ASF_CONTAINER_CLI: docker
   # The runner is thrown away, so nothing has to clean up after Testcontainers, and one image less is downloaded.
   TESTCONTAINERS_RYUK_DISABLED: "true"
-  # What the tests use: PostgreSQL, and the default image of the sandboxes.
-  TEST_IMAGES: postgres:17-alpine docker.io/library/maven:3-eclipse-temurin-25
 
 jobs:
   verify:
@@ -24,51 +22,7 @@ jobs:
         with:
           persist-credentials: false
 
-      # commons is not on Maven Central, so it is built from source, at a fixed commit.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: albertsanso/commons
-          ref: ce778125cecd47dce5f36715a983487b15a0b3cf
-          path: commons
-          persist-credentials: false
-
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: "25"
-          cache: maven
-
-      - name: Install commons
-        run: ./mvnw -B -ntp -f commons/pom.xml install
-
-      - name: Restore test images
-        id: images
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/test-images.tar
-          key: test-images-${{ runner.os }}-${{ hashFiles('.github/workflows/build.yml') }}
-
-      - name: Load test images
-        if: steps.images.outputs.cache-hit == 'true'
-        run: docker load --input "$RUNNER_TEMP/test-images.tar"
-
-      # Docker Hub limits downloads, so a failed one is tried again before any test starts.
-      - name: Download test images
-        if: steps.images.outputs.cache-hit != 'true'
-        run: |
-          for image in $TEST_IMAGES; do
-            for attempt in 1 2 3 4 5; do
-              docker pull "$image" && break
-              if [ "$attempt" = 5 ]; then
-                echo "::error::Could not download $image"
-                exit 1
-              fi
-              sleep $((attempt * 30))
-            done
-          done
-          # Word splitting is intended: one argument per image.
-          # shellcheck disable=SC2086
-          docker save --output "$RUNNER_TEMP/test-images.tar" $TEST_IMAGES
+      - uses: ./.github/actions/prepare-tests
 
       - name: Build and test
         run: ./mvnw -B -ntp verify
