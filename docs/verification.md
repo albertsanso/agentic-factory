@@ -91,7 +91,7 @@ Second run:
 
 ## Recovery test with many intents
 
-`RecoveryIT` delivers intents to a factory with two agent workers while it kills processes and freezes workers at random, and then checks the five invariants of [its design](../openspec/changes/verify-on-real-environments/design.md). The model is fake.
+`RecoveryIT` delivers intents to a factory with two agent workers while it kills processes and freezes workers at random, and then checks the five invariants of [its design](../openspec/changes/archive/2026-12-13-verify-on-real-environments/design.md). The model is fake.
 
 Both runs were on 2026-12-13 on commit `bcd1317`, with rootless Podman 5.7.0 and JDK 25.0.2 on the development machine.
 

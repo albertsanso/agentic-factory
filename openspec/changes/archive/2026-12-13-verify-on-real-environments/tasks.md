@@ -47,5 +47,5 @@ Tasks marked **(owner)** need the owner of the project: they publish something, 
 
 ## 7. Final check
 
-- [ ] 7.1 Run `./mvnw verify` on Podman and in CI on the same commit, and verify that both pass and that no container or process is left
-- [ ] 7.2 Compare README and `../../../docs/requirements/project-structure-and-modules.md` with the results, correct statements that no test supports, and verify that `openspec validate --all --strict` passes
+- [x] 7.1 Run `./mvnw verify` on Podman and in CI on the same commit, and verify that both pass and that no container or process is left
+- [x] 7.2 Compare README and `../../../../docs/requirements/project-structure-and-modules.md` with the results, correct statements that no test supports, and verify that `openspec validate --all --strict` passes
