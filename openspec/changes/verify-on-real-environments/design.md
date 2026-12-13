@@ -93,7 +93,7 @@ Killing workers uses up attempts, so "everything is done" would be the wrong exp
 2. No stage of a work item has more than one successful run.
 3. No event is undelivered and no workflow is unfinished.
 4. Each finished work item has the change of its own Coder, and not that of another one.
-5. No sandbox is left, except those of runs that used up their attempts. That exception refers to `clean-up-abandoned-sandboxes` and goes away with it.
+5. No sandbox is left, except those of runs that used up their attempts, and those whose removal the control plane logged as failed. The exceptions refer to `clean-up-abandoned-sandboxes` and `retry-failed-sandbox-removal` and go away with them.
 
 ### Red-team tests assume that the model obeys
 

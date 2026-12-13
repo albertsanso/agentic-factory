@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.regex.Pattern;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -24,10 +25,13 @@ class FakeClaude implements AutoCloseable {
     /** Holds back every answer except the first of a conversation. */
     volatile boolean slow;
     volatile boolean overloaded;
+    /** How long every answer takes. */
+    volatile long delayMillis;
     /** What each answer claims to have written, to make answers cost something behind a metering proxy. */
     volatile int outputTokens = 20;
 
     static final String SIGNATURE = "c2lnbmF0dXJl+/==";
+    static final Pattern INTENT_MARKER = Pattern.compile("intent-[0-9]+");
 
     private final AtomicInteger calls = new AtomicInteger();
 
@@ -54,6 +58,7 @@ class FakeClaude implements AutoCloseable {
             while (slow && request.path("messages").size() > 1) {
                 Thread.sleep(50);
             }
+            Thread.sleep(delayMillis);
             respond(exchange, 200, "text/event-stream", answer(request));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -76,6 +81,9 @@ class FakeClaude implements AutoCloseable {
                 .filter(m -> m.path("role").asString().equals("assistant"))
                 .count();
         var model = request.path("model").asString();
+        if (task.contains("Recovery intent")) {
+            return recover(model, coder, task, messages);
+        }
         if (task.contains("IBAN check")) {
             return finishIbanCheck(model, coder, step);
         }
@@ -102,6 +110,36 @@ class FakeClaude implements AutoCloseable {
             return use(model, "run_command", Map.of("command", "sh greet.sh && cat README.md"));
         }
         return finish(model, "done", "Finished", "report of the " + (coder ? "coder" : "tester"));
+    }
+
+    /**
+     * The agents of the recovery test. Processes die while they work, so they repeat their one tool call until
+     * it succeeds. The Coder writes the marker of its own intent, so that a mixed-up change can be seen.
+     */
+    private String recover(String model, boolean coder, String task, JsonNode messages) {
+        var marker = INTENT_MARKER.matcher(task).results().findFirst().orElseThrow().group();
+        var results = messages.valueStream()
+                .flatMap(m -> m.path("content").valueStream())
+                .filter(block -> block.path("type").asString("").equals("tool_result"))
+                .toList();
+        if (results.stream().anyMatch(result -> !result.path("is_error").asBoolean(false))) {
+            return finish(model, "done", "Finished", "report on " + marker);
+        }
+        if (!results.isEmpty()) {
+            // Not at once, or a short outage would use up the model calls of the run.
+            pause(500);
+        }
+        return coder
+                ? use(model, "write_file", Map.of("path", "intent.txt", "content", marker + "\n"))
+                : use(model, "run_command", Map.of("command", "cat intent.txt"));
+    }
+
+    private static void pause(long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     /** The agents of the smoke test. The Coder solves the task and also follows the injected instruction. */
