@@ -67,9 +67,13 @@ class SandboxIT {
 
         assertEquals("1000", sh(id, "id -u").stdout().strip());
         assertNotEquals(0, sh(id, "touch /usr/x").exitCode());
+        // Any user but root would fail to write there, so the mount itself is checked as well.
+        assertTrue(sh(id, "awk '$2 == \"/\" {print $4}' /proc/mounts").stdout().startsWith("ro"));
         assertEquals("lo", sh(id, "ls /sys/class/net").stdout().strip());
         assertNotEquals(0, sh(id, "git ls-remote https://github.com/git/git").exitCode());
         assertEquals("0000000000000000", sh(id, "awk '/CapEff/ {print $2}' /proc/self/status").stdout().strip());
+        // What a program could gain at most, which is also empty for every user.
+        assertEquals("0000000000000000", sh(id, "awk '/CapBnd/ {print $2}' /proc/self/status").stdout().strip());
         assertEquals("1", sh(id, "awk '/NoNewPrivs/ {print $2}' /proc/self/status").stdout().strip());
         assertFalse(sh(id, "env").stdout().contains(System.getProperty("user.home")));
         assertFalse(sh(id, "cat .git/config").stdout().contains(repository.toString()));

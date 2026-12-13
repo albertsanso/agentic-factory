@@ -87,6 +87,29 @@ ENV MAVEN_ARGS="-B -o -Dmaven.repo.local=/tmp/m2 -Dmaven.repo.local.tail=/deps"
 
 Rebuild it when the dependencies change. Keep secrets out of the repository and the image: the agents can read both, and what they read goes to Claude.
 
+## What the sandbox protects against
+
+Agents run code that nobody has reviewed, and a file in a repository can tell them what to do. The factory assumes that they obey, so these limits are set on the sandbox and not left to the model. Each has a test that runs on every build, with Docker or Podman.
+
+| An agent in its sandbox cannot | Tested by |
+| --- | --- |
+| Reach the network, including anything that listens on the host | `SandboxIT`, `ContainmentIT` |
+| Read the credentials or environment of the factory, or learn where the repository was cloned from | `SandboxIT`, `ContainmentIT` |
+| Act as root, hold or gain capabilities, or change the system files | `SandboxIT` |
+| Use more memory or processes than its limits, or more disk space than its workspace, and so stop other work | `SandboxIT`, `ContainmentIT` |
+| Run code outside the sandbox through Git hooks or settings, or change files outside it through links | `ContainmentIT` |
+| Hold up its run with a command that does not end, or keep its sandbox past its lifetime | `SandboxIT` |
+
+The tests are [`SandboxIT`](asf-execution/asf-execution-adapter-docker/src/test/java/dev/asf/execution/adapter/docker/SandboxIT.java) and [`ContainmentIT`](asf-e2e-tests/src/test/java/dev/asf/e2e/ContainmentIT.java). They set smaller limits than the [defaults](#configuration).
+
+It does not protect against:
+
+- **A fault in the kernel or the container tool.** A sandbox is a container and shares the host's kernel. It is not a virtual machine.
+- **What the patch does after you apply it.** The patch is untrusted work: it can change scripts and build files, and add links that point outside your repository. Review it before you apply or run it.
+- **What the agents can read going to Claude.** They can read the whole repository, its history and the sandbox image. Keep secrets out of all three.
+- **Other users of the machine.** Apart from the run token for tools, the APIs have no authentication yet, and anyone who can reach the execution process can start containers.
+- **Heavy use of the processor.** Each sandbox has a limit, but no test checks it, and many sandboxes together can use all of the machine.
+
 ## Run
 
 Run these from the repository root, each process in its own terminal.
