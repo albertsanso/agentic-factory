@@ -7,7 +7,7 @@ Tasks marked **(owner)** need the owner of the project: they publish something, 
 - [x] 1.1 Add a root `.gitignore` for `target/`, `.idea/` and logs, run `git init` with the branch `main`, and verify that `git status` lists no build output, IDE file or log
 - [x] 1.2 Search the files to be committed for credentials and personal data, and verify that only the documented local database password `asf` is found
 - [x] 1.3 Add the Maven wrapper for Maven 3.9, use `./mvnw` in the README, and verify that `./mvnw verify` passes with only `JAVA_HOME` set
-- [ ] 1.4 Create the first commit after the owner has seen the list of files, and verify that a fresh clone builds with `./mvnw verify`
+- [x] 1.4 Create the first commit after the owner has seen the list of files, and verify that a fresh clone builds with `./mvnw verify`
 
 ## 2. Shared test harness
 
