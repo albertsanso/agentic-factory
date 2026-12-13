@@ -10,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
@@ -47,11 +48,35 @@ final class Factory implements AutoCloseable {
     private final String cli = containerCli();
     private final String modelUrl;
     private final Path directory;
+    private final RepositoryContent content;
+    private final String apiKey;
+    private final Map<Service, Map<String, String>> settings;
+
+    /** Puts files into an empty directory and commits them. */
+    interface RepositoryContent {
+        void createIn(Path directory) throws Exception;
+    }
 
     /** The directory takes the repository and its configuration, and is the caller's to delete. */
     Factory(String modelUrl, Path directory) {
+        this(modelUrl, directory, Factory::writeReadme, "test-key", Map.of());
+    }
+
+    /**
+     * With its own repository content and environment variables. Without an API key the LLM gateway uses the
+     * credentials of whoever runs the test.
+     */
+    Factory(
+            String modelUrl,
+            Path directory,
+            RepositoryContent content,
+            String apiKey,
+            Map<Service, Map<String, String>> settings) {
         this.modelUrl = modelUrl;
         this.directory = directory;
+        this.content = content;
+        this.apiKey = apiKey;
+        this.settings = settings;
     }
 
     /** Starts everything and returns when every port answers. */
@@ -115,10 +140,13 @@ final class Factory implements AutoCloseable {
                 "ASF_DB_PASSWORD", postgres.getPassword(),
                 "ASF_EXECUTION_URL", url(Service.EXECUTION),
                 "ASF_RUN_LEASE", "3s"));
-        environments.put(Service.LLM_GATEWAY, Map.of(
+        var gateway = new HashMap<>(Map.of(
                 "ASF_LLM_GATEWAY_PORT", "" + ports.get(Service.LLM_GATEWAY),
-                "ANTHROPIC_BASE_URL", modelUrl,
-                "ANTHROPIC_API_KEY", "test-key"));
+                "ANTHROPIC_BASE_URL", modelUrl));
+        if (apiKey != null) {
+            gateway.put("ANTHROPIC_API_KEY", apiKey);
+        }
+        environments.put(Service.LLM_GATEWAY, gateway);
         environments.put(Service.EXECUTION, Map.of(
                 "ASF_EXECUTION_PORT", "" + ports.get(Service.EXECUTION),
                 "ASF_CONTAINER_CLI", cli,
@@ -135,10 +163,22 @@ final class Factory implements AutoCloseable {
                 "ASF_LLM_GATEWAY_URL", url(Service.LLM_GATEWAY),
                 "ASF_AGENTS_DIR", agents,
                 "ASF_WORKER_POLL_INTERVAL", "100ms"));
+        settings.forEach((service, extra) -> {
+            var environment = new HashMap<>(environments.get(service));
+            environment.putAll(extra);
+            environments.put(service, environment);
+        });
     }
 
     private void createRepository() throws Exception {
         var repository = Files.createDirectory(directory.resolve("demo"));
+        content.createIn(repository);
+        Files.writeString(directory.resolve("repositories.yaml"), """
+                asf.sandbox.repositories.demo.url: %s
+                """.formatted(repository));
+    }
+
+    private static void writeReadme(Path repository) throws Exception {
         Files.writeString(repository.resolve("README.md"), "A demo\n");
         for (var command : List.of(
                 List.of("git", "init", "-q"),
@@ -146,9 +186,6 @@ final class Factory implements AutoCloseable {
                 List.of("git", "-c", "user.name=t", "-c", "user.email=t@localhost", "commit", "-qm", "first"))) {
             assertThat(new ProcessBuilder(command).directory(repository.toFile()).start().waitFor()).isZero();
         }
-        Files.writeString(directory.resolve("repositories.yaml"), """
-                asf.sandbox.repositories.demo.url: %s
-                """.formatted(repository));
     }
 
     private void launch(Service service) throws IOException {

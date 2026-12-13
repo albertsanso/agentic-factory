@@ -38,7 +38,7 @@ The setup moves from `DeliveryIT` into a `Factory` class in the same module. It 
 | `RecoveryIT` | Fake | Maven profile `recovery`; nightly in CI |
 | `SmokeIT` | Real Claude | Maven profile `smoke`; only by hand |
 
-`DemoRepositoryIT` also runs in every build. It needs sandboxes but no factory, and checks what `SmokeIT` relies on without spending money.
+`DemoRepositoryIT` also runs in every build. It needs sandboxes but no factory, and checks what `SmokeIT` relies on without spending money. So does `SmokeRehearsalIT`, which runs the whole sequence of `SmokeIT` with the fake model behind the metering proxy.
 
 *Alternative:* a separate module per kind of test. Rejected, because all four need the same jars and the same harness.
 

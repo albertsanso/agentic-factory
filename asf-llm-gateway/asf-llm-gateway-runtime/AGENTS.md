@@ -9,7 +9,7 @@ Spring Boot process, port 8081.
 ## Rules
 
 - Credentials come from the environment or an `ant auth login` profile. No other process may have them.
-- `ASF_LLM_MODEL` and `ASF_LLM_EFFORT` set the route; the output limit is fixed in `application.yaml`.
+- `ASF_LLM_MODEL` and `ASF_LLM_EFFORT` set the route; `ASF_LLM_MAX_OUTPUT_TOKENS` sets the output limit.
 
 ## Dependencies
 
