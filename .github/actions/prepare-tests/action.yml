@@ -16,11 +16,38 @@ runs:
       with:
         distribution: temurin
         java-version: "25"
-        cache: maven
 
-    - name: Install commons
-      run: ./mvnw -B -ntp -f commons/pom.xml install
+    # Not the cache of setup-java: it restores nothing once a POM has changed, so that everything is downloaded
+    # again. This one starts from the latest cache and downloads only what is new.
+    - name: Cache Maven downloads
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.m2/repository
+          ~/.m2/wrapper/dists
+        key: maven-${{ runner.os }}-${{ hashFiles('**/pom.xml', '.mvn/wrapper/maven-wrapper.properties') }}
+        restore-keys: maven-${{ runner.os }}-
+
+    # Maven Central limits downloads. By default Maven retries three times, over 30 seconds, which was not enough;
+    # six retries take 105. This applies to every later Maven command of the job. Maven 3.9 reads the
+    # aether.connector names and silently ignores the aether.transport ones of later versions.
+    - name: Let Maven wait longer for Maven Central
+      run: echo "MAVEN_ARGS=-Daether.connector.http.retryHandler.count=6" >> "$GITHUB_ENV"
       shell: bash
+
+    # The first Maven command, so most likely to meet the limit. -U makes a later attempt ask again for what an
+    # earlier one did not find.
+    - name: Install commons
+      shell: bash
+      run: |
+        for attempt in 1 2 3; do
+          ./mvnw -B -ntp -U -f commons/pom.xml install && break
+          if [ "$attempt" = 3 ]; then
+            echo "::error::Could not build commons"
+            exit 1
+          fi
+          sleep $((attempt * 60))
+        done
 
     - name: Restore test images
       id: images
