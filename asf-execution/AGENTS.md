@@ -1,0 +1,20 @@
+# asf-execution
+
+Sandboxes: isolated containers with a checkout of a repository. The only process allowed to create containers.
+
+## Submodules
+
+| Submodule | Responsibility |
+| --- | --- |
+| [asf-execution-api](asf-execution-api/AGENTS.md) | Contract of the sandboxes. |
+| [asf-execution-core](asf-execution-core/AGENTS.md) | Sandbox use cases and limits, independent of the container tool. |
+| [asf-execution-rest-api](asf-execution-rest-api/AGENTS.md) | HTTP side of `SandboxApi`. |
+| [asf-execution-client](asf-execution-client/AGENTS.md) | HTTP implementation of `SandboxApi`, used by the control plane and the tool gateway. |
+| [asf-execution-adapter-docker](asf-execution-adapter-docker/AGENTS.md) | Implements the ports with the Docker or Podman command line and with Git. |
+| [asf-execution-runtime](asf-execution-runtime/AGENTS.md) | Spring Boot process, port 8083. |
+
+## How it fits together
+
+The repository is cloned on the host and copied in, so credentials never enter the sandbox. Work leaves only as a patch.
+
+Planned but not present yet: Kubernetes adapter, build runners, preview environments.

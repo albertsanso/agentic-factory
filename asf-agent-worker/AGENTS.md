@@ -1,0 +1,15 @@
+# asf-agent-worker
+
+The agent loop. Processes untrusted content, holds no state and no credentials, and pulls its work over HTTP.
+
+## Submodules
+
+| Submodule | Responsibility |
+| --- | --- |
+| [asf-agent-worker-core](asf-agent-worker-core/AGENTS.md) | The agent loop and the handling of one claimed run. |
+| [asf-agent-worker-adapter-mcp](asf-agent-worker-adapter-mcp/AGENTS.md) | MCP client of the tool gateway. |
+| [asf-agent-worker-runtime](asf-agent-worker-runtime/AGENTS.md) | Spring Boot process without a web server. |
+
+## How it fits together
+
+Claim a run → open its tools → call the model and run tools until it answers `done` or `blocked` → report the result.

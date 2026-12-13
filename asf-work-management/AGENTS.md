@@ -1,0 +1,18 @@
+# asf-work-management
+
+Bounded context that owns intents, work items and their lifecycle. Runs inside the control plane.
+
+## Submodules
+
+| Submodule | Responsibility |
+| --- | --- |
+| [asf-work-management-api](asf-work-management-api/AGENTS.md) | What other projects may call and consume. |
+| [asf-work-management-core](asf-work-management-core/AGENTS.md) | Domain model and use cases of work items. |
+| [asf-work-management-persistence](asf-work-management-persistence/AGENTS.md) | JDBC implementation of `WorkItemRepository`. |
+| [asf-work-management-rest-api](asf-work-management-rest-api/AGENTS.md) | Public HTTP entry point of the factory. |
+
+## How it fits together
+
+`POST /intents` creates the work item and records `IntentReceived` in one transaction. The orchestrator then moves it between stages through `WorkItemApi`.
+
+Planned but not present yet: classifier and Jira adapters.

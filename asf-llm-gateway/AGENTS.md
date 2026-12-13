@@ -1,0 +1,20 @@
+# asf-llm-gateway
+
+The only route to a model, and the only process with model credentials.
+
+## Submodules
+
+| Submodule | Responsibility |
+| --- | --- |
+| [asf-llm-gateway-api](asf-llm-gateway-api/AGENTS.md) | Vendor-neutral contract for one model call. |
+| [asf-llm-gateway-core](asf-llm-gateway-core/AGENTS.md) | Chooses the model for a request. |
+| [asf-llm-gateway-rest-api](asf-llm-gateway-rest-api/AGENTS.md) | HTTP endpoint of the gateway. |
+| [asf-llm-gateway-client](asf-llm-gateway-client/AGENTS.md) | HTTP implementation of `LlmApi`, used by the agent worker. |
+| [asf-llm-gateway-adapter-anthropic](asf-llm-gateway-adapter-anthropic/AGENTS.md) | Calls Claude through the Anthropic Java SDK. |
+| [asf-llm-gateway-runtime](asf-llm-gateway-runtime/AGENTS.md) | Spring Boot process, port 8081. |
+
+## How it fits together
+
+Request path: `HttpLlmClient` (in the agent worker) → `CompletionController` → `LlmGateway` → `AnthropicModelProvider` → Claude.
+
+Planned but not present yet: `-persistence`, OpenAI adapter; redaction, budgets, caching of answers and usage events.

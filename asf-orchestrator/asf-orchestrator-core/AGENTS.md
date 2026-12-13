@@ -1,0 +1,23 @@
+# asf-orchestrator-core
+
+Plain Java interpreter of a compiled workflow.
+
+## Contents
+
+- `WorkflowInterpreter`: maps a `Trigger` to the next `Action`
+- `Trigger`: started, stage succeeded, stage failed
+- `Action`: start stage, complete, block
+
+## Rules
+
+- Keep it pure: no I/O, no engine code, no state.
+- A failed stage blocks the work item.
+
+## Dependencies
+
+- Uses: `asf-project-workflow-api`
+- Used by: `asf-orchestrator-dbos`
+
+## Tests
+
+`./mvnw test -pl asf-orchestrator/asf-orchestrator-core -am` (`WorkflowInterpreterTest`).
