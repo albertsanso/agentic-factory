@@ -1,0 +1,66 @@
+- complementary:
+  - text: Agentic Factory Platform console
+  - navigation "Main":
+    - link "Dashboard":
+      - /url: Main.dc.html
+    - link "Projects":
+      - /url: Projects.dc.html
+    - link "Workflows":
+      - /url: WorkflowEditor.dc.html
+    - link "Iterations":
+      - /url: Iteration.dc.html
+    - link "Work items":
+      - /url: WorkItem.dc.html
+    - link "Agent runs":
+      - /url: RunTrace.dc.html
+    - link "Approvals 7":
+      - /url: Approvals.dc.html
+    - link "Agents and evals":
+      - /url: Agents.dc.html
+- main:
+  - navigation "Breadcrumb":
+    - link "payments-core":
+      - /url: Projects.dc.html
+    - text: / Workflow definition
+  - 'heading "Workflow: payments-core" [level=1]'
+  - text: Regulated 3.2.0 extends standard@4 Unpublished changes
+  - button "Run eval replay"
+  - button "Publish 3.3.0"
+  - region "Stages":
+    - heading "Stages" [level=2]
+    - text: Select a stage to edit it
+    - button "01 Intake Analyst Auto"
+    - button "02 Spec Analyst Signed"
+    - button "03 Risk analysis Security Human"
+    - button "04 Design Architect Human"
+    - button "05 Plan Planner Auto"
+    - button "06 Implement Coder × parallel Auto"
+    - button "07 Verify Tester, Reviewer, Security Auto"
+    - button "08 Merge Release (prepares PR) Mandatory" [pressed]
+    - button "09 Release Release Signed"
+    - button "10 Post-deploy check SRE Auto"
+    - text: Auto checks only Human approval Signed approval with signature Mandatory floor for risk class, can't be removed
+  - complementary "Stage settings":
+    - text: Stage 08
+    - heading "Merge" [level=2]
+    - text: Agents
+    - textbox "Agents": Release (prepares PR)
+    - text: Required outputs pull-request Exit criteria CI green, reviewer verdict attached
+    - group "Gate":
+      - text: "Gate Human: code owner who is not the author approves and signs."
+      - checkbox "Signature required" [checked]
+      - text: Signature required
+      - checkbox "Separation of duties" [checked]
+      - text: Separation of duties
+    - text: Mandatory for risk class High. You can make it stricter, not remove it.
+  - region "Definition":
+    - heading "Definition" [level=2]
+    - text: "workflows/payments-core.yaml workflow: regulated version: 3.3.0-draft extends: standard@4 project: payments-core iterations: { mode: timeboxed, length: 2w, scope_change: change-control } stages: - id: merge gate: { type: human, approvers: [code-owner], separation_of_duties: true, signature: true } - id: release agent: release gate: { type: human, approvers: [release-manager, qa-lead], signature: true }"
+  - region "Checks before publishing":
+    - heading "Checks before publishing" [level=2]
+    - list:
+      - listitem: Pass Schema valid
+      - listitem: Pass All mandatory gates for risk class High present
+      - listitem: "Pass Eval replay: 12 of 12 sample work items completed, 0 policy violations"
+      - listitem: Note Average cost €16.90 per work item, €1.30 less than 3.2.0
+    - paragraph: Publishing applies 3.3.0 to new work items and the next iteration. Running work stays on 3.2.0.

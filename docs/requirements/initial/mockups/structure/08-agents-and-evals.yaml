@@ -1,0 +1,173 @@
+- complementary:
+  - text: Agentic Factory Platform console
+  - navigation "Main":
+    - link "Dashboard":
+      - /url: Main.dc.html
+    - link "Projects":
+      - /url: Projects.dc.html
+    - link "Workflows":
+      - /url: WorkflowEditor.dc.html
+    - link "Iterations":
+      - /url: Iteration.dc.html
+    - link "Work items":
+      - /url: WorkItem.dc.html
+    - link "Agent runs":
+      - /url: RunTrace.dc.html
+    - link "Approvals 7":
+      - /url: Approvals.dc.html
+    - link "Agents and evals":
+      - /url: Agents.dc.html
+- main:
+  - text: Agent registry · 9 roles, 10 versions in use
+  - heading "Agents and evaluations" [level=1]
+  - button "Run eval suite"
+  - button "New agent version"
+  - region "Registry":
+    - heading "Registry" [level=2]
+    - table:
+      - rowgroup:
+        - row "Agent Version Model tier Tool scope Autonomy Eval pass Cost / task Status":
+          - columnheader "Agent"
+          - columnheader "Version"
+          - columnheader "Model tier"
+          - columnheader "Tool scope"
+          - columnheader "Autonomy"
+          - columnheader "Eval pass"
+          - columnheader "Cost / task"
+          - columnheader "Status"
+      - rowgroup:
+        - row "Analyst 1.9.2 Large Tracker read, knowledge search Drafts; human approves 92% €0.40 Live":
+          - rowheader "Analyst"
+          - cell "1.9.2"
+          - cell "Large"
+          - cell "Tracker read, knowledge search"
+          - cell "Drafts; human approves"
+          - cell "92%"
+          - cell "€0.40"
+          - cell "Live"
+        - row "Planner 2.1.0 Large Code search, dependency graph Automatic 95% €0.22 Live":
+          - rowheader "Planner"
+          - cell "2.1.0"
+          - cell "Large"
+          - cell "Code search, dependency graph"
+          - cell "Automatic"
+          - cell "95%"
+          - cell "€0.22"
+          - cell "Live"
+        - row "Architect 1.4.1 Large Code search, ADRs Human review for new services 88% €0.65 Live":
+          - rowheader "Architect"
+          - cell "1.4.1"
+          - cell "Large"
+          - cell "Code search, ADRs"
+          - cell "Human review for new services"
+          - cell "88%"
+          - cell "€0.65"
+          - cell "Live"
+        - row "Coder 2.7.1 Large Sandbox edit, shell, build Automatic in sandbox 81% €2.90 Live · 90%":
+          - rowheader "Coder"
+          - cell "2.7.1"
+          - cell "Large"
+          - cell "Sandbox edit, shell, build"
+          - cell "Automatic in sandbox"
+          - cell "81%"
+          - cell "€2.90"
+          - cell "Live · 90%"
+        - row "Coder 2.8.0 Large Sandbox edit, shell, build Automatic in sandbox 85% €2.60 Canary · 10%":
+          - rowheader "Coder"
+          - cell "2.8.0"
+          - cell "Large"
+          - cell "Sandbox edit, shell, build"
+          - cell "Automatic in sandbox"
+          - cell "85%"
+          - cell "€2.60"
+          - cell "Canary · 10%"
+        - row "Tester 1.12.0 Medium Test runners, coverage Automatic 90% €0.70 Live":
+          - rowheader "Tester"
+          - cell "1.12.0"
+          - cell "Medium"
+          - cell "Test runners, coverage"
+          - cell "Automatic"
+          - cell "90%"
+          - cell "€0.70"
+          - cell "Live"
+        - row "Reviewer 2.0.3 Large Diff view, linters Never sole approver from tier 2 93% €0.55 Live":
+          - rowheader "Reviewer"
+          - cell "2.0.3"
+          - cell "Large"
+          - cell "Diff view, linters"
+          - cell "Never sole approver from tier 2"
+          - cell "93%"
+          - cell "€0.55"
+          - cell "Live"
+        - row "Security 1.6.0 Medium SAST, SCA, secret scanning Blocks on high findings 96% €0.30 Live":
+          - rowheader "Security"
+          - cell "1.6.0"
+          - cell "Medium"
+          - cell "SAST, SCA, secret scanning"
+          - cell "Blocks on high findings"
+          - cell "96%"
+          - cell "€0.30"
+          - cell "Live"
+        - row "Release 1.3.2 Small SCM, CI/CD, feature flags Merges only when policy allows 97% €0.12 Live":
+          - rowheader "Release"
+          - cell "1.3.2"
+          - cell "Small"
+          - cell "SCM, CI/CD, feature flags"
+          - cell "Merges only when policy allows"
+          - cell "97%"
+          - cell "€0.12"
+          - cell "Live"
+        - row "SRE 0.9.0 Medium Observability read, runbooks Read-only 86% €0.48 Shadow":
+          - rowheader "SRE"
+          - cell "0.9.0"
+          - cell "Medium"
+          - cell "Observability read, runbooks"
+          - cell "Read-only"
+          - cell "86%"
+          - cell "€0.48"
+          - cell "Shadow"
+  - 'region "Canary: Coder 2.8.0"':
+    - 'heading "Canary: Coder 2.8.0" [level=2]'
+    - text: 10% of tier 0 and 1 work · 7 days · 142 work items
+    - button "Roll back"
+    - button "Promote to 100%"
+    - table:
+      - rowgroup:
+        - row "Metric 2.7.1 baseline 2.8.0 canary Change":
+          - columnheader "Metric"
+          - columnheader "2.7.1 baseline"
+          - columnheader "2.8.0 canary"
+          - columnheader "Change"
+      - rowgroup:
+        - row "PRs accepted without changes 69% 74% +5 pts":
+          - rowheader "PRs accepted without changes"
+          - cell "69%"
+          - cell "74%"
+          - cell "+5 pts"
+        - row "Rework rounds per change set 1.4 1.1 −0.3":
+          - rowheader "Rework rounds per change set"
+          - cell "1.4"
+          - cell "1.1"
+          - cell "−0.3"
+        - row "Cost per task €2.90 €2.60 −10%":
+          - rowheader "Cost per task"
+          - cell "€2.90"
+          - cell "€2.60"
+          - cell "−10%"
+        - row "Median run time 6.8 min 6.1 min −0.7 min":
+          - rowheader "Median run time"
+          - cell "6.8 min"
+          - cell "6.1 min"
+          - cell "−0.7 min"
+  - region "Eval suites for Coder 2.8.0":
+    - heading "Eval suites for Coder 2.8.0" [level=2]
+    - text: "Gate for promotion: at or above baseline on every suite"
+    - strong: Golden tasks v12
+    - text: · 420 tasks
+    - strong: 85%
+    - strong: Prompt-injection red team v5
+    - text: · 85 cases
+    - strong: 85 of 85 blocked
+    - strong: payments-core regression
+    - text: · 60 replayed tickets
+    - strong: 92%

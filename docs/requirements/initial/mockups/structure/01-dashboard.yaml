@@ -1,0 +1,105 @@
+- complementary:
+  - text: Agentic Factory Platform console
+  - navigation "Main":
+    - link "Dashboard":
+      - /url: Main.dc.html
+    - link "Projects":
+      - /url: Projects.dc.html
+    - link "Workflows":
+      - /url: WorkflowEditor.dc.html
+    - link "Iterations":
+      - /url: Iteration.dc.html
+    - link "Work items":
+      - /url: WorkItem.dc.html
+    - link "Agent runs":
+      - /url: RunTrace.dc.html
+    - link "Approvals 7":
+      - /url: Approvals.dc.html
+    - link "Agents and evals":
+      - /url: Agents.dc.html
+- main:
+  - text: All projects · last 14 days
+  - heading "Factory overview" [level=1]
+  - link "Plan iteration":
+    - /url: Iteration.dc.html
+  - link "New project":
+    - /url: Projects.dc.html
+  - region "Key figures":
+    - text: Lead time, intent to deploy 2.4 days −0.6 d vs previous period PRs accepted without changes 71% +5 pts vs previous period Waiting at human gates 7
+    - link "Open approvals":
+      - /url: Approvals.dc.html
+    - text: Cost per merged PR €18.40 Target €25.00 Escaped defects 2 Both tier 1, rolled back
+  - region "Work items by stage":
+    - heading "Work items by stage" [level=2]
+    - text: Amber stages wait on a person 4 Specifying 3 Awaiting spec approval 2 Planning 11 Implementing 6 Verifying 4 Awaiting merge approval 2 Deploying
+  - region "Active work items":
+    - heading "Active work items" [level=2]
+    - link "View all":
+      - /url: WorkItem.dc.html
+    - table:
+      - rowgroup:
+        - row "Work item Project Workflow Stage Tier Cost":
+          - columnheader "Work item"
+          - columnheader "Project"
+          - columnheader "Workflow"
+          - columnheader "Stage"
+          - columnheader "Tier"
+          - columnheader "Cost"
+      - rowgroup:
+        - row "WI-2391 Add SEPA instant payouts payments-core Regulated Verifying 3 €14.20":
+          - rowheader "WI-2391 Add SEPA instant payouts":
+            - link "WI-2391 Add SEPA instant payouts":
+              - /url: WorkItem.dc.html
+          - cell "payments-core"
+          - cell "Regulated"
+          - cell "Verifying"
+          - cell "3"
+          - cell "€14.20"
+        - row "WI-2388 Retry policy for webhooks notifications Standard Awaiting merge approval 2 €9.85":
+          - rowheader "WI-2388 Retry policy for webhooks"
+          - cell "notifications"
+          - cell "Standard"
+          - cell "Awaiting merge approval"
+          - cell "2"
+          - cell "€9.85"
+        - row "WI-2385 Fix rounding in invoice totals billing Standard Implementing 1 €4.10":
+          - rowheader "WI-2385 Fix rounding in invoice totals"
+          - cell "billing"
+          - cell "Standard"
+          - cell "Implementing"
+          - cell "1"
+          - cell "€4.10"
+        - row "WI-2380 Patch CVE in JSON library 23 repos Simple Campaign · wave 2 of 3 1 €38.70":
+          - rowheader "WI-2380 Patch CVE in JSON library"
+          - cell "23 repos"
+          - cell "Simple"
+          - cell "Campaign · wave 2 of 3"
+          - cell "1"
+          - cell "€38.70"
+        - row "WI-2377 Dark mode for settings web-app Simple Deployed 0 €3.05":
+          - rowheader "WI-2377 Dark mode for settings"
+          - cell "web-app"
+          - cell "Simple"
+          - cell "Deployed"
+          - cell "0"
+          - cell "€3.05"
+        - 'row "WI-2372 Self-heal: flaky checkout test web-app Simple Done 0 €0.90"':
+          - 'rowheader "WI-2372 Self-heal: flaky checkout test"'
+          - cell "web-app"
+          - cell "Simple"
+          - cell "Done"
+          - cell "0"
+          - cell "€0.90"
+  - region "Needs your attention":
+    - heading "Needs your attention" [level=2]
+    - link "Merge approval · WI-2391 payments-core · signature required · 3 h waiting":
+      - /url: Approvals.dc.html
+    - link "Spec approval · WI-2394 payments-core · tier 3 · 1 h waiting":
+      - /url: Approvals.dc.html
+    - link "Iteration 14 scope ready Planner proposed 6 requirements":
+      - /url: Iteration.dc.html
+    - 'link "Canary ready: Coder v2.8.0 Above baseline on all 4 metrics"':
+      - /url: Agents.dc.html
+  - region "Active iterations":
+    - heading "Active iterations" [level=2]
+    - text: payments-core · It. 13 7 of 9 req. web-app · It. 31 12 of 14 req. notifications · It. 8 3 of 6 req.

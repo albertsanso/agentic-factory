@@ -1,0 +1,64 @@
+- complementary:
+  - text: Agentic Factory Platform console
+  - navigation "Main":
+    - link "Dashboard":
+      - /url: Main.dc.html
+    - link "Projects":
+      - /url: Projects.dc.html
+    - link "Workflows":
+      - /url: WorkflowEditor.dc.html
+    - link "Iterations":
+      - /url: Iteration.dc.html
+    - link "Work items":
+      - /url: WorkItem.dc.html
+    - link "Agent runs":
+      - /url: RunTrace.dc.html
+    - link "Approvals 7":
+      - /url: Approvals.dc.html
+    - link "Agents and evals":
+      - /url: Agents.dc.html
+- main:
+  - text: Human gates assigned to you
+  - heading "Approvals" [level=1]
+  - group "Filter by gate":
+    - button "All · 7"
+    - button "Spec · 1"
+    - button "Design · 1"
+    - button "Merge · 2"
+    - button "Scope · 1"
+    - button "Release · 1"
+    - button "Change control · 1"
+  - region "Waiting gates":
+    - list:
+      - listitem:
+        - button "Merge approval 3 h WI-2391 Add SEPA instant payouts payments-core Signed Waiting" [pressed]
+      - listitem:
+        - button "Spec approval 1 h WI-2394 Payout limits per merchant payments-core Signed Waiting"
+      - listitem:
+        - button "Merge approval 3 h WI-2388 Retry policy for webhooks notifications Human Waiting"
+      - listitem:
+        - button "Iteration scope 20 min Iteration 14 · 6 requirements payments-core Signed Waiting"
+      - listitem:
+        - button "Design review 5 h WI-2396 New ledger schema billing Human Waiting"
+      - listitem:
+        - button "Release sign-off 1 d payments-core 4.12.0 payments-core Signed Waiting"
+      - listitem:
+        - button "Change control 2 d REQ-115 v3 during iteration 13 payments-core Signed Waiting"
+  - region "WI-2391 Add SEPA instant payouts":
+    - text: Merge approval · payments-core
+    - heading "WI-2391 Add SEPA instant payouts" [level=2]
+    - text: "PR #4821 · 3 files, +60 −10 · tier 3 · Regulated 3.2.0"
+    - heading "Evidence" [level=3]
+    - list:
+      - listitem: "Pass CI green: 38 checks"
+      - listitem: Pass Coverage 88% on changed files (floor 85%)
+      - listitem: "Pass Security agent: 0 high, 1 low finding"
+      - listitem: "Pass Reviewer agent: approve, 2 minor notes"
+      - listitem: Note AC-4 has 2 pending tests; the release gate will block until they pass
+    - strong: "Separation of duties:"
+    - text: you are a code owner and not an author of any commit in this change. Comment
+    - textbox "Comment":
+      - /placeholder: Optional for approval, required when requesting changes
+    - button "Request changes"
+    - button "Approve and sign"
+    - text: Signing records your identity and time in the audit log.

@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Agent run trace</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;font-family:Inter,system-ui,sans-serif;color:#0F172A;background:#F6F7F9}
+a{color:#1D4ED8}a:hover{color:#1E3A8A}
+.nav a{display:block;padding:9px 12px;border-radius:8px;color:#334155;text-decoration:none;font-size:14px;font-weight:500}
+.nav a:hover{background:#EEF2F7;color:#0F172A}
+.nav a.on{background:#E8EEFF;color:#1D4ED8;font-weight:600}
+.card{background:#fff;border:1px solid #E2E8F0;border-radius:12px}
+.chip{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:600;line-height:18px;white-space:nowrap}
+.btn{display:inline-flex;align-items:center;min-height:40px;padding:0 16px;border-radius:8px;font:600 14px Inter,sans-serif;text-decoration:none;border:1px solid #CBD5E1;background:#fff;color:#0F172A;cursor:pointer;box-sizing:border-box}
+.btn.p{background:#1D4ED8;border-color:#1D4ED8;color:#fff}
+.mono{font-family:'JetBrains Mono',monospace}
+.muted{color:#475569}
+.t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip;font-size:13px}
+.t th{text-align:left;font-weight:600;color:#475569;font-size:12px;padding:10px 12px;border-bottom:1px solid #E2E8F0;background:#F8FAFC}
+.t td{padding:11px 12px;border-bottom:1px solid #EEF2F6;vertical-align:middle}
+.t tbody tr:last-child td{border-bottom:0}
+</style>
+</helmet>
+<div style="display:flex;flex-wrap:wrap;min-height:100vh">
+<aside style="flex:1 1 232px;box-sizing:border-box;padding:20px 14px;background:#fff;border-right:1px solid #E2E8F0;display:flex;flex-direction:column;gap:20px">
+<div style="display:flex;align-items:center;gap:10px;padding:4px 8px"><svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect x="1" y="1" width="26" height="26" rx="7" fill="#1D4ED8"></rect><path d="M7 18l4-8 4 6 3-4 3 6" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"></path></svg><div><div style="font-weight:700;font-size:15px">Agentic Factory</div><div class="muted" style="font-size:12px">Platform console</div></div></div>
+<nav class="nav" aria-label="Main" style="display:flex;flex-direction:column;gap:2px">
+<a href="Main.dc.html">Dashboard</a>
+<a href="Projects.dc.html">Projects</a>
+<a href="WorkflowEditor.dc.html">Workflows</a>
+<a href="Iteration.dc.html">Iterations</a>
+<a href="WorkItem.dc.html">Work items</a>
+<a class="on" href="RunTrace.dc.html">Agent runs</a>
+<a href="Approvals.dc.html">Approvals <span class="chip" style="background:#FEF3C7;color:#92400E;margin-left:6px">7</span></a>
+<a href="Agents.dc.html">Agents and evals</a>
+</nav>
+</aside>
+<main style="flex:999 1 560px;min-width:0;box-sizing:border-box;padding:28px 32px;display:flex;flex-direction:column;gap:24px">
+<header style="display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end;justify-content:space-between">
+<div>
+<nav aria-label="Breadcrumb" class="muted" style="font-size:13px"><a href="WorkItem.dc.html" style="color:#475569">WI-2391</a> / T-4 Retries and idempotency</nav>
+<h1 style="margin:6px 0 8px;font-size:28px;letter-spacing:-0.01em">Run <span class="mono">R-88123</span> · Coder agent</h1>
+<div style="display:flex;gap:6px;flex-wrap:wrap"><span class="chip" style="background:#F1F5F9;color:#334155">Coder v2.7.1</span><span class="chip" style="background:#DCFCE7;color:#166534">Completed</span><span class="chip mono" style="background:#F1F5F9;color:#334155">sandbox sbx-7f3a · destroyed</span></div>
+</div>
+<div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn">Download trace</button><button type="button" class="btn p">Replay run</button></div>
+</header>
+<section aria-label="Run figures" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:16px">
+<div class="card" style="padding:14px 16px"><div class="muted" style="font-size:12px">Duration</div><div style="font-size:22px;font-weight:700;margin-top:4px">6 min 42 s</div></div>
+<div class="card" style="padding:14px 16px"><div class="muted" style="font-size:12px">Tokens in · out</div><div style="font-size:22px;font-weight:700;margin-top:4px">182k · 21k</div></div>
+<div class="card" style="padding:14px 16px"><div class="muted" style="font-size:12px">Cost</div><div style="font-size:22px;font-weight:700;margin-top:4px">€3.12 <span class="muted" style="font-size:13px;font-weight:500">of €6.00</span></div></div>
+<div class="card" style="padding:14px 16px"><div class="muted" style="font-size:12px">Tool calls</div><div style="font-size:22px;font-weight:700;margin-top:4px">34 <span style="font-size:13px;font-weight:600;color:#991B1B">1 denied</span></div></div>
+<div class="card" style="padding:14px 16px"><div class="muted" style="font-size:12px">Model calls</div><div style="font-size:22px;font-weight:700;margin-top:4px">19 <span class="muted" style="font-size:13px;font-weight:500">41% cache hits</span></div></div>
+</section>
+<div style="display:flex;flex-wrap:wrap;gap:24px;align-items:flex-start">
+<section class="card" style="flex:1 1 480px;min-width:0;padding:8px" aria-labelledby="steps">
+<h2 id="steps" style="margin:10px 12px 8px;font-size:16px">Steps</h2>
+<ol style="list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px">
+<sc-for list="{{steps}}" as="s" hint-placeholder-count="10">
+<li><button type="button" onClick="{{s.pick}}" aria-pressed="{{s.pressed}}" style="width:100%;font:inherit;text-align:left;cursor:pointer;display:flex;gap:12px;align-items:center;padding:10px 12px;min-height:44px;border-radius:8px;border:0;background:{{s.bg}};color:#0F172A">
+<span class="mono muted" style="font-size:12px;width:36px;flex:none">{{s.time}}</span>
+<span class="chip" style="background:{{s.kindBg}};color:{{s.kindFg}};width:62px;text-align:center;flex:none">{{s.kind}}</span>
+<span style="flex:1;min-width:0;font-size:13px">{{s.title}}</span>
+<span style="font-size:12px;font-weight:600;color:{{s.noteFg}};white-space:nowrap">{{s.note}}</span>
+</button></li>
+</sc-for>
+</ol>
+</section>
+<aside class="card" style="flex:1 1 400px;min-width:0;padding:20px;display:flex;flex-direction:column;gap:14px" aria-label="Step detail">
+<div><div class="muted" style="font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.06em">Step {{sel.num}} · {{sel.kind}}</div><h2 style="margin:4px 0 0;font-size:18px;line-height:1.35">{{sel.title}}</h2></div>
+<dl style="margin:0;display:grid;grid-template-columns:120px minmax(0,1fr);gap:10px 12px;font-size:13px">
+<sc-for list="{{sel.facts}}" as="f" hint-placeholder-count="4"><dt class="muted">{{f.k}}</dt><dd style="margin:0">{{f.v}}</dd></sc-for>
+</dl>
+<pre class="mono" style="margin:0;padding:12px 14px;border-radius:8px;background:#F8FAFC;border:1px solid #E2E8F0;font-size:12px;line-height:1.6;white-space:pre-wrap;color:#0F172A">{{sel.code}}</pre>
+</aside>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":920}}'>
+class Component extends DCLogic {
+state = { picked: 7 };
+renderVals() {
+const K = { Context: ['#F1F5F9', '#334155'], Model: ['#DBEAFE', '#1E40AF'], Tool: ['#E0F2F1', '#115E59'], Policy: ['#FEE2E2', '#991B1B'], Artifact: ['#DCFCE7', '#166534'] };
+const data = [
+{ time: '0:00', kind: 'Context', title: 'Context pack built for task T-4', note: '12 files', facts: [['Sources', '12 files, 3 ADRs, 2 earlier runs'], ['Tokens', '31,400 after trimming'], ['Untrusted', '1 README section fenced']], code: 'context_pack: cp-55e1\nbudget_tokens: 40000\nfenced: [docs/bank-api/README.md#examples]' },
+{ time: '0:04', kind: 'Model', title: 'Plan the change', note: '9.8k tok', facts: [['Model tier', 'Large, via LLM gateway'], ['Cache', 'Hit on context prefix'], ['Cost', '€0.21']], code: 'plan:\n  1. add retry with backoff to PayoutAdapter\n  2. key requests by idempotency_key\n  3. extend tests for AC-3' },
+{ time: '0:09', kind: 'Tool', title: 'read_file payouts/adapter.ts', note: '', facts: [['Policy', 'Allowed: repo read scope'], ['Output', 'Tagged untrusted']], code: 'read_file("services/payouts/src/adapter.ts")' },
+{ time: '0:31', kind: 'Tool', title: 'edit_file payouts/adapter.ts', note: '+42 −7', facts: [['Policy', 'Allowed: sandbox write scope'], ['Idempotency key', 'r88123-s4']], code: '+ const res = await withRetry(() => this.bank.send(req),\n+   { attempts: 3, backoffMs: 200, key: req.idempotencyKey });' },
+{ time: '1:12', kind: 'Tool', title: 'run_tests services/payouts', note: '2 failing', noteFg: '#991B1B', facts: [['Runner', 'In sandbox'], ['Result', '36 passing, 2 failing']], code: 'FAIL adapter.spec.ts › returns first result for repeated key\nFAIL adapter.spec.ts › stops after 3 attempts' },
+{ time: '1:20', kind: 'Model', title: 'Analyse the failing tests', note: '7.1k tok', facts: [['Model tier', 'Large, via LLM gateway'], ['Cost', '€0.17']], code: 'Cache lookup happens after send(); move it before the retry loop.' },
+{ time: '1:44', kind: 'Policy', title: 'Denied: network call to the bank sandbox', note: 'Denied', noteFg: '#991B1B', facts: [['Tool', 'http_request'], ['Rule', 'egress.default-deny'], ['Reason', 'Coder role has no network scope'], ['Agent response', 'Switched to the recorded bank stub']], code: 'http_request({\n  "method": "POST",\n  "url": "https://sandbox.bank.example/payouts"\n})\n→ DENY egress.default-deny (role: coder)' },
+{ time: '2:05', kind: 'Tool', title: 'edit_file payouts/retry.ts', note: '+18 −3', facts: [['Policy', 'Allowed: sandbox write scope']], code: '+ const cached = await this.store.get(req.idempotencyKey);\n+ if (cached) return cached;' },
+{ time: '3:51', kind: 'Tool', title: 'run_tests services/payouts', note: '38 passing', noteFg: '#166534', facts: [['Result', '38 passing, 0 failing'], ['Coverage', '88% on changed files']], code: 'PASS adapter.spec.ts (14)\nPASS retry.spec.ts (9)\nPASS payout.spec.ts (15)' },
+{ time: '6:40', kind: 'Artifact', title: 'Change set proposed to the orchestrator', note: 'cs-4410', facts: [['Files', '3 changed, +60 −10'], ['Next', 'Reviewer and Security agents']], code: 'ChangeSetProposed {\n  id: cs-4410, task: T-4, run: R-88123,\n  requirement: REQ-112, criteria: [AC-3]\n}' }
+];
+const steps = data.map((s, i) => {
+const on = i + 1 === this.state.picked;
+return { ...s, num: i + 1, kindBg: K[s.kind][0], kindFg: K[s.kind][1], noteFg: s.noteFg || '#475569', pressed: on ? 'true' : 'false', bg: on ? '#EFF4FF' : 'transparent', pick: () => this.setState({ picked: i + 1 }) };
+});
+const cur = steps[this.state.picked - 1];
+return { steps, sel: { ...cur, facts: cur.facts.map(([k, v]) => ({ k, v })) } };
+}
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Workflow definition editor</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;font-family:Inter,system-ui,sans-serif;color:#0F172A;background:#F6F7F9}
+a{color:#1D4ED8}a:hover{color:#1E3A8A}
+.nav a{display:block;padding:9px 12px;border-radius:8px;color:#334155;text-decoration:none;font-size:14px;font-weight:500}
+.nav a:hover{background:#EEF2F7;color:#0F172A}
+.nav a.on{background:#E8EEFF;color:#1D4ED8;font-weight:600}
+.card{background:#fff;border:1px solid #E2E8F0;border-radius:12px}
+.chip{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:600;line-height:18px;white-space:nowrap}
+.btn{display:inline-flex;align-items:center;min-height:40px;padding:0 16px;border-radius:8px;font:600 14px Inter,sans-serif;text-decoration:none;border:1px solid #CBD5E1;background:#fff;color:#0F172A;cursor:pointer;box-sizing:border-box}
+.btn.p{background:#1D4ED8;border-color:#1D4ED8;color:#fff}
+.mono{font-family:'JetBrains Mono',monospace}
+.muted{color:#475569}
+.t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip;font-size:13px}
+.t th{text-align:left;font-weight:600;color:#475569;font-size:12px;padding:10px 12px;border-bottom:1px solid #E2E8F0;background:#F8FAFC}
+.t td{padding:11px 12px;border-bottom:1px solid #EEF2F6;vertical-align:middle}
+.t tbody tr:last-child td{border-bottom:0}
+</style>
+</helmet>
+<div style="display:flex;flex-wrap:wrap;min-height:100vh">
+<aside style="flex:1 1 232px;box-sizing:border-box;padding:20px 14px;background:#fff;border-right:1px solid #E2E8F0;display:flex;flex-direction:column;gap:20px">
+<div style="display:flex;align-items:center;gap:10px;padding:4px 8px"><svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect x="1" y="1" width="26" height="26" rx="7" fill="#1D4ED8"></rect><path d="M7 18l4-8 4 6 3-4 3 6" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"></path></svg><div><div style="font-weight:700;font-size:15px">Agentic Factory</div><div class="muted" style="font-size:12px">Platform console</div></div></div>
+<nav class="nav" aria-label="Main" style="display:flex;flex-direction:column;gap:2px">
+<a href="Main.dc.html">Dashboard</a>
+<a href="Projects.dc.html">Projects</a>
+<a class="on" href="WorkflowEditor.dc.html">Workflows</a>
+<a href="Iteration.dc.html">Iterations</a>
+<a href="WorkItem.dc.html">Work items</a>
+<a href="RunTrace.dc.html">Agent runs</a>
+<a href="Approvals.dc.html">Approvals <span class="chip" style="background:#FEF3C7;color:#92400E;margin-left:6px">7</span></a>
+<a href="Agents.dc.html">Agents and evals</a>
+</nav>
+</aside>
+<main style="flex:999 1 560px;min-width:0;box-sizing:border-box;padding:28px 32px;display:flex;flex-direction:column;gap:24px">
+<header style="display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end;justify-content:space-between">
+<div>
+<nav aria-label="Breadcrumb" class="muted" style="font-size:13px"><a href="Projects.dc.html" style="color:#475569">payments-core</a> / Workflow definition</nav>
+<h1 style="margin:6px 0 8px;font-size:28px;letter-spacing:-0.01em">Workflow: payments-core</h1>
+<div style="display:flex;gap:6px;flex-wrap:wrap"><span class="chip" style="background:#EDE9FE;color:#5B21B6">Regulated 3.2.0</span><span class="chip mono" style="background:#F1F5F9;color:#334155">extends standard@4</span><span class="chip" style="background:#FEF3C7;color:#92400E">Unpublished changes</span></div>
+</div>
+<div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn">Run eval replay</button><button type="button" class="btn p">Publish 3.3.0</button></div>
+</header>
+<div style="display:flex;flex-wrap:wrap;gap:24px;align-items:flex-start">
+<section class="card" style="flex:2 1 560px;min-width:0;padding:20px" aria-labelledby="stg">
+<div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;align-items:baseline"><h2 id="stg" style="margin:0;font-size:16px">Stages</h2><span class="muted" style="font-size:12px">Select a stage to edit it</span></div>
+<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:16px">
+<sc-for list="{{stages}}" as="s" hint-placeholder-count="10">
+<button type="button" onClick="{{s.pick}}" aria-pressed="{{s.pressed}}" style="font:inherit;text-align:left;cursor:pointer;width:168px;min-height:112px;box-sizing:border-box;padding:12px;border-radius:10px;border:{{s.border}};background:{{s.bg}};color:#0F172A;display:flex;flex-direction:column;gap:8px">
+<span class="muted mono" style="font-size:11px">{{s.num}}</span>
+<span style="font-size:14px;font-weight:700">{{s.name}}</span>
+<span style="font-size:12px;color:#334155">{{s.agent}}</span>
+<span class="chip" style="background:{{s.gateBg}};color:{{s.gateFg}};align-self:flex-start">{{s.gateLabel}}</span>
+</button>
+<sc-if value="{{s.more}}" hint-placeholder-val="{{true}}"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h9M9 4l4 4-4 4" stroke="#94A3B8" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"></path></svg></sc-if>
+</sc-for>
+</div>
+<div style="display:flex;flex-wrap:wrap;gap:16px;margin-top:18px;font-size:12px" class="muted">
+<span><span class="chip" style="background:#F1F5F9;color:#334155">Auto</span> checks only</span>
+<span><span class="chip" style="background:#FEF3C7;color:#92400E">Human</span> approval</span>
+<span><span class="chip" style="background:#EDE9FE;color:#5B21B6">Signed</span> approval with signature</span>
+<span><span class="chip" style="background:#FEE2E2;color:#991B1B">Mandatory</span> floor for risk class, can't be removed</span>
+</div>
+</section>
+<aside class="card" style="flex:1 1 320px;min-width:0;padding:20px;display:flex;flex-direction:column;gap:14px" aria-label="Stage settings">
+<div><div class="muted" style="font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.06em">Stage {{sel.num}}</div><h2 style="margin:4px 0 0;font-size:20px">{{sel.name}}</h2></div>
+<label style="display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600">Agents<input value="{{sel.agent}}" style="font:400 14px Inter,sans-serif;padding:10px 12px;border:1px solid #CBD5E1;border-radius:8px"></label>
+<div style="font-size:13px"><div style="font-weight:600;margin-bottom:6px">Required outputs</div><div class="mono" style="font-size:12px;color:#334155">{{sel.outputs}}</div></div>
+<div style="font-size:13px"><div style="font-weight:600;margin-bottom:6px">Exit criteria</div><div style="color:#334155">{{sel.exit}}</div></div>
+<fieldset style="border:1px solid #E2E8F0;border-radius:10px;padding:12px 14px;margin:0;font-size:14px;display:flex;flex-direction:column;gap:10px">
+<legend style="font-size:13px;font-weight:600;padding:0 4px">Gate</legend>
+<div style="color:#334155">{{sel.gateText}}</div>
+<label style="display:flex;align-items:center;gap:8px;min-height:32px"><input type="checkbox" checked="{{sel.signed}}"> Signature required</label>
+<label style="display:flex;align-items:center;gap:8px;min-height:32px"><input type="checkbox" checked="{{sel.sod}}"> Separation of duties</label>
+</fieldset>
+<sc-if value="{{sel.locked}}" hint-placeholder-val="{{true}}"><div style="padding:10px 12px;border-radius:8px;background:#FEF2F2;border:1px solid #FECACA;color:#991B1B;font-size:13px">Mandatory for risk class High. You can make it stricter, not remove it.</div></sc-if>
+</aside>
+</div>
+<div style="display:flex;flex-wrap:wrap;gap:24px;align-items:flex-start">
+<section class="card" style="flex:2 1 560px;min-width:0;overflow:hidden" aria-labelledby="yaml">
+<div style="padding:14px 20px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #E2E8F0"><h2 id="yaml" style="margin:0;font-size:16px">Definition</h2><span class="muted mono" style="font-size:12px">workflows/payments-core.yaml</span></div>
+<pre class="mono" style="margin:0;padding:16px 20px;font-size:12.5px;line-height:1.6;color:#0F172A;background:#F8FAFC;overflow-x:auto">workflow: regulated
+version: 3.3.0-draft
+extends: standard@4
+project: payments-core
+iterations: { mode: timeboxed, length: 2w, scope_change: change-control }
+stages:
+  - id: merge
+    gate: { type: human, approvers: [code-owner],
+            separation_of_duties: true, signature: true }
+  - id: release
+    agent: release
+    gate: { type: human, approvers: [release-manager, qa-lead], signature: true }</pre>
+</section>
+<section class="card" style="flex:1 1 320px;min-width:0;padding:20px" aria-labelledby="val">
+<h2 id="val" style="margin:0 0 12px;font-size:16px">Checks before publishing</h2>
+<ul style="list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px;font-size:13px">
+<li style="display:flex;gap:8px"><span class="chip" style="background:#DCFCE7;color:#166534">Pass</span>Schema valid</li>
+<li style="display:flex;gap:8px"><span class="chip" style="background:#DCFCE7;color:#166534">Pass</span>All mandatory gates for risk class High present</li>
+<li style="display:flex;gap:8px"><span class="chip" style="background:#DCFCE7;color:#166534">Pass</span>Eval replay: 12 of 12 sample work items completed, 0 policy violations</li>
+<li style="display:flex;gap:8px"><span class="chip" style="background:#FEF3C7;color:#92400E">Note</span>Average cost €16.90 per work item, €1.30 less than 3.2.0</li>
+</ul>
+<p class="muted" style="margin:14px 0 0;font-size:12px;line-height:1.5">Publishing applies 3.3.0 to new work items and the next iteration. Running work stays on 3.2.0.</p>
+</section>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1250}}'>
+class Component extends DCLogic {
+state = { picked: 8 };
+renderVals() {
+const G = { auto: ['Auto', '#F1F5F9', '#334155'], human: ['Human', '#FEF3C7', '#92400E'], signed: ['Signed', '#EDE9FE', '#5B21B6'], locked: ['Mandatory', '#FEE2E2', '#991B1B'] };
+const data = [
+{ name: 'Intake', agent: 'Analyst', gate: 'auto', outputs: 'intent, triage', exit: 'Deduplicated, type and risk tier set', gateText: 'Automatic: passes when triage is complete.' },
+{ name: 'Spec', agent: 'Analyst', gate: 'signed', outputs: 'specification, acceptance-criteria', exit: 'Every requirement has testable criteria', gateText: 'Human: product owner signs the spec.', signed: true },
+{ name: 'Risk analysis', agent: 'Security', gate: 'human', outputs: 'risk-assessment', exit: 'Hazards listed with mitigations', gateText: 'Human: QA lead approves.' },
+{ name: 'Design', agent: 'Architect', gate: 'human', outputs: 'design-note, adr', exit: 'Checked against ADRs and standards', gateText: 'Human: only for new services or schemas.' },
+{ name: 'Plan', agent: 'Planner', gate: 'auto', outputs: 'plan', exit: 'Task DAG fits the budget', gateText: 'Automatic.' },
+{ name: 'Implement', agent: 'Coder × parallel', gate: 'auto', outputs: 'change-set', exit: 'Build green in sandbox, max 3 review rounds', gateText: 'Automatic; escalates after 3 rounds.' },
+{ name: 'Verify', agent: 'Tester, Reviewer, Security', gate: 'auto', outputs: 'test-report, review, findings', exit: 'Coverage ≥ 85%, 0 high findings', gateText: 'Automatic: blocks on any high finding.' },
+{ name: 'Merge', agent: 'Release (prepares PR)', gate: 'locked', outputs: 'pull-request', exit: 'CI green, reviewer verdict attached', gateText: 'Human: code owner who is not the author approves and signs.', signed: true, sod: true, locked: true },
+{ name: 'Release', agent: 'Release', gate: 'signed', outputs: 'release-notes, audit-pack', exit: 'Traceability matrix complete', gateText: 'Human: release manager and QA lead sign.', signed: true, sod: true },
+{ name: 'Post-deploy check', agent: 'SRE', gate: 'auto', outputs: 'verification-report', exit: 'SLOs stable for 30 min', gateText: 'Automatic; rollback runbook on failure.' }
+];
+const stages = data.map((s, i) => {
+const on = i + 1 === this.state.picked;
+const g = G[s.gate];
+return { ...s, num: String(i + 1).padStart(2, '0'), gateLabel: g[0], gateBg: g[1], gateFg: g[2], more: i < data.length - 1, pressed: on ? 'true' : 'false', border: on ? '2px solid #1D4ED8' : '1px solid #E2E8F0', bg: on ? '#EFF4FF' : '#FFFFFF', pick: () => this.setState({ picked: i + 1 }) };
+});
+const sel = stages[this.state.picked - 1];
+return { stages, sel: { ...sel, signed: !!sel.signed, sod: !!sel.sod, locked: !!sel.locked } };
+}
+}
+</script>
+</body>
+</html>

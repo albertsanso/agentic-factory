@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Work item detail</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;font-family:Inter,system-ui,sans-serif;color:#0F172A;background:#F6F7F9}
+a{color:#1D4ED8}a:hover{color:#1E3A8A}
+.nav a{display:block;padding:9px 12px;border-radius:8px;color:#334155;text-decoration:none;font-size:14px;font-weight:500}
+.nav a:hover{background:#EEF2F7;color:#0F172A}
+.nav a.on{background:#E8EEFF;color:#1D4ED8;font-weight:600}
+.card{background:#fff;border:1px solid #E2E8F0;border-radius:12px}
+.chip{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:600;line-height:18px;white-space:nowrap}
+.btn{display:inline-flex;align-items:center;min-height:40px;padding:0 16px;border-radius:8px;font:600 14px Inter,sans-serif;text-decoration:none;border:1px solid #CBD5E1;background:#fff;color:#0F172A;cursor:pointer;box-sizing:border-box}
+.btn.p{background:#1D4ED8;border-color:#1D4ED8;color:#fff}
+.mono{font-family:'JetBrains Mono',monospace}
+.muted{color:#475569}
+.t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip;font-size:13px}
+.t th{text-align:left;font-weight:600;color:#475569;font-size:12px;padding:10px 12px;border-bottom:1px solid #E2E8F0;background:#F8FAFC}
+.t td{padding:11px 12px;border-bottom:1px solid #EEF2F6;vertical-align:middle}
+.t tbody tr:last-child td{border-bottom:0}
+</style>
+</helmet>
+<div style="display:flex;flex-wrap:wrap;min-height:100vh">
+<aside style="flex:1 1 232px;box-sizing:border-box;padding:20px 14px;background:#fff;border-right:1px solid #E2E8F0;display:flex;flex-direction:column;gap:20px">
+<div style="display:flex;align-items:center;gap:10px;padding:4px 8px"><svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect x="1" y="1" width="26" height="26" rx="7" fill="#1D4ED8"></rect><path d="M7 18l4-8 4 6 3-4 3 6" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"></path></svg><div><div style="font-weight:700;font-size:15px">Agentic Factory</div><div class="muted" style="font-size:12px">Platform console</div></div></div>
+<nav class="nav" aria-label="Main" style="display:flex;flex-direction:column;gap:2px">
+<a href="Main.dc.html">Dashboard</a>
+<a href="Projects.dc.html">Projects</a>
+<a href="WorkflowEditor.dc.html">Workflows</a>
+<a href="Iteration.dc.html">Iterations</a>
+<a class="on" href="WorkItem.dc.html">Work items</a>
+<a href="RunTrace.dc.html">Agent runs</a>
+<a href="Approvals.dc.html">Approvals <span class="chip" style="background:#FEF3C7;color:#92400E;margin-left:6px">7</span></a>
+<a href="Agents.dc.html">Agents and evals</a>
+</nav>
+</aside>
+<main style="flex:999 1 560px;min-width:0;box-sizing:border-box;padding:28px 32px;display:flex;flex-direction:column;gap:24px">
+<header style="display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end;justify-content:space-between">
+<div>
+<nav aria-label="Breadcrumb" class="muted" style="font-size:13px"><a href="Projects.dc.html" style="color:#475569">payments-core</a> / <a href="Iteration.dc.html" style="color:#475569">Iteration 14</a> / REQ-112</nav>
+<h1 style="margin:6px 0 8px;font-size:28px;letter-spacing:-0.01em"><span class="mono muted" style="font-size:20px;font-weight:500">WI-2391</span> Add SEPA instant payouts</h1>
+<div style="display:flex;gap:6px;flex-wrap:wrap"><span class="chip" style="background:#F1F5F9;color:#334155">Feature</span><span class="chip" style="background:#FEE2E2;color:#991B1B">Tier 3</span><span class="chip" style="background:#EDE9FE;color:#5B21B6">Regulated 3.2.0</span><span class="chip" style="background:#DBEAFE;color:#1E40AF">Verifying</span></div>
+</div>
+<div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn">Pause</button><button type="button" class="btn p">Open PR #4821</button></div>
+</header>
+<ol aria-label="Lifecycle" style="list-style:none;margin:0;padding:14px 18px;display:flex;flex-wrap:wrap;gap:10px 18px;font-size:13px;background:#fff;border:1px solid #E2E8F0;border-radius:12px">
+<li style="display:flex;align-items:center;gap:6px;color:#166534;font-weight:600"><span style="width:10px;height:10px;border-radius:50%;background:#16A34A"></span>Received</li>
+<li style="display:flex;align-items:center;gap:6px;color:#166534;font-weight:600"><span style="width:10px;height:10px;border-radius:50%;background:#16A34A"></span>Spec approved</li>
+<li style="display:flex;align-items:center;gap:6px;color:#166534;font-weight:600"><span style="width:10px;height:10px;border-radius:50%;background:#16A34A"></span>Risk analysis</li>
+<li style="display:flex;align-items:center;gap:6px;color:#166534;font-weight:600"><span style="width:10px;height:10px;border-radius:50%;background:#16A34A"></span>Planned</li>
+<li style="display:flex;align-items:center;gap:6px;color:#166534;font-weight:600"><span style="width:10px;height:10px;border-radius:50%;background:#16A34A"></span>Implemented</li>
+<li aria-current="step" style="display:flex;align-items:center;gap:6px;color:#1E40AF;font-weight:700"><span style="width:12px;height:12px;border-radius:50%;background:#1D4ED8;box-shadow:0 0 0 3px #DBEAFE"></span>Verifying</li>
+<li class="muted" style="display:flex;align-items:center;gap:6px"><span style="width:10px;height:10px;border-radius:50%;border:2px solid #94A3B8;box-sizing:border-box"></span>Merge approval</li>
+<li class="muted" style="display:flex;align-items:center;gap:6px"><span style="width:10px;height:10px;border-radius:50%;border:2px solid #94A3B8;box-sizing:border-box"></span>Release</li>
+<li class="muted" style="display:flex;align-items:center;gap:6px"><span style="width:10px;height:10px;border-radius:50%;border:2px solid #94A3B8;box-sizing:border-box"></span>Post-deploy check</li>
+</ol>
+<div style="display:flex;flex-wrap:wrap;gap:24px;align-items:flex-start">
+<div style="flex:2 1 560px;min-width:0;display:flex;flex-direction:column;gap:24px">
+<section class="card" style="padding:18px 20px" aria-labelledby="spec">
+<div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px"><h2 id="spec" style="margin:0;font-size:16px">Specification <span class="muted" style="font-weight:500">v3</span></h2><span class="muted" style="font-size:12px">Implements REQ-112 · signed 3 Jan</span></div>
+<p style="margin:10px 0 16px;font-size:14px;line-height:1.55;color:#334155">Merchants can request a payout that settles through SEPA Instant. Payouts need strong customer authentication, are idempotent by request key, and expose their status through the payouts API.</p>
+<h3 style="margin:0 0 8px;font-size:14px">Acceptance criteria</h3>
+<ul style="list-style:none;margin:0;padding:0;display:flex;flex-direction:column;font-size:13px">
+<li style="display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid #EEF2F6"><span><span class="mono muted">AC-1</span> A payout under €100,000 settles in under 10 seconds</span><span class="chip" style="background:#DCFCE7;color:#166534">6 tests passing</span></li>
+<li style="display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid #EEF2F6"><span><span class="mono muted">AC-2</span> A payout is rejected when authentication fails</span><span class="chip" style="background:#DCFCE7;color:#166534">4 tests passing</span></li>
+<li style="display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid #EEF2F6"><span><span class="mono muted">AC-3</span> A repeated request key returns the first result</span><span class="chip" style="background:#DCFCE7;color:#166534">3 tests passing</span></li>
+<li style="display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid #EEF2F6"><span><span class="mono muted">AC-4</span> Status shows in the API within 1 s of settlement</span><span class="chip" style="background:#FEF3C7;color:#92400E">2 tests pending</span></li>
+</ul>
+</section>
+<section class="card" style="overflow:hidden" aria-labelledby="plan">
+<div style="padding:14px 20px"><h2 id="plan" style="margin:0;font-size:16px">Plan and runs</h2></div>
+<div style="overflow-x:auto">
+<table class="t" style="min-width:600px">
+<thead><tr><th scope="col" style="width:42%">Task</th><th scope="col" style="width:16%">Agent</th><th scope="col" style="width:18%">Status</th><th scope="col" style="width:14%">Run</th><th scope="col" style="width:10%;text-align:right">Cost</th></tr></thead>
+<tbody>
+<tr><th scope="row" style="text-align:left;font-weight:500"><span class="mono muted" style="font-size:12px">T-1</span> Payout domain model</th><td>Coder</td><td><span class="chip" style="background:#DCFCE7;color:#166534">Done</span></td><td class="mono" style="font-size:12px">R-88102</td><td style="text-align:right">€1.80</td></tr>
+<tr><th scope="row" style="text-align:left;font-weight:500"><span class="mono muted" style="font-size:12px">T-2</span> Bank gateway adapter</th><td>Coder</td><td><span class="chip" style="background:#DCFCE7;color:#166534">Done</span></td><td class="mono" style="font-size:12px">R-88117</td><td style="text-align:right">€3.40</td></tr>
+<tr><th scope="row" style="text-align:left;font-weight:500"><span class="mono muted" style="font-size:12px">T-3</span> Authentication check</th><td>Coder</td><td><span class="chip" style="background:#DCFCE7;color:#166534">Done</span></td><td class="mono" style="font-size:12px">R-88120</td><td style="text-align:right">€2.10</td></tr>
+<tr><th scope="row" style="text-align:left;font-weight:500"><span class="mono muted" style="font-size:12px">T-4</span> Retries and idempotency</th><td>Coder</td><td><span class="chip" style="background:#DBEAFE;color:#1E40AF">In review</span></td><td class="mono" style="font-size:12px"><a href="RunTrace.dc.html">R-88123</a></td><td style="text-align:right">€3.12</td></tr>
+<tr><th scope="row" style="text-align:left;font-weight:500"><span class="mono muted" style="font-size:12px">T-5</span> Acceptance tests from criteria</th><td>Tester</td><td><span class="chip" style="background:#DBEAFE;color:#1E40AF">Running</span></td><td class="mono" style="font-size:12px">R-88131</td><td style="text-align:right">€0.95</td></tr>
+</tbody>
+</table>
+</div>
+</section>
+</div>
+<div style="flex:1 1 300px;min-width:0;display:flex;flex-direction:column;gap:24px">
+<section class="card" style="padding:18px 20px" aria-labelledby="gates">
+<h2 id="gates" style="margin:0 0 12px;font-size:16px">Gates</h2>
+<ul style="list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px;font-size:13px">
+<li><div style="display:flex;justify-content:space-between"><strong>Spec approval</strong><span class="chip" style="background:#DCFCE7;color:#166534">Signed</span></div><div class="muted" style="margin-top:2px">Marta García · 3 Jan, 10:42</div></li>
+<li><div style="display:flex;justify-content:space-between"><strong>Risk analysis</strong><span class="chip" style="background:#DCFCE7;color:#166534">Approved</span></div><div class="muted" style="margin-top:2px">Jordi Puig, QA lead · 3 Jan, 15:10</div></li>
+<li><div style="display:flex;justify-content:space-between"><strong>Merge approval</strong><span class="chip" style="background:#FEF3C7;color:#92400E">Next</span></div><div class="muted" style="margin-top:2px">Code owner who is not the author · <a href="Approvals.dc.html">open</a></div></li>
+<li><div style="display:flex;justify-content:space-between"><strong>Release sign-off</strong><span class="chip" style="background:#F1F5F9;color:#334155">Not started</span></div><div class="muted" style="margin-top:2px">Release manager and QA lead</div></li>
+</ul>
+</section>
+<section class="card" style="padding:18px 20px" aria-labelledby="trace">
+<h2 id="trace" style="margin:0 0 12px;font-size:16px">Traceability</h2>
+<ol style="list-style:none;margin:0;padding:0 0 0 14px;border-left:2px solid #E2E8F0;display:flex;flex-direction:column;gap:12px;font-size:13px">
+<li><strong>REQ-112 v3</strong> <span class="muted">· SEPA instant payouts</span></li>
+<li><strong>4 acceptance criteria</strong> <span class="muted">· 3 covered</span></li>
+<li><strong>WI-2391</strong> <span class="muted">· 5 runs, 1 change set</span></li>
+<li><strong>PR #4821</strong> <span class="muted">· CI green</span></li>
+<li><strong>15 tests</strong> <span class="muted">· 13 passing, 2 pending</span></li>
+<li class="muted">Deployment · not yet</li>
+</ol>
+</section>
+<section class="card" style="padding:18px 20px" aria-labelledby="cost">
+<h2 id="cost" style="margin:0 0 10px;font-size:16px">Budget</h2>
+<div style="display:flex;justify-content:space-between;font-size:13px"><span class="muted">Spent</span><strong>€14.20 of €40.00</strong></div>
+<div style="height:8px;border-radius:4px;background:#E2E8F0;margin-top:8px"><div style="width:36%;height:8px;border-radius:4px;background:#1D4ED8"></div></div>
+<p class="muted" style="margin:10px 0 0;font-size:12px">Includes spec, risk analysis and review runs.</p>
+</section>
+</div>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1040}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

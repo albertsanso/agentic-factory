@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Approvals inbox</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;font-family:Inter,system-ui,sans-serif;color:#0F172A;background:#F6F7F9}
+a{color:#1D4ED8}a:hover{color:#1E3A8A}
+.nav a{display:block;padding:9px 12px;border-radius:8px;color:#334155;text-decoration:none;font-size:14px;font-weight:500}
+.nav a:hover{background:#EEF2F7;color:#0F172A}
+.nav a.on{background:#E8EEFF;color:#1D4ED8;font-weight:600}
+.card{background:#fff;border:1px solid #E2E8F0;border-radius:12px}
+.chip{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:600;line-height:18px;white-space:nowrap}
+.btn{display:inline-flex;align-items:center;min-height:40px;padding:0 16px;border-radius:8px;font:600 14px Inter,sans-serif;text-decoration:none;border:1px solid #CBD5E1;background:#fff;color:#0F172A;cursor:pointer;box-sizing:border-box}
+.btn.p{background:#1D4ED8;border-color:#1D4ED8;color:#fff}
+.mono{font-family:'JetBrains Mono',monospace}
+.muted{color:#475569}
+.t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip;font-size:13px}
+.t th{text-align:left;font-weight:600;color:#475569;font-size:12px;padding:10px 12px;border-bottom:1px solid #E2E8F0;background:#F8FAFC}
+.t td{padding:11px 12px;border-bottom:1px solid #EEF2F6;vertical-align:middle}
+.t tbody tr:last-child td{border-bottom:0}
+</style>
+</helmet>
+<div style="display:flex;flex-wrap:wrap;min-height:100vh">
+<aside style="flex:1 1 232px;box-sizing:border-box;padding:20px 14px;background:#fff;border-right:1px solid #E2E8F0;display:flex;flex-direction:column;gap:20px">
+<div style="display:flex;align-items:center;gap:10px;padding:4px 8px"><svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect x="1" y="1" width="26" height="26" rx="7" fill="#1D4ED8"></rect><path d="M7 18l4-8 4 6 3-4 3 6" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"></path></svg><div><div style="font-weight:700;font-size:15px">Agentic Factory</div><div class="muted" style="font-size:12px">Platform console</div></div></div>
+<nav class="nav" aria-label="Main" style="display:flex;flex-direction:column;gap:2px">
+<a href="Main.dc.html">Dashboard</a>
+<a href="Projects.dc.html">Projects</a>
+<a href="WorkflowEditor.dc.html">Workflows</a>
+<a href="Iteration.dc.html">Iterations</a>
+<a href="WorkItem.dc.html">Work items</a>
+<a href="RunTrace.dc.html">Agent runs</a>
+<a class="on" href="Approvals.dc.html">Approvals <span class="chip" style="background:#FEF3C7;color:#92400E;margin-left:6px">7</span></a>
+<a href="Agents.dc.html">Agents and evals</a>
+</nav>
+</aside>
+<main style="flex:999 1 560px;min-width:0;box-sizing:border-box;padding:28px 32px;display:flex;flex-direction:column;gap:20px">
+<header style="display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end;justify-content:space-between">
+<div><div class="muted" style="font-size:13px;font-weight:500">Human gates assigned to you</div><h1 style="margin:4px 0 0;font-size:28px;letter-spacing:-0.01em">Approvals</h1></div>
+<div role="group" aria-label="Filter by gate" style="display:flex;gap:6px;flex-wrap:wrap">
+<button type="button" class="btn" style="min-height:36px;background:#0F172A;color:#fff;border-color:#0F172A">All · 7</button>
+<button type="button" class="btn" style="min-height:36px">Spec · 1</button>
+<button type="button" class="btn" style="min-height:36px">Design · 1</button>
+<button type="button" class="btn" style="min-height:36px">Merge · 2</button>
+<button type="button" class="btn" style="min-height:36px">Scope · 1</button>
+<button type="button" class="btn" style="min-height:36px">Release · 1</button>
+<button type="button" class="btn" style="min-height:36px">Change control · 1</button>
+</div>
+</header>
+<div style="display:flex;flex-wrap:wrap;gap:24px;align-items:flex-start">
+<section class="card" style="flex:1 1 380px;min-width:0;padding:8px" aria-label="Waiting gates">
+<ul style="list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px">
+<sc-for list="{{items}}" as="g" hint-placeholder-count="7">
+<li><button type="button" onClick="{{g.pick}}" aria-pressed="{{g.pressed}}" style="width:100%;font:inherit;text-align:left;cursor:pointer;padding:12px 14px;border-radius:8px;border:{{g.border}};background:{{g.bg}};color:#0F172A;display:flex;flex-direction:column;gap:6px">
+<span style="display:flex;justify-content:space-between;gap:8px;width:100%"><span style="font-size:13px;font-weight:700">{{g.gate}}</span><span class="muted" style="font-size:12px">{{g.wait}}</span></span>
+<span style="font-size:14px">{{g.subject}}</span>
+<span style="display:flex;gap:6px;flex-wrap:wrap"><span class="chip" style="background:#F1F5F9;color:#334155">{{g.project}}</span><span class="chip" style="background:{{g.typeBg}};color:{{g.typeFg}}">{{g.type}}</span><span class="chip" style="background:{{g.stBg}};color:{{g.stFg}}">{{g.status}}</span></span>
+</button></li>
+</sc-for>
+</ul>
+</section>
+<section class="card" style="flex:2 1 560px;min-width:0;padding:22px;display:flex;flex-direction:column;gap:18px" aria-labelledby="detail">
+<div>
+<div class="muted" style="font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.06em">{{sel.gate}} · {{sel.project}}</div>
+<h2 id="detail" style="margin:4px 0 6px;font-size:22px">{{sel.subject}}</h2>
+<div class="muted" style="font-size:13px">{{sel.who}}</div>
+</div>
+<div>
+<h3 style="margin:0 0 8px;font-size:14px">Evidence</h3>
+<ul style="list-style:none;margin:0;padding:0;display:flex;flex-direction:column;font-size:13px">
+<sc-for list="{{sel.evidence}}" as="e" hint-placeholder-count="5"><li style="display:flex;gap:10px;align-items:flex-start;padding:9px 0;border-top:1px solid #EEF2F6"><span class="chip" style="background:{{e.bg}};color:{{e.fg}};flex:none;width:44px;text-align:center">{{e.mark}}</span><span>{{e.text}}</span></li></sc-for>
+</ul>
+</div>
+<div style="padding:12px 14px;border-radius:8px;background:#F8FAFC;border:1px solid #E2E8F0;font-size:13px;line-height:1.5"><strong>Separation of duties:</strong> {{sel.sod}}</div>
+<label style="display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600">Comment<textarea rows="3" placeholder="Optional for approval, required when requesting changes" style="font:400 14px Inter,sans-serif;padding:10px 12px;border:1px solid #CBD5E1;border-radius:8px;resize:vertical"></textarea></label>
+<sc-if value="{{sel.open}}" hint-placeholder-val="{{true}}">
+<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button type="button" class="btn" onClick="{{sel.reject}}">Request changes</button><button type="button" class="btn p" onClick="{{sel.approve}}">{{sel.cta}}</button><span class="muted" style="font-size:12px">{{sel.signNote}}</span></div>
+</sc-if>
+<sc-if value="{{sel.done}}" hint-placeholder-val="{{false}}">
+<div role="status" style="padding:12px 14px;border-radius:8px;background:{{sel.doneBg}};color:{{sel.doneFg}};font-size:14px;font-weight:600">{{sel.doneText}}</div>
+</sc-if>
+</section>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":960}}'>
+class Component extends DCLogic {
+state = { picked: 0, decisions: {} };
+renderVals() {
+const ok = ['Pass', '#DCFCE7', '#166534'], warn = ['Note', '#FEF3C7', '#92400E'];
+const data = [
+{ gate: 'Merge approval', subject: 'WI-2391 Add SEPA instant payouts', project: 'payments-core', type: 'Signed', wait: '3 h', who: 'PR #4821 · 3 files, +60 −10 · tier 3 · Regulated 3.2.0', sod: 'you are a code owner and not an author of any commit in this change.', evidence: [[ok, 'CI green: 38 checks'], [ok, 'Coverage 88% on changed files (floor 85%)'], [ok, 'Security agent: 0 high, 1 low finding'], [ok, 'Reviewer agent: approve, 2 minor notes'], [warn, 'AC-4 has 2 pending tests; the release gate will block until they pass']] },
+{ gate: 'Spec approval', subject: 'WI-2394 Payout limits per merchant', project: 'payments-core', type: 'Signed', wait: '1 h', who: 'Implements REQ-124 v1 · tier 3', sod: 'you did not write this spec; the Analyst agent drafted it from the requester’s intent.', evidence: [[ok, '5 acceptance criteria, all testable'], [ok, '1 clarifying question answered by the requester'], [warn, 'Touches the authorisation path, so risk analysis follows']] },
+{ gate: 'Merge approval', subject: 'WI-2388 Retry policy for webhooks', project: 'notifications', type: 'Human', wait: '3 h', who: 'PR #977 · 2 files, +31 −4 · tier 2 · Standard 4.1.0', sod: 'not required by the Standard template for tier 2.', evidence: [[ok, 'CI green: 21 checks'], [ok, 'Reviewer agent: approve'], [ok, 'No security findings']] },
+{ gate: 'Iteration scope', subject: 'Iteration 14 · 6 requirements', project: 'payments-core', type: 'Signed', wait: '20 min', who: 'Goal: launch SEPA instant payouts to pilot merchants', sod: 'the product owner proposes, a second approver signs.', evidence: [[ok, 'Fits capacity: 77% review time, 78% agent budget'], [warn, '2 requirements deferred, reasons recorded'], [ok, '1 requirement carried over from iteration 13']] },
+{ gate: 'Design review', subject: 'WI-2396 New ledger schema', project: 'billing', type: 'Human', wait: '5 h', who: 'Design note and ADR-031 draft by the Architect agent', sod: 'not required for design reviews.', evidence: [[ok, 'Consistent with ADR-012 and ADR-019'], [warn, 'Schema change needs a backfill migration']] },
+{ gate: 'Release sign-off', subject: 'payments-core 4.12.0', project: 'payments-core', type: 'Signed', wait: '1 d', who: '4 work items · audit pack generated', sod: 'release manager and QA lead must both sign.', evidence: [[ok, 'Traceability matrix complete'], [ok, 'All acceptance criteria covered by passing tests']] },
+{ gate: 'Change control', subject: 'REQ-115 v3 during iteration 13', project: 'payments-core', type: 'Signed', wait: '2 d', who: 'Impact: 2 work items, 6 tests', sod: 'the requester cannot approve their own change.', evidence: [[warn, 'Adds 1 day of agent work and 3 h of review'], [ok, 'No effect on committed release date']] }
+];
+const d = this.state.decisions;
+const items = data.map((g, i) => {
+const on = i === this.state.picked;
+const dec = d[i];
+const st = dec === 'approved' ? ['Approved', '#DCFCE7', '#166534'] : dec === 'changes' ? ['Changes requested', '#FEE2E2', '#991B1B'] : ['Waiting', '#FEF3C7', '#92400E'];
+const ty = g.type === 'Signed' ? ['#EDE9FE', '#5B21B6'] : ['#F1F5F9', '#334155'];
+return { ...g, status: st[0], stBg: st[1], stFg: st[2], typeBg: ty[0], typeFg: ty[1], pressed: on ? 'true' : 'false', border: on ? '2px solid #1D4ED8' : '1px solid transparent', bg: on ? '#EFF4FF' : '#FFFFFF', pick: () => this.setState({ picked: i }) };
+});
+const i = this.state.picked;
+const g = items[i];
+const dec = d[i];
+const signed = g.type === 'Signed';
+const set = (v) => () => this.setState({ decisions: { ...d, [i]: v } });
+return { items, sel: { ...g, evidence: g.evidence.map(([m, text]) => ({ mark: m[0], bg: m[1], fg: m[2], text })), open: !dec, done: !!dec, cta: signed ? 'Approve and sign' : 'Approve', signNote: signed ? 'Signing records your identity and time in the audit log.' : 'Your decision is recorded in the audit log.', approve: set('approved'), reject: set('changes'), doneText: dec === 'approved' ? (signed ? 'Approved and signed by you. The workflow continues.' : 'Approved by you. The workflow continues.') : 'Changes requested. The work item returns to its agents.', doneBg: dec === 'approved' ? '#DCFCE7' : '#FEE2E2', doneFg: dec === 'approved' ? '#166534' : '#991B1B' } };
+}
+}
+</script>
+</body>
+</html>

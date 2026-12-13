@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Agents and evaluations</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;font-family:Inter,system-ui,sans-serif;color:#0F172A;background:#F6F7F9}
+a{color:#1D4ED8}a:hover{color:#1E3A8A}
+.nav a{display:block;padding:9px 12px;border-radius:8px;color:#334155;text-decoration:none;font-size:14px;font-weight:500}
+.nav a:hover{background:#EEF2F7;color:#0F172A}
+.nav a.on{background:#E8EEFF;color:#1D4ED8;font-weight:600}
+.card{background:#fff;border:1px solid #E2E8F0;border-radius:12px}
+.chip{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:600;line-height:18px;white-space:nowrap}
+.btn{display:inline-flex;align-items:center;min-height:40px;padding:0 16px;border-radius:8px;font:600 14px Inter,sans-serif;text-decoration:none;border:1px solid #CBD5E1;background:#fff;color:#0F172A;cursor:pointer;box-sizing:border-box}
+.btn.p{background:#1D4ED8;border-color:#1D4ED8;color:#fff}
+.mono{font-family:'JetBrains Mono',monospace}
+.muted{color:#475569}
+.t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip;font-size:13px}
+.t th{text-align:left;font-weight:600;color:#475569;font-size:12px;padding:10px 12px;border-bottom:1px solid #E2E8F0;background:#F8FAFC}
+.t td{padding:11px 12px;border-bottom:1px solid #EEF2F6;vertical-align:middle}
+.t tbody tr:last-child td{border-bottom:0}
+</style>
+</helmet>
+<div style="display:flex;flex-wrap:wrap;min-height:100vh">
+<aside style="flex:1 1 232px;box-sizing:border-box;padding:20px 14px;background:#fff;border-right:1px solid #E2E8F0;display:flex;flex-direction:column;gap:20px">
+<div style="display:flex;align-items:center;gap:10px;padding:4px 8px"><svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect x="1" y="1" width="26" height="26" rx="7" fill="#1D4ED8"></rect><path d="M7 18l4-8 4 6 3-4 3 6" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"></path></svg><div><div style="font-weight:700;font-size:15px">Agentic Factory</div><div class="muted" style="font-size:12px">Platform console</div></div></div>
+<nav class="nav" aria-label="Main" style="display:flex;flex-direction:column;gap:2px">
+<a href="Main.dc.html">Dashboard</a>
+<a href="Projects.dc.html">Projects</a>
+<a href="WorkflowEditor.dc.html">Workflows</a>
+<a href="Iteration.dc.html">Iterations</a>
+<a href="WorkItem.dc.html">Work items</a>
+<a href="RunTrace.dc.html">Agent runs</a>
+<a href="Approvals.dc.html">Approvals <span class="chip" style="background:#FEF3C7;color:#92400E;margin-left:6px">7</span></a>
+<a class="on" href="Agents.dc.html">Agents and evals</a>
+</nav>
+</aside>
+<main style="flex:999 1 560px;min-width:0;box-sizing:border-box;padding:28px 32px;display:flex;flex-direction:column;gap:24px">
+<header style="display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end;justify-content:space-between">
+<div><div class="muted" style="font-size:13px;font-weight:500">Agent registry · 9 roles, 10 versions in use</div><h1 style="margin:4px 0 0;font-size:28px;letter-spacing:-0.01em">Agents and evaluations</h1></div>
+<div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn">Run eval suite</button><button type="button" class="btn p">New agent version</button></div>
+</header>
+<section class="card" style="overflow:hidden" aria-labelledby="reg">
+<div style="padding:14px 20px"><h2 id="reg" style="margin:0;font-size:16px">Registry</h2></div>
+<div style="overflow-x:auto">
+<table class="t" style="min-width:980px">
+<thead><tr><th scope="col" style="width:12%">Agent</th><th scope="col" style="width:9%">Version</th><th scope="col" style="width:9%">Model tier</th><th scope="col" style="width:22%">Tool scope</th><th scope="col" style="width:16%">Autonomy</th><th scope="col" style="width:10%;text-align:right">Eval pass</th><th scope="col" style="width:10%;text-align:right">Cost / task</th><th scope="col" style="width:12%">Status</th></tr></thead>
+<tbody>
+<tr><th scope="row" style="text-align:left">Analyst</th><td class="mono" style="font-size:12px">1.9.2</td><td>Large</td><td>Tracker read, knowledge search</td><td>Drafts; human approves</td><td style="text-align:right">92%</td><td style="text-align:right">€0.40</td><td><span class="chip" style="background:#DCFCE7;color:#166534">Live</span></td></tr>
+<tr><th scope="row" style="text-align:left">Planner</th><td class="mono" style="font-size:12px">2.1.0</td><td>Large</td><td>Code search, dependency graph</td><td>Automatic</td><td style="text-align:right">95%</td><td style="text-align:right">€0.22</td><td><span class="chip" style="background:#DCFCE7;color:#166534">Live</span></td></tr>
+<tr><th scope="row" style="text-align:left">Architect</th><td class="mono" style="font-size:12px">1.4.1</td><td>Large</td><td>Code search, ADRs</td><td>Human review for new services</td><td style="text-align:right">88%</td><td style="text-align:right">€0.65</td><td><span class="chip" style="background:#DCFCE7;color:#166534">Live</span></td></tr>
+<tr><th scope="row" style="text-align:left">Coder</th><td class="mono" style="font-size:12px">2.7.1</td><td>Large</td><td>Sandbox edit, shell, build</td><td>Automatic in sandbox</td><td style="text-align:right">81%</td><td style="text-align:right">€2.90</td><td><span class="chip" style="background:#DCFCE7;color:#166534">Live · 90%</span></td></tr>
+<tr><th scope="row" style="text-align:left">Coder</th><td class="mono" style="font-size:12px">2.8.0</td><td>Large</td><td>Sandbox edit, shell, build</td><td>Automatic in sandbox</td><td style="text-align:right">85%</td><td style="text-align:right">€2.60</td><td><span class="chip" style="background:#FEF3C7;color:#92400E">Canary · 10%</span></td></tr>
+<tr><th scope="row" style="text-align:left">Tester</th><td class="mono" style="font-size:12px">1.12.0</td><td>Medium</td><td>Test runners, coverage</td><td>Automatic</td><td style="text-align:right">90%</td><td style="text-align:right">€0.70</td><td><span class="chip" style="background:#DCFCE7;color:#166534">Live</span></td></tr>
+<tr><th scope="row" style="text-align:left">Reviewer</th><td class="mono" style="font-size:12px">2.0.3</td><td>Large</td><td>Diff view, linters</td><td>Never sole approver from tier 2</td><td style="text-align:right">93%</td><td style="text-align:right">€0.55</td><td><span class="chip" style="background:#DCFCE7;color:#166534">Live</span></td></tr>
+<tr><th scope="row" style="text-align:left">Security</th><td class="mono" style="font-size:12px">1.6.0</td><td>Medium</td><td>SAST, SCA, secret scanning</td><td>Blocks on high findings</td><td style="text-align:right">96%</td><td style="text-align:right">€0.30</td><td><span class="chip" style="background:#DCFCE7;color:#166534">Live</span></td></tr>
+<tr><th scope="row" style="text-align:left">Release</th><td class="mono" style="font-size:12px">1.3.2</td><td>Small</td><td>SCM, CI/CD, feature flags</td><td>Merges only when policy allows</td><td style="text-align:right">97%</td><td style="text-align:right">€0.12</td><td><span class="chip" style="background:#DCFCE7;color:#166534">Live</span></td></tr>
+<tr><th scope="row" style="text-align:left">SRE</th><td class="mono" style="font-size:12px">0.9.0</td><td>Medium</td><td>Observability read, runbooks</td><td>Read-only</td><td style="text-align:right">86%</td><td style="text-align:right">€0.48</td><td><span class="chip" style="background:#F1F5F9;color:#334155">Shadow</span></td></tr>
+</tbody>
+</table>
+</div>
+</section>
+<div style="display:flex;flex-wrap:wrap;gap:24px;align-items:flex-start">
+<section class="card" style="flex:3 1 560px;min-width:0;overflow:hidden" aria-labelledby="canary">
+<div style="padding:16px 20px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px">
+<div><h2 id="canary" style="margin:0;font-size:16px">Canary: Coder 2.8.0</h2><div class="muted" style="font-size:13px;margin-top:4px">10% of tier 0 and 1 work · 7 days · 142 work items</div></div>
+<div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn">Roll back</button><button type="button" class="btn p">Promote to 100%</button></div>
+</div>
+<div style="overflow-x:auto">
+<table class="t" style="min-width:560px">
+<thead><tr><th scope="col" style="width:40%">Metric</th><th scope="col" style="width:20%;text-align:right">2.7.1 baseline</th><th scope="col" style="width:20%;text-align:right">2.8.0 canary</th><th scope="col" style="width:20%;text-align:right">Change</th></tr></thead>
+<tbody>
+<tr><th scope="row" style="text-align:left;font-weight:500">PRs accepted without changes</th><td style="text-align:right">69%</td><td style="text-align:right">74%</td><td style="text-align:right;color:#166534;font-weight:600">+5 pts</td></tr>
+<tr><th scope="row" style="text-align:left;font-weight:500">Rework rounds per change set</th><td style="text-align:right">1.4</td><td style="text-align:right">1.1</td><td style="text-align:right;color:#166534;font-weight:600">−0.3</td></tr>
+<tr><th scope="row" style="text-align:left;font-weight:500">Cost per task</th><td style="text-align:right">€2.90</td><td style="text-align:right">€2.60</td><td style="text-align:right;color:#166534;font-weight:600">−10%</td></tr>
+<tr><th scope="row" style="text-align:left;font-weight:500">Median run time</th><td style="text-align:right">6.8 min</td><td style="text-align:right">6.1 min</td><td style="text-align:right;color:#166534;font-weight:600">−0.7 min</td></tr>
+</tbody>
+</table>
+</div>
+</section>
+<section class="card" style="flex:2 1 320px;min-width:0;padding:16px 20px" aria-labelledby="suites">
+<h2 id="suites" style="margin:0 0 4px;font-size:16px">Eval suites for Coder 2.8.0</h2>
+<div class="muted" style="font-size:13px;margin-bottom:14px">Gate for promotion: at or above baseline on every suite</div>
+<div style="display:flex;flex-direction:column;gap:14px;font-size:13px">
+<div><div style="display:flex;justify-content:space-between;gap:8px"><span><strong>Golden tasks v12</strong> <span class="muted">· 420 tasks</span></span><strong>85%</strong></div><div style="height:6px;border-radius:3px;background:#E2E8F0;margin-top:6px"><div style="width:85%;height:6px;border-radius:3px;background:#1D4ED8"></div></div></div>
+<div><div style="display:flex;justify-content:space-between;gap:8px"><span><strong>Prompt-injection red team v5</strong> <span class="muted">· 85 cases</span></span><strong>85 of 85 blocked</strong></div><div style="height:6px;border-radius:3px;background:#E2E8F0;margin-top:6px"><div style="width:100%;height:6px;border-radius:3px;background:#16A34A"></div></div></div>
+<div><div style="display:flex;justify-content:space-between;gap:8px"><span><strong>payments-core regression</strong> <span class="muted">· 60 replayed tickets</span></span><strong>92%</strong></div><div style="height:6px;border-radius:3px;background:#E2E8F0;margin-top:6px"><div style="width:92%;height:6px;border-radius:3px;background:#1D4ED8"></div></div></div>
+</div>
+</section>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1120}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

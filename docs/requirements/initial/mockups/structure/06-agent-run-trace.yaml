@@ -1,0 +1,64 @@
+- complementary:
+  - text: Agentic Factory Platform console
+  - navigation "Main":
+    - link "Dashboard":
+      - /url: Main.dc.html
+    - link "Projects":
+      - /url: Projects.dc.html
+    - link "Workflows":
+      - /url: WorkflowEditor.dc.html
+    - link "Iterations":
+      - /url: Iteration.dc.html
+    - link "Work items":
+      - /url: WorkItem.dc.html
+    - link "Agent runs":
+      - /url: RunTrace.dc.html
+    - link "Approvals 7":
+      - /url: Approvals.dc.html
+    - link "Agents and evals":
+      - /url: Agents.dc.html
+- main:
+  - navigation "Breadcrumb":
+    - link "WI-2391":
+      - /url: WorkItem.dc.html
+    - text: / T-4 Retries and idempotency
+  - heading "Run R-88123 · Coder agent" [level=1]
+  - text: Coder v2.7.1 Completed sandbox sbx-7f3a · destroyed
+  - button "Download trace"
+  - button "Replay run"
+  - region "Run figures": Duration 6 min 42 s Tokens in · out 182k · 21k Cost €3.12 of €6.00 Tool calls 34 1 denied Model calls 19 41% cache hits
+  - region "Steps":
+    - heading "Steps" [level=2]
+    - list:
+      - listitem:
+        - button "0:00 Context Context pack built for task T-4 12 files"
+      - listitem:
+        - button "0:04 Model Plan the change 9.8k tok"
+      - listitem:
+        - button "0:09 Tool read_file payouts/adapter.ts"
+      - listitem:
+        - button "0:31 Tool edit_file payouts/adapter.ts +42 −7"
+      - listitem:
+        - button "1:12 Tool run_tests services/payouts 2 failing"
+      - listitem:
+        - button "1:20 Model Analyse the failing tests 7.1k tok"
+      - listitem:
+        - 'button "1:44 Policy Denied: network call to the bank sandbox Denied" [pressed]'
+      - listitem:
+        - button "2:05 Tool edit_file payouts/retry.ts +18 −3"
+      - listitem:
+        - button "3:51 Tool run_tests services/payouts 38 passing"
+      - listitem:
+        - button "6:40 Artifact Change set proposed to the orchestrator cs-4410"
+  - complementary "Step detail":
+    - text: Step 7 · Policy
+    - 'heading "Denied: network call to the bank sandbox" [level=2]'
+    - term: Tool
+    - definition: http_request
+    - term: Rule
+    - definition: egress.default-deny
+    - term: Reason
+    - definition: Coder role has no network scope
+    - term: Agent response
+    - definition: Switched to the recorded bank stub
+    - text: "http_request({ \"method\": \"POST\", \"url\": \"https://sandbox.bank.example/payouts\" }) → DENY egress.default-deny (role: coder)"

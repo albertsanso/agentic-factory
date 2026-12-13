@@ -1,0 +1,135 @@
+- complementary:
+  - text: Agentic Factory Platform console
+  - navigation "Main":
+    - link "Dashboard":
+      - /url: Main.dc.html
+    - link "Projects":
+      - /url: Projects.dc.html
+    - link "Workflows":
+      - /url: WorkflowEditor.dc.html
+    - link "Iterations":
+      - /url: Iteration.dc.html
+    - link "Work items":
+      - /url: WorkItem.dc.html
+    - link "Agent runs":
+      - /url: RunTrace.dc.html
+    - link "Approvals 7":
+      - /url: Approvals.dc.html
+    - link "Agents and evals":
+      - /url: Agents.dc.html
+- main:
+  - navigation "Breadcrumb":
+    - link "payments-core":
+      - /url: Projects.dc.html
+    - text: /
+    - link "Iteration 14":
+      - /url: Iteration.dc.html
+    - text: / REQ-112
+  - heading "WI-2391 Add SEPA instant payouts" [level=1]
+  - text: Feature Tier 3 Regulated 3.2.0 Verifying
+  - button "Pause"
+  - 'button "Open PR #4821"'
+  - list "Lifecycle":
+    - listitem: Received
+    - listitem: Spec approved
+    - listitem: Risk analysis
+    - listitem: Planned
+    - listitem: Implemented
+    - listitem: Verifying
+    - listitem: Merge approval
+    - listitem: Release
+    - listitem: Post-deploy check
+  - region "Specification v3":
+    - heading "Specification v3" [level=2]
+    - text: Implements REQ-112 · signed 3 Jan
+    - paragraph: Merchants can request a payout that settles through SEPA Instant. Payouts need strong customer authentication, are idempotent by request key, and expose their status through the payouts API.
+    - heading "Acceptance criteria" [level=3]
+    - list:
+      - listitem: AC-1 A payout under €100,000 settles in under 10 seconds 6 tests passing
+      - listitem: AC-2 A payout is rejected when authentication fails 4 tests passing
+      - listitem: AC-3 A repeated request key returns the first result 3 tests passing
+      - listitem: AC-4 Status shows in the API within 1 s of settlement 2 tests pending
+  - region "Plan and runs":
+    - heading "Plan and runs" [level=2]
+    - table:
+      - rowgroup:
+        - row "Task Agent Status Run Cost":
+          - columnheader "Task"
+          - columnheader "Agent"
+          - columnheader "Status"
+          - columnheader "Run"
+          - columnheader "Cost"
+      - rowgroup:
+        - row "T-1 Payout domain model Coder Done R-88102 €1.80":
+          - rowheader "T-1 Payout domain model"
+          - cell "Coder"
+          - cell "Done"
+          - cell "R-88102"
+          - cell "€1.80"
+        - row "T-2 Bank gateway adapter Coder Done R-88117 €3.40":
+          - rowheader "T-2 Bank gateway adapter"
+          - cell "Coder"
+          - cell "Done"
+          - cell "R-88117"
+          - cell "€3.40"
+        - row "T-3 Authentication check Coder Done R-88120 €2.10":
+          - rowheader "T-3 Authentication check"
+          - cell "Coder"
+          - cell "Done"
+          - cell "R-88120"
+          - cell "€2.10"
+        - row "T-4 Retries and idempotency Coder In review R-88123 €3.12":
+          - rowheader "T-4 Retries and idempotency"
+          - cell "Coder"
+          - cell "In review"
+          - cell "R-88123":
+            - link "R-88123":
+              - /url: RunTrace.dc.html
+          - cell "€3.12"
+        - row "T-5 Acceptance tests from criteria Tester Running R-88131 €0.95":
+          - rowheader "T-5 Acceptance tests from criteria"
+          - cell "Tester"
+          - cell "Running"
+          - cell "R-88131"
+          - cell "€0.95"
+  - region "Gates":
+    - heading "Gates" [level=2]
+    - list:
+      - listitem:
+        - strong: Spec approval
+        - text: Signed Marta García · 3 Jan, 10:42
+      - listitem:
+        - strong: Risk analysis
+        - text: Approved Jordi Puig, QA lead · 3 Jan, 15:10
+      - listitem:
+        - strong: Merge approval
+        - text: Next Code owner who is not the author ·
+        - link "open":
+          - /url: Approvals.dc.html
+      - listitem:
+        - strong: Release sign-off
+        - text: Not started Release manager and QA lead
+  - region "Traceability":
+    - heading "Traceability" [level=2]
+    - list:
+      - listitem:
+        - strong: REQ-112 v3
+        - text: · SEPA instant payouts
+      - listitem:
+        - strong: 4 acceptance criteria
+        - text: · 3 covered
+      - listitem:
+        - strong: WI-2391
+        - text: · 5 runs, 1 change set
+      - listitem:
+        - strong: "PR #4821"
+        - text: · CI green
+      - listitem:
+        - strong: 15 tests
+        - text: · 13 passing, 2 pending
+      - listitem: Deployment · not yet
+  - region "Budget":
+    - heading "Budget" [level=2]
+    - text: Spent
+    - strong: €14.20 of €40.00
+    - paragraph: Includes spec, risk analysis and review runs.

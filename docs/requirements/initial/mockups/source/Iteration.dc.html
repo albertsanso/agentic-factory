@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Iteration planning</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;font-family:Inter,system-ui,sans-serif;color:#0F172A;background:#F6F7F9}
+a{color:#1D4ED8}a:hover{color:#1E3A8A}
+.nav a{display:block;padding:9px 12px;border-radius:8px;color:#334155;text-decoration:none;font-size:14px;font-weight:500}
+.nav a:hover{background:#EEF2F7;color:#0F172A}
+.nav a.on{background:#E8EEFF;color:#1D4ED8;font-weight:600}
+.card{background:#fff;border:1px solid #E2E8F0;border-radius:12px}
+.chip{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:600;line-height:18px;white-space:nowrap}
+.btn{display:inline-flex;align-items:center;min-height:40px;padding:0 16px;border-radius:8px;font:600 14px Inter,sans-serif;text-decoration:none;border:1px solid #CBD5E1;background:#fff;color:#0F172A;cursor:pointer;box-sizing:border-box}
+.btn.p{background:#1D4ED8;border-color:#1D4ED8;color:#fff}
+.mono{font-family:'JetBrains Mono',monospace}
+.muted{color:#475569}
+.t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip;font-size:13px}
+.t th{text-align:left;font-weight:600;color:#475569;font-size:12px;padding:10px 12px;border-bottom:1px solid #E2E8F0;background:#F8FAFC}
+.t td{padding:11px 12px;border-bottom:1px solid #EEF2F6;vertical-align:middle}
+.t tbody tr:last-child td{border-bottom:0}
+</style>
+</helmet>
+<div style="display:flex;flex-wrap:wrap;min-height:100vh">
+<aside style="flex:1 1 232px;box-sizing:border-box;padding:20px 14px;background:#fff;border-right:1px solid #E2E8F0;display:flex;flex-direction:column;gap:20px">
+<div style="display:flex;align-items:center;gap:10px;padding:4px 8px"><svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect x="1" y="1" width="26" height="26" rx="7" fill="#1D4ED8"></rect><path d="M7 18l4-8 4 6 3-4 3 6" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"></path></svg><div><div style="font-weight:700;font-size:15px">Agentic Factory</div><div class="muted" style="font-size:12px">Platform console</div></div></div>
+<nav class="nav" aria-label="Main" style="display:flex;flex-direction:column;gap:2px">
+<a href="Main.dc.html">Dashboard</a>
+<a href="Projects.dc.html">Projects</a>
+<a href="WorkflowEditor.dc.html">Workflows</a>
+<a class="on" href="Iteration.dc.html">Iterations</a>
+<a href="WorkItem.dc.html">Work items</a>
+<a href="RunTrace.dc.html">Agent runs</a>
+<a href="Approvals.dc.html">Approvals <span class="chip" style="background:#FEF3C7;color:#92400E;margin-left:6px">7</span></a>
+<a href="Agents.dc.html">Agents and evals</a>
+</nav>
+</aside>
+<main style="flex:999 1 560px;min-width:0;box-sizing:border-box;padding:28px 32px;display:flex;flex-direction:column;gap:24px">
+<header style="display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end;justify-content:space-between">
+<div>
+<nav aria-label="Breadcrumb" class="muted" style="font-size:13px"><a href="Projects.dc.html" style="color:#475569">payments-core</a> / Iterations</nav>
+<h1 style="margin:6px 0 8px;font-size:28px;letter-spacing:-0.01em">Iteration 14 · planning</h1>
+<div style="display:flex;gap:6px;flex-wrap:wrap"><span class="chip" style="background:#F1F5F9;color:#334155">Planned</span><span class="chip" style="background:#F1F5F9;color:#334155">Timeboxed · 2 weeks</span><span class="chip" style="background:#F1F5F9;color:#334155">6–19 Jan 2027</span><span class="chip" style="background:#EDE9FE;color:#5B21B6">Scope needs signed approval</span></div>
+</div>
+<div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn">Ask Planner to re-plan</button><a class="btn p" href="Approvals.dc.html">Submit scope for approval</a></div>
+</header>
+<label style="display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600;max-width:720px">Iteration goal<input value="Launch SEPA instant payouts to pilot merchants" style="font:400 15px Inter,sans-serif;padding:11px 12px;border:1px solid #CBD5E1;border-radius:8px;background:#fff"></label>
+<section aria-label="Capacity" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px">
+<div class="card" style="padding:16px 18px"><div style="display:flex;justify-content:space-between;font-size:13px"><span class="muted">Human review time</span><strong>46 of 60 h</strong></div><div style="height:8px;border-radius:4px;background:#E2E8F0;margin-top:10px"><div style="width:77%;height:8px;border-radius:4px;background:#1D4ED8"></div></div></div>
+<div class="card" style="padding:16px 18px"><div style="display:flex;justify-content:space-between;font-size:13px"><span class="muted">Agent budget</span><strong>€620 of €800</strong></div><div style="height:8px;border-radius:4px;background:#E2E8F0;margin-top:10px"><div style="width:78%;height:8px;border-radius:4px;background:#1D4ED8"></div></div></div>
+<div class="card" style="padding:16px 18px"><div style="display:flex;justify-content:space-between;font-size:13px"><span class="muted">Requirements</span><strong>6 committed · 2 deferred</strong></div><div style="height:8px;border-radius:4px;background:#E2E8F0;margin-top:10px"><div style="width:75%;height:8px;border-radius:4px;background:#1D4ED8"></div></div></div>
+</section>
+<div role="status" style="display:flex;gap:12px;align-items:flex-start;padding:14px 16px;border-radius:10px;background:#EFF4FF;border:1px solid #C7D7FE;font-size:14px;line-height:1.5"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" style="flex:none;margin-top:1px"><circle cx="10" cy="10" r="8" stroke="#1D4ED8" stroke-width="1.6" fill="none"></circle><path d="M10 9v5M10 6.2v.1" stroke="#1D4ED8" stroke-width="1.8" stroke-linecap="round"></path></svg><div><strong>Planner proposal:</strong> 6 requirements fit the capacity. REQ-118 is deferred because it depends on the bank sandbox certificate, which is not ready; REQ-121 is deferred to stay within the agent budget.</div></div>
+<div style="display:flex;flex-wrap:wrap;gap:24px;align-items:flex-start">
+<section class="card" style="flex:1 1 480px;min-width:0;overflow:hidden" aria-labelledby="backlog">
+<div style="padding:14px 18px;display:flex;justify-content:space-between;align-items:center"><h2 id="backlog" style="margin:0;font-size:16px">Backlog</h2><span class="muted" style="font-size:12px">Sorted by priority</span></div>
+<div style="overflow-x:auto">
+<table class="t" style="min-width:520px">
+<thead><tr><th scope="col" style="width:44%">Requirement</th><th scope="col" style="width:14%">Level</th><th scope="col" style="width:14%">Priority</th><th scope="col" style="width:12%">Est.</th><th scope="col" style="width:16%"><span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Action</span></th></tr></thead>
+<tbody>
+<tr><th scope="row" style="text-align:left;font-weight:500"><span class="mono muted" style="font-size:12px">REQ-118</span> Payout status webhooks</th><td>Feature</td><td>High</td><td>3 WI</td><td><span class="chip" style="background:#FEF3C7;color:#92400E">Deferred</span></td></tr>
+<tr><th scope="row" style="text-align:left;font-weight:500"><span class="mono muted" style="font-size:12px">REQ-121</span> Monthly payout statements</th><td>Story</td><td>Medium</td><td>2 WI</td><td><span class="chip" style="background:#FEF3C7;color:#92400E">Deferred</span></td></tr>
+<tr><th scope="row" style="text-align:left;font-weight:500"><span class="mono muted" style="font-size:12px">REQ-124</span> Payout limits per merchant</th><td>Story</td><td>Medium</td><td>2 WI</td><td><button type="button" class="btn" style="min-height:32px;padding:0 10px;font-size:13px">Add</button></td></tr>
+<tr><th scope="row" style="text-align:left;font-weight:500"><span class="mono muted" style="font-size:12px">REQ-127</span> Fee breakdown in the API</th><td>Story</td><td>Low</td><td>1 WI</td><td><button type="button" class="btn" style="min-height:32px;padding:0 10px;font-size:13px">Add</button></td></tr>
+<tr><th scope="row" style="text-align:left;font-weight:500"><span class="mono muted" style="font-size:12px">REQ-130</span> Retry view for failed payouts</th><td>Feature</td><td>Low</td><td>4 WI</td><td><button type="button" class="btn" style="min-height:32px;padding:0 10px;font-size:13px">Add</button></td></tr>
+</tbody>
+</table>
+</div>
+</section>
+<section class="card" style="flex:1 1 480px;min-width:0;overflow:hidden" aria-labelledby="scope">
+<div style="padding:14px 18px;display:flex;justify-content:space-between;align-items:center"><h2 id="scope" style="margin:0;font-size:16px">Committed scope</h2><span class="muted" style="font-size:12px">Each requirement splits into work items</span></div>
+<div style="overflow-x:auto">
+<table class="t" style="min-width:520px">
+<thead><tr><th scope="col" style="width:52%">Requirement</th><th scope="col" style="width:16%">Work items</th><th scope="col" style="width:16%">Criteria</th><th scope="col" style="width:16%">Version</th></tr></thead>
+<tbody>
+<tr><th scope="row" style="text-align:left;font-weight:500"><a href="WorkItem.dc.html" style="text-decoration:none"><span class="mono muted" style="font-size:12px">REQ-112</span> SEPA instant payouts</a></th><td>4</td><td>4</td><td>v3</td></tr>
+<tr><th scope="row" style="text-align:left;font-weight:500"><span class="mono muted" style="font-size:12px">REQ-113</span> Payout reconciliation report</th><td>2</td><td>3</td><td>v1</td></tr>
+<tr><th scope="row" style="text-align:left;font-weight:500"><span class="mono muted" style="font-size:12px">REQ-115</span> Strong authentication for payouts</th><td>3</td><td>5</td><td>v2</td></tr>
+<tr><th scope="row" style="text-align:left;font-weight:500"><span class="mono muted" style="font-size:12px">REQ-116</span> Audit log export</th><td>1</td><td>2</td><td>v1</td></tr>
+<tr><th scope="row" style="text-align:left;font-weight:500"><span class="mono muted" style="font-size:12px">REQ-119</span> Sanctions screening hook</th><td>2</td><td>3</td><td>v1</td></tr>
+<tr><th scope="row" style="text-align:left;font-weight:500"><span class="mono muted" style="font-size:12px">REQ-109</span> Payout notification emails <span class="chip" style="background:#F1F5F9;color:#334155">Carried over</span></th><td>1</td><td>2</td><td>v2</td></tr>
+</tbody>
+</table>
+</div>
+</section>
+</div>
+<section class="card" style="overflow:hidden" aria-labelledby="prev">
+<div style="padding:14px 18px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><h2 id="prev" style="margin:0;font-size:16px">Iteration 13 report · traceability</h2><div style="display:flex;gap:16px;font-size:13px;flex-wrap:wrap"><span><strong>7 of 9</strong> <span class="muted">requirements delivered</span></span><span><strong>41 of 44</strong> <span class="muted">criteria covered by passing tests</span></span><span><strong>€1,840</strong> <span class="muted">agent cost</span></span></div></div>
+<div style="overflow-x:auto">
+<table class="t" style="min-width:760px">
+<thead><tr><th scope="col" style="width:30%">Requirement</th><th scope="col" style="width:12%">Criteria</th><th scope="col" style="width:12%">Work items</th><th scope="col" style="width:10%">PRs</th><th scope="col" style="width:16%">Tests</th><th scope="col" style="width:20%">Status</th></tr></thead>
+<tbody>
+<tr><th scope="row" style="text-align:left;font-weight:500"><span class="mono muted" style="font-size:12px">REQ-104</span> Payout API v2</th><td>4 of 4</td><td>3</td><td>3</td><td>27 passing</td><td><span class="chip" style="background:#DCFCE7;color:#166534">Verified</span></td></tr>
+<tr><th scope="row" style="text-align:left;font-weight:500"><span class="mono muted" style="font-size:12px">REQ-107</span> Merchant onboarding checks</th><td>3 of 3</td><td>2</td><td>2</td><td>15 passing</td><td><span class="chip" style="background:#DCFCE7;color:#166534">Verified</span></td></tr>
+<tr><th scope="row" style="text-align:left;font-weight:500"><span class="mono muted" style="font-size:12px">REQ-109</span> Payout notification emails</th><td>2 of 4</td><td>2</td><td>1</td><td>9 passing, 2 pending</td><td><span class="chip" style="background:#FEF3C7;color:#92400E">Partially delivered</span></td></tr>
+</tbody>
+</table>
+</div>
+</section>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1180}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

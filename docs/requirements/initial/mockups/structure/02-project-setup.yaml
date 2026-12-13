@@ -1,0 +1,108 @@
+- complementary:
+  - text: Agentic Factory Platform console
+  - navigation "Main":
+    - link "Dashboard":
+      - /url: Main.dc.html
+    - link "Projects":
+      - /url: Projects.dc.html
+    - link "Workflows":
+      - /url: WorkflowEditor.dc.html
+    - link "Iterations":
+      - /url: Iteration.dc.html
+    - link "Work items":
+      - /url: WorkItem.dc.html
+    - link "Agent runs":
+      - /url: RunTrace.dc.html
+    - link "Approvals 7":
+      - /url: Approvals.dc.html
+    - link "Agents and evals":
+      - /url: Agents.dc.html
+- main:
+  - navigation "Breadcrumb":
+    - link "Projects":
+      - /url: Main.dc.html
+    - text: / New project
+  - heading "Set up payments-core" [level=1]
+  - list "Setup steps":
+    - listitem: 1 · Basics
+    - listitem: 2 · Workflow template
+    - listitem: 3 · Repositories and approvers
+    - listitem: 4 · Iterations
+    - listitem: 5 · Review
+  - region "Choose a workflow template":
+    - heading "Choose a workflow template" [level=2]
+    - paragraph: The template sets stages, agents, human gates and autonomy. You can adjust it for this project in the next step.
+    - button "Simple Low risk Internal tools, prototypes, docs and low-risk services. Stages 4 Human gates Merge from tier 2 Agent autonomy High Iterations Optional":
+      - text: Simple Low risk Internal tools, prototypes, docs and low-risk services. Stages
+      - strong: "4"
+      - text: Human gates
+      - strong: Merge from tier 2
+      - text: Agent autonomy
+      - strong: High
+      - text: Iterations
+      - strong: Optional
+    - button "Standard Complex Product teams and features that touch several services. Stages 9 Human gates Spec, design, merge Agent autonomy Medium Iterations Timeboxed":
+      - text: Standard Complex Product teams and features that touch several services. Stages
+      - strong: "9"
+      - text: Human gates
+      - strong: Spec, design, merge
+      - text: Agent autonomy
+      - strong: Medium
+      - text: Iterations
+      - strong: Timeboxed
+    - button "Regulated Human gates Medical, financial, safety-critical or audited systems. Stages 12 Human gates Every stage, signed Agent autonomy Low Iterations Mandatory" [pressed]:
+      - text: Regulated Human gates Medical, financial, safety-critical or audited systems. Stages
+      - strong: "12"
+      - text: Human gates
+      - strong: Every stage, signed
+      - text: Agent autonomy
+      - strong: Low
+      - text: Iterations
+      - strong: Mandatory
+    - button "Custom Inherits Start from a base template and adjust stages, gates, agents or budgets. Stages Inherited Human gates Never below floor Agent autonomy As configured Iterations As configured":
+      - text: Custom Inherits Start from a base template and adjust stages, gates, agents or budgets. Stages
+      - strong: Inherited
+      - text: Human gates
+      - strong: Never below floor
+      - text: Agent autonomy
+      - strong: As configured
+      - text: Iterations
+      - strong: As configured
+  - region "Risk class and project settings":
+    - heading "Risk class and project settings" [level=2]
+    - group "Risk class":
+      - text: Risk class
+      - radio "Low"
+      - text: Low
+      - radio "Medium"
+      - text: Medium
+      - radio "High · regulated data" [checked]
+      - text: High · regulated data
+    - text: Spec approver
+    - textbox "Spec approver": Product owner · Marta García
+    - text: Merge approvers
+    - textbox "Merge approvers": Code owners · payments team
+    - text: Release approvers
+    - textbox "Release approvers": Release manager, QA lead
+    - text: Budget per work item
+    - textbox "Budget per work item": €40
+    - alert:
+      - strong: Can't remove the merge gate.
+      - text: Human merge approval is mandatory for risk class High. You can add gates, but not go below this floor.
+  - complementary "Template summary":
+    - text: Selected
+    - heading "Regulated" [level=2]
+    - text: Template version
+    - combobox "Template version":
+      - option "(latest)" [selected]
+    - heading "What it enforces" [level=3]
+    - list:
+      - listitem: Signed human approval at every stage boundary
+      - listitem: "Separation of duties: authors never approve"
+      - listitem: Scope frozen per iteration; change control for changes
+      - listitem: Traceability matrix and audit pack per release
+    - paragraph: Work already running keeps the version it started with. A project can switch template only between iterations.
+    - link "Back":
+      - /url: Main.dc.html
+    - link "Continue to workflow editor":
+      - /url: WorkflowEditor.dc.html

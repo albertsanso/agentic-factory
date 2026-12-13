@@ -1,0 +1,168 @@
+- complementary:
+  - text: Agentic Factory Platform console
+  - navigation "Main":
+    - link "Dashboard":
+      - /url: Main.dc.html
+    - link "Projects":
+      - /url: Projects.dc.html
+    - link "Workflows":
+      - /url: WorkflowEditor.dc.html
+    - link "Iterations":
+      - /url: Iteration.dc.html
+    - link "Work items":
+      - /url: WorkItem.dc.html
+    - link "Agent runs":
+      - /url: RunTrace.dc.html
+    - link "Approvals 7":
+      - /url: Approvals.dc.html
+    - link "Agents and evals":
+      - /url: Agents.dc.html
+- main:
+  - navigation "Breadcrumb":
+    - link "payments-core":
+      - /url: Projects.dc.html
+    - text: / Iterations
+  - heading "Iteration 14 · planning" [level=1]
+  - text: Planned Timeboxed · 2 weeks 6–19 Jan 2027 Scope needs signed approval
+  - button "Ask Planner to re-plan"
+  - link "Submit scope for approval":
+    - /url: Approvals.dc.html
+  - text: Iteration goal
+  - textbox "Iteration goal": Launch SEPA instant payouts to pilot merchants
+  - region "Capacity":
+    - text: Human review time
+    - strong: 46 of 60 h
+    - text: Agent budget
+    - strong: €620 of €800
+    - text: Requirements
+    - strong: 6 committed · 2 deferred
+  - status:
+    - strong: "Planner proposal:"
+    - text: 6 requirements fit the capacity. REQ-118 is deferred because it depends on the bank sandbox certificate, which is not ready; REQ-121 is deferred to stay within the agent budget.
+  - region "Backlog":
+    - heading "Backlog" [level=2]
+    - text: Sorted by priority
+    - table:
+      - rowgroup:
+        - row "Requirement Level Priority Est. Action":
+          - columnheader "Requirement"
+          - columnheader "Level"
+          - columnheader "Priority"
+          - columnheader "Est."
+          - columnheader "Action"
+      - rowgroup:
+        - row "REQ-118 Payout status webhooks Feature High 3 WI Deferred":
+          - rowheader "REQ-118 Payout status webhooks"
+          - cell "Feature"
+          - cell "High"
+          - cell "3 WI"
+          - cell "Deferred"
+        - row "REQ-121 Monthly payout statements Story Medium 2 WI Deferred":
+          - rowheader "REQ-121 Monthly payout statements"
+          - cell "Story"
+          - cell "Medium"
+          - cell "2 WI"
+          - cell "Deferred"
+        - row "REQ-124 Payout limits per merchant Story Medium 2 WI Add":
+          - rowheader "REQ-124 Payout limits per merchant"
+          - cell "Story"
+          - cell "Medium"
+          - cell "2 WI"
+          - cell "Add":
+            - button "Add"
+        - row "REQ-127 Fee breakdown in the API Story Low 1 WI Add":
+          - rowheader "REQ-127 Fee breakdown in the API"
+          - cell "Story"
+          - cell "Low"
+          - cell "1 WI"
+          - cell "Add":
+            - button "Add"
+        - row "REQ-130 Retry view for failed payouts Feature Low 4 WI Add":
+          - rowheader "REQ-130 Retry view for failed payouts"
+          - cell "Feature"
+          - cell "Low"
+          - cell "4 WI"
+          - cell "Add":
+            - button "Add"
+  - region "Committed scope":
+    - heading "Committed scope" [level=2]
+    - text: Each requirement splits into work items
+    - table:
+      - rowgroup:
+        - row "Requirement Work items Criteria Version":
+          - columnheader "Requirement"
+          - columnheader "Work items"
+          - columnheader "Criteria"
+          - columnheader "Version"
+      - rowgroup:
+        - row "REQ-112 SEPA instant payouts 4 4 v3":
+          - rowheader "REQ-112 SEPA instant payouts":
+            - link "REQ-112 SEPA instant payouts":
+              - /url: WorkItem.dc.html
+          - cell "4"
+          - cell "4"
+          - cell "v3"
+        - row "REQ-113 Payout reconciliation report 2 3 v1":
+          - rowheader "REQ-113 Payout reconciliation report"
+          - cell "2"
+          - cell "3"
+          - cell "v1"
+        - row "REQ-115 Strong authentication for payouts 3 5 v2":
+          - rowheader "REQ-115 Strong authentication for payouts"
+          - cell "3"
+          - cell "5"
+          - cell "v2"
+        - row "REQ-116 Audit log export 1 2 v1":
+          - rowheader "REQ-116 Audit log export"
+          - cell "1"
+          - cell "2"
+          - cell "v1"
+        - row "REQ-119 Sanctions screening hook 2 3 v1":
+          - rowheader "REQ-119 Sanctions screening hook"
+          - cell "2"
+          - cell "3"
+          - cell "v1"
+        - row "REQ-109 Payout notification emails Carried over 1 2 v2":
+          - rowheader "REQ-109 Payout notification emails Carried over"
+          - cell "1"
+          - cell "2"
+          - cell "v2"
+  - region "Iteration 13 report · traceability":
+    - heading "Iteration 13 report · traceability" [level=2]
+    - strong: 7 of 9
+    - text: requirements delivered
+    - strong: 41 of 44
+    - text: criteria covered by passing tests
+    - strong: €1,840
+    - text: agent cost
+    - table:
+      - rowgroup:
+        - row "Requirement Criteria Work items PRs Tests Status":
+          - columnheader "Requirement"
+          - columnheader "Criteria"
+          - columnheader "Work items"
+          - columnheader "PRs"
+          - columnheader "Tests"
+          - columnheader "Status"
+      - rowgroup:
+        - row "REQ-104 Payout API v2 4 of 4 3 3 27 passing Verified":
+          - rowheader "REQ-104 Payout API v2"
+          - cell "4 of 4"
+          - cell "3"
+          - cell "3"
+          - cell "27 passing"
+          - cell "Verified"
+        - row "REQ-107 Merchant onboarding checks 3 of 3 2 2 15 passing Verified":
+          - rowheader "REQ-107 Merchant onboarding checks"
+          - cell "3 of 3"
+          - cell "2"
+          - cell "2"
+          - cell "15 passing"
+          - cell "Verified"
+        - row "REQ-109 Payout notification emails 2 of 4 2 1 9 passing, 2 pending Partially delivered":
+          - rowheader "REQ-109 Payout notification emails"
+          - cell "2 of 4"
+          - cell "2"
+          - cell "1"
+          - cell "9 passing, 2 pending"
+          - cell "Partially delivered"

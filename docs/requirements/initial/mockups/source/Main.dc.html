@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Factory overview</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;font-family:Inter,system-ui,sans-serif;color:#0F172A;background:#F6F7F9}
+a{color:#1D4ED8}a:hover{color:#1E3A8A}
+.nav a{display:block;padding:9px 12px;border-radius:8px;color:#334155;text-decoration:none;font-size:14px;font-weight:500}
+.nav a:hover{background:#EEF2F7;color:#0F172A}
+.nav a.on{background:#E8EEFF;color:#1D4ED8;font-weight:600}
+.card{background:#fff;border:1px solid #E2E8F0;border-radius:12px}
+.chip{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:600;line-height:18px;white-space:nowrap}
+.btn{display:inline-flex;align-items:center;min-height:40px;padding:0 16px;border-radius:8px;font:600 14px Inter,sans-serif;text-decoration:none;border:1px solid #CBD5E1;background:#fff;color:#0F172A;cursor:pointer;box-sizing:border-box}
+.btn.p{background:#1D4ED8;border-color:#1D4ED8;color:#fff}
+.mono{font-family:'JetBrains Mono',monospace}
+.muted{color:#475569}
+.t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip;font-size:13px}
+.t th{text-align:left;font-weight:600;color:#475569;font-size:12px;padding:10px 12px;border-bottom:1px solid #E2E8F0;background:#F8FAFC}
+.t td{padding:11px 12px;border-bottom:1px solid #EEF2F6;vertical-align:middle}
+.t tbody tr:last-child td{border-bottom:0}
+</style>
+</helmet>
+<div style="display:flex;flex-wrap:wrap;min-height:100vh">
+<aside style="flex:1 1 232px;box-sizing:border-box;padding:20px 14px;background:#fff;border-right:1px solid #E2E8F0;display:flex;flex-direction:column;gap:20px">
+<div style="display:flex;align-items:center;gap:10px;padding:4px 8px"><svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect x="1" y="1" width="26" height="26" rx="7" fill="#1D4ED8"></rect><path d="M7 18l4-8 4 6 3-4 3 6" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"></path></svg><div><div style="font-weight:700;font-size:15px">Agentic Factory</div><div class="muted" style="font-size:12px">Platform console</div></div></div>
+<nav class="nav" aria-label="Main" style="display:flex;flex-direction:column;gap:2px">
+<a class="on" href="Main.dc.html">Dashboard</a>
+<a href="Projects.dc.html">Projects</a>
+<a href="WorkflowEditor.dc.html">Workflows</a>
+<a href="Iteration.dc.html">Iterations</a>
+<a href="WorkItem.dc.html">Work items</a>
+<a href="RunTrace.dc.html">Agent runs</a>
+<a href="Approvals.dc.html">Approvals <span class="chip" style="background:#FEF3C7;color:#92400E;margin-left:6px">7</span></a>
+<a href="Agents.dc.html">Agents and evals</a>
+</nav>
+</aside>
+<main style="flex:999 1 560px;min-width:0;box-sizing:border-box;padding:28px 32px;display:flex;flex-direction:column;gap:24px">
+<header style="display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end;justify-content:space-between">
+<div><div class="muted" style="font-size:13px;font-weight:500">All projects · last 14 days</div><h1 style="margin:4px 0 0;font-size:28px;letter-spacing:-0.01em">Factory overview</h1></div>
+<div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn" href="Iteration.dc.html">Plan iteration</a><a class="btn p" href="Projects.dc.html">New project</a></div>
+</header>
+<section aria-label="Key figures" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:16px">
+<div class="card" style="padding:16px 18px"><div class="muted" style="font-size:13px">Lead time, intent to deploy</div><div style="font-size:28px;font-weight:700;margin:6px 0 4px">2.4 days</div><div style="font-size:12px;color:#166534;font-weight:600">−0.6 d vs previous period</div></div>
+<div class="card" style="padding:16px 18px"><div class="muted" style="font-size:13px">PRs accepted without changes</div><div style="font-size:28px;font-weight:700;margin:6px 0 4px">71%</div><div style="font-size:12px;color:#166534;font-weight:600">+5 pts vs previous period</div></div>
+<div class="card" style="padding:16px 18px"><div class="muted" style="font-size:13px">Waiting at human gates</div><div style="font-size:28px;font-weight:700;margin:6px 0 4px;color:#92400E">7</div><a href="Approvals.dc.html" style="font-size:12px;font-weight:600">Open approvals</a></div>
+<div class="card" style="padding:16px 18px"><div class="muted" style="font-size:13px">Cost per merged PR</div><div style="font-size:28px;font-weight:700;margin:6px 0 4px">€18.40</div><div class="muted" style="font-size:12px">Target €25.00</div></div>
+<div class="card" style="padding:16px 18px"><div class="muted" style="font-size:13px">Escaped defects</div><div style="font-size:28px;font-weight:700;margin:6px 0 4px">2</div><div class="muted" style="font-size:12px">Both tier 1, rolled back</div></div>
+</section>
+<section class="card" style="padding:18px 20px" aria-labelledby="stages">
+<div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px"><h2 id="stages" style="margin:0;font-size:16px">Work items by stage</h2><div class="muted" style="font-size:12px"><span class="chip" style="background:#FEF3C7;color:#92400E">Amber</span> stages wait on a person</div></div>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:12px;margin-top:16px">
+<div><div style="font-size:24px;font-weight:700">4</div><div class="muted" style="font-size:12px;margin:2px 0 8px">Specifying</div><div style="height:6px;border-radius:3px;background:#DBEAFE"><div style="width:36%;height:6px;border-radius:3px;background:#1D4ED8"></div></div></div>
+<div><div style="font-size:24px;font-weight:700;color:#92400E">3</div><div class="muted" style="font-size:12px;margin:2px 0 8px">Awaiting spec approval</div><div style="height:6px;border-radius:3px;background:#FEF3C7"><div style="width:27%;height:6px;border-radius:3px;background:#D97706"></div></div></div>
+<div><div style="font-size:24px;font-weight:700">2</div><div class="muted" style="font-size:12px;margin:2px 0 8px">Planning</div><div style="height:6px;border-radius:3px;background:#DBEAFE"><div style="width:18%;height:6px;border-radius:3px;background:#1D4ED8"></div></div></div>
+<div><div style="font-size:24px;font-weight:700">11</div><div class="muted" style="font-size:12px;margin:2px 0 8px">Implementing</div><div style="height:6px;border-radius:3px;background:#DBEAFE"><div style="width:100%;height:6px;border-radius:3px;background:#1D4ED8"></div></div></div>
+<div><div style="font-size:24px;font-weight:700">6</div><div class="muted" style="font-size:12px;margin:2px 0 8px">Verifying</div><div style="height:6px;border-radius:3px;background:#DBEAFE"><div style="width:55%;height:6px;border-radius:3px;background:#1D4ED8"></div></div></div>
+<div><div style="font-size:24px;font-weight:700;color:#92400E">4</div><div class="muted" style="font-size:12px;margin:2px 0 8px">Awaiting merge approval</div><div style="height:6px;border-radius:3px;background:#FEF3C7"><div style="width:36%;height:6px;border-radius:3px;background:#D97706"></div></div></div>
+<div><div style="font-size:24px;font-weight:700">2</div><div class="muted" style="font-size:12px;margin:2px 0 8px">Deploying</div><div style="height:6px;border-radius:3px;background:#DBEAFE"><div style="width:18%;height:6px;border-radius:3px;background:#1D4ED8"></div></div></div>
+</div>
+</section>
+<div style="display:flex;flex-wrap:wrap;gap:24px;align-items:flex-start">
+<section class="card" style="flex:2 1 560px;min-width:0;overflow:hidden" aria-labelledby="active">
+<div style="padding:16px 20px;display:flex;justify-content:space-between;align-items:center"><h2 id="active" style="margin:0;font-size:16px">Active work items</h2><a href="WorkItem.dc.html" style="font-size:13px;font-weight:600">View all</a></div>
+<div style="overflow-x:auto">
+<table class="t" style="min-width:680px">
+<thead><tr><th scope="col" style="width:32%">Work item</th><th scope="col" style="width:16%">Project</th><th scope="col" style="width:12%">Workflow</th><th scope="col" style="width:22%">Stage</th><th scope="col" style="width:7%">Tier</th><th scope="col" style="width:11%;text-align:right">Cost</th></tr></thead>
+<tbody>
+<tr><th scope="row" style="text-align:left;font-weight:500"><a href="WorkItem.dc.html" style="text-decoration:none"><span class="mono muted" style="font-size:12px">WI-2391</span> Add SEPA instant payouts</a></th><td>payments-core</td><td><span class="chip" style="background:#EDE9FE;color:#5B21B6">Regulated</span></td><td><span class="chip" style="background:#DBEAFE;color:#1E40AF">Verifying</span></td><td>3</td><td style="text-align:right">€14.20</td></tr>
+<tr><th scope="row" style="text-align:left;font-weight:500"><span class="mono muted" style="font-size:12px">WI-2388</span> Retry policy for webhooks</th><td>notifications</td><td><span class="chip" style="background:#F1F5F9;color:#334155">Standard</span></td><td><span class="chip" style="background:#FEF3C7;color:#92400E">Awaiting merge approval</span></td><td>2</td><td style="text-align:right">€9.85</td></tr>
+<tr><th scope="row" style="text-align:left;font-weight:500"><span class="mono muted" style="font-size:12px">WI-2385</span> Fix rounding in invoice totals</th><td>billing</td><td><span class="chip" style="background:#F1F5F9;color:#334155">Standard</span></td><td><span class="chip" style="background:#DBEAFE;color:#1E40AF">Implementing</span></td><td>1</td><td style="text-align:right">€4.10</td></tr>
+<tr><th scope="row" style="text-align:left;font-weight:500"><span class="mono muted" style="font-size:12px">WI-2380</span> Patch CVE in JSON library</th><td>23 repos</td><td><span class="chip" style="background:#F1F5F9;color:#334155">Simple</span></td><td><span class="chip" style="background:#DBEAFE;color:#1E40AF">Campaign · wave 2 of 3</span></td><td>1</td><td style="text-align:right">€38.70</td></tr>
+<tr><th scope="row" style="text-align:left;font-weight:500"><span class="mono muted" style="font-size:12px">WI-2377</span> Dark mode for settings</th><td>web-app</td><td><span class="chip" style="background:#F1F5F9;color:#334155">Simple</span></td><td><span class="chip" style="background:#DCFCE7;color:#166534">Deployed</span></td><td>0</td><td style="text-align:right">€3.05</td></tr>
+<tr><th scope="row" style="text-align:left;font-weight:500"><span class="mono muted" style="font-size:12px">WI-2372</span> Self-heal: flaky checkout test</th><td>web-app</td><td><span class="chip" style="background:#F1F5F9;color:#334155">Simple</span></td><td><span class="chip" style="background:#DCFCE7;color:#166534">Done</span></td><td>0</td><td style="text-align:right">€0.90</td></tr>
+</tbody>
+</table>
+</div>
+</section>
+<div style="flex:1 1 300px;min-width:0;display:flex;flex-direction:column;gap:24px">
+<section class="card" style="padding:16px 20px" aria-labelledby="attn">
+<h2 id="attn" style="margin:0 0 12px;font-size:16px">Needs your attention</h2>
+<div style="display:flex;flex-direction:column;gap:10px">
+<a href="Approvals.dc.html" style="display:block;text-decoration:none;color:#0F172A;padding:10px 12px;border:1px solid #FDE68A;background:#FFFBEB;border-radius:8px"><div style="font-size:13px;font-weight:600">Merge approval · WI-2391</div><div class="muted" style="font-size:12px;margin-top:2px">payments-core · signature required · 3 h waiting</div></a>
+<a href="Approvals.dc.html" style="display:block;text-decoration:none;color:#0F172A;padding:10px 12px;border:1px solid #FDE68A;background:#FFFBEB;border-radius:8px"><div style="font-size:13px;font-weight:600">Spec approval · WI-2394</div><div class="muted" style="font-size:12px;margin-top:2px">payments-core · tier 3 · 1 h waiting</div></a>
+<a href="Iteration.dc.html" style="display:block;text-decoration:none;color:#0F172A;padding:10px 12px;border:1px solid #E2E8F0;border-radius:8px"><div style="font-size:13px;font-weight:600">Iteration 14 scope ready</div><div class="muted" style="font-size:12px;margin-top:2px">Planner proposed 6 requirements</div></a>
+<a href="Agents.dc.html" style="display:block;text-decoration:none;color:#0F172A;padding:10px 12px;border:1px solid #E2E8F0;border-radius:8px"><div style="font-size:13px;font-weight:600">Canary ready: Coder v2.8.0</div><div class="muted" style="font-size:12px;margin-top:2px">Above baseline on all 4 metrics</div></a>
+</div>
+</section>
+<section class="card" style="padding:16px 20px" aria-labelledby="iters">
+<h2 id="iters" style="margin:0 0 14px;font-size:16px">Active iterations</h2>
+<div style="display:flex;flex-direction:column;gap:14px;font-size:13px">
+<div><div style="display:flex;justify-content:space-between"><span style="font-weight:600">payments-core · It. 13</span><span class="muted">7 of 9 req.</span></div><div style="height:6px;border-radius:3px;background:#E2E8F0;margin-top:6px"><div style="width:78%;height:6px;border-radius:3px;background:#1D4ED8"></div></div></div>
+<div><div style="display:flex;justify-content:space-between"><span style="font-weight:600">web-app · It. 31</span><span class="muted">12 of 14 req.</span></div><div style="height:6px;border-radius:3px;background:#E2E8F0;margin-top:6px"><div style="width:86%;height:6px;border-radius:3px;background:#1D4ED8"></div></div></div>
+<div><div style="display:flex;justify-content:space-between"><span style="font-weight:600">notifications · It. 8</span><span class="muted">3 of 6 req.</span></div><div style="height:6px;border-radius:3px;background:#E2E8F0;margin-top:6px"><div style="width:50%;height:6px;border-radius:3px;background:#1D4ED8"></div></div></div>
+</div>
+</section>
+</div>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1080}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

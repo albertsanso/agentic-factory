@@ -1,6 +1,6 @@
 # Agentic software factory: project structure and modules
 
-Dec 12, 2026 · Proposal, based on the [technical overview](technical-overview.md)
+Dec 12, 2026 · Proposal, based on the [technical overview](initial/technical-overview.md)
 
 ## Summary
 
@@ -245,7 +245,7 @@ asf/
   deploy/                                       # not Maven: Helm charts, IaC, environments
 ```
 
-**Agent roles are configuration, not modules.** The nine agents differ in prompt, model, tool scopes and evals, while the loop is the same. A prompt change therefore goes through the eval and canary path (SD-6) without a platform release. It also means the factory's agents must never have write access to `config/`, which the overview's threat model requires.
+**Agent roles are configuration, not modules.** The nine agents differ in prompt, model, tool scopes and evals, while the loop is the same. A prompt change therefore goes through the eval and canary path (SD-6) without a platform release. It also means the factory's agents must never have write access to `../../config`, which the overview's threat model requires.
 
 ## Dependency rules
 
@@ -409,7 +409,7 @@ The overview names the orchestrator as the emitter of run, plan, change set and 
 
 ## Maven setup
 
-The root `pom.xml` is both the parent and the aggregator. Each main project has a small aggregator POM that inherits from it, and the submodules inherit from that. Versions and plugin configuration are declared once, in the root. This is a shortened version of the [actual root POM](../../../pom.xml).
+The root `../../pom.xml` is both the parent and the aggregator. Each main project has a small aggregator POM that inherits from it, and the submodules inherit from that. Versions and plugin configuration are declared once, in the root. This is a shortened version of the [actual root POM](../../pom.xml).
 
 ```xml
 <project xmlns="http://maven.apache.org/POM/4.0.0">
@@ -561,7 +561,7 @@ Every component of the overview has a home:
 | Intake and spec service | `asf-work-management-core` (`intake`); the Analyst agent drafts the spec |
 | Orchestrator | `asf-orchestrator-core`, `asf-orchestrator-dbos` |
 | Policy and gate engine | `asf-governance-core` (`policy`, `risk`, `gate`), `asf-governance-adapter-opa` |
-| Agent registry | `asf-agent-execution-core` (`registry`), `config/agents` |
+| Agent registry | `asf-agent-execution-core` (`registry`), `../../config/agents` |
 | Budget and quota service | `asf-governance-core` (`budget`) |
 | Agent workers | `asf-agent-worker` |
 | LLM gateway | `asf-llm-gateway` |
@@ -636,7 +636,7 @@ What is still simplified, to be replaced as phase 1 continues:
 
 When Claude's safety classifiers decline a request, the gateway lets the API retry it on another Claude model (the server-side `fallbacks` option, in beta). `Completion.model` tells which model answered.
 
-See the [README](../../../README.md) to build and run it.
+See the [README](../../README.md) to build and run it.
 
 ### Cost of this structure
 
@@ -648,6 +648,6 @@ Seventy-five modules is a lot for a small team: more POMs, slower IDE imports an
 ## Open decisions
 
 1. **Build or buy the LLM gateway.** With a product such as LiteLLM, `asf-llm-gateway` shrinks to `api`, `client` and a thin adapter. Budget checks and usage events are still needed.
-2. **Location of `config/`.** Same repository at first, for simplicity. A separate repository gives stricter access control and its own release cycle, and fits the overview's "config repo" better.
+2. **Location of `../../config`.** Same repository at first, for simplicity. A separate repository gives stricter access control and its own release cycle, and fits the overview's "config repo" better.
 3. **Names.** `dev.asf` and the `asf-` prefix are placeholders. Renaming gets harder with every module, so settle them soon.
 4. **Long model calls.** The gateway answers only when the model has finished, so a connection can stay open for many minutes. Decide whether to stream between gateway and worker before proxies or load balancers sit in between.

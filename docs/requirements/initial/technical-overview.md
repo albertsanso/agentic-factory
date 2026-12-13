@@ -96,7 +96,7 @@ flowchart TB
 <details>
 <summary>Designed version of this diagram (PNG)</summary>
 
-![Reference architecture](../images/architecture.en.png)
+![Reference architecture](images/architecture.en.png)
 
 </details>
 
@@ -167,7 +167,7 @@ flowchart TB
 <details>
 <summary>Designed version of this diagram (PNG)</summary>
 
-![Domain model](../images/domain-model.en.png)
+![Domain model](images/domain-model.en.png)
 
 </details>
 

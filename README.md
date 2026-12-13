@@ -1,6 +1,6 @@
 # Agentic software factory
 
-First slice of the factory described in [project structure and modules](docs/agentic-software-factory/en/project-structure-and-modules.md). An intent goes through the outbox and durable DBOS workflows to two agents, a Coder and a Tester. They work on a Git repository inside a sandbox, and the result is a patch that you can review and apply.
+First slice of the factory described in [project structure and modules](docs/requirements/project-structure-and-modules.md). An intent goes through the outbox and durable DBOS workflows to two agents, a Coder and a Tester. They work on a Git repository inside a sandbox, and the result is a patch that you can review and apply.
 
 | Process | Port | Role |
 | --- | --- | --- |
