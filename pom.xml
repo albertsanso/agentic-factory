@@ -34,6 +34,27 @@
   <dependencyManagement>
     <dependencies>
       <dependency>
+        <groupId>org.albertsanso</groupId>
+        <artifactId>commons-core</artifactId>
+        <version>0.0.1-SNAPSHOT</version>
+      </dependency>
+      <dependency>
+        <groupId>org.albertsanso</groupId>
+        <artifactId>commandbus-synchronous-inmemory</artifactId>
+        <version>0.0.1-SNAPSHOT</version>
+      </dependency>
+      <dependency>
+        <groupId>org.albertsanso</groupId>
+        <artifactId>querybus-synchronous-inmemory</artifactId>
+        <version>0.0.1-SNAPSHOT</version>
+      </dependency>
+      <dependency>
+        <groupId>org.albertsanso</groupId>
+        <artifactId>eventbus-synchronous-inmemory</artifactId>
+        <version>0.0.1-SNAPSHOT</version>
+      </dependency>
+
+      <dependency>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-dependencies</artifactId>
         <version>${spring-boot.version}</version>
