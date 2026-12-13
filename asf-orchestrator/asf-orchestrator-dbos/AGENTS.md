@@ -5,13 +5,14 @@ Durable workflows with DBOS, started by domain events.
 ## Contents
 
 - `WorkflowStarter`: one workflow per event; the event ID is the workflow ID
-- `DeliveryWorkflow`: performs one transition, then ends
+- `DeliveryWorkflow`: performs one transition, or cancels the runs of a cancelled work item, then ends
 
 ## Rules
 
 - Asks the interpreter through the query bus, and other contexts through their `api`.
 - Never wait inside a workflow; the next event starts the next one.
-- Side effects go inside steps, and steps can repeat: every call must be idempotent. The event ID is also the new run ID.
+- Side effects go inside steps, and steps can repeat: every call must be idempotent. The event ID is also the new run ID, except for `StageRequested`, which names it.
+- Request a run only if `enterStage` allows it, and read the work item again afterwards: a cancel in between must still stop the run.
 - When the steps of a workflow change, change `dbos.application.version` in `asf-control-plane-runtime`.
 
 ## Dependencies
@@ -21,4 +22,4 @@ Durable workflows with DBOS, started by domain events.
 
 ## Tests
 
-No tests of its own. Covered by `FirstSliceTest` (`asf-control-plane-runtime`) and `DeliveryIT` (`asf-e2e-tests`).
+`./mvnw test -pl asf-orchestrator/asf-orchestrator-dbos -am` (`DeliveryWorkflowTest`, with a mocked `DBOS` that runs each step at once). Also covered by `FirstSliceTest` (`asf-control-plane-runtime`) and `DeliveryIT` (`asf-e2e-tests`).

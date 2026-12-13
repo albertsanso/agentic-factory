@@ -119,6 +119,19 @@ public class Run extends Entity {
         return true;
     }
 
+    /**
+     * Withdraws a queued run and stops a running one, without an event: nobody waits for the outcome. Returns
+     * false if the run has ended.
+     */
+    public boolean cancel() {
+        if (status != RunStatus.QUEUED && status != RunStatus.RUNNING) {
+            return false;
+        }
+        status = RunStatus.CANCELLED;
+        leaseUntil = null;
+        return true;
+    }
+
     /** Whether this claim is the current one. It stays so after its lease expired, until another replaces it. */
     public boolean isHeldBy(int attempt) {
         return status == RunStatus.RUNNING && this.attempt == attempt;
@@ -180,7 +193,7 @@ public class Run extends Entity {
         return workspaceOpened;
     }
 
-    /** Null until the run ends. */
+    /** Null until the run ends, and if it was cancelled. */
     public RunOutcome result() {
         return result;
     }

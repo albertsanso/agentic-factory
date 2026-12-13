@@ -5,13 +5,22 @@ import dev.asf.workmanagement.core.IntentRejection;
 import dev.asf.workmanagement.core.IntentRejection.RepositoriesUnavailable;
 import dev.asf.workmanagement.core.IntentRejection.UnknownRepository;
 import dev.asf.workmanagement.core.WorkItemDetails;
+import dev.asf.workmanagement.core.WorkItemRejection;
+import dev.asf.workmanagement.core.WorkItemRejection.NotAllowed;
+import dev.asf.workmanagement.core.WorkItemRejection.NotFound;
+import dev.asf.workmanagement.core.application.answerworkitem.AnswerWorkItemCommand;
+import dev.asf.workmanagement.core.application.cancelworkitem.CancelWorkItemCommand;
 import dev.asf.workmanagement.core.application.findrepositories.FindRepositoriesQuery;
 import dev.asf.workmanagement.core.application.findworkitem.FindWorkItemQuery;
+import dev.asf.workmanagement.core.application.pauseworkitem.PauseWorkItemCommand;
+import dev.asf.workmanagement.core.application.resumeworkitem.ResumeWorkItemCommand;
+import dev.asf.workmanagement.core.application.retryworkitem.RetryWorkItemCommand;
 import dev.asf.workmanagement.core.application.submitintent.SubmitIntentCommand;
 import java.net.URI;
 import java.util.List;
 import java.util.UUID;
 import org.albertsanso.commons.command.CommandBus;
+import org.albertsanso.commons.command.DomainCommand;
 import org.albertsanso.commons.query.DomainQueryResponse;
 import org.albertsanso.commons.query.QueryBus;
 import org.springframework.http.HttpStatus;
@@ -75,6 +84,47 @@ public class WorkItemController {
                 workItem.blockedReason());
     }
 
+    @PostMapping("/work-items/{id}/answer")
+    public ResponseEntity<?> answer(@PathVariable UUID id, @RequestBody AnswerRequest request) {
+        if (isBlank(request.answer())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "answer is required");
+        }
+        return act(id, "answered", new AnswerWorkItemCommand(new WorkItemId(id), request.answer()));
+    }
+
+    @PostMapping("/work-items/{id}/retry")
+    public ResponseEntity<?> retry(@PathVariable UUID id) {
+        return act(id, "retried", new RetryWorkItemCommand(new WorkItemId(id)));
+    }
+
+    @PostMapping("/work-items/{id}/cancel")
+    public ResponseEntity<?> cancel(@PathVariable UUID id) {
+        return act(id, "cancelled", new CancelWorkItemCommand(new WorkItemId(id)));
+    }
+
+    @PostMapping("/work-items/{id}/pause")
+    public ResponseEntity<?> pause(@PathVariable UUID id) {
+        return act(id, "paused", new PauseWorkItemCommand(new WorkItemId(id)));
+    }
+
+    @PostMapping("/work-items/{id}/resume")
+    public ResponseEntity<?> resume(@PathVariable UUID id) {
+        return act(id, "resumed", new ResumeWorkItemCommand(new WorkItemId(id)));
+    }
+
+    private ResponseEntity<?> act(UUID id, String action, DomainCommand command) {
+        var response = commands.push(command);
+        if (response.isSuccess()) {
+            return ResponseEntity.ok(get(id));
+        }
+        var problem = switch ((WorkItemRejection) response.getResponse()) {
+            case NotFound() -> ProblemDetail.forStatus(HttpStatus.NOT_FOUND);
+            case NotAllowed(var status) -> ProblemDetail.forStatusAndDetail(
+                    HttpStatus.CONFLICT, "The work item is %s, so it cannot be %s".formatted(status, action));
+        };
+        return ResponseEntity.of(problem).build();
+    }
+
     private static ResponseEntity<ProblemDetail> rejected(IntentRejection rejection) {
         var problem = switch (rejection) {
             case UnknownRepository(var name) -> ProblemDetail.forStatusAndDetail(
@@ -92,6 +142,8 @@ public class WorkItemController {
 
     /** {@code repository} is a name from the configuration of the execution service. */
     public record IntentRequest(String requester, String repository, String text) {}
+
+    public record AnswerRequest(String answer) {}
 
     public record WorkItemResponse(
             UUID id,

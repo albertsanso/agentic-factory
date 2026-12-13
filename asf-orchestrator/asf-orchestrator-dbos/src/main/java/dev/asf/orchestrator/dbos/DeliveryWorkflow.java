@@ -3,11 +3,15 @@ package dev.asf.orchestrator.dbos;
 import dev.asf.agentexecution.api.AgentTask;
 import dev.asf.agentexecution.api.RunApi;
 import dev.asf.orchestrator.core.application.chooseaction.ChooseActionQuery;
+import dev.asf.orchestrator.core.application.composeinstructions.ComposeInstructionsQuery;
 import dev.asf.orchestrator.core.domain.model.Action;
+import dev.asf.orchestrator.core.domain.model.Clarification;
 import dev.asf.orchestrator.core.domain.model.Trigger;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
+import dev.asf.projectworkflow.api.CompiledWorkflow;
 import dev.asf.workmanagement.api.WorkItemApi;
+import dev.asf.workmanagement.api.WorkItemStatus;
 import dev.dbos.transact.DBOS;
 import dev.dbos.transact.workflow.StepOptions;
 import dev.dbos.transact.workflow.Workflow;
@@ -37,39 +41,77 @@ public class DeliveryWorkflow {
     /** {@code eventId} also identifies the run this transition starts, so a repeated step cannot start two. */
     @Workflow(name = "started")
     public void started(String eventId, String workItemId) {
-        perform(new Trigger.Started(), eventId, workItemId);
+        perform(new Trigger.Started(), runId(eventId), null, workItemId);
     }
 
     @Workflow(name = "stageSucceeded")
-    public void stageSucceeded(String eventId, String workItemId, String stage) {
-        perform(new Trigger.StageSucceeded(stage), eventId, workItemId);
+    public void stageSucceeded(String eventId, String workItemId, String stage, String runId) {
+        perform(new Trigger.StageSucceeded(stage), runId(eventId), runId(runId), workItemId);
     }
 
     @Workflow(name = "stageFailed")
-    public void stageFailed(String eventId, String workItemId, String stage, String reason) {
-        perform(new Trigger.StageFailed(stage, reason), eventId, workItemId);
+    public void stageFailed(String eventId, String workItemId, String stage, String reason, String runId) {
+        perform(new Trigger.StageFailed(stage, reason), runId(eventId), runId(runId), workItemId);
     }
 
-    private void perform(Trigger trigger, String eventId, String workItemId) {
+    /** The work item already waits for {@code runId}, which the event of the person's action names. */
+    @Workflow(name = "stageRequested")
+    public void stageRequested(String eventId, String workItemId, String stage, String runId) {
+        perform(new Trigger.StageRequested(stage), runId(runId), runId(runId), workItemId);
+    }
+
+    @Workflow(name = "cancelled")
+    public void cancelled(String eventId, String workItemId) {
+        var id = WorkItemId.parse(workItemId);
+        step("cancelRuns", () -> runs.cancel(id));
+    }
+
+    /**
+     * {@code newRun} is the run that a started stage gets, and {@code run} the one whose outcome led here, or
+     * null for the first stage.
+     */
+    private void perform(Trigger trigger, RunId newRun, RunId run, String workItemId) {
         DomainQueryResponse<Action> response = queries.push(new ChooseActionQuery(trigger));
         var id = WorkItemId.parse(workItemId);
         switch (response.getResponse()) {
             case Action.StartStage(var stage) -> {
-                step("enterStage", () -> workItems.enterStage(id, stage.id()));
-                step("requestRun", () -> {
-                    var workItem = workItems.find(id).orElseThrow();
-                    runs.request(
-                            new RunId(UUID.fromString(eventId)),
-                            new AgentTask(
-                                    id, stage.id(), stage.agentRole(), workItem.repository(), workItem.description()));
-                });
+                boolean mayRequest = dbos.runStep(
+                        () -> workItems.enterStage(id, stage.id(), newRun, run), options("enterStage"));
+                if (mayRequest) {
+                    step("requestRun", () -> requestRun(id, stage, newRun));
+                }
             }
-            case Action.Complete _ -> step("complete", () -> workItems.complete(id));
-            case Action.Block(var reason) -> step("block", () -> workItems.block(id, reason));
+            case Action.Complete _ -> step("complete", () -> workItems.complete(id, run));
+            case Action.Block(var reason) -> step("block", () -> workItems.block(id, run, reason));
+        }
+    }
+
+    private void requestRun(WorkItemId id, CompiledWorkflow.Stage stage, RunId runId) {
+        var workItem = workItems.find(id).orElseThrow();
+        DomainQueryResponse<String> instructions = queries.push(new ComposeInstructionsQuery(
+                workItem.description(),
+                workItem.clarifications().stream()
+                        .map(c -> new Clarification(c.question(), c.answer()))
+                        .toList()));
+        runs.request(
+                runId,
+                new AgentTask(
+                        id, stage.id(), stage.agentRole(), workItem.repository(), instructions.getResponse()));
+        // A cancel may have come in between. Read again: whichever of the two comes last sees the other.
+        if (workItems.find(id).orElseThrow().status() == WorkItemStatus.CANCELLED) {
+            runs.cancel(id);
         }
     }
 
     private void step(String name, Runnable body) {
-        dbos.runStep(body::run, new StepOptions(name).withMaxAttempts(5));
+        dbos.runStep(body::run, options(name));
+    }
+
+    private static StepOptions options(String name) {
+        return new StepOptions(name).withMaxAttempts(5);
+    }
+
+    private static RunId runId(String id) {
+        return new RunId(UUID.fromString(id));
     }
 }

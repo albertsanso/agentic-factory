@@ -4,7 +4,7 @@ Contract of runs, one interface per kind of caller.
 
 ## Contents
 
-- `RunApi`: for the orchestrator (request a run, read changes)
+- `RunApi`: for the orchestrator (request a run, cancel the runs of a work item, read changes)
 - `RunQueue`: for agent workers (claim, renew, finish)
 - `RunAccess`: for the tool gateway (who is behind a token)
 - `ClaimedRun`, `RunGrant`, `AgentTask`, `StageOutput`, `CodeChange`, `RunResult`

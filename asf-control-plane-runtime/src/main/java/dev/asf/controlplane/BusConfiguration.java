@@ -1,6 +1,7 @@
 package dev.asf.controlplane;
 
 import dev.asf.agentexecution.core.SandboxCleaner;
+import dev.asf.agentexecution.core.application.cancelruns.CancelRunsCommandHandler;
 import dev.asf.agentexecution.core.application.claimrun.ClaimRunCommandHandler;
 import dev.asf.agentexecution.core.application.findchanges.FindChangesQueryHandler;
 import dev.asf.agentexecution.core.application.findtokengrant.FindTokenGrantQueryHandler;
@@ -12,11 +13,17 @@ import dev.asf.agentexecution.core.domain.port.RunRepository;
 import dev.asf.execution.api.SandboxApi;
 import dev.asf.orchestrator.core.WorkflowInterpreter;
 import dev.asf.orchestrator.core.application.chooseaction.ChooseActionQueryHandler;
+import dev.asf.orchestrator.core.application.composeinstructions.ComposeInstructionsQueryHandler;
+import dev.asf.workmanagement.core.application.answerworkitem.AnswerWorkItemCommandHandler;
 import dev.asf.workmanagement.core.application.blockworkitem.BlockWorkItemCommandHandler;
+import dev.asf.workmanagement.core.application.cancelworkitem.CancelWorkItemCommandHandler;
 import dev.asf.workmanagement.core.application.completeworkitem.CompleteWorkItemCommandHandler;
 import dev.asf.workmanagement.core.application.enterstage.EnterStageCommandHandler;
 import dev.asf.workmanagement.core.application.findrepositories.FindRepositoriesQueryHandler;
 import dev.asf.workmanagement.core.application.findworkitem.FindWorkItemQueryHandler;
+import dev.asf.workmanagement.core.application.pauseworkitem.PauseWorkItemCommandHandler;
+import dev.asf.workmanagement.core.application.resumeworkitem.ResumeWorkItemCommandHandler;
+import dev.asf.workmanagement.core.application.retryworkitem.RetryWorkItemCommandHandler;
 import dev.asf.workmanagement.core.application.submitintent.SubmitIntentCommandHandler;
 import dev.asf.workmanagement.core.domain.port.WorkItemRepository;
 import java.time.Clock;
@@ -48,6 +55,12 @@ class BusConfiguration {
                 new EnterStageCommandHandler(workItems),
                 new CompleteWorkItemCommandHandler(workItems),
                 new BlockWorkItemCommandHandler(workItems),
+                new RetryWorkItemCommandHandler(workItems),
+                new AnswerWorkItemCommandHandler(workItems),
+                new CancelWorkItemCommandHandler(workItems),
+                new PauseWorkItemCommandHandler(workItems),
+                new ResumeWorkItemCommandHandler(workItems),
+                new CancelRunsCommandHandler(runs, cleaner),
                 new RequestRunCommandHandler(runs),
                 new ClaimRunCommandHandler(runs, cleaner, clock, lease, maxAttempts),
                 new RenewLeaseCommandHandler(runs, clock, lease),
@@ -67,6 +80,7 @@ class BusConfiguration {
                 new FindRepositoriesQueryHandler(sandboxes),
                 new FindTokenGrantQueryHandler(runs, clock),
                 new FindChangesQueryHandler(runs),
-                new ChooseActionQueryHandler(interpreter)));
+                new ChooseActionQueryHandler(interpreter),
+                new ComposeInstructionsQueryHandler()));
     }
 }

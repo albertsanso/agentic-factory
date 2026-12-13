@@ -144,6 +144,11 @@ class FinishRunCommandHandlerTest {
         public void insertIfAbsent(Run run) {}
 
         @Override
+        public void updateUnfinished(WorkItemId workItemId, Consumer<Run> change) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
         public Optional<Run> findByTokenHash(String tokenHash) {
             return Optional.empty();
         }

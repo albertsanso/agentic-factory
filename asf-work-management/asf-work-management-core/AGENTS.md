@@ -4,13 +4,14 @@ Domain model and use cases of work items.
 
 ## Contents
 
-- Package `domain.model`: `Intent`, `WorkItem`, `WorkItemStatus` (entities and value objects)
+- Package `domain.model`: `Intent`, `WorkItem`, `WorkItemStatus`, `Clarification` (entities and value objects)
 - `WorkItem`: aggregate root that owns the lifecycle
 - `Intent`: entity, what a requester asked for; never changes
-- `IntentReceivedEvent`: recorded by a new `WorkItem`; in package `domain.event`
-- `SubmitIntentCommand`, `EnterStageCommand`, `CompleteWorkItemCommand`, `BlockWorkItemCommand`, `FindWorkItemQuery`, `FindRepositoriesQuery`: the way in, each with its handler; each pair in its own `application.<use case>` package
+- `IntentReceivedEvent`, `StageRequestedEvent`, `WorkItemCancelledEvent`: recorded by `WorkItem`; in package `domain.event`
+- `SubmitIntentCommand`, `EnterStageCommand`, `CompleteWorkItemCommand`, `BlockWorkItemCommand` (the orchestrator), `RetryWorkItemCommand`, `AnswerWorkItemCommand`, `CancelWorkItemCommand`, `PauseWorkItemCommand`, `ResumeWorkItemCommand` (a person), `FindWorkItemQuery`, `FindRepositoriesQuery`: the way in, each with its handler; each pair in its own `application.<use case>` package
 - `WorkItemDetails`, `WorkItemStatus`: what a query answers
 - `IntentRejection`: why an intent was refused
+- `WorkItemActions`: carries out an action of a person and turns `ActionNotAllowedException` into a `WorkItemRejection`
 - `WorkItemRepository`: outbound port, in package `domain.port`
 
 ## Rules
@@ -18,7 +19,9 @@ Domain model and use cases of work items.
 - Does not depend on `asf-work-management-api`; adapters translate.
 - A new handler must be registered in `BusConfiguration` (`asf-control-plane-runtime`).
 - An intent is accepted only if `SandboxApi` names its repository; if that cannot be asked, it is refused.
-- State changes go through `WorkItem` methods. A `DONE` item cannot change.
+- State changes go through `WorkItem` methods. A `DONE` or `CANCELLED` item cannot change.
+- `runId` is the run the item waits for. An outcome of another run is ignored without an error, or DBOS would repeat the step. Every action that requests a stage gives it a new one. Items from before it was stored have none and accept any.
+- A person's action that the status does not allow throws `ActionNotAllowedException`, so the update rolls back. It must not extend `IllegalStateException` or `IllegalArgumentException`, which Spring translates on the way out of the repository.
 - `createNew` records events, `createExisting` (loading from storage) does not.
 - The repository contract is transactional: `create` stores intent, work item and recorded events together; `update` locks the row.
 

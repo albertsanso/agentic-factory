@@ -1,8 +1,10 @@
 package dev.asf.workmanagement.core;
 
 import dev.asf.platform.kernel.WorkItemId;
+import dev.asf.workmanagement.core.domain.model.Clarification;
 import dev.asf.workmanagement.core.domain.model.WorkItem;
 import dev.asf.workmanagement.core.domain.model.WorkItemStatus;
+import java.util.List;
 
 /** {@code stage} is null until the first stage starts; {@code blockedReason} is set only when blocked. */
 public record WorkItemDetails(
@@ -11,7 +13,8 @@ public record WorkItemDetails(
         String description,
         WorkItemStatus status,
         String stage,
-        String blockedReason) {
+        String blockedReason,
+        List<Clarification> clarifications) {
 
     public static WorkItemDetails from(WorkItem workItem) {
         return new WorkItemDetails(
@@ -20,6 +23,7 @@ public record WorkItemDetails(
                 workItem.description(),
                 workItem.status(),
                 workItem.stage(),
-                workItem.blockedReason());
+                workItem.blockedReason(),
+                workItem.clarifications());
     }
 }

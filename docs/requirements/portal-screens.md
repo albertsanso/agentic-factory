@@ -26,7 +26,7 @@ The work item screen fills up as other changes arrive. Until then the portal say
 | Part | Change |
 | --- | --- |
 | Position in the workflow, blocked reason, runs | Exists today, without a list of work items or runs in the API |
-| Pause | `resume-blocked-work-items` |
+| Pause and resume, answer, retry and cancel | Exists today in the API |
 | Gates, risk tier | `add-risk-gates` |
 | Specification and acceptance criteria | `specify-intents` |
 | Tasks | `run-tasks-in-parallel` |
@@ -58,7 +58,7 @@ The specs follow the third column. Rows marked **open** are also open questions 
 
 | Missing | Covered by |
 | --- | --- |
-| Blocked work: not among the stages, no reason, no way to answer or retry. It is the most common case that needs a person today | `add-web-portal`, `add-factory-dashboard` |
+| Blocked work: not among the stages, no reason, no way to answer or retry. It is the most common case that needs a person today | The API answers and retries; showing it is `add-web-portal` and `add-factory-dashboard` |
 | A form for intents | `add-web-portal` |
 | Signing in, and what a user without rights sees | `authenticate-services`, `add-web-portal` |
 | The overview pages behind Projects, Workflows, Iterations, Work items and Agent runs: the menu leads to single examples | Work items: `add-web-portal`. The others belong to the change of their screen, and have no requirement yet |
@@ -71,7 +71,7 @@ Two details have no requirement on purpose. "Agent response" in the run trace wo
 
 ## Order
 
-1. `authenticate-services`, `resume-blocked-work-items`, `add-risk-gates` (after `configure-workflows`) and `meter-model-usage`, all in phase 1
+1. `authenticate-services`, `add-risk-gates` (after `configure-workflows`) and `meter-model-usage`, all in phase 1
 2. `add-web-portal`: from here on, people can work without the API
 3. `trace-agent-runs`, then `set-up-projects`
 4. `plan-iterations`, `edit-workflow-definitions` and `add-agent-console`, in any order

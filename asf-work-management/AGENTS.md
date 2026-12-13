@@ -14,6 +14,6 @@ Bounded context that owns intents, work items and their lifecycle. Runs inside t
 
 ## How it fits together
 
-`POST /intents` creates the work item and records `IntentReceived` in one transaction. The orchestrator then moves it between stages through `WorkItemApi`.
+`POST /intents` creates the work item and records `IntentReceived` in one transaction. The orchestrator then moves it between stages through `WorkItemApi`. A person can answer, retry, pause, resume and cancel it over HTTP; what the orchestrator must then do reaches it as `StageRequested` or `WorkItemCancelled`.
 
 Planned but not present yet: classifier and Jira adapters.

@@ -12,8 +12,11 @@ import dev.asf.agentexecution.api.StageOutput;
 import dev.asf.agentexecution.client.HttpRunAccess;
 import dev.asf.agentexecution.client.HttpRunQueue;
 import dev.asf.orchestrator.dbos.WorkflowStarter;
+import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.workmanagement.api.IntentReceived;
+import dev.asf.workmanagement.api.WorkItemApi;
+import dev.asf.workmanagement.rest.WorkItemController.AnswerRequest;
 import dev.asf.workmanagement.rest.WorkItemController.IntentRequest;
 import dev.asf.workmanagement.rest.WorkItemController.WorkItemResponse;
 import com.sun.net.httpserver.HttpServer;
@@ -23,6 +26,7 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -100,6 +104,9 @@ class FirstSliceTest {
     @Autowired
     WorkflowStarter starter;
 
+    @Autowired
+    WorkItemApi workItems;
+
     private RestClient http;
     private RunQueue runs;
     private RunAccess access;
@@ -113,13 +120,13 @@ class FirstSliceTest {
 
     @Test
     void rejectsAnIntentForAnUnknownRepository() {
-        var before = workItems();
+        var before = countWorkItems();
 
         var response = post("missing");
 
         assertThat(response.status()).isEqualTo(400);
         assertThat(response.body()).contains("repository: 'missing' is not configured");
-        assertThat(workItems()).isEqualTo(before);
+        assertThat(countWorkItems()).isEqualTo(before);
     }
 
     @Test
@@ -129,7 +136,7 @@ class FirstSliceTest {
 
     @Test
     void refusesIntentsWhileTheExecutionProcessCannotBeAsked() {
-        var before = workItems();
+        var before = countWorkItems();
         executionDown = true;
         try {
             assertThat(post("demo").status()).isEqualTo(503);
@@ -137,7 +144,7 @@ class FirstSliceTest {
                     .uri("/repositories")
                     .exchange((_, response) -> response.getStatusCode().value());
             assertThat(listing).isEqualTo(503);
-            assertThat(workItems()).isEqualTo(before);
+            assertThat(countWorkItems()).isEqualTo(before);
         } finally {
             executionDown = false;
         }
@@ -146,15 +153,10 @@ class FirstSliceTest {
     record Reply(int status, String body) {}
 
     private Reply post(String repository) {
-        return http.post()
-                .uri("/intents")
-                .body(new IntentRequest("requester", repository, "Do it"))
-                .exchange((_, response) -> new Reply(
-                        response.getStatusCode().value(),
-                        new String(response.getBody().readAllBytes(), StandardCharsets.UTF_8)));
+        return reply(http.post().uri("/intents").body(new IntentRequest("requester", repository, "Do it")));
     }
 
-    private long workItems() {
+    private long countWorkItems() {
         return jdbc.sql("select count(*) from work_management.work_item").query(Long.class).single();
     }
 
@@ -259,6 +261,200 @@ class FirstSliceTest {
 
         assertThat(runs.claim()).isEmpty();
         assertThat(awaitStatus(id, "BLOCKED").blockedReason()).contains("stop here");
+    }
+
+    @Test
+    void retriesTheBlockedStageWithTheResultsOfTheEarlierOnes() {
+        var id = submit("Survive an outage");
+        var implement = claim(id);
+        runs.finish(implement.runId(), implement.attempt(), new RunResult.Succeeded("Wrote it", "class Health {}"));
+        var failed = claim(id);
+        runs.finish(failed.runId(), failed.attempt(), new RunResult.Failed("outage"));
+        awaitStatus(id, "BLOCKED");
+
+        var retried = act(id, "retry");
+
+        assertThat(retried.status()).isEqualTo(200);
+        assertThat(retried.body()).contains("\"status\":\"IN_PROGRESS\"");
+        var second = act(id, "retry");
+        assertThat(second.status()).isEqualTo(409);
+        assertThat(second.body()).contains("IN_PROGRESS");
+        var test = claim(id);
+        assertThat(test.runId()).isNotEqualTo(failed.runId());
+        assertThat(test.task().stage()).isEqualTo("test");
+        assertThat(test.previous()).containsExactly(new StageOutput("implement", "coder", "class Health {}"));
+
+        workItems.block(new WorkItemId(id), failed.runId(), "Stage 'test' failed: outage, delivered again");
+
+        assertThat(awaitStatus(id, "IN_PROGRESS").blockedReason()).isNull();
+        runs.finish(test.runId(), test.attempt(), new RunResult.Succeeded("", ""));
+        awaitStatus(id, "DONE");
+    }
+
+    @Test
+    void givesTheAnswerToEveryLaterRun() {
+        var id = submit("Add an endpoint");
+        var first = claim(id);
+        runs.finish(first.runId(), first.attempt(), new RunResult.Failed("Which service?"));
+        awaitStatus(id, "BLOCKED");
+
+        assertThat(act(id, "answer", new AnswerRequest(" ")).status()).isEqualTo(400);
+        awaitStatus(id, "BLOCKED");
+        assertThat(act(id, "answer", new AnswerRequest("The payment service")).status()).isEqualTo(200);
+
+        var answered = claim(id);
+        assertThat(answered.task().stage()).isEqualTo("implement");
+        assertThat(answered.task().instructions())
+                .startsWith("Add an endpoint")
+                .contains("Which service?", "The payment service");
+        runs.finish(answered.runId(), answered.attempt(), new RunResult.Failed("flaky build"));
+        awaitStatus(id, "BLOCKED");
+        act(id, "retry");
+
+        var retried = claim(id);
+        assertThat(retried.task().instructions()).isEqualTo(answered.task().instructions());
+        runs.finish(retried.runId(), retried.attempt(), new RunResult.Succeeded("", ""));
+        var test = claim(id);
+        assertThat(test.task().instructions()).isEqualTo(answered.task().instructions());
+        runs.finish(test.runId(), test.attempt(), new RunResult.Succeeded("", ""));
+        awaitStatus(id, "DONE");
+    }
+
+    @Test
+    void cancellingStopsTheRunningAgent() {
+        var id = submit("Cancel while working");
+        var run = claim(id);
+
+        assertThat(act(id, "cancel").status()).isEqualTo(200);
+
+        awaitRuns(id, "CANCELLED");
+        assertThat(access.find(run.token())).isEmpty();
+        assertThat(runs.renew(run.runId(), run.attempt())).isFalse();
+        runs.finish(run.runId(), run.attempt(), new RunResult.Succeeded("Too late", "stale"));
+        awaitRuns(id, "CANCELLED");
+        awaitStatus(id, "CANCELLED");
+        assertThat(act(id, "cancel").status()).isEqualTo(200);
+        assertThat(act(id, "retry").status()).isEqualTo(409);
+        assertThat(runs.claim()).isEmpty();
+    }
+
+    @Test
+    void cancellingWithdrawsAWaitingRun() {
+        var id = submit("Cancel before work");
+        awaitRuns(id, "QUEUED");
+
+        act(id, "cancel");
+
+        awaitRuns(id, "CANCELLED");
+        assertThat(runs.claim()).isEmpty();
+        awaitStatus(id, "CANCELLED");
+    }
+
+    @Test
+    void aWorkItemCancelledBetweenTwoStagesStartsNoFurtherRun() {
+        var id = submit("Cancel between stages");
+        var implement = claim(id);
+        // Holds the next stage back, so that the cancel certainly comes in between.
+        act(id, "pause");
+        runs.finish(implement.runId(), implement.attempt(), new RunResult.Succeeded("", ""));
+        awaitDueStage(id);
+
+        act(id, "cancel");
+
+        assertThat(workItems.enterStage(
+                        new WorkItemId(id), "test", new RunId(UUID.randomUUID()), implement.runId()))
+                .isFalse();
+        awaitStatus(id, "CANCELLED");
+        awaitRuns(id, "SUCCEEDED");
+        assertThat(runs.claim()).isEmpty();
+    }
+
+    @Test
+    void aPausedWorkItemStartsNoFurtherStageUntilResumed() {
+        var id = submit("Pause while working");
+        var implement = claim(id);
+        assertThat(act(id, "pause").status()).isEqualTo(200);
+        assertThat(act(id, "pause").status()).isEqualTo(409);
+        runs.finish(implement.runId(), implement.attempt(), new RunResult.Succeeded("", "class Health {}"));
+        awaitDueStage(id);
+        assertThat(runs.claim()).isEmpty();
+        awaitStatus(id, "PAUSED");
+
+        assertThat(act(id, "resume").status()).isEqualTo(200);
+
+        var test = claim(id);
+        assertThat(test.task().stage()).isEqualTo("test");
+        assertThat(test.previous()).containsExactly(new StageOutput("implement", "coder", "class Health {}"));
+        runs.finish(test.runId(), test.attempt(), new RunResult.Succeeded("", ""));
+        awaitStatus(id, "DONE");
+        var cancelled = act(id, "cancel");
+        assertThat(cancelled.status()).isEqualTo(409);
+        assertThat(cancelled.body()).contains("DONE");
+        assertThat(act(id, "resume").status()).isEqualTo(409);
+    }
+
+    @Test
+    void resumingBeforeTheRunEndsStartsNoSecondRun() {
+        var id = submit("Pause briefly");
+        var implement = claim(id);
+        act(id, "pause");
+
+        act(id, "resume");
+
+        assertThat(runs.claim()).isEmpty();
+        runs.finish(implement.runId(), implement.attempt(), new RunResult.Succeeded("", ""));
+        var test = claim(id);
+        runs.finish(test.runId(), test.attempt(), new RunResult.Succeeded("", ""));
+        awaitStatus(id, "DONE");
+        assertThat(runStatuses(id)).hasSize(2);
+    }
+
+    @Test
+    void refusesActionsOnAnUnknownWorkItem() {
+        var id = UUID.randomUUID();
+
+        for (var action : List.of("retry", "cancel", "pause", "resume")) {
+            assertThat(act(id, action).status()).isEqualTo(404);
+        }
+        assertThat(act(id, "answer", new AnswerRequest("yes")).status()).isEqualTo(404);
+    }
+
+    private Reply act(UUID id, String action) {
+        return reply(http.post().uri("/work-items/{id}/{action}", id, action));
+    }
+
+    private Reply act(UUID id, String action, Object body) {
+        return reply(http.post().uri("/work-items/{id}/{action}", id, action).body(body));
+    }
+
+    private static Reply reply(RestClient.RequestHeadersSpec<?> request) {
+        return request.exchange((_, response) -> new Reply(
+                response.getStatusCode().value(),
+                new String(response.getBody().readAllBytes(), StandardCharsets.UTF_8)));
+    }
+
+    private List<String> runStatuses(UUID workItemId) {
+        return jdbc.sql("select status from agent_execution.run where work_item_id = ?")
+                .param(workItemId)
+                .query(String.class)
+                .list();
+    }
+
+    /** Waits until the work item has runs and all of them have this status. */
+    private void awaitRuns(UUID workItemId, String status) {
+        await().atMost(Duration.ofSeconds(20))
+                .untilAsserted(() -> assertThat(runStatuses(workItemId)).containsOnly(status));
+    }
+
+    /** Waits until the orchestrator has handed a stage to a paused work item. */
+    private void awaitDueStage(UUID workItemId) {
+        await().atMost(Duration.ofSeconds(20))
+                .until(() -> jdbc.sql("""
+                                select count(*) from work_management.work_item
+                                where id = ? and due_stage is not null""")
+                        .param(workItemId)
+                        .query(Long.class)
+                        .single() == 1);
     }
 
     private ClaimedRun claim(UUID workItemId) {

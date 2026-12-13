@@ -10,7 +10,9 @@ import dev.asf.platform.messaging.Subscription;
 import dev.asf.projectworkflow.api.CompiledWorkflow;
 import dev.asf.projectworkflow.api.CompiledWorkflow.Stage;
 import dev.asf.workmanagement.api.IntentReceived;
+import dev.asf.workmanagement.api.StageRequested;
 import dev.asf.workmanagement.api.WorkItemApi;
+import dev.asf.workmanagement.api.WorkItemCancelled;
 import dev.dbos.transact.DBOS;
 import java.util.List;
 import org.albertsanso.commons.query.QueryBus;
@@ -51,5 +53,15 @@ class OrchestratorConfiguration {
     @Bean
     Subscription<RunFailed> onRunFailed(WorkflowStarter starter) {
         return new Subscription<>(RunFailed.class, starter::on);
+    }
+
+    @Bean
+    Subscription<StageRequested> onStageRequested(WorkflowStarter starter) {
+        return new Subscription<>(StageRequested.class, starter::on);
+    }
+
+    @Bean
+    Subscription<WorkItemCancelled> onWorkItemCancelled(WorkflowStarter starter) {
+        return new Subscription<>(WorkItemCancelled.class, starter::on);
     }
 }

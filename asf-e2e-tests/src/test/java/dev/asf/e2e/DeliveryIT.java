@@ -123,6 +123,26 @@ class DeliveryIT {
     }
 
     @Test
+    void cancellingStopsAWorkingAgent() throws Exception {
+        var before = sandboxes();
+        claude.slow = true;
+        var item = submit("Cancel a working agent");
+        await().atMost(Duration.ofSeconds(20)).until(() -> callsFor("Cancel a working agent").size() == 2);
+        assertThat(sandboxes()).hasSize(before.size() + 1);
+
+        http.post().uri("/work-items/{id}/cancel", item).retrieve().toBodilessEntity();
+
+        awaitSandboxes(before);
+        // The worker renews its lease every second, and only then learns that the run was cancelled.
+        Thread.sleep(Duration.ofSeconds(5));
+        claude.slow = false;
+        Thread.sleep(Duration.ofSeconds(3));
+        assertThat(callsFor("Cancel a working agent")).hasSize(2);
+        awaitStatus(item, "CANCELLED", 1);
+        assertThat(attempts(List.of(item))).containsExactly(1);
+    }
+
+    @Test
     void anotherWorkerTakesOverWhenOneIsKilled() throws Exception {
         var before = sandboxes();
         claude.slow = true;

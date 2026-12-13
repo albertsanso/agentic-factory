@@ -1,12 +1,19 @@
 package dev.asf.workmanagement.persistence.workitem;
 
 import dev.asf.workmanagement.core.domain.model.WorkItemStatus;
+import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
+import jakarta.persistence.ElementCollection;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
 import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.OrderColumn;
 import jakarta.persistence.Table;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 /** Row of {@code work_management.work_item}. */
@@ -35,4 +42,19 @@ class WorkItemJPA {
 
     @Column(name = "blocked_reason")
     String blockedReason;
+
+    @Column(name = "run_id")
+    UUID runId;
+
+    @Column(name = "due_stage")
+    String dueStage;
+
+    /** Eager: {@code find} maps the row after the persistence context is gone. */
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(
+            name = "work_item_clarification",
+            schema = "work_management",
+            joinColumns = @JoinColumn(name = "work_item_id"))
+    @OrderColumn(name = "position")
+    List<ClarificationJPA> clarifications = new ArrayList<>();
 }

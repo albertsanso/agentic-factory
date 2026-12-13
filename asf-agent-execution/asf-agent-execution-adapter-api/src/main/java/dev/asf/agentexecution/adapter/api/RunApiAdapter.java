@@ -3,6 +3,7 @@ package dev.asf.agentexecution.adapter.api;
 import dev.asf.agentexecution.api.AgentTask;
 import dev.asf.agentexecution.api.CodeChange;
 import dev.asf.agentexecution.api.RunApi;
+import dev.asf.agentexecution.core.application.cancelruns.CancelRunsCommand;
 import dev.asf.agentexecution.core.application.findchanges.FindChangesQuery;
 import dev.asf.agentexecution.core.application.requestrun.RequestRunCommand;
 import dev.asf.agentexecution.core.domain.model.RunChanges;
@@ -31,6 +32,14 @@ public class RunApiAdapter implements RunApi {
                 runId,
                 new RunTask(
                         task.workItemId(), task.stage(), task.agentRole(), task.repository(), task.instructions())));
+        if (!response.isSuccess()) {
+            throw new IllegalStateException(String.valueOf(response.getResponse()));
+        }
+    }
+
+    @Override
+    public void cancel(WorkItemId workItemId) {
+        var response = commands.push(new CancelRunsCommand(workItemId));
         if (!response.isSuccess()) {
             throw new IllegalStateException(String.valueOf(response.getResponse()));
         }
