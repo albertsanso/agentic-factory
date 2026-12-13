@@ -8,6 +8,9 @@ import java.io.IOException;
 import java.net.ServerSocket;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.SQLException;
 import java.time.Duration;
 import java.util.EnumMap;
 import java.util.HashMap;
@@ -39,10 +42,13 @@ final class Factory implements AutoCloseable {
         }
     }
 
+    /** One process: all services have one, the worker can have more, numbered from 0. */
+    private record Instance(Service service, int number) {}
+
     private static final Path ROOT = Path.of(System.getProperty("asf.root")).toAbsolutePath().normalize();
 
     private final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
-    private final Map<Service, Process> processes = new EnumMap<>(Service.class);
+    private final Map<Instance, Process> processes = new HashMap<>();
     private final Map<Service, Integer> ports = new EnumMap<>(Service.class);
     private final Map<Service, Map<String, String>> environments = new EnumMap<>(Service.class);
     private final String cli = containerCli();
@@ -51,6 +57,7 @@ final class Factory implements AutoCloseable {
     private final RepositoryContent content;
     private final String apiKey;
     private final Map<Service, Map<String, String>> settings;
+    private int workers = 1;
 
     /** Puts files into an empty directory and commits them. */
     interface RepositoryContent {
@@ -79,6 +86,12 @@ final class Factory implements AutoCloseable {
         this.settings = settings;
     }
 
+    /** Runs this many agent workers; to be set before {@link #start()}. */
+    Factory workers(int count) {
+        workers = count;
+        return this;
+    }
+
     /** Starts everything and returns when every port answers. */
     void start() throws Exception {
         postgres.start();
@@ -90,17 +103,24 @@ final class Factory implements AutoCloseable {
         }
         configure();
         for (var service : Service.values()) {
-            launch(service);
+            for (int number = 0; number < (service == Service.WORKER ? workers : 1); number++) {
+                launch(new Instance(service, number));
+            }
         }
         ports.keySet().forEach(this::awaitReady);
     }
 
     /** Starts a service that was killed, on the same port and with the same settings. */
     void start(Service service) throws IOException {
-        if (processes.get(service).isAlive()) {
-            throw new IllegalStateException(service + " is already running");
+        start(service, 0);
+    }
+
+    void start(Service service, int number) throws IOException {
+        var instance = new Instance(service, number);
+        if (processes.get(instance).isAlive()) {
+            throw new IllegalStateException(instance + " is already running");
         }
-        launch(service);
+        launch(instance);
         if (ports.containsKey(service)) {
             awaitReady(service);
         }
@@ -108,7 +128,11 @@ final class Factory implements AutoCloseable {
 
     /** Ends a service at once, as a crash would. */
     void kill(Service service) throws InterruptedException {
-        processes.get(service).destroyForcibly().waitFor();
+        kill(service, 0);
+    }
+
+    void kill(Service service, int number) throws InterruptedException {
+        processes.get(new Instance(service, number)).destroyForcibly().waitFor();
     }
 
     void restart(Service service) throws IOException, InterruptedException {
@@ -118,6 +142,11 @@ final class Factory implements AutoCloseable {
 
     String url(Service service) {
         return "http://localhost:" + ports.get(service);
+    }
+
+    /** The database of the control plane, for checks that its API cannot answer. */
+    Connection database() throws SQLException {
+        return DriverManager.getConnection(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
     }
 
     /** The command line of Docker or Podman that the sandboxes are created with. */
@@ -188,17 +217,19 @@ final class Factory implements AutoCloseable {
         }
     }
 
-    private void launch(Service service) throws IOException {
+    private void launch(Instance instance) throws IOException {
+        var service = instance.service();
         var name = Path.of(service.module).getFileName().toString();
         var jar = ROOT.resolve(service.module)
                 .resolve("target/%s-%s.jar".formatted(name, System.getProperty("asf.version")));
-        var log = new File("target/%s.log".formatted(name));
+        var suffix = instance.number() == 0 ? "" : "-" + (instance.number() + 1);
+        var log = new File("target/%s%s.log".formatted(name, suffix));
         var builder = new ProcessBuilder(
                         Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-jar", jar.toString())
                 .redirectErrorStream(true)
                 .redirectOutput(ProcessBuilder.Redirect.appendTo(log));
         builder.environment().putAll(environments.get(service));
-        processes.put(service, builder.start());
+        processes.put(instance, builder.start());
     }
 
     private void awaitReady(Service service) {
