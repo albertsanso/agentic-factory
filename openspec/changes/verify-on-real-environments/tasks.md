@@ -36,7 +36,7 @@ Tasks marked **(owner)** need the owner of the project: they publish something, 
 - [x] 5.1 Add `RecoveryIT` with two workers, random kills, a configurable seed and number of intents, and the five invariants from the design, and verify that it passes with 20 intents
 - [x] 5.2 Verify that the test can fail: with a deliberately broken check for the attempt number in `Run.isHeldBy`, it must report a violated invariant; then undo the change
 - [x] 5.3 Run it with 100 and with 300 intents on Podman, record duration, kills and seed in `docs/verification.md`, and verify that all invariants hold or that each violation has its own OpenSpec change
-- [ ] 5.4 Add a nightly workflow that can also be started by hand and is limited to 30 minutes, and verify with one manual run that it passes with Docker
+- [x] 5.4 Add a nightly workflow that can also be started by hand and is limited to 30 minutes, and verify with one manual run that it passes with Docker
 
 ## 6. Containment
 
