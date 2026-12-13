@@ -42,6 +42,12 @@
       <artifactId>asf-agent-worker-runtime</artifactId>
       <scope>test</scope>
     </dependency>
+    <!-- Runs the hidden test of the demo repository in a sandbox. -->
+    <dependency>
+      <groupId>dev.asf</groupId>
+      <artifactId>asf-execution-adapter-docker</artifactId>
+      <scope>test</scope>
+    </dependency>
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-test</artifactId>
