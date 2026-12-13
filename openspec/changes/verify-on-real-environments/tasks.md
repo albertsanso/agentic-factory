@@ -19,7 +19,7 @@ Tasks marked **(owner)** need the owner of the project: they publish something, 
 
 - [x] 3.1 Add `.github/workflows/build.yml` for pushes and pull requests, with JDK 25, `ASF_CONTAINER_CLI=docker`, read-only permissions, pinned actions, retried image downloads and uploaded logs on failure, and verify it with a workflow linter
 - [ ] 3.2 **(owner)** Create an empty private GitHub repository, approve the first push, and verify that the workflow starts
-- [ ] 3.3 Get the build to pass with Docker: fix faults in the tests here, and record each defect of the product as its own OpenSpec change; verify with a passing run whose log shows Docker as the container CLI
+- [x] 3.3 Get the build to pass with Docker: fix faults in the tests here, and record each defect of the product as its own OpenSpec change; verify with a passing run whose log shows Docker as the container CLI
 - [ ] 3.4 Document in the README which container tools are tested and where, and verify that each statement matches a passing run
 
 ## 4. Real Claude
