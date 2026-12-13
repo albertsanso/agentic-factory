@@ -1,0 +1,114 @@
+package dev.asf.workmanagement.core.application.submitintent;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.asf.execution.api.ChangeSet;
+import dev.asf.execution.api.Command;
+import dev.asf.execution.api.CommandResult;
+import dev.asf.execution.api.SandboxApi;
+import dev.asf.execution.api.SandboxException;
+import dev.asf.execution.api.SandboxException.Reason;
+import dev.asf.execution.api.SandboxId;
+import dev.asf.execution.api.SandboxSpec;
+import dev.asf.platform.kernel.WorkItemId;
+import dev.asf.workmanagement.core.IntentRejection.RepositoriesUnavailable;
+import dev.asf.workmanagement.core.IntentRejection.UnknownRepository;
+import dev.asf.workmanagement.core.domain.model.Intent;
+import dev.asf.workmanagement.core.domain.model.WorkItem;
+import dev.asf.workmanagement.core.domain.port.WorkItemRepository;
+import java.time.Clock;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.function.Consumer;
+import org.junit.jupiter.api.Test;
+
+class SubmitIntentCommandHandlerTest {
+
+    private final Repository repository = new Repository();
+    private final Sandboxes sandboxes = new Sandboxes();
+    private final SubmitIntentCommandHandler handler =
+            new SubmitIntentCommandHandler(repository, sandboxes, Clock.systemUTC());
+
+    @Test
+    void acceptsAConfiguredRepository() {
+        var response = handler.handle(new SubmitIntentCommand("api", "me", "demo", "Do it"));
+
+        assertTrue(response.isSuccess());
+        assertEquals(1, repository.created.size());
+    }
+
+    @Test
+    void rejectsAnUnknownRepository() {
+        var response = handler.handle(new SubmitIntentCommand("api", "me", "missing", "Do it"));
+
+        assertFalse(response.isSuccess());
+        assertEquals(new UnknownRepository("missing"), response.getResponse());
+        assertTrue(repository.created.isEmpty());
+    }
+
+    @Test
+    void refusesWhenTheRepositoriesCannotBeAskedFor() {
+        sandboxes.failure = new SandboxException(Reason.UNAVAILABLE, "down");
+
+        var response = handler.handle(new SubmitIntentCommand("api", "me", "demo", "Do it"));
+
+        assertEquals(new RepositoriesUnavailable(), response.getResponse());
+        assertTrue(repository.created.isEmpty());
+    }
+
+    private static class Repository implements WorkItemRepository {
+
+        final List<WorkItem> created = new ArrayList<>();
+
+        @Override
+        public void create(Intent intent, WorkItem workItem) {
+            created.add(workItem);
+        }
+
+        @Override
+        public Optional<WorkItem> find(WorkItemId id) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public boolean update(WorkItemId id, Consumer<WorkItem> change) {
+            throw new UnsupportedOperationException();
+        }
+    }
+
+    private static class Sandboxes implements SandboxApi {
+
+        SandboxException failure;
+
+        @Override
+        public List<String> repositories() {
+            if (failure != null) {
+                throw failure;
+            }
+            return List.of("demo");
+        }
+
+        @Override
+        public void create(SandboxSpec spec) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public CommandResult run(SandboxId id, Command command) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public Optional<ChangeSet> changes(SandboxId id) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public void destroy(SandboxId id) {
+            throw new UnsupportedOperationException();
+        }
+    }
+}

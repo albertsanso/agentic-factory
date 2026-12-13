@@ -15,6 +15,7 @@ import dev.asf.orchestrator.core.application.chooseaction.ChooseActionQueryHandl
 import dev.asf.workmanagement.core.application.blockworkitem.BlockWorkItemCommandHandler;
 import dev.asf.workmanagement.core.application.completeworkitem.CompleteWorkItemCommandHandler;
 import dev.asf.workmanagement.core.application.enterstage.EnterStageCommandHandler;
+import dev.asf.workmanagement.core.application.findrepositories.FindRepositoriesQueryHandler;
 import dev.asf.workmanagement.core.application.findworkitem.FindWorkItemQueryHandler;
 import dev.asf.workmanagement.core.application.submitintent.SubmitIntentCommandHandler;
 import dev.asf.workmanagement.core.domain.port.WorkItemRepository;
@@ -43,7 +44,7 @@ class BusConfiguration {
             @Value("${asf.run-max-attempts}") int maxAttempts) {
         var cleaner = new SandboxCleaner(sandboxes);
         return new SynchronousCommandBus(List.of(
-                new SubmitIntentCommandHandler(workItems, clock),
+                new SubmitIntentCommandHandler(workItems, sandboxes, clock),
                 new EnterStageCommandHandler(workItems),
                 new CompleteWorkItemCommandHandler(workItems),
                 new BlockWorkItemCommandHandler(workItems),
@@ -55,9 +56,15 @@ class BusConfiguration {
     }
 
     @Bean
-    QueryBus queryBus(WorkItemRepository workItems, RunRepository runs, Clock clock, WorkflowInterpreter interpreter) {
+    QueryBus queryBus(
+            WorkItemRepository workItems,
+            RunRepository runs,
+            SandboxApi sandboxes,
+            Clock clock,
+            WorkflowInterpreter interpreter) {
         return new SynchronousQueryBus(List.of(
                 new FindWorkItemQueryHandler(workItems),
+                new FindRepositoriesQueryHandler(sandboxes),
                 new FindTokenGrantQueryHandler(runs, clock),
                 new FindChangesQueryHandler(runs),
                 new ChooseActionQueryHandler(interpreter)));

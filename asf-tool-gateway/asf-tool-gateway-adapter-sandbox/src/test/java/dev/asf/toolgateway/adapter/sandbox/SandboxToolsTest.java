@@ -11,6 +11,7 @@ import dev.asf.execution.api.SandboxId;
 import dev.asf.execution.api.SandboxSpec;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.toolgateway.core.domain.model.ToolResult;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -116,6 +117,11 @@ class SandboxToolsTest {
         @Override
         public Optional<ChangeSet> changes(SandboxId id) {
             return Optional.empty();
+        }
+
+        @Override
+        public List<String> repositories() {
+            throw new UnsupportedOperationException();
         }
 
         @Override

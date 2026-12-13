@@ -107,6 +107,11 @@ class FinishRunCommandHandlerTest {
         }
 
         @Override
+        public List<String> repositories() {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
         public void destroy(SandboxId id) {
             destroyed = true;
         }

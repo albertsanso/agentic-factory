@@ -3,10 +3,12 @@ package dev.asf.execution.core;
 import dev.asf.execution.core.SandboxFailure.Reason;
 import dev.asf.execution.core.domain.model.Program;
 import dev.asf.execution.core.domain.model.ProgramResult;
+import dev.asf.execution.core.domain.model.Repository;
 import dev.asf.execution.core.domain.model.SandboxKey;
 import dev.asf.execution.core.domain.port.ContainerRuntime;
 import dev.asf.platform.kernel.RunId;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -51,6 +53,14 @@ class SandboxServiceTest {
         };
 
         assertSame(failure, assertThrows(SandboxFailure.class, () -> service(containers).changes(ID)));
+    }
+
+    @Test
+    void namesTheRepositoriesSortedAndWithoutTheirUrls() {
+        var repository = new Repository("https://token@example.org/x.git", "image");
+        var service = new SandboxService(Map.of("web", repository, "api", repository), null, new Containers());
+
+        assertEquals(List.of("api", "web"), service.repositoryNames());
     }
 
     private static SandboxService service(ContainerRuntime containers) {

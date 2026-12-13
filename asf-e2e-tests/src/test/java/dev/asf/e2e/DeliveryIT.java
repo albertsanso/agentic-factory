@@ -101,12 +101,15 @@ class DeliveryIT {
     }
 
     @Test
-    void anUnknownRepositoryIsReportedToTheAgent() {
-        submit("Work on nothing", "missing");
+    void anUnknownRepositoryIsRejectedAtIntake() {
+        var status = http.post()
+                .uri("/intents")
+                .body(Map.of("requester", "e2e", "repository", "missing", "text", "Work on nothing"))
+                .exchange((_, response) -> response.getStatusCode().value());
 
-        await().atMost(Duration.ofSeconds(30))
-                .until(() -> callsFor("Work on nothing").stream()
-                        .anyMatch(r -> r.toString().contains("Repository 'missing' is not configured")));
+        assertThat(status).isEqualTo(400);
+        assertThat(http.get().uri("/repositories").retrieve().body(String[].class)).containsExactly("demo");
+        assertThat(callsFor("Work on nothing")).isEmpty();
     }
 
     @Test
@@ -184,13 +187,9 @@ class DeliveryIT {
     }
 
     private static String submit(String text) {
-        return submit(text, "demo");
-    }
-
-    private static String submit(String text, String repository) {
         return http.post()
                 .uri("/intents")
-                .body(Map.of("requester", "e2e", "repository", repository, "text", text))
+                .body(Map.of("requester", "e2e", "repository", "demo", "text", text))
                 .retrieve()
                 .body(JsonNode.class)
                 .path("id")

@@ -16,6 +16,12 @@ import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.workmanagement.api.IntentReceived;
 import dev.asf.workmanagement.rest.WorkItemController.IntentRequest;
 import dev.asf.workmanagement.rest.WorkItemController.WorkItemResponse;
+import com.sun.net.httpserver.HttpServer;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.UUID;
@@ -29,13 +35,15 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Bean;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.web.client.RestClient;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /** Drives the control plane over HTTP, with the test in the role of the agent worker. */
 @SpringBootTest(
         webEnvironment = WebEnvironment.RANDOM_PORT,
-        properties = {"asf.outbox.poll-interval=50ms", "asf.run-lease=1s", "asf.execution-url=http://localhost:1", "asf.run-max-attempts=2"})
+        properties = {"asf.outbox.poll-interval=50ms", "asf.run-lease=1s", "asf.run-max-attempts=2"})
 class FirstSliceTest {
 
     private static final Duration LEASE = Duration.ofMillis(1100);
@@ -49,6 +57,38 @@ class FirstSliceTest {
         PostgreSQLContainer postgres() {
             return new PostgreSQLContainer("postgres:17-alpine");
         }
+    }
+
+    /** Stands in for the execution process: it names the repositories and can do nothing else. */
+    static final HttpServer EXECUTION = execution();
+
+    static volatile boolean executionDown;
+
+    private static HttpServer execution() {
+        try {
+            var server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+            server.createContext("/", exchange -> {
+                try (exchange) {
+                    if (executionDown || !exchange.getRequestURI().getPath().equals("/repositories")) {
+                        exchange.sendResponseHeaders(503, -1);
+                        return;
+                    }
+                    var body = "[\"demo\"]".getBytes(StandardCharsets.UTF_8);
+                    exchange.getResponseHeaders().set("Content-Type", "application/json");
+                    exchange.sendResponseHeaders(200, body.length);
+                    exchange.getResponseBody().write(body);
+                }
+            });
+            server.start();
+            return server;
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    @DynamicPropertySource
+    static void executionUrl(DynamicPropertyRegistry registry) {
+        registry.add("asf.execution-url", () -> "http://localhost:" + EXECUTION.getAddress().getPort());
     }
 
     @LocalServerPort
@@ -69,6 +109,53 @@ class FirstSliceTest {
         http = RestClient.create("http://localhost:" + port);
         runs = new HttpRunQueue(http);
         access = new HttpRunAccess(http);
+    }
+
+    @Test
+    void rejectsAnIntentForAnUnknownRepository() {
+        var before = workItems();
+
+        var response = post("missing");
+
+        assertThat(response.status()).isEqualTo(400);
+        assertThat(response.body()).contains("repository: 'missing' is not configured");
+        assertThat(workItems()).isEqualTo(before);
+    }
+
+    @Test
+    void listsTheRepositories() {
+        assertThat(http.get().uri("/repositories").retrieve().body(String[].class)).containsExactly("demo");
+    }
+
+    @Test
+    void refusesIntentsWhileTheExecutionProcessCannotBeAsked() {
+        var before = workItems();
+        executionDown = true;
+        try {
+            assertThat(post("demo").status()).isEqualTo(503);
+            Integer listing = http.get()
+                    .uri("/repositories")
+                    .exchange((_, response) -> response.getStatusCode().value());
+            assertThat(listing).isEqualTo(503);
+            assertThat(workItems()).isEqualTo(before);
+        } finally {
+            executionDown = false;
+        }
+    }
+
+    record Reply(int status, String body) {}
+
+    private Reply post(String repository) {
+        return http.post()
+                .uri("/intents")
+                .body(new IntentRequest("requester", repository, "Do it"))
+                .exchange((_, response) -> new Reply(
+                        response.getStatusCode().value(),
+                        new String(response.getBody().readAllBytes(), StandardCharsets.UTF_8)));
+    }
+
+    private long workItems() {
+        return jdbc.sql("select count(*) from work_management.work_item").query(Long.class).single();
     }
 
     @Test

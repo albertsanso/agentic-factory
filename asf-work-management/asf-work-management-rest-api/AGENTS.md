@@ -4,12 +4,12 @@ Public HTTP entry point of the factory.
 
 ## Contents
 
-- `WorkItemController`: `POST /intents` (202 with `Location`), `GET /work-items/{id}`
+- `WorkItemController`: `POST /intents` (202 with `Location`), `GET /work-items/{id}`, `GET /repositories`
 
 ## Rules
 
 - Reaches the domain only by pushing commands and queries.
-- `repository` is a name from the configuration of the execution service, never a URL.
+- `repository` is a name from the configuration of the execution service, never a URL. An unknown one answers 400, and 503 when the names cannot be asked for.
 - No authentication yet. `GET /work-items/{id}/changes` lives in `asf-agent-execution-rest-api`.
 
 ## Dependencies

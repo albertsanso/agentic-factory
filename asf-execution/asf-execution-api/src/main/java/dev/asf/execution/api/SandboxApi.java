@@ -1,5 +1,6 @@
 package dev.asf.execution.api;
 
+import java.util.List;
 import java.util.Optional;
 
 /** All methods throw {@link SandboxException}. */
@@ -14,4 +15,7 @@ public interface SandboxApi {
     Optional<ChangeSet> changes(SandboxId id);
 
     void destroy(SandboxId id);
+
+    /** The names of the repositories that a sandbox can be created for, sorted. Never their URLs. */
+    List<String> repositories();
 }

@@ -37,6 +37,10 @@ public class SandboxService {
         this.containers = containers;
     }
 
+    public List<String> repositoryNames() {
+        return repositories.keySet().stream().sorted().toList();
+    }
+
     public void create(SandboxKey key, String repositoryName, Changes start) {
         var repository = repositories.get(repositoryName);
         if (repository == null) {
