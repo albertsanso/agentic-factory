@@ -7,7 +7,7 @@ import dev.asf.agentexecution.core.RunClaim;
 import dev.asf.agentexecution.core.application.claimrun.ClaimRunCommand;
 import dev.asf.agentexecution.core.application.finishrun.FinishRunCommand;
 import dev.asf.agentexecution.core.application.renewlease.RenewLeaseCommand;
-import dev.asf.agentexecution.core.model.RunOutcome;
+import dev.asf.agentexecution.core.domain.model.RunOutcome;
 import dev.asf.platform.kernel.RunId;
 import java.util.UUID;
 import org.albertsanso.commons.command.CommandBus;

@@ -1,7 +1,7 @@
 package dev.asf.llmgateway.core.application.completeconversation;
 
-import dev.asf.llmgateway.core.ModelProvider;
-import dev.asf.llmgateway.core.model.ModelRoute;
+import dev.asf.llmgateway.core.domain.model.ModelRoute;
+import dev.asf.llmgateway.core.domain.port.ModelProvider;
 import org.albertsanso.commons.command.DomainCommandHandler;
 import org.albertsanso.commons.command.DomainCommandResponse;
 

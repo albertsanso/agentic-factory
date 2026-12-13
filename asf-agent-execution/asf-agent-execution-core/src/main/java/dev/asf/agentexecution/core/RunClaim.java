@@ -1,7 +1,7 @@
 package dev.asf.agentexecution.core;
 
-import dev.asf.agentexecution.core.model.RunTask;
-import dev.asf.agentexecution.core.model.StageReport;
+import dev.asf.agentexecution.core.domain.model.RunTask;
+import dev.asf.agentexecution.core.domain.model.StageReport;
 import dev.asf.platform.kernel.RunId;
 import java.time.Duration;
 import java.util.List;

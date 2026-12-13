@@ -65,8 +65,8 @@ The handler loads, asks the aggregate to act, saves, then publishes. Rules belon
 ```java
 package com.example.application.renameclub;
 
-import com.example.domain.club.model.Club;
-import com.example.domain.club.repository.ClubRepository;
+import com.example.domain.model.Club;
+import com.example.domain.port.ClubRepository;
 import org.albertsanso.commons.command.DomainCommandHandler;
 import org.albertsanso.commons.command.DomainCommandResponse;
 import org.albertsanso.commons.event.DomainEvent;
@@ -129,7 +129,7 @@ public class FindClubByIdQuery extends DomainQuery {
 ```java
 package com.example.application.findclubbyid.dto;
 
-import com.example.domain.club.model.Club;
+import com.example.domain.model.Club;
 
 import java.util.UUID;
 
@@ -144,7 +144,7 @@ public record ClubView(UUID id, String name) {
 package com.example.application.findclubbyid;
 
 import com.example.application.findclubbyid.dto.ClubView;
-import com.example.domain.club.repository.ClubRepository;
+import com.example.domain.port.ClubRepository;
 import org.albertsanso.commons.query.DomainQueryHandler;
 import org.albertsanso.commons.query.DomainQueryResponse;
 
@@ -186,7 +186,7 @@ Publish after the save succeeds, so that no subscriber acts on a change that did
 ```java
 package com.example.application.renameclub;
 
-import com.example.domain.club.event.ClubRenamedEvent;
+import com.example.domain.event.ClubRenamedEvent;
 import org.albertsanso.commons.event.DomainEventSubscriber;
 
 import java.util.logging.Level;

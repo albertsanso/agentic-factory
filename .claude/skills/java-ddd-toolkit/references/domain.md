@@ -10,32 +10,30 @@
 
 ## Layout
 
-One module holds the model and the use cases, split by bounded context:
+One `-core` module per bounded context holds the model and the use cases:
 
 ```text
-<base>.domain.<context>.model        aggregates, value objects, enums
-<base>.domain.<context>.event        domain events
-<base>.domain.<context>.repository   repository interfaces
-<base>.domain.<context>.service      domain services and their exceptions
-<base>.domain.shared.model           values used by several contexts
-<base>.domain.shared.port            other outbound interfaces
-<base>.application.<context>.<verb>  commands, queries, handlers (create, find, delete, ...)
-<base>.application.<context>.<verb>.dto   read models
+<core base package>.domain.model                aggregates, entities, value objects, enums
+<core base package>.domain.event                domain events
+<core base package>.domain.port                 repository interfaces and other outbound ports
+<core base package>.application.<use case>      one command or query and its handler
+<core base package>.application.<use case>.dto  read models
+<core base package>                             domain services and their exceptions
 ```
 
-In a Maven multi-module project, where one `-core` module holds one context, the same rule drops the `domain` and context segments: entities and value objects go in `<core base package>.model` (`dev.acme.billing.core.model`), next to the `application` subpackage.
+`<core base package>` is the module's own base package (`dev.acme.billing.core`); the examples write it `com.example`. Values that several contexts use go in a shared kernel module. Where one module holds several contexts, add the context segment after `domain` and `application` (`domain.club.model`, `application.club.renameclub`).
 
-Only entities, value objects and their enums and sealed types go in `model`. A type with identity or one defined by its values belongs there; a port, service, event, exception, utility with only static methods or read model does not.
+Only entities, value objects and their enums and sealed types go in `domain.model`, only events in `domain.event`, and only outbound ports in `domain.port`. A type with identity or one defined by its values belongs in `domain.model`; a port, service, event, exception, utility with only static methods or read model does not.
 
-What `model` calls in another package, such as an event factory, has to be `public`, and so does what other packages call on it.
+What the model calls in another package, such as an event factory, has to be `public`, and so does what other packages call on it.
 
 ## Aggregates
 
 ```java
-package com.example.domain.club.model;
+package com.example.domain.model;
 
-import com.example.domain.club.event.ClubCreatedEvent;
-import com.example.domain.club.event.ClubRenamedEvent;
+import com.example.domain.event.ClubCreatedEvent;
+import com.example.domain.event.ClubRenamedEvent;
 import org.albertsanso.commons.model.Entity;
 
 import java.util.Objects;
@@ -104,7 +102,7 @@ Why it looks like this:
 Use a record that validates in its compact constructor. A record cannot extend a class, and the library's `ValueObject` is empty, so there is nothing to lose by not using it.
 
 ```java
-package com.example.domain.shared.model;
+package com.example.domain.model;
 
 import java.time.Year;
 import java.util.Objects;
@@ -132,7 +130,7 @@ Use enums for closed sets.
 Past tense, immutable, private constructor with a static `of`.
 
 ```java
-package com.example.domain.club.event;
+package com.example.domain.event;
 
 import org.albertsanso.commons.event.DomainEvent;
 
@@ -164,7 +162,7 @@ public class ClubCreatedEvent extends DomainEvent {
 ```
 
 ```java
-package com.example.domain.club.event;
+package com.example.domain.event;
 
 import org.albertsanso.commons.event.DomainEvent;
 
@@ -202,9 +200,9 @@ The reference passes the aggregate's id as the event's `uuid`, so it does not id
 In the domain, in domain types, one per aggregate.
 
 ```java
-package com.example.domain.club.repository;
+package com.example.domain.port;
 
-import com.example.domain.club.model.Club;
+import com.example.domain.model.Club;
 
 import java.util.List;
 import java.util.Optional;
@@ -230,10 +228,10 @@ public interface ClubRepository {
 For logic that needs a repository or spans aggregates and so does not belong on one of them: check, create, save.
 
 ```java
-package com.example.domain.club.service;
+package com.example;
 
-import com.example.domain.club.model.Club;
-import com.example.domain.club.repository.ClubRepository;
+import com.example.domain.model.Club;
+import com.example.domain.port.ClubRepository;
 
 public class ClubCreationService {
     private final ClubRepository clubRepository;

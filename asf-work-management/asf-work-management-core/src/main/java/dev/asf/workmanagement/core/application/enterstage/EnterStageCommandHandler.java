@@ -1,6 +1,6 @@
 package dev.asf.workmanagement.core.application.enterstage;
 
-import dev.asf.workmanagement.core.WorkItemRepository;
+import dev.asf.workmanagement.core.domain.port.WorkItemRepository;
 import org.albertsanso.commons.command.DomainCommandHandler;
 import org.albertsanso.commons.command.DomainCommandResponse;
 

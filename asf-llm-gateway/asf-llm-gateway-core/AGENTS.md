@@ -4,10 +4,10 @@ Chooses the model for a request.
 
 ## Contents
 
-- Package `model`: `Message`, `ModelAnswer`, `ModelRequest`, `ModelRoute`, `OfferedTool`, `RequestedTool`, `ToolReply` (entities and value objects)
+- Package `domain.model`: `Message`, `ModelAnswer`, `ModelRequest`, `ModelRoute`, `OfferedTool`, `RequestedTool`, `ToolReply` (entities and value objects)
 - `CompleteConversationCommand` and its handler: the way in; the handler chooses the model; in the `application.<use case>` package
 - `ModelRequest`, `ModelAnswer`, `Message`, `OfferedTool`, `RequestedTool`, `ToolReply`, `ModelFailure`: values it carries
-- `ModelProvider`: outbound port, one per vendor
+- `ModelProvider`: outbound port, one per vendor; in package `domain.port`
 - `ModelRoute`: model, effort, output limit
 
 ## Rules

@@ -1,8 +1,8 @@
 package dev.asf.workmanagement.core.application.submitintent;
 
-import dev.asf.workmanagement.core.WorkItemRepository;
-import dev.asf.workmanagement.core.model.Intent;
-import dev.asf.workmanagement.core.model.WorkItem;
+import dev.asf.workmanagement.core.domain.model.Intent;
+import dev.asf.workmanagement.core.domain.model.WorkItem;
+import dev.asf.workmanagement.core.domain.port.WorkItemRepository;
 import java.time.Clock;
 import org.albertsanso.commons.command.DomainCommandHandler;
 import org.albertsanso.commons.command.DomainCommandResponse;

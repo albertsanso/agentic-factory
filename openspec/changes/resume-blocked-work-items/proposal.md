@@ -8,12 +8,13 @@ A blocked work item stays blocked. When an agent asks a question, or a run fails
 
 - Answer the question of a blocked agent and continue the same stage.
 - Retry a blocked stage, or cancel the work item.
+- Pause a work item and resume it later.
 
 ## Capabilities
 
 ### New Capabilities
 
-- `work-item-recovery`: answering, retrying and cancelling blocked work
+- `work-item-recovery`: answering, retrying, pausing and cancelling work
 
 ### Modified Capabilities
 
@@ -21,6 +22,6 @@ None.
 
 ## Impact
 
-- **Affected:** `WorkItem`, `WorkItemController`, `Trigger`/`WorkflowInterpreter`, `RunApi`. Adds the state `Cancelled` from the overview's lifecycle.
+- **Affected:** `WorkItem`, `WorkItemController`, `Trigger`/`WorkflowInterpreter`, `RunApi`. Adds the state `Cancelled` from the overview's lifecycle, and `Paused`, which only the work item screen of the [mockups](../../../docs/requirements/portal-screens.md) shows.
 - **Roadmap phase:** 1
 - **Depends on:** nothing

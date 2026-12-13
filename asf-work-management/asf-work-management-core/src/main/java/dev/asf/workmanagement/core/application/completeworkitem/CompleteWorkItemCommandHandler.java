@@ -1,7 +1,7 @@
 package dev.asf.workmanagement.core.application.completeworkitem;
 
-import dev.asf.workmanagement.core.WorkItemRepository;
-import dev.asf.workmanagement.core.model.WorkItem;
+import dev.asf.workmanagement.core.domain.model.WorkItem;
+import dev.asf.workmanagement.core.domain.port.WorkItemRepository;
 import org.albertsanso.commons.command.DomainCommandHandler;
 import org.albertsanso.commons.command.DomainCommandResponse;
 

@@ -1,7 +1,7 @@
 package dev.asf.orchestrator.core.application.chooseaction;
 
 import dev.asf.orchestrator.core.WorkflowInterpreter;
-import dev.asf.orchestrator.core.model.Action;
+import dev.asf.orchestrator.core.domain.model.Action;
 import org.albertsanso.commons.query.DomainQueryHandler;
 import org.albertsanso.commons.query.DomainQueryResponse;
 

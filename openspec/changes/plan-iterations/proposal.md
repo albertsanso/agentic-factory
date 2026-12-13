@@ -7,8 +7,10 @@ Intents are independent of each other. There are no requirements, priorities, it
 ## What Changes
 
 - Manage versioned requirements and a backlog.
-- Plan, run and close iterations.
+- Plan, run and close iterations, with a scope that the Planner proposes and people adjust.
+- Control changes to the scope of a running iteration.
 - Trace requirements to tests and deployments.
+- Show backlog, scope, capacity and report in the portal, as in screen 04 of the [mockups](../../../docs/requirements/portal-screens.md).
 
 ## Capabilities
 
@@ -25,4 +27,9 @@ None.
 
 - **Affected:** `asf-work-management-core` (requirement, iteration), new iteration workflow.
 - **Roadmap phase:** 3
-- **Depends on:** `set-up-projects`, `specify-intents`
+- **Depends on:** `set-up-projects`, `specify-intents`, `run-tasks-in-parallel` (Planner), `add-web-portal`
+
+## Open Questions
+
+- How is the review time of people estimated and measured?
+- Does urgent work, such as a hotfix, run outside the iteration when iterations are mandatory?

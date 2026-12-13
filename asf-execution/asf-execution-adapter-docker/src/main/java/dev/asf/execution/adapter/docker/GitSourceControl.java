@@ -2,7 +2,7 @@ package dev.asf.execution.adapter.docker;
 
 import dev.asf.execution.core.SandboxFailure;
 import dev.asf.execution.core.SandboxFailure.Reason;
-import dev.asf.execution.core.SourceControl;
+import dev.asf.execution.core.domain.port.SourceControl;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;

@@ -3,10 +3,10 @@
 A separate module that depends on the domain module and implements its repository interfaces. The domain never depends on it.
 
 ```text
-<base>.repository.jpa.<context>.model    XJPA entities
-<base>.repository.jpa.<context>.mapper   XJPAToXMapper, XToXJPAMapper
-<base>.repository.jpa.<context>.impl     XRepositoryHelper (Spring Data), XRepositoryJpa
+<persistence base package>.<entity>   XJPA, XJPAToXMapper, XToXJPAMapper, XRepositoryHelper (Spring Data), XRepositoryJpa
 ```
+
+Group by entity, not by kind: everything that stores one domain entity is in a package named after that entity, in lower case (`Club` gives `dev.acme.billing.persistence.club`, `WorkItem` gives `persistence.workitem`). That covers its JPA entities, mappers, Spring Data helper, repository implementation and any other helper of its own. There are no `model`, `mapper` or `impl` packages. An entity without a repository of its own still has its package: the repository of another entity that writes it imports its classes, which then have to be `public`.
 
 ## The four pieces
 

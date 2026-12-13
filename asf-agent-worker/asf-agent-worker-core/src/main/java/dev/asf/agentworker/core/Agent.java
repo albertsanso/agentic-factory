@@ -2,7 +2,9 @@ package dev.asf.agentworker.core;
 
 import dev.asf.agentexecution.api.ClaimedRun;
 import dev.asf.agentexecution.api.RunResult;
-import dev.asf.agentworker.core.model.AgentLimits;
+import dev.asf.agentworker.core.domain.model.AgentLimits;
+import dev.asf.agentworker.core.domain.port.AgentPrompts;
+import dev.asf.agentworker.core.domain.port.Toolbox;
 import dev.asf.llmgateway.api.Completion;
 import dev.asf.llmgateway.api.CompletionRequest;
 import dev.asf.llmgateway.api.LlmApi;

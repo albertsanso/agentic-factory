@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Makes the delivery process configuration that is reviewed like code, not a platform release.
+Makes the delivery process versioned configuration that can change without a platform release.
 
 ## ADDED Requirements
 

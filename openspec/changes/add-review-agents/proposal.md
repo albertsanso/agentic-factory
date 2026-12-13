@@ -9,6 +9,7 @@ Only a Coder and a Tester exist. Nobody reviews readability, conventions or secu
 - Add a Reviewer and a Security agent with structured findings.
 - Run SAST, secret, dependency and licence scans on the change.
 - Detect weakened tests and new dependencies.
+- Hold a stage until its exit criteria are met, such as a minimum coverage.
 
 ## Capabilities
 

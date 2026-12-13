@@ -1,9 +1,10 @@
 package dev.asf.toolgateway.core;
 
 import dev.asf.agentexecution.api.RunGrant;
-import dev.asf.toolgateway.core.model.ToolDefinition;
-import dev.asf.toolgateway.core.model.ToolPolicy;
-import dev.asf.toolgateway.core.model.ToolResult;
+import dev.asf.toolgateway.core.domain.model.ToolDefinition;
+import dev.asf.toolgateway.core.domain.model.ToolPolicy;
+import dev.asf.toolgateway.core.domain.model.ToolResult;
+import dev.asf.toolgateway.core.domain.port.Tool;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;

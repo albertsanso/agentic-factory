@@ -1,6 +1,5 @@
 package dev.asf.controlplane;
 
-import dev.asf.agentexecution.core.RunRepository;
 import dev.asf.agentexecution.core.SandboxCleaner;
 import dev.asf.agentexecution.core.application.claimrun.ClaimRunCommandHandler;
 import dev.asf.agentexecution.core.application.findchanges.FindChangesQueryHandler;
@@ -9,15 +8,16 @@ import dev.asf.agentexecution.core.application.finishrun.FinishRunCommandHandler
 import dev.asf.agentexecution.core.application.openworkspace.OpenWorkspaceCommandHandler;
 import dev.asf.agentexecution.core.application.renewlease.RenewLeaseCommandHandler;
 import dev.asf.agentexecution.core.application.requestrun.RequestRunCommandHandler;
+import dev.asf.agentexecution.core.domain.port.RunRepository;
 import dev.asf.execution.api.SandboxApi;
 import dev.asf.orchestrator.core.WorkflowInterpreter;
 import dev.asf.orchestrator.core.application.chooseaction.ChooseActionQueryHandler;
-import dev.asf.workmanagement.core.WorkItemRepository;
 import dev.asf.workmanagement.core.application.blockworkitem.BlockWorkItemCommandHandler;
 import dev.asf.workmanagement.core.application.completeworkitem.CompleteWorkItemCommandHandler;
 import dev.asf.workmanagement.core.application.enterstage.EnterStageCommandHandler;
 import dev.asf.workmanagement.core.application.findworkitem.FindWorkItemQueryHandler;
 import dev.asf.workmanagement.core.application.submitintent.SubmitIntentCommandHandler;
+import dev.asf.workmanagement.core.domain.port.WorkItemRepository;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.List;

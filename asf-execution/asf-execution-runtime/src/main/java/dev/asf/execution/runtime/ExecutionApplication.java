@@ -8,7 +8,7 @@ import dev.asf.execution.core.application.createsandbox.CreateSandboxCommandHand
 import dev.asf.execution.core.application.destroysandbox.DestroySandboxCommandHandler;
 import dev.asf.execution.core.application.findsandboxchanges.FindSandboxChangesQueryHandler;
 import dev.asf.execution.core.application.runprogram.RunProgramCommandHandler;
-import dev.asf.execution.core.model.Repository;
+import dev.asf.execution.core.domain.model.Repository;
 import java.util.HashMap;
 import java.util.List;
 import org.albertsanso.commons.command.CommandBus;

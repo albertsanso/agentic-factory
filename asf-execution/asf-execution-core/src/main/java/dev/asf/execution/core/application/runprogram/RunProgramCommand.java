@@ -1,8 +1,8 @@
 package dev.asf.execution.core.application.runprogram;
 
-import dev.asf.execution.core.model.Program;
-import dev.asf.execution.core.model.ProgramResult;
-import dev.asf.execution.core.model.SandboxKey;
+import dev.asf.execution.core.domain.model.Program;
+import dev.asf.execution.core.domain.model.ProgramResult;
+import dev.asf.execution.core.domain.model.SandboxKey;
 import java.time.ZonedDateTime;
 import java.util.UUID;
 import org.albertsanso.commons.command.DomainCommand;

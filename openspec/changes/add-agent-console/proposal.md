@@ -1,0 +1,33 @@
+# Proposal
+
+## Why
+
+`add-agent-registry` and `evaluate-agents` decide which agent version does the work, but nobody can see that state or act on it (UC-10, UC-11). Screen 08 of the [mockups](../../../docs/requirements/portal-screens.md) shows the registry, the running canary and the scores behind it.
+
+## What Changes
+
+- Show every agent version in use, with model, tools, autonomy, score, cost per task and rollout state.
+- Compare a canary with its baseline on real work.
+- Create and publish a new version in the portal, without a pull request.
+- Start evaluations, promote a version or roll it back from the portal.
+
+## Capabilities
+
+### New Capabilities
+
+- `agent-administration`: creating and overseeing agent versions, and deciding on their release
+
+### Modified Capabilities
+
+None.
+
+## Impact
+
+- **Affected:** New endpoints in `asf-agent-execution-rest-api` and `asf-quality-rest-api`, the web portal. The agent worker and the tool gateway take published versions from the registry; today they read `config/agents/` at startup.
+- **Roadmap phase:** 3
+- **Depends on:** `add-web-portal`, `evaluate-agents`, `meter-model-usage`, `deliver-pull-requests`
+- **Decided:** Publishing takes effect directly, as in `edit-workflow-definitions`. It makes a version available; work still reaches it only through evaluation and canary. This replaces the pull request that starts SD-6 in the overview.
+
+## Open Questions
+
+- May a version published in the portal get tools that no earlier version of its role had, or does that need a second person?

@@ -4,10 +4,11 @@ Tool registry, role policy and call logging.
 
 ## Contents
 
-- Package `model`: `ToolDefinition`, `ToolPolicy`, `ToolResult` (entities and value objects)
+- Package `domain.model`: `ToolDefinition`, `ToolPolicy`, `ToolResult` (entities and value objects)
 - `CallToolCommand`, `ListToolsQuery`, `MayUseToolQuery`: the way in, each with its handler; each pair in its own `application.<use case>` package
 - `ToolGateway`: checks, calls and logs; used only by the handlers
-- `Tool`, `ToolDefinition`, `ToolResult`
+- `Tool`: outbound port, in package `domain.port`
+- `ToolDefinition`, `ToolResult`
 - `ToolPolicy`: allow-list of tools per role
 
 ## Rules

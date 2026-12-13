@@ -32,3 +32,12 @@ The system SHALL report for each acceptance criterion whether a test covers it.
 
 - **WHEN** a criterion has no passing test
 - **THEN** the report names it as not covered
+
+### Requirement: Specifications are versioned
+
+The system SHALL keep every version of a specification, with the requirement it implements, and SHALL record which version was approved.
+
+#### Scenario: Changed after approval
+
+- **WHEN** an approved specification is changed
+- **THEN** a new version exists that needs its own approval

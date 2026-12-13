@@ -4,11 +4,11 @@ Sandbox use cases and limits, independent of the container tool.
 
 ## Contents
 
-- Package `model`: `Changes`, `Program`, `ProgramResult`, `Repository`, `SandboxKey` (entities and value objects)
+- Package `domain.model`: `Changes`, `Program`, `ProgramResult`, `Repository`, `SandboxKey` (entities and value objects)
 - `CreateSandboxCommand`, `RunProgramCommand`, `DestroySandboxCommand`, `FindSandboxChangesQuery`: the way in, each with its handler; each pair in its own `application.<use case>` package
 - `SandboxService`: does the work; used only by the handlers
 - `SandboxKey`, `Program`, `ProgramResult`, `Changes`, `SandboxFailure`: values they carry
-- `ContainerRuntime`, `SourceControl`: outbound ports
+- `ContainerRuntime`, `SourceControl`: outbound ports, in package `domain.port`
 - `Repository`: URL and image
 
 ## Rules

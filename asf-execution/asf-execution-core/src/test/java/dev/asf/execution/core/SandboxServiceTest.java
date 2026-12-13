@@ -1,9 +1,10 @@
 package dev.asf.execution.core;
 
 import dev.asf.execution.core.SandboxFailure.Reason;
-import dev.asf.execution.core.model.Program;
-import dev.asf.execution.core.model.ProgramResult;
-import dev.asf.execution.core.model.SandboxKey;
+import dev.asf.execution.core.domain.model.Program;
+import dev.asf.execution.core.domain.model.ProgramResult;
+import dev.asf.execution.core.domain.model.SandboxKey;
+import dev.asf.execution.core.domain.port.ContainerRuntime;
 import dev.asf.platform.kernel.RunId;
 import java.nio.file.Path;
 import java.util.Map;

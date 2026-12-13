@@ -1,7 +1,7 @@
 package dev.asf.agentexecution.core.application.requestrun;
 
-import dev.asf.agentexecution.core.RunRepository;
-import dev.asf.agentexecution.core.model.Run;
+import dev.asf.agentexecution.core.domain.model.Run;
+import dev.asf.agentexecution.core.domain.port.RunRepository;
 import org.albertsanso.commons.command.DomainCommandHandler;
 import org.albertsanso.commons.command.DomainCommandResponse;
 

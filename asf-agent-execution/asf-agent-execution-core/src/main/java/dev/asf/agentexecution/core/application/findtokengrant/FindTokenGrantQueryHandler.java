@@ -1,8 +1,8 @@
 package dev.asf.agentexecution.core.application.findtokengrant;
 
-import dev.asf.agentexecution.core.RunRepository;
 import dev.asf.agentexecution.core.RunToken;
 import dev.asf.agentexecution.core.TokenGrant;
+import dev.asf.agentexecution.core.domain.port.RunRepository;
 import java.time.Clock;
 import org.albertsanso.commons.query.DomainQueryHandler;
 import org.albertsanso.commons.query.DomainQueryResponse;

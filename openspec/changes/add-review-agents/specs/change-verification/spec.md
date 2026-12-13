@@ -41,3 +41,12 @@ The system SHALL flag every new dependency with its source and licence.
 
 - **WHEN** a change adds a package that is not from an allowed registry
 - **THEN** a finding of high severity is raised
+
+### Requirement: Exit criteria hold a stage
+
+The system SHALL finish a stage only when the exit criteria of its workflow definition are met, such as a minimum test coverage of the changed files.
+
+#### Scenario: Coverage too low
+
+- **WHEN** the coverage of the changed files is below the minimum
+- **THEN** verification has failed, and the result names the measured and the required value

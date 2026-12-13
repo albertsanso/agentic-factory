@@ -1,7 +1,7 @@
 package dev.asf.execution.core.application.createsandbox;
 
-import dev.asf.execution.core.model.Changes;
-import dev.asf.execution.core.model.SandboxKey;
+import dev.asf.execution.core.domain.model.Changes;
+import dev.asf.execution.core.domain.model.SandboxKey;
 import java.time.ZonedDateTime;
 import java.util.UUID;
 import org.albertsanso.commons.command.DomainCommand;

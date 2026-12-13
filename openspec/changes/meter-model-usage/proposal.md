@@ -28,3 +28,4 @@ None.
 ## Open Questions
 
 - Where do prices come from, and who updates them?
+- In which currency are cost and budgets shown? Claude's prices are in dollars; the [mockups](../../../docs/requirements/portal-screens.md) show euros.

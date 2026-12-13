@@ -1,0 +1,78 @@
+# Portal screens: from mockups to changes
+
+Dec 13, 2026 · Analysis of the [UI mockups](initial/mockups/SCREENS.md)
+
+The mockups show eight screens of a web console. This document says which OpenSpec change delivers each part, where the mockups contradict themselves or the [technical overview](initial/technical-overview.md), and what they leave out. The requirements themselves are in the specs of the changes.
+
+A screen belongs to the change that delivers its content, if that change comes no earlier than the portal (roadmap phase 3). Otherwise the screen has its own change.
+
+## Which change delivers what
+
+| Screen | Delivered by | Needs data from |
+| --- | --- | --- |
+| Navigation, lists of work items | `add-web-portal` | `authenticate-services` |
+| 01 Dashboard | `add-factory-dashboard` (new) | `deliver-pull-requests`, `meter-model-usage`, `plan-iterations`, `set-up-projects`; campaign rows from `run-maintenance-campaigns` |
+| 02 Project setup | `set-up-projects` | `configure-workflows`, `manage-policies-as-code`, `add-run-budgets` |
+| 03 Workflow editor | `edit-workflow-definitions` (new) | `set-up-projects`, `evaluate-agents` (replay); exit criteria from `add-review-agents` |
+| 04 Iteration planning | `plan-iterations` | `specify-intents`, `run-tasks-in-parallel` (Planner) |
+| 05 Work item | `add-web-portal` | See the next table |
+| 06 Run trace | `trace-agent-runs` (new) | `record-audit-trail`, `add-run-budgets` |
+| 07 Approvals | `add-web-portal` | `add-risk-gates`; evidence from `add-review-agents` and `deliver-pull-requests` |
+| 08 Agents and evaluations | `add-agent-console` (new) | `add-agent-registry`, `evaluate-agents`, `meter-model-usage` |
+| Release stage, sign-off and audit pack (02, 03, 05, 07) | `sign-off-releases` (new) | `deliver-pull-requests`, `record-audit-trail`, `plan-iterations` |
+
+The work item screen fills up as other changes arrive. Until then the portal says that the data is missing:
+
+| Part | Change |
+| --- | --- |
+| Position in the workflow, blocked reason, runs | Exists today, without a list of work items or runs in the API |
+| Pause | `resume-blocked-work-items` |
+| Gates, risk tier | `add-risk-gates` |
+| Specification and acceptance criteria | `specify-intents` |
+| Tasks | `run-tasks-in-parallel` |
+| Cost and budget | `meter-model-usage`, `add-run-budgets` |
+| Pull request and CI | `deliver-pull-requests` |
+| Requirement and iteration | `plan-iterations` |
+| Deployment | `sign-off-releases` |
+| Check after the deployment | `respond-to-incidents` |
+
+## Contradictions
+
+The specs follow the third column. Rows marked **open** are also open questions in the proposal of the change.
+
+| Where | Contradiction | Assumed in the specs |
+| --- | --- | --- |
+| 02, 03, 05 | The Regulated template has 12 stages on its card, 10 in the editor and 9 in the work item, where Design is missing | **Open**, `set-up-projects` |
+| 02, 03 | The card promises a signature at every stage; the editor has 3 signed gates, 2 unsigned ones and 5 automatic stages | **Open**, `set-up-projects` |
+| 07, overview | At tier 3 the overview asks for a code owner and security; one code owner approves here | **Open**, `add-risk-gates` |
+| 03, 07 | Separation of duties is a setting per gate and off for the Standard template at tier 2; the existing spec always enforces it | Always on. **Open**, `add-risk-gates` |
+| 08, overview | The overview lets the registry promote a canary; the screen has a button | People promote, falling back is automatic. **Open**, `evaluate-agents` |
+| 03, 08, overview | Workflows and agents are configuration that is reviewed like code; the screens publish with a button | Decided: the portal publishes directly. Agent versions still need an evaluation before they get work |
+| 01, 05, 07 | WI-2391 has waited three hours for its merge approval while it is still being verified and a test run is in progress | A gate opens only when its stage is reached |
+| 04, 05, 07 | WI-2391 and WI-2394 are being worked on, although iteration 14 is not approved and REQ-124 is still in the backlog | Work starts when its iteration does, if the template requires iterations |
+| 01, 07 | 7 is both the number of all waiting gates and of those assigned to the user | Two different numbers |
+| 07 | The merge can be approved while an acceptance criterion has pending tests | Allowed and shown as evidence; the release waits |
+| 06 | 10 steps are listed, but 34 tool calls and 19 model calls are counted | All steps are listed |
+
+## What the mockups leave out
+
+| Missing | Covered by |
+| --- | --- |
+| Blocked work: not among the stages, no reason, no way to answer or retry. It is the most common case that needs a person today | `add-web-portal`, `add-factory-dashboard` |
+| A form for intents | `add-web-portal` |
+| Signing in, and what a user without rights sees | `authenticate-services`, `add-web-portal` |
+| The overview pages behind Projects, Workflows, Iterations, Work items and Agent runs: the menu leads to single examples | Work items: `add-web-portal`. The others belong to the change of their screen, and have no requirement yet |
+| Steps 1 and 3 to 5 of the project setup | `set-up-projects`, without a design |
+| Review and closing of an iteration: only the finished report is shown | `plan-iterations`, without a design |
+| The change itself: approvers see figures and a pull request number | `add-web-portal` shows the difference |
+| Managing campaigns, incidents, policies and the audit trail | Not planned as screens |
+
+Two details have no requirement on purpose. "Agent response" in the run trace would need someone to interpret the following steps, which are visible anyway. "Run eval replay" is the check before publishing, not a feature of its own.
+
+## Order
+
+1. `authenticate-services`, `resume-blocked-work-items`, `add-risk-gates` (after `configure-workflows`) and `meter-model-usage`, all in phase 1
+2. `add-web-portal`: from here on, people can work without the API
+3. `trace-agent-runs`, then `set-up-projects`
+4. `plan-iterations`, `edit-workflow-definitions` and `add-agent-console`, in any order
+5. `add-factory-dashboard` and `sign-off-releases`

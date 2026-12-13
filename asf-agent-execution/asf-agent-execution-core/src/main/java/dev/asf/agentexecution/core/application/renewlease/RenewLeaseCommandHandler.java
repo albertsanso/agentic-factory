@@ -1,6 +1,6 @@
 package dev.asf.agentexecution.core.application.renewlease;
 
-import dev.asf.agentexecution.core.RunRepository;
+import dev.asf.agentexecution.core.domain.port.RunRepository;
 import java.time.Clock;
 import java.time.Duration;
 import org.albertsanso.commons.command.DomainCommandHandler;

@@ -4,6 +4,7 @@ JPA implementation of `RunRepository`; the run queue is a table.
 
 ## Contents
 
+- Package `run`: all of the classes below
 - `RunRepositoryJpa`: implements the port; translates recorded events to the records in `api` and appends them to the outbox
 - `RunJPA`, `RunJPAToRunMapper`, `RunToRunJPAMapper`: the row and its mapping
 - `RunRepositoryHelper`: Spring Data and native queries, used only here

@@ -1,0 +1,68 @@
+package dev.asf.agentexecution.persistence.run;
+
+import dev.asf.agentexecution.core.domain.model.RunStatus;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import java.time.Instant;
+import java.util.UUID;
+
+/** Row of {@code agent_execution.run}. */
+@Entity
+@Table(name = "run", schema = "agent_execution")
+class RunJPA {
+
+    @Id
+    UUID id;
+
+    @Column(name = "work_item_id", nullable = false)
+    UUID workItemId;
+
+    @Column(name = "stage", nullable = false)
+    String stage;
+
+    @Column(name = "agent_role", nullable = false)
+    String agentRole;
+
+    @Column(name = "repository", nullable = false)
+    String repository;
+
+    @Column(name = "instructions", nullable = false)
+    String instructions;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "status", nullable = false)
+    RunStatus status;
+
+    @Column(name = "attempt", nullable = false)
+    int attempt;
+
+    @Column(name = "lease_until")
+    Instant leaseUntil;
+
+    @Column(name = "token_hash")
+    String tokenHash;
+
+    @Column(name = "workspace_opened", nullable = false)
+    boolean workspaceOpened;
+
+    /** The summary of a run that succeeded, or why it failed. */
+    @Column(name = "result")
+    String result;
+
+    @Column(name = "output")
+    String output;
+
+    @Column(name = "base_commit")
+    String baseCommit;
+
+    @Column(name = "patch")
+    String patch;
+
+    /** Only orders the queue, so the database sets it and the domain does not know it. */
+    @Column(name = "requested_at", nullable = false, insertable = false, updatable = false)
+    Instant requestedAt;
+}

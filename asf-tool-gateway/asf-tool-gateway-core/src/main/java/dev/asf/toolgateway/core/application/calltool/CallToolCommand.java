@@ -1,7 +1,7 @@
 package dev.asf.toolgateway.core.application.calltool;
 
 import dev.asf.agentexecution.api.RunGrant;
-import dev.asf.toolgateway.core.model.ToolResult;
+import dev.asf.toolgateway.core.domain.model.ToolResult;
 import java.time.ZonedDateTime;
 import java.util.Map;
 import java.util.UUID;

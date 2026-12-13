@@ -1,10 +1,10 @@
 package dev.asf.agentexecution.core.application.claimrun;
 
 import dev.asf.agentexecution.core.RunClaim;
-import dev.asf.agentexecution.core.RunRepository;
 import dev.asf.agentexecution.core.RunToken;
 import dev.asf.agentexecution.core.SandboxCleaner;
-import dev.asf.agentexecution.core.model.Run;
+import dev.asf.agentexecution.core.domain.model.Run;
+import dev.asf.agentexecution.core.domain.port.RunRepository;
 import dev.asf.execution.api.SandboxId;
 import java.time.Clock;
 import java.time.Duration;

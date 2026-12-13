@@ -1,6 +1,6 @@
 package dev.asf.agentexecution.core.application.openworkspace;
 
-import dev.asf.agentexecution.core.RunRepository;
+import dev.asf.agentexecution.core.domain.port.RunRepository;
 import org.albertsanso.commons.command.DomainCommandHandler;
 import org.albertsanso.commons.command.DomainCommandResponse;
 

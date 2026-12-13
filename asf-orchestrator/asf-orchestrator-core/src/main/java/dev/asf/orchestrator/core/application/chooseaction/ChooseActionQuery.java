@@ -1,7 +1,7 @@
 package dev.asf.orchestrator.core.application.chooseaction;
 
-import dev.asf.orchestrator.core.model.Action;
-import dev.asf.orchestrator.core.model.Trigger;
+import dev.asf.orchestrator.core.domain.model.Action;
+import dev.asf.orchestrator.core.domain.model.Trigger;
 import java.time.ZonedDateTime;
 import java.util.UUID;
 import org.albertsanso.commons.query.DomainQuery;

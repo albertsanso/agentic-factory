@@ -4,7 +4,7 @@ import dev.asf.agentexecution.api.AgentTask;
 import dev.asf.agentexecution.api.ClaimedRun;
 import dev.asf.agentexecution.api.RunResult;
 import dev.asf.agentexecution.api.StageOutput;
-import dev.asf.agentworker.core.model.AgentLimits;
+import dev.asf.agentworker.core.domain.model.AgentLimits;
 import dev.asf.llmgateway.api.Completion;
 import dev.asf.llmgateway.api.CompletionRequest;
 import dev.asf.llmgateway.api.ToolCall;

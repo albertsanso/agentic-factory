@@ -1,6 +1,6 @@
 package dev.asf.agentexecution.core.application.requestrun;
 
-import dev.asf.agentexecution.core.model.RunTask;
+import dev.asf.agentexecution.core.domain.model.RunTask;
 import dev.asf.platform.kernel.RunId;
 import java.time.ZonedDateTime;
 import java.util.UUID;

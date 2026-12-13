@@ -1,7 +1,7 @@
 package dev.asf.workmanagement.core.application.findworkitem;
 
 import dev.asf.workmanagement.core.WorkItemDetails;
-import dev.asf.workmanagement.core.WorkItemRepository;
+import dev.asf.workmanagement.core.domain.port.WorkItemRepository;
 import org.albertsanso.commons.query.DomainQueryHandler;
 import org.albertsanso.commons.query.DomainQueryResponse;
 

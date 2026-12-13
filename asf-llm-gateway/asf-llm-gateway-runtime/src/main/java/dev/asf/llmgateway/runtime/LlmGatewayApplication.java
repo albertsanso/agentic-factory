@@ -4,7 +4,7 @@ import com.anthropic.client.AnthropicClient;
 import com.anthropic.client.okhttp.AnthropicOkHttpClient;
 import dev.asf.llmgateway.adapter.anthropic.AnthropicModelProvider;
 import dev.asf.llmgateway.core.application.completeconversation.CompleteConversationCommandHandler;
-import dev.asf.llmgateway.core.model.ModelRoute;
+import dev.asf.llmgateway.core.domain.model.ModelRoute;
 import java.util.List;
 import org.albertsanso.commons.command.CommandBus;
 import org.albertsanso.commons.command.SynchronousCommandBus;

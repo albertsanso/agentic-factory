@@ -37,3 +37,17 @@ The system SHALL let a person cancel a work item that is not done, and SHALL sto
 
 - **WHEN** a work item is cancelled while an agent works on it
 - **THEN** the agent loses its tools, the sandbox is removed and the work item is cancelled
+
+### Requirement: Work can be paused
+
+The system SHALL let a person pause a work item, finish the run that is in progress, and start no further stage until a person resumes it.
+
+#### Scenario: Pause during a run
+
+- **WHEN** a work item is paused while an agent works on it
+- **THEN** the run ends normally and its result is kept, but the next stage does not start
+
+#### Scenario: Resume
+
+- **WHEN** a person resumes a paused work item
+- **THEN** it continues with the stage that was due

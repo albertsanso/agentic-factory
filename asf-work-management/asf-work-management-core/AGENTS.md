@@ -4,13 +4,13 @@ Domain model and use cases of work items.
 
 ## Contents
 
-- Package `model`: `Intent`, `WorkItem`, `WorkItemStatus` (entities and value objects)
+- Package `domain.model`: `Intent`, `WorkItem`, `WorkItemStatus` (entities and value objects)
 - `WorkItem`: aggregate root that owns the lifecycle
 - `Intent`: entity, what a requester asked for; never changes
-- `IntentReceivedEvent`: recorded by a new `WorkItem`
+- `IntentReceivedEvent`: recorded by a new `WorkItem`; in package `domain.event`
 - `SubmitIntentCommand`, `EnterStageCommand`, `CompleteWorkItemCommand`, `BlockWorkItemCommand`, `FindWorkItemQuery`: the way in, each with its handler; each pair in its own `application.<use case>` package
 - `WorkItemDetails`, `WorkItemStatus`: what a query answers
-- `WorkItemRepository`: outbound port
+- `WorkItemRepository`: outbound port, in package `domain.port`
 
 ## Rules
 

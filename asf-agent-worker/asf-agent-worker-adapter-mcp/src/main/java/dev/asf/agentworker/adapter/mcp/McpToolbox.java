@@ -1,8 +1,8 @@
 package dev.asf.agentworker.adapter.mcp;
 
 import dev.asf.agentexecution.api.ClaimedRun;
-import dev.asf.agentworker.core.Toolbox;
 import dev.asf.agentworker.core.ToolsUnavailableException;
+import dev.asf.agentworker.core.domain.port.Toolbox;
 import dev.asf.llmgateway.api.ToolCall;
 import dev.asf.llmgateway.api.ToolOutput;
 import dev.asf.llmgateway.api.ToolSpec;

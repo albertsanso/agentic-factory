@@ -1,7 +1,7 @@
 package dev.asf.orchestrator.core;
 
-import dev.asf.orchestrator.core.model.Action;
-import dev.asf.orchestrator.core.model.Trigger;
+import dev.asf.orchestrator.core.domain.model.Action;
+import dev.asf.orchestrator.core.domain.model.Trigger;
 import dev.asf.projectworkflow.api.CompiledWorkflow;
 import dev.asf.projectworkflow.api.CompiledWorkflow.Stage;
 import java.util.List;

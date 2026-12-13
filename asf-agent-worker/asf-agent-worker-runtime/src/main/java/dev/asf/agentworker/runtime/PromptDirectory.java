@@ -1,6 +1,6 @@
 package dev.asf.agentworker.runtime;
 
-import dev.asf.agentworker.core.AgentPrompts;
+import dev.asf.agentworker.core.domain.port.AgentPrompts;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
