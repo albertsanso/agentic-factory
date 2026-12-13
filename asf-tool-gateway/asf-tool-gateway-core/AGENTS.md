@@ -4,7 +4,7 @@ Tool registry, role policy and call logging.
 
 ## Contents
 
-- `CallToolCommand`, `ListToolsQuery`, `MayUseToolQuery`: the way in, each with its handler
+- `CallToolCommand`, `ListToolsQuery`, `MayUseToolQuery`: the way in, each with its handler; each pair in its own `application.<use case>` package
 - `ToolGateway`: checks, calls and logs; used only by the handlers
 - `Tool`, `ToolDefinition`, `ToolResult`
 - `ToolPolicy`: allow-list of tools per role

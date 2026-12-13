@@ -11,7 +11,7 @@ public record WorkItemDetails(
         String stage,
         String blockedReason) {
 
-    static WorkItemDetails from(WorkItem workItem) {
+    public static WorkItemDetails from(WorkItem workItem) {
         return new WorkItemDetails(
                 workItem.id(),
                 workItem.repository(),

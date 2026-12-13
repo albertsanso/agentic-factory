@@ -7,7 +7,7 @@ Domain model and use cases of work items.
 - `WorkItem`: aggregate root that owns the lifecycle
 - `Intent`: entity, what a requester asked for; never changes
 - `IntentReceivedEvent`: recorded by a new `WorkItem`
-- `SubmitIntentCommand`, `EnterStageCommand`, `CompleteWorkItemCommand`, `BlockWorkItemCommand`, `FindWorkItemQuery`: the way in, each with its handler
+- `SubmitIntentCommand`, `EnterStageCommand`, `CompleteWorkItemCommand`, `BlockWorkItemCommand`, `FindWorkItemQuery`: the way in, each with its handler; each pair in its own `application.<use case>` package
 - `WorkItemDetails`, `WorkItemStatus`: what a query answers
 - `WorkItemRepository`: outbound port
 

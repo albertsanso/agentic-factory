@@ -1,9 +1,9 @@
 package dev.asf.workmanagement.rest;
 
 import dev.asf.platform.kernel.WorkItemId;
-import dev.asf.workmanagement.core.FindWorkItemQuery;
-import dev.asf.workmanagement.core.SubmitIntentCommand;
 import dev.asf.workmanagement.core.WorkItemDetails;
+import dev.asf.workmanagement.core.application.findworkitem.FindWorkItemQuery;
+import dev.asf.workmanagement.core.application.submitintent.SubmitIntentCommand;
 import java.net.URI;
 import java.util.UUID;
 import org.albertsanso.commons.command.CommandBus;

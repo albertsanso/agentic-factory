@@ -1,6 +1,6 @@
 package dev.asf.agentworker.runtime;
 
-import dev.asf.agentworker.core.WorkOnceCommand;
+import dev.asf.agentworker.core.application.workonce.WorkOnceCommand;
 import java.time.Duration;
 import java.util.concurrent.ExecutorService;
 import org.albertsanso.commons.command.CommandBus;

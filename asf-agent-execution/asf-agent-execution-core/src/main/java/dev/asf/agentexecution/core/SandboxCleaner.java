@@ -17,7 +17,7 @@ public class SandboxCleaner {
         this.sandboxes = sandboxes;
     }
 
-    void destroy(SandboxId sandbox) {
+    public void destroy(SandboxId sandbox) {
         try {
             sandboxes.destroy(sandbox);
         } catch (SandboxException e) {

@@ -5,7 +5,7 @@ import dev.asf.agentworker.adapter.mcp.McpToolbox;
 import dev.asf.agentworker.core.Agent;
 import dev.asf.agentworker.core.AgentLimits;
 import dev.asf.agentworker.core.RunWorker;
-import dev.asf.agentworker.core.WorkOnceCommandHandler;
+import dev.asf.agentworker.core.application.workonce.WorkOnceCommandHandler;
 import dev.asf.llmgateway.client.HttpLlmClient;
 import java.io.IOException;
 import java.net.URI;

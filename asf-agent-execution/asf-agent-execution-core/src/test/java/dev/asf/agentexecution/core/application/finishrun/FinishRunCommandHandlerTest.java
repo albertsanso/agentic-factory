@@ -1,0 +1,164 @@
+package dev.asf.agentexecution.core.application.finishrun;
+
+import dev.asf.agentexecution.core.Run;
+import dev.asf.agentexecution.core.RunChanges;
+import dev.asf.agentexecution.core.RunOutcome;
+import dev.asf.agentexecution.core.RunRepository;
+import dev.asf.agentexecution.core.RunStatus;
+import dev.asf.agentexecution.core.RunTask;
+import dev.asf.agentexecution.core.SandboxCleaner;
+import dev.asf.agentexecution.core.StageReport;
+import dev.asf.execution.api.ChangeSet;
+import dev.asf.execution.api.Command;
+import dev.asf.execution.api.CommandResult;
+import dev.asf.execution.api.SandboxApi;
+import dev.asf.execution.api.SandboxException;
+import dev.asf.execution.api.SandboxException.Reason;
+import dev.asf.execution.api.SandboxId;
+import dev.asf.execution.api.SandboxSpec;
+import dev.asf.platform.kernel.RunId;
+import dev.asf.platform.kernel.WorkItemId;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.function.Consumer;
+import java.util.function.Predicate;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** How a run ends when it used a sandbox. The rest is covered by the tests of the control plane. */
+class FinishRunCommandHandlerTest {
+
+    private static final RunId RUN = new RunId(new UUID(0, 1));
+    private static final RunOutcome SUCCESS = new RunOutcome.Succeeded("s", "o");
+
+    private final FakeRepository repository = new FakeRepository();
+    private final FakeSandboxes sandboxes = new FakeSandboxes();
+    private final FinishRunCommandHandler handler =
+            new FinishRunCommandHandler(repository, sandboxes, new SandboxCleaner(sandboxes));
+
+    @Test
+    void storesTheChangesAndDestroysTheSandbox() {
+        sandboxes.changes = Optional.of(new ChangeSet("abc", "diff"));
+
+        handler.handle(new FinishRunCommand(RUN, 1, SUCCESS));
+
+        assertEquals(SUCCESS, repository.run.result());
+        assertEquals(new RunChanges("abc", "diff"), repository.run.changes());
+        assertTrue(sandboxes.destroyed);
+    }
+
+    @Test
+    void keepsTheRunOpenWhenTheSandboxIsLost() {
+        sandboxes.changes = Optional.empty();
+
+        assertThrows(SandboxException.class, () -> handler.handle(new FinishRunCommand(RUN, 1, SUCCESS)));
+
+        assertNull(repository.run.result());
+    }
+
+    @Test
+    void failsTheRunWhenTheChangesCannotBeUsed() {
+        sandboxes.failure = new SandboxException(Reason.REJECTED, "too large");
+
+        handler.handle(new FinishRunCommand(RUN, 1, SUCCESS));
+
+        assertEquals(new RunOutcome.Failed("too large"), repository.run.result());
+        assertNull(repository.run.changes());
+    }
+
+    @Test
+    void ignoresAReportFromAnEarlierAttempt() {
+        var later = Instant.now().plusSeconds(60);
+        repository.run = Run.createExisting(
+                RUN, repository.run.task(), RunStatus.RUNNING, 2, later, "hash", true, null, null);
+
+        handler.handle(new FinishRunCommand(RUN, 1, SUCCESS));
+
+        assertNull(repository.run.result());
+        assertFalse(sandboxes.destroyed);
+    }
+
+    private static class FakeSandboxes implements SandboxApi {
+
+        Optional<ChangeSet> changes = Optional.empty();
+        SandboxException failure;
+        boolean destroyed;
+
+        @Override
+        public void create(SandboxSpec spec) {}
+
+        @Override
+        public CommandResult run(SandboxId id, Command command) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public Optional<ChangeSet> changes(SandboxId id) {
+            if (failure != null) {
+                throw failure;
+            }
+            return changes;
+        }
+
+        @Override
+        public void destroy(SandboxId id) {
+            destroyed = true;
+        }
+    }
+
+    private static class FakeRepository implements RunRepository {
+
+        Run run = Run.createExisting(
+                RUN,
+                new RunTask(new WorkItemId(new UUID(0, 2)), "implement", "coder", "demo", "Do it"),
+                RunStatus.RUNNING,
+                1,
+                Instant.MAX,
+                "hash",
+                true,
+                null,
+                null);
+
+        @Override
+        public Optional<Run> find(RunId id) {
+            return Optional.of(run);
+        }
+
+        @Override
+        public boolean update(RunId id, Predicate<Run> change) {
+            return change.test(run);
+        }
+
+        @Override
+        public void insertIfAbsent(Run run) {}
+
+        @Override
+        public Optional<Run> findByTokenHash(String tokenHash) {
+            return Optional.empty();
+        }
+
+        @Override
+        public Optional<Run> updateNextClaimable(Instant now, int maxAttempts, Consumer<Run> change) {
+            return Optional.empty();
+        }
+
+        @Override
+        public void updateExhausted(Instant now, int maxAttempts, Consumer<Run> change) {}
+
+        @Override
+        public List<StageReport> outputs(WorkItemId workItemId) {
+            return List.of();
+        }
+
+        @Override
+        public Optional<RunChanges> changes(WorkItemId workItemId) {
+            return Optional.empty();
+        }
+    }
+}

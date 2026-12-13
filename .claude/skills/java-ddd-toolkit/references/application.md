@@ -1,5 +1,6 @@
 # Application layer and entry points
 
+- [Packages](#packages)
 - [Commands and their handlers](#commands-and-their-handlers)
 - [Queries and their handlers](#queries-and-their-handlers)
 - [Outcomes and errors](#outcomes-and-errors)
@@ -10,12 +11,29 @@
 - [Check the access rule](#check-the-access-rule)
 - [Tests](#tests)
 
+## Packages
+
+Commands, queries and their handlers go in the `application` subpackage of the `-core` module, with one subpackage per use case holding exactly one message and its handler. A use case is named after its message without the `Command` or `Query` suffix, in lower case.
+
+```text
+com.example
+├── application
+│   ├── renameclub         RenameClubCommand, RenameClubCommandHandler
+│   └── findclubbyid       FindClubByIdQuery, FindClubByIdQueryHandler
+│       └── dto            ClubView
+└── domain                 aggregates, repository interfaces, domain services
+```
+
+`com.example` stands for the base package of the module (`dev.acme.billing.core` in `billing-core` gives `dev.acme.billing.core.application.renameclub`). Handler tests sit in the package of their use case.
+
+What a use case calls from another package has to be `public`. Make public only what a handler needs; the access rule, not Java visibility, is what keeps adapters off the domain.
+
 ## Commands and their handlers
 
 One command per use case, immutable, carrying only what the use case needs.
 
 ```java
-package com.example.application.club.update;
+package com.example.application.renameclub;
 
 import org.albertsanso.commons.command.DomainCommand;
 
@@ -45,7 +63,7 @@ public class RenameClubCommand extends DomainCommand {
 The handler loads, asks the aggregate to act, saves, then publishes. Rules belong in the aggregate or a domain service, not here.
 
 ```java
-package com.example.application.club.update;
+package com.example.application.renameclub;
 
 import com.example.domain.club.model.Club;
 import com.example.domain.club.repository.ClubRepository;
@@ -87,7 +105,7 @@ The bus finds the message type from the first type argument of the handler's dir
 ## Queries and their handlers
 
 ```java
-package com.example.application.club.find;
+package com.example.application.findclubbyid;
 
 import org.albertsanso.commons.query.DomainQuery;
 
@@ -109,7 +127,7 @@ public class FindClubByIdQuery extends DomainQuery {
 ```
 
 ```java
-package com.example.application.club.find.dto;
+package com.example.application.findclubbyid.dto;
 
 import com.example.domain.club.model.Club;
 
@@ -123,9 +141,9 @@ public record ClubView(UUID id, String name) {
 ```
 
 ```java
-package com.example.application.club.find;
+package com.example.application.findclubbyid;
 
-import com.example.application.club.find.dto.ClubView;
+import com.example.application.findclubbyid.dto.ClubView;
 import com.example.domain.club.repository.ClubRepository;
 import org.albertsanso.commons.query.DomainQueryHandler;
 import org.albertsanso.commons.query.DomainQueryResponse;
@@ -147,7 +165,7 @@ public class FindClubByIdQueryHandler extends DomainQueryHandler<FindClubByIdQue
 }
 ```
 
-A query changes nothing. It returns a read model (records in `find/dto`), never an aggregate. When the answer combines several aggregates, build one read model for that screen.
+A query changes nothing. It returns a read model (records in the `dto` subpackage of the use case), never an aggregate. When the answer combines several aggregates, build one read model for that screen.
 
 ## Outcomes and errors
 
@@ -166,7 +184,7 @@ Publish after the save succeeds, so that no subscriber acts on a change that did
 ## Subscribers
 
 ```java
-package com.example.application.club.update;
+package com.example.application.renameclub;
 
 import com.example.domain.club.event.ClubRenamedEvent;
 import org.albertsanso.commons.event.DomainEventSubscriber;

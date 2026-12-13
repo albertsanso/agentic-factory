@@ -47,7 +47,7 @@ public class Run extends Entity {
     }
 
     /** A run that waits for a worker. It announces itself only when one claims it. */
-    static Run createNew(RunId id, RunTask task) {
+    public static Run createNew(RunId id, RunTask task) {
         return new Run(id, task, RunStatus.QUEUED, 0, null, null, false, null, null);
     }
 
@@ -66,7 +66,7 @@ public class Run extends Entity {
     }
 
     /** Starts the next attempt. The token and workspace of the previous one no longer count. */
-    void claim(Instant now, Instant leaseUntil, int maxAttempts, String tokenHash) {
+    public void claim(Instant now, Instant leaseUntil, int maxAttempts, String tokenHash) {
         if (status != RunStatus.QUEUED && !(leaseExpired(now) && attempt < maxAttempts)) {
             throw new IllegalStateException("Run " + id + " cannot be claimed");
         }
@@ -79,7 +79,7 @@ public class Run extends Entity {
     }
 
     /** Fails a run whose workers all disappeared. */
-    void giveUp(Instant now, int maxAttempts) {
+    public void giveUp(Instant now, int maxAttempts) {
         if (!leaseExpired(now) || attempt < maxAttempts) {
             throw new IllegalStateException("Run " + id + " still has a chance to finish");
         }
@@ -90,7 +90,7 @@ public class Run extends Entity {
     }
 
     /** Returns false if the claim has ended. */
-    boolean renew(int attempt, Instant leaseUntil) {
+    public boolean renew(int attempt, Instant leaseUntil) {
         if (!isHeldBy(attempt)) {
             return false;
         }
@@ -99,7 +99,7 @@ public class Run extends Entity {
     }
 
     /** Returns false if the claim has ended. */
-    boolean openWorkspace(int attempt) {
+    public boolean openWorkspace(int attempt) {
         if (!isHeldBy(attempt)) {
             return false;
         }
@@ -108,7 +108,7 @@ public class Run extends Entity {
     }
 
     /** {@code changes} may be null. Returns false if the claim has ended. */
-    boolean finish(int attempt, RunOutcome result, RunChanges changes) {
+    public boolean finish(int attempt, RunOutcome result, RunChanges changes) {
         if (!isHeldBy(attempt)) {
             return false;
         }
@@ -117,12 +117,12 @@ public class Run extends Entity {
     }
 
     /** Whether this claim is the current one. It stays so after its lease expired, until another replaces it. */
-    boolean isHeldBy(int attempt) {
+    public boolean isHeldBy(int attempt) {
         return status == RunStatus.RUNNING && this.attempt == attempt;
     }
 
     /** Whether the token of the current claim gives access. */
-    boolean isActive(Instant now) {
+    public boolean isActive(Instant now) {
         return status == RunStatus.RUNNING && !leaseUntil.isBefore(now);
     }
 

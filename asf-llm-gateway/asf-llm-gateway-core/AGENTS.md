@@ -4,7 +4,7 @@ Chooses the model for a request.
 
 ## Contents
 
-- `CompleteConversationCommand` and its handler: the way in; the handler chooses the model
+- `CompleteConversationCommand` and its handler: the way in; the handler chooses the model; in the `application.<use case>` package
 - `ModelRequest`, `ModelAnswer`, `Message`, `OfferedTool`, `RequestedTool`, `ToolReply`, `ModelFailure`: values it carries
 - `ModelProvider`: outbound port, one per vendor
 - `ModelRoute`: model, effort, output limit

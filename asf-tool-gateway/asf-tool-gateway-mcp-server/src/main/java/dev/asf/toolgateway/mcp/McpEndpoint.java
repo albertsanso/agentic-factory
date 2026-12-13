@@ -2,11 +2,11 @@ package dev.asf.toolgateway.mcp;
 
 import dev.asf.agentexecution.api.RunAccess;
 import dev.asf.agentexecution.api.RunGrant;
-import dev.asf.toolgateway.core.CallToolCommand;
-import dev.asf.toolgateway.core.ListToolsQuery;
-import dev.asf.toolgateway.core.MayUseToolQuery;
 import dev.asf.toolgateway.core.ToolDefinition;
 import dev.asf.toolgateway.core.ToolResult;
+import dev.asf.toolgateway.core.application.calltool.CallToolCommand;
+import dev.asf.toolgateway.core.application.listtools.ListToolsQuery;
+import dev.asf.toolgateway.core.application.mayusetool.MayUseToolQuery;
 import io.modelcontextprotocol.common.McpTransportContext;
 import io.modelcontextprotocol.server.McpServer;
 import io.modelcontextprotocol.server.McpStatelessServerFeatures.SyncToolSpecification;

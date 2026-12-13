@@ -5,7 +5,7 @@ Plain Java interpreter of a compiled workflow.
 ## Contents
 
 - `WorkflowInterpreter`: maps a `Trigger` to the next `Action`
-- `ChooseActionQuery` and its handler: the way in
+- `ChooseActionQuery` and its handler: the way in; in the `application.<use case>` package
 - `Trigger`: started, stage succeeded, stage failed
 - `Action`: start stage, complete, block
 

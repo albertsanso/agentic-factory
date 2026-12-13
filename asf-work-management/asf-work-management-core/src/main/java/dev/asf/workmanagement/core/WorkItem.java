@@ -34,7 +34,7 @@ public class WorkItem extends Entity {
     }
 
     /** The work that a new intent asks for. */
-    static WorkItem createNew(Intent intent) {
+    public static WorkItem createNew(Intent intent) {
         var workItem = new WorkItem(
                 new WorkItemId(UUID.randomUUID()),
                 intent.id(),
@@ -59,19 +59,19 @@ public class WorkItem extends Entity {
         return new WorkItem(id, intentId, repository, description, status, stage, blockedReason);
     }
 
-    void enterStage(String next) {
+    public void enterStage(String next) {
         requireOpen();
         status = WorkItemStatus.IN_PROGRESS;
         stage = next;
         blockedReason = null;
     }
 
-    void complete() {
+    public void complete() {
         status = WorkItemStatus.DONE;
         blockedReason = null;
     }
 
-    void block(String reason) {
+    public void block(String reason) {
         requireOpen();
         status = WorkItemStatus.BLOCKED;
         blockedReason = reason;

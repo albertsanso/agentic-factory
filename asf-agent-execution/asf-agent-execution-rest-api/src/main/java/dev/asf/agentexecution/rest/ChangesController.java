@@ -1,7 +1,7 @@
 package dev.asf.agentexecution.rest;
 
-import dev.asf.agentexecution.core.FindChangesQuery;
 import dev.asf.agentexecution.core.RunChanges;
+import dev.asf.agentexecution.core.application.findchanges.FindChangesQuery;
 import dev.asf.platform.kernel.WorkItemId;
 import java.util.UUID;
 import org.albertsanso.commons.query.DomainQueryResponse;

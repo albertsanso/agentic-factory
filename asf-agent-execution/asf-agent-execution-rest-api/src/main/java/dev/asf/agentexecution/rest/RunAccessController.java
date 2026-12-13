@@ -2,9 +2,9 @@ package dev.asf.agentexecution.rest;
 
 import dev.asf.agentexecution.api.RunAccess;
 import dev.asf.agentexecution.api.RunGrant;
-import dev.asf.agentexecution.core.FindTokenGrantQuery;
-import dev.asf.agentexecution.core.OpenWorkspaceCommand;
 import dev.asf.agentexecution.core.TokenGrant;
+import dev.asf.agentexecution.core.application.findtokengrant.FindTokenGrantQuery;
+import dev.asf.agentexecution.core.application.openworkspace.OpenWorkspaceCommand;
 import dev.asf.platform.kernel.RunId;
 import java.util.UUID;
 import org.albertsanso.commons.command.CommandBus;

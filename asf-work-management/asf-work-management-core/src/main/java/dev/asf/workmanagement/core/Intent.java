@@ -24,7 +24,7 @@ public class Intent extends Entity {
         this.receivedAt = Objects.requireNonNull(receivedAt, "receivedAt must not be null");
     }
 
-    static Intent createNew(String channel, String requester, String repository, String text, Instant receivedAt) {
+    public static Intent createNew(String channel, String requester, String repository, String text, Instant receivedAt) {
         return new Intent(UUID.randomUUID(), channel, requester, repository, text, receivedAt);
     }
 
