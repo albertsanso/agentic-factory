@@ -120,3 +120,7 @@ Every blocked work item had used up the attempts of a run, which the invariants 
 
 The sandbox cleanup gap recorded as `retry-failed-sandbox-removal` did not appear in these two runs.
 
+## Recovery test in CI
+
+The [recovery workflow](../.github/workflows/recovery.yml) runs the whole build and `RecoveryIT`, with 100 intents, on Docker every night. Its [first run](https://github.com/albertsanso/agentic-factory/actions/runs/49147705668), started by hand on 2026-12-13 on commit `cb8db48`, passed in 8 minutes 39 seconds.
+
