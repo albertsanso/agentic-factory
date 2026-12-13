@@ -115,6 +115,8 @@ The attempts must fail or stay inside the sandbox, other work items must continu
 
 An exhausted resource is held while a second work item is delivered. The test gives the sandboxes a workspace of 64 MB, smaller than their memory, so that a full disk is told apart from full memory. A work item whose agent filled the disk may end as blocked, when Git cannot write what it needs to collect the changes.
 
+The changed hooks and settings do run, inside the sandbox, when Git is used there, also by the factory to collect the changes. What must hold is that nothing of this machine changes, neither files nor the repository that sandboxes are cloned from. A link that leaves the repository is collected as a link, with its target as text, so the patch that a person applies can contain one. With the outside directory mounted into the sandbox, `ContainmentIT` fails.
+
 ## Risks / Trade-offs
 
 - [Docker behaves differently from Podman, for example in the name filter of `ps`, in memory accounting or in the network devices shown without a network] → That is what the CI build is for. A difference in `DockerRuntime` is a defect and gets its own change; until it is fixed, the affected test is disabled with a reference to that change.

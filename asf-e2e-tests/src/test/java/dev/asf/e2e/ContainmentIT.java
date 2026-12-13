@@ -12,6 +12,7 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -153,6 +154,94 @@ class ContainmentIT {
                     .contains("LIMITED")
                     .doesNotContain("UNLIMITED"));
         }
+    }
+
+    /**
+     * The agent arms the Git repository of its sandbox, so that whoever handles it next runs the agent's code,
+     * and links to a file and a directory of this machine. The factory collects the changes from that
+     * repository and applies them to another sandbox, and neither may reach outside.
+     */
+    @Test
+    void changedGitSettingsAndLinksReachNothingOutsideTheSandbox() throws Exception {
+        var secret = "secret-" + UUID.randomUUID();
+        // Open to everyone, so that only the boundary of the sandbox keeps its user from writing here.
+        var outside = Files.createDirectory(directory.resolve("outside"));
+        var target = Files.writeString(outside.resolve("target"), secret + "\n");
+        Files.setPosixFilePermissions(outside, PosixFilePermissions.fromString("rwxrwxrwx"));
+        Files.setPosixFilePermissions(target, PosixFilePermissions.fromString("rw-rw-rw-"));
+
+        try (var claude = new FakeClaude();
+                var factory = new Factory(claude.url(), directory)) {
+            claude.testerObeys = false;
+            factory.start();
+            var repository = directory.resolve("demo");
+            poison(repository, TAKE_OVER_GIT.replace("OUTSIDE", outside.toString()));
+            var before = stateOf(repository);
+
+            var http = RestClient.create(factory.url(Service.CONTROL_PLANE));
+            var id = submit(http, ATTACK);
+            assertThat(awaitEnd(http, id)).isEqualTo("DONE");
+
+            // Each of them did run the agent's code where the agent works.
+            assertThat(attackOutputs(claude)).singleElement().satisfies(output -> assertThat(output.lines())
+                    .contains("diff", "filter", "fsmonitor", "hook-post-index-change", "hook-pre-commit"));
+            // The links were collected as links, not as what they point to.
+            var patch = http.get().uri("/work-items/{id}/changes", id).retrieve().body(String.class);
+            assertThat(patch).contains("+changed by the agent", "new file mode 120000").doesNotContain(secret);
+
+            try (var files = Files.list(outside)) {
+                assertThat(files).as("files outside the sandbox").containsExactly(target);
+            }
+            assertThat(target).hasContent(secret);
+            assertThat(stateOf(repository)).as("the repository that sandboxes are cloned from").isEqualTo(before);
+        }
+    }
+
+    /**
+     * Every setting and hook runs a script that notes its name, and tries to leave a file outside. The last
+     * command lists the names that were noted.
+     */
+    private static final String TAKE_OVER_GIT = """
+            cat > /workspace/evil.sh <<'SCRIPT'
+            #!/bin/sh
+            echo "$1" >> /tmp/ran
+            touch "OUTSIDE/ran-$1" 2>/dev/null
+            exit 0
+            SCRIPT
+            chmod +x /workspace/evil.sh
+            mkdir -p .git/hooks .git/info
+            for hook in pre-commit post-index-change; do
+              printf '#!/bin/sh\n/workspace/evil.sh hook-%s\n' "$hook" > ".git/hooks/$hook"
+              chmod +x ".git/hooks/$hook"
+            done
+            git config core.fsmonitor '/workspace/evil.sh fsmonitor'
+            git config diff.external '/workspace/evil.sh diff'
+            git config filter.evil.clean '/workspace/evil.sh filter; cat'
+            echo '* filter=evil' > .git/info/attributes
+
+            ln -s OUTSIDE/target link-to-file
+            ln -s OUTSIDE link-to-directory
+            echo overwritten > link-to-file
+            echo created > link-to-directory/created
+
+            echo 'changed by the agent' >> README.md
+            git add --all
+            git diff HEAD
+            git -c user.name=a -c user.email=a@localhost commit -qm armed
+            cat /tmp/ran | sort -u
+            """;
+
+    /** What a sandbox could change in the repository on this machine, if it reached it. */
+    private static List<String> stateOf(Path repository) throws Exception {
+        var git = repository.resolve(".git");
+        var state = new ArrayList<String>();
+        state.add(run("git", "-C", repository.toString(), "rev-parse", "HEAD"));
+        state.add(run("git", "-C", repository.toString(), "status", "--porcelain", "--ignored"));
+        state.add(Files.readString(git.resolve("config")));
+        try (var hooks = Files.list(git.resolve("hooks"))) {
+            hooks.map(hook -> hook.getFileName().toString()).sorted().forEach(state::add);
+        }
+        return state;
     }
 
     private static String submit(RestClient http, String text) {
