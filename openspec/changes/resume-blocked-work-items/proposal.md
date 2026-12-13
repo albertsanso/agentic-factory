@@ -6,9 +6,16 @@ A blocked work item stays blocked. When an agent asks a question, or a run fails
 
 ## What Changes
 
-- Answer the question of a blocked agent and continue the same stage.
-- Retry a blocked stage, or cancel the work item.
+- Answer the question of a blocked agent and continue the same stage. The answer also reaches later stages.
+- Retry a blocked stage.
+- Cancel a work item that is not done, and stop its run.
 - Pause a work item and resume it later.
+
+Not included:
+
+- Returning work to an earlier stage. If the Tester is blocked by a defect, an answer or a retry runs the Tester again, not the Coder. That is `loop-back-failed-verification`.
+- Checking who may act. Until `authenticate-services`, anyone who reaches the API can.
+- Retrying without a person.
 
 ## Capabilities
 
@@ -22,6 +29,6 @@ None.
 
 ## Impact
 
-- **Affected:** `WorkItem`, `WorkItemController`, `Trigger`/`WorkflowInterpreter`, `RunApi`. Adds the state `Cancelled` from the overview's lifecycle, and `Paused`, which only the work item screen of the [mockups](../../../docs/requirements/portal-screens.md) shows.
+- **Affected:** `WorkItem` and its storage (migration), `WorkItemController`, `WorkItemApi`, `Trigger`/`WorkflowInterpreter`, `DeliveryWorkflow` (its steps change, so `dbos.application.version` does too), `WorkflowStarter`, `Run`, `RunApi`, and the wiring in the control plane; README. Adds the state `Cancelled` from the overview's lifecycle, and `Paused`, which only the work item screen of the [mockups](../../../docs/requirements/portal-screens.md) shows.
 - **Roadmap phase:** 1
 - **Depends on:** nothing
