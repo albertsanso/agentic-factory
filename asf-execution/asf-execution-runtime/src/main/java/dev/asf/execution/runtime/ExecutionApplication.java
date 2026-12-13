@@ -16,6 +16,8 @@ import org.springframework.context.annotation.Bean;
 public class ExecutionApplication {
 
     public static void main(String[] args) {
+        // Before anything else, so that nothing is served if commands would be changed.
+        LocaleCheck.requireUtf8(System.getProperty("sun.jnu.encoding"));
         SpringApplication.run(ExecutionApplication.class, args);
     }
 

@@ -101,6 +101,22 @@ class SandboxIT {
     }
 
     @Test
+    void keepsNonAsciiFileNames() {
+        var id = create(null);
+        // A lost "ü" or "ï" turns into "?", which the shell would match against this file.
+        sh(id, "echo untouched > xnx.txt");
+
+        sh(id, "echo new | tee ünï.txt");
+
+        var read = sandboxes.run(id, new Command(List.of("cat", "ünï.txt"), null, Duration.ofSeconds(60), 1000));
+        assertEquals("new\n", read.stdout());
+        assertEquals("untouched\n", sh(id, "cat xnx.txt").stdout());
+        assertEquals(
+                "?? xnx.txt\n?? ünï.txt\n",
+                sh(id, "git -c core.quotePath=false status --porcelain").stdout());
+    }
+
+    @Test
     void stopsACommandThatTakesTooLong() {
         var id = create(null);
 

@@ -17,6 +17,7 @@ The factory never changes your repository: it works on a clone.
 - JDK 25, with `JAVA_HOME` pointing to it
 - Git
 - Docker or Podman, for PostgreSQL and the sandboxes
+- A UTF-8 locale for the execution process, to run it
 - Claude credentials for the LLM gateway, to run it (not needed for the tests)
 
 ## Build and test
@@ -78,7 +79,14 @@ Run these from the repository root, each process in its own terminal.
    java -jar asf-llm-gateway/asf-llm-gateway-runtime/target/asf-llm-gateway-runtime-0.1.0-SNAPSHOT.jar
    ```
 
-4. Execution. With Podman, also set `ASF_CONTAINER_CLI=podman`:
+4. Execution. With Podman, also set `ASF_CONTAINER_CLI=podman`. It needs a UTF-8 locale and refuses to start without one, because Java would replace non-ASCII characters in commands with `?`. A desktop terminal usually has one; a service or a container often does not. To set it, where `LC_ALL` and `LC_CTYPE` would override `LANG`:
+
+   ```bash
+   export LANG=C.UTF-8
+   unset LC_ALL LC_CTYPE
+   ```
+
+   Then start it:
 
    ```bash
    java -jar asf-execution/asf-execution-runtime/target/asf-execution-runtime-0.1.0-SNAPSHOT.jar
