@@ -108,6 +108,19 @@ class MeteredClaudeTest {
     }
 
     @Test
+    void countsAnAttemptThatNamesNoModel() throws Exception {
+        answer = stream("claude-opus-5-5", "\"input_tokens\": 2000", """
+                "output_tokens": 300, "input_tokens": 2000, "iterations": [
+                  {"type": "message", "model": null, "input_tokens": 2000, "output_tokens": 300}]""");
+
+        var response = send(request("claude-opus-5-5", 16_000));
+
+        assertThat(response.body()).isEqualTo(answer);
+        assertThat(proxy.totals().cost()).isEqualByComparingTo("0.0175");
+        assertThat(proxy.totals().models()).containsExactly("claude-opus-5-5");
+    }
+
+    @Test
     void countsARefusedAttemptThatTheApiBills() throws Exception {
         answer = stream("claude-opus-5", "\"input_tokens\": 2000", """
                 "output_tokens": 300, "input_tokens": 2000, "iterations": [

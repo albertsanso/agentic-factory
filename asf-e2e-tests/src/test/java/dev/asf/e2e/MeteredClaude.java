@@ -354,8 +354,9 @@ class MeteredClaude implements AutoCloseable {
                     usage.set(field.getKey(), field.getValue());
                 }
             });
+            // An attempt need not name its model: then it is the one that the message names.
             latest.path("iterations").forEach(attempt -> {
-                if (attempt.has("model")) {
+                if (attempt.hasNonNull("model")) {
                     answeredBy(attempt.path("model").asString(""));
                 }
             });
