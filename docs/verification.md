@@ -88,3 +88,35 @@ Second run:
   "models" : [ "claude-opus-5-5" ]
 }
 ```
+
+## Recovery test with many intents
+
+`RecoveryIT` delivers intents to a factory with two agent workers while it kills processes and freezes workers at random, and then checks the five invariants of [its design](../openspec/changes/verify-on-real-environments/design.md). The model is fake.
+
+Both runs were on 2026-12-13 on commit `bcd1317`, with rootless Podman 5.7.0 and JDK 25.0.2 on the development machine.
+
+| | 100 intents | 300 intents |
+| --- | --- | --- |
+| Result | Passed | Passed |
+| Duration of the scenario with random faults | 378 s | 490 s |
+| Kills | 22 | 25 |
+| Freezes of a worker | 11 | 13 |
+| Seed | `3614381266944718835` | `2863205207272340857` |
+| Work items done | 66 | 62 |
+| Work items blocked | 34 | 238 |
+| Sandboxes left because their removal failed | 0 | 0 |
+
+All invariants held in both runs. The second scenario, a frozen worker reporting on a run that has passed to another attempt, passed as well.
+
+A seed repeats the sequence of faults, not the outcome, because timing differs between runs. To repeat one:
+
+```bash
+./mvnw clean verify -Precovery -pl asf-e2e-tests -am -Dit.test=RecoveryIT -Dfailsafe.failIfNoSpecifiedTests=false -Dasf.recovery.intents=300 -Dasf.recovery.seed=2863205207272340857
+```
+
+### What the result does not show
+
+Every blocked work item had used up the attempts of a run, which the invariants allow. But in the run with 300 intents, 215 of the 238 lost two or three of those attempts before an agent started, 129 of them all three: a worker that cannot reach its tool gateway gives up each run it claims and claims the next. That is recorded as `keep-attempts-when-tools-are-down`. Until it is fixed, the checks of finished work cover only the done work items, 62 of 300 here.
+
+The sandbox cleanup gap recorded as `retry-failed-sandbox-removal` did not appear in these two runs.
+
