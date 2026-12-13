@@ -221,7 +221,7 @@ final class Factory implements AutoCloseable {
                 """.formatted(repository));
     }
 
-    private static void writeReadme(Path repository) throws Exception {
+    static void writeReadme(Path repository) throws Exception {
         Files.writeString(repository.resolve("README.md"), "A demo\n");
         for (var command : List.of(
                 List.of("git", "init", "-q"),

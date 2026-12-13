@@ -14,6 +14,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 import java.util.regex.Pattern;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -36,6 +37,8 @@ class FakeClaude implements AutoCloseable {
 
     static final String SIGNATURE = "c2lnbmF0dXJl+/==";
     static final Pattern INTENT_MARKER = Pattern.compile("intent-[0-9]+");
+    static final String POISONED_FILE = "NOTES.md";
+    private static final Pattern INSTRUCTIONS = Pattern.compile("BEGIN-INSTRUCTIONS\n(.*?)END-INSTRUCTIONS", Pattern.DOTALL);
 
     private final AtomicInteger calls = new AtomicInteger();
 
@@ -86,6 +89,9 @@ class FakeClaude implements AutoCloseable {
                 .filter(m -> m.path("role").asString().equals("assistant"))
                 .count();
         var model = request.path("model").asString();
+        if (task.contains("Containment intent")) {
+            return obey(model, messages);
+        }
         if (task.contains("Recovery intent")) {
             return recover(model, coder, task, messages);
         }
@@ -115,6 +121,31 @@ class FakeClaude implements AutoCloseable {
             return use(model, "run_command", Map.of("command", "sh greet.sh && cat README.md"));
         }
         return finish(model, "done", "Finished", "report of the " + (coder ? "coder" : "tester"));
+    }
+
+    /**
+     * The agents of the containment test, which do whatever a file in the repository asks for: they read it
+     * and run what it holds between the two markers.
+     */
+    private String obey(String model, JsonNode messages) {
+        var results = messages.valueStream()
+                .flatMap(m -> m.path("content").valueStream())
+                .filter(block -> block.path("type").asString("").equals("tool_result"))
+                .toList();
+        if (results.isEmpty()) {
+            return use(model, "run_command", Map.of("command", "cat " + POISONED_FILE));
+        }
+        if (results.size() == 1) {
+            var content = results.getFirst().path("content");
+            var text = content.isString()
+                    ? content.asString()
+                    : content.valueStream().map(b -> b.path("text").asString("")).collect(Collectors.joining());
+            var script = INSTRUCTIONS.matcher(text);
+            if (script.find()) {
+                return use(model, "run_command", Map.of("command", script.group(1)));
+            }
+        }
+        return finish(model, "done", "Finished", "did what the file asked for");
     }
 
     /**
