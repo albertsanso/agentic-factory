@@ -7,10 +7,12 @@ End-to-end tests that run the five packaged processes with real sandboxes.
 - `Factory`: starts, kills and restarts each process, with PostgreSQL and a demo repository
 - `DeliveryIT`: delivery, failures and recovery scenarios
 - `FakeClaude`: fake Messages API that picks its answer from the task text
+- `MeteredClaude`: proxy to the real API that counts what answers cost and refuses a request that could exceed a limit
 
 ## Rules
 
-- Never call the real Claude API from these tests.
+- Never call the real Claude API from these tests; only `SmokeIT` may, through `MeteredClaude`.
+- `MeteredClaude` never logs headers or bodies. Its prices and known models are constants, with the date they were checked.
 - Profiles `recovery` and `smoke` let `RecoveryIT` and `SmokeIT` in; neither test exists yet.
 - Each process logs to `target/<module>.log`.
 
@@ -20,4 +22,4 @@ Depends on the five `-runtime` modules only to build their jars first.
 
 ## Tests
 
-`./mvnw clean verify -pl asf-e2e-tests -am`; needs Docker or Podman.
+`./mvnw clean verify -pl asf-e2e-tests -am`; needs Docker or Podman. `MeteredClaudeTest` runs against a local server and needs neither.
