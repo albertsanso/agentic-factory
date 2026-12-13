@@ -48,6 +48,12 @@
       <artifactId>asf-execution-adapter-docker</artifactId>
       <scope>test</scope>
     </dependency>
+    <!-- Checks the credentials before the smoke test starts anything. -->
+    <dependency>
+      <groupId>com.anthropic</groupId>
+      <artifactId>anthropic-java</artifactId>
+      <scope>test</scope>
+    </dependency>
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-test</artifactId>

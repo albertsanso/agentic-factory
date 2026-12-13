@@ -9,10 +9,11 @@ End-to-end tests that run the five packaged processes with real sandboxes.
 - `SmokeRun`: one intent on the demo repository through the factory and `MeteredClaude`, with its report
 - `SmokeIT`: `SmokeRun` with the real Claude API; writes `target/smoke-report.json`
 - `SmokeRehearsalIT`: `SmokeRun` with `FakeClaude`, also stopped by the limit
+- `SignInCheck`: makes `SmokeIT` fail before anything starts when a free request shows no working credentials
 - `DemoRepository`: the program that the smoke test lets the agents finish, from `src/test/resources/demo`, with a hidden test that runs in a sandbox
 - `DemoRepositoryIT`: the hidden test fails on the original code and passes on the reference solution
 - `FakeClaude`: fake Messages API that picks its answer from the task text
-- `MeteredClaude`: proxy to the real API that counts what answers cost and refuses a request that could exceed a limit
+- `MeteredClaude`: proxy to the real API that counts what answers cost, refuses a request that could exceed a limit, and passes the renewal of a sign-in through
 
 ## Rules
 
@@ -23,8 +24,8 @@ End-to-end tests that run the five packaged processes with real sandboxes.
 
 ## Dependencies
 
-Depends on the five `-runtime` modules only to build their jars first, and on `asf-execution-adapter-docker` for `DemoRepository`.
+Depends on the five `-runtime` modules only to build their jars first, and on `asf-execution-adapter-docker` for `DemoRepository`, and on the Anthropic SDK for `SignInCheck`.
 
 ## Tests
 
-`./mvnw clean verify -pl asf-e2e-tests -am`; needs Docker or Podman. `MeteredClaudeTest` runs against a local server and needs neither.
+`./mvnw clean verify -pl asf-e2e-tests -am`; needs Docker or Podman. `MeteredClaudeTest` and `SignInCheckTest` run against a local server and need neither.

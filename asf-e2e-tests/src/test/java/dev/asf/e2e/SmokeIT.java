@@ -2,6 +2,7 @@ package dev.asf.e2e;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.anthropic.client.okhttp.AnthropicOkHttpClient;
 import java.math.BigDecimal;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -14,6 +15,7 @@ import org.junit.jupiter.api.io.TempDir;
  */
 class SmokeIT {
 
+    private static final String API = "https://api.anthropic.com";
     private static final BigDecimal LIMIT = new BigDecimal("2.00");
 
     @TempDir
@@ -21,8 +23,11 @@ class SmokeIT {
 
     @Test
     void agentsFinishTheIbanCheckWithinTheLimit() throws Exception {
+        // With the credentials that the gateway will inherit, but never a base URL from the environment.
+        SignInCheck.require(() -> AnthropicOkHttpClient.builder().fromEnv().baseUrl(API).build());
+
         var report = SmokeRun.run(
-                "https://api.anthropic.com",
+                API,
                 null,
                 LIMIT,
                 directory,

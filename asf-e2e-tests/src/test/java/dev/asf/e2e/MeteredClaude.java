@@ -29,7 +29,8 @@ import tools.jackson.databind.node.ObjectNode;
 /**
  * Stands between the LLM gateway and the real Messages API, so that a test cannot spend more than its limit.
  * A request is forwarded only if the cost so far plus the highest possible cost of this request stays within
- * it. Requests and answers pass unchanged, and no header or body is ever logged.
+ * it. Requests and answers pass unchanged, and no header or body is ever logged. The only other request it
+ * forwards is the renewal of a sign-in, which is free: the SDK sends that to the same address as messages.
  */
 class MeteredClaude implements AutoCloseable {
 
@@ -102,8 +103,13 @@ class MeteredClaude implements AutoCloseable {
 
     private void handle(HttpExchange exchange) throws IOException {
         try (exchange) {
-            if (!exchange.getRequestURI().getPath().equals("/v1/messages")) {
-                reject(exchange, 404, "not_found_error", "Only /v1/messages is metered");
+            var path = exchange.getRequestURI().getPath();
+            if (path.equals("/v1/oauth/token")) {
+                passThrough(exchange);
+                return;
+            }
+            if (!path.equals("/v1/messages")) {
+                reject(exchange, 404, "not_found_error", "Only /v1/messages and /v1/oauth/token are forwarded");
                 return;
             }
             var body = exchange.getRequestBody().readAllBytes();
@@ -147,33 +153,20 @@ class MeteredClaude implements AutoCloseable {
         // Until the answer tells otherwise, the request may have cost all that was reserved.
         var cost = highest;
         try {
-            var request = HttpRequest.newBuilder(URI.create(upstream + exchange.getRequestURI()))
-                    .POST(HttpRequest.BodyPublishers.ofByteArray(body));
-            exchange.getRequestHeaders().forEach((name, values) -> {
-                if (!NOT_FORWARDED.contains(name.toLowerCase(Locale.ROOT))) {
-                    values.forEach(value -> request.header(name, value));
-                }
-            });
             HttpResponse<InputStream> response;
             try {
-                response = client.send(request.build(), HttpResponse.BodyHandlers.ofInputStream());
+                response = send(exchange, body);
             } catch (ConnectException e) {
                 cost = 0;
                 reject(exchange, 502, "api_error", "The API cannot be reached");
                 return;
             }
             try (var answer = response.body()) {
-                response.headers().map().forEach((name, values) -> {
-                    if (!name.startsWith(":") && !NOT_FORWARDED.contains(name.toLowerCase(Locale.ROOT))) {
-                        values.forEach(value -> exchange.getResponseHeaders().add(name, value));
-                    }
-                });
+                copyHeaders(response, exchange);
                 if (response.statusCode() != 200) {
                     // Errors are not billed.
                     cost = 0;
-                    var error = answer.readAllBytes();
-                    exchange.sendResponseHeaders(response.statusCode(), error.length == 0 ? -1 : error.length);
-                    exchange.getResponseBody().write(error);
+                    answer(exchange, response.statusCode(), answer.readAllBytes());
                     return;
                 }
                 relay(exchange, answer, meter);
@@ -187,6 +180,45 @@ class MeteredClaude implements AutoCloseable {
             }
             settle(highest, cost, meter);
         }
+    }
+
+    private void passThrough(HttpExchange exchange) throws IOException, InterruptedException {
+        HttpResponse<InputStream> response;
+        try {
+            response = send(exchange, exchange.getRequestBody().readAllBytes());
+        } catch (ConnectException e) {
+            reject(exchange, 502, "api_error", "The API cannot be reached");
+            return;
+        }
+        try (var answer = response.body()) {
+            copyHeaders(response, exchange);
+            answer(exchange, response.statusCode(), answer.readAllBytes());
+        }
+    }
+
+    private HttpResponse<InputStream> send(HttpExchange exchange, byte[] body)
+            throws IOException, InterruptedException {
+        var request = HttpRequest.newBuilder(URI.create(upstream + exchange.getRequestURI()))
+                .POST(HttpRequest.BodyPublishers.ofByteArray(body));
+        exchange.getRequestHeaders().forEach((name, values) -> {
+            if (!NOT_FORWARDED.contains(name.toLowerCase(Locale.ROOT))) {
+                values.forEach(value -> request.header(name, value));
+            }
+        });
+        return client.send(request.build(), HttpResponse.BodyHandlers.ofInputStream());
+    }
+
+    private static void copyHeaders(HttpResponse<?> from, HttpExchange to) {
+        from.headers().map().forEach((name, values) -> {
+            if (!name.startsWith(":") && !NOT_FORWARDED.contains(name.toLowerCase(Locale.ROOT))) {
+                values.forEach(value -> to.getResponseHeaders().add(name, value));
+            }
+        });
+    }
+
+    private static void answer(HttpExchange exchange, int status, byte[] body) throws IOException {
+        exchange.sendResponseHeaders(status, body.length == 0 ? -1 : body.length);
+        exchange.getResponseBody().write(body);
     }
 
     /**

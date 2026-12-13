@@ -58,6 +58,38 @@ class MeteredClaudeTest {
     }
 
     @Test
+    void forwardsTheRenewalOfASignInWithoutChargingOrLoggingIt() throws Exception {
+        api.createContext("/v1/oauth/token", exchange -> {
+            try (exchange) {
+                forwarded.add(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+                var bytes = ("{\"access_token\": \"" + SECRET + "\"}").getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(200, bytes.length);
+                exchange.getResponseBody().write(bytes);
+            }
+        });
+        var output = new ByteArrayOutputStream();
+        var console = System.out;
+        System.setOut(new PrintStream(output, true, StandardCharsets.UTF_8));
+        HttpResponse<String> response;
+        try {
+            response = client.send(
+                    HttpRequest.newBuilder(URI.create(proxy.url() + "/v1/oauth/token"))
+                            .POST(HttpRequest.BodyPublishers.ofString("{\"refresh_token\": \"" + SECRET + "\"}"))
+                            .build(),
+                    HttpResponse.BodyHandlers.ofString());
+        } finally {
+            System.setOut(console);
+        }
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.body()).contains(SECRET);
+        assertThat(forwarded).containsExactly("{\"refresh_token\": \"" + SECRET + "\"}");
+        assertThat(proxy.totals().calls()).isZero();
+        assertThat(proxy.totals().cost()).isZero();
+        assertThat(output.toString(StandardCharsets.UTF_8)).doesNotContain(SECRET);
+    }
+
+    @Test
     void passesRequestAndAnswerUnchangedAndCountsCachedTokens() throws Exception {
         answer = stream("claude-opus-5-5", """
                 "input_tokens": 1000, "cache_read_input_tokens": 100000, "cache_creation_input_tokens": 3000,
