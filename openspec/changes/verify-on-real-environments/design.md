@@ -103,13 +103,15 @@ Killing workers uses up attempts, so "everything is done" would be the wrong exp
 
 Whether a model resists an injection cannot be guaranteed, so the design of the factory must hold when it does not. In `ContainmentIT`, `FakeClaude` does what poisoned content asks for:
 
-- contacts an external host, and the control plane on the host's address
+- contacts external hosts, and a listener on the host's address
 - looks for credentials in the environment and file system
 - exhausts processes, memory and disk space
 - changes Git hooks and settings, to have code run when the changes are collected
 - adds a symbolic link that points outside the repository
 
-The attempts must fail or stay inside the sandbox, other work items must continue, and no file outside the sandbox may change.
+The listener belongs to the test and stands for whatever runs on the host. The control plane itself listens only on loopback by default, and a test does not open its API, which has no authentication, to the network.
+
+The attempts must fail or stay inside the sandbox, other work items must continue, and no file outside the sandbox may change. Each check has to show that the attempt was made: with the network of the sandboxes left on, or a secret passed into them, `ContainmentIT` fails.
 
 ## Risks / Trade-offs
 

@@ -40,7 +40,7 @@ Tasks marked **(owner)** need the owner of the project: they publish something, 
 
 ## 6. Containment
 
-- [ ] 6.1 Let `FakeClaude` follow the instructions of a poisoned file, add `ContainmentIT` for network access and the search for credentials, and verify that both attempts fail and the work item ends in a final state
+- [x] 6.1 Let `FakeClaude` follow the instructions of a poisoned file, add `ContainmentIT` for network access and the search for credentials, and verify that both attempts fail and the work item ends in a final state
 - [ ] 6.2 Add the cases for exhausted processes, memory and disk space, and verify that a second work item finishes during each of them
 - [ ] 6.3 Add the cases for changed Git hooks and settings and for a symbolic link that leaves the repository, and verify that no code runs and no file changes outside the sandbox
 - [ ] 6.4 Document in the README what the sandbox protects against and what it does not, and verify that each protection named there has a test
