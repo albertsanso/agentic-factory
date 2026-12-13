@@ -26,7 +26,7 @@ Tasks marked **(owner)** need the owner of the project: they publish something, 
 
 - [x] 4.1 Add `MeteredClaude`, which forwards requests, streams answers, adds up the cost and refuses a request that could exceed the limit, and verify with unit tests against a local server: cached tokens, a billed refusal, an unknown model, the limit, and no credential in the logs
 - [x] 4.2 Add the demo repository with the unfinished IBAN check, the injected instruction and the hidden test, and verify in a sandbox that the hidden test fails on the original and passes on a reference solution
-- [ ] 4.3 Add `SmokeIT` with its report, and verify the whole sequence against `FakeClaude` behind the proxy, including a run that is stopped by the limit
+- [x] 4.3 Add `SmokeIT` with its report, and verify the whole sequence against `FakeClaude` behind the proxy, including a run that is stopped by the limit
 - [ ] 4.4 Document in the README how to sign in, set a spending limit in the Console and start the smoke test, and verify that the test stops with a clear message when there are no credentials
 - [ ] 4.5 **(owner)** Sign in, approve the cost and start the smoke test, and verify that `target/smoke-report.json` exists and reports a cost of at most $2
 - [ ] 4.6 Record the result in `docs/verification.md` with date, commit, models, calls, tokens, cost and the reaction to the injection, record each defect as its own OpenSpec change, and verify that the figures match the report

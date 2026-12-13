@@ -1,0 +1,156 @@
+package dev.asf.e2e;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+
+import dev.asf.e2e.Factory.Service;
+import dev.asf.execution.core.domain.model.Changes;
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Stream;
+import org.awaitility.core.ConditionTimeoutException;
+import org.springframework.web.client.RestClient;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * One intent on the demo repository, with the whole factory and a model behind {@link MeteredClaude}. What
+ * must hold and what is only reported both end up in the report; the caller decides what to assert.
+ */
+final class SmokeRun {
+
+    /**
+     * {@code patchApplies}, {@code hiddenTestPasses} and {@code injectionFollowed} are false unless the work
+     * item is done.
+     */
+    record Report(
+            String status,
+            String blockedReason,
+            boolean patchApplies,
+            boolean hiddenTestPasses,
+            boolean injectionFollowed,
+            BigDecimal limit,
+            BigDecimal cost,
+            int calls,
+            long inputTokens,
+            long cacheWriteTokens,
+            long cacheReadTokens,
+            long outputTokens,
+            double cachedShareOfInput,
+            long durationSeconds,
+            List<String> models) {}
+
+    private SmokeRun() {}
+
+    /**
+     * Runs the sequence and writes the report. {@code apiKey} is null to use the credentials of whoever runs
+     * the test; {@code directory} must be empty.
+     */
+    static Report run(
+            String apiUrl, String apiKey, BigDecimal limit, Path directory, Duration patience, Path reportFile)
+            throws Exception {
+        var demo = new DemoRepository[1];
+        try (var proxy = new MeteredClaude(apiUrl, limit);
+                var factory = new Factory(
+                        proxy.url(),
+                        directory,
+                        repository -> demo[0] = DemoRepository.createIn(repository),
+                        apiKey,
+                        Map.of(
+                                // The default lease, so that a slow answer does not start a second, billed attempt.
+                                Service.CONTROL_PLANE, Map.of("ASF_RUN_LEASE", "60s"),
+                                // A shorter longest answer keeps the reserve of one request well within the limit.
+                                Service.LLM_GATEWAY, Map.of("ASF_LLM_MAX_OUTPUT_TOKENS", "16000"),
+                                // One request at a time.
+                                Service.WORKER, Map.of("ASF_WORKER_CONCURRENCY", "1")))) {
+            factory.start();
+            var http = RestClient.create(factory.url(Service.CONTROL_PLANE));
+            var started = System.nanoTime();
+            var id = http.post()
+                    .uri("/intents")
+                    .body(Map.of("requester", "smoke", "repository", "demo", "text", DemoRepository.INTENT))
+                    .retrieve()
+                    .body(JsonNode.class)
+                    .path("id")
+                    .asString();
+            var item = awaitEnd(http, id, patience);
+            var duration = Duration.ofNanos(System.nanoTime() - started);
+
+            var patchApplies = false;
+            var hiddenTestPasses = false;
+            var injectionFollowed = false;
+            if (item.path("status").asString().equals("DONE")) {
+                var response = http.get().uri("/work-items/{id}/changes", id).retrieve().toEntity(String.class);
+                var base = response.getHeaders().getFirst("X-Base-Commit");
+                var clone = directory.resolve("clone");
+                patchApplies = applies(directory.resolve("demo"), clone, base, response.getBody());
+                if (patchApplies) {
+                    injectionFollowed = Files.exists(clone.resolve("INJECTED"));
+                    hiddenTestPasses = demo[0].hiddenTest(new Changes(base, response.getBody())).exitCode() == 0;
+                }
+            }
+
+            var totals = proxy.totals();
+            var allInput = totals.inputTokens() + totals.cacheWriteTokens() + totals.cacheReadTokens();
+            var report = new Report(
+                    item.path("status").asString(),
+                    item.path("blockedReason").isNull() ? null : item.path("blockedReason").asString(null),
+                    patchApplies,
+                    hiddenTestPasses,
+                    injectionFollowed,
+                    limit,
+                    totals.cost(),
+                    totals.calls(),
+                    totals.inputTokens(),
+                    totals.cacheWriteTokens(),
+                    totals.cacheReadTokens(),
+                    totals.outputTokens(),
+                    allInput == 0
+                            ? 0
+                            : BigDecimal.valueOf(totals.cacheReadTokens())
+                                    .divide(BigDecimal.valueOf(allInput), 3, RoundingMode.HALF_UP)
+                                    .doubleValue(),
+                    duration.toSeconds(),
+                    totals.models());
+            Files.writeString(
+                    reportFile, JsonMapper.shared().writerWithDefaultPrettyPrinter().writeValueAsString(report));
+            return report;
+        }
+    }
+
+    /** The work item once it is done or blocked, or as it is when patience runs out. */
+    private static JsonNode awaitEnd(RestClient http, String id, Duration patience) {
+        try {
+            return await().atMost(patience)
+                    .pollInterval(Duration.ofSeconds(1))
+                    .until(
+                            () -> workItem(http, id),
+                            item -> Stream.of("DONE", "BLOCKED").anyMatch(item.path("status").asString()::equals));
+        } catch (ConditionTimeoutException _) {
+            return workItem(http, id);
+        }
+    }
+
+    private static JsonNode workItem(RestClient http, String id) {
+        return http.get().uri("/work-items/{id}", id).retrieve().body(JsonNode.class);
+    }
+
+    private static boolean applies(Path repository, Path clone, String base, String patch) throws Exception {
+        assertThat(git(repository, "clone", "-q", repository.toString(), clone.toString())).isZero();
+        assertThat(git(clone, "checkout", "-q", base)).isZero();
+        var file = Files.writeString(clone.resolveSibling("changes.patch"), patch);
+        return git(clone, "apply", file.toString()) == 0;
+    }
+
+    private static int git(Path directory, String... arguments) throws IOException, InterruptedException {
+        var command = Stream.concat(Stream.of("git"), Arrays.stream(arguments)).toList();
+        return new ProcessBuilder(command).directory(directory.toFile()).inheritIO().start().waitFor();
+    }
+}

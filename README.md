@@ -140,6 +140,7 @@ Apart from the run token for tools, the APIs have no authentication yet, so they
 | `ASF_EXECUTOR_ID` | Control plane | `local` | Unique, stable ID per replica, used by DBOS to recover workflows |
 | `ASF_RUN_LEASE` | Control plane | `60s` | How long a run waits for a silent worker before another one takes it |
 | `ASF_LLM_MODEL`, `ASF_LLM_EFFORT` | LLM gateway | `claude-opus-5-5`, `high` | Model and effort for all agents |
+| `ASF_LLM_MAX_OUTPUT_TOKENS` | LLM gateway | `64000` | Longest answer to one model call |
 | `ASF_LLM_GATEWAY_PORT` | LLM gateway | `8081` | Port |
 | `ASF_TOOL_GATEWAY_PORT`, `ASF_EXECUTION_PORT` | Tool gateway, execution | `8082`, `8083` | Ports |
 | `ASF_CONTAINER_CLI` | Execution | `docker` | `docker` or `podman` |

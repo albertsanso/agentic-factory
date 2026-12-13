@@ -131,7 +131,7 @@ class DeliveryIT {
 
         awaitStatus(item, "DONE", 60);
         assertThat(callsFor("Survive a killed worker")).hasSize(8);
-        assertThat(sandboxes()).isEqualTo(before);
+        awaitSandboxes(before);
     }
 
     @Test
@@ -148,7 +148,7 @@ class DeliveryIT {
 
         awaitStatus(item, "DONE", 60);
         assertThat(callsFor("Survive a lost sandbox")).hasSize(8);
-        assertThat(sandboxes()).isEqualTo(before);
+        awaitSandboxes(before);
     }
 
     @Test
@@ -159,6 +159,12 @@ class DeliveryIT {
         claude.overloaded = false;
 
         awaitStatus(item, "DONE", 60);
+    }
+
+    /** A run is recorded as finished before its sandbox is removed, so the removal can lag behind the status. */
+    private static void awaitSandboxes(List<String> expected) {
+        await().atMost(Duration.ofSeconds(30))
+                .untilAsserted(() -> assertThat(sandboxes()).isEqualTo(expected));
     }
 
     private static List<String> sandboxes() throws Exception {

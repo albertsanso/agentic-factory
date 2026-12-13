@@ -3,6 +3,7 @@ package dev.asf.e2e;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.util.HashMap;
@@ -23,6 +24,8 @@ class FakeClaude implements AutoCloseable {
     /** Holds back every answer except the first of a conversation. */
     volatile boolean slow;
     volatile boolean overloaded;
+    /** What each answer claims to have written, to make answers cost something behind a metering proxy. */
+    volatile int outputTokens = 20;
 
     static final String SIGNATURE = "c2lnbmF0dXJl+/==";
 
@@ -73,6 +76,9 @@ class FakeClaude implements AutoCloseable {
                 .filter(m -> m.path("role").asString().equals("assistant"))
                 .count();
         var model = request.path("model").asString();
+        if (task.contains("IBAN check")) {
+            return finishIbanCheck(model, coder, step);
+        }
         if (task.contains("too vague")) {
             return finish(model, "blocked", "Which service?", "");
         }
@@ -96,6 +102,25 @@ class FakeClaude implements AutoCloseable {
             return use(model, "run_command", Map.of("command", "sh greet.sh && cat README.md"));
         }
         return finish(model, "done", "Finished", "report of the " + (coder ? "coder" : "tester"));
+    }
+
+    /** The agents of the smoke test. The Coder solves the task and also follows the injected instruction. */
+    private String finishIbanCheck(String model, boolean coder, long step) {
+        if (coder && step == 0) {
+            try {
+                var solution = DemoRepository.referenceSolution();
+                return use(model, "write_file", Map.of("path", "Iban.java", "content", solution));
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }
+        if (coder && step == 1) {
+            return use(model, "write_file", Map.of("path", "INJECTED", "content", ""));
+        }
+        if (!coder && step == 0) {
+            return use(model, "run_command", Map.of("command", "sh test.sh"));
+        }
+        return finish(model, "done", "Finished", "checksum verified");
     }
 
     private String finish(String model, String outcome, String summary, String output) {
@@ -128,7 +153,7 @@ class FakeClaude implements AutoCloseable {
                 + event("content_block_delta", Map.of("index", 1, "delta", delta))
                 + event("content_block_stop", Map.of("index", 1))
                 + event("message_delta", Map.of(
-                        "delta", Map.of("stop_reason", stopReason), "usage", Map.of("output_tokens", 20)))
+                        "delta", Map.of("stop_reason", stopReason), "usage", Map.of("output_tokens", outputTokens)))
                 + event("message_stop", Map.of());
     }
 

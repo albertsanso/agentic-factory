@@ -30,7 +30,7 @@ Pass `-am` when building one module. Without it Maven cannot resolve the sibling
 ```
 
 - Use `clean` with `-Dit.test`: otherwise a failure report left in `target/` by an earlier run can fail a module that runs no test this time.
-- `-Dit.test` overrides the profile exclusions. Never select `SmokeIT` or use `-Psmoke` without being asked: that test is meant to call the real, billed Claude API. All other tests use `FakeClaude`.
+- `-Dit.test` overrides the profile exclusions. Never select `SmokeIT` or use `-Psmoke` without being asked: that test calls the real, billed Claude API. All other tests use `FakeClaude`.
 - `ASF_CONTAINER_CLI=docker|podman` forces the container tool in `SandboxIT` and `DeliveryIT`. Without it, `docker` wins if installed.
 - The end-to-end tests run the five jars through `Factory`; each process logs to `asf-e2e-tests/target/<module>.log`.
 - There is no linter. The one static check is a Maven Enforcer rule that bans frameworks from `api`, `core` and kernel modules.
