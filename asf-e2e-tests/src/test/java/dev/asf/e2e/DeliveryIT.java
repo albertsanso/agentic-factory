@@ -6,10 +6,12 @@ import static org.awaitility.Awaitility.await;
 import dev.asf.e2e.Factory.Service;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.SQLException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -159,6 +161,37 @@ class DeliveryIT {
         claude.overloaded = false;
 
         awaitStatus(item, "DONE", 60);
+    }
+
+    @Test
+    void anUnreachableToolGatewayOnlyDelaysTheWork() throws Exception {
+        factory.kill(Service.TOOL_GATEWAY);
+        // More than the worker performs at once (4), so that some wait in the queue.
+        var items = IntStream.range(0, 6)
+                .mapToObj(number -> submit("Wait for the tools " + number))
+                .toList();
+        // Five leases, long enough for a run that was given up to use all its attempts.
+        Thread.sleep(Duration.ofSeconds(15));
+        factory.start(Service.TOOL_GATEWAY);
+
+        // A worker may still be waiting up to 30 seconds before it tries the tool gateway again.
+        items.forEach(item -> awaitStatus(item, "DONE", 120));
+        assertThat(attempts(items)).hasSize(2 * items.size()).containsOnly(1);
+    }
+
+    /** The attempt of every run of the work items. */
+    private static List<Integer> attempts(List<String> items) throws SQLException {
+        try (var connection = factory.database();
+                var statement = connection.createStatement();
+                var rows = statement.executeQuery("select work_item_id::text, attempt from agent_execution.run")) {
+            var attempts = new ArrayList<Integer>();
+            while (rows.next()) {
+                if (items.contains(rows.getString(1))) {
+                    attempts.add(rows.getInt(2));
+                }
+            }
+            return attempts;
+        }
     }
 
     /** A run is recorded as finished before its sandbox is removed, so the removal can lag behind the status. */

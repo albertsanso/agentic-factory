@@ -114,11 +114,27 @@ A seed repeats the sequence of faults, not the outcome, because timing differs b
 ./mvnw clean verify -Precovery -pl asf-e2e-tests -am -Dit.test=RecoveryIT -Dfailsafe.failIfNoSpecifiedTests=false -Dasf.recovery.intents=300 -Dasf.recovery.seed=2863205207272340857
 ```
 
-### What the result does not show
+### After keeping runs while the tools are down
 
-Every blocked work item had used up the attempts of a run, which the invariants allow. But in the run with 300 intents, 215 of the 238 lost two or three of those attempts before an agent started, 129 of them all three: a worker that cannot reach its tool gateway gives up each run it claims and claims the next. That is recorded as `keep-attempts-when-tools-are-down`. Until it is fixed, the checks of finished work cover only the done work items, 62 of 300 here.
+The first run with 300 intents showed a defect: every blocked work item had used up the attempts of a run, which the invariants allow, but 215 of the 238 had lost two or three of those attempts before an agent started, 129 of them all three. A worker that could not reach its tool gateway gave up each run it claimed and claimed the next. Since the change `keep-attempts-when-tools-are-down` it keeps the run and waits.
 
-The sandbox cleanup gap recorded as `retry-failed-sandbox-removal` did not appear in these two runs.
+The run with 300 intents was repeated with the same seed on 2026-12-13, on the same machine, on commit `3382b08`, which has that change.
+
+| 300 intents, seed `2863205207272340857` | Before | After |
+| --- | --- | --- |
+| Result | Passed | Passed |
+| Duration of the scenario with random faults | 490 s | 1,313 s |
+| Kills | 25 | 75 |
+| Freezes of a worker | 13 | 37 |
+| Work items done | 62 | 279 |
+| Work items blocked | 238 | 21 |
+| Sandboxes left because their removal failed | 0 | 6 |
+
+All invariants held, so the checks of finished work now cover 279 of the 300 work items instead of 62. The second scenario passed as well. The run after the change took longer and so met more faults, which the same seed goes on to produce.
+
+The 21 blocked work items had each used up the three attempts of a run. Going by the worker logs, 5 of these 63 attempts ended while the worker was still waiting for the tools and lost the run; a worker that is frozen or killed, or cannot renew its lease in time, still costs an attempt. In the other 58 the logs show tools lost during the work, a lost lease or nothing further, which is what kills and freezes cause.
+
+The sandbox cleanup gap recorded as `retry-failed-sandbox-removal` did not appear in the two runs before the change. In this run 15 removals failed, and 6 sandboxes were still there for that reason when the test checked.
 
 ## Recovery test in CI
 

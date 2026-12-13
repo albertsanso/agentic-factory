@@ -5,6 +5,7 @@ import dev.asf.agentexecution.api.ClaimedRun;
 import dev.asf.agentexecution.api.RunQueue;
 import dev.asf.agentexecution.api.RunResult;
 import dev.asf.agentworker.core.domain.model.AgentLimits;
+import dev.asf.agentworker.core.domain.port.Toolbox;
 import dev.asf.llmgateway.api.Completion;
 import dev.asf.llmgateway.api.LlmApi;
 import dev.asf.llmgateway.api.LlmException;
@@ -20,6 +21,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -77,9 +79,67 @@ class RunWorkerTest {
         assertEquals(List.of(new RunResult.Failed("bad key")), queue.results);
     }
 
+    @Test
+    void keepsTheRunAndReportsNothingWhileTheToolsAreDown() throws Exception {
+        var toolbox = new FakeToolbox();
+        var reportedWhileDown = new AtomicInteger();
+        toolbox.failuresToOpen = 3;
+        toolbox.onFailureToOpen = () -> reportedWhileDown.addAndGet(queue.results.size());
+
+        work(_ -> done(), toolbox, Duration.ofMillis(1));
+
+        assertEquals(0, toolbox.failuresToOpen);
+        assertEquals(0, reportedWhileDown.get());
+        assertEquals(List.of(new RunResult.Succeeded("s", "o")), queue.results);
+    }
+
+    @Test
+    @Timeout(5)
+    void stopsWaitingForTheToolsWhenTheLeaseIsLostBetweenTries() throws Exception {
+        queue.ours = false;
+        var toolbox = new FakeToolbox();
+        toolbox.failuresToOpen = Integer.MAX_VALUE;
+
+        work(_ -> done(), toolbox, Duration.ofMinutes(1));
+
+        assertEquals(Integer.MAX_VALUE - 1, toolbox.failuresToOpen);
+        assertTrue(queue.results.isEmpty());
+    }
+
+    @Test
+    @Timeout(5)
+    void stopsWaitingForTheToolsWhenTheLeaseIsLostWhileTheyAreBeingOpened() throws Exception {
+        queue.ours = false;
+        var tries = new AtomicInteger();
+        // As McpToolbox does: the interrupt arrives as one more failure, with the thread's flag still set.
+        Toolbox hanging = _ -> {
+            tries.incrementAndGet();
+            try {
+                Thread.sleep(60_000);
+                throw new IllegalStateException("not interrupted");
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new ToolsUnavailableException("interrupted", e);
+            }
+        };
+
+        work(_ -> done(), hanging, Duration.ofMillis(1));
+
+        assertEquals(1, tries.get());
+        assertTrue(queue.results.isEmpty());
+    }
+
+    private static Completion done() {
+        return new Completion(DONE, List.of(), "{}", Completion.Outcome.COMPLETED, "m", 1, 1);
+    }
+
     private void work(LlmApi llm) throws InterruptedException {
-        var agent = new Agent(
-                llm, _ -> Optional.of("prompt"), new FakeToolbox(), new AgentLimits(5, 1, Duration.ofMillis(1)));
+        work(llm, new FakeToolbox(), Duration.ofMillis(1));
+    }
+
+    /** Returns only when the agent's thread has ended too, as the executor waits for it. */
+    private void work(LlmApi llm, Toolbox toolbox, Duration retryDelay) throws InterruptedException {
+        var agent = new Agent(llm, _ -> Optional.of("prompt"), toolbox, new AgentLimits(5, 1, retryDelay));
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
             assertTrue(new RunWorker(queue, agent, executor).workOnce());
         }
