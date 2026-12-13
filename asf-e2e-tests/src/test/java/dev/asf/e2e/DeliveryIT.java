@@ -3,100 +3,45 @@ package dev.asf.e2e;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
-import java.io.File;
-import java.io.IOException;
-import java.net.ServerSocket;
+import dev.asf.e2e.Factory.Service;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
-import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.JsonNode;
 
 /** Runs every process of the factory, with real sandboxes on a real repository. Only Claude is fake. */
 class DeliveryIT {
 
-    private static final Path ROOT = Path.of(System.getProperty("asf.root")).toAbsolutePath().normalize();
-    private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine");
-    private static final List<Process> PROCESSES = new ArrayList<>();
-
     private static FakeClaude claude;
-    private static final String CLI = Stream.of(System.getenv("PATH").split(":"))
-                    .anyMatch(directory -> Files.isExecutable(Path.of(directory, "docker")))
-            ? "docker"
-            : "podman";
+    private static Factory factory;
 
     @TempDir
     static Path repositories;
 
-    private static String toolGatewayUrl;
     private static RestClient http;
-    private static Map<String, String> workerEnvironment;
-    private static Process worker;
 
     @BeforeAll
     static void startFactory() throws Exception {
-        POSTGRES.start();
         claude = new FakeClaude();
-        int controlPlane = freePort();
-        int gateway = freePort();
-        int toolGateway = freePort();
-        int execution = freePort();
-        createRepository();
-        start("asf-control-plane-runtime", Map.of(
-                "SERVER_PORT", "" + controlPlane,
-                "ASF_DB_URL", POSTGRES.getJdbcUrl(),
-                "ASF_DB_USER", POSTGRES.getUsername(),
-                "ASF_DB_PASSWORD", POSTGRES.getPassword(),
-                "ASF_EXECUTION_URL", "http://localhost:" + execution,
-                "ASF_RUN_LEASE", "3s"));
-        start("asf-llm-gateway/asf-llm-gateway-runtime", Map.of(
-                "ASF_LLM_GATEWAY_PORT", "" + gateway,
-                "ANTHROPIC_BASE_URL", claude.url(),
-                "ANTHROPIC_API_KEY", "test-key"));
-        start("asf-execution/asf-execution-runtime", Map.of(
-                "ASF_EXECUTION_PORT", "" + execution,
-                "ASF_CONTAINER_CLI", CLI,
-                "ASF_SANDBOX_MEMORY", "512m",
-                "ASF_REPOSITORIES_FILE", repositories.resolve("repositories.yaml").toString()));
-        start("asf-tool-gateway/asf-tool-gateway-runtime", Map.of(
-                "ASF_TOOL_GATEWAY_PORT", "" + toolGateway,
-                "ASF_CONTROL_PLANE_URL", "http://localhost:" + controlPlane,
-                "ASF_EXECUTION_URL", "http://localhost:" + execution,
-                "ASF_AGENTS_DIR", ROOT.resolve("config/agents").toString()));
-        toolGatewayUrl = "http://localhost:" + toolGateway;
-        workerEnvironment = Map.of(
-                "ASF_TOOL_GATEWAY_URL", toolGatewayUrl,
-                "ASF_CONTROL_PLANE_URL", "http://localhost:" + controlPlane,
-                "ASF_LLM_GATEWAY_URL", "http://localhost:" + gateway,
-                "ASF_AGENTS_DIR", ROOT.resolve("config/agents").toString(),
-                "ASF_WORKER_POLL_INTERVAL", "100ms");
-        worker = startWorker();
-        http = RestClient.create("http://localhost:" + controlPlane);
-        for (int port : List.of(controlPlane, gateway, toolGateway, execution)) {
-            await().atMost(Duration.ofSeconds(60))
-                    .ignoreExceptionsInstanceOf(ResourceAccessException.class)
-                    .until(() -> RestClient.create("http://localhost:" + port)
-                            .get()
-                            .uri("/")
-                            .exchange((_, _) -> true));
-        }
+        factory = new Factory(claude.url(), repositories);
+        factory.start();
+        http = RestClient.create(factory.url(Service.CONTROL_PLANE));
     }
 
     @AfterAll
     static void stopFactory() {
-        PROCESSES.forEach(Process::destroyForcibly);
+        if (factory != null) {
+            factory.close();
+        }
         claude.close();
-        POSTGRES.stop();
     }
 
     @Test
@@ -133,7 +78,7 @@ class DeliveryIT {
 
     @Test
     void theToolGatewayRefusesCallersWithoutARun() {
-        var status = RestClient.create(toolGatewayUrl)
+        var status = RestClient.create(factory.url(Service.TOOL_GATEWAY))
                 .post()
                 .uri("/mcp")
                 .header("Authorization", "Bearer guess")
@@ -180,9 +125,9 @@ class DeliveryIT {
         await().atMost(Duration.ofSeconds(20)).until(() -> callsFor("Survive a killed worker").size() == 2);
         assertThat(sandboxes()).hasSize(before.size() + 1);
 
-        worker.destroyForcibly().waitFor();
+        factory.kill(Service.WORKER);
         claude.slow = false;
-        worker = startWorker();
+        factory.start(Service.WORKER);
 
         awaitStatus(item, "DONE", 60);
         assertThat(callsFor("Survive a killed worker")).hasSize(8);
@@ -224,26 +169,12 @@ class DeliveryIT {
     }
 
     private static String containers(String... arguments) throws Exception {
-        var command = new ArrayList<>(List.of(CLI));
+        var command = new ArrayList<>(List.of(factory.cli()));
         command.addAll(List.of(arguments));
         var process = new ProcessBuilder(command).start();
         var output = new String(process.getInputStream().readAllBytes());
         assertThat(process.waitFor()).isZero();
         return output;
-    }
-
-    private static void createRepository() throws Exception {
-        var repository = Files.createDirectory(repositories.resolve("demo"));
-        Files.writeString(repository.resolve("README.md"), "A demo\n");
-        for (var command : List.of(
-                List.of("git", "init", "-q"),
-                List.of("git", "add", "."),
-                List.of("git", "-c", "user.name=t", "-c", "user.email=t@localhost", "commit", "-qm", "first"))) {
-            assertThat(new ProcessBuilder(command).directory(repository.toFile()).start().waitFor()).isZero();
-        }
-        Files.writeString(repositories.resolve("repositories.yaml"), """
-                asf.sandbox.repositories.demo.url: %s
-                """.formatted(repository));
     }
 
     private static String submit(String text) {
@@ -271,30 +202,5 @@ class DeliveryIT {
         return claude.requests.stream()
                 .filter(r -> r.path("messages").toString().contains(text))
                 .toList();
-    }
-
-    private static Process startWorker() throws IOException {
-        return start("asf-agent-worker/asf-agent-worker-runtime", workerEnvironment);
-    }
-
-    private static Process start(String module, Map<String, String> environment) throws IOException {
-        var name = Path.of(module).getFileName().toString();
-        var jar = ROOT.resolve(module)
-                .resolve("target/%s-%s.jar".formatted(name, System.getProperty("asf.version")));
-        var log = new File("target/%s.log".formatted(name));
-        var builder = new ProcessBuilder(
-                        Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-jar", jar.toString())
-                .redirectErrorStream(true)
-                .redirectOutput(ProcessBuilder.Redirect.appendTo(log));
-        builder.environment().putAll(environment);
-        var process = builder.start();
-        PROCESSES.add(process);
-        return process;
-    }
-
-    private static int freePort() throws IOException {
-        try (var socket = new ServerSocket(0)) {
-            return socket.getLocalPort();
-        }
     }
 }

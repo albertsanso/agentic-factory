@@ -11,9 +11,9 @@ Tasks marked **(owner)** need the owner of the project: they publish something, 
 
 ## 2. Shared test harness
 
-- [ ] 2.1 Move the process and repository setup from `DeliveryIT` into a `Factory` class that can start, kill and restart each process, and verify that all 8 tests of `DeliveryIT` still pass
-- [ ] 2.2 Let `DeliveryIT` and `SandboxIT` use `ASF_CONTAINER_CLI` when it is set, and verify that both pass with `podman` and fail with a clear message when the named CLI does not exist
-- [ ] 2.3 Add the Maven profiles `recovery` and `smoke`, and verify that a plain `./mvnw verify` runs neither `RecoveryIT` nor `SmokeIT`
+- [x] 2.1 Move the process and repository setup from `DeliveryIT` into a `Factory` class that can start, kill and restart each process, and verify that all 8 tests of `DeliveryIT` still pass
+- [x] 2.2 Let `DeliveryIT` and `SandboxIT` use `ASF_CONTAINER_CLI` when it is set, and verify that both pass with `podman` and fail with a clear message when the named CLI does not exist
+- [x] 2.3 Add the Maven profiles `recovery` and `smoke`, and verify that a plain `./mvnw verify` runs neither `RecoveryIT` nor `SmokeIT`
 
 ## 3. Docker in CI
 

@@ -29,7 +29,10 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** Uses real containers. Runs with Docker, or with Podman if that is what is installed. */
+/**
+ * Uses real containers, of the tool that ASF_CONTAINER_CLI names. Without it: Docker, or Podman if that is
+ * what is installed.
+ */
 class SandboxIT {
 
     private static final String IMAGE = "docker.io/library/maven:3-eclipse-temurin-25";
@@ -53,7 +56,10 @@ class SandboxIT {
 
     @AfterAll
     static void destroyAll() {
-        CREATED.forEach(sandboxes::destroy);
+        // Null when the setup failed; its error is then the one to report.
+        if (sandboxes != null) {
+            CREATED.forEach(sandboxes::destroy);
+        }
     }
 
     @Test
@@ -180,9 +186,19 @@ class SandboxIT {
     }
 
     private static String cli() {
-        return Stream.of(System.getenv("PATH").split(":")).anyMatch(d -> Files.isExecutable(Path.of(d, "docker")))
-                ? "docker"
-                : "podman";
+        var forced = System.getenv("ASF_CONTAINER_CLI");
+        if (forced == null || forced.isBlank()) {
+            return installed("docker") ? "docker" : "podman";
+        }
+        if (!installed(forced)) {
+            throw new IllegalStateException("ASF_CONTAINER_CLI names '" + forced + "', which is not installed");
+        }
+        return forced;
+    }
+
+    private static boolean installed(String program) {
+        return Stream.of(System.getenv("PATH").split(":"))
+                .anyMatch(directory -> Files.isExecutable(Path.of(directory).resolve(program)));
     }
 
     private static String host(String... command) throws Exception {
