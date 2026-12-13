@@ -174,7 +174,7 @@ final class Factory implements AutoCloseable {
     }
 
     /** ASF_CONTAINER_CLI if set, so that a build cannot silently test another tool than the one it means. */
-    private static String containerCli() {
+    static String containerCli() {
         var forced = System.getenv("ASF_CONTAINER_CLI");
         if (forced == null || forced.isBlank()) {
             return installed("docker") ? "docker" : "podman";

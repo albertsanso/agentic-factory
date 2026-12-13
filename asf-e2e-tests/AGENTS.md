@@ -6,6 +6,8 @@ End-to-end tests that run the five packaged processes with real sandboxes.
 
 - `Factory`: starts, kills and restarts each process, with PostgreSQL and a demo repository
 - `DeliveryIT`: delivery, failures and recovery scenarios
+- `DemoRepository`: the program that the smoke test lets the agents finish, from `src/test/resources/demo`, with a hidden test that runs in a sandbox
+- `DemoRepositoryIT`: the hidden test fails on the original code and passes on the reference solution
 - `FakeClaude`: fake Messages API that picks its answer from the task text
 - `MeteredClaude`: proxy to the real API that counts what answers cost and refuses a request that could exceed a limit
 
@@ -18,7 +20,7 @@ End-to-end tests that run the five packaged processes with real sandboxes.
 
 ## Dependencies
 
-Depends on the five `-runtime` modules only to build their jars first.
+Depends on the five `-runtime` modules only to build their jars first, and on `asf-execution-adapter-docker` for `DemoRepository`.
 
 ## Tests
 
