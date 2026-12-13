@@ -83,9 +83,13 @@ The demo repository is a small Java program without dependencies, so it builds i
 
 The hidden test runs generated code, so it runs in a sandbox and never on the host. Results go to `target/smoke-report.json`; a person copies the outcome to `docs/verification.md`.
 
-### The recovery test kills processes at random and checks invariants
+### The recovery test disturbs processes at random and checks invariants
 
 It submits 100 intents to a factory with two workers, and kills control plane, workers, tool gateway and execution process with `SIGKILL`, at random moments with a seed that is logged and can be set. The number of intents is a parameter, so the earlier test with 300 can be repeated.
+
+Every third fault freezes a worker for longer than the lease instead, and then lets it go on, as a long pause or a lost network would.
+
+A killed worker never reports again, so random kills cannot show that a replaced attempt is ignored. Random freezes rarely do either, because the report must arrive after another worker claimed the run and before its attempt used a tool: with the check removed, five runs out of five passed. A second scenario in `RecoveryIT` therefore sets up that order: it holds the Coder's last answer, freezes its worker, waits for the replacing attempt, and lets the old worker go on. With the check removed, it failed three times out of three.
 
 Killing workers uses up attempts, so "everything is done" would be the wrong expectation. These must hold instead:
 

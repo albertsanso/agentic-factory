@@ -15,6 +15,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -25,9 +28,10 @@ import org.springframework.web.client.RestClient;
 import tools.jackson.databind.JsonNode;
 
 /**
- * Kills processes at random while intents are delivered, then checks what must hold whatever was killed. Run
- * with the Maven profile {@code recovery}. The system properties {@code asf.recovery.intents} and
- * {@code asf.recovery.seed} set the number of intents and repeat a sequence of kills.
+ * Kills processes and freezes workers at random while intents are delivered, then checks what must hold
+ * whatever happened. Run with the Maven profile {@code recovery}. The system properties
+ * {@code asf.recovery.intents} and {@code asf.recovery.seed} set the number of intents and repeat a sequence
+ * of faults.
  */
 class RecoveryIT {
 
@@ -54,18 +58,13 @@ class RecoveryIT {
         var random = new Random(seed);
         var before = sandboxes(Factory.containerCli());
 
+        // A lease long enough for a restarted control plane to hear from a worker again.
         try (var claude = new FakeClaude();
-                var factory = new Factory(
-                                claude.url(),
-                                repositories,
-                                DemoRepository::createIn,
-                                "test-key",
-                                // Long enough for a restarted control plane to hear from a worker again.
-                                Map.of(Service.CONTROL_PLANE, Map.of("ASF_RUN_LEASE", "10s")))
-                        .workers(2)) {
+                var factory = factory(claude, "10s")) {
             try {
-                // Slow enough for the kills to hit runs that are under way.
-                claude.delayMillis = 1500;
+                // Slow enough for faults to hit runs that are under way, and for the attempt that replaces a
+                // frozen one to be still at work when the frozen worker goes on.
+                claude.delayMillis = 4000;
                 factory.start();
                 var http = RestClient.create(factory.url(Service.CONTROL_PLANE));
                 var items = new LinkedHashMap<String, String>();
@@ -74,43 +73,141 @@ class RecoveryIT {
                     items.put(submit(http, "Recovery intent " + marker), marker);
                 }
 
-                var kills = killWhileUnfinished(factory, http, items, random, deadline(intents));
-                log("%d kills".formatted(kills));
+                var faults = disturbWhileUnfinished(factory, http, items, random, deadline(intents));
+                log("%d faults".formatted(faults));
 
                 var ended = await().atMost(Duration.ofMinutes(3))
                         .pollInterval(Duration.ofSeconds(1))
                         .until(
                                 () -> workItems(http, items),
                                 all -> all.values().stream().allMatch(RecoveryIT::ended));
-                assertThat(kills).as("too few kills to prove anything").isGreaterThanOrEqualTo(3);
+                assertThat(faults).as("too few faults to prove anything").isGreaterThanOrEqualTo(3);
                 check(factory, http, items, ended, before, seed);
             } finally {
-                for (var sandbox : newSandboxes(factory.cli(), before)) {
-                    run(factory.cli(), "rm", "--force", sandbox);
-                }
+                removeNewSandboxes(factory, before);
             }
         }
     }
 
-    private static int killWhileUnfinished(
+    /**
+     * The one case that random faults hardly ever hit: a worker reports on a run that has passed to another
+     * attempt, before that attempt has used a tool. The report must be ignored, or the run ends without the
+     * change that the replacing attempt has yet to make.
+     */
+    @Test
+    void aReplacedAttemptCannotFinishTheRun() throws Exception {
+        var before = sandboxes(Factory.containerCli());
+        var lastAnswer = new CompletableFuture<Void>();
+        var replacement = new CompletableFuture<Void>();
+        var lastAnswerAsked = new CompletableFuture<Void>();
+        var replacementAsked = new CompletableFuture<Void>();
+        var firstCalls = new AtomicInteger();
+
+        try (var claude = new FakeClaude();
+                var factory = factory(claude, "5s")) {
+            // Holds back the Coder's last answer of the first attempt, and the first answer of the second.
+            claude.gate = request -> {
+                if (request.path("system").asString().contains("You are the Coder agent")) {
+                    if (request.path("messages").size() > 1 && lastAnswerAsked.complete(null)) {
+                        return lastAnswer;
+                    }
+                    if (request.path("messages").size() == 1 && firstCalls.incrementAndGet() == 2) {
+                        replacementAsked.complete(null);
+                        return replacement;
+                    }
+                }
+                return CompletableFuture.completedFuture(null);
+            };
+            try {
+                factory.start();
+                var http = RestClient.create(factory.url(Service.CONTROL_PLANE));
+                var id = submit(http, "Recovery intent intent-000");
+                lastAnswerAsked.get(60, TimeUnit.SECONDS);
+                var runId = query(factory, "select id::text from agent_execution.run").getFirst();
+                var claim = "Run " + runId + " attempt 1: ";
+                var worker = logged(workerLog(0), claim) ? 0 : 1;
+
+                factory.freeze(Service.WORKER, worker);
+                lastAnswer.complete(null);
+                replacementAsked.get(60, TimeUnit.SECONDS);
+                factory.resume(Service.WORKER, worker);
+                // The old attempt has reported, or has noticed that the run is no longer its own.
+                await().atMost(Duration.ofSeconds(30))
+                        .until(() -> Files.readAllLines(workerLog(worker)).stream()
+                                .filter(line -> line.contains(claim))
+                                .count() > 1);
+                replacement.complete(null);
+
+                var item = await().atMost(Duration.ofSeconds(60))
+                        .until(() -> workItems(http, Map.of(id, "")).get(id), RecoveryIT::ended);
+                assertThat(item.path("status").asString()).isEqualTo("DONE");
+                var patch = http.get().uri("/work-items/{id}/changes", id).retrieve().body(String.class);
+                assertThat(patch).as("4: the change of intent-000").contains("+intent-000");
+            } finally {
+                lastAnswer.complete(null);
+                replacement.complete(null);
+                removeNewSandboxes(factory, before);
+            }
+        }
+    }
+
+    /** With two workers. */
+    private Factory factory(FakeClaude claude, String lease) {
+        return new Factory(
+                        claude.url(),
+                        repositories,
+                        DemoRepository::createIn,
+                        "test-key",
+                        Map.of(Service.CONTROL_PLANE, Map.of("ASF_RUN_LEASE", lease)))
+                .workers(2);
+    }
+
+    private static Path workerLog(int worker) {
+        return Path.of("target/asf-agent-worker-runtime%s.log".formatted(worker == 0 ? "" : "-2"));
+    }
+
+    private static boolean logged(Path log, String text) throws IOException {
+        return Files.readString(log).contains(text);
+    }
+
+    private static void removeNewSandboxes(Factory factory, List<String> before) throws Exception {
+        for (var sandbox : newSandboxes(factory.cli(), before)) {
+            run(factory.cli(), "rm", "--force", sandbox);
+        }
+    }
+
+    /**
+     * Every third fault freezes a worker for longer than the lease and lets it go on, so that it still acts on
+     * runs that have passed to another attempt. The others kill a process and start it again.
+     */
+    private static int disturbWhileUnfinished(
             Factory factory, RestClient http, Map<String, String> items, Random random, Duration limit)
             throws Exception {
         var deadline = System.nanoTime() + limit.toNanos();
-        int kills = 0;
+        int faults = 0;
         while (System.nanoTime() < deadline) {
-            // Far enough apart that most runs still finish: a kill can cost every run under way an attempt.
+            // Far enough apart that most runs still finish: a fault can cost every run under way an attempt.
             Thread.sleep(random.nextInt(2000, 8000));
             if (workItems(http, items).values().stream().allMatch(RecoveryIT::ended)) {
                 break;
             }
-            var victim = VICTIMS.get(random.nextInt(VICTIMS.size()));
-            var downtime = random.nextInt(100, 2000);
-            log("kill %d: %s %d for %d ms".formatted(++kills, victim.service(), victim.number(), downtime));
-            factory.kill(victim.service(), victim.number());
-            Thread.sleep(downtime);
-            factory.start(victim.service(), victim.number());
+            if (++faults % 3 == 2) {
+                var worker = random.nextInt(2);
+                var frozen = random.nextInt(11_000, 16_000);
+                log("fault %d: freeze WORKER %d for %d ms".formatted(faults, worker, frozen));
+                factory.freeze(Service.WORKER, worker);
+                Thread.sleep(frozen);
+                factory.resume(Service.WORKER, worker);
+            } else {
+                var victim = VICTIMS.get(random.nextInt(VICTIMS.size()));
+                var downtime = random.nextInt(100, 2000);
+                log("fault %d: kill %s %d for %d ms".formatted(faults, victim.service(), victim.number(), downtime));
+                factory.kill(victim.service(), victim.number());
+                Thread.sleep(downtime);
+                factory.start(victim.service(), victim.number());
+            }
         }
-        return kills;
+        return faults;
     }
 
     /** The invariants of the design. All violations are reported together. */
@@ -181,7 +278,7 @@ class RecoveryIT {
         softly.assertThat(leaked).as("5: sandboxes left behind").isEmpty();
         log("%d sandboxes left because their removal failed".formatted(left.stream().filter(notRemoved::contains).count()));
 
-        log("repeat this sequence of kills with -Dasf.recovery.seed=" + seed);
+        log("repeat this sequence of faults with -Dasf.recovery.seed=" + seed);
         softly.assertAll();
     }
 

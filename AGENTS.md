@@ -15,7 +15,7 @@ export DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock TESTCONTAINERS_RYU
 
 ```bash
 ./mvnw verify                 # everything: unit tests (*Test) and integration tests (*IT)
-./mvnw clean verify -Precovery   # adds RecoveryIT, which kills processes at random
+./mvnw clean verify -Precovery   # adds RecoveryIT, which kills and freezes processes
 ```
 
 Pass `-am` when building one module. Without it Maven cannot resolve the sibling modules, or silently takes old ones from the local repository:

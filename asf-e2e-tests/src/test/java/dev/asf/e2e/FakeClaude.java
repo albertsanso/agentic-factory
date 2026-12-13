@@ -9,9 +9,11 @@ import java.net.InetSocketAddress;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
 import java.util.regex.Pattern;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -27,6 +29,8 @@ class FakeClaude implements AutoCloseable {
     volatile boolean overloaded;
     /** How long every answer takes. */
     volatile long delayMillis;
+    /** What a request waits for before it is answered, so that a test can choose the moment. */
+    volatile Function<JsonNode, CompletableFuture<?>> gate = _ -> CompletableFuture.completedFuture(null);
     /** What each answer claims to have written, to make answers cost something behind a metering proxy. */
     volatile int outputTokens = 20;
 
@@ -58,6 +62,7 @@ class FakeClaude implements AutoCloseable {
             while (slow && request.path("messages").size() > 1) {
                 Thread.sleep(50);
             }
+            gate.apply(request).join();
             Thread.sleep(delayMillis);
             respond(exchange, 200, "text/event-stream", answer(request));
         } catch (InterruptedException e) {
