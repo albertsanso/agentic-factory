@@ -70,7 +70,7 @@ Maven is not on the `PATH` of the development machine, and runner images change 
 - **When the limit is reached,** the proxy answers with status 400. The gateway treats that as final, so the run fails and nothing retries.
 - **One thing at a time.** The worker runs with a concurrency of 1, and `SmokeIT` submits one intent.
 
-The proxy passes the credential header through and never logs headers or bodies.
+The proxy passes the credential header through and never logs headers or bodies. The one other request it forwards is `/v1/oauth/token`: the SDK renews an `ant auth login` sign-in at the same address as messages, so without it a run would fail once the token expires. Before anything starts, `SmokeIT` asks the API about a model, which is free, and stops with a message if that fails.
 
 *Alternatives:* a spending limit in the Claude Console applies to a whole workspace and not to one run, though it is a useful second barrier. A lower `ASF_MAX_MODEL_CALLS` limits steps, not cost.
 

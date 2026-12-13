@@ -19,7 +19,7 @@ The factory never changes your repository: it works on a clone.
 - `commons-core` and the in-memory buses from [albertsanso/commons](https://github.com/albertsanso/commons) in the local Maven repository: clone it and run `mvn install`, because they are not on Maven Central
 - Docker or Podman, for PostgreSQL and the sandboxes
 - A UTF-8 locale for the execution process, to run it
-- Claude credentials for the LLM gateway, to run it (not needed for the tests)
+- Claude credentials for the LLM gateway, to run it (not needed for the tests, except the [smoke test](#smoke-test))
 
 ## Build and test
 
@@ -40,6 +40,28 @@ The sandbox and end-to-end tests use `docker` if it is installed, otherwise `pod
 | --- | --- |
 | Docker | [GitHub Actions](.github/workflows/build.yml) on Ubuntu 24.04, on every push and pull request |
 | Rootless Podman | On a development machine, by hand; CI does not run it |
+
+## Smoke test
+
+The smoke test lets the agents finish a small demo program with the real Claude API. **It costs money**, so it runs only when you start it: never in `./mvnw verify`, and never in CI.
+
+1. Set a spending limit in the Claude Console, as a second barrier behind the one in the test. On [Spend limits](https://platform.claude.com/spending/spend-limits), set a monthly limit for the organization, or for a [workspace](https://platform.claude.com/settings/workspaces) that you use for this.
+
+2. Sign in with the [`ant` CLI](https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart), in the workspace with the limit:
+
+   ```bash
+   ant auth login
+   ```
+
+   Or set `ANTHROPIC_API_KEY` to a key of that workspace. If the variable is set, it is used instead of the sign-in.
+
+3. Start the test from the repository root, with Docker or Podman set up as for [the other tests](#build-and-test):
+
+   ```bash
+   ./mvnw clean verify -Psmoke -pl asf-e2e-tests -am -Dit.test=SmokeIT -Dfailsafe.failIfNoSpecifiedTests=false
+   ```
+
+Without working credentials it stops at once and says so. Otherwise it writes `asf-e2e-tests/target/smoke-report.json` with the result, the cost, the tokens and the models that answered. The test stops sending requests before they could cost more than $2 in total; a request that a fallback model takes over is billed for both attempts, so a run can end above that by about the cost of one answer.
 
 ## Add a repository
 
