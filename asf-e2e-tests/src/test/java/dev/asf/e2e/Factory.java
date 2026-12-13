@@ -135,6 +135,20 @@ final class Factory implements AutoCloseable {
         processes.get(new Instance(service, number)).destroyForcibly().waitFor();
     }
 
+    /** Stops a process where it is, as a long pause or a lost network would, until {@link #resume}. */
+    void freeze(Service service, int number) throws IOException, InterruptedException {
+        signal("-STOP", service, number);
+    }
+
+    void resume(Service service, int number) throws IOException, InterruptedException {
+        signal("-CONT", service, number);
+    }
+
+    private void signal(String signal, Service service, int number) throws IOException, InterruptedException {
+        var pid = "" + processes.get(new Instance(service, number)).pid();
+        assertThat(new ProcessBuilder("kill", signal, pid).inheritIO().start().waitFor()).isZero();
+    }
+
     void restart(Service service) throws IOException, InterruptedException {
         kill(service);
         start(service);
