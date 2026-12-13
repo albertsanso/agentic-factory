@@ -22,7 +22,7 @@ None.
 
 ## Impact
 
-- **Affected:** `CodeChange`, `StageOutput`, `SandboxService.changes`; new `asf-knowledge` modules (artifact).
+- **Affected:** `CodeChange`, `StageOutput`, `RunChanges`, `StageReport`, `SandboxService.changes`; new `asf-knowledge` modules (artifact).
 - **Roadmap phase:** 1
 - **Depends on:** nothing
 

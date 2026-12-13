@@ -8,12 +8,13 @@ Public HTTP entry point of the factory.
 
 ## Rules
 
+- Reaches the domain only by pushing commands and queries.
 - `repository` is a name from the configuration of the execution service, never a URL.
 - No authentication yet. `GET /work-items/{id}/changes` lives in `asf-agent-execution-rest-api`.
 
 ## Dependencies
 
-- Uses: `asf-work-management-core`
+- Uses: `asf-work-management-core`, `commons-core`
 - Used by: `asf-control-plane-runtime`
 
 ## Tests

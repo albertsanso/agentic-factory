@@ -18,7 +18,7 @@ Contract of runs, one interface per kind of caller.
 ## Dependencies
 
 - Uses: `asf-platform-kernel`
-- Used by: `asf-agent-execution-client`, `asf-agent-execution-core`, `asf-agent-execution-rest-api`, `asf-agent-worker-core`, `asf-orchestrator-dbos`, `asf-tool-gateway-core`
+- Used by: `asf-agent-execution-adapter-api`, `asf-agent-execution-client`, `asf-agent-execution-persistence`, `asf-agent-execution-rest-api`, `asf-agent-worker-core`, `asf-orchestrator-dbos`, `asf-tool-gateway-core`
 
 ## Tests
 

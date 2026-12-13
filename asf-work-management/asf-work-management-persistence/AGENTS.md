@@ -1,19 +1,22 @@
 # asf-work-management-persistence
 
-JDBC implementation of `WorkItemRepository`.
+JPA implementation of `WorkItemRepository`.
 
 ## Contents
 
-- `JdbcWorkItemRepository`
+- `WorkItemRepositoryJpa`: implements the port; translates recorded events to the records in `api` and appends them to the outbox
+- `WorkItemJPA`, `IntentJPA`: rows, with one mapper per direction that is needed
+- `WorkItemRepositoryHelper`, `IntentRepositoryHelper`: Spring Data, used only here
 
 ## Rules
 
 - Owns the `work_management` schema. Add a new `V<n>__*.sql`; never edit an applied migration.
 - Do not read tables of other schemas. Events go to the outbox in the same transaction.
+- An event the translation does not know fails the write: add a case when an aggregate records a new one.
 
 ## Dependencies
 
-- Uses: `asf-work-management-core`, `asf-platform-messaging`
+- Uses: `asf-work-management-api`, `asf-work-management-core`, `asf-platform-messaging`
 - Used by: `asf-control-plane-runtime`
 
 ## Tests

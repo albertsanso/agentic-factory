@@ -1,0 +1,23 @@
+package dev.asf.workmanagement.core;
+
+import dev.asf.platform.kernel.WorkItemId;
+
+/** {@code stage} is null until the first stage starts; {@code blockedReason} is set only when blocked. */
+public record WorkItemDetails(
+        WorkItemId id,
+        String repository,
+        String description,
+        WorkItemStatus status,
+        String stage,
+        String blockedReason) {
+
+    static WorkItemDetails from(WorkItem workItem) {
+        return new WorkItemDetails(
+                workItem.id(),
+                workItem.repository(),
+                workItem.description(),
+                workItem.status(),
+                workItem.stage(),
+                workItem.blockedReason());
+    }
+}

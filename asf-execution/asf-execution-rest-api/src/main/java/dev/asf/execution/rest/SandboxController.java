@@ -3,12 +3,22 @@ package dev.asf.execution.rest;
 import dev.asf.execution.api.ChangeSet;
 import dev.asf.execution.api.Command;
 import dev.asf.execution.api.CommandResult;
-import dev.asf.execution.api.SandboxApi;
-import dev.asf.execution.api.SandboxException;
-import dev.asf.execution.api.SandboxId;
 import dev.asf.execution.api.SandboxSpec;
+import dev.asf.execution.core.Changes;
+import dev.asf.execution.core.CreateSandboxCommand;
+import dev.asf.execution.core.DestroySandboxCommand;
+import dev.asf.execution.core.FindSandboxChangesQuery;
+import dev.asf.execution.core.Program;
+import dev.asf.execution.core.ProgramResult;
+import dev.asf.execution.core.RunProgramCommand;
+import dev.asf.execution.core.SandboxFailure;
+import dev.asf.execution.core.SandboxKey;
 import dev.asf.platform.kernel.RunId;
 import java.util.UUID;
+import org.albertsanso.commons.command.CommandBus;
+import org.albertsanso.commons.command.DomainCommand;
+import org.albertsanso.commons.query.DomainQueryResponse;
+import org.albertsanso.commons.query.QueryBus;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
@@ -26,39 +36,51 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/sandboxes")
 public class SandboxController {
 
-    private final SandboxApi sandboxes;
+    private final CommandBus commands;
+    private final QueryBus queries;
 
-    public SandboxController(SandboxApi sandboxes) {
-        this.sandboxes = sandboxes;
+    public SandboxController(CommandBus commands, QueryBus queries) {
+        this.commands = commands;
+        this.queries = queries;
     }
 
     @PostMapping
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void create(@RequestBody SandboxSpec spec) {
-        sandboxes.create(spec);
+        var start = spec.start();
+        push(new CreateSandboxCommand(
+                new SandboxKey(spec.id().runId(), spec.id().attempt()),
+                spec.repository(),
+                start == null ? null : new Changes(start.baseCommit(), start.patch())));
     }
 
     @PostMapping("/{runId}/{attempt}/commands")
     public CommandResult run(@PathVariable UUID runId, @PathVariable int attempt, @RequestBody Command command) {
-        return sandboxes.run(id(runId, attempt), command);
+        var program = new Program(
+                command.arguments(), command.stdin(), command.timeout(), command.maxOutputBytes());
+        var result = (ProgramResult) push(new RunProgramCommand(key(runId, attempt), program));
+        return new CommandResult(
+                result.exitCode(), result.stdout(), result.stderr(), result.truncated(), result.timedOut());
     }
 
     @GetMapping("/{runId}/{attempt}/changes")
     public ResponseEntity<ChangeSet> changes(@PathVariable UUID runId, @PathVariable int attempt) {
-        return sandboxes
-                .changes(id(runId, attempt))
-                .map(ResponseEntity::ok)
-                .orElseGet(() -> ResponseEntity.noContent().build());
+        DomainQueryResponse<Changes> response = queries.push(new FindSandboxChangesQuery(key(runId, attempt)));
+        if (!response.isSuccess()) {
+            return ResponseEntity.noContent().build();
+        }
+        var changes = response.getResponse();
+        return ResponseEntity.ok(new ChangeSet(changes.baseCommit(), changes.patch()));
     }
 
     @DeleteMapping("/{runId}/{attempt}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void destroy(@PathVariable UUID runId, @PathVariable int attempt) {
-        sandboxes.destroy(id(runId, attempt));
+        push(new DestroySandboxCommand(key(runId, attempt)));
     }
 
     @ExceptionHandler
-    ProblemDetail onFailure(SandboxException e) {
+    ProblemDetail onFailure(SandboxFailure e) {
         var status =
                 switch (e.reason()) {
                     case REJECTED -> HttpStatus.UNPROCESSABLE_CONTENT;
@@ -68,7 +90,15 @@ public class SandboxController {
         return ProblemDetail.forStatusAndDetail(status, e.getMessage());
     }
 
-    private static SandboxId id(UUID runId, int attempt) {
-        return new SandboxId(new RunId(runId), attempt);
+    private Object push(DomainCommand command) {
+        var response = commands.push(command);
+        if (!response.isSuccess()) {
+            throw new IllegalStateException(String.valueOf(response.getResponse()));
+        }
+        return response.getResponse();
+    }
+
+    private static SandboxKey key(UUID runId, int attempt) {
+        return new SandboxKey(new RunId(runId), attempt);
     }
 }

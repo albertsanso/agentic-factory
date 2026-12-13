@@ -12,6 +12,22 @@
   <dependencies>
     <dependency>
       <groupId>dev.asf</groupId>
+      <artifactId>asf-work-management-adapter-api</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>dev.asf</groupId>
+      <artifactId>asf-agent-execution-adapter-api</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.albertsanso</groupId>
+      <artifactId>commandbus-synchronous-inmemory</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.albertsanso</groupId>
+      <artifactId>querybus-synchronous-inmemory</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>dev.asf</groupId>
       <artifactId>asf-work-management-persistence</artifactId>
     </dependency>
     <dependency>

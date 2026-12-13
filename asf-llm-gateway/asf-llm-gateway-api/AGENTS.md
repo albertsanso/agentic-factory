@@ -17,7 +17,7 @@ Vendor-neutral contract for one model call.
 ## Dependencies
 
 - Uses: `asf-platform-kernel`
-- Used by: `asf-agent-worker-core`, `asf-llm-gateway-client`, `asf-llm-gateway-core`, `asf-llm-gateway-rest-api`
+- Used by: `asf-agent-worker-core`, `asf-llm-gateway-client`, `asf-llm-gateway-rest-api`
 
 ## Tests
 

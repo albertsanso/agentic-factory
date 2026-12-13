@@ -4,7 +4,7 @@ Types that several contexts need in their contracts.
 
 ## Contents
 
-- `DomainEvent`: marker for events published by the project that owns the state
+- `DomainEvent`: marker for events published by the project that owns the state; not the `DomainEvent` of `commons-core`, which aggregates record
 - `WorkItemId`, `RunId`: typed IDs
 
 ## Rules
@@ -15,7 +15,7 @@ Types that several contexts need in their contracts.
 ## Dependencies
 
 - Uses: nothing in this project
-- Used by: `asf-agent-execution-api`, `asf-execution-api`, `asf-llm-gateway-api`, `asf-platform-messaging`, `asf-project-workflow-api`, `asf-work-management-api`
+- Used by: `asf-agent-execution-api`, `asf-agent-execution-core`, `asf-execution-api`, `asf-execution-core`, `asf-llm-gateway-api`, `asf-llm-gateway-core`, `asf-platform-messaging`, `asf-project-workflow-api`, `asf-work-management-api`, `asf-work-management-core`
 
 ## Tests
 

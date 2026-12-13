@@ -15,6 +15,6 @@ The only route to a model, and the only process with model credentials.
 
 ## How it fits together
 
-Request path: `HttpLlmClient` (in the agent worker) → `CompletionController` → `LlmGateway` → `AnthropicModelProvider` → Claude.
+Request path: `HttpLlmClient` (in the agent worker) → `CompletionController` → command bus → `CompleteConversationCommandHandler` → `AnthropicModelProvider` → Claude.
 
 Planned but not present yet: `-persistence`, OpenAI adapter; redaction, budgets, caching of answers and usage events.

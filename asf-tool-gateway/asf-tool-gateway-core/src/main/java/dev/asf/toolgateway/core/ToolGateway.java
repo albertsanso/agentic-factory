@@ -26,15 +26,15 @@ public class ToolGateway {
         }));
     }
 
-    public List<ToolDefinition> definitions() {
+    List<ToolDefinition> definitions() {
         return tools.values().stream().map(Tool::definition).toList();
     }
 
-    public boolean allows(RunGrant grant, String tool) {
+    boolean allows(RunGrant grant, String tool) {
         return policy.allows(grant.agentRole(), tool);
     }
 
-    public ToolResult call(RunGrant grant, String name, Map<String, Object> arguments) {
+    ToolResult call(RunGrant grant, String name, Map<String, Object> arguments) {
         if (!allows(grant, name)) {
             log.warn("Run {} attempt {}: {} denied for role {}", grant.runId(), grant.attempt(), name, grant.agentRole());
             return ToolResult.error("The tool '%s' is not available to you".formatted(name));

@@ -6,7 +6,7 @@ First slice of an agentic software factory: an intent goes through an outbox and
 
 ## Build and test
 
-`JAVA_HOME` must point to JDK 25; a non-interactive shell may not have it set (look under `~/.jdks`). Tests need Docker or Podman. With rootless Podman:
+`JAVA_HOME` must point to JDK 25; a non-interactive shell may not have it set (look under `~/.jdks`). `commons-core` and the in-memory buses (`org.albertsanso`, snapshots) must be in the local Maven repository; see [README.md](README.md). Tests need Docker or Podman. With rootless Podman:
 
 ```bash
 systemctl --user start podman.socket
@@ -37,10 +37,14 @@ Pass `-am` when building one module. Without it Maven cannot resolve the sibling
 
 ## Architecture
 
-Code is split by bounded context (`asf-work-management`, `asf-agent-execution`, ...) and inside each by role: `-api` (contract records and interfaces), `-core` (logic, plain Java), `-persistence`, `-rest-api`, `-client` (HTTP implementation of `-api`), `-adapter-*`, `-runtime` (Spring Boot process).
+Code is split by bounded context (`asf-work-management`, `asf-agent-execution`, ...) and inside each by role: `-api` (contract records and interfaces), `-core` (logic, plain Java), `-persistence`, `-rest-api`, `-client` (HTTP implementation of `-api`), `-adapter-api` (in-process implementation of `-api`), other `-adapter-*`, `-runtime` (Spring Boot process).
 
 - `api` depends only on `asf-platform-kernel`. `core` may use other contexts' `api`, never their `core`. Only runtimes choose between an in-process implementation and a `client`.
-- `core` classes are not Spring components. Runtimes wire them by hand, for the control plane in `ContextConfiguration`, `OrchestratorConfiguration` and `PlatformConfiguration`.
+- Aggregates (`WorkItem`, `Run`) extend `Entity` from `commons-core` and follow the `java-ddd-toolkit` skill, with these differences: no event bus, accessors without `get`, and published events stay records in `api`. Aggregates record library events; the `-persistence` adapter translates them and appends them to the outbox.
+- `-core` is the domain and does not depend on its own `-api`. Inbound adapters (`-rest-api`, `-adapter-api`, `-mcp-server`, `-dbos`, the worker loop) reach it only by pushing commands and queries to `CommandBus` and `QueryBus`, and translate between its types and `-api`; see the access rule in the `java-ddd-toolkit` skill.
+- Each runtime registers the handlers of its process by hand. A command or query must be handled in the process that pushes it.
+- JPA entities (`*JPA`) exist only in `-persistence`, separate from the aggregates. The outbox itself is plain JDBC.
+- `core` classes are not Spring components. Runtimes wire them by hand, for the control plane in `BusConfiguration`, `ContextConfiguration`, `OrchestratorConfiguration` and `PlatformConfiguration`.
 
 Processes are separated by trust level:
 

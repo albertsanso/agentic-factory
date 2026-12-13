@@ -1,7 +1,7 @@
 package dev.asf.execution.adapter.docker;
 
-import dev.asf.execution.api.SandboxException;
-import dev.asf.execution.api.SandboxException.Reason;
+import dev.asf.execution.core.SandboxFailure;
+import dev.asf.execution.core.SandboxFailure.Reason;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -38,7 +38,7 @@ final class Processes {
                 var stdout = threads.submit(() -> capture(process.getInputStream(), max));
                 var stderr = threads.submit(() -> capture(process.getErrorStream(), max));
                 if (!process.waitFor(timeout.toMillis(), TimeUnit.MILLISECONDS)) {
-                    throw new SandboxException(Reason.UNAVAILABLE, command.getFirst() + " did not answer in time");
+                    throw new SandboxFailure(Reason.UNAVAILABLE, command.getFirst() + " did not answer in time");
                 }
                 return new Output(
                         process.exitValue(),
@@ -49,10 +49,10 @@ final class Processes {
                 process.destroyForcibly();
             }
         } catch (IOException | ExecutionException e) {
-            throw new SandboxException(Reason.UNAVAILABLE, "Could not run " + command.getFirst(), e);
+            throw new SandboxFailure(Reason.UNAVAILABLE, "Could not run " + command.getFirst(), e);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new SandboxException(Reason.UNAVAILABLE, "Interrupted", e);
+            throw new SandboxFailure(Reason.UNAVAILABLE, "Interrupted", e);
         }
     }
 

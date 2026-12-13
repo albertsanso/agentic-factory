@@ -6,7 +6,7 @@ Manage the versions in the root POM; declare each artifact only where it is used
 
 | Artifact (`org.albertsanso`, `0.0.1-SNAPSHOT`) | Declare in |
 | --- | --- |
-| `commons-core` | the domain module, and entry-point modules that use the bus interfaces |
+| `commons-core` | the domain module, and every inbound adapter module, for the bus interfaces; not a published `-api` module |
 | `commandbus-synchronous-inmemory` | the runtime |
 | `querybus-synchronous-inmemory` | the runtime |
 | `eventbus-synchronous-inmemory` | the runtime; test scope in modules whose tests boot handlers that publish |

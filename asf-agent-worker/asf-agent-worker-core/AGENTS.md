@@ -5,6 +5,7 @@ The agent loop and the handling of one claimed run.
 ## Contents
 
 - `Agent`: model calls, tool calls, structured answer (`done` or `blocked`)
+- `WorkOnceCommand` and its handler: the way in
 - `RunWorker`: claims, renews the lease, reports
 - `AgentLimits`, `AgentPrompts`, `Toolbox`, `ToolsUnavailableException`
 
@@ -16,7 +17,7 @@ The agent loop and the handling of one claimed run.
 
 ## Dependencies
 
-- Uses: `asf-agent-execution-api`, `asf-llm-gateway-api`
+- Uses: `asf-agent-execution-api`, `asf-llm-gateway-api`, `commons-core`
 - Used by: `asf-agent-worker-adapter-mcp`, `asf-agent-worker-runtime`
 
 ## Tests

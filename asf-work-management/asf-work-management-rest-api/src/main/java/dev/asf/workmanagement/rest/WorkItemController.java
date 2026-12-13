@@ -1,10 +1,14 @@
 package dev.asf.workmanagement.rest;
 
 import dev.asf.platform.kernel.WorkItemId;
-import dev.asf.workmanagement.api.WorkItemStatus;
-import dev.asf.workmanagement.core.WorkItemService;
+import dev.asf.workmanagement.core.FindWorkItemQuery;
+import dev.asf.workmanagement.core.SubmitIntentCommand;
+import dev.asf.workmanagement.core.WorkItemDetails;
 import java.net.URI;
 import java.util.UUID;
+import org.albertsanso.commons.command.CommandBus;
+import org.albertsanso.commons.query.DomainQueryResponse;
+import org.albertsanso.commons.query.QueryBus;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -17,10 +21,12 @@ import org.springframework.web.server.ResponseStatusException;
 @RestController
 public class WorkItemController {
 
-    private final WorkItemService workItems;
+    private final CommandBus commands;
+    private final QueryBus queries;
 
-    public WorkItemController(WorkItemService workItems) {
-        this.workItems = workItems;
+    public WorkItemController(CommandBus commands, QueryBus queries) {
+        this.commands = commands;
+        this.queries = queries;
     }
 
     @PostMapping("/intents")
@@ -28,17 +34,29 @@ public class WorkItemController {
         if (isBlank(request.requester()) || isBlank(request.repository()) || isBlank(request.text())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "requester, repository and text are required");
         }
-        var id = workItems.submitIntent("api", request.requester(), request.repository(), request.text());
+        var response = commands.push(
+                new SubmitIntentCommand("api", request.requester(), request.repository(), request.text()));
+        if (!response.isSuccess()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, String.valueOf(response.getResponse()));
+        }
+        var id = (WorkItemId) response.getResponse();
         return ResponseEntity.accepted().location(URI.create("/work-items/" + id)).body(get(id.value()));
     }
 
     @GetMapping("/work-items/{id}")
     public WorkItemResponse get(@PathVariable UUID id) {
-        return workItems
-                .find(new WorkItemId(id))
-                .map(w -> new WorkItemResponse(
-                        id, w.repository(), w.description(), w.status(), w.stage(), w.blockedReason()))
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        DomainQueryResponse<WorkItemDetails> response = queries.push(new FindWorkItemQuery(new WorkItemId(id)));
+        if (!response.isSuccess()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        var workItem = response.getResponse();
+        return new WorkItemResponse(
+                id,
+                workItem.repository(),
+                workItem.description(),
+                workItem.status().name(),
+                workItem.stage(),
+                workItem.blockedReason());
     }
 
     private static boolean isBlank(String value) {
@@ -52,7 +70,7 @@ public class WorkItemController {
             UUID id,
             String repository,
             String description,
-            WorkItemStatus status,
+            String status,
             String stage,
             String blockedReason) {}
 }

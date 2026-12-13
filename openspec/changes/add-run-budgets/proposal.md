@@ -22,7 +22,7 @@ None.
 
 ## Impact
 
-- **Affected:** `LlmGateway`; new `asf-governance` modules (budget).
+- **Affected:** `CompleteConversationCommandHandler`; new `asf-governance` modules (budget).
 - **Roadmap phase:** 1
 - **Depends on:** `meter-model-usage`
 

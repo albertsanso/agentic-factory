@@ -4,11 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-import dev.asf.execution.api.Command;
-import dev.asf.execution.api.CommandResult;
-import dev.asf.execution.api.SandboxException;
-import dev.asf.execution.api.SandboxException.Reason;
-import dev.asf.execution.api.SandboxId;
+import dev.asf.execution.core.SandboxFailure.Reason;
 import dev.asf.platform.kernel.RunId;
 import java.nio.file.Path;
 import java.util.Map;
@@ -19,14 +15,14 @@ import org.junit.jupiter.api.Test;
 
 class SandboxServiceTest {
 
-    private static final SandboxId ID = new SandboxId(new RunId(UUID.randomUUID()), 1);
+    private static final SandboxKey ID = new SandboxKey(new RunId(UUID.randomUUID()), 1);
 
     @Test
     void hasNoChangesWhenTheSandboxEndsBeforeACommand() {
         var containers = new Containers();
         containers.onRun = () -> {
             containers.exists = false;
-            throw new SandboxException(Reason.LOST, "The sandbox no longer exists");
+            throw new SandboxFailure(Reason.LOST, "The sandbox no longer exists");
         };
 
         assertEquals(Optional.empty(), service(containers).changes(ID));
@@ -37,7 +33,7 @@ class SandboxServiceTest {
         var containers = new Containers();
         containers.onRun = () -> {
             containers.exists = false;
-            return new CommandResult(137, "", "", false, true);
+            return new ProgramResult(137, "", "", false, true);
         };
 
         assertEquals(Optional.empty(), service(containers).changes(ID));
@@ -45,13 +41,13 @@ class SandboxServiceTest {
 
     @Test
     void reportsAFailureWhileTheSandboxExists() {
-        var failure = new SandboxException(Reason.UNAVAILABLE, "did not answer in time");
+        var failure = new SandboxFailure(Reason.UNAVAILABLE, "did not answer in time");
         var containers = new Containers();
         containers.onRun = () -> {
             throw failure;
         };
 
-        assertSame(failure, assertThrows(SandboxException.class, () -> service(containers).changes(ID)));
+        assertSame(failure, assertThrows(SandboxFailure.class, () -> service(containers).changes(ID)));
     }
 
     private static SandboxService service(ContainerRuntime containers) {
@@ -61,7 +57,7 @@ class SandboxServiceTest {
     private static final class Containers implements ContainerRuntime {
 
         boolean exists = true;
-        Supplier<CommandResult> onRun;
+        Supplier<ProgramResult> onRun;
 
         @Override
         public Optional<String> baseCommit(String name) {
@@ -69,7 +65,7 @@ class SandboxServiceTest {
         }
 
         @Override
-        public CommandResult run(String name, Command command) {
+        public ProgramResult run(String name, Program command) {
             return onRun.get();
         }
 

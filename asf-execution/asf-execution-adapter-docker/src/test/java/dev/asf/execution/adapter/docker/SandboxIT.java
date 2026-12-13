@@ -1,14 +1,13 @@
 package dev.asf.execution.adapter.docker;
 
 import dev.asf.execution.adapter.docker.DockerRuntime.Limits;
-import dev.asf.execution.api.ChangeSet;
-import dev.asf.execution.api.Command;
-import dev.asf.execution.api.CommandResult;
-import dev.asf.execution.api.SandboxException;
-import dev.asf.execution.api.SandboxException.Reason;
-import dev.asf.execution.api.SandboxId;
-import dev.asf.execution.api.SandboxSpec;
+import dev.asf.execution.core.Changes;
+import dev.asf.execution.core.Program;
+import dev.asf.execution.core.ProgramResult;
 import dev.asf.execution.core.Repository;
+import dev.asf.execution.core.SandboxFailure;
+import dev.asf.execution.core.SandboxFailure.Reason;
+import dev.asf.execution.core.SandboxKey;
 import dev.asf.execution.core.SandboxService;
 import dev.asf.platform.kernel.RunId;
 import java.nio.file.Files;
@@ -36,7 +35,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class SandboxIT {
 
     private static final String IMAGE = "docker.io/library/maven:3-eclipse-temurin-25";
-    private static final List<SandboxId> CREATED = new ArrayList<>();
+    private static final List<SandboxKey> CREATED = new ArrayList<>();
     private static SandboxService sandboxes;
     private static String head;
 
@@ -87,7 +86,7 @@ class SandboxIT {
     @Test
     void handsChangesToTheNextSandbox() {
         var first = create(null);
-        assertEquals(new ChangeSet(head, ""), sandboxes.changes(first).orElseThrow());
+        assertEquals(new Changes(head, ""), sandboxes.changes(first).orElseThrow());
         var script = """
                 echo three >> kept.txt; rm removed.txt; mkdir -p 'a dir'; echo 'ünï' > 'a dir/new.txt'
                 head -c 5000 /dev/urandom > data.bin; printf '#!/bin/sh\\necho hi' > run.sh; chmod +x run.sh
@@ -114,7 +113,7 @@ class SandboxIT {
 
         sh(id, "echo new | tee ünï.txt");
 
-        var read = sandboxes.run(id, new Command(List.of("cat", "ünï.txt"), null, Duration.ofSeconds(60), 1000));
+        var read = sandboxes.run(id, new Program(List.of("cat", "ünï.txt"), null, Duration.ofSeconds(60), 1000));
         assertEquals("new\n", read.stdout());
         assertEquals("untouched\n", sh(id, "cat xnx.txt").stdout());
         assertEquals(
@@ -126,7 +125,7 @@ class SandboxIT {
     void stopsACommandThatTakesTooLong() {
         var id = create(null);
 
-        var result = sandboxes.run(id, new Command(List.of("sleep", "60"), null, Duration.ofSeconds(1), 1000));
+        var result = sandboxes.run(id, new Program(List.of("sleep", "60"), null, Duration.ofSeconds(1), 1000));
 
         assertTrue(result.timedOut());
         assertEquals("ok\n", sh(id, "echo ok").stdout());
@@ -147,18 +146,17 @@ class SandboxIT {
         var id = create(null);
         sandboxes.destroy(id);
 
-        assertEquals(Reason.LOST, assertThrows(SandboxException.class, () -> sh(id, "ls")).reason());
+        assertEquals(Reason.LOST, assertThrows(SandboxFailure.class, () -> sh(id, "ls")).reason());
         assertTrue(sandboxes.changes(id).isEmpty());
-        var unknown = new SandboxSpec(id, "/etc", null);
         assertEquals(
-                Reason.REJECTED, assertThrows(SandboxException.class, () -> sandboxes.create(unknown)).reason());
+                Reason.REJECTED, assertThrows(SandboxFailure.class, () -> sandboxes.create(id, "/etc", null)).reason());
     }
 
     @Test
     void endsByItselfAfterItsLifetime() throws Exception {
-        var id = new SandboxId(new RunId(UUID.randomUUID()), 1);
+        var id = new SandboxKey(new RunId(UUID.randomUUID()), 1);
         CREATED.add(id);
-        service(Duration.ofSeconds(3)).create(new SandboxSpec(id, "demo", null));
+        service(Duration.ofSeconds(3)).create(id, "demo", null);
 
         for (int i = 0; i < 20 && sandboxes.changes(id).isPresent(); i++) {
             Thread.sleep(500);
@@ -167,15 +165,15 @@ class SandboxIT {
         assertTrue(sandboxes.changes(id).isEmpty());
     }
 
-    private static SandboxId create(ChangeSet start) {
-        var id = new SandboxId(new RunId(UUID.randomUUID()), 1);
+    private static SandboxKey create(Changes start) {
+        var id = new SandboxKey(new RunId(UUID.randomUUID()), 1);
         CREATED.add(id);
-        sandboxes.create(new SandboxSpec(id, "demo", start));
+        sandboxes.create(id, "demo", start);
         return id;
     }
 
-    private static CommandResult sh(SandboxId id, String script) {
-        return sandboxes.run(id, new Command(List.of("sh", "-c", script), null, Duration.ofSeconds(60), 100_000));
+    private static ProgramResult sh(SandboxKey id, String script) {
+        return sandboxes.run(id, new Program(List.of("sh", "-c", script), null, Duration.ofSeconds(60), 100_000));
     }
 
     private static SandboxService service(Duration lifetime) {

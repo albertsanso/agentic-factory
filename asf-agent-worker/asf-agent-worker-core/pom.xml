@@ -11,6 +11,10 @@
 
   <dependencies>
     <dependency>
+      <groupId>org.albertsanso</groupId>
+      <artifactId>commons-core</artifactId>
+    </dependency>
+    <dependency>
       <groupId>dev.asf</groupId>
       <artifactId>asf-agent-execution-api</artifactId>
     </dependency>

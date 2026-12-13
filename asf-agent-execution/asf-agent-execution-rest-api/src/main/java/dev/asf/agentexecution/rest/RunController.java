@@ -3,8 +3,14 @@ package dev.asf.agentexecution.rest;
 import dev.asf.agentexecution.api.ClaimedRun;
 import dev.asf.agentexecution.api.RunQueue;
 import dev.asf.agentexecution.api.RunResult;
+import dev.asf.agentexecution.core.ClaimRunCommand;
+import dev.asf.agentexecution.core.FinishRunCommand;
+import dev.asf.agentexecution.core.RenewLeaseCommand;
+import dev.asf.agentexecution.core.RunClaim;
+import dev.asf.agentexecution.core.RunOutcome;
 import dev.asf.platform.kernel.RunId;
 import java.util.UUID;
+import org.albertsanso.commons.command.CommandBus;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -20,32 +26,42 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/runs")
 public class RunController {
 
-    private final RunQueue runs;
+    private final CommandBus commands;
 
-    public RunController(RunQueue runs) {
-        this.runs = runs;
+    public RunController(CommandBus commands) {
+        this.commands = commands;
     }
 
     @PostMapping("/claim")
     public ResponseEntity<ClaimedRun> claim() {
-        return runs.claim().map(ResponseEntity::ok).orElseGet(() -> ResponseEntity.noContent().build());
+        var response = commands.push(new ClaimRunCommand());
+        return response.isSuccess()
+                ? ResponseEntity.ok(Contract.claimedRun((RunClaim) response.getResponse()))
+                : ResponseEntity.noContent().build();
     }
 
     @PutMapping("/{id}/attempts/{attempt}/lease")
     public ResponseEntity<Void> renew(@PathVariable UUID id, @PathVariable int attempt) {
-        var renewed = runs.renew(new RunId(id), attempt);
+        var renewed = commands.push(new RenewLeaseCommand(new RunId(id), attempt)).isSuccess();
         return ResponseEntity.status(renewed ? HttpStatus.NO_CONTENT : HttpStatus.CONFLICT).build();
     }
 
     @PostMapping("/{id}/attempts/{attempt}/succeeded")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void succeeded(@PathVariable UUID id, @PathVariable int attempt, @RequestBody RunResult.Succeeded result) {
-        runs.finish(new RunId(id), attempt, result);
+        finish(id, attempt, new RunOutcome.Succeeded(result.summary(), result.output()));
     }
 
     @PostMapping("/{id}/attempts/{attempt}/failed")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void failed(@PathVariable UUID id, @PathVariable int attempt, @RequestBody RunResult.Failed result) {
-        runs.finish(new RunId(id), attempt, result);
+        finish(id, attempt, new RunOutcome.Failed(result.reason()));
+    }
+
+    private void finish(UUID id, int attempt, RunOutcome outcome) {
+        var response = commands.push(new FinishRunCommand(new RunId(id), attempt, outcome));
+        if (!response.isSuccess()) {
+            throw new IllegalStateException(String.valueOf(response.getResponse()));
+        }
     }
 }

@@ -193,6 +193,6 @@ class FirstSliceTest {
         return await().atMost(Duration.ofSeconds(20))
                 .until(
                         () -> http.get().uri("/work-items/{id}", id).retrieve().body(WorkItemResponse.class),
-                        w -> w.status().name().equals(status));
+                        w -> w.status().equals(status));
     }
 }

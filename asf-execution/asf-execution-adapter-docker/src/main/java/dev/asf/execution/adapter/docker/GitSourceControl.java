@@ -1,7 +1,7 @@
 package dev.asf.execution.adapter.docker;
 
-import dev.asf.execution.api.SandboxException;
-import dev.asf.execution.api.SandboxException.Reason;
+import dev.asf.execution.core.SandboxFailure;
+import dev.asf.execution.core.SandboxFailure.Reason;
 import dev.asf.execution.core.SourceControl;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -19,7 +19,7 @@ public class GitSourceControl implements SourceControl {
     @Override
     public String checkout(String url, String commit, Path directory) {
         if (commit != null && !COMMIT.matcher(commit).matches()) {
-            throw new SandboxException(Reason.REJECTED, "Not a commit ID: " + commit);
+            throw new SandboxFailure(Reason.REJECTED, "Not a commit ID: " + commit);
         }
         git("clone", "--quiet", "--no-checkout", "--template=", "--", url, directory.toString());
         var dir = directory.toString();
@@ -36,7 +36,7 @@ public class GitSourceControl implements SourceControl {
         if (output.exitCode() != 0) {
             // Git's message can contain the URL, so it stays out of what agents get to see.
             LoggerFactory.getLogger(GitSourceControl.class).warn("Git failed: {}", output.stderr());
-            throw new SandboxException(Reason.UNAVAILABLE, "Could not check out the repository");
+            throw new SandboxFailure(Reason.UNAVAILABLE, "Could not check out the repository");
         }
         return output.stdout();
     }

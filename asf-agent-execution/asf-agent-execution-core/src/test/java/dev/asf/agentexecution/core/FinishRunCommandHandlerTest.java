@@ -1,9 +1,5 @@
 package dev.asf.agentexecution.core;
 
-import dev.asf.agentexecution.api.AgentTask;
-import dev.asf.agentexecution.api.CodeChange;
-import dev.asf.agentexecution.api.RunResult;
-import dev.asf.agentexecution.api.StageOutput;
 import dev.asf.execution.api.ChangeSet;
 import dev.asf.execution.api.Command;
 import dev.asf.execution.api.CommandResult;
@@ -14,12 +10,12 @@ import dev.asf.execution.api.SandboxId;
 import dev.asf.execution.api.SandboxSpec;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
-import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Consumer;
+import java.util.function.Predicate;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -28,24 +24,24 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** How a run ends when it used a sandbox. The rest is covered by the tests of the control plane. */
-class RunServiceTest {
+class FinishRunCommandHandlerTest {
 
     private static final RunId RUN = new RunId(new UUID(0, 1));
-    private static final RunResult SUCCESS = new RunResult.Succeeded("s", "o");
+    private static final RunOutcome SUCCESS = new RunOutcome.Succeeded("s", "o");
 
     private final FakeRepository repository = new FakeRepository();
     private final FakeSandboxes sandboxes = new FakeSandboxes();
-    private final RunService service =
-            new RunService(repository, sandboxes, Clock.systemUTC(), Duration.ofSeconds(60), 3);
+    private final FinishRunCommandHandler handler =
+            new FinishRunCommandHandler(repository, sandboxes, new SandboxCleaner(sandboxes));
 
     @Test
     void storesTheChangesAndDestroysTheSandbox() {
         sandboxes.changes = Optional.of(new ChangeSet("abc", "diff"));
 
-        service.finish(RUN, 1, SUCCESS);
+        handler.handle(new FinishRunCommand(RUN, 1, SUCCESS));
 
-        assertEquals(SUCCESS, repository.result);
-        assertEquals(new CodeChange("abc", "diff"), repository.changes);
+        assertEquals(SUCCESS, repository.run.result());
+        assertEquals(new RunChanges("abc", "diff"), repository.run.changes());
         assertTrue(sandboxes.destroyed);
     }
 
@@ -53,28 +49,30 @@ class RunServiceTest {
     void keepsTheRunOpenWhenTheSandboxIsLost() {
         sandboxes.changes = Optional.empty();
 
-        assertThrows(SandboxException.class, () -> service.finish(RUN, 1, SUCCESS));
+        assertThrows(SandboxException.class, () -> handler.handle(new FinishRunCommand(RUN, 1, SUCCESS)));
 
-        assertNull(repository.result);
+        assertNull(repository.run.result());
     }
 
     @Test
     void failsTheRunWhenTheChangesCannotBeUsed() {
         sandboxes.failure = new SandboxException(Reason.REJECTED, "too large");
 
-        service.finish(RUN, 1, SUCCESS);
+        handler.handle(new FinishRunCommand(RUN, 1, SUCCESS));
 
-        assertEquals(new RunResult.Failed("too large"), repository.result);
-        assertNull(repository.changes);
+        assertEquals(new RunOutcome.Failed("too large"), repository.run.result());
+        assertNull(repository.run.changes());
     }
 
     @Test
     void ignoresAReportFromAnEarlierAttempt() {
-        repository.opened = Optional.empty();
+        var later = Instant.now().plusSeconds(60);
+        repository.run = Run.createExisting(
+                RUN, repository.run.task(), RunStatus.RUNNING, 2, later, "hash", true, null, null);
 
-        service.finish(RUN, 1, SUCCESS);
+        handler.handle(new FinishRunCommand(RUN, 1, SUCCESS));
 
-        assertNull(repository.result);
+        assertNull(repository.run.result());
         assertFalse(sandboxes.destroyed);
     }
 
@@ -108,55 +106,51 @@ class RunServiceTest {
 
     private static class FakeRepository implements RunRepository {
 
-        Optional<Boolean> opened = Optional.of(true);
-        RunResult result;
-        CodeChange changes;
+        Run run = Run.createExisting(
+                RUN,
+                new RunTask(new WorkItemId(new UUID(0, 2)), "implement", "coder", "demo", "Do it"),
+                RunStatus.RUNNING,
+                1,
+                Instant.MAX,
+                "hash",
+                true,
+                null,
+                null);
 
         @Override
-        public void finish(RunId runId, int attempt, RunResult result, CodeChange changes) {
-            this.result = result;
-            this.changes = changes;
+        public Optional<Run> find(RunId id) {
+            return Optional.of(run);
         }
 
         @Override
-        public Optional<Boolean> workspaceOpened(RunId runId, int attempt) {
-            return opened;
+        public boolean update(RunId id, Predicate<Run> change) {
+            return change.test(run);
         }
 
         @Override
-        public void insertIfAbsent(RunId runId, AgentTask task) {}
+        public void insertIfAbsent(Run run) {}
 
         @Override
-        public void failExhausted(Instant now, int maxAttempts) {}
-
-        @Override
-        public Optional<Claim> claimNext(Instant now, Instant leaseUntil, int maxAttempts, String tokenHash) {
+        public Optional<Run> findByTokenHash(String tokenHash) {
             return Optional.empty();
         }
 
         @Override
-        public List<StageOutput> outputs(WorkItemId workItemId) {
+        public Optional<Run> updateNextClaimable(Instant now, int maxAttempts, Consumer<Run> change) {
+            return Optional.empty();
+        }
+
+        @Override
+        public void updateExhausted(Instant now, int maxAttempts, Consumer<Run> change) {}
+
+        @Override
+        public List<StageReport> outputs(WorkItemId workItemId) {
             return List.of();
         }
 
         @Override
-        public Optional<CodeChange> changes(WorkItemId workItemId) {
+        public Optional<RunChanges> changes(WorkItemId workItemId) {
             return Optional.empty();
-        }
-
-        @Override
-        public boolean renew(RunId runId, int attempt, Instant leaseUntil) {
-            return false;
-        }
-
-        @Override
-        public Optional<ActiveRun> findActive(String tokenHash, Instant now) {
-            return Optional.empty();
-        }
-
-        @Override
-        public boolean openWorkspace(RunId runId, int attempt) {
-            return false;
         }
     }
 }

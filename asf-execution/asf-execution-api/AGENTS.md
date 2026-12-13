@@ -16,7 +16,7 @@ Contract of the sandboxes.
 ## Dependencies
 
 - Uses: `asf-platform-kernel`
-- Used by: `asf-agent-execution-core`, `asf-execution-client`, `asf-execution-core`, `asf-execution-rest-api`, `asf-tool-gateway-adapter-sandbox`
+- Used by: `asf-agent-execution-core`, `asf-execution-client`, `asf-execution-rest-api`, `asf-tool-gateway-adapter-sandbox`
 
 ## Tests
 

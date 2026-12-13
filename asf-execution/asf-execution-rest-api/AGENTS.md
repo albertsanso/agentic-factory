@@ -8,11 +8,12 @@ HTTP side of `SandboxApi`.
 
 ## Rules
 
+- Reaches the domain only by pushing commands and queries; translates its answers to the types in `api`.
 - `REJECTED` answers 422, `LOST` 410, `UNAVAILABLE` 503. Keep `asf-execution-client` in step.
 
 ## Dependencies
 
-- Uses: `asf-execution-api`
+- Uses: `asf-execution-api`, `asf-execution-core`, `commons-core`
 - Used by: `asf-execution-runtime`
 
 ## Tests

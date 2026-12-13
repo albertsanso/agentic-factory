@@ -16,6 +16,7 @@ The factory never changes your repository: it works on a clone.
 
 - JDK 25, with `JAVA_HOME` pointing to it
 - Git
+- `commons-core` and the in-memory buses from [albertsanso/commons](https://github.com/albertsanso/commons) in the local Maven repository: clone it and run `mvn install`, because they are not on Maven Central
 - Docker or Podman, for PostgreSQL and the sandboxes
 - A UTF-8 locale for the execution process, to run it
 - Claude credentials for the LLM gateway, to run it (not needed for the tests)

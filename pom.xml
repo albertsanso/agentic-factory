@@ -93,6 +93,11 @@
       </dependency>
       <dependency>
         <groupId>dev.asf</groupId>
+        <artifactId>asf-work-management-adapter-api</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.asf</groupId>
         <artifactId>asf-work-management-persistence</artifactId>
         <version>${project.version}</version>
       </dependency>
@@ -109,6 +114,11 @@
       <dependency>
         <groupId>dev.asf</groupId>
         <artifactId>asf-agent-execution-core</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.asf</groupId>
+        <artifactId>asf-agent-execution-adapter-api</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>
@@ -311,6 +321,8 @@
                       <exclude>com.anthropic</exclude>
                       <exclude>io.modelcontextprotocol.sdk</exclude>
                       <exclude>org.postgresql</exclude>
+                      <exclude>jakarta.persistence</exclude>
+                      <exclude>org.hibernate*</exclude>
                     </excludes>
                   </bannedDependencies>
                 </rules>

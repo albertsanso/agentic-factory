@@ -4,18 +4,21 @@ Chooses the model for a request.
 
 ## Contents
 
-- `LlmGateway`: implements `LlmApi`
+- `CompleteConversationCommand` and its handler: the way in; the handler chooses the model
+- `ModelRequest`, `ModelAnswer`, `Message`, `OfferedTool`, `RequestedTool`, `ToolReply`, `ModelFailure`: values it carries
 - `ModelProvider`: outbound port, one per vendor
 - `ModelRoute`: model, effort, output limit
 
 ## Rules
 
+- Does not depend on `asf-llm-gateway-api`; the REST adapter translates. Keep `Message` as opaque and append-only as `Turn` there.
+- A new handler must be registered in `LlmGatewayApplication`.
 - One route for all roles today.
 
 ## Dependencies
 
-- Uses: `asf-llm-gateway-api`
-- Used by: `asf-llm-gateway-adapter-anthropic`
+- Uses: `asf-platform-kernel`, `commons-core`
+- Used by: `asf-llm-gateway-adapter-anthropic`, `asf-llm-gateway-rest-api`
 
 ## Tests
 

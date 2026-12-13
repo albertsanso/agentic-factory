@@ -22,7 +22,7 @@ None.
 
 ## Impact
 
-- **Affected:** `LlmGateway`. Must keep conversations append-only, because Claude can reject a conversation whose earlier turns changed.
+- **Affected:** `CompleteConversationCommandHandler`. Must keep conversations append-only, because Claude can reject a conversation whose earlier turns changed.
 - **Roadmap phase:** 1
 - **Depends on:** nothing
 

@@ -7,16 +7,18 @@ HTTP side of the run interfaces, plus the patch download.
 - `RunController`: `/runs/claim`, lease, `succeeded`, `failed`
 - `RunAccessController`: `POST /run-grants`, workspace
 - `ChangesController`: `GET /work-items/{id}/changes` with `X-Base-Commit`
+- `Contract`: translates answers to the types in `api`
 
 ## Rules
 
+- Reaches the domain only by pushing commands and queries; translates its answers to the types in `api`.
 - A lost claim answers 409, nothing to do answers 204.
 - Tokens travel in the request body, never in the URL.
 - Change these paths together with `asf-agent-execution-client`.
 
 ## Dependencies
 
-- Uses: `asf-agent-execution-api`
+- Uses: `asf-agent-execution-api`, `asf-agent-execution-core`, `commons-core`
 - Used by: `asf-control-plane-runtime`
 
 ## Tests

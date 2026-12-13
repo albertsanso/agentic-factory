@@ -3,8 +3,8 @@ package dev.asf.orchestrator.dbos;
 import dev.asf.agentexecution.api.AgentTask;
 import dev.asf.agentexecution.api.RunApi;
 import dev.asf.orchestrator.core.Action;
+import dev.asf.orchestrator.core.ChooseActionQuery;
 import dev.asf.orchestrator.core.Trigger;
-import dev.asf.orchestrator.core.WorkflowInterpreter;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.workmanagement.api.WorkItemApi;
@@ -12,6 +12,8 @@ import dev.dbos.transact.DBOS;
 import dev.dbos.transact.workflow.StepOptions;
 import dev.dbos.transact.workflow.Workflow;
 import java.util.UUID;
+import org.albertsanso.commons.query.DomainQueryResponse;
+import org.albertsanso.commons.query.QueryBus;
 
 /**
  * Moves a work item forward by one transition. The workflow ends as soon as it has to wait, for example
@@ -21,13 +23,13 @@ import java.util.UUID;
 public class DeliveryWorkflow {
 
     private final DBOS dbos;
-    private final WorkflowInterpreter interpreter;
+    private final QueryBus queries;
     private final WorkItemApi workItems;
     private final RunApi runs;
 
-    public DeliveryWorkflow(DBOS dbos, WorkflowInterpreter interpreter, WorkItemApi workItems, RunApi runs) {
+    public DeliveryWorkflow(DBOS dbos, QueryBus queries, WorkItemApi workItems, RunApi runs) {
         this.dbos = dbos;
-        this.interpreter = interpreter;
+        this.queries = queries;
         this.workItems = workItems;
         this.runs = runs;
     }
@@ -35,22 +37,23 @@ public class DeliveryWorkflow {
     /** {@code eventId} also identifies the run this transition starts, so a repeated step cannot start two. */
     @Workflow(name = "started")
     public void started(String eventId, String workItemId) {
-        perform(interpreter.next(new Trigger.Started()), eventId, workItemId);
+        perform(new Trigger.Started(), eventId, workItemId);
     }
 
     @Workflow(name = "stageSucceeded")
     public void stageSucceeded(String eventId, String workItemId, String stage) {
-        perform(interpreter.next(new Trigger.StageSucceeded(stage)), eventId, workItemId);
+        perform(new Trigger.StageSucceeded(stage), eventId, workItemId);
     }
 
     @Workflow(name = "stageFailed")
     public void stageFailed(String eventId, String workItemId, String stage, String reason) {
-        perform(interpreter.next(new Trigger.StageFailed(stage, reason)), eventId, workItemId);
+        perform(new Trigger.StageFailed(stage, reason), eventId, workItemId);
     }
 
-    private void perform(Action action, String eventId, String workItemId) {
+    private void perform(Trigger trigger, String eventId, String workItemId) {
+        DomainQueryResponse<Action> response = queries.push(new ChooseActionQuery(trigger));
         var id = WorkItemId.parse(workItemId);
-        switch (action) {
+        switch (response.getResponse()) {
             case Action.StartStage(var stage) -> {
                 step("enterStage", () -> workItems.enterStage(id, stage.id()));
                 step("requestRun", () -> {

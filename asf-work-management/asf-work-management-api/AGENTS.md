@@ -15,7 +15,7 @@ What other projects may call and consume.
 ## Dependencies
 
 - Uses: `asf-platform-kernel`
-- Used by: `asf-orchestrator-dbos`, `asf-work-management-core`
+- Used by: `asf-orchestrator-dbos`, `asf-work-management-adapter-api`, `asf-work-management-persistence`
 
 ## Tests
 

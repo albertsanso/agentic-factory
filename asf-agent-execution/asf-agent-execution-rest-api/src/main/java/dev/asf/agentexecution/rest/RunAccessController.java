@@ -2,8 +2,14 @@ package dev.asf.agentexecution.rest;
 
 import dev.asf.agentexecution.api.RunAccess;
 import dev.asf.agentexecution.api.RunGrant;
+import dev.asf.agentexecution.core.FindTokenGrantQuery;
+import dev.asf.agentexecution.core.OpenWorkspaceCommand;
+import dev.asf.agentexecution.core.TokenGrant;
 import dev.asf.platform.kernel.RunId;
 import java.util.UUID;
+import org.albertsanso.commons.command.CommandBus;
+import org.albertsanso.commons.query.DomainQueryResponse;
+import org.albertsanso.commons.query.QueryBus;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -16,23 +22,26 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 public class RunAccessController {
 
-    private final RunAccess runs;
+    private final CommandBus commands;
+    private final QueryBus queries;
 
-    public RunAccessController(RunAccess runs) {
-        this.runs = runs;
+    public RunAccessController(CommandBus commands, QueryBus queries) {
+        this.commands = commands;
+        this.queries = queries;
     }
 
     /** The token is in the body, because URLs end up in logs. */
     @PostMapping("/run-grants")
     public ResponseEntity<RunGrant> find(@RequestBody GrantRequest request) {
-        return runs.find(request.token())
-                .map(ResponseEntity::ok)
-                .orElseGet(() -> ResponseEntity.noContent().build());
+        DomainQueryResponse<TokenGrant> response = queries.push(new FindTokenGrantQuery(request.token()));
+        return response.isSuccess()
+                ? ResponseEntity.ok(Contract.runGrant(response.getResponse()))
+                : ResponseEntity.noContent().build();
     }
 
     @PutMapping("/runs/{id}/attempts/{attempt}/workspace")
     public ResponseEntity<Void> openWorkspace(@PathVariable UUID id, @PathVariable int attempt) {
-        var opened = runs.openWorkspace(new RunId(id), attempt);
+        var opened = commands.push(new OpenWorkspaceCommand(new RunId(id), attempt)).isSuccess();
         return ResponseEntity.status(opened ? HttpStatus.NO_CONTENT : HttpStatus.CONFLICT).build();
     }
 

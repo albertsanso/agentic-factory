@@ -5,6 +5,7 @@ Plain Java interpreter of a compiled workflow.
 ## Contents
 
 - `WorkflowInterpreter`: maps a `Trigger` to the next `Action`
+- `ChooseActionQuery` and its handler: the way in
 - `Trigger`: started, stage succeeded, stage failed
 - `Action`: start stage, complete, block
 
@@ -15,7 +16,7 @@ Plain Java interpreter of a compiled workflow.
 
 ## Dependencies
 
-- Uses: `asf-project-workflow-api`
+- Uses: `asf-project-workflow-api`, `commons-core`
 - Used by: `asf-orchestrator-dbos`
 
 ## Tests

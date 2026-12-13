@@ -9,7 +9,7 @@ This document proposes a Maven multi-module structure on Java 25 for the factory
 1. **By function.** Each main project is one functional boundary: the seven bounded contexts of the domain model, plus the orchestrator, the agent worker, the two gateways, the execution plane and the channels.
 2. **By implementation role.** Inside each main project, submodules separate the contract (`api`), the business logic (`core`), the technical adapters (`rest-api`, `persistence`, `adapter-*`) and the deployable process (`runtime`).
 
-The complete structure has 16 top-level entries and 75 leaf modules, packaged into **six deployable processes**. Phase 1 of the roadmap needs 51 of those modules. A first slice of 35 modules is already implemented in this repository; see [First slice](#first-slice).
+The complete structure has 16 top-level entries and 77 leaf modules, packaged into **six deployable processes**. Phase 1 of the roadmap needs 53 of those modules. A first slice of 37 modules is already implemented in this repository; see [First slice](#first-slice).
 
 Three decisions shape everything else:
 
@@ -107,17 +107,19 @@ Every project uses the same vocabulary, so a module's name tells you what it may
 
 | Submodule | Contains | Must not contain |
 | --- | --- | --- |
-| `<project>-api` | Published contract: commands, queries, the interfaces other projects call, domain events, DTOs as records | Business logic, framework annotations, entities |
-| `<project>-core` | Domain model, use cases, outbound ports such as `SourceControl` or `Sandbox` | Spring, DBOS, JDBC, HTTP, vendor SDKs |
+| `<project>-api` | Published contract: the interfaces other projects call, domain events, DTOs as records | Business logic, framework annotations, anything of `core` |
+| `<project>-core` | Domain model, commands and queries with their handlers, outbound ports such as `SourceControl` or `Sandbox` | Spring, DBOS, JDBC, HTTP, vendor SDKs |
 | `<project>-persistence` | Repository implementations and Flyway migrations for the project's own schema; outbox writes in the same transaction | Access to another project's tables |
 | `<project>-rest-api` | Controllers, inbound webhooks, OpenAPI description | Business rules |
 | `<project>-client` | HTTP implementation of the `-api` interfaces, for callers in another process | Anything beyond transport |
+| `<project>-adapter-api` | In-process implementation of the `-api` interfaces: pushes commands and queries, translates types | Business rules |
 | `<project>-adapter-<tech>` | One outbound integration: GitHub, Jira, OPA, Kubernetes, a model provider | Knowledge of a second vendor |
 | `<project>-runtime` | Spring Boot main class, wiring, configuration, container image | Logic of any kind |
 
-Two rules keep this from getting out of hand:
+Three rules keep this from getting out of hand:
 
 - **A `runtime` module is a process.** Contexts that share a process share a runtime, so most contexts have no runtime of their own. Extracting one later means adding its `-runtime` and `-client` modules.
+- **An `adapter-api` module exists only when another context in the same process calls the interface.** Today that applies to work-management and agent-execution. Other contexts get one when their first caller appears; the module counts here do not include those.
 - **A `client` module exists only when a caller lives in another process.** Today that applies to agent-execution, governance, knowledge, the LLM gateway and execution.
 
 Event handlers need no module type. A handler is a use case in `core`; the runtime subscribes it to the event log through `asf-platform-messaging`.
@@ -160,6 +162,7 @@ asf/
     asf-project-workflow-rest-api/              # [3]
   asf-work-management/
     asf-work-management-api/
+    asf-work-management-adapter-api/            # in-process WorkItemApi
     asf-work-management-core/                   # packages: intake, requirement, iteration, workitem
     asf-work-management-persistence/
     asf-work-management-rest-api/
@@ -167,6 +170,7 @@ asf/
     asf-work-management-adapter-jira/           # [3]
   asf-agent-execution/
     asf-agent-execution-api/
+    asf-agent-execution-adapter-api/            # in-process RunApi
     asf-agent-execution-core/                   # packages: registry, run
     asf-agent-execution-persistence/
     asf-agent-execution-rest-api/               # workers claim runs and return results here
@@ -256,19 +260,24 @@ flowchart LR
     RT --> AD["adapter-*"]
     RT --> OC["client of another project"]
     REST --> CORE["core"]
+    REST --> API
+    RT --> AA["adapter-api"]
+    AA --> CORE
+    AA --> API
+    PERS --> API
     PERS --> CORE
     AD --> CORE
-    CORE --> API["api"]
     CORE --> OAPI["api of another project"]
     OC --> OAPI
-    API --> K["platform-kernel"]
+    API["api"] --> K["platform-kernel"]
+    CORE --> K
     OAPI --> K
     style CORE fill:#E8EEFF,stroke:#1D4ED8,stroke-width:2px
 ```
 
 1. An `api` module depends only on `asf-platform-kernel`. This makes cycles between projects impossible, even when two contexts call each other.
-2. A `core` module depends on its own `api` and on the `api` of other projects. It never depends on another project's `core`.
-3. Adapters (`rest-api`, `persistence`, `adapter-*`) depend on their own `core`, or only on their `api` when that is enough, and never on each other.
+2. A `core` module depends on the `api` of other projects, never on their `core`, and not on its own `api`: the domain does not know its published contract.
+3. Adapters (`rest-api`, `persistence`, `adapter-*`) depend on their own `core` and, to translate, on their `api`, and never on each other. Adapters that drive the domain use only its commands, queries and the values those carry, through the command and query bus. Adapters that the domain calls implement its ports.
 4. Only `runtime` modules see everything, and only they choose between an in-process implementation and a `client`.
 5. Each project owns its database schema. Reading another project's data goes through its `api`.
 
@@ -501,7 +510,11 @@ A `core` module activates the rule by naming the plugin, and its dependency list
   <dependencies>
     <dependency>
       <groupId>dev.asf</groupId>
-      <artifactId>asf-governance-api</artifactId>
+      <artifactId>asf-platform-kernel</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.albertsanso</groupId>
+      <artifactId>commons-core</artifactId>
     </dependency>
     <dependency>
       <groupId>dev.asf</groupId>
@@ -596,23 +609,23 @@ Phases follow the roadmap in the overview.
 
 | Phase | Modules added | Total | Outcome |
 | --- | --- | --- | --- |
-| 1. Foundations | Platform, orchestrator, agent worker, both gateways, execution with Docker, and the minimum of project-workflow, work-management, agent-execution, governance and knowledge | 51 | A scripted workflow runs end to end on a demo repository and ends in a diff artifact, with full traces |
-| 2. Assistive lane | Change delivery with GitHub, quality, the knowledge process, Kubernetes sandboxes, external MCP tools | 68 | Pull request review, test generation and build triage |
-| 3. Supervised delivery | Jira, intent classifier, OPA, Slack, second model provider, project setup API | 75 | Bug fixes and features with human gates; campaigns |
-| 4. Autonomous lanes | None planned; new workflows, policies and adapters where needed | 75 | Auto-merge, incidents, migrations |
+| 1. Foundations | Platform, orchestrator, agent worker, both gateways, execution with Docker, and the minimum of project-workflow, work-management, agent-execution, governance and knowledge | 53 | A scripted workflow runs end to end on a demo repository and ends in a diff artifact, with full traces |
+| 2. Assistive lane | Change delivery with GitHub, quality, the knowledge process, Kubernetes sandboxes, external MCP tools | 70 | Pull request review, test generation and build triage |
+| 3. Supervised delivery | Jira, intent classifier, OPA, Slack, second model provider, project setup API | 77 | Bug fixes and features with human gates; campaigns |
+| 4. Autonomous lanes | None planned; new workflows, policies and adapters where needed | 77 | Auto-merge, incidents, migrations |
 
 Some dependencies listed under [Dependencies between projects](#dependencies-between-projects) only appear when their target does. For example, `asf-agent-execution-core` gains its dependency on `asf-quality-api` in phase 2, together with eval-based promotion.
 
 ### First slice
 
-The first slice of phase 1 is implemented: 35 modules, packaged as five processes. An intent names a repository and goes through a Coder and a Tester agent to done. The agents read and change the code and run commands in a sandbox, and the result is a Git patch. They reach Claude only through the LLM gateway, and the sandbox only through the tool gateway.
+The first slice of phase 1 is implemented: 37 modules, packaged as five processes. An intent names a repository and goes through a Coder and a Tester agent to done. The agents read and change the code and run commands in a sandbox, and the result is a Git patch. They reach Claude only through the LLM gateway, and the sandbox only through the tool gateway.
 
 | Project | Modules present |
 | --- | --- |
 | `asf-platform` | kernel, messaging |
 | `asf-project-workflow` | api |
-| `asf-work-management` | api, core, persistence, rest-api |
-| `asf-agent-execution` | api, core, persistence, rest-api, client |
+| `asf-work-management` | api, core, adapter-api, persistence, rest-api |
+| `asf-agent-execution` | api, core, adapter-api, persistence, rest-api, client |
 | `asf-orchestrator` | core, dbos |
 | `asf-llm-gateway` | api, core, rest-api, client, adapter-anthropic, runtime |
 | `asf-tool-gateway` | core, mcp-server, adapter-sandbox, runtime |
@@ -640,7 +653,7 @@ See the [README](../../README.md) to build and run it.
 
 ### Cost of this structure
 
-Seventy-five modules is a lot for a small team: more POMs, slower IDE imports and more places to look. Two measures keep it manageable:
+Seventy-seven modules is a lot for a small team: more POMs, slower IDE imports and more places to look. Two measures keep it manageable:
 
 - **Create modules only when their phase needs them**, from a Maven archetype so that every module is identical.
 - **Merge before you split.** If phase 1 feels heavy, combine `rest-api` and `persistence` of a context into one `<project>-adapters` module. Keep `api` and `core` separate in all cases, because those carry the boundaries and are expensive to untangle later.

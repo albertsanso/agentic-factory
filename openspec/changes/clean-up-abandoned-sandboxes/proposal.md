@@ -21,6 +21,6 @@ None.
 
 ## Impact
 
-- **Affected:** `RunService`, `JdbcRunRepository.failExhausted`, `RunWorker`.
+- **Affected:** `ClaimRunCommandHandler`, `Run.giveUp`, `RunWorker`.
 - **Roadmap phase:** 1
 - **Depends on:** nothing

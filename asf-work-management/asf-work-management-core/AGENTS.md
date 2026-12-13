@@ -5,20 +5,25 @@ Domain model and use cases of work items.
 ## Contents
 
 - `WorkItem`: aggregate root that owns the lifecycle
-- `Intent`: what a requester asked for
-- `WorkItemService`: implements `WorkItemApi`; `submitIntent`
+- `Intent`: entity, what a requester asked for; never changes
+- `IntentReceivedEvent`: recorded by a new `WorkItem`
+- `SubmitIntentCommand`, `EnterStageCommand`, `CompleteWorkItemCommand`, `BlockWorkItemCommand`, `FindWorkItemQuery`: the way in, each with its handler
+- `WorkItemDetails`, `WorkItemStatus`: what a query answers
 - `WorkItemRepository`: outbound port
 
 ## Rules
 
+- Does not depend on `asf-work-management-api`; adapters translate.
+- A new handler must be registered in `BusConfiguration` (`asf-control-plane-runtime`).
 - State changes go through `WorkItem` methods. A `DONE` item cannot change.
-- The repository contract is transactional: `create` stores intent, work item and event together; `update` locks the row.
+- `createNew` records events, `createExisting` (loading from storage) does not.
+- The repository contract is transactional: `create` stores intent, work item and recorded events together; `update` locks the row.
 
 ## Dependencies
 
-- Uses: `asf-work-management-api`
-- Used by: `asf-work-management-persistence`, `asf-work-management-rest-api`
+- Uses: `asf-platform-kernel`, `commons-core`
+- Used by: `asf-work-management-adapter-api`, `asf-work-management-persistence`, `asf-work-management-rest-api`
 
 ## Tests
 
-No tests of its own. Covered by `FirstSliceTest` (`asf-control-plane-runtime`) and `DeliveryIT` (`asf-e2e-tests`).
+`./mvnw test -pl asf-work-management/asf-work-management-core -am` (`WorkItemTest`). The use cases are covered by `FirstSliceTest` (`asf-control-plane-runtime`) and `DeliveryIT` (`asf-e2e-tests`).

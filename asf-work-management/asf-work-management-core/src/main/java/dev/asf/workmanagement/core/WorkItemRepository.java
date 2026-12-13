@@ -1,17 +1,17 @@
 package dev.asf.workmanagement.core;
 
-import dev.asf.platform.kernel.DomainEvent;
 import dev.asf.platform.kernel.WorkItemId;
 import java.util.Optional;
-import java.util.function.UnaryOperator;
+import java.util.function.Consumer;
 
+/** Every write also publishes the events that the work item recorded, in the same transaction. */
 public interface WorkItemRepository {
 
-    /** Stores the intent, its work item and the event in one transaction. */
-    void create(Intent intent, WorkItem workItem, DomainEvent event);
+    /** Stores the intent and its work item in one transaction. */
+    void create(Intent intent, WorkItem workItem);
 
     Optional<WorkItem> find(WorkItemId id);
 
-    /** Loads, changes and stores the work item in one transaction, holding a lock on it. */
-    void update(WorkItemId id, UnaryOperator<WorkItem> change);
+    /** Loads, changes and stores the work item in one transaction, holding a lock on it. Returns false if there is none. */
+    boolean update(WorkItemId id, Consumer<WorkItem> change);
 }

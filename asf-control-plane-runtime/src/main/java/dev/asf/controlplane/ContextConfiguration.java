@@ -1,28 +1,34 @@
 package dev.asf.controlplane;
 
-import dev.asf.agentexecution.core.RunRepository;
-import dev.asf.agentexecution.core.RunService;
+import dev.asf.agentexecution.adapter.api.RunApiAdapter;
+import dev.asf.agentexecution.api.RunApi;
 import dev.asf.execution.api.SandboxApi;
 import dev.asf.execution.client.HttpSandboxClient;
-import dev.asf.workmanagement.core.WorkItemRepository;
-import dev.asf.workmanagement.core.WorkItemService;
+import dev.asf.workmanagement.adapter.api.WorkItemApiAdapter;
+import dev.asf.workmanagement.api.WorkItemApi;
 import java.net.URI;
 import java.net.http.HttpClient;
-import java.time.Clock;
 import java.time.Duration;
+import org.albertsanso.commons.command.CommandBus;
+import org.albertsanso.commons.query.QueryBus;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
 
-/** Composition root of the bounded contexts hosted in this process. */
+/** What the contexts in this process offer each other, and what they use of other processes. */
 @Configuration
 class ContextConfiguration {
 
     @Bean
-    WorkItemService workItemService(WorkItemRepository repository, Clock clock) {
-        return new WorkItemService(repository, clock);
+    WorkItemApi workItemApi(CommandBus commands, QueryBus queries) {
+        return new WorkItemApiAdapter(commands, queries);
+    }
+
+    @Bean
+    RunApi runApi(CommandBus commands, QueryBus queries) {
+        return new RunApiAdapter(commands, queries);
     }
 
     @Bean
@@ -32,15 +38,5 @@ class ContextConfiguration {
         factory.setReadTimeout(Duration.ofMinutes(5));
         return new HttpSandboxClient(
                 RestClient.builder().baseUrl(url).requestFactory(factory).build());
-    }
-
-    @Bean
-    RunService runService(
-            RunRepository repository,
-            SandboxApi sandboxes,
-            Clock clock,
-            @Value("${asf.run-lease}") Duration lease,
-            @Value("${asf.run-max-attempts}") int maxAttempts) {
-        return new RunService(repository, sandboxes, clock, lease, maxAttempts);
     }
 }

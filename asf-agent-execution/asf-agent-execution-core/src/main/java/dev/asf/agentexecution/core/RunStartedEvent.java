@@ -1,0 +1,43 @@
+package dev.asf.agentexecution.core;
+
+import dev.asf.platform.kernel.RunId;
+import dev.asf.platform.kernel.WorkItemId;
+import java.time.ZonedDateTime;
+import org.albertsanso.commons.event.DomainEvent;
+
+/** A worker claimed the run. Other contexts see it as {@code RunStarted}. */
+public class RunStartedEvent extends DomainEvent {
+
+    private final RunId runId;
+    private final WorkItemId workItemId;
+    private final String stage;
+    private final int attempt;
+
+    private RunStartedEvent(RunId runId, WorkItemId workItemId, String stage, int attempt) {
+        super(ZonedDateTime.now(), runId.toString());
+        this.runId = runId;
+        this.workItemId = workItemId;
+        this.stage = stage;
+        this.attempt = attempt;
+    }
+
+    static RunStartedEvent of(RunId runId, WorkItemId workItemId, String stage, int attempt) {
+        return new RunStartedEvent(runId, workItemId, stage, attempt);
+    }
+
+    public RunId runId() {
+        return runId;
+    }
+
+    public WorkItemId workItemId() {
+        return workItemId;
+    }
+
+    public String stage() {
+        return stage;
+    }
+
+    public int attempt() {
+        return attempt;
+    }
+}

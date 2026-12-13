@@ -11,6 +11,10 @@
 
   <dependencies>
     <dependency>
+      <groupId>org.albertsanso</groupId>
+      <artifactId>commandbus-synchronous-inmemory</artifactId>
+    </dependency>
+    <dependency>
       <groupId>dev.asf</groupId>
       <artifactId>asf-llm-gateway-rest-api</artifactId>
     </dependency>

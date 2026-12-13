@@ -4,7 +4,7 @@ Spring Boot process, port 8082.
 
 ## Contents
 
-- `ToolGatewayApplication`: wiring of MCP servlet, tools and HTTP clients
+- `ToolGatewayApplication`: wiring of buses, MCP servlet, tools and HTTP clients
 - `ToolPolicyFiles`: reads `<role>/tools.yaml`
 
 ## Rules

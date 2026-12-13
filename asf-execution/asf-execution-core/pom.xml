@@ -12,7 +12,11 @@
   <dependencies>
     <dependency>
       <groupId>dev.asf</groupId>
-      <artifactId>asf-execution-api</artifactId>
+      <artifactId>asf-platform-kernel</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.albertsanso</groupId>
+      <artifactId>commons-core</artifactId>
     </dependency>
     <dependency>
       <groupId>org.junit.jupiter</groupId>

@@ -22,7 +22,7 @@ None.
 
 ## Impact
 
-- **Affected:** `ModelRoute`, `LlmGateway`, `CompletionRequest`; phase 3: `asf-llm-gateway-adapter-openai`.
+- **Affected:** `ModelRoute`, `CompleteConversationCommandHandler`, `CompletionRequest`, `ModelRequest`; phase 3: `asf-llm-gateway-adapter-openai`.
 - **Roadmap phase:** 1
 - **Depends on:** `add-agent-registry`
 

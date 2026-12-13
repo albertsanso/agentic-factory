@@ -13,6 +13,7 @@
   <modules>
     <module>asf-agent-execution-api</module>
     <module>asf-agent-execution-core</module>
+    <module>asf-agent-execution-adapter-api</module>
     <module>asf-agent-execution-persistence</module>
     <module>asf-agent-execution-rest-api</module>
     <module>asf-agent-execution-client</module>

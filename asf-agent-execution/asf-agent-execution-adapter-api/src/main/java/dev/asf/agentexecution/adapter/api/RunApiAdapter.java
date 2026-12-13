@@ -1,0 +1,47 @@
+package dev.asf.agentexecution.adapter.api;
+
+import dev.asf.agentexecution.api.AgentTask;
+import dev.asf.agentexecution.api.CodeChange;
+import dev.asf.agentexecution.api.RunApi;
+import dev.asf.agentexecution.core.FindChangesQuery;
+import dev.asf.agentexecution.core.RequestRunCommand;
+import dev.asf.agentexecution.core.RunChanges;
+import dev.asf.agentexecution.core.RunTask;
+import dev.asf.platform.kernel.RunId;
+import dev.asf.platform.kernel.WorkItemId;
+import java.util.Optional;
+import org.albertsanso.commons.command.CommandBus;
+import org.albertsanso.commons.query.DomainQueryResponse;
+import org.albertsanso.commons.query.QueryBus;
+
+/** Serves {@link RunApi} to other contexts in the same process. */
+public class RunApiAdapter implements RunApi {
+
+    private final CommandBus commands;
+    private final QueryBus queries;
+
+    public RunApiAdapter(CommandBus commands, QueryBus queries) {
+        this.commands = commands;
+        this.queries = queries;
+    }
+
+    @Override
+    public void request(RunId runId, AgentTask task) {
+        var response = commands.push(new RequestRunCommand(
+                runId,
+                new RunTask(
+                        task.workItemId(), task.stage(), task.agentRole(), task.repository(), task.instructions())));
+        if (!response.isSuccess()) {
+            throw new IllegalStateException(String.valueOf(response.getResponse()));
+        }
+    }
+
+    @Override
+    public Optional<CodeChange> changes(WorkItemId workItemId) {
+        DomainQueryResponse<RunChanges> response = queries.push(new FindChangesQuery(workItemId));
+        return response.isSuccess()
+                ? Optional.of(new CodeChange(
+                        response.getResponse().baseCommit(), response.getResponse().patch()))
+                : Optional.empty();
+    }
+}

@@ -13,6 +13,7 @@ import dev.asf.workmanagement.api.IntentReceived;
 import dev.asf.workmanagement.api.WorkItemApi;
 import dev.dbos.transact.DBOS;
 import java.util.List;
+import org.albertsanso.commons.query.QueryBus;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -28,8 +29,8 @@ class OrchestratorConfiguration {
 
     @Bean
     DeliveryWorkflow deliveryWorkflow(
-            DBOS dbos, WorkflowInterpreter interpreter, WorkItemApi workItems, RunApi runs) {
-        return new DeliveryWorkflow(dbos, interpreter, workItems, runs);
+            DBOS dbos, QueryBus queries, WorkItemApi workItems, RunApi runs) {
+        return new DeliveryWorkflow(dbos, queries, workItems, runs);
     }
 
     @Bean

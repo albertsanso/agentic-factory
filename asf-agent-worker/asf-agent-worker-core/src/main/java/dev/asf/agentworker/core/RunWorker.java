@@ -31,7 +31,7 @@ public class RunWorker {
     }
 
     /** Returns false if there was nothing to do. */
-    public boolean workOnce() throws InterruptedException {
+    boolean workOnce() throws InterruptedException {
         var claimed = runs.claim();
         if (claimed.isEmpty()) {
             return false;

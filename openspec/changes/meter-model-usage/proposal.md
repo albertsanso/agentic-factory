@@ -21,7 +21,7 @@ None.
 
 ## Impact
 
-- **Affected:** `AnthropicModelProvider`, `LlmGateway`; new `asf-llm-gateway-persistence`.
+- **Affected:** `AnthropicModelProvider`, `CompleteConversationCommandHandler`; new `asf-llm-gateway-persistence`.
 - **Roadmap phase:** 1
 - **Depends on:** nothing
 

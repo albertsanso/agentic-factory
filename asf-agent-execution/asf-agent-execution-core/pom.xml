@@ -12,7 +12,7 @@
   <dependencies>
     <dependency>
       <groupId>dev.asf</groupId>
-      <artifactId>asf-agent-execution-api</artifactId>
+      <artifactId>asf-platform-kernel</artifactId>
     </dependency>
     <dependency>
       <groupId>dev.asf</groupId>
@@ -26,6 +26,10 @@
       <groupId>org.junit.jupiter</groupId>
       <artifactId>junit-jupiter</artifactId>
       <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.albertsanso</groupId>
+      <artifactId>commons-core</artifactId>
     </dependency>
   </dependencies>
 

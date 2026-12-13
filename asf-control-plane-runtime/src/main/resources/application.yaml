@@ -11,6 +11,13 @@ spring:
     password: ${ASF_DB_PASSWORD:asf}
     hikari:
       connection-init-sql: SET idle_in_transaction_session_timeout = '1min'
+  jpa:
+    # Each repository call loads fresh state. A session shared by a whole request would let an update see
+    # what an earlier call in the request loaded, instead of the row it just locked.
+    open-in-view: false
+    hibernate:
+      # Flyway owns the schema; starting fails if an entity does not match it.
+      ddl-auto: validate
   threads:
     virtual:
       enabled: true

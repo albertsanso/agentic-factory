@@ -1,10 +1,10 @@
 package dev.asf.execution.adapter.docker;
 
-import dev.asf.execution.api.Command;
-import dev.asf.execution.api.CommandResult;
-import dev.asf.execution.api.SandboxException;
-import dev.asf.execution.api.SandboxException.Reason;
 import dev.asf.execution.core.ContainerRuntime;
+import dev.asf.execution.core.Program;
+import dev.asf.execution.core.ProgramResult;
+import dev.asf.execution.core.SandboxFailure;
+import dev.asf.execution.core.SandboxFailure.Reason;
 import java.io.IOException;
 import java.lang.ProcessBuilder.Redirect;
 import java.nio.file.Path;
@@ -85,22 +85,22 @@ public class DockerRuntime implements ContainerRuntime {
             processes = ProcessBuilder.startPipeline(List.of(pack, unpack));
             for (var process : processes) {
                 if (!process.waitFor(10, TimeUnit.MINUTES) || process.exitValue() != 0) {
-                    throw new SandboxException(
+                    throw new SandboxFailure(
                             Reason.UNAVAILABLE, "Could not copy the repository; it may not fit in the workspace");
                 }
             }
         } catch (IOException e) {
-            throw new SandboxException(Reason.UNAVAILABLE, "Could not copy the repository", e);
+            throw new SandboxFailure(Reason.UNAVAILABLE, "Could not copy the repository", e);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new SandboxException(Reason.UNAVAILABLE, "Interrupted", e);
+            throw new SandboxFailure(Reason.UNAVAILABLE, "Interrupted", e);
         } finally {
             processes.forEach(Process::destroyForcibly);
         }
     }
 
     @Override
-    public CommandResult run(String name, Command command) {
+    public ProgramResult run(String name, Program command) {
         var seconds = Math.max(1, command.timeout().toSeconds());
         var arguments = new ArrayList<>(List.of(
                 cli, "exec", "-i", "--workdir", WORKSPACE, name, "timeout", "-k", "5", "" + seconds));
@@ -108,11 +108,11 @@ public class DockerRuntime implements ContainerRuntime {
         var output = Processes.run(
                 arguments, Map.of(), command.stdin(), Duration.ofSeconds(seconds).plus(MARGIN), command.maxOutputBytes());
         if (output.exitCode() != 0 && baseCommit(name).isEmpty()) {
-            throw new SandboxException(Reason.LOST, "The sandbox no longer exists");
+            throw new SandboxFailure(Reason.LOST, "The sandbox no longer exists");
         }
         // 124 is what "timeout" returns; 137 means it had to kill the command.
         var timedOut = output.exitCode() == 124 || output.exitCode() == 137;
-        return new CommandResult(output.exitCode(), output.stdout(), output.stderr(), output.truncated(), timedOut);
+        return new ProgramResult(output.exitCode(), output.stdout(), output.stderr(), output.truncated(), timedOut);
     }
 
     @Override
@@ -127,7 +127,7 @@ public class DockerRuntime implements ContainerRuntime {
         command.addAll(List.of(arguments));
         var output = Processes.run(command, Map.of(), null, timeout, 100_000);
         if (output.exitCode() != 0) {
-            throw new SandboxException(
+            throw new SandboxFailure(
                     Reason.UNAVAILABLE, "%s %s failed: %s".formatted(cli, arguments[0], output.stderr().strip()));
         }
         return output.stdout();

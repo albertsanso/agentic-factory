@@ -5,12 +5,15 @@ import dev.asf.agentworker.adapter.mcp.McpToolbox;
 import dev.asf.agentworker.core.Agent;
 import dev.asf.agentworker.core.AgentLimits;
 import dev.asf.agentworker.core.RunWorker;
+import dev.asf.agentworker.core.WorkOnceCommandHandler;
 import dev.asf.llmgateway.client.HttpLlmClient;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.Executors;
+import org.albertsanso.commons.command.SynchronousCommandBus;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -37,7 +40,8 @@ public class AgentWorkerApplication {
                 new McpToolbox(properties.toolGatewayUrl(), properties.toolTimeout()),
                 new AgentLimits(properties.maxModelCalls(), 5, Duration.ofSeconds(2)));
         return new WorkerPool(
-                new RunWorker(runs, agent, executor), executor, properties.concurrency(), properties.pollInterval());
+                new SynchronousCommandBus(List.of(new WorkOnceCommandHandler(new RunWorker(runs, agent, executor)))),
+                executor, properties.concurrency(), properties.pollInterval());
     }
 
     private static RestClient http(URI baseUrl, Duration readTimeout) {

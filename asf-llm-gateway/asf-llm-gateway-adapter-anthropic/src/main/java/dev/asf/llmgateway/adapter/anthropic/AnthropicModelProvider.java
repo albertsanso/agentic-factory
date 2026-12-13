@@ -26,14 +26,14 @@ import com.anthropic.models.beta.messages.BetaToolUseBlock;
 import com.anthropic.models.beta.messages.MessageCreateParams;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
-import dev.asf.llmgateway.api.Completion;
-import dev.asf.llmgateway.api.CompletionRequest;
-import dev.asf.llmgateway.api.LlmException;
-import dev.asf.llmgateway.api.ToolCall;
-import dev.asf.llmgateway.api.ToolSpec;
-import dev.asf.llmgateway.api.Turn;
+import dev.asf.llmgateway.core.Message;
+import dev.asf.llmgateway.core.ModelAnswer;
+import dev.asf.llmgateway.core.ModelFailure;
 import dev.asf.llmgateway.core.ModelProvider;
+import dev.asf.llmgateway.core.ModelRequest;
 import dev.asf.llmgateway.core.ModelRoute;
+import dev.asf.llmgateway.core.OfferedTool;
+import dev.asf.llmgateway.core.RequestedTool;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -52,7 +52,7 @@ public class AnthropicModelProvider implements ModelProvider {
     }
 
     @Override
-    public Completion complete(ModelRoute route, CompletionRequest request) {
+    public ModelAnswer complete(ModelRoute route, ModelRequest request) {
         var message = send(params(route, request));
         var usage = message.usage();
         var inputTokens = usage.inputTokens()
@@ -67,12 +67,12 @@ public class AnthropicModelProvider implements ModelProvider {
                 usage.outputTokens());
         var outcome = outcome(message);
         var replay = replayable(message.content());
-        var toolCalls = outcome == Completion.Outcome.TOOL_CALLS ? toolCalls(replay) : List.<ToolCall>of();
+        var toolCalls = outcome == ModelAnswer.Outcome.TOOL_CALLS ? toolCalls(replay) : List.<RequestedTool>of();
         var text = message.content().stream()
                 .flatMap(block -> block.text().stream())
                 .map(BetaTextBlock::text)
                 .collect(Collectors.joining());
-        return new Completion(
+        return new ModelAnswer(
                 text,
                 toolCalls,
                 json(BetaMessageParam.ofAssistantOfContentBlockParams(
@@ -102,10 +102,10 @@ public class AnthropicModelProvider implements ModelProvider {
         return blocks;
     }
 
-    private static List<ToolCall> toolCalls(List<BetaContentBlock> content) {
+    private static List<RequestedTool> toolCalls(List<BetaContentBlock> content) {
         return content.stream()
                 .flatMap(block -> block.toolUse().stream())
-                .map(call -> new ToolCall(call.id(), call.name(), arguments(call)))
+                .map(call -> new RequestedTool(call.id(), call.name(), arguments(call)))
                 .toList();
     }
 
@@ -115,7 +115,7 @@ public class AnthropicModelProvider implements ModelProvider {
         return arguments == null ? Map.of() : arguments;
     }
 
-    private static MessageCreateParams params(ModelRoute route, CompletionRequest request) {
+    private static MessageCreateParams params(ModelRoute route, ModelRequest request) {
         var schema = BetaJsonOutputFormat.Schema.builder();
         request.outputSchema().forEach((key, value) -> schema.putAdditionalProperty(key, JsonValue.from(value)));
         var params = MessageCreateParams.builder()
@@ -136,7 +136,7 @@ public class AnthropicModelProvider implements ModelProvider {
         return params.build();
     }
 
-    private static BetaTool tool(ToolSpec spec) {
+    private static BetaTool tool(OfferedTool spec) {
         var schema = BetaTool.InputSchema.builder();
         spec.inputSchema().forEach((key, value) -> schema.putAdditionalProperty(key, JsonValue.from(value)));
         return BetaTool.builder()
@@ -148,7 +148,7 @@ public class AnthropicModelProvider implements ModelProvider {
                 .build();
     }
 
-    private static BetaMessageParam message(Turn turn) {
+    private static BetaMessageParam message(Message turn) {
         if (turn.user() != null) {
             return BetaMessageParam.ofUser(turn.user());
         }
@@ -156,7 +156,7 @@ public class AnthropicModelProvider implements ModelProvider {
             try {
                 return ObjectMappers.jsonMapper().readValue(turn.assistant(), BetaMessageParam.class);
             } catch (JsonProcessingException e) {
-                throw new LlmException("An earlier answer in the conversation cannot be read", false, e);
+                throw new ModelFailure("An earlier answer in the conversation cannot be read", false, e);
             }
         }
         return BetaMessageParam.ofUserOfContentBlockParams(turn.toolOutputs().stream()
@@ -187,23 +187,23 @@ public class AnthropicModelProvider implements ModelProvider {
                 | SseException
                 | AnthropicIoException
                 | AnthropicRetryableException e) {
-            throw new LlmException("Claude is temporarily unavailable: " + e.getMessage(), true, e);
+            throw new ModelFailure("Claude is temporarily unavailable: " + e.getMessage(), true, e);
         } catch (AnthropicException e) {
-            throw new LlmException("Claude rejected the request: " + e.getMessage(), false, e);
+            throw new ModelFailure("Claude rejected the request: " + e.getMessage(), false, e);
         }
     }
 
-    private static Completion.Outcome outcome(BetaMessage message) {
+    private static ModelAnswer.Outcome outcome(BetaMessage message) {
         var reason = message.stopReason().orElse(BetaStopReason.END_TURN);
         if (reason.equals(BetaStopReason.REFUSAL)) {
-            return Completion.Outcome.REFUSED;
+            return ModelAnswer.Outcome.REFUSED;
         }
         if (reason.equals(BetaStopReason.MAX_TOKENS) || reason.equals(BetaStopReason.MODEL_CONTEXT_WINDOW_EXCEEDED)) {
-            return Completion.Outcome.TRUNCATED;
+            return ModelAnswer.Outcome.TRUNCATED;
         }
         if (reason.equals(BetaStopReason.TOOL_USE)) {
-            return Completion.Outcome.TOOL_CALLS;
+            return ModelAnswer.Outcome.TOOL_CALLS;
         }
-        return Completion.Outcome.COMPLETED;
+        return ModelAnswer.Outcome.COMPLETED;
     }
 }

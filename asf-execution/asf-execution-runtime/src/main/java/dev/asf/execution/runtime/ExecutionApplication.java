@@ -3,9 +3,18 @@ package dev.asf.execution.runtime;
 import dev.asf.execution.adapter.docker.DockerRuntime;
 import dev.asf.execution.adapter.docker.DockerRuntime.Limits;
 import dev.asf.execution.adapter.docker.GitSourceControl;
+import dev.asf.execution.core.CreateSandboxCommandHandler;
+import dev.asf.execution.core.DestroySandboxCommandHandler;
+import dev.asf.execution.core.FindSandboxChangesQueryHandler;
 import dev.asf.execution.core.Repository;
+import dev.asf.execution.core.RunProgramCommandHandler;
 import dev.asf.execution.core.SandboxService;
 import java.util.HashMap;
+import java.util.List;
+import org.albertsanso.commons.command.CommandBus;
+import org.albertsanso.commons.command.SynchronousCommandBus;
+import org.albertsanso.commons.query.QueryBus;
+import org.albertsanso.commons.query.SynchronousQueryBus;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -19,6 +28,19 @@ public class ExecutionApplication {
         // Before anything else, so that nothing is served if commands would be changed.
         LocaleCheck.requireUtf8(System.getProperty("sun.jnu.encoding"));
         SpringApplication.run(ExecutionApplication.class, args);
+    }
+
+    @Bean
+    CommandBus commandBus(SandboxService sandboxes) {
+        return new SynchronousCommandBus(List.of(
+                new CreateSandboxCommandHandler(sandboxes),
+                new RunProgramCommandHandler(sandboxes),
+                new DestroySandboxCommandHandler(sandboxes)));
+    }
+
+    @Bean
+    QueryBus queryBus(SandboxService sandboxes) {
+        return new SynchronousQueryBus(List.of(new FindSandboxChangesQueryHandler(sandboxes)));
     }
 
     @Bean

@@ -8,12 +8,13 @@ MCP over HTTP at `/mcp`; takes the place of a `rest-api` module.
 
 ## Rules
 
+- Reaches the domain only by pushing commands and queries.
 - Stateless: every request carries the run token and is checked, so an ended run loses its tools at once.
 - Arguments are validated against the tool schema, and a role sees only its own tools.
 
 ## Dependencies
 
-- Uses: `asf-tool-gateway-core`
+- Uses: `asf-tool-gateway-core`, `commons-core`
 - Used by: `asf-tool-gateway-runtime`
 
 ## Tests

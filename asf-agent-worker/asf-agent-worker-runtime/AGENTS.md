@@ -5,7 +5,7 @@ Spring Boot process without a web server.
 ## Contents
 
 - `AgentWorkerApplication`: wiring
-- `WorkerPool`: parallel workers
+- `WorkerPool`: parallel workers; pushes `WorkOnceCommand` in a loop
 - `PromptDirectory`: reads `<role>/prompt.md`
 - `WorkerProperties`: `asf.worker.*`
 

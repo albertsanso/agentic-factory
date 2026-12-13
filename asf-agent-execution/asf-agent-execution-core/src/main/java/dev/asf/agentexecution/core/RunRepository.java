@@ -1,45 +1,37 @@
 package dev.asf.agentexecution.core;
 
-import dev.asf.agentexecution.api.AgentTask;
-import dev.asf.agentexecution.api.CodeChange;
-import dev.asf.agentexecution.api.RunResult;
-import dev.asf.agentexecution.api.StageOutput;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Consumer;
+import java.util.function.Predicate;
 
+/**
+ * Each update loads, changes and stores a run in one transaction, holding a lock on it, and publishes the
+ * events that the run recorded in the same transaction.
+ */
 public interface RunRepository {
 
-    record Claim(RunId runId, int attempt, AgentTask task) {}
+    void insertIfAbsent(Run run);
 
-    record ActiveRun(Claim claim, boolean workspaceOpened) {}
+    Optional<Run> find(RunId id);
 
-    void insertIfAbsent(RunId runId, AgentTask task);
+    Optional<Run> findByTokenHash(String tokenHash);
 
-    /** Fails the runs whose lease expired on their last allowed attempt, and records {@code RunFailed}. */
-    void failExhausted(Instant now, int maxAttempts);
+    /** Returns what {@code change} returns, or false if there is no such run. */
+    boolean update(RunId id, Predicate<Run> change);
 
-    /** Claims a queued run or one with an expired lease, and records {@code RunStarted}. */
-    Optional<Claim> claimNext(Instant now, Instant leaseUntil, int maxAttempts, String tokenHash);
+    /** Updates the oldest run that is queued, or whose lease expired with attempts left. */
+    Optional<Run> updateNextClaimable(Instant now, int maxAttempts, Consumer<Run> change);
+
+    /** Updates every run whose lease expired on its last allowed attempt. */
+    void updateExhausted(Instant now, int maxAttempts, Consumer<Run> change);
 
     /** Outputs of the finished stages of a work item, oldest first. */
-    List<StageOutput> outputs(WorkItemId workItemId);
+    List<StageReport> outputs(WorkItemId workItemId);
 
     /** The changes of the latest finished stage that had any. */
-    Optional<CodeChange> changes(WorkItemId workItemId);
-
-    boolean renew(RunId runId, int attempt, Instant leaseUntil);
-
-    /** The running attempt with this token and an unexpired lease. {@code start} is not filled in. */
-    Optional<ActiveRun> findActive(String tokenHash, Instant now);
-
-    boolean openWorkspace(RunId runId, int attempt);
-
-    /** Empty if the run is finished or was claimed again since. */
-    Optional<Boolean> workspaceOpened(RunId runId, int attempt);
-
-    /** Records the result, the changes if any, and the event, unless the run is finished or was claimed again since. */
-    void finish(RunId runId, int attempt, RunResult result, CodeChange changes);
+    Optional<RunChanges> changes(WorkItemId workItemId);
 }

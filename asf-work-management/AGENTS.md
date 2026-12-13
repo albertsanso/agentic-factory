@@ -8,7 +8,8 @@ Bounded context that owns intents, work items and their lifecycle. Runs inside t
 | --- | --- |
 | [asf-work-management-api](asf-work-management-api/AGENTS.md) | What other projects may call and consume. |
 | [asf-work-management-core](asf-work-management-core/AGENTS.md) | Domain model and use cases of work items. |
-| [asf-work-management-persistence](asf-work-management-persistence/AGENTS.md) | JDBC implementation of `WorkItemRepository`. |
+| [asf-work-management-adapter-api](asf-work-management-adapter-api/AGENTS.md) | Serves `WorkItemApi` in process, through the buses. |
+| [asf-work-management-persistence](asf-work-management-persistence/AGENTS.md) | JPA implementation of `WorkItemRepository`. |
 | [asf-work-management-rest-api](asf-work-management-rest-api/AGENTS.md) | Public HTTP entry point of the factory. |
 
 ## How it fits together

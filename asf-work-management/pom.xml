@@ -13,6 +13,7 @@
   <modules>
     <module>asf-work-management-api</module>
     <module>asf-work-management-core</module>
+    <module>asf-work-management-adapter-api</module>
     <module>asf-work-management-persistence</module>
     <module>asf-work-management-rest-api</module>
   </modules>

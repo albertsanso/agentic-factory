@@ -2,7 +2,11 @@ package dev.asf.toolgateway.mcp;
 
 import dev.asf.agentexecution.api.RunAccess;
 import dev.asf.agentexecution.api.RunGrant;
-import dev.asf.toolgateway.core.ToolGateway;
+import dev.asf.toolgateway.core.CallToolCommand;
+import dev.asf.toolgateway.core.ListToolsQuery;
+import dev.asf.toolgateway.core.MayUseToolQuery;
+import dev.asf.toolgateway.core.ToolDefinition;
+import dev.asf.toolgateway.core.ToolResult;
 import io.modelcontextprotocol.common.McpTransportContext;
 import io.modelcontextprotocol.server.McpServer;
 import io.modelcontextprotocol.server.McpStatelessServerFeatures.SyncToolSpecification;
@@ -19,8 +23,12 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.albertsanso.commons.command.CommandBus;
+import org.albertsanso.commons.query.DomainQueryResponse;
+import org.albertsanso.commons.query.QueryBus;
 
 /**
  * Serves the tools over MCP. Stateless: every request carries the token of its run, so a run that loses its
@@ -35,32 +43,42 @@ public final class McpEndpoint {
 
     private McpEndpoint() {}
 
-    public static HttpServlet servlet(ToolGateway gateway) {
+    public static HttpServlet servlet(CommandBus commands, QueryBus queries) {
         var transport = HttpServletStatelessServerTransport.builder()
                 .messageEndpoint(PATH)
                 .contextExtractor(request -> McpTransportContext.create(Map.of(GRANT, request.getAttribute(GRANT))))
                 .build();
-        var tools = gateway.definitions().stream()
+        DomainQueryResponse<List<ToolDefinition>> definitions = queries.push(new ListToolsQuery());
+        var tools = definitions.getResponse().stream()
                 .map(tool -> new SyncToolSpecification(
                         McpSchema.Tool.builder(tool.name(), tool.inputSchema())
                                 .description(tool.description())
                                 .build(),
-                        (context, request) -> call(gateway, context, request)))
+                        (context, request) -> call(commands, context, request)))
                 .toList();
         McpServer.sync(transport)
                 .serverInfo("asf-tool-gateway", "1")
                 .capabilities(McpSchema.ServerCapabilities.builder().tools(false).build())
                 .validateToolInputs(true)
                 .tools(tools)
-                .addToolFilter((context, tool) -> gateway.allows(grant(context), tool.name()))
+                .addToolFilter((context, tool) -> mayUse(queries, grant(context), tool.name()))
                 .requestTimeout(Duration.ofMinutes(15))
                 .build();
         return transport;
     }
 
-    private static CallToolResult call(ToolGateway gateway, McpTransportContext context, CallToolRequest request) {
+    private static boolean mayUse(QueryBus queries, RunGrant grant, String tool) {
+        DomainQueryResponse<Boolean> response = queries.push(new MayUseToolQuery(grant, tool));
+        return response.isSuccess() && response.getResponse();
+    }
+
+    private static CallToolResult call(CommandBus commands, McpTransportContext context, CallToolRequest request) {
         var arguments = request.arguments() == null ? Map.<String, Object>of() : request.arguments();
-        var result = gateway.call(grant(context), request.name(), arguments);
+        var response = commands.push(new CallToolCommand(grant(context), request.name(), arguments));
+        if (!response.isSuccess()) {
+            throw new IllegalStateException(String.valueOf(response.getResponse()));
+        }
+        var result = (ToolResult) response.getResponse();
         return CallToolResult.builder()
                 .addTextContent(result.text())
                 .isError(result.error())

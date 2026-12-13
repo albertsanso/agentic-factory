@@ -5,6 +5,9 @@ import dev.asf.agentexecution.client.HttpRunAccess;
 import dev.asf.execution.client.HttpSandboxClient;
 import dev.asf.toolgateway.adapter.sandbox.SandboxTools;
 import dev.asf.toolgateway.adapter.sandbox.Workspace;
+import dev.asf.toolgateway.core.CallToolCommandHandler;
+import dev.asf.toolgateway.core.ListToolsQueryHandler;
+import dev.asf.toolgateway.core.MayUseToolQueryHandler;
 import dev.asf.toolgateway.core.ToolGateway;
 import dev.asf.toolgateway.mcp.McpEndpoint;
 import jakarta.servlet.Filter;
@@ -14,6 +17,11 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
+import org.albertsanso.commons.command.CommandBus;
+import org.albertsanso.commons.command.SynchronousCommandBus;
+import org.albertsanso.commons.query.QueryBus;
+import org.albertsanso.commons.query.SynchronousQueryBus;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
@@ -46,8 +54,19 @@ public class ToolGatewayApplication {
     }
 
     @Bean
-    ServletRegistrationBean<HttpServlet> mcpServlet(ToolGateway gateway) {
-        return new ServletRegistrationBean<>(McpEndpoint.servlet(gateway), McpEndpoint.PATH);
+    CommandBus commandBus(ToolGateway gateway) {
+        return new SynchronousCommandBus(List.of(new CallToolCommandHandler(gateway)));
+    }
+
+    @Bean
+    QueryBus queryBus(ToolGateway gateway) {
+        return new SynchronousQueryBus(
+                List.of(new ListToolsQueryHandler(gateway), new MayUseToolQueryHandler(gateway)));
+    }
+
+    @Bean
+    ServletRegistrationBean<HttpServlet> mcpServlet(CommandBus commands, QueryBus queries) {
+        return new ServletRegistrationBean<>(McpEndpoint.servlet(commands, queries), McpEndpoint.PATH);
     }
 
     @Bean

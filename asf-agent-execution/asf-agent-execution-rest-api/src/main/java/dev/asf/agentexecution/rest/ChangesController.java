@@ -1,8 +1,11 @@
 package dev.asf.agentexecution.rest;
 
-import dev.asf.agentexecution.api.RunApi;
+import dev.asf.agentexecution.core.FindChangesQuery;
+import dev.asf.agentexecution.core.RunChanges;
 import dev.asf.platform.kernel.WorkItemId;
 import java.util.UUID;
+import org.albertsanso.commons.query.DomainQueryResponse;
+import org.albertsanso.commons.query.QueryBus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -12,18 +15,19 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 public class ChangesController {
 
-    private final RunApi runs;
+    private final QueryBus queries;
 
-    public ChangesController(RunApi runs) {
-        this.runs = runs;
+    public ChangesController(QueryBus queries) {
+        this.queries = queries;
     }
 
     @GetMapping(path = "/work-items/{id}/changes", produces = "text/x-diff;charset=UTF-8")
     public ResponseEntity<String> changes(@PathVariable UUID id) {
-        return runs.changes(new WorkItemId(id))
-                .map(c -> ResponseEntity.ok()
-                        .header("X-Base-Commit", c.baseCommit())
-                        .body(c.patch()))
-                .orElseGet(() -> ResponseEntity.notFound().build());
+        DomainQueryResponse<RunChanges> response = queries.push(new FindChangesQuery(new WorkItemId(id)));
+        if (!response.isSuccess()) {
+            return ResponseEntity.notFound().build();
+        }
+        var changes = response.getResponse();
+        return ResponseEntity.ok().header("X-Base-Commit", changes.baseCommit()).body(changes.patch());
     }
 }

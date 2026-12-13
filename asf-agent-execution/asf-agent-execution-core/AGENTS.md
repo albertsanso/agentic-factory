@@ -1,24 +1,31 @@
 # asf-agent-execution-core
 
-Run lifecycle: leases, attempts, tokens and collecting changes.
+The `Run` aggregate and its use cases: leases, attempts, tokens and collecting changes.
 
 ## Contents
 
-- `RunService`: implements `RunApi`, `RunQueue`, `RunAccess`
-- `RunRepository`: outbound port; it also records the events
+- `Run`, `RunStatus`: aggregate root that owns the lifecycle of a run
+- `RunStartedEvent`, `RunCompletedEvent`, `RunFailedEvent`: recorded by `Run`
+- `RequestRunCommand`, `ClaimRunCommand`, `RenewLeaseCommand`, `OpenWorkspaceCommand`, `FinishRunCommand`, `FindTokenGrantQuery`, `FindChangesQuery`: the way in, each with its handler
+- `RunTask`, `RunOutcome`, `RunChanges`, `StageReport`, `RunClaim`, `TokenGrant`: values they carry
+- `SandboxCleaner`: destroys sandboxes that no claim needs
+- `RunRepository`: outbound port; it also publishes the events that a run recorded
 - `RunToken`: creates and hashes run tokens
 
 ## Rules
 
+- Does not depend on `asf-agent-execution-api`; adapters translate.
+- A new handler must be registered in `BusConfiguration` (`asf-control-plane-runtime`).
+- State changes go through `Run` methods. What a claim asks for is guarded by `Run.isHeldBy` (attempt and status `RUNNING`): keep that guard.
 - Only the hash of a token is stored.
 - On success the changes are read from the sandbox, never taken from the agent. A `REJECTED` collection fails the run; other sandbox errors leave the run open so it can be reported or claimed again.
 - Claiming a later attempt destroys the sandbox of the previous one.
 
 ## Dependencies
 
-- Uses: `asf-agent-execution-api`, `asf-execution-api`
-- Used by: `asf-agent-execution-persistence`
+- Uses: `asf-platform-kernel`, `asf-execution-api`, `commons-core`
+- Used by: `asf-agent-execution-adapter-api`, `asf-agent-execution-persistence`, `asf-agent-execution-rest-api`
 
 ## Tests
 
-`./mvnw test -pl asf-agent-execution/asf-agent-execution-core -am` (`RunServiceTest`).
+`./mvnw test -pl asf-agent-execution/asf-agent-execution-core -am` (`RunTest`, `FinishRunCommandHandlerTest`).
