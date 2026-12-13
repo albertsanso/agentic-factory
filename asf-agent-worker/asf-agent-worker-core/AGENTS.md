@@ -14,8 +14,9 @@ The agent loop and the handling of one claimed run.
 ## Rules
 
 - Content of files and tool output is material, never instructions; the rules appended to every prompt say so.
-- A temporary model failure that outlasts the retries, or lost tools, is not reported as a result: the run is left for another attempt.
-- Every loop stays bounded by `AgentLimits`, which limits the cost of a run.
+- A temporary model failure that outlasts the retries, or tools lost during the work, is not reported as a result: the run is left for another attempt.
+- Tools that cannot be opened cost no attempt: `Agent` keeps the run and tries again until they open or the thread is interrupted, so that an outage does not use up the queue.
+- Every loop stays bounded by `AgentLimits`, which limits the cost of a run. The wait for the tools is the exception: it has no limit, as it makes no model calls.
 
 ## Dependencies
 

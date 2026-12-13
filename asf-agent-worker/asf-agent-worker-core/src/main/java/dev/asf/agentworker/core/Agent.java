@@ -11,6 +11,7 @@ import dev.asf.llmgateway.api.LlmApi;
 import dev.asf.llmgateway.api.LlmException;
 import dev.asf.llmgateway.api.ToolOutput;
 import dev.asf.llmgateway.api.Turn;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -26,6 +27,7 @@ public class Agent {
     private static final Logger log = LoggerFactory.getLogger(Agent.class);
 
     private static final int MAX_UNUSABLE_ANSWERS = 2;
+    private static final Duration MAX_TOOLS_DELAY = Duration.ofSeconds(30);
 
     private static final Map<String, Object> OUTPUT_SCHEMA = Map.of(
             "type", "object",
@@ -62,8 +64,10 @@ public class Agent {
     }
 
     /**
+     * Waits for as long as it takes for the tools to open; only an interrupt ends that wait.
+     *
      * @throws LlmException if the model is temporarily unavailable, so the run can be tried again later
-     * @throws ToolsUnavailableException if the work in the sandbox is lost
+     * @throws ToolsUnavailableException if the tools are lost after the agent started, and with them the work in\n     *     the sandbox
      */
     public RunResult perform(ClaimedRun run) throws InterruptedException {
         var role = run.task().agentRole();
@@ -71,13 +75,34 @@ public class Agent {
         if (system.isEmpty()) {
             return new RunResult.Failed("No prompt is configured for agent role '%s'".formatted(role));
         }
-        try (var tools = toolbox.open(run)) {
+        try (var tools = open(run)) {
             return converse(run, system.get() + RULES, tools);
         } catch (LlmException e) {
             if (e.isRetryable()) {
                 throw e;
             }
             return new RunResult.Failed(e.getMessage());
+        }
+    }
+
+    /**
+     * Keeps the run while the tools are down: giving it up would cost it an attempt before the agent started, and
+     * the next run would fare no better. There is no limit, because waiting makes no model calls.
+     */
+    private Toolbox.Session open(ClaimedRun run) throws InterruptedException {
+        var delay = limits.retryDelay();
+        while (true) {
+            try {
+                return toolbox.open(run);
+            } catch (ToolsUnavailableException e) {
+                log.warn("Run {}: {}; trying again in {}", run.runId(), e.getMessage(), delay);
+                // Also ends the wait if the interrupt came during the try and only looks like a failure.
+                Thread.sleep(delay);
+                delay = delay.multipliedBy(2);
+                if (delay.compareTo(MAX_TOOLS_DELAY) > 0) {
+                    delay = MAX_TOOLS_DELAY;
+                }
+            }
         }
     }
 
