@@ -1,13 +1,13 @@
 package dev.asf.agentexecution.core.application.finishrun;
 
-import dev.asf.agentexecution.core.Run;
-import dev.asf.agentexecution.core.RunChanges;
-import dev.asf.agentexecution.core.RunOutcome;
 import dev.asf.agentexecution.core.RunRepository;
-import dev.asf.agentexecution.core.RunStatus;
-import dev.asf.agentexecution.core.RunTask;
 import dev.asf.agentexecution.core.SandboxCleaner;
-import dev.asf.agentexecution.core.StageReport;
+import dev.asf.agentexecution.core.model.Run;
+import dev.asf.agentexecution.core.model.RunChanges;
+import dev.asf.agentexecution.core.model.RunOutcome;
+import dev.asf.agentexecution.core.model.RunStatus;
+import dev.asf.agentexecution.core.model.RunTask;
+import dev.asf.agentexecution.core.model.StageReport;
 import dev.asf.execution.api.ChangeSet;
 import dev.asf.execution.api.Command;
 import dev.asf.execution.api.CommandResult;

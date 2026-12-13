@@ -1,7 +1,7 @@
 package dev.asf.agentexecution.persistence;
 
-import dev.asf.agentexecution.core.RunChanges;
-import dev.asf.agentexecution.core.StageReport;
+import dev.asf.agentexecution.core.model.RunChanges;
+import dev.asf.agentexecution.core.model.StageReport;
 import jakarta.persistence.LockModeType;
 import java.time.Instant;
 import java.util.List;
@@ -50,13 +50,13 @@ interface RunRepositoryHelper extends JpaRepository<RunJPA, UUID> {
     List<RunJPA> findExhaustedForUpdate(Instant now, int maxAttempts);
 
     @Query("""
-            select new dev.asf.agentexecution.core.StageReport(r.stage, r.agentRole, r.output) from RunJPA r
+            select new dev.asf.agentexecution.core.model.StageReport(r.stage, r.agentRole, r.output) from RunJPA r
             where r.workItemId = :workItemId and r.status = SUCCEEDED
             order by r.requestedAt""")
     List<StageReport> findOutputs(UUID workItemId);
 
     @Query("""
-            select new dev.asf.agentexecution.core.RunChanges(r.baseCommit, r.patch) from RunJPA r
+            select new dev.asf.agentexecution.core.model.RunChanges(r.baseCommit, r.patch) from RunJPA r
             where r.workItemId = :workItemId and r.status = SUCCEEDED and r.patch is not null
             order by r.requestedAt desc limit 1""")
     Optional<RunChanges> findLatestChanges(UUID workItemId);

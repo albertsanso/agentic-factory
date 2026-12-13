@@ -1,5 +1,8 @@
 package dev.asf.agentexecution.core;
 
+import dev.asf.agentexecution.core.model.Run;
+import dev.asf.agentexecution.core.model.RunChanges;
+import dev.asf.agentexecution.core.model.StageReport;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
 import java.time.Instant;

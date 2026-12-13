@@ -2,6 +2,9 @@ package dev.asf.toolgateway.core;
 
 import dev.asf.agentexecution.api.RunGrant;
 import dev.asf.platform.kernel.RunId;
+import dev.asf.toolgateway.core.model.ToolDefinition;
+import dev.asf.toolgateway.core.model.ToolPolicy;
+import dev.asf.toolgateway.core.model.ToolResult;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;

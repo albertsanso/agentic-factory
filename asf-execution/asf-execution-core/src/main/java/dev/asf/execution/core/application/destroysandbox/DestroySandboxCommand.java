@@ -1,6 +1,6 @@
 package dev.asf.execution.core.application.destroysandbox;
 
-import dev.asf.execution.core.SandboxKey;
+import dev.asf.execution.core.model.SandboxKey;
 import java.time.ZonedDateTime;
 import java.util.UUID;
 import org.albertsanso.commons.command.DomainCommand;

@@ -1,7 +1,7 @@
 package dev.asf.llmgateway.core.application.completeconversation;
 
-import dev.asf.llmgateway.core.ModelAnswer;
-import dev.asf.llmgateway.core.ModelRequest;
+import dev.asf.llmgateway.core.model.ModelAnswer;
+import dev.asf.llmgateway.core.model.ModelRequest;
 import java.time.ZonedDateTime;
 import java.util.UUID;
 import org.albertsanso.commons.command.DomainCommand;

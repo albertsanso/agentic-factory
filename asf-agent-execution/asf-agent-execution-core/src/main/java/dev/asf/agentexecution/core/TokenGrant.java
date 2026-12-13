@@ -1,5 +1,6 @@
 package dev.asf.agentexecution.core;
 
+import dev.asf.agentexecution.core.model.RunChanges;
 import dev.asf.platform.kernel.RunId;
 
 /** What a run token stands for. {@code start} holds the changes of the earlier stages, or is null. */

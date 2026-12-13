@@ -1,9 +1,9 @@
 package dev.asf.agentexecution.persistence;
 
-import dev.asf.agentexecution.core.Run;
-import dev.asf.agentexecution.core.RunChanges;
-import dev.asf.agentexecution.core.RunOutcome;
-import dev.asf.agentexecution.core.RunTask;
+import dev.asf.agentexecution.core.model.Run;
+import dev.asf.agentexecution.core.model.RunChanges;
+import dev.asf.agentexecution.core.model.RunOutcome;
+import dev.asf.agentexecution.core.model.RunTask;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
 import java.util.function.Function;

@@ -1,7 +1,7 @@
 package dev.asf.toolgateway.core.application.listtools;
 
-import dev.asf.toolgateway.core.ToolDefinition;
 import dev.asf.toolgateway.core.ToolGateway;
+import dev.asf.toolgateway.core.model.ToolDefinition;
 import java.util.List;
 import org.albertsanso.commons.query.DomainQueryHandler;
 import org.albertsanso.commons.query.DomainQueryResponse;

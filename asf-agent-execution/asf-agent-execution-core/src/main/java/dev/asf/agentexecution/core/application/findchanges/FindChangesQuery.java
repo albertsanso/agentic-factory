@@ -1,6 +1,6 @@
 package dev.asf.agentexecution.core.application.findchanges;
 
-import dev.asf.agentexecution.core.RunChanges;
+import dev.asf.agentexecution.core.model.RunChanges;
 import dev.asf.platform.kernel.WorkItemId;
 import java.time.ZonedDateTime;
 import java.util.UUID;

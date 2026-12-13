@@ -1,10 +1,10 @@
 package dev.asf.execution.adapter.docker;
 
 import dev.asf.execution.core.ContainerRuntime;
-import dev.asf.execution.core.Program;
-import dev.asf.execution.core.ProgramResult;
 import dev.asf.execution.core.SandboxFailure;
 import dev.asf.execution.core.SandboxFailure.Reason;
+import dev.asf.execution.core.model.Program;
+import dev.asf.execution.core.model.ProgramResult;
 import java.io.IOException;
 import java.lang.ProcessBuilder.Redirect;
 import java.nio.file.Path;

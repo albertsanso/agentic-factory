@@ -2,9 +2,9 @@ package dev.asf.llmgateway.rest;
 
 import dev.asf.llmgateway.api.Completion;
 import dev.asf.llmgateway.api.CompletionRequest;
-import dev.asf.llmgateway.core.ModelAnswer;
 import dev.asf.llmgateway.core.ModelFailure;
 import dev.asf.llmgateway.core.application.completeconversation.CompleteConversationCommand;
+import dev.asf.llmgateway.core.model.ModelAnswer;
 import org.albertsanso.commons.command.CommandBus;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;

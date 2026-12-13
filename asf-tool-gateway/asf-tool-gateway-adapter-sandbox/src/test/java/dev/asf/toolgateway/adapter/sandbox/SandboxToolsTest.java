@@ -10,7 +10,7 @@ import dev.asf.execution.api.SandboxException;
 import dev.asf.execution.api.SandboxId;
 import dev.asf.execution.api.SandboxSpec;
 import dev.asf.platform.kernel.RunId;
-import dev.asf.toolgateway.core.ToolResult;
+import dev.asf.toolgateway.core.model.ToolResult;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;

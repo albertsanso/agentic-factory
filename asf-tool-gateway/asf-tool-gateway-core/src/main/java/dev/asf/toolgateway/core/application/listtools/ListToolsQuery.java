@@ -1,6 +1,6 @@
 package dev.asf.toolgateway.core.application.listtools;
 
-import dev.asf.toolgateway.core.ToolDefinition;
+import dev.asf.toolgateway.core.model.ToolDefinition;
 import java.time.ZonedDateTime;
 import java.util.UUID;
 import org.albertsanso.commons.query.DomainQuery;

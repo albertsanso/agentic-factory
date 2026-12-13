@@ -1,7 +1,7 @@
 package dev.asf.agentexecution.core.application.findchanges;
 
-import dev.asf.agentexecution.core.RunChanges;
 import dev.asf.agentexecution.core.RunRepository;
+import dev.asf.agentexecution.core.model.RunChanges;
 import org.albertsanso.commons.query.DomainQueryHandler;
 import org.albertsanso.commons.query.DomainQueryResponse;
 

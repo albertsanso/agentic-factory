@@ -1,6 +1,6 @@
 package dev.asf.agentexecution.persistence;
 
-import dev.asf.agentexecution.core.RunStatus;
+import dev.asf.agentexecution.core.model.RunStatus;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;

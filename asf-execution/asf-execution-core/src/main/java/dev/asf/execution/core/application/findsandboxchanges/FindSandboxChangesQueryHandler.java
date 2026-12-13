@@ -1,7 +1,7 @@
 package dev.asf.execution.core.application.findsandboxchanges;
 
-import dev.asf.execution.core.Changes;
 import dev.asf.execution.core.SandboxService;
+import dev.asf.execution.core.model.Changes;
 import org.albertsanso.commons.query.DomainQueryHandler;
 import org.albertsanso.commons.query.DomainQueryResponse;
 

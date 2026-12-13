@@ -21,7 +21,7 @@ public class RunFailedEvent extends DomainEvent {
         this.reason = reason;
     }
 
-    static RunFailedEvent of(RunId runId, WorkItemId workItemId, String stage, String reason) {
+    public static RunFailedEvent of(RunId runId, WorkItemId workItemId, String stage, String reason) {
         return new RunFailedEvent(runId, workItemId, stage, reason);
     }
 

@@ -1,6 +1,6 @@
 package dev.asf.workmanagement.persistence;
 
-import dev.asf.workmanagement.core.WorkItemStatus;
+import dev.asf.workmanagement.core.model.WorkItemStatus;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;

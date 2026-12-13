@@ -1,0 +1,123 @@
+package dev.asf.agentexecution.core.model;
+
+import dev.asf.agentexecution.core.RunCompletedEvent;
+import dev.asf.agentexecution.core.RunFailedEvent;
+import dev.asf.agentexecution.core.RunStartedEvent;
+import dev.asf.platform.kernel.RunId;
+import dev.asf.platform.kernel.WorkItemId;
+import java.time.Instant;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class RunTest {
+
+    private static final int MAX_ATTEMPTS = 2;
+    private static final Instant NOW = Instant.parse("2026-01-01T00:00:00Z");
+    private static final Instant LEASE = NOW.plusSeconds(60);
+    private static final Instant EXPIRED = LEASE.plusSeconds(1);
+    private static final RunTask TASK =
+            new RunTask(new WorkItemId(new UUID(0, 2)), "implement", "coder", "demo", "Do it");
+
+    private final Run run = Run.createNew(new RunId(new UUID(0, 1)), TASK);
+
+    @Test
+    void aNewRunWaitsInTheQueueWithoutEvents() {
+        assertEquals(RunStatus.QUEUED, run.status());
+        assertEquals(0, run.attempt());
+        assertFalse(run.hasEvents());
+    }
+
+    @Test
+    void aClaimStartsAnAttempt() {
+        claim(NOW);
+
+        assertEquals(RunStatus.RUNNING, run.status());
+        assertTrue(run.isHeldBy(1));
+        assertTrue(run.isActive(LEASE));
+        assertFalse(run.isActive(EXPIRED));
+        var event = assertInstanceOf(RunStartedEvent.class, run.getEvents().getFirst());
+        assertEquals(run.id(), event.runId());
+        assertEquals(TASK.workItemId(), event.workItemId());
+        assertEquals("implement", event.stage());
+        assertEquals(1, event.attempt());
+    }
+
+    @Test
+    void aRunWithAValidLeaseCannotBeClaimed() {
+        claim(NOW);
+
+        assertThrows(IllegalStateException.class, () -> claim(LEASE));
+    }
+
+    @Test
+    void aNewClaimReplacesAnExpiredOne() {
+        claim(NOW);
+        run.openWorkspace(1);
+
+        run.claim(EXPIRED, EXPIRED.plusSeconds(60), MAX_ATTEMPTS, "second");
+
+        assertEquals("second", run.tokenHash());
+        assertFalse(run.workspaceOpened());
+        var recorded = run.getEvents().size();
+        assertFalse(run.renew(1, EXPIRED));
+        assertFalse(run.openWorkspace(1));
+        assertFalse(run.finish(1, new RunOutcome.Succeeded("late", "stale"), null));
+        assertEquals(RunStatus.RUNNING, run.status());
+        assertEquals(recorded, run.getEvents().size());
+        assertTrue(run.renew(2, EXPIRED.plusSeconds(90)));
+        assertEquals(EXPIRED.plusSeconds(90), run.leaseUntil());
+    }
+
+    @Test
+    void givesUpOnlyAfterTheLastAttemptExpired() {
+        claim(NOW);
+        assertThrows(IllegalStateException.class, () -> run.giveUp(EXPIRED, MAX_ATTEMPTS));
+        run.claim(EXPIRED, EXPIRED.plusSeconds(60), MAX_ATTEMPTS, "second");
+        assertThrows(IllegalStateException.class, () -> run.giveUp(EXPIRED, MAX_ATTEMPTS));
+        var later = EXPIRED.plusSeconds(61);
+        assertThrows(IllegalStateException.class, () -> claim(later));
+
+        run.giveUp(later, MAX_ATTEMPTS);
+
+        assertEquals(RunStatus.FAILED, run.status());
+        var event = assertInstanceOf(RunFailedEvent.class, run.getEvents().getLast());
+        assertEquals("The agent worker stopped responding on all 2 attempts", event.reason());
+    }
+
+    @Test
+    void successKeepsTheChangesAndEndsTheClaim() {
+        claim(NOW);
+        var changes = new RunChanges("abc", "diff");
+
+        assertTrue(run.finish(1, new RunOutcome.Succeeded("s", "o"), changes));
+
+        assertEquals(RunStatus.SUCCEEDED, run.status());
+        assertEquals(changes, run.changes());
+        assertNull(run.leaseUntil());
+        assertFalse(run.isActive(NOW));
+        assertInstanceOf(RunCompletedEvent.class, run.getEvents().getLast());
+        assertFalse(run.finish(1, new RunOutcome.Failed("again"), null));
+        assertEquals(2, run.getEvents().size());
+    }
+
+    @Test
+    void aReportedFailureEndsTheRunAtOnce() {
+        claim(NOW);
+
+        run.finish(1, new RunOutcome.Failed("Which service?"), null);
+
+        assertEquals(RunStatus.FAILED, run.status());
+        var event = assertInstanceOf(RunFailedEvent.class, run.getEvents().getLast());
+        assertEquals("Which service?", event.reason());
+    }
+
+    private void claim(Instant now) {
+        run.claim(now, now.plusSeconds(60), MAX_ATTEMPTS, "first");
+    }
+}

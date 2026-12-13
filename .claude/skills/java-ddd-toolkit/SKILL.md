@@ -46,6 +46,8 @@ In a Maven multi-module project the domain + application layer is the `-core` mo
 
 **Package rule: commands, queries and their handlers live in `application`, one subpackage per use case.** In the `-core` module (or the domain + application layer of a single module), every `*Command`, `*CommandHandler`, `*Query` and `*QueryHandler` goes in `<core base package>.application.<use case>`. The use case is the message name without its suffix, in lower case: `RenameClubCommand` and `RenameClubCommandHandler` are alone in `application.renameclub`, `FindClubByIdQuery` and `FindClubByIdQueryHandler` in `application.findclubbyid`. Never put two pairs in one subpackage, or a pair directly in `application` or the base package. Details: [references/application.md](references/application.md#packages).
 
+**Package rule: entities and value objects live in `model`.** In the `-core` module (or the domain layer of a single module), every aggregate, entity and value object, with the enums and sealed types that describe their state, goes in the `model` subpackage: `<core base package>.model`. Repository interfaces and other ports, domain services, events, exceptions and read models are not entities or value objects and stay out of it. Details: [references/domain.md](references/domain.md#layout).
+
 **Access rule: whatever drives the domain goes through the buses.** An inbound adapter pushes a command to change something and a query to read something. It never calls an application service, domain service, handler, aggregate or repository.
 
 | Module | May use from its own `-core` |
@@ -77,6 +79,7 @@ None of these show up at compile time.
 
 ## 5. Before you finish
 
+- Each entity and value object is in `model`.
 - Each command or query and its handler are together, and alone as a pair, in `application.<use case>`.
 - Each new command or query has exactly one handler, and the bus can find it: there is a test that pushes it through a real bus, or the application was started.
 - No inbound adapter uses more of `-core` than commands, queries and read models, and `-core` implements no `-api` interface. Run the check in [references/application.md](references/application.md#check-the-access-rule).

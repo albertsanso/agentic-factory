@@ -1,7 +1,7 @@
 package dev.asf.workmanagement.persistence;
 
 import dev.asf.platform.kernel.WorkItemId;
-import dev.asf.workmanagement.core.WorkItem;
+import dev.asf.workmanagement.core.model.WorkItem;
 import java.util.function.Function;
 import org.springframework.stereotype.Component;
 

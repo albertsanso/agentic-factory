@@ -1,9 +1,9 @@
 package dev.asf.agentexecution.core.application.finishrun;
 
-import dev.asf.agentexecution.core.RunChanges;
-import dev.asf.agentexecution.core.RunOutcome;
 import dev.asf.agentexecution.core.RunRepository;
 import dev.asf.agentexecution.core.SandboxCleaner;
+import dev.asf.agentexecution.core.model.RunChanges;
+import dev.asf.agentexecution.core.model.RunOutcome;
 import dev.asf.execution.api.SandboxApi;
 import dev.asf.execution.api.SandboxException;
 import dev.asf.execution.api.SandboxException.Reason;

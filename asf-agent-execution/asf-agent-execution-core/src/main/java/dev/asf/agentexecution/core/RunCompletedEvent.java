@@ -19,7 +19,7 @@ public class RunCompletedEvent extends DomainEvent {
         this.stage = stage;
     }
 
-    static RunCompletedEvent of(RunId runId, WorkItemId workItemId, String stage) {
+    public static RunCompletedEvent of(RunId runId, WorkItemId workItemId, String stage) {
         return new RunCompletedEvent(runId, workItemId, stage);
     }
 

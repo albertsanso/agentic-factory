@@ -1,6 +1,8 @@
 package dev.asf.toolgateway.core;
 
 import dev.asf.agentexecution.api.RunGrant;
+import dev.asf.toolgateway.core.model.ToolDefinition;
+import dev.asf.toolgateway.core.model.ToolResult;
 import java.util.Map;
 
 public interface Tool {

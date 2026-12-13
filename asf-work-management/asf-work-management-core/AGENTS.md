@@ -4,6 +4,7 @@ Domain model and use cases of work items.
 
 ## Contents
 
+- Package `model`: `Intent`, `WorkItem`, `WorkItemStatus` (entities and value objects)
 - `WorkItem`: aggregate root that owns the lifecycle
 - `Intent`: entity, what a requester asked for; never changes
 - `IntentReceivedEvent`: recorded by a new `WorkItem`

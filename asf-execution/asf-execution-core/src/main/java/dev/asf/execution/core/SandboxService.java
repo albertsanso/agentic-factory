@@ -1,6 +1,11 @@
 package dev.asf.execution.core;
 
 import dev.asf.execution.core.SandboxFailure.Reason;
+import dev.asf.execution.core.model.Changes;
+import dev.asf.execution.core.model.Program;
+import dev.asf.execution.core.model.ProgramResult;
+import dev.asf.execution.core.model.Repository;
+import dev.asf.execution.core.model.SandboxKey;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;

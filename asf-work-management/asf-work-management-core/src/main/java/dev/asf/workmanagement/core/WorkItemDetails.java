@@ -1,6 +1,8 @@
 package dev.asf.workmanagement.core;
 
 import dev.asf.platform.kernel.WorkItemId;
+import dev.asf.workmanagement.core.model.WorkItem;
+import dev.asf.workmanagement.core.model.WorkItemStatus;
 
 /** {@code stage} is null until the first stage starts; {@code blockedReason} is set only when blocked. */
 public record WorkItemDetails(

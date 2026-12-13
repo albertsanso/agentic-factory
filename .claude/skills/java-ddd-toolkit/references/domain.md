@@ -23,6 +23,12 @@ One module holds the model and the use cases, split by bounded context:
 <base>.application.<context>.<verb>.dto   read models
 ```
 
+In a Maven multi-module project, where one `-core` module holds one context, the same rule drops the `domain` and context segments: entities and value objects go in `<core base package>.model` (`dev.acme.billing.core.model`), next to the `application` subpackage.
+
+Only entities, value objects and their enums and sealed types go in `model`. A type with identity or one defined by its values belongs there; a port, service, event, exception, utility with only static methods or read model does not.
+
+What `model` calls in another package, such as an event factory, has to be `public`, and so does what other packages call on it.
+
 ## Aggregates
 
 ```java

@@ -1,5 +1,7 @@
 package dev.asf.execution.core;
 
+import dev.asf.execution.core.model.Program;
+import dev.asf.execution.core.model.ProgramResult;
 import java.nio.file.Path;
 import java.util.Optional;
 

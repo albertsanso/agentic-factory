@@ -21,7 +21,7 @@ public class RunStartedEvent extends DomainEvent {
         this.attempt = attempt;
     }
 
-    static RunStartedEvent of(RunId runId, WorkItemId workItemId, String stage, int attempt) {
+    public static RunStartedEvent of(RunId runId, WorkItemId workItemId, String stage, int attempt) {
         return new RunStartedEvent(runId, workItemId, stage, attempt);
     }
 

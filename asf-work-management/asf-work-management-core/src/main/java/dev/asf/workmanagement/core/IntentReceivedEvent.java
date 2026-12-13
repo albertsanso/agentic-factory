@@ -14,7 +14,7 @@ public class IntentReceivedEvent extends DomainEvent {
         this.workItemId = workItemId;
     }
 
-    static IntentReceivedEvent of(WorkItemId workItemId) {
+    public static IntentReceivedEvent of(WorkItemId workItemId) {
         return new IntentReceivedEvent(workItemId);
     }
 

@@ -1,6 +1,6 @@
 package dev.asf.workmanagement.persistence;
 
-import dev.asf.workmanagement.core.Intent;
+import dev.asf.workmanagement.core.model.Intent;
 import java.util.function.Function;
 import org.springframework.stereotype.Component;
 

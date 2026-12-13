@@ -1,6 +1,8 @@
 package dev.asf.workmanagement.core;
 
 import dev.asf.platform.kernel.WorkItemId;
+import dev.asf.workmanagement.core.model.Intent;
+import dev.asf.workmanagement.core.model.WorkItem;
 import java.util.Optional;
 import java.util.function.Consumer;
 

@@ -4,6 +4,7 @@ The agent loop and the handling of one claimed run.
 
 ## Contents
 
+- Package `model`: `AgentLimits` (entities and value objects)
 - `Agent`: model calls, tool calls, structured answer (`done` or `blocked`)
 - `WorkOnceCommand` and its handler: the way in; in the `application.<use case>` package
 - `RunWorker`: claims, renews the lease, reports

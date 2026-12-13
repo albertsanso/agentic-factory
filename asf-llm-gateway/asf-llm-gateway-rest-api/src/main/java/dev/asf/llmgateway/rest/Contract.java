@@ -4,11 +4,11 @@ import dev.asf.llmgateway.api.Completion;
 import dev.asf.llmgateway.api.CompletionRequest;
 import dev.asf.llmgateway.api.ToolCall;
 import dev.asf.llmgateway.api.Turn;
-import dev.asf.llmgateway.core.Message;
-import dev.asf.llmgateway.core.ModelAnswer;
-import dev.asf.llmgateway.core.ModelRequest;
-import dev.asf.llmgateway.core.OfferedTool;
-import dev.asf.llmgateway.core.ToolReply;
+import dev.asf.llmgateway.core.model.Message;
+import dev.asf.llmgateway.core.model.ModelAnswer;
+import dev.asf.llmgateway.core.model.ModelRequest;
+import dev.asf.llmgateway.core.model.OfferedTool;
+import dev.asf.llmgateway.core.model.ToolReply;
 
 /** Translates between the published types that clients use and those of the domain. */
 final class Contract {
