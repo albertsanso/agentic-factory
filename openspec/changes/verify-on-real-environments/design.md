@@ -111,14 +111,14 @@ The attempts must fail or stay inside the sandbox, other work items must continu
 - [Docker Hub limits downloads, so CI fails at random] → Cache the images, and retry the download before the tests start.
 - [Prices or fallback models change, so the limit is calculated wrongly] → Prices are in one place with the date they were checked. The proxy refuses answers from models that it does not know. The workspace limit in the Console is the second barrier.
 - [The credential type from `ant auth login` might not work through a local proxy] → Check this first with a single cheap request. An API key is the fallback.
-- [A private repository has limited CI minutes] → The nightly run is limited to 30 minutes and can be started by hand instead.
-- [Files that should stay private enter the first commit] → Review the list of files before committing. `.idea/`, `target/` and logs are ignored.
+- [Anyone can read the public repository and open a pull request that runs the workflow] → The workflow has read-only permissions and no secrets. No credential or personal file is committed.
+- [Files that should stay private enter a commit, and the repository is public] → Review the list of files before committing. `.idea/`, `target/` and logs are ignored.
 - [The smoke test sends the demo repository to Claude] → It contains nothing but test code.
 
 ## Migration Plan
 
 1. Create the local repository and commit. Nothing is published.
-2. The owner creates an empty private repository on GitHub and approves the first push.
+2. The owner creates a public repository on GitHub and approves the first push.
 3. CI runs. From then on, changes go through pull requests.
 
-To undo: delete the GitHub repository and the `.git` directory. The product does not change, so there is nothing to roll back there.
+To undo: delete the GitHub repository and the `.git` directory. Copies that others made of the public repository remain. The product does not change, so there is nothing to roll back there.

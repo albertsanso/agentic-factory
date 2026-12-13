@@ -34,6 +34,13 @@ systemctl --user start podman.socket
 export DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock TESTCONTAINERS_RYUK_DISABLED=true
 ```
 
+The sandbox and end-to-end tests use `docker` if it is installed, otherwise `podman`. Set `ASF_CONTAINER_CLI` to force one of them.
+
+| Container tool | Tested where |
+| --- | --- |
+| Docker | [GitHub Actions](.github/workflows/build.yml) on Ubuntu 24.04, on every push and pull request |
+| Rootless Podman | On a development machine, by hand; CI does not run it |
+
 ## Add a repository
 
 List the repositories that agents may work on in [config/repositories.yaml](config/repositories.yaml):
