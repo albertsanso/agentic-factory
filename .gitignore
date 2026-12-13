@@ -1,0 +1,12 @@
+# Build output
+target/
+
+# IDE files
+.idea/
+*.iml
+
+# Logs
+*.log
+logs/
+hs_err_pid*
+replay_pid*

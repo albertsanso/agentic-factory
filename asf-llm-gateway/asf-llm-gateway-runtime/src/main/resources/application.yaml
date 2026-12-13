@@ -1,0 +1,17 @@
+server:
+  port: ${ASF_LLM_GATEWAY_PORT:8081}
+  # Anyone who can reach this port can spend the model budget: there is no authentication yet.
+  address: ${ASF_BIND_ADDRESS:127.0.0.1}
+
+spring:
+  application:
+    name: asf-llm-gateway
+  threads:
+    virtual:
+      enabled: true
+
+asf:
+  llm:
+    model: ${ASF_LLM_MODEL:claude-opus-5-5}
+    effort: ${ASF_LLM_EFFORT:high}
+    max-output-tokens: 64000

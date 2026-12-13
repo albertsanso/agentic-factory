@@ -1,0 +1,40 @@
+package dev.asf.agentworker.core;
+
+import dev.asf.agentexecution.api.ClaimedRun;
+import dev.asf.llmgateway.api.ToolCall;
+import dev.asf.llmgateway.api.ToolOutput;
+import dev.asf.llmgateway.api.ToolSpec;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+class FakeToolbox implements Toolbox {
+
+    final List<ToolCall> calls = new ArrayList<>();
+    boolean broken;
+    boolean closed;
+
+    @Override
+    public Session open(ClaimedRun run) {
+        return new Session() {
+            @Override
+            public List<ToolSpec> tools() {
+                return List.of(new ToolSpec("read_file", "Reads", Map.of("type", "object")));
+            }
+
+            @Override
+            public ToolOutput call(ToolCall call) {
+                if (broken) {
+                    throw new ToolsUnavailableException("sandbox lost", null);
+                }
+                calls.add(call);
+                return new ToolOutput(call.id(), "output " + calls.size(), false);
+            }
+
+            @Override
+            public void close() {
+                closed = true;
+            }
+        };
+    }
+}

@@ -1,0 +1,12 @@
+# Repositories that agents may work on. Intents refer to them by name, so a request can never make the
+# factory clone an arbitrary URL or local path.
+#
+# asf:
+#   sandbox:
+#     repositories:
+#       my-service:
+#         url: /home/me/dev/my-service        # anything "git clone" accepts
+#         image: localhost/my-service-sandbox # optional; must hold all dependencies, there is no network
+asf:
+  sandbox:
+    repositories: {}

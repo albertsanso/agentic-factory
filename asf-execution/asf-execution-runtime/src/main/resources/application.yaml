@@ -1,0 +1,24 @@
+server:
+  port: ${ASF_EXECUTION_PORT:8083}
+  # Anyone who can reach this port can start containers: there is no authentication yet.
+  address: ${ASF_BIND_ADDRESS:127.0.0.1}
+
+spring:
+  application:
+    name: asf-execution
+  threads:
+    virtual:
+      enabled: true
+  config:
+    import: optional:file:${ASF_REPOSITORIES_FILE:config/repositories.yaml}
+
+asf:
+  sandbox:
+    container-cli: ${ASF_CONTAINER_CLI:docker}
+    default-image: docker.io/library/maven:3-eclipse-temurin-25
+    # The workspace and /tmp are in memory, so they count towards this limit.
+    memory: ${ASF_SANDBOX_MEMORY:4g}
+    cpus: ${ASF_SANDBOX_CPUS:2}
+    processes: 512
+    workspace-size: 2g
+    lifetime: 2h

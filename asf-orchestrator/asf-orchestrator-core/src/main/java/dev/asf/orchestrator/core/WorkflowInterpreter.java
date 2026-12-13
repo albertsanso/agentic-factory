@@ -1,0 +1,33 @@
+package dev.asf.orchestrator.core;
+
+import dev.asf.projectworkflow.api.CompiledWorkflow;
+
+/** Pure function from definition and trigger to next action; knows nothing about the workflow engine. */
+public final class WorkflowInterpreter {
+
+    private final CompiledWorkflow workflow;
+
+    public WorkflowInterpreter(CompiledWorkflow workflow) {
+        this.workflow = workflow;
+    }
+
+    public Action next(Trigger trigger) {
+        return switch (trigger) {
+            case Trigger.Started _ -> new Action.StartStage(workflow.stages().getFirst());
+            case Trigger.StageSucceeded(var stage) -> after(stage);
+            case Trigger.StageFailed(var stage, var reason) ->
+                new Action.Block("Stage '%s' failed: %s".formatted(stage, reason));
+        };
+    }
+
+    private Action after(String stageId) {
+        var stages = workflow.stages();
+        for (int i = 0; i < stages.size(); i++) {
+            if (stages.get(i).id().equals(stageId)) {
+                return i + 1 < stages.size() ? new Action.StartStage(stages.get(i + 1)) : new Action.Complete();
+            }
+        }
+        throw new IllegalArgumentException(
+                "Workflow %s@%s has no stage '%s'".formatted(workflow.name(), workflow.version(), stageId));
+    }
+}

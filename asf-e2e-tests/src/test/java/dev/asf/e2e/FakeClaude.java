@@ -1,0 +1,145 @@
+package dev.asf.e2e;
+
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/** Answers the streaming Messages API. The prompt text decides the behaviour, see {@link #answer}. */
+class FakeClaude implements AutoCloseable {
+
+    private final JsonMapper json = new JsonMapper();
+    private final HttpServer server;
+    final List<JsonNode> requests = new CopyOnWriteArrayList<>();
+    /** Holds back every answer except the first of a conversation. */
+    volatile boolean slow;
+    volatile boolean overloaded;
+
+    static final String SIGNATURE = "c2lnbmF0dXJl+/==";
+
+    private final AtomicInteger calls = new AtomicInteger();
+
+    FakeClaude() throws IOException {
+        server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
+        server.createContext("/v1/messages", this::handle);
+        server.start();
+    }
+
+    String url() {
+        return "http://127.0.0.1:" + server.getAddress().getPort();
+    }
+
+    private void handle(HttpExchange exchange) throws IOException {
+        try (exchange) {
+            var request = json.readTree(exchange.getRequestBody());
+            requests.add(request);
+            if (overloaded) {
+                respond(exchange, 529, "application/json", """
+                        {"type": "error", "error": {"type": "overloaded_error", "message": "Overloaded"}}""");
+                return;
+            }
+            while (slow && request.path("messages").size() > 1) {
+                Thread.sleep(50);
+            }
+            respond(exchange, 200, "text/event-stream", answer(request));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private static void respond(HttpExchange exchange, int status, String type, String body) throws IOException {
+        var bytes = body.getBytes();
+        exchange.getResponseHeaders().add("Content-Type", type);
+        exchange.sendResponseHeaders(status, bytes.length);
+        exchange.getResponseBody().write(bytes);
+    }
+
+    /** Answers with {@code end_turn} and JSON, or with {@code tool_use} and a call. */
+    private String answer(JsonNode request) {
+        var messages = request.path("messages");
+        var coder = request.path("system").asString().contains("You are the Coder agent");
+        var task = messages.path(0).toString();
+        long step = messages.valueStream()
+                .filter(m -> m.path("role").asString().equals("assistant"))
+                .count();
+        var model = request.path("model").asString();
+        if (task.contains("too vague")) {
+            return finish(model, "blocked", "Which service?", "");
+        }
+        if (task.contains("clumsy") && step == 0) {
+            return use(model, "edit_file", Map.of("path", 7, "old_text", "x"));
+        }
+        if (task.contains("clumsy") && step == 1) {
+            return use(model, "deploy", Map.of());
+        }
+        if (task.contains("clumsy")) {
+            return finish(model, "done", "Finished", "");
+        }
+        if (coder && step == 0) {
+            return use(model, "write_file", Map.of("path", "greet.sh", "content", "echo 'hello from " + step + "'\n"));
+        }
+        if (coder && step == 1) {
+            // Not valid: the old text does not exist. The agent sees the error and goes on.
+            return use(model, "edit_file", Map.of("path", "greet.sh", "old_text", "goodbye", "new_text", "x"));
+        }
+        if (step == (coder ? 2 : 0)) {
+            return use(model, "run_command", Map.of("command", "sh greet.sh && cat README.md"));
+        }
+        return finish(model, "done", "Finished", "report of the " + (coder ? "coder" : "tester"));
+    }
+
+    private String finish(String model, String outcome, String summary, String output) {
+        var text = json.writeValueAsString(Map.of("outcome", outcome, "summary", summary, "output", output));
+        return stream(
+                model,
+                "end_turn",
+                Map.of("type", "text", "text", ""),
+                Map.of("type", "text_delta", "text", text));
+    }
+
+    private String use(String model, String tool, Map<String, Object> input) {
+        return stream(
+                model,
+                "tool_use",
+                Map.of("type", "tool_use", "id", "toolu_" + calls.incrementAndGet(), "name", tool, "input", Map.of()),
+                Map.of("type", "input_json_delta", "partial_json", json.writeValueAsString(input)));
+    }
+
+    private String stream(String model, String stopReason, Map<String, Object> block, Map<String, Object> delta) {
+        return event("message_start", Map.of("message", Map.of(
+                        "id", "msg_1", "type", "message", "role", "assistant", "model", model, "content", List.of(),
+                        "usage", Map.of("input_tokens", 10, "output_tokens", 1))))
+                + event("content_block_start", Map.of(
+                        "index", 0, "content_block", Map.of("type", "thinking", "thinking", "", "signature", "")))
+                + event("content_block_delta", Map.of(
+                        "index", 0, "delta", Map.of("type", "signature_delta", "signature", SIGNATURE)))
+                + event("content_block_stop", Map.of("index", 0))
+                + event("content_block_start", Map.of("index", 1, "content_block", block))
+                + event("content_block_delta", Map.of("index", 1, "delta", delta))
+                + event("content_block_stop", Map.of("index", 1))
+                + event("message_delta", Map.of(
+                        "delta", Map.of("stop_reason", stopReason), "usage", Map.of("output_tokens", 20)))
+                + event("message_stop", Map.of());
+    }
+
+    private String event(String type, Map<String, Object> fields) {
+        var data = new HashMap<>(fields);
+        data.put("type", type);
+        return "event: %s\ndata: %s\n\n".formatted(type, json.writeValueAsString(data));
+    }
+
+    @Override
+    public void close() {
+        server.stop(0);
+    }
+}

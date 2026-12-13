@@ -1,0 +1,20 @@
+spring:
+  application:
+    name: asf-agent-worker
+  main:
+    # There is no web server, and virtual threads alone do not keep the process running.
+    keep-alive: true
+
+asf:
+  worker:
+    control-plane-url: ${ASF_CONTROL_PLANE_URL:http://localhost:8080}
+    llm-gateway-url: ${ASF_LLM_GATEWAY_URL:http://localhost:8081}
+    tool-gateway-url: ${ASF_TOOL_GATEWAY_URL:http://localhost:8082}
+    agents-dir: ${ASF_AGENTS_DIR:config/agents}
+    concurrency: ${ASF_WORKER_CONCURRENCY:4}
+    poll-interval: ${ASF_WORKER_POLL_INTERVAL:1s}
+    model-timeout: 30m
+    # The first call of a run also creates its sandbox, which can include downloading the image.
+    tool-timeout: 25m
+    # Ends a run that goes round in circles.
+    max-model-calls: ${ASF_MAX_MODEL_CALLS:100}

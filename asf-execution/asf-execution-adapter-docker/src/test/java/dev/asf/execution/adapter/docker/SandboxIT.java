@@ -1,0 +1,178 @@
+package dev.asf.execution.adapter.docker;
+
+import dev.asf.execution.adapter.docker.DockerRuntime.Limits;
+import dev.asf.execution.api.ChangeSet;
+import dev.asf.execution.api.Command;
+import dev.asf.execution.api.CommandResult;
+import dev.asf.execution.api.SandboxException;
+import dev.asf.execution.api.SandboxException.Reason;
+import dev.asf.execution.api.SandboxId;
+import dev.asf.execution.api.SandboxSpec;
+import dev.asf.execution.core.Repository;
+import dev.asf.execution.core.SandboxService;
+import dev.asf.platform.kernel.RunId;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** Uses real containers. Runs with Docker, or with Podman if that is what is installed. */
+class SandboxIT {
+
+    private static final String IMAGE = "docker.io/library/maven:3-eclipse-temurin-25";
+    private static final List<SandboxId> CREATED = new ArrayList<>();
+    private static SandboxService sandboxes;
+    private static String head;
+
+    @TempDir
+    static Path repository;
+
+    @BeforeAll
+    static void createRepository() throws Exception {
+        Files.writeString(repository.resolve("kept.txt"), "one\ntwo\n");
+        Files.writeString(repository.resolve("removed.txt"), "bye\n");
+        host("git", "init", "-q");
+        host("git", "add", ".");
+        host("git", "-c", "user.name=t", "-c", "user.email=t@localhost", "commit", "-qm", "first");
+        head = host("git", "rev-parse", "HEAD").strip();
+        sandboxes = service(Duration.ofMinutes(10));
+    }
+
+    @AfterAll
+    static void destroyAll() {
+        CREATED.forEach(sandboxes::destroy);
+    }
+
+    @Test
+    void isolatesTheCode() {
+        var id = create(null);
+
+        assertEquals("1000", sh(id, "id -u").stdout().strip());
+        assertNotEquals(0, sh(id, "touch /usr/x").exitCode());
+        assertEquals("lo", sh(id, "ls /sys/class/net").stdout().strip());
+        assertNotEquals(0, sh(id, "git ls-remote https://github.com/git/git").exitCode());
+        assertEquals("0000000000000000", sh(id, "awk '/CapEff/ {print $2}' /proc/self/status").stdout().strip());
+        assertEquals("1", sh(id, "awk '/NoNewPrivs/ {print $2}' /proc/self/status").stdout().strip());
+        assertFalse(sh(id, "env").stdout().contains(System.getProperty("user.home")));
+        assertFalse(sh(id, "cat .git/config").stdout().contains(repository.toString()));
+    }
+
+    @Test
+    void limitsMemoryAndProcesses() {
+        var id = create(null);
+
+        assertEquals("268435456", sh(id, "cat /sys/fs/cgroup/memory.max").stdout().strip());
+        assertEquals("100", sh(id, "cat /sys/fs/cgroup/pids.max").stdout().strip());
+    }
+
+    @Test
+    void handsChangesToTheNextSandbox() {
+        var first = create(null);
+        assertEquals(new ChangeSet(head, ""), sandboxes.changes(first).orElseThrow());
+        var script = """
+                echo three >> kept.txt; rm removed.txt; mkdir -p 'a dir'; echo 'ünï' > 'a dir/new.txt'
+                head -c 5000 /dev/urandom > data.bin; printf '#!/bin/sh\\necho hi' > run.sh; chmod +x run.sh
+                sha256sum data.bin""";
+        var checksum = sh(first, script).stdout();
+        // Commits in the sandbox make no difference.
+        sh(first, "git add -A; git -c user.name=a -c user.email=a@b commit -qm x");
+        var changes = sandboxes.changes(first).orElseThrow();
+
+        var second = create(changes);
+
+        assertEquals(checksum, sh(second, "sha256sum data.bin").stdout());
+        assertEquals("hi\n", sh(second, "./run.sh").stdout());
+        assertEquals("ünï\n", sh(second, "cat 'a dir/new.txt'").stdout());
+        assertEquals("one\ntwo\nthree\n", sh(second, "cat kept.txt; ls removed.txt 2>/dev/null").stdout());
+        assertEquals(changes, sandboxes.changes(second).orElseThrow());
+    }
+
+    @Test
+    void stopsACommandThatTakesTooLong() {
+        var id = create(null);
+
+        var result = sandboxes.run(id, new Command(List.of("sleep", "60"), null, Duration.ofSeconds(1), 1000));
+
+        assertTrue(result.timedOut());
+        assertEquals("ok\n", sh(id, "echo ok").stdout());
+    }
+
+    @Test
+    void doesNotWaitForBackgroundProcesses() {
+        var id = create(null);
+
+        var start = System.nanoTime();
+        assertEquals(0, sh(id, "sleep 25 & echo started").exitCode());
+
+        assertTrue(Duration.ofNanos(System.nanoTime() - start).toSeconds() < 15);
+    }
+
+    @Test
+    void reportsALostSandboxAndAnUnknownRepository() {
+        var id = create(null);
+        sandboxes.destroy(id);
+
+        assertEquals(Reason.LOST, assertThrows(SandboxException.class, () -> sh(id, "ls")).reason());
+        assertTrue(sandboxes.changes(id).isEmpty());
+        var unknown = new SandboxSpec(id, "/etc", null);
+        assertEquals(
+                Reason.REJECTED, assertThrows(SandboxException.class, () -> sandboxes.create(unknown)).reason());
+    }
+
+    @Test
+    void endsByItselfAfterItsLifetime() throws Exception {
+        var id = new SandboxId(new RunId(UUID.randomUUID()), 1);
+        CREATED.add(id);
+        service(Duration.ofSeconds(3)).create(new SandboxSpec(id, "demo", null));
+
+        for (int i = 0; i < 20 && sandboxes.changes(id).isPresent(); i++) {
+            Thread.sleep(500);
+        }
+
+        assertTrue(sandboxes.changes(id).isEmpty());
+    }
+
+    private static SandboxId create(ChangeSet start) {
+        var id = new SandboxId(new RunId(UUID.randomUUID()), 1);
+        CREATED.add(id);
+        sandboxes.create(new SandboxSpec(id, "demo", start));
+        return id;
+    }
+
+    private static CommandResult sh(SandboxId id, String script) {
+        return sandboxes.run(id, new Command(List.of("sh", "-c", script), null, Duration.ofSeconds(60), 100_000));
+    }
+
+    private static SandboxService service(Duration lifetime) {
+        return new SandboxService(
+                Map.of("demo", new Repository(repository.toString(), IMAGE)),
+                new GitSourceControl(),
+                new DockerRuntime(cli(), new Limits("256m", "1", 100, "64m", lifetime)));
+    }
+
+    private static String cli() {
+        return Stream.of(System.getenv("PATH").split(":")).anyMatch(d -> Files.isExecutable(Path.of(d, "docker")))
+                ? "docker"
+                : "podman";
+    }
+
+    private static String host(String... command) throws Exception {
+        var process = new ProcessBuilder(command).directory(repository.toFile()).start();
+        var output = new String(process.getInputStream().readAllBytes());
+        assertEquals(0, process.waitFor());
+        return output;
+    }
+}

@@ -1,0 +1,653 @@
+# Agentic software factory: project structure and modules
+
+Dec 12, 2026 · Proposal, based on the [technical overview](technical-overview.md)
+
+## Summary
+
+This document proposes a Maven multi-module structure on Java 25 for the factory described in the technical overview. The code is split twice:
+
+1. **By function.** Each main project is one functional boundary: the seven bounded contexts of the domain model, plus the orchestrator, the agent worker, the two gateways, the execution plane and the channels.
+2. **By implementation role.** Inside each main project, submodules separate the contract (`api`), the business logic (`core`), the technical adapters (`rest-api`, `persistence`, `adapter-*`) and the deployable process (`runtime`).
+
+The complete structure has 16 top-level entries and 75 leaf modules, packaged into **six deployable processes**. Phase 1 of the roadmap needs 51 of those modules. A first slice of 35 modules is already implemented in this repository; see [First slice](#first-slice).
+
+Three decisions shape everything else:
+
+- **A context is a module boundary, not a service.** The control plane contexts share one process. A process of its own is reserved for code that needs a different trust level or scales differently.
+- **`core` has no framework dependencies.** Spring, DBOS, JDBC and vendor SDKs appear only in adapters and runtimes.
+- **Contexts depend on each other only through `api` modules.** The same interface can be served in-process or over HTTP, so a context can move to its own process without changes to its callers.
+
+### Assumptions
+
+The overview leaves some technology choices open. This proposal assumes the following; only the modules in the last column change if you choose differently.
+
+| Concern | Assumed choice | Modules affected |
+| --- | --- | --- |
+| Application framework | Spring Boot 4 | `*-rest-api`, `*-persistence`, `*-client`, `*-runtime`, `asf-platform` |
+| Durable workflow engine | DBOS Transact, a library that stores workflow state in PostgreSQL (decided) | `asf-orchestrator-dbos` |
+| Database | PostgreSQL with one schema per project, pgvector for embeddings | `*-persistence` |
+| Event log | PostgreSQL with transactional outbox; Kafka possible later | `asf-platform-messaging` |
+| Policy engine | OPA | `asf-governance-adapter-opa` |
+| Maven `groupId` and base package | `dev.asf` (placeholder) | All |
+
+## Main projects: functional boundaries
+
+The overview gives two views of the system: seven bounded contexts (what the factory knows) and six planes (where things run). The main projects come from combining them. Each bounded context becomes a project. A component of the architecture that owns no domain concept, but has its own trust boundary or engine, also becomes a project.
+
+```mermaid
+flowchart TB
+    subgraph CP["Control plane · one process"]
+        direction TB
+        OR["<b>orchestrator</b><br/><small>coordinates the contexts</small>"]
+        subgraph CTX["Bounded contexts"]
+            direction LR
+            PW["project-workflow"] ~~~ WM["work-management"] ~~~ AE["agent-execution"] ~~~ GOV["governance"] ~~~ CD["change-delivery"] ~~~ QE["quality"]
+        end
+        CH["channels"]
+        OR --> CTX
+        CH --> CTX
+    end
+    AW["<b>agent-worker</b>"]
+    LG["<b>llm-gateway</b>"]
+    TG["<b>tool-gateway</b>"]
+    KN["<b>knowledge</b>"]
+    EX["<b>execution</b>"]
+    AW -->|claims runs, returns results| AE
+    OR -->|builds, previews| EX
+    AE -->|collects changes| EX
+    OR -->|stores artifacts| KN
+    AW --> LG
+    AW --> TG
+    AW -->|context packs| KN
+    TG -->|shell, files, tests| EX
+    LG -.->|budget check| GOV
+    TG -.->|policy check| GOV
+    TG -->|checks run tokens| AE
+    style CP fill:#E8EEFF,stroke:#1D4ED8,stroke-width:2px
+```
+
+### Bounded contexts
+
+| Project | Responsibility | Entities owned | Domain type |
+| --- | --- | --- | --- |
+| `asf-project-workflow` | Projects, workflow template catalogue, validation and compilation of definitions | **Project**, **WorkflowTemplate**, WorkflowDefinition, StageDefinition, GateRule | Core |
+| `asf-work-management` | Intake, requirements, iterations, work item lifecycle, traceability matrix | **Requirement**, **Iteration**, **WorkItem**, Intent, Specification, AcceptanceCriterion, Plan, Task | Core |
+| `asf-agent-execution` | Agent registry and canary state; record of every run | AgentDefinition, **Run**, Step, ModelCall, ToolInvocation, ContextPack | Core |
+| `asf-governance` | Policy evaluation, risk tiers, gates, approvals, budgets, audit | Policy, RiskAssessment, **Gate**, Approval, Budget, AuditEvent | Core |
+| `asf-change-delivery` | Change sets, pull requests, builds, deployments, rollbacks | Repository, **ChangeSet**, PullRequest, Build, TestReport, Deployment | Supporting |
+| `asf-knowledge` | Artifact store, code index, knowledge base, context packs, agent memory | **Artifact**, KnowledgeItem, CodeIndexEntry, Memory | Supporting |
+| `asf-quality` | Eval suites and scoring; review and security findings | **EvalSuite**, EvalCase, EvalResult, Finding | Supporting |
+
+Aggregate roots are in bold, as in the overview.
+
+### Platform capabilities
+
+| Project | Responsibility | Why it is a separate project |
+| --- | --- | --- |
+| `asf-orchestrator` | Runs delivery, heal, campaign, incident, iteration and eval workflows | Coordinates all contexts and owns none of their state |
+| `asf-agent-worker` | The agent loop: plan, act, observe, reflect; output validation and repair | Probabilistic code; must not share a process with authoritative state |
+| `asf-llm-gateway` | Single egress to models: routing, redaction, caching, metering | Holds the model provider credentials |
+| `asf-tool-gateway` | MCP endpoint for agents: scopes, argument validation, rate limits, audit | Enforces policy on every tool call |
+| `asf-execution` | Sandboxes, build and test runners, preview environments | Needs privileges on the container platform that nothing else should hold |
+| `asf-channels` | Notifications, and ChatOps commands and approvals | Serves several contexts, so it belongs to none |
+
+### Shared and assembly
+
+| Entry | Responsibility |
+| --- | --- |
+| `asf-platform` | Shared kernel and technical libraries: messaging, web, observability, security, test support |
+| `asf-control-plane-runtime` | Single module that packages the control plane contexts and the orchestrator as one process |
+| `asf-e2e-tests` | Single module with the nightly end-to-end run against a demo repository |
+
+The web portal and the IDE plugin are not Maven modules. They are separate clients of the REST APIs, with their own toolchains.
+
+## Submodules: implementation roles
+
+Every project uses the same vocabulary, so a module's name tells you what it may contain. A project only has the submodules it needs.
+
+| Submodule | Contains | Must not contain |
+| --- | --- | --- |
+| `<project>-api` | Published contract: commands, queries, the interfaces other projects call, domain events, DTOs as records | Business logic, framework annotations, entities |
+| `<project>-core` | Domain model, use cases, outbound ports such as `SourceControl` or `Sandbox` | Spring, DBOS, JDBC, HTTP, vendor SDKs |
+| `<project>-persistence` | Repository implementations and Flyway migrations for the project's own schema; outbox writes in the same transaction | Access to another project's tables |
+| `<project>-rest-api` | Controllers, inbound webhooks, OpenAPI description | Business rules |
+| `<project>-client` | HTTP implementation of the `-api` interfaces, for callers in another process | Anything beyond transport |
+| `<project>-adapter-<tech>` | One outbound integration: GitHub, Jira, OPA, Kubernetes, a model provider | Knowledge of a second vendor |
+| `<project>-runtime` | Spring Boot main class, wiring, configuration, container image | Logic of any kind |
+
+Two rules keep this from getting out of hand:
+
+- **A `runtime` module is a process.** Contexts that share a process share a runtime, so most contexts have no runtime of their own. Extracting one later means adding its `-runtime` and `-client` modules.
+- **A `client` module exists only when a caller lives in another process.** Today that applies to agent-execution, governance, knowledge, the LLM gateway and execution.
+
+Event handlers need no module type. A handler is a use case in `core`; the runtime subscribes it to the event log through `asf-platform-messaging`.
+
+### Example: how one project looks inside
+
+```
+asf-governance/
+  asf-governance-api/           dev.asf.governance.api
+    BudgetApi, PolicyApi, GateApi, GateRequested, GateDecided, BudgetExceeded
+  asf-governance-core/          dev.asf.governance.core
+    domain/                     Gate, Approval, Policy, RiskAssessment, Budget, AuditEvent
+    usecase/                    EvaluateGate, DecideGate, AssessRisk, CheckBudget, RecordUsage
+    port/                       GateRepository, BudgetRepository, PolicyEngine, AuditLog
+  asf-governance-persistence/   dev.asf.governance.persistence
+  asf-governance-rest-api/      dev.asf.governance.rest
+  asf-governance-client/        dev.asf.governance.client
+  asf-governance-adapter-opa/   dev.asf.governance.adapter.opa
+```
+
+## Complete module tree
+
+The number in brackets is the roadmap phase in which the module first appears. Modules without a number belong to phase 1.
+
+```
+asf/
+  pom.xml                                       # parent and aggregator
+  asf-platform/
+    asf-platform-kernel/                        # typed IDs, RiskTier, Money, event envelope
+    asf-platform-messaging/                     # outbox, event log, subscriptions
+    asf-platform-web/                           # errors, authentication, idempotency headers
+    asf-platform-observability/                 # OpenTelemetry, trace propagation
+    asf-platform-security/                      # run tokens, workload identity, vault access
+    asf-platform-test/                          # Testcontainers, ArchUnit rules, fixtures
+
+  asf-project-workflow/
+    asf-project-workflow-api/
+    asf-project-workflow-core/                  # template inheritance, validation, compiler
+    asf-project-workflow-persistence/           # [2]
+    asf-project-workflow-rest-api/              # [3]
+  asf-work-management/
+    asf-work-management-api/
+    asf-work-management-core/                   # packages: intake, requirement, iteration, workitem
+    asf-work-management-persistence/
+    asf-work-management-rest-api/
+    asf-work-management-adapter-classifier/     # [3] intent classification through the LLM gateway
+    asf-work-management-adapter-jira/           # [3]
+  asf-agent-execution/
+    asf-agent-execution-api/
+    asf-agent-execution-core/                   # packages: registry, run
+    asf-agent-execution-persistence/
+    asf-agent-execution-rest-api/               # workers claim runs and return results here
+    asf-agent-execution-client/
+  asf-governance/
+    asf-governance-api/
+    asf-governance-core/                        # packages: policy, risk, gate, budget, audit
+    asf-governance-persistence/
+    asf-governance-rest-api/
+    asf-governance-client/
+    asf-governance-adapter-opa/                 # [3] phases 1 and 2 use built-in rules
+  asf-change-delivery/
+    asf-change-delivery-api/                    # [2]
+    asf-change-delivery-core/                   # [2]
+    asf-change-delivery-persistence/            # [2]
+    asf-change-delivery-rest-api/               # [2] includes SCM and CI webhooks
+    asf-change-delivery-adapter-github/         # [2] pull requests and GitHub Actions
+  asf-knowledge/
+    asf-knowledge-api/
+    asf-knowledge-core/                         # packages: artifact, codeindex, kb, context, memory
+    asf-knowledge-persistence/                  # metadata and pgvector
+    asf-knowledge-rest-api/                     # [2]
+    asf-knowledge-client/                       # [2]
+    asf-knowledge-adapter-s3/                   # [2]
+    asf-knowledge-adapter-scip/                 # [2] code index import
+    asf-knowledge-runtime/                      # [2] process
+  asf-quality/
+    asf-quality-api/                            # [2]
+    asf-quality-core/                           # [2] packages: eval, finding
+    asf-quality-persistence/                    # [2]
+    asf-quality-rest-api/                       # [2]
+
+  asf-orchestrator/
+    asf-orchestrator-core/                      # interprets compiled definitions; no engine code
+    asf-orchestrator-dbos/                      # workflows, steps, starting workflows from events
+  asf-agent-worker/
+    asf-agent-worker-core/                      # agent loop, limits, schema validation and repair
+    asf-agent-worker-adapter-mcp/               # MCP client for the tool gateway
+    asf-agent-worker-runtime/                   # process
+  asf-llm-gateway/
+    asf-llm-gateway-api/
+    asf-llm-gateway-core/                       # routing, redaction, caching, metering
+    asf-llm-gateway-persistence/                # usage outbox, cache
+    asf-llm-gateway-rest-api/
+    asf-llm-gateway-client/
+    asf-llm-gateway-adapter-anthropic/
+    asf-llm-gateway-adapter-openai/             # [3]
+    asf-llm-gateway-runtime/                    # process
+  asf-tool-gateway/
+    asf-tool-gateway-api/
+    asf-tool-gateway-core/                      # scopes, validation, rate limits, untrusted tagging
+    asf-tool-gateway-persistence/               # idempotency keys, audit outbox
+    asf-tool-gateway-mcp-server/                # inbound MCP; takes the place of rest-api
+    asf-tool-gateway-adapter-sandbox/           # file, shell and test tools
+    asf-tool-gateway-adapter-mcp/               # [2] proxies external MCP servers
+    asf-tool-gateway-runtime/                   # process
+  asf-execution/
+    asf-execution-api/
+    asf-execution-core/                         # packages: sandbox, runner, preview
+    asf-execution-rest-api/
+    asf-execution-client/
+    asf-execution-adapter-docker/               # local development and phase 1
+    asf-execution-adapter-kubernetes/           # [2] gVisor or Kata
+    asf-execution-runtime/                      # process
+  asf-channels/
+    asf-channels-core/                          # [3]
+    asf-channels-adapter-slack/                 # [3]
+
+  asf-control-plane-runtime/                    # process
+  asf-e2e-tests/
+
+  config/                                       # not Maven: the factory's own configuration
+    agents/<role>/                              # agent.yaml, prompt/, tools.yaml, evals/
+    workflows/                                  # simple, standard, regulated templates
+    policies/                                   # Rego
+  deploy/                                       # not Maven: Helm charts, IaC, environments
+```
+
+**Agent roles are configuration, not modules.** The nine agents differ in prompt, model, tool scopes and evals, while the loop is the same. A prompt change therefore goes through the eval and canary path (SD-6) without a platform release. It also means the factory's agents must never have write access to `config/`, which the overview's threat model requires.
+
+## Dependency rules
+
+```mermaid
+flowchart LR
+    RT["runtime"] --> REST["rest-api"]
+    RT --> PERS["persistence"]
+    RT --> AD["adapter-*"]
+    RT --> OC["client of another project"]
+    REST --> CORE["core"]
+    PERS --> CORE
+    AD --> CORE
+    CORE --> API["api"]
+    CORE --> OAPI["api of another project"]
+    OC --> OAPI
+    API --> K["platform-kernel"]
+    OAPI --> K
+    style CORE fill:#E8EEFF,stroke:#1D4ED8,stroke-width:2px
+```
+
+1. An `api` module depends only on `asf-platform-kernel`. This makes cycles between projects impossible, even when two contexts call each other.
+2. A `core` module depends on its own `api` and on the `api` of other projects. It never depends on another project's `core`.
+3. Adapters (`rest-api`, `persistence`, `adapter-*`) depend on their own `core`, or only on their `api` when that is enough, and never on each other.
+4. Only `runtime` modules see everything, and only they choose between an in-process implementation and a `client`.
+5. Each project owns its database schema. Reading another project's data goes through its `api`.
+
+Types that several contexts need in their contracts, such as `WorkItemId`, `RunId` and `RiskTier`, live in the kernel. Without that, the governance and work management contracts would depend on each other. The kernel should stay that small: no entities and no logic shared for convenience.
+
+### Dependencies between projects
+
+| Module | Calls or consumes (`api`) | Reason |
+| --- | --- | --- |
+| `asf-project-workflow-core` | governance | Check overrides against mandatory gates (SD-7) |
+| `asf-governance-core` | project-workflow, llm-gateway | Read gate rules; consume usage events for budgets |
+| `asf-agent-execution-core` | quality, execution | Promote an agent version only with a passing eval (SD-6); collect the changes when a run ends |
+| `asf-knowledge-core` | change-delivery | Re-index a repository after a merge |
+| `asf-work-management-adapter-classifier` | llm-gateway | Classify intents |
+| `asf-orchestrator-core` | project-workflow | Interpret the compiled definition |
+| `asf-orchestrator-dbos` | work-management, agent-execution, governance, change-delivery, knowledge, quality, execution | Workflow steps call every context |
+| `asf-agent-worker-core` | agent-execution, llm-gateway, knowledge | Claim runs and return results; model calls; context packs |
+| `asf-llm-gateway-core` | governance | Budget check before each call (SD-2) |
+| `asf-tool-gateway-core` | agent-execution, governance | Find out which run a token stands for; policy check on each tool call (SD-2) |
+| `asf-tool-gateway-adapter-sandbox` | execution | Run tools inside the sandbox |
+| `asf-channels-core` | governance, work-management | Deliver gate requests; submit approvals and intents |
+
+The agent worker does not depend on the tool gateway: `asf-agent-worker-adapter-mcp` connects to it as a standard MCP client.
+
+## Runtimes: the deployable processes
+
+| Runtime | Hosts | Why it is a separate process |
+| --- | --- | --- |
+| `asf-control-plane-runtime` | project-workflow, work-management, agent-execution, governance, change-delivery, quality, orchestrator, channels | Holds all authoritative state; deterministic and trusted |
+| `asf-agent-worker-runtime` | agent-worker | Processes untrusted content; stateless; scales with the number of runs |
+| `asf-llm-gateway-runtime` | llm-gateway | Only process with model provider credentials |
+| `asf-tool-gateway-runtime` | tool-gateway | Only route from agents to tools |
+| `asf-execution-runtime` | execution | Only process allowed to create sandboxes |
+| `asf-knowledge-runtime` | knowledge | Indexing is heavy; agents read from it directly |
+
+- **Two roles, one image.** `asf-control-plane-runtime` can start as `api` (REST) or `worker` (workflows and event delivery), so each scales separately without a seventh artifact.
+- **Agent workers pull their work.** The orchestrator queues a run in `asf-agent-execution`. A worker claims it over HTTP, renews its lease while it works and returns the result. If the worker dies, the lease expires and another worker claims the run. After three attempts the run fails, so a run that kills its workers cannot loop forever. Workers therefore need no access to the workflow engine or the database.
+- **Knowledge moves in phase 2.** In phase 1 only its artifact store is needed, so it runs inside the control plane. The orchestrator passes the few inputs an agent needs inside the task. In phase 2 it gets its own runtime and callers switch to `asf-knowledge-client`. This is an early, low-risk test of the extraction rule.
+- **Generated code never runs in the agent worker.** It runs in a sandbox, reached through the tool gateway.
+- **Sandboxes hold no credentials.** The execution process clones the repository outside the sandbox and copies the files in. When the work is done, the result leaves as a diff; `asf-change-delivery` pushes the branch and opens the pull request.
+
+### From a tool call to a diff
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant AW as Agent worker
+    participant TG as Tool gateway
+    participant AE as Agent execution
+    participant EX as Execution
+
+    AW->>AE: Claim run
+    AE-->>AW: Task and run token
+    AW->>TG: Call tool (MCP, run token)
+    TG->>AE: Which run is this?
+    AE-->>TG: Role, repository, earlier changes
+    TG->>EX: First call only: create sandbox
+    TG->>EX: Run command in sandbox
+    AW->>AE: Report success
+    AE->>EX: Collect changes, destroy sandbox
+```
+
+- **A run token belongs to one attempt.** It is checked on every call and stops working when the run ends or another worker takes it over. The database stores only its hash.
+- **The control plane collects the changes, not the worker.** What is stored is what is in the sandbox, whatever the agent claims.
+- **Every attempt gets its own sandbox.** The next stage starts from a fresh one with the collected changes applied. If a sandbox is lost, the work in it is lost too, and the run starts over in a new attempt.
+- **Sandboxes clean up after themselves.** Each container ends when its lifetime is over, and a new attempt removes the sandbox of the previous one. The execution process therefore needs no database.
+
+## Orchestrator design
+
+The orchestrator has two modules, to keep decisions apart from the workflow engine.
+
+- `asf-orchestrator-core` is a plain Java interpreter. Given a compiled workflow definition and what just happened, it returns the next action: start a stage, open a gate, block, complete. It is unit tested without an engine.
+- `asf-orchestrator-dbos` hosts the workflows, carries out each action as durable steps and starts workflows from domain events.
+
+If the engine changes, the second module is rewritten and the first one stays.
+
+### Why DBOS
+
+DBOS Transact is an MIT-licensed library that stores workflow state in PostgreSQL. The factory already needs PostgreSQL, so there is no extra server to run. Temporal has a longer production record and better tools for changing running workflows, but needs its own cluster or a paid service. Reconsider it if several teams start to depend on the engine, or if PostgreSQL becomes the bottleneck.
+
+### A workflow runs only until the next wait
+
+A work item can wait days for an approval. Instead of one workflow per work item that sleeps all that time, each event starts a short workflow. It performs one transition and ends when it has to wait, whether for an agent run or for a gate. The event that ends the wait starts the next one.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant WM as Work management
+    participant OB as Outbox
+    participant OR as Orchestrator (DBOS)
+    participant AE as Agent execution
+    participant AW as Agent worker
+
+    WM->>OB: IntentReceived
+    OB->>OR: Start workflow, ID = event ID
+    OR->>WM: Enter stage implement
+    OR->>AE: Queue run
+    Note over OR: Workflow ends
+    AW->>AE: Claim run
+    AW->>AE: Return result
+    AE->>OB: RunCompleted
+    OB->>OR: Start next workflow
+```
+
+This avoids two limits of the open source version of DBOS:
+
+- **Waiting costs memory.** A waiting DBOS workflow holds a thread unless suspend mode is on, which needs a paid extension. Here nothing waits inside a workflow.
+- **Workflows are tied to a code version.** DBOS resumes a workflow only on the application version that started it. Workflows that last seconds rarely cross a release.
+
+It also sets three rules:
+
+1. The event ID is the workflow ID, so an event delivered twice starts one workflow.
+2. Steps run at least once, so every command the orchestrator sends must be idempotent.
+3. Progress lives in the owning contexts, not in the engine. A work item knows its stage; a run knows its status.
+
+### Operating DBOS
+
+- **Executor IDs.** Without the paid Conductor service, a process recovers only the workflows of its own executor ID, when it restarts. Give every replica a unique, stable ID, for example with a Kubernetes StatefulSet. After removing a replica for good, recover its workflows from another one.
+- **Application version.** Set `dbos.application.version` explicitly and change it only when the steps of a workflow change. Before such a release, let running workflows finish.
+
+Eval suites also run here, as workflows on a separate queue. They need the same sandboxes, agent workers and retries as delivery work. Suites, grading and scores stay in `asf-quality`.
+
+## Event ownership
+
+Each event is a record in the `api` module of the project whose state it describes. That project writes it to the outbox in the same transaction as the state change. Projects in the same process share one outbox table, in the `platform` schema. Delivery is at least once and in no guaranteed order.
+
+| Module | Events |
+| --- | --- |
+| `asf-work-management-api` | IntentReceived, PlanCreated, RequirementChanged, IterationPlanned, IterationStarted, IterationClosed |
+| `asf-agent-execution-api` | RunStarted, RunCompleted, RunFailed |
+| `asf-governance-api` | SpecApproved, GateRequested, GateDecided, BudgetExceeded |
+| `asf-change-delivery-api` | ChangeSetProposed, PullRequestOpened, PullRequestMerged, DeploymentCompleted |
+| `asf-project-workflow-api` | WorkflowDefinitionPublished |
+| `asf-llm-gateway-api` | ModelUsageRecorded |
+| `asf-tool-gateway-api` | ToolInvoked |
+
+The overview names the orchestrator as the emitter of run, plan, change set and iteration events. Here the orchestrator asks the owning context to change state, and that context emits the event. The orchestrator has no database of its own, so it could not honour the transactional outbox pattern.
+
+## Maven setup
+
+The root `pom.xml` is both the parent and the aggregator. Each main project has a small aggregator POM that inherits from it, and the submodules inherit from that. Versions and plugin configuration are declared once, in the root. This is a shortened version of the [actual root POM](../../../pom.xml).
+
+```xml
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>dev.asf</groupId>
+  <artifactId>asf</artifactId>
+  <version>0.1.0-SNAPSHOT</version>
+  <packaging>pom</packaging>
+
+  <modules>
+    <module>asf-platform</module>
+    <module>asf-governance</module>
+    <!-- one entry per main project -->
+    <module>asf-control-plane-runtime</module>
+    <module>asf-e2e-tests</module>
+  </modules>
+
+  <properties>
+    <maven.compiler.release>25</maven.compiler.release>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <spring-boot.version>4.2.0</spring-boot.version>
+    <dbos.version>1.4.0</dbos.version>
+    <enforcer.version>3.7.0</enforcer.version>
+  </properties>
+
+  <dependencyManagement>
+    <dependencies>
+      <dependency>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-dependencies</artifactId>
+        <version>${spring-boot.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+      <dependency>
+        <groupId>dev.dbos</groupId>
+        <artifactId>transact-spring-boot-starter</artifactId>
+        <version>${dbos.version}</version>
+      </dependency>
+      <!-- plus one entry per asf-* module, with ${project.version} -->
+    </dependencies>
+  </dependencyManagement>
+
+  <build>
+    <pluginManagement>
+      <plugins>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-enforcer-plugin</artifactId>
+          <version>${enforcer.version}</version>
+          <executions>
+            <execution>
+              <id>framework-free</id>
+              <goals><goal>enforce</goal></goals>
+              <configuration>
+                <rules>
+                  <bannedDependencies>
+                    <excludes>
+                      <exclude>org.springframework*</exclude>
+                      <exclude>dev.dbos</exclude>
+                      <exclude>com.anthropic</exclude>
+                      <exclude>io.modelcontextprotocol.sdk</exclude>
+                      <exclude>org.postgresql</exclude>
+                    </excludes>
+                  </bannedDependencies>
+                </rules>
+              </configuration>
+            </execution>
+          </executions>
+        </plugin>
+      </plugins>
+    </pluginManagement>
+  </build>
+</project>
+```
+
+A `core` module activates the rule by naming the plugin, and its dependency list shows its place in the architecture. This is how `asf-governance-core` will look:
+
+```xml
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>dev.asf</groupId>
+    <artifactId>asf-governance</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+  </parent>
+  <artifactId>asf-governance-core</artifactId>
+
+  <dependencies>
+    <dependency>
+      <groupId>dev.asf</groupId>
+      <artifactId>asf-governance-api</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>dev.asf</groupId>
+      <artifactId>asf-project-workflow-api</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>dev.asf</groupId>
+      <artifactId>asf-llm-gateway-api</artifactId>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-enforcer-plugin</artifactId>
+      </plugin>
+    </plugins>
+  </build>
+</project>
+```
+
+The architecture is enforced at three levels:
+
+| Level | Enforces |
+| --- | --- |
+| Maven module graph | No access to code that is not a declared dependency; no cycles |
+| Enforcer rule on `api`, `core` and the kernel | No frameworks, including transitive ones |
+| ArchUnit rules in `asf-platform-test` | Package rules inside a module, such as `domain` not using `usecase` |
+
+Useful commands: `mvn -pl asf-governance/asf-governance-core -am verify` builds one module and what it needs; `mvn -pl asf-llm-gateway/asf-llm-gateway-runtime -am package` builds one deployable.
+
+Use Maven 3.9 or later 3.x. On Dec 12, 2026, the newest Maven 4 version on Maven Central is still a release candidate. The first slice builds and passes its tests with the Spring Boot, DBOS and Enforcer versions above.
+
+## Java 25 guidelines
+
+Java 25 is a long-term support release, which suits a platform that has to keep old workflow versions running.
+
+| Feature | Where to use it |
+| --- | --- |
+| Records | Commands, events, DTOs and value objects in `api` and the kernel |
+| Sealed interfaces and pattern matching | Work item states, interpreter actions, gate outcomes; the compiler reports unhandled cases |
+| Virtual threads | Blocking I/O in the gateways, the agent worker and workflow steps, instead of reactive code |
+| Scoped values | Carrying run ID, trace ID and budget context through a call |
+| Structured concurrency | Not yet: it is still a preview feature in Java 25 |
+
+Java Platform Module System descriptors (`module-info.java`) are left out. Maven modules and ArchUnit already give the needed boundaries.
+
+**Consequence for the agent loop.** The overview lists the Claude Agent SDK, the OpenAI Agents SDK and LangGraph as options for agent workers. These target Python and TypeScript, so a Java worker needs an in-house loop, which the overview also lists. `asf-agent-worker-core` is that loop. Because workers claim runs over the REST API of `asf-agent-execution`, a worker in another language could replace it later without changes to the control plane.
+
+## Mapping from the overview
+
+Every component of the overview has a home:
+
+| Overview component | Module |
+| --- | --- |
+| Intake and spec service | `asf-work-management-core` (`intake`); the Analyst agent drafts the spec |
+| Orchestrator | `asf-orchestrator-core`, `asf-orchestrator-dbos` |
+| Policy and gate engine | `asf-governance-core` (`policy`, `risk`, `gate`), `asf-governance-adapter-opa` |
+| Agent registry | `asf-agent-execution-core` (`registry`), `config/agents` |
+| Budget and quota service | `asf-governance-core` (`budget`) |
+| Agent workers | `asf-agent-worker` |
+| LLM gateway | `asf-llm-gateway` |
+| Tool gateway | `asf-tool-gateway` |
+| Context and memory service | `asf-knowledge-core` (`context`, `memory`) |
+| Sandbox manager | `asf-execution-core` (`sandbox`) |
+| Build and test runners | `asf-execution-core` (`runner`) |
+| Preview environments | `asf-execution-core` (`preview`), `asf-execution-adapter-kubernetes` |
+| Code index | `asf-knowledge-core` (`codeindex`), `asf-knowledge-adapter-scip` |
+| Knowledge base | `asf-knowledge-core` (`kb`) |
+| Artifact store | `asf-knowledge-core` (`artifact`), `asf-knowledge-adapter-s3` |
+| Event log | `asf-platform-messaging`; audit view in `asf-governance-core` (`audit`) |
+| Eval harness | `asf-quality-core` (`eval`), eval workflow in `asf-orchestrator-dbos` |
+| Observability | `asf-platform-observability` |
+| Identity and secrets | `asf-platform-security` |
+| Workflow catalogue | `asf-project-workflow`, `config/workflows` |
+| Requirements and iteration service | `asf-work-management-core` (`requirement`, `iteration`) |
+
+### Differences from the suggested repository layout
+
+| Overview layout | This proposal | Reason |
+| --- | --- | --- |
+| One `domain/` for all entities | One `core` per context | A shared domain module would let any context use any entity, which removes the boundaries |
+| `control-plane/` split by component | Split by bounded context | Registry and runs, or policy and budgets, change together and share data |
+| `agents/<role>/` as code | `config/agents/<role>/` | Roles are data on top of one loop |
+| `integrations/` with all vendors | Adapters inside the project that owns the port | A vendor change stays within one project |
+| `api/` with public REST and event schemas | `rest-api` and `api` per project, aggregated by the runtime | Contracts live next to their owner |
+
+## Build order
+
+Phases follow the roadmap in the overview.
+
+| Phase | Modules added | Total | Outcome |
+| --- | --- | --- | --- |
+| 1. Foundations | Platform, orchestrator, agent worker, both gateways, execution with Docker, and the minimum of project-workflow, work-management, agent-execution, governance and knowledge | 51 | A scripted workflow runs end to end on a demo repository and ends in a diff artifact, with full traces |
+| 2. Assistive lane | Change delivery with GitHub, quality, the knowledge process, Kubernetes sandboxes, external MCP tools | 68 | Pull request review, test generation and build triage |
+| 3. Supervised delivery | Jira, intent classifier, OPA, Slack, second model provider, project setup API | 75 | Bug fixes and features with human gates; campaigns |
+| 4. Autonomous lanes | None planned; new workflows, policies and adapters where needed | 75 | Auto-merge, incidents, migrations |
+
+Some dependencies listed under [Dependencies between projects](#dependencies-between-projects) only appear when their target does. For example, `asf-agent-execution-core` gains its dependency on `asf-quality-api` in phase 2, together with eval-based promotion.
+
+### First slice
+
+The first slice of phase 1 is implemented: 35 modules, packaged as five processes. An intent names a repository and goes through a Coder and a Tester agent to done. The agents read and change the code and run commands in a sandbox, and the result is a Git patch. They reach Claude only through the LLM gateway, and the sandbox only through the tool gateway.
+
+| Project | Modules present |
+| --- | --- |
+| `asf-platform` | kernel, messaging |
+| `asf-project-workflow` | api |
+| `asf-work-management` | api, core, persistence, rest-api |
+| `asf-agent-execution` | api, core, persistence, rest-api, client |
+| `asf-orchestrator` | core, dbos |
+| `asf-llm-gateway` | api, core, rest-api, client, adapter-anthropic, runtime |
+| `asf-tool-gateway` | core, mcp-server, adapter-sandbox, runtime |
+| `asf-execution` | api, core, rest-api, client, adapter-docker, runtime |
+| `asf-agent-worker` | core, adapter-mcp, runtime |
+| `asf-control-plane-runtime` | Single module |
+| `asf-e2e-tests` | Single module; starts the five processes with real sandboxes and a fake Claude endpoint |
+
+What is still simplified, to be replaced as phase 1 continues:
+
+- **The tool policy is an allow-list per role**, in `config/agents/<role>/tools.yaml`. Calls are logged, but there are no rate limits, idempotency keys or `ToolInvoked` audit events yet, so the api and persistence modules of the tool gateway are still missing.
+- **Containers share the kernel of the host.** They have no network, no privileges, a read-only system and fixed limits, but that is weaker than gVisor or Kata, which come with Kubernetes in phase 2.
+- **Sandboxes have no network at all.** The image of a repository must already hold its dependencies. An egress proxy with an allow-list can relax this later.
+- **Stages pass a report and a patch, both stored with the run.** The artifact store will replace this. A patch can be up to 5 MB and must be valid UTF-8, apart from binary files.
+- **Long conversations are not compacted.** A run ends after 100 model calls, or when the context window is full.
+- **The LLM gateway only forwards.** It holds the credentials, sets the model and effort for all roles, and logs token usage. Redaction, budget checks, caching and usage events are missing.
+- **Agent definitions are a prompt and a tool list**, in `config/agents/<role>/`. Model and versions per role come with the agent registry.
+- **No authentication between processes**, apart from the run token for tools. They listen only on the local machine by default.
+- **A blocked work item stays blocked.** Answering a question or retrying needs the gates and the escalation flow.
+- The workflow definition is hard-coded, and there are no gates or tracing.
+
+When Claude's safety classifiers decline a request, the gateway lets the API retry it on another Claude model (the server-side `fallbacks` option, in beta). `Completion.model` tells which model answered.
+
+See the [README](../../../README.md) to build and run it.
+
+### Cost of this structure
+
+Seventy-five modules is a lot for a small team: more POMs, slower IDE imports and more places to look. Two measures keep it manageable:
+
+- **Create modules only when their phase needs them**, from a Maven archetype so that every module is identical.
+- **Merge before you split.** If phase 1 feels heavy, combine `rest-api` and `persistence` of a context into one `<project>-adapters` module. Keep `api` and `core` separate in all cases, because those carry the boundaries and are expensive to untangle later.
+
+## Open decisions
+
+1. **Build or buy the LLM gateway.** With a product such as LiteLLM, `asf-llm-gateway` shrinks to `api`, `client` and a thin adapter. Budget checks and usage events are still needed.
+2. **Location of `config/`.** Same repository at first, for simplicity. A separate repository gives stricter access control and its own release cycle, and fits the overview's "config repo" better.
+3. **Names.** `dev.asf` and the `asf-` prefix are placeholders. Renaming gets harder with every module, so settle them soon.
+4. **Long model calls.** The gateway answers only when the model has finished, so a connection can stay open for many minutes. Decide whether to stream between gateway and worker before proxies or load balancers sit in between.

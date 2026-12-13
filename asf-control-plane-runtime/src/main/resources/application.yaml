@@ -1,0 +1,32 @@
+server:
+  # The APIs have no authentication yet, so they are reachable only from this machine by default.
+  address: ${ASF_BIND_ADDRESS:127.0.0.1}
+
+spring:
+  application:
+    name: asf-control-plane
+  datasource:
+    url: ${ASF_DB_URL:jdbc:postgresql://localhost:5432/asf}
+    username: ${ASF_DB_USER:asf}
+    password: ${ASF_DB_PASSWORD:asf}
+    hikari:
+      connection-init-sql: SET idle_in_transaction_session_timeout = '1min'
+  threads:
+    virtual:
+      enabled: true
+
+dbos:
+  application:
+    # DBOS recovers a workflow only on the version that started it. Change this only when the steps of a
+    # workflow change, not on every release.
+    version: "1"
+  # Must be unique and stable per replica: a process recovers only the workflows of its own executor ID.
+  executor-id: ${ASF_EXECUTOR_ID:local}
+
+asf:
+  execution-url: ${ASF_EXECUTION_URL:http://localhost:8083}
+  outbox:
+    poll-interval: 500ms
+  # A worker renews the lease while it works; when it stops, another worker takes over after this time.
+  run-lease: ${ASF_RUN_LEASE:60s}
+  run-max-attempts: 3

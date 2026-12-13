@@ -1,0 +1,170 @@
+package dev.asf.agentworker.core;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.asf.agentexecution.api.AgentTask;
+import dev.asf.agentexecution.api.ClaimedRun;
+import dev.asf.agentexecution.api.RunResult;
+import dev.asf.agentexecution.api.StageOutput;
+import dev.asf.llmgateway.api.Completion;
+import dev.asf.llmgateway.api.CompletionRequest;
+import dev.asf.llmgateway.api.ToolCall;
+import dev.asf.llmgateway.api.ToolOutput;
+import dev.asf.llmgateway.api.Turn;
+import dev.asf.platform.kernel.RunId;
+import dev.asf.platform.kernel.WorkItemId;
+import java.time.Duration;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.Test;
+
+class AgentTest {
+
+    private final Deque<Completion> answers = new ArrayDeque<>();
+    private final List<CompletionRequest> requests = new ArrayList<>();
+
+    private final FakeToolbox toolbox = new FakeToolbox();
+    private final Agent agent = new Agent(
+            request -> {
+                requests.add(request);
+                return answers.remove();
+            },
+            role -> role.equals("tester") ? Optional.of("You test.") : Optional.empty(),
+            toolbox,
+            new AgentLimits(4, 1, Duration.ofMillis(1)));
+
+    @Test
+    void returnsTheOutputAndPassesEarlierStagesToTheModel() {
+        answers.add(completed("""
+                {"outcome": "done", "summary": "Tested", "output": "# Tests"}"""));
+
+        assertEquals(new RunResult.Succeeded("Tested", "# Tests"), perform(run("tester")));
+
+        var prompt = requests.getFirst().conversation().getFirst().user();
+        assertTrue(prompt.contains("Add a health endpoint"));
+        assertTrue(prompt.contains("class Health {}"));
+    }
+
+    @Test
+    void failsWhenTheAgentIsBlocked() {
+        answers.add(completed("""
+                {"outcome": "blocked", "summary": "Which port?", "output": ""}"""));
+
+        assertEquals(new RunResult.Failed("Which port?"), perform(run("tester")));
+    }
+
+    @Test
+    void repairsATruncatedAnswerOnce() {
+        answers.add(new Completion("{\"outcome\": \"do", List.of(), "{}", Completion.Outcome.TRUNCATED, "m", 1, 1));
+        answers.add(completed("""
+                {"outcome": "done", "summary": "Short", "output": "ok"}"""));
+
+        assertEquals(new RunResult.Succeeded("Short", "ok"), perform(run("tester")));
+        assertTrue(requests.getLast().conversation().getLast().user().contains("cut off"));
+    }
+
+    @Test
+    void givesUpAfterTwoUnusableAnswers() {
+        answers.add(completed("not json"));
+        answers.add(completed("{}"));
+
+        assertInstanceOf(RunResult.Failed.class, perform(run("tester")));
+        assertEquals(2, requests.size());
+    }
+
+    @Test
+    void failsWhenTheModelRefuses() {
+        answers.add(new Completion("", List.of(), "{}", Completion.Outcome.REFUSED, "m", 1, 0));
+
+        assertEquals(new RunResult.Failed("The model declined the task"), perform(run("tester")));
+    }
+
+    @Test
+    void failsForAnUnknownRoleWithoutCallingTheModel() {
+        assertInstanceOf(RunResult.Failed.class, perform(run("architect")));
+        assertTrue(requests.isEmpty());
+    }
+
+    @Test
+    void runsToolsAndOnlyEverAddsToTheConversation() {
+        answers.add(toolCalls("a", "b"));
+        answers.add(toolCalls("c"));
+        answers.add(completed("""
+                {"outcome": "done", "summary": "s", "output": "o"}"""));
+
+        assertEquals(new RunResult.Succeeded("s", "o"), perform(run("tester")));
+
+        assertEquals(
+                List.of("a", "b", "c"), toolbox.calls.stream().map(ToolCall::id).toList());
+        var last = requests.getLast().conversation();
+        assertEquals(
+                List.of(
+                        last.getFirst(),
+                        Turn.assistant("raw [a, b]"),
+                        Turn.toolOutputs(List.of(
+                                new ToolOutput("a", "output 1", false), new ToolOutput("b", "output 2", false))),
+                        Turn.assistant("raw [c]"),
+                        Turn.toolOutputs(List.of(new ToolOutput("c", "output 3", false)))),
+                last);
+        assertEquals(last.subList(0, 3), requests.get(1).conversation());
+        assertTrue(toolbox.closed);
+    }
+
+    @Test
+    void stopsAfterTheAllowedNumberOfModelCalls() {
+        for (int i = 0; i < 4; i++) {
+            answers.add(toolCalls("x"));
+        }
+
+        assertEquals(new RunResult.Failed("Not finished after 4 model calls"), perform(run("tester")));
+    }
+
+    @Test
+    void leavesTheRunToAnotherAttemptWhenTheSandboxIsLost() {
+        toolbox.broken = true;
+        answers.add(toolCalls("a"));
+
+        assertThrows(ToolsUnavailableException.class, () -> perform(run("tester")));
+        assertTrue(toolbox.closed);
+    }
+
+    private static Completion toolCalls(String... ids) {
+        var calls = Stream.of(ids)
+                .map(id -> new ToolCall(id, "read_file", Map.of()))
+                .toList();
+        return new Completion(
+                "", calls, "raw " + List.of(ids), Completion.Outcome.TOOL_CALLS, "m", 1, 1);
+    }
+
+    private RunResult perform(ClaimedRun run) {
+        try {
+            return agent.perform(run);
+        } catch (InterruptedException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static Completion completed(String text) {
+        return new Completion(text, List.of(), "raw " + text, Completion.Outcome.COMPLETED, "m", 1, 1);
+    }
+
+    private static ClaimedRun run(String role) {
+        var task = new AgentTask(new WorkItemId(UUID.randomUUID()), "test", role, "demo", "Add a health endpoint");
+        return new ClaimedRun(
+                new RunId(UUID.randomUUID()),
+                1,
+                "token",
+                task,
+                List.of(new StageOutput("implement", "coder", "class Health {}")),
+                Duration.ofSeconds(60));
+    }
+}
