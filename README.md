@@ -157,6 +157,8 @@ Run these from the repository root, each process in its own terminal.
    java -jar asf-agent-worker/asf-agent-worker-runtime/target/asf-agent-worker-runtime-0.1.0-SNAPSHOT.jar
    ```
 
+An intent must name one of the configured repositories. `curl localhost:8080/repositories` lists their names. An unknown name is rejected with 400, and while the execution process is unreachable, intents are refused with 503.
+
 Submit an intent, then follow the `Location` header until the status is `DONE` or `BLOCKED`. Each intent makes many billed calls to Claude: one for every step an agent takes, up to 100 per run.
 
 ```bash

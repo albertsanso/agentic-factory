@@ -6,6 +6,7 @@ import dev.asf.execution.adapter.docker.GitSourceControl;
 import dev.asf.execution.core.SandboxService;
 import dev.asf.execution.core.application.createsandbox.CreateSandboxCommandHandler;
 import dev.asf.execution.core.application.destroysandbox.DestroySandboxCommandHandler;
+import dev.asf.execution.core.application.findrepositories.FindRepositoriesQueryHandler;
 import dev.asf.execution.core.application.findsandboxchanges.FindSandboxChangesQueryHandler;
 import dev.asf.execution.core.application.runprogram.RunProgramCommandHandler;
 import dev.asf.execution.core.domain.model.Repository;
@@ -40,7 +41,8 @@ public class ExecutionApplication {
 
     @Bean
     QueryBus queryBus(SandboxService sandboxes) {
-        return new SynchronousQueryBus(List.of(new FindSandboxChangesQueryHandler(sandboxes)));
+        return new SynchronousQueryBus(List.of(
+                new FindSandboxChangesQueryHandler(sandboxes), new FindRepositoriesQueryHandler(sandboxes)));
     }
 
     @Bean
