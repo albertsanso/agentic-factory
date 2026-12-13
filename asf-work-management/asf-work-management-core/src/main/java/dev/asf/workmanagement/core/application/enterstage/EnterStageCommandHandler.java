@@ -1,6 +1,7 @@
 package dev.asf.workmanagement.core.application.enterstage;
 
 import dev.asf.workmanagement.core.domain.port.WorkItemRepository;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.albertsanso.commons.command.DomainCommandHandler;
 import org.albertsanso.commons.command.DomainCommandResponse;
 
@@ -14,8 +15,12 @@ public class EnterStageCommandHandler extends DomainCommandHandler<EnterStageCom
 
     @Override
     public DomainCommandResponse handle(EnterStageCommand command) {
-        return repository.update(command.workItemId(), workItem -> workItem.enterStage(command.stage()))
-                ? DomainCommandResponse.successResponse(command.workItemId())
+        var mayRequest = new AtomicBoolean();
+        return repository.update(
+                        command.workItemId(),
+                        workItem -> mayRequest.set(
+                                workItem.enterStage(command.stage(), command.runId(), command.after())))
+                ? DomainCommandResponse.successResponse(mayRequest.get())
                 : DomainCommandResponse.failResponse("Work item not found: " + command.workItemId());
     }
 }

@@ -1,7 +1,14 @@
 package dev.asf.workmanagement.core.domain.model;
 
+import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
+import dev.asf.workmanagement.core.ActionNotAllowedException;
 import dev.asf.workmanagement.core.domain.event.IntentReceivedEvent;
+import dev.asf.workmanagement.core.domain.event.StageRequestedEvent;
+import dev.asf.workmanagement.core.domain.event.WorkItemCancelledEvent;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import org.albertsanso.commons.model.Entity;
@@ -16,6 +23,9 @@ public class WorkItem extends Entity {
     private WorkItemStatus status;
     private String stage;
     private String blockedReason;
+    private RunId runId;
+    private String dueStage;
+    private final List<Clarification> clarifications;
 
     private WorkItem(
             WorkItemId id,
@@ -24,7 +34,10 @@ public class WorkItem extends Entity {
             String description,
             WorkItemStatus status,
             String stage,
-            String blockedReason) {
+            String blockedReason,
+            RunId runId,
+            String dueStage,
+            List<Clarification> clarifications) {
         this.id = Objects.requireNonNull(id, "id must not be null");
         this.intentId = Objects.requireNonNull(intentId, "intentId must not be null");
         this.repository = Objects.requireNonNull(repository, "repository must not be null");
@@ -32,6 +45,9 @@ public class WorkItem extends Entity {
         this.status = Objects.requireNonNull(status, "status must not be null");
         this.stage = stage;
         this.blockedReason = blockedReason;
+        this.runId = runId;
+        this.dueStage = dueStage;
+        this.clarifications = new ArrayList<>(clarifications);
     }
 
     /** The work that a new intent asks for. */
@@ -43,7 +59,10 @@ public class WorkItem extends Entity {
                 intent.text(),
                 WorkItemStatus.RECEIVED,
                 null,
-                null);
+                null,
+                null,
+                null,
+                List.of());
         workItem.publishEvent(IntentReceivedEvent.of(workItem.id));
         return workItem;
     }
@@ -56,26 +75,124 @@ public class WorkItem extends Entity {
             String description,
             WorkItemStatus status,
             String stage,
-            String blockedReason) {
-        return new WorkItem(id, intentId, repository, description, status, stage, blockedReason);
+            String blockedReason,
+            RunId runId,
+            String dueStage,
+            List<Clarification> clarifications) {
+        return new WorkItem(
+                id, intentId, repository, description, status, stage, blockedReason, runId, dueStage, clarifications);
     }
 
-    public void enterStage(String next) {
+    /**
+     * The orchestrator starts {@code next} with the run {@code run}, because of the outcome of the run
+     * {@code after}, which is null for the first stage. Returns whether that run may be requested: not if the
+     * work item waits for another one, is cancelled, or is paused, which keeps the stage for later.
+     */
+    public boolean enterStage(String next, RunId run, RunId after) {
+        if (status == WorkItemStatus.CANCELLED) {
+            return false;
+        }
+        if (run.equals(runId)) {
+            return dueStage == null;
+        }
+        if (!awaits(after)) {
+            return false;
+        }
         requireOpen();
+        runId = run;
+        blockedReason = null;
+        if (status == WorkItemStatus.PAUSED) {
+            dueStage = next;
+            return false;
+        }
         status = WorkItemStatus.IN_PROGRESS;
         stage = next;
-        blockedReason = null;
+        return true;
     }
 
-    public void complete() {
+    /** The last stage succeeded with the run {@code run}. */
+    public void complete(RunId run) {
+        if (status == WorkItemStatus.CANCELLED || !awaits(run)) {
+            return;
+        }
         status = WorkItemStatus.DONE;
         blockedReason = null;
+        dueStage = null;
     }
 
-    public void block(String reason) {
+    /** The run {@code run} failed. */
+    public void block(RunId run, String reason) {
+        if (status == WorkItemStatus.CANCELLED || !awaits(run)) {
+            return;
+        }
         requireOpen();
         status = WorkItemStatus.BLOCKED;
         blockedReason = reason;
+    }
+
+    /** Runs the blocked stage again. */
+    public void retry() {
+        requireStatus(WorkItemStatus.BLOCKED);
+        status = WorkItemStatus.IN_PROGRESS;
+        blockedReason = null;
+        requestStage(stage);
+    }
+
+    /** Keeps what a person says about the block, and runs the blocked stage again. */
+    public void answer(String answer) {
+        requireStatus(WorkItemStatus.BLOCKED);
+        clarifications.add(new Clarification(stage, blockedReason, answer));
+        retry();
+    }
+
+    /** Ends the work for good. Repeating it has no effect. */
+    public void cancel() {
+        if (status == WorkItemStatus.CANCELLED) {
+            return;
+        }
+        if (status == WorkItemStatus.DONE) {
+            throw new ActionNotAllowedException(status);
+        }
+        status = WorkItemStatus.CANCELLED;
+        blockedReason = null;
+        dueStage = null;
+        publishEvent(WorkItemCancelledEvent.of(id));
+    }
+
+    /** Holds back the next stage. A run that was already requested goes on. */
+    public void pause() {
+        requireStatus(WorkItemStatus.RECEIVED, WorkItemStatus.IN_PROGRESS);
+        status = WorkItemStatus.PAUSED;
+    }
+
+    /** Requests the stage that became due during the pause, if there is one. */
+    public void resume() {
+        requireStatus(WorkItemStatus.PAUSED);
+        if (dueStage == null) {
+            status = stage == null ? WorkItemStatus.RECEIVED : WorkItemStatus.IN_PROGRESS;
+            return;
+        }
+        status = WorkItemStatus.IN_PROGRESS;
+        stage = dueStage;
+        dueStage = null;
+        requestStage(stage);
+    }
+
+    /** A new run ID, so that what is still to come about earlier runs is ignored. */
+    private void requestStage(String requested) {
+        runId = new RunId(UUID.randomUUID());
+        publishEvent(StageRequestedEvent.of(id, requested, runId));
+    }
+
+    /** Work items from before the run ID was stored have none; they accept the outcome of any run. */
+    private boolean awaits(RunId run) {
+        return runId == null || runId.equals(run);
+    }
+
+    private void requireStatus(WorkItemStatus... allowed) {
+        if (!Arrays.asList(allowed).contains(status)) {
+            throw new ActionNotAllowedException(status);
+        }
     }
 
     private void requireOpen() {
@@ -112,5 +229,20 @@ public class WorkItem extends Entity {
     /** Set only while the work item is blocked. */
     public String blockedReason() {
         return blockedReason;
+    }
+
+    /** The run whose outcome the work item waits for. Null before the first stage. */
+    public RunId runId() {
+        return runId;
+    }
+
+    /** The stage that waits for the pause to end, or null. */
+    public String dueStage() {
+        return dueStage;
+    }
+
+    /** Oldest first. */
+    public List<Clarification> clarifications() {
+        return List.copyOf(clarifications);
     }
 }

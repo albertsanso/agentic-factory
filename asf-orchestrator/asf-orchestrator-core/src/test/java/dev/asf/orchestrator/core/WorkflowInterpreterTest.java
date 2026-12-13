@@ -23,6 +23,11 @@ class WorkflowInterpreterTest {
     }
 
     @Test
+    void startsARequestedStageWithItsAgentRole() {
+        assertEquals(new Action.StartStage(TEST), interpreter.next(new Trigger.StageRequested("test")));
+    }
+
+    @Test
     void movesToTheNextStage() {
         assertEquals(new Action.StartStage(TEST), interpreter.next(new Trigger.StageSucceeded("implement")));
     }

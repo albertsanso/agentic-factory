@@ -12,7 +12,7 @@ JPA implementation of `RunRepository`; the run queue is a table.
 ## Rules
 
 - Owns the `agent_execution` schema. Add a new `V<n>__*.sql`; never edit an applied migration.
-- Claiming uses `for update skip locked`. Every other update locks the row before it loads the run, because `Run` decides on what it loaded.
+- Claiming uses `for update skip locked`. Cancelling waits for the locks instead, so that it misses no run. Every other update locks the row before it loads the run, because `Run` decides on what it loaded.
 - `requested_at` orders the queue; the database sets it and the domain does not know it.
 - Events are appended in the same transaction as the state change. An event the translation does not know fails the write.
 

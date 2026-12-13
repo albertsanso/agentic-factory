@@ -117,6 +117,41 @@ class RunTest {
         assertEquals("Which service?", event.reason());
     }
 
+    @Test
+    void cancellingEndsAQueuedRunWithoutAnEvent() {
+        assertTrue(run.cancel());
+
+        assertEquals(RunStatus.CANCELLED, run.status());
+        assertFalse(run.hasEvents());
+        assertThrows(IllegalStateException.class, () -> claim(NOW));
+    }
+
+    @Test
+    void cancellingStopsARunningRunAndItsLateResultIsIgnored() {
+        claim(NOW);
+
+        assertTrue(run.cancel());
+
+        assertEquals(RunStatus.CANCELLED, run.status());
+        assertNull(run.leaseUntil());
+        assertFalse(run.isActive(NOW));
+        assertFalse(run.renew(1, LEASE));
+        assertFalse(run.openWorkspace(1));
+        assertFalse(run.finish(1, new RunOutcome.Succeeded("late", "stale"), null));
+        assertNull(run.result());
+        assertEquals(1, run.getEvents().size());
+    }
+
+    @Test
+    void anEndedRunCannotBeCancelled() {
+        claim(NOW);
+        run.finish(1, new RunOutcome.Succeeded("s", "o"), null);
+
+        assertFalse(run.cancel());
+
+        assertEquals(RunStatus.SUCCEEDED, run.status());
+    }
+
     private void claim(Instant now) {
         run.claim(now, now.plusSeconds(60), MAX_ATTEMPTS, "first");
     }

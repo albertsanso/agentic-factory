@@ -159,7 +159,7 @@ Run these from the repository root, each process in its own terminal.
 
 An intent must name one of the configured repositories. `curl localhost:8080/repositories` lists their names. An unknown name is rejected with 400, and while the execution process is unreachable, intents are refused with 503.
 
-Submit an intent, then follow the `Location` header until the status is `DONE` or `BLOCKED`. Each intent makes many billed calls to Claude: one for every step an agent takes, up to 100 per run.
+Submit an intent, then follow the `Location` header until the status is `DONE`, or `BLOCKED` when it [needs you](#blocked-paused-and-unwanted-work). Each intent makes many billed calls to Claude: one for every step an agent takes, up to 100 per run.
 
 ```bash
 curl -i localhost:8080/intents -H 'Content-Type: application/json' -d '{"requester": "me", "repository": "my-service", "text": "Validate the IBAN checksum in the payment form"}'
@@ -176,6 +176,50 @@ Review it before you apply it with `git apply`: an agent wrote it, and no person
 ```bash
 podman exec asf-db psql -U asf -d asf -c "select stage, status, result, output from agent_execution.run order by requested_at"
 ```
+
+### Blocked, paused and unwanted work
+
+A work item is `BLOCKED` when a run failed, for example because an agent asked a question or could not finish; `blockedReason` says why. Retry the blocked stage, or answer and run it again:
+
+```bash
+curl -i -X POST localhost:8080/work-items/<id>/retry
+```
+
+```bash
+curl -i localhost:8080/work-items/<id>/answer -H 'Content-Type: application/json' -d '{"answer": "Use the payment service"}'
+```
+
+Either way the stage starts in a fresh sandbox that holds the changes of the earlier stages and nothing from the failed run. The reason and your answer become part of the instructions of this run and of every later one. Both send the work back to the same stage: an answer to the Tester does not run the Coder again. Each run is billed, and nothing limits how often you retry.
+
+Pause a work item that is `RECEIVED` or `IN_PROGRESS`, and resume it later. A run that was already requested still finishes, and its result is kept; the next stage waits until you resume. If that run fails, the item is `BLOCKED`; if it was the last one, the item is `DONE`.
+
+```bash
+curl -i -X POST localhost:8080/work-items/<id>/pause
+```
+
+```bash
+curl -i -X POST localhost:8080/work-items/<id>/resume
+```
+
+Cancel a work item that is not `DONE`. It cannot be undone:
+
+```bash
+curl -i -X POST localhost:8080/work-items/<id>/cancel
+```
+
+The item is `CANCELLED` at once, and its run follows within a second: the agent's tools stop working, its result is ignored and its sandbox is removed. The worker notices only when it next renews its lease, up to 20 seconds later with the default `ASF_RUN_LEASE`, and may make a few more billed model calls until then. If the execution process is down, the sandbox stays until its lifetime ends.
+
+Each of these answers 200 with the work item, 404 for an unknown one, and 409 with its status if that does not allow the action.
+
+## Upgrade
+
+A release that changes the steps of a workflow has a new `dbos.application.version`, and the control plane does not continue workflows that another version started. Before you replace it, let the old control plane run until this counts 0, which takes well under a second once no new events arrive; blocked and paused work has no open workflow:
+
+```bash
+podman exec asf-db psql -U asf -d asf -c "select count(*) from dbos.workflow_status where status in ('PENDING', 'ENQUEUED')"
+```
+
+Going back to a release from before retry, cancel and pause (`dbos.application.version` 1) works only while no work item is `PAUSED` or `CANCELLED` and no run is `CANCELLED`: it does not know these values.
 
 ## Configuration
 

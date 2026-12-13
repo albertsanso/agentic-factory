@@ -10,6 +10,9 @@ public interface RunApi {
     /** Queues a run. Requesting the same run ID again has no effect. */
     void request(RunId runId, AgentTask task);
 
+    /** Cancels every run of the work item that has not ended. Repeating it has no effect. */
+    void cancel(WorkItemId workItemId);
+
     /** The changes after the last finished stage that had any, or empty. */
     Optional<CodeChange> changes(WorkItemId workItemId);
 }

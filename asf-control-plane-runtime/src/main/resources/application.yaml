@@ -26,7 +26,7 @@ dbos:
   application:
     # DBOS recovers a workflow only on the version that started it. Change this only when the steps of a
     # workflow change, not on every release.
-    version: "1"
+    version: "2"
   # Must be unique and stable per replica: a process recovers only the workflows of its own executor ID.
   executor-id: ${ASF_EXECUTOR_ID:local}
 

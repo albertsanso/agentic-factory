@@ -1,17 +1,28 @@
 package dev.asf.workmanagement.core.domain.model;
 
+import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
+import dev.asf.workmanagement.core.ActionNotAllowedException;
 import dev.asf.workmanagement.core.domain.event.IntentReceivedEvent;
+import dev.asf.workmanagement.core.domain.event.StageRequestedEvent;
+import dev.asf.workmanagement.core.domain.event.WorkItemCancelledEvent;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class WorkItemTest {
+
+    private static final RunId FIRST = new RunId(new UUID(0, 1));
+    private static final RunId SECOND = new RunId(new UUID(0, 2));
+    private static final RunId THIRD = new RunId(new UUID(0, 3));
 
     private final Intent intent = Intent.createNew("api", "requester", "demo", "Add an endpoint", Instant.EPOCH);
 
@@ -37,18 +48,19 @@ class WorkItemTest {
     void enteringAStageEndsABlock() {
         var workItem = existing(WorkItemStatus.BLOCKED, "implement", "Which service?");
 
-        workItem.enterStage("implement");
+        assertTrue(workItem.enterStage("implement", FIRST, null));
 
         assertEquals(WorkItemStatus.IN_PROGRESS, workItem.status());
         assertEquals("implement", workItem.stage());
         assertNull(workItem.blockedReason());
+        assertEquals(FIRST, workItem.runId());
     }
 
     @Test
     void blockingKeepsTheStage() {
-        var workItem = existing(WorkItemStatus.IN_PROGRESS, "test", null);
+        var workItem = waiting("test", FIRST);
 
-        workItem.block("red build");
+        workItem.block(FIRST, "red build");
 
         assertEquals(WorkItemStatus.BLOCKED, workItem.status());
         assertEquals("test", workItem.stage());
@@ -56,16 +68,210 @@ class WorkItemTest {
     }
 
     @Test
-    void aDoneWorkItemCanOnlyBeCompletedAgain() {
-        var workItem = existing(WorkItemStatus.IN_PROGRESS, "test", null);
-        workItem.complete();
+    void theOutcomeOfAnotherRunChangesNothing() {
+        var workItem = waiting("test", SECOND);
 
-        workItem.complete();
+        workItem.block(FIRST, "late");
+        workItem.complete(FIRST);
+        assertFalse(workItem.enterStage("test", THIRD, FIRST));
+        assertFalse(workItem.enterStage("implement", FIRST, null));
+
+        assertEquals(WorkItemStatus.IN_PROGRESS, workItem.status());
+        assertEquals("test", workItem.stage());
+        assertEquals(SECOND, workItem.runId());
+    }
+
+    @Test
+    void aRepeatedTransitionGivesTheSameAnswer() {
+        var workItem = waiting("implement", FIRST);
+
+        assertTrue(workItem.enterStage("test", SECOND, FIRST));
+        assertTrue(workItem.enterStage("test", SECOND, FIRST));
+        workItem.block(SECOND, "red build");
+        assertTrue(workItem.enterStage("test", SECOND, FIRST));
+
+        assertEquals(WorkItemStatus.BLOCKED, workItem.status());
+    }
+
+    @Test
+    void aWorkItemWithoutARunIdAcceptsAnyRun() {
+        var blocked = existing(WorkItemStatus.IN_PROGRESS, "test", null);
+        blocked.block(SECOND, "red build");
+        var done = existing(WorkItemStatus.IN_PROGRESS, "test", null);
+        done.complete(THIRD);
+        var next = existing(WorkItemStatus.IN_PROGRESS, "implement", null);
+
+        assertEquals(WorkItemStatus.BLOCKED, blocked.status());
+        assertEquals(WorkItemStatus.DONE, done.status());
+        assertTrue(next.enterStage("test", SECOND, FIRST));
+    }
+
+    @Test
+    void aDoneWorkItemCanOnlyBeCompletedAgain() {
+        var workItem = waiting("test", FIRST);
+        workItem.complete(FIRST);
+
+        workItem.complete(FIRST);
 
         assertEquals(WorkItemStatus.DONE, workItem.status());
         assertEquals("test", workItem.stage());
-        assertThrows(IllegalStateException.class, () -> workItem.enterStage("test"));
-        assertThrows(IllegalStateException.class, () -> workItem.block("too late"));
+        var legacy = existing(WorkItemStatus.DONE, "test", null);
+        assertThrows(IllegalStateException.class, () -> legacy.enterStage("test", SECOND, FIRST));
+        assertThrows(IllegalStateException.class, () -> legacy.block(FIRST, "too late"));
+    }
+
+    @Test
+    void aRetryRequestsTheStageWithANewRun() {
+        var workItem = waiting("test", FIRST);
+        workItem.block(FIRST, "red build");
+
+        workItem.retry();
+
+        assertEquals(WorkItemStatus.IN_PROGRESS, workItem.status());
+        assertNull(workItem.blockedReason());
+        assertNotEquals(FIRST, workItem.runId());
+        var event = assertInstanceOf(StageRequestedEvent.class, workItem.getEvents().getLast());
+        assertEquals("test", event.stage());
+        assertEquals(workItem.runId(), event.runId());
+
+        workItem.block(FIRST, "red build, delivered again");
+        assertEquals(WorkItemStatus.IN_PROGRESS, workItem.status());
+    }
+
+    @Test
+    void onlyABlockedWorkItemCanBeRetriedOrAnswered() {
+        for (var status : WorkItemStatus.values()) {
+            if (status == WorkItemStatus.BLOCKED) {
+                continue;
+            }
+            var workItem = existing(status, "test", null);
+
+            assertEquals(status, assertThrows(ActionNotAllowedException.class, workItem::retry).status());
+            assertThrows(ActionNotAllowedException.class, () -> workItem.answer("yes"));
+
+            assertEquals(status, workItem.status());
+            assertNull(workItem.runId());
+            assertTrue(workItem.clarifications().isEmpty());
+            assertFalse(workItem.hasEvents());
+        }
+    }
+
+    @Test
+    void anAnswerKeepsTheReasonAsItsQuestion() {
+        var workItem = existing(WorkItemStatus.BLOCKED, "implement", "Which service?");
+
+        workItem.answer("Payments");
+
+        assertEquals(
+                List.of(new Clarification("implement", "Which service?", "Payments")), workItem.clarifications());
+        assertEquals(WorkItemStatus.IN_PROGRESS, workItem.status());
+        assertInstanceOf(StageRequestedEvent.class, workItem.getEvents().getLast());
+    }
+
+    @Test
+    void anEmptyAnswerIsRejectedAndLeavesTheItemBlocked() {
+        var workItem = existing(WorkItemStatus.BLOCKED, "implement", "Which service?");
+
+        assertThrows(IllegalArgumentException.class, () -> workItem.answer(" "));
+        assertThrows(IllegalArgumentException.class, () -> workItem.answer(null));
+
+        assertEquals(WorkItemStatus.BLOCKED, workItem.status());
+        assertEquals("Which service?", workItem.blockedReason());
+        assertTrue(workItem.clarifications().isEmpty());
+        assertFalse(workItem.hasEvents());
+    }
+
+    @Test
+    void noTransitionLeavesCancelled() {
+        var workItem = waiting("test", FIRST);
+
+        workItem.cancel();
+        workItem.cancel();
+        assertFalse(workItem.enterStage("test", FIRST, null));
+        assertFalse(workItem.enterStage("test", SECOND, FIRST));
+        workItem.complete(FIRST);
+        workItem.block(FIRST, "late");
+        assertThrows(ActionNotAllowedException.class, workItem::retry);
+        assertThrows(ActionNotAllowedException.class, workItem::pause);
+        assertThrows(ActionNotAllowedException.class, workItem::resume);
+
+        assertEquals(WorkItemStatus.CANCELLED, workItem.status());
+        assertEquals(1, workItem.getEvents().size());
+        assertInstanceOf(WorkItemCancelledEvent.class, workItem.getEvents().getFirst());
+    }
+
+    @Test
+    void aDoneWorkItemCannotBeCancelled() {
+        var workItem = existing(WorkItemStatus.DONE, "test", null);
+
+        assertThrows(ActionNotAllowedException.class, workItem::cancel);
+
+        assertEquals(WorkItemStatus.DONE, workItem.status());
+        assertFalse(workItem.hasEvents());
+    }
+
+    @Test
+    void aStageThatBecomesDueDuringAPauseIsRequestedOnceOnResuming() {
+        var workItem = waiting("implement", FIRST);
+        workItem.pause();
+
+        assertFalse(workItem.enterStage("test", SECOND, FIRST));
+        assertFalse(workItem.enterStage("test", SECOND, FIRST));
+        assertEquals("test", workItem.dueStage());
+        assertEquals("implement", workItem.stage());
+        assertFalse(workItem.hasEvents());
+        workItem.resume();
+
+        assertEquals(WorkItemStatus.IN_PROGRESS, workItem.status());
+        assertEquals("test", workItem.stage());
+        assertNull(workItem.dueStage());
+        var event = assertInstanceOf(StageRequestedEvent.class, workItem.getEvents().getFirst());
+        assertEquals("test", event.stage());
+        assertFalse(workItem.enterStage("test", SECOND, FIRST));
+        assertTrue(workItem.enterStage("test", event.runId(), event.runId()));
+        assertThrows(ActionNotAllowedException.class, workItem::resume);
+        assertEquals(1, workItem.getEvents().size());
+    }
+
+    @Test
+    void resumingWithoutADueStageRequestsNothing() {
+        var running = waiting("implement", FIRST);
+        running.pause();
+        assertTrue(running.enterStage("implement", FIRST, null));
+        running.resume();
+        var received = existing(WorkItemStatus.RECEIVED, null, null);
+        received.pause();
+        received.resume();
+
+        assertEquals(WorkItemStatus.IN_PROGRESS, running.status());
+        assertEquals(WorkItemStatus.RECEIVED, received.status());
+        assertFalse(running.hasEvents());
+        assertFalse(received.hasEvents());
+    }
+
+    @Test
+    void failureAndCompletionWorkDuringAPause() {
+        var failed = waiting("implement", FIRST);
+        failed.pause();
+        failed.block(FIRST, "red build");
+        var finished = waiting("test", FIRST);
+        finished.pause();
+        finished.complete(FIRST);
+
+        assertEquals(WorkItemStatus.BLOCKED, failed.status());
+        assertEquals(WorkItemStatus.DONE, finished.status());
+    }
+
+    @Test
+    void aBlockedDoneOrCancelledWorkItemCannotBePaused() {
+        for (var status : List.of(
+                WorkItemStatus.BLOCKED, WorkItemStatus.PAUSED, WorkItemStatus.DONE, WorkItemStatus.CANCELLED)) {
+            var workItem = existing(status, "test", null);
+
+            assertThrows(ActionNotAllowedException.class, workItem::pause);
+
+            assertEquals(status, workItem.status());
+        }
     }
 
     @Test
@@ -78,6 +284,29 @@ class WorkItemTest {
 
     private static WorkItem existing(WorkItemStatus status, String stage, String blockedReason) {
         return WorkItem.createExisting(
-                new WorkItemId(UUID.randomUUID()), UUID.randomUUID(), "demo", "text", status, stage, blockedReason);
+                new WorkItemId(UUID.randomUUID()),
+                UUID.randomUUID(),
+                "demo",
+                "text",
+                status,
+                stage,
+                blockedReason,
+                null,
+                null,
+                List.of());
+    }
+
+    private static WorkItem waiting(String stage, RunId run) {
+        return WorkItem.createExisting(
+                new WorkItemId(UUID.randomUUID()),
+                UUID.randomUUID(),
+                "demo",
+                "text",
+                WorkItemStatus.IN_PROGRESS,
+                stage,
+                null,
+                run,
+                null,
+                List.of());
     }
 }

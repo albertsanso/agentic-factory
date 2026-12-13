@@ -7,7 +7,7 @@ The `Run` aggregate and its use cases: leases, attempts, tokens and collecting c
 - Package `domain.model`: `Run`, `RunChanges`, `RunOutcome`, `RunStatus`, `RunTask`, `StageReport` (entities and value objects)
 - `Run`, `RunStatus`: aggregate root that owns the lifecycle of a run
 - `RunStartedEvent`, `RunCompletedEvent`, `RunFailedEvent`: recorded by `Run`; in package `domain.event`
-- `RequestRunCommand`, `ClaimRunCommand`, `RenewLeaseCommand`, `OpenWorkspaceCommand`, `FinishRunCommand`, `FindTokenGrantQuery`, `FindChangesQuery`: the way in, each with its handler; each pair in its own `application.<use case>` package
+- `RequestRunCommand`, `ClaimRunCommand`, `RenewLeaseCommand`, `OpenWorkspaceCommand`, `FinishRunCommand`, `CancelRunsCommand`, `FindTokenGrantQuery`, `FindChangesQuery`: the way in, each with its handler; each pair in its own `application.<use case>` package
 - `RunTask`, `RunOutcome`, `RunChanges`, `StageReport`, `RunClaim`, `TokenGrant`: values they carry
 - `SandboxCleaner`: destroys sandboxes that no claim needs
 - `RunRepository`: outbound port; it also publishes the events that a run recorded; in package `domain.port`
@@ -21,6 +21,7 @@ The `Run` aggregate and its use cases: leases, attempts, tokens and collecting c
 - Only the hash of a token is stored.
 - On success the changes are read from the sandbox, never taken from the agent. A `REJECTED` collection fails the run; other sandbox errors leave the run open so it can be reported or claimed again.
 - Claiming a later attempt destroys the sandbox of the previous one.
+- Cancelling ends queued and running runs without an event and then destroys the sandbox of the current attempt. A `CANCELLED` run has no result.
 
 ## Dependencies
 
@@ -29,4 +30,4 @@ The `Run` aggregate and its use cases: leases, attempts, tokens and collecting c
 
 ## Tests
 
-`./mvnw test -pl asf-agent-execution/asf-agent-execution-core -am` (`RunTest`, `FinishRunCommandHandlerTest`).
+`./mvnw test -pl asf-agent-execution/asf-agent-execution-core -am` (`RunTest`, `FinishRunCommandHandlerTest`, `CancelRunsCommandHandlerTest`).

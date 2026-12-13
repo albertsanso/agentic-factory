@@ -1,5 +1,6 @@
 package dev.asf.workmanagement.adapter.api;
 
+import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.workmanagement.api.WorkItemApi;
 import dev.asf.workmanagement.api.WorkItemStatus;
@@ -33,25 +34,26 @@ public class WorkItemApiAdapter implements WorkItemApi {
     }
 
     @Override
-    public void enterStage(WorkItemId id, String stage) {
-        push(new EnterStageCommand(id, stage));
+    public boolean enterStage(WorkItemId id, String stage, RunId runId, RunId after) {
+        return (Boolean) push(new EnterStageCommand(id, stage, runId, after));
     }
 
     @Override
-    public void complete(WorkItemId id) {
-        push(new CompleteWorkItemCommand(id));
+    public void complete(WorkItemId id, RunId runId) {
+        push(new CompleteWorkItemCommand(id, runId));
     }
 
     @Override
-    public void block(WorkItemId id, String reason) {
-        push(new BlockWorkItemCommand(id, reason));
+    public void block(WorkItemId id, RunId runId, String reason) {
+        push(new BlockWorkItemCommand(id, runId, reason));
     }
 
-    private void push(DomainCommand command) {
+    private Object push(DomainCommand command) {
         var response = commands.push(command);
         if (!response.isSuccess()) {
             throw new IllegalStateException(String.valueOf(response.getResponse()));
         }
+        return response.getResponse();
     }
 
     private static WorkItemView view(WorkItemDetails workItem) {
@@ -61,6 +63,9 @@ public class WorkItemApiAdapter implements WorkItemApi {
                 workItem.description(),
                 WorkItemStatus.valueOf(workItem.status().name()),
                 workItem.stage(),
-                workItem.blockedReason());
+                workItem.blockedReason(),
+                workItem.clarifications().stream()
+                        .map(c -> new WorkItemView.Clarification(c.stage(), c.question(), c.answer()))
+                        .toList());
     }
 }

@@ -32,6 +32,9 @@ public interface RunRepository {
     /** Updates every run whose lease expired on its last allowed attempt. */
     void updateExhausted(Instant now, int maxAttempts, Consumer<Run> change);
 
+    /** Updates every queued or running run of a work item. */
+    void updateUnfinished(WorkItemId workItemId, Consumer<Run> change);
+
     /** Outputs of the finished stages of a work item, oldest first. */
     List<StageReport> outputs(WorkItemId workItemId);
 

@@ -91,6 +91,14 @@ public class RunRepositoryJpa implements RunRepository {
     }
 
     @Override
+    @Transactional
+    public void updateUnfinished(WorkItemId workItemId, Consumer<Run> change) {
+        helper.findUnfinishedForUpdate(workItemId.value()).stream()
+                .map(toDomain)
+                .forEach(change.andThen(this::save));
+    }
+
+    @Override
     public List<StageReport> outputs(WorkItemId workItemId) {
         return helper.findOutputs(workItemId.value());
     }

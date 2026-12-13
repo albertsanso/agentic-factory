@@ -3,6 +3,8 @@ package dev.asf.orchestrator.dbos;
 import dev.asf.agentexecution.api.RunCompleted;
 import dev.asf.agentexecution.api.RunFailed;
 import dev.asf.workmanagement.api.IntentReceived;
+import dev.asf.workmanagement.api.StageRequested;
+import dev.asf.workmanagement.api.WorkItemCancelled;
 import dev.dbos.transact.DBOS;
 import dev.dbos.transact.StartWorkflowOptions;
 import java.util.UUID;
@@ -24,11 +26,26 @@ public class WorkflowStarter {
     }
 
     public void on(UUID eventId, RunCompleted event) {
-        start(eventId, id -> delivery.stageSucceeded(id, event.workItemId().toString(), event.stage()));
+        start(eventId, id -> delivery.stageSucceeded(
+                id, event.workItemId().toString(), event.stage(), event.runId().value().toString()));
     }
 
     public void on(UUID eventId, RunFailed event) {
-        start(eventId, id -> delivery.stageFailed(id, event.workItemId().toString(), event.stage(), event.reason()));
+        start(eventId, id -> delivery.stageFailed(
+                id,
+                event.workItemId().toString(),
+                event.stage(),
+                event.reason(),
+                event.runId().value().toString()));
+    }
+
+    public void on(UUID eventId, StageRequested event) {
+        start(eventId, id -> delivery.stageRequested(
+                id, event.workItemId().toString(), event.stage(), event.runId().value().toString()));
+    }
+
+    public void on(UUID eventId, WorkItemCancelled event) {
+        start(eventId, id -> delivery.cancelled(id, event.workItemId().toString()));
     }
 
     private void start(UUID eventId, Consumer<String> workflow) {

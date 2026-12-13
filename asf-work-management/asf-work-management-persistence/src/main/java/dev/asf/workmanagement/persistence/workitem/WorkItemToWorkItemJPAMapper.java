@@ -1,7 +1,10 @@
 package dev.asf.workmanagement.persistence.workitem;
 
+import dev.asf.workmanagement.core.domain.model.Clarification;
 import dev.asf.workmanagement.core.domain.model.WorkItem;
+import java.util.ArrayList;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -20,6 +23,20 @@ class WorkItemToWorkItemJPAMapper implements Function<WorkItem, WorkItemJPA> {
         jpa.status = workItem.status();
         jpa.stage = workItem.stage();
         jpa.blockedReason = workItem.blockedReason();
+        jpa.runId = workItem.runId() == null ? null : workItem.runId().value();
+        jpa.dueStage = workItem.dueStage();
+        // A mutable list: merging it into the loaded row changes its content.
+        jpa.clarifications = workItem.clarifications().stream()
+                .map(WorkItemToWorkItemJPAMapper::row)
+                .collect(Collectors.toCollection(ArrayList::new));
+        return jpa;
+    }
+
+    private static ClarificationJPA row(Clarification clarification) {
+        var jpa = new ClarificationJPA();
+        jpa.stage = clarification.stage();
+        jpa.question = clarification.question();
+        jpa.answer = clarification.answer();
         return jpa;
     }
 }

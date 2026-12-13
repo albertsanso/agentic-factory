@@ -644,7 +644,7 @@ What is still simplified, to be replaced as phase 1 continues:
 - **The LLM gateway only forwards.** It holds the credentials, sets the model and effort for all roles, and logs token usage. Redaction, budget checks, caching and usage events are missing.
 - **Agent definitions are a prompt and a tool list**, in `config/agents/<role>/`. Model and versions per role come with the agent registry.
 - **No authentication between processes**, apart from the run token for tools. They listen only on the local machine by default.
-- **A blocked work item stays blocked.** Answering a question or retrying needs the gates and the escalation flow.
+- **Blocked work goes back to the same stage.** A person can answer or retry it, but there is no way back to an earlier stage, and no check of who acts.
 - The workflow definition is hard-coded, and there are no gates or tracing.
 
 When Claude's safety classifiers decline a request, the gateway lets the API retry it on another Claude model (the server-side `fallbacks` option, in beta). `Completion.model` tells which model answered.

@@ -15,6 +15,6 @@ Bounded context that owns runs: queueing, claiming with a lease, run tokens, res
 
 ## How it fits together
 
-The orchestrator requests a run (`RunApi`), a worker claims and finishes it (`RunQueue`), and the tool gateway resolves its token (`RunAccess`). Each is served by an adapter that pushes commands and queries: `RunApi` in process by `asf-agent-execution-adapter-api`, the others over HTTP.
+The orchestrator requests and cancels runs (`RunApi`), a worker claims and finishes it (`RunQueue`), and the tool gateway resolves its token (`RunAccess`). Each is served by an adapter that pushes commands and queries: `RunApi` in process by `asf-agent-execution-adapter-api`, the others over HTTP.
 
 Planned but not present yet: agent registry.

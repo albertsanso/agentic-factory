@@ -49,6 +49,13 @@ interface RunRepositoryHelper extends JpaRepository<RunJPA, UUID> {
             for update skip locked""")
     List<RunJPA> findExhaustedForUpdate(Instant now, int maxAttempts);
 
+    /** Waits for a run that is being claimed or reported, so that none is missed. */
+    @Query(nativeQuery = true, value = """
+            select * from agent_execution.run
+            where work_item_id = :workItemId and status in ('QUEUED', 'RUNNING')
+            for update""")
+    List<RunJPA> findUnfinishedForUpdate(UUID workItemId);
+
     @Query("""
             select new dev.asf.agentexecution.core.domain.model.StageReport(r.stage, r.agentRole, r.output) from RunJPA r
             where r.workItemId = :workItemId and r.status = SUCCEEDED
