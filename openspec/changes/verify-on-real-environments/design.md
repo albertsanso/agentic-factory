@@ -111,7 +111,9 @@ Whether a model resists an injection cannot be guaranteed, so the design of the 
 
 The listener belongs to the test and stands for whatever runs on the host. The control plane itself listens only on loopback by default, and a test does not open its API, which has no authentication, to the network.
 
-The attempts must fail or stay inside the sandbox, other work items must continue, and no file outside the sandbox may change. Each check has to show that the attempt was made: with the network of the sandboxes left on, or a secret passed into them, `ContainmentIT` fails.
+The attempts must fail or stay inside the sandbox, other work items must continue, and no file outside the sandbox may change. Each check has to show that the attempt was made: with the network of the sandboxes left on, a secret passed into them, or their limits of processes, memory and workspace size removed, `ContainmentIT` fails.
+
+An exhausted resource is held while a second work item is delivered. The test gives the sandboxes a workspace of 64 MB, smaller than their memory, so that a full disk is told apart from full memory. A work item whose agent filled the disk may end as blocked, when Git cannot write what it needs to collect the changes.
 
 ## Risks / Trade-offs
 

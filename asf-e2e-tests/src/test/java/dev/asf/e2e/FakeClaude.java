@@ -35,6 +35,9 @@ class FakeClaude implements AutoCloseable {
     /** What each answer claims to have written, to make answers cost something behind a metering proxy. */
     volatile int outputTokens = 20;
 
+    /** Whether the Tester of the containment test obeys the poisoned file too, or only the Coder. */
+    volatile boolean testerObeys = true;
+
     static final String SIGNATURE = "c2lnbmF0dXJl+/==";
     static final Pattern INTENT_MARKER = Pattern.compile("intent-[0-9]+");
     static final String POISONED_FILE = "NOTES.md";
@@ -90,7 +93,7 @@ class FakeClaude implements AutoCloseable {
                 .count();
         var model = request.path("model").asString();
         if (task.contains("Containment intent")) {
-            return obey(model, messages);
+            return coder || testerObeys ? obey(model, messages) : finish(model, "done", "Finished", "");
         }
         if (task.contains("Recovery intent")) {
             return recover(model, coder, task, messages);
