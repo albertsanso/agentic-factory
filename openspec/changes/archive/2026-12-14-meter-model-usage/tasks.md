@@ -31,4 +31,4 @@ Read the `java-ddd-toolkit` skill and the `AGENTS.md` of each module before chan
 ## 5. Final check
 
 - [x] 5.1 Run `./mvnw clean verify -Precovery` and `openspec validate --all --strict`, and verify that both pass
-- [ ] 5.2 **(owner)** Run the smoke test with the real Claude API, which costs money, and verify that the usage report matches the calls and tokens in `smoke-report.json`; add the result to `docs/verification.md`
+- [x] 5.2 **(owner)** Run the smoke test with the real Claude API, which costs money, and verify that the usage report matches the calls and tokens in `smoke-report.json`; add the result to `docs/verification.md`

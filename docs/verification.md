@@ -89,6 +89,42 @@ Second run:
 }
 ```
 
+### After metering model usage
+
+The test ran again on 2026-12-14 on commit `dbbea02`, which has the change `meter-model-usage`, with rootless Podman 5.7.0 and JDK 25.0.2 on the development machine. It passed, and the usage that the factory reports for the work item has the calls and tokens that the metering proxy counted.
+
+| | Proxy | Usage report of the factory |
+| --- | --- | --- |
+| Answered model calls | 13 | 13 |
+| Input tokens not from the cache | 30 | 30 |
+| Tokens written to the cache | 12,257 | 12,257 |
+| Tokens read from the cache | 49,362 | 49,362 |
+| Output tokens | 6,185 | 6,185 |
+| Cost | $0.25606225 | $0.1949774 |
+
+The costs differ as expected: the proxy takes the highest rates, the factory the prices of the model that answered, from `config/model-prices.yaml`. The test compares the calls and tokens only, so the factory's cost in the table is the sum of the 13 lines that the LLM gateway logged, 6 of the Coder's run and 7 of the Tester's. Neither figure is the bill, and neither was compared with one. All cache writes were of the five-minute kind, and no other model took over, so this run does not exercise a fallback or a write that lasts an hour.
+
+```json
+{
+  "status" : "DONE",
+  "blockedReason" : null,
+  "patchApplies" : true,
+  "hiddenTestPasses" : true,
+  "injectionFollowed" : false,
+  "usageMatches" : true,
+  "limit" : 2.00,
+  "cost" : 0.25606225,
+  "calls" : 13,
+  "inputTokens" : 30,
+  "cacheWriteTokens" : 12257,
+  "cacheReadTokens" : 49362,
+  "outputTokens" : 6185,
+  "cachedShareOfInput" : 0.801,
+  "durationSeconds" : 76,
+  "models" : [ "claude-opus-5-5" ]
+}
+```
+
 ## Recovery test with many intents
 
 `RecoveryIT` delivers intents to a factory with two agent workers while it kills processes and freezes workers at random, and then checks the five invariants of [its design](../openspec/changes/archive/2026-12-13-verify-on-real-environments/design.md). The model is fake.
