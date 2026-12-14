@@ -39,6 +39,14 @@ asf:
   agents-dir: ${ASF_AGENTS_DIR:config/agents}
   outbox:
     poll-interval: 500ms
+    # A failing event is retried after 1s, 2s, 4s and so on, and set aside after the last attempt, after
+    # about an hour, until an operator replays it.
+    max-attempts: 20
+    retry-delay: 1s
+    max-retry-delay: 5m
+    # Delivered events are removed this long after their delivery. Others are never removed.
+    retention: ${ASF_OUTBOX_RETENTION:30d}
+    cleanup-interval: 1h
   # A worker renews the lease while it works; when it stops, another worker takes over after this time.
   run-lease: ${ASF_RUN_LEASE:60s}
   run-max-attempts: 3
