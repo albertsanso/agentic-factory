@@ -61,7 +61,7 @@ The system SHALL pass an answer to the agent without waiting for its usage to be
 #### Scenario: Usage cannot be stored
 
 - **WHEN** the control plane is unreachable while an agent works
-- **THEN** the agent keeps working, and the usage is recorded when the control plane is back
+- **THEN** the agent keeps working within the budget that was left, and the usage is recorded when the control plane is back
 
 #### Scenario: Usage reported twice
 
