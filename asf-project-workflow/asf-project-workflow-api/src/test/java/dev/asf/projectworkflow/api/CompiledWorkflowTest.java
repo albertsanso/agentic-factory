@@ -5,6 +5,7 @@ import dev.asf.projectworkflow.api.CompiledWorkflow.Stage;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class CompiledWorkflowTest {
@@ -28,6 +29,14 @@ class CompiledWorkflowTest {
     @Test
     void rejectsALimitBelowOne() {
         assertThrows(IllegalArgumentException.class, () -> workflow(IMPLEMENT, testReturningTo("implement", 0)));
+    }
+
+    @Test
+    void rejectsARepeatedStage() {
+        var refused = assertThrows(
+                IllegalArgumentException.class, () -> workflow(IMPLEMENT, new Stage("implement", "tester")));
+
+        assertEquals("Stage 'implement' is declared twice", refused.getMessage());
     }
 
     private static Stage testReturningTo(String stage, int maxRounds) {

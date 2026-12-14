@@ -2,6 +2,7 @@ package dev.asf.workmanagement.core.application.submitintent;
 
 import dev.asf.execution.api.SandboxApi;
 import dev.asf.execution.api.SandboxException;
+import dev.asf.projectworkflow.api.Workflows;
 import dev.asf.workmanagement.core.IntentRejection.RepositoriesUnavailable;
 import dev.asf.workmanagement.core.IntentRejection.UnknownRepository;
 import dev.asf.workmanagement.core.domain.model.Intent;
@@ -15,11 +16,14 @@ public class SubmitIntentCommandHandler extends DomainCommandHandler<SubmitInten
 
     private final WorkItemRepository repository;
     private final SandboxApi sandboxes;
+    private final Workflows workflows;
     private final Clock clock;
 
-    public SubmitIntentCommandHandler(WorkItemRepository repository, SandboxApi sandboxes, Clock clock) {
+    public SubmitIntentCommandHandler(
+            WorkItemRepository repository, SandboxApi sandboxes, Workflows workflows, Clock clock) {
         this.repository = repository;
         this.sandboxes = sandboxes;
+        this.workflows = workflows;
         this.clock = clock;
     }
 
@@ -34,7 +38,7 @@ public class SubmitIntentCommandHandler extends DomainCommandHandler<SubmitInten
         }
         var intent = Intent.createNew(
                 command.channel(), command.requester(), command.repository(), command.text(), clock.instant());
-        var workItem = WorkItem.createNew(intent);
+        var workItem = WorkItem.createNew(intent, workflows.current().ref());
         repository.create(intent, workItem);
         return DomainCommandResponse.successResponse(workItem.id());
     }

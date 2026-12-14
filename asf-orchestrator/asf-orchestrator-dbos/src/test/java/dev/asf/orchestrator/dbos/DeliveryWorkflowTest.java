@@ -1,14 +1,15 @@
 package dev.asf.orchestrator.dbos;
 
 import dev.asf.agentexecution.api.RunApi;
-import dev.asf.orchestrator.core.WorkflowInterpreter;
 import dev.asf.orchestrator.core.application.chooseaction.ChooseActionQueryHandler;
 import dev.asf.orchestrator.core.application.composeinstructions.ComposeInstructionsQueryHandler;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
+import dev.asf.platform.kernel.WorkflowRef;
 import dev.asf.projectworkflow.api.CompiledWorkflow;
 import dev.asf.projectworkflow.api.CompiledWorkflow.Rework;
 import dev.asf.projectworkflow.api.CompiledWorkflow.Stage;
+import dev.asf.projectworkflow.api.Workflows;
 import dev.asf.workmanagement.api.WorkItemApi;
 import dev.asf.workmanagement.api.WorkItemStatus;
 import dev.asf.workmanagement.api.WorkItemView;
@@ -42,22 +43,27 @@ class DeliveryWorkflowTest {
     private static final RunId RUN = new RunId(EVENT);
     private static final RunId TESTED = new RunId(new UUID(0, 3));
 
+    private static final CompiledWorkflow SIMPLE = new CompiledWorkflow(
+            "simple",
+            "1.0.0",
+            List.of(new Stage("implement", "coder"), new Stage("test", "tester", new Rework("implement", 3))));
+
     private final DBOS dbos = mock(DBOS.class);
     private final WorkItemApi workItems = mock(WorkItemApi.class);
     private final RunApi runs = mock(RunApi.class);
+    private final Workflows workflows = mock(Workflows.class);
     private final DeliveryWorkflow delivery = new DeliveryWorkflow(
             dbos,
-            new SynchronousQueryBus(List.of(
-                    new ChooseActionQueryHandler(new WorkflowInterpreter(
-                            new CompiledWorkflow(
-                                    "simple",
-                                    "1.0.0",
-                                    List.of(
-                                            new Stage("implement", "coder"),
-                                            new Stage("test", "tester", new Rework("implement", 3)))))),
-                    new ComposeInstructionsQueryHandler())),
+            new SynchronousQueryBus(
+                    List.of(new ChooseActionQueryHandler(), new ComposeInstructionsQueryHandler())),
             workItems,
-            runs);
+            runs,
+            workflows);
+
+    @BeforeEach
+    void workflowOfTheWorkItem() {
+        when(workflows.find(SIMPLE.ref())).thenReturn(Optional.of(SIMPLE));
+    }
 
     /** Runs each step at once. */
     @BeforeEach
@@ -77,7 +83,7 @@ class DeliveryWorkflowTest {
         when(workItems.enterStage(ID, "implement", RUN, null)).thenReturn(true);
         var inProgress = view(WorkItemStatus.IN_PROGRESS);
         var cancelled = view(WorkItemStatus.CANCELLED);
-        when(workItems.find(ID)).thenReturn(inProgress, cancelled);
+        when(workItems.find(ID)).thenReturn(inProgress, inProgress, cancelled);
 
         delivery.started(EVENT.toString(), ID.toString());
 
@@ -99,6 +105,8 @@ class DeliveryWorkflowTest {
 
     @Test
     void requestsNoRunWhenTheStageIsHeldBack() {
+        var inProgress = view(WorkItemStatus.IN_PROGRESS);
+        when(workItems.find(ID)).thenReturn(inProgress);
         when(workItems.enterStage(ID, "implement", RUN, null)).thenReturn(false);
 
         delivery.started(EVENT.toString(), ID.toString());
@@ -148,14 +156,42 @@ class DeliveryWorkflowTest {
     void cancelsTheReworkRunWhenTheWorkItemWasCancelledInBetween() {
         var inProgress = view(WorkItemStatus.IN_PROGRESS);
         var cancelled = view(WorkItemStatus.CANCELLED);
-        // Read for the count, then for the request, then again after it.
-        when(workItems.find(ID)).thenReturn(inProgress, inProgress, cancelled);
+        // Read for the count, the workflow and the request, then again after it.
+        when(workItems.find(ID)).thenReturn(inProgress, inProgress, inProgress, cancelled);
         when(workItems.rework(ID, "implement", RUN, TESTED)).thenReturn(true);
 
         defectsFound();
 
         verify(runs).request(eq(RUN), any());
         verify(runs).cancel(ID);
+    }
+
+    @Test
+    void followsTheWorkflowOfTheWorkItemAndNotTheCurrentOne() {
+        var older = new CompiledWorkflow("simple", "0.9.0", List.of(new Stage("design", "coder")));
+        var item = view(WorkItemStatus.IN_PROGRESS, 0, older.ref());
+        when(workItems.find(ID)).thenReturn(item);
+        when(workflows.find(older.ref())).thenReturn(Optional.of(older));
+        when(workflows.current()).thenReturn(SIMPLE);
+
+        delivery.started(EVENT.toString(), ID.toString());
+
+        verify(workItems).enterStage(ID, "design", RUN, null);
+        verify(workflows, never()).current();
+    }
+
+    @Test
+    void readsTheWorkflowInAStepBeforeItDecides() throws Exception {
+        var inProgress = view(WorkItemStatus.IN_PROGRESS);
+        when(workItems.find(ID)).thenReturn(inProgress);
+
+        delivery.started(EVENT.toString(), ID.toString());
+
+        var order = inOrder(dbos, workflows, workItems);
+        order.verify(dbos).runStep(any(ThrowingSupplier.class), argThat(named("findWorkflow")));
+        order.verify(workflows).find(SIMPLE.ref());
+        order.verify(dbos).runStep(any(ThrowingSupplier.class), argThat(named("enterStage")));
+        order.verify(workItems).enterStage(ID, "implement", RUN, null);
     }
 
     private void defectsFound() {
@@ -171,7 +207,11 @@ class DeliveryWorkflowTest {
     }
 
     private static Optional<WorkItemView> view(WorkItemStatus status, int reworkRounds) {
-        return Optional.of(
-                new WorkItemView(ID, "demo", "Do it", status, "implement", null, List.of(), reworkRounds));
+        return view(status, reworkRounds, SIMPLE.ref());
+    }
+
+    private static Optional<WorkItemView> view(WorkItemStatus status, int reworkRounds, WorkflowRef workflow) {
+        return Optional.of(new WorkItemView(
+                ID, "demo", "Do it", status, "implement", null, List.of(), reworkRounds, workflow));
     }
 }

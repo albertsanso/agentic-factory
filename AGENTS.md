@@ -64,7 +64,7 @@ Before you change a module, read its `AGENTS.md`, and its parent's. Claude Code 
 | Module | Responsibility |
 | --- | --- |
 | [asf-platform](asf-platform/AGENTS.md) | Kernel types; outbox and event delivery |
-| [asf-project-workflow](asf-project-workflow/AGENTS.md) | Workflow definitions (contract only so far) |
+| [asf-project-workflow](asf-project-workflow/AGENTS.md) | Workflow definitions and their published versions |
 | [asf-work-management](asf-work-management/AGENTS.md) | Intents, work items and their lifecycle |
 | [asf-agent-execution](asf-agent-execution/AGENTS.md) | Runs: queue, leases, tokens, collected changes, model usage and cost |
 | [asf-governance](asf-governance/AGENTS.md) | Cost budgets of work items and runs |
@@ -83,7 +83,7 @@ State changes append a `DomainEvent` to the outbox in the same transaction. `Out
 - Delivery is at least once and unordered, and steps can repeat: handlers and commands must be idempotent.
 - Events are matched by simple class name, so renaming an event record strands pending ones.
 - Change `dbos.application.version` only when the steps of a workflow change.
-- The workflow definition (`implement` by `coder`, then `test` by `tester`, whose defects return to `implement` for at most 3 rounds) is hard-coded in `OrchestratorConfiguration`.
+- Workflow definitions are files in `config/workflows`, one per version. The control plane publishes them at startup; a published version never changes, and a work item keeps the one it started with. The shipped `simple@1.0.0` is `implement` by `coder`, then `test` by `tester`, whose defects return to `implement` for at most 3 rounds.
 
 ### Runs and sandboxes
 

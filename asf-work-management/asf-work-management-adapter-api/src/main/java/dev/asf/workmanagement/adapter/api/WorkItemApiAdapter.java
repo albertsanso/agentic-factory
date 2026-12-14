@@ -73,6 +73,7 @@ public class WorkItemApiAdapter implements WorkItemApi {
                 workItem.clarifications().stream()
                         .map(c -> new WorkItemView.Clarification(c.stage(), c.question(), c.answer()))
                         .toList(),
-                workItem.reworkRounds());
+                workItem.reworkRounds(),
+                workItem.workflow());
     }
 }

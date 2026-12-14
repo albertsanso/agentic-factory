@@ -10,6 +10,7 @@ import dev.asf.orchestrator.core.domain.model.Trigger;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.projectworkflow.api.CompiledWorkflow;
+import dev.asf.projectworkflow.api.Workflows;
 import dev.asf.workmanagement.api.WorkItemApi;
 import dev.asf.workmanagement.api.WorkItemStatus;
 import dev.dbos.transact.DBOS;
@@ -30,12 +31,15 @@ public class DeliveryWorkflow {
     private final QueryBus queries;
     private final WorkItemApi workItems;
     private final RunApi runs;
+    private final Workflows workflows;
 
-    public DeliveryWorkflow(DBOS dbos, QueryBus queries, WorkItemApi workItems, RunApi runs) {
+    public DeliveryWorkflow(
+            DBOS dbos, QueryBus queries, WorkItemApi workItems, RunApi runs, Workflows workflows) {
         this.dbos = dbos;
         this.queries = queries;
         this.workItems = workItems;
         this.runs = runs;
+        this.workflows = workflows;
     }
 
     /** {@code eventId} also identifies the run this transition starts, so a repeated step cannot start two. */
@@ -83,8 +87,12 @@ public class DeliveryWorkflow {
      * null for the first stage.
      */
     private void perform(Trigger trigger, RunId newRun, RunId run, String workItemId) {
-        DomainQueryResponse<Action> response = queries.push(new ChooseActionQuery(trigger));
         var id = WorkItemId.parse(workItemId);
+        // A step, so that a short database failure is retried and a repeated workflow decides the same.
+        CompiledWorkflow workflow = dbos.runStep(
+                () -> workflows.find(workItems.find(id).orElseThrow().workflow()).orElseThrow(),
+                options("findWorkflow"));
+        DomainQueryResponse<Action> response = queries.push(new ChooseActionQuery(workflow, trigger));
         switch (response.getResponse()) {
             case Action.StartStage(var stage) -> {
                 boolean mayRequest = dbos.runStep(

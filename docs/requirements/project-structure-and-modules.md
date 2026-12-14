@@ -9,7 +9,7 @@ This document proposes a Maven multi-module structure on Java 25 for the factory
 1. **By function.** Each main project is one functional boundary: the seven bounded contexts of the domain model, plus the orchestrator, the agent worker, the two gateways, the execution plane and the channels.
 2. **By implementation role.** Inside each main project, submodules separate the contract (`api`), the business logic (`core`), the technical adapters (`rest-api`, `persistence`, `adapter-*`) and the deployable process (`runtime`).
 
-The complete structure has 16 top-level entries and 77 leaf modules, packaged into **six deployable processes**. Phase 1 of the roadmap needs 53 of those modules. A first slice of 42 modules is already implemented in this repository; see [First slice](#first-slice).
+The complete structure has 16 top-level entries and 78 leaf modules, packaged into **six deployable processes**. Phase 1 of the roadmap needs 55 of those modules. A first slice of 45 modules is already implemented in this repository; see [First slice](#first-slice).
 
 Three decisions shape everything else:
 
@@ -120,7 +120,7 @@ Every project uses the same vocabulary, so a module's name tells you what it may
 Three rules keep this from getting out of hand:
 
 - **A `runtime` module is a process.** Contexts that share a process share a runtime, so most contexts have no runtime of their own. Extracting one later means adding its `-runtime` and `-client` modules.
-- **An `adapter-api` module exists only when another context in the same process calls the interface.** Today that applies to work-management and agent-execution. Other contexts get one when their first caller appears; the module counts here do not include those.
+- **An `adapter-api` module exists only when another context in the same process calls the interface.** Today that applies to project-workflow, work-management and agent-execution. Other contexts get one when their first caller appears; the module counts here do not include those.
 - **A `client` module exists only when a caller lives in another process.** Today that applies to agent-execution, governance, knowledge, the LLM gateway and execution.
 
 Event handlers need no module type. A handler is a use case in `core`; the runtime subscribes it to the event log through `asf-platform-messaging`.
@@ -158,8 +158,9 @@ asf/
 
   asf-project-workflow/
     asf-project-workflow-api/
+    asf-project-workflow-adapter-api/           # in-process Workflows
     asf-project-workflow-core/                  # template inheritance, validation, compiler
-    asf-project-workflow-persistence/           # [2]
+    asf-project-workflow-persistence/           # published definitions
     asf-project-workflow-rest-api/              # [3]
   asf-work-management/
     asf-work-management-api/
@@ -289,12 +290,13 @@ Types that several contexts need in their contracts, such as `WorkItemId`, `RunI
 | Module | Calls or consumes (`api`) | Reason |
 | --- | --- | --- |
 | `asf-project-workflow-core` | governance | Check overrides against mandatory gates (SD-7) |
+| `asf-work-management-core` | project-workflow, execution | Pin each work item to the current workflow version; check that the repository of an intent exists |
 | `asf-governance-core` | project-workflow, agent-execution, work-management | Read gate rules; read what runs and work items cost, for budgets; find the work item of a budget |
 | `asf-agent-execution-core` | quality, execution | Promote an agent version only with a passing eval (SD-6); collect the changes when a run ends |
 | `asf-knowledge-core` | change-delivery | Re-index a repository after a merge |
 | `asf-work-management-adapter-classifier` | llm-gateway | Classify intents |
 | `asf-orchestrator-core` | project-workflow | Interpret the compiled definition |
-| `asf-orchestrator-dbos` | work-management, agent-execution, governance, change-delivery, knowledge, quality, execution | Workflow steps call every context |
+| `asf-orchestrator-dbos` | project-workflow, work-management, agent-execution, governance, change-delivery, knowledge, quality, execution | Workflow steps call every context |
 | `asf-agent-worker-core` | agent-execution, llm-gateway, knowledge | Claim runs and return results; model calls; context packs |
 | `asf-llm-gateway-core` | agent-execution, governance | Record the usage of each call with its run; budget check before each call (SD-2) |
 | `asf-tool-gateway-core` | agent-execution, governance | Find out which run a token stands for; policy check on each tool call (SD-2) |
@@ -609,21 +611,21 @@ Phases follow the roadmap in the overview.
 
 | Phase | Modules added | Total | Outcome |
 | --- | --- | --- | --- |
-| 1. Foundations | Platform, orchestrator, agent worker, both gateways, execution with Docker, and the minimum of project-workflow, work-management, agent-execution, governance and knowledge | 53 | A scripted workflow runs end to end on a demo repository and ends in a diff artifact, with full traces |
-| 2. Assistive lane | Change delivery with GitHub, quality, the knowledge process, Kubernetes sandboxes, external MCP tools | 70 | Pull request review, test generation and build triage |
-| 3. Supervised delivery | Jira, intent classifier, OPA, Slack, second model provider, project setup API | 77 | Bug fixes and features with human gates; campaigns |
-| 4. Autonomous lanes | None planned; new workflows, policies and adapters where needed | 77 | Auto-merge, incidents, migrations |
+| 1. Foundations | Platform, orchestrator, agent worker, both gateways, execution with Docker, and the minimum of project-workflow, work-management, agent-execution, governance and knowledge | 55 | A scripted workflow runs end to end on a demo repository and ends in a diff artifact, with full traces |
+| 2. Assistive lane | Change delivery with GitHub, quality, the knowledge process, Kubernetes sandboxes, external MCP tools | 71 | Pull request review, test generation and build triage |
+| 3. Supervised delivery | Jira, intent classifier, OPA, Slack, second model provider, project setup API | 78 | Bug fixes and features with human gates; campaigns |
+| 4. Autonomous lanes | None planned; new workflows, policies and adapters where needed | 78 | Auto-merge, incidents, migrations |
 
 Some dependencies listed under [Dependencies between projects](#dependencies-between-projects) only appear when their target does. For example, `asf-agent-execution-core` gains its dependency on `asf-quality-api` in phase 2, together with eval-based promotion.
 
 ### First slice
 
-The first slice of phase 1 is implemented: 42 modules, packaged as five processes. An intent names a repository and goes through a Coder and a Tester agent to done. The agents read and change the code and run commands in a sandbox, and the result is a Git patch. They reach Claude only through the LLM gateway, and the sandbox only through the tool gateway.
+The first slice of phase 1 is implemented: 45 modules, packaged as five processes. An intent names a repository and goes through a Coder and a Tester agent to done. The agents read and change the code and run commands in a sandbox, and the result is a Git patch. They reach Claude only through the LLM gateway, and the sandbox only through the tool gateway.
 
 | Project | Modules present |
 | --- | --- |
 | `asf-platform` | kernel, messaging |
-| `asf-project-workflow` | api |
+| `asf-project-workflow` | api, core, adapter-api, persistence; definitions only |
 | `asf-work-management` | api, core, adapter-api, persistence, rest-api |
 | `asf-agent-execution` | api, core, adapter-api, persistence, rest-api, client |
 | `asf-governance` | api, core, persistence, rest-api, client; budgets only |
@@ -647,7 +649,8 @@ What is still simplified, to be replaced as phase 1 continues:
 - **No authentication between processes**, apart from the run token for tools. They listen only on the local machine by default.
 - **Only the Tester sends work back.** Defects it finds return to the Coder for at most 3 rounds. A person can answer or retry blocked work, which runs the blocked stage again, and nothing checks who acts.
 - **Governance holds only budgets**, in US dollars, per work item and per run. There are no budgets per role or project, no limits on tokens or time, and nothing reacts to `BudgetExceeded`.
-- The workflow definition is hard-coded, and there are no gates or tracing.
+- **Workflow definitions are linear stages with a rework limit**, read from `config/workflows` when the control plane starts. There are no templates, inheritance, projects or publishing without a restart.
+- There are no gates or tracing.
 
 When Claude's safety classifiers decline a request, the gateway lets the API retry it on another Claude model (the server-side `fallbacks` option, in beta). `Completion.model` tells which model answered.
 
@@ -655,7 +658,7 @@ See the [README](../../README.md) to build and run it.
 
 ### Cost of this structure
 
-Seventy-seven modules is a lot for a small team: more POMs, slower IDE imports and more places to look. Two measures keep it manageable:
+Seventy-eight modules is a lot for a small team: more POMs, slower IDE imports and more places to look. Two measures keep it manageable:
 
 - **Create modules only when their phase needs them**, from a Maven archetype so that every module is identical.
 - **Merge before you split.** If phase 1 feels heavy, combine `rest-api` and `persistence` of a context into one `<project>-adapters` module. Keep `api` and `core` separate in all cases, because those carry the boundaries and are expensive to untangle later.

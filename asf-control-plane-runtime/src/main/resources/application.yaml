@@ -26,12 +26,17 @@ dbos:
   application:
     # DBOS recovers a workflow only on the version that started it. Change this only when the steps of a
     # workflow change, not on every release.
-    version: "2"
+    version: "3"
   # Must be unique and stable per replica: a process recovers only the workflows of its own executor ID.
   executor-id: ${ASF_EXECUTOR_ID:local}
 
 asf:
   execution-url: ${ASF_EXECUTION_URL:http://localhost:8083}
+  # One file per version of a workflow definition. New work follows the highest version of the one named here.
+  workflows-dir: ${ASF_WORKFLOWS_DIR:config/workflows}
+  workflow: ${ASF_WORKFLOW:simple}
+  # Only the names of the roles are read here, to check the definitions.
+  agents-dir: ${ASF_AGENTS_DIR:config/agents}
   outbox:
     poll-interval: 500ms
   # A worker renews the lease while it works; when it stops, another worker takes over after this time.

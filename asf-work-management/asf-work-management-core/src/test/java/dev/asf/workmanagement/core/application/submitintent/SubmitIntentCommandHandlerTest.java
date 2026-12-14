@@ -13,6 +13,9 @@ import dev.asf.execution.api.SandboxException.Reason;
 import dev.asf.execution.api.SandboxId;
 import dev.asf.execution.api.SandboxSpec;
 import dev.asf.platform.kernel.WorkItemId;
+import dev.asf.platform.kernel.WorkflowRef;
+import dev.asf.projectworkflow.api.CompiledWorkflow;
+import dev.asf.projectworkflow.api.Workflows;
 import dev.asf.workmanagement.core.IntentRejection.RepositoriesUnavailable;
 import dev.asf.workmanagement.core.IntentRejection.UnknownRepository;
 import dev.asf.workmanagement.core.domain.model.Intent;
@@ -30,7 +33,7 @@ class SubmitIntentCommandHandlerTest {
     private final Repository repository = new Repository();
     private final Sandboxes sandboxes = new Sandboxes();
     private final SubmitIntentCommandHandler handler =
-            new SubmitIntentCommandHandler(repository, sandboxes, Clock.systemUTC());
+            new SubmitIntentCommandHandler(repository, sandboxes, new CurrentWorkflow(), Clock.systemUTC());
 
     @Test
     void acceptsAConfiguredRepository() {
@@ -38,6 +41,7 @@ class SubmitIntentCommandHandlerTest {
 
         assertTrue(response.isSuccess());
         assertEquals(1, repository.created.size());
+        assertEquals(new WorkflowRef("simple", "1.2.0"), repository.created.getFirst().workflow());
     }
 
     @Test
@@ -57,6 +61,19 @@ class SubmitIntentCommandHandlerTest {
 
         assertEquals(new RepositoriesUnavailable(), response.getResponse());
         assertTrue(repository.created.isEmpty());
+    }
+
+    private static class CurrentWorkflow implements Workflows {
+
+        @Override
+        public CompiledWorkflow current() {
+            return new CompiledWorkflow("simple", "1.2.0", List.of(new CompiledWorkflow.Stage("implement", "coder")));
+        }
+
+        @Override
+        public Optional<CompiledWorkflow> find(WorkflowRef ref) {
+            throw new UnsupportedOperationException();
+        }
     }
 
     private static class Repository implements WorkItemRepository {

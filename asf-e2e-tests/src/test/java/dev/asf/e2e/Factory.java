@@ -176,17 +176,20 @@ final class Factory implements AutoCloseable {
 
     private void configure() {
         var agents = ROOT.resolve("config/agents").toString();
-        environments.put(Service.CONTROL_PLANE, Map.of(
-                "SERVER_PORT", "" + ports.get(Service.CONTROL_PLANE),
-                "ASF_DB_URL", postgres.getJdbcUrl(),
-                "ASF_DB_USER", postgres.getUsername(),
-                "ASF_DB_PASSWORD", postgres.getPassword(),
-                "ASF_EXECUTION_URL", url(Service.EXECUTION),
-                "ASF_RUN_LEASE", "3s",
+        environments.put(Service.CONTROL_PLANE, Map.ofEntries(
+                Map.entry("SERVER_PORT", "" + ports.get(Service.CONTROL_PLANE)),
+                Map.entry("ASF_DB_URL", postgres.getJdbcUrl()),
+                Map.entry("ASF_DB_USER", postgres.getUsername()),
+                Map.entry("ASF_DB_PASSWORD", postgres.getPassword()),
+                Map.entry("ASF_EXECUTION_URL", url(Service.EXECUTION)),
+                Map.entry("ASF_WORKFLOWS_DIR", ROOT.resolve("config/workflows").toString()),
+                Map.entry("ASF_WORKFLOW", "simple"),
+                Map.entry("ASF_AGENTS_DIR", agents),
+                Map.entry("ASF_RUN_LEASE", "3s"),
                 // Set here, so that no variable of the machine counts. Above what any test spends, also the $2 of
                 // the smoke test.
-                "ASF_WORK_ITEM_BUDGET_USD", "30",
-                "ASF_RUN_BUDGET_USD", "5"));
+                Map.entry("ASF_WORK_ITEM_BUDGET_USD", "30"),
+                Map.entry("ASF_RUN_BUDGET_USD", "5")));
         var gateway = new HashMap<>(Map.of(
                 "ASF_LLM_GATEWAY_PORT", "" + ports.get(Service.LLM_GATEWAY),
                 "ASF_CONTROL_PLANE_URL", url(Service.CONTROL_PLANE),

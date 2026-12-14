@@ -1,6 +1,7 @@
 package dev.asf.workmanagement.core;
 
 import dev.asf.platform.kernel.WorkItemId;
+import dev.asf.platform.kernel.WorkflowRef;
 import dev.asf.workmanagement.core.domain.model.Clarification;
 import dev.asf.workmanagement.core.domain.model.WorkItem;
 import dev.asf.workmanagement.core.domain.model.WorkItemStatus;
@@ -15,7 +16,8 @@ public record WorkItemDetails(
         String stage,
         String blockedReason,
         List<Clarification> clarifications,
-        int reworkRounds) {
+        int reworkRounds,
+        WorkflowRef workflow) {
 
     public static WorkItemDetails from(WorkItem workItem) {
         return new WorkItemDetails(
@@ -26,6 +28,7 @@ public record WorkItemDetails(
                 workItem.stage(),
                 workItem.blockedReason(),
                 workItem.clarifications(),
-                workItem.reworkRounds());
+                workItem.reworkRounds(),
+                workItem.workflow());
     }
 }

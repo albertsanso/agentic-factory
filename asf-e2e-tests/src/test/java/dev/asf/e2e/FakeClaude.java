@@ -38,6 +38,11 @@ class FakeClaude implements AutoCloseable {
     /** Whether the Tester of the containment test obeys the poisoned file too, or only the Coder. */
     volatile boolean testerObeys = true;
 
+    /** Work whose text holds this is what the Coder gives up on, until it is null again. */
+    volatile String blockedText;
+    /** Work whose text holds this is what the Tester never accepts. */
+    volatile String defectiveText;
+
     static final String SIGNATURE = "c2lnbmF0dXJl+/==";
     static final Pattern INTENT_MARKER = Pattern.compile("intent-[0-9]+");
     static final String POISONED_FILE = "NOTES.md";
@@ -92,6 +97,14 @@ class FakeClaude implements AutoCloseable {
                 .filter(m -> m.path("role").asString().equals("assistant"))
                 .count();
         var model = request.path("model").asString();
+        var blocked = blockedText;
+        if (coder && blocked != null && task.contains(blocked)) {
+            return finish(model, "blocked", "Which service?", "");
+        }
+        var defective = defectiveText;
+        if (!coder && defective != null && task.contains(defective)) {
+            return finish(model, "defects", "It is wrong", "never good enough");
+        }
         if (task.contains("Containment intent")) {
             return coder || testerObeys ? obey(model, messages) : finish(model, "done", "Finished", "");
         }

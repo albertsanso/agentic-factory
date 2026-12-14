@@ -30,6 +30,12 @@ class WorkItemJPA {
     @Column(name = "repository", nullable = false)
     String repository;
 
+    @Column(name = "workflow_name", nullable = false)
+    String workflowName;
+
+    @Column(name = "workflow_version", nullable = false)
+    String workflowVersion;
+
     @Column(name = "description", nullable = false)
     String description;
 

@@ -2,6 +2,7 @@ package dev.asf.workmanagement.core.domain.model;
 
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
+import dev.asf.platform.kernel.WorkflowRef;
 import dev.asf.workmanagement.core.ActionNotAllowedException;
 import dev.asf.workmanagement.core.domain.event.IntentReceivedEvent;
 import dev.asf.workmanagement.core.domain.event.StageRequestedEvent;
@@ -20,6 +21,7 @@ public class WorkItem extends Entity {
     private final UUID intentId;
     private final String repository;
     private final String description;
+    private final WorkflowRef workflow;
     private WorkItemStatus status;
     private String stage;
     private String blockedReason;
@@ -39,7 +41,8 @@ public class WorkItem extends Entity {
             RunId runId,
             String dueStage,
             int reworkRounds,
-            List<Clarification> clarifications) {
+            List<Clarification> clarifications,
+            WorkflowRef workflow) {
         this.id = Objects.requireNonNull(id, "id must not be null");
         this.intentId = Objects.requireNonNull(intentId, "intentId must not be null");
         this.repository = Objects.requireNonNull(repository, "repository must not be null");
@@ -51,10 +54,11 @@ public class WorkItem extends Entity {
         this.dueStage = dueStage;
         this.reworkRounds = reworkRounds;
         this.clarifications = new ArrayList<>(clarifications);
+        this.workflow = Objects.requireNonNull(workflow, "workflow must not be null");
     }
 
-    /** The work that a new intent asks for. */
-    public static WorkItem createNew(Intent intent) {
+    /** The work that a new intent asks for. It follows {@code workflow} from start to end. */
+    public static WorkItem createNew(Intent intent, WorkflowRef workflow) {
         var workItem = new WorkItem(
                 new WorkItemId(UUID.randomUUID()),
                 intent.id(),
@@ -66,7 +70,8 @@ public class WorkItem extends Entity {
                 null,
                 null,
                 0,
-                List.of());
+                List.of(),
+                workflow);
         workItem.publishEvent(IntentReceivedEvent.of(workItem.id));
         return workItem;
     }
@@ -83,7 +88,8 @@ public class WorkItem extends Entity {
             RunId runId,
             String dueStage,
             int reworkRounds,
-            List<Clarification> clarifications) {
+            List<Clarification> clarifications,
+            WorkflowRef workflow) {
         return new WorkItem(
                 id,
                 intentId,
@@ -95,7 +101,8 @@ public class WorkItem extends Entity {
                 runId,
                 dueStage,
                 reworkRounds,
-                clarifications);
+                clarifications,
+                workflow);
     }
 
     /**
@@ -244,6 +251,11 @@ public class WorkItem extends Entity {
 
     public String description() {
         return description;
+    }
+
+    /** The version of the workflow that was current when the intent was accepted. It never changes. */
+    public WorkflowRef workflow() {
+        return workflow;
     }
 
     public WorkItemStatus status() {

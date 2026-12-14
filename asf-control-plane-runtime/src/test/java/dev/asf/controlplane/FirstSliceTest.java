@@ -22,6 +22,11 @@ import dev.asf.governance.client.HttpBudgetGuard;
 import dev.asf.orchestrator.dbos.WorkflowStarter;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
+import dev.asf.platform.kernel.WorkflowRef;
+import dev.asf.projectworkflow.api.CompiledWorkflow;
+import dev.asf.projectworkflow.api.CompiledWorkflow.Rework;
+import dev.asf.projectworkflow.api.CompiledWorkflow.Stage;
+import dev.asf.projectworkflow.api.Workflows;
 import dev.asf.agentexecution.rest.UsageController;
 import dev.asf.workmanagement.api.IntentReceived;
 import dev.asf.workmanagement.api.WorkItemApi;
@@ -64,7 +69,13 @@ import tools.jackson.databind.json.JsonMapper;
 /** Drives the control plane over HTTP, with the test in the role of the agent worker. */
 @SpringBootTest(
         webEnvironment = WebEnvironment.RANDOM_PORT,
-        properties = {"asf.outbox.poll-interval=50ms", "asf.run-lease=1s", "asf.run-max-attempts=2"})
+        properties = {
+            "asf.outbox.poll-interval=50ms",
+            "asf.run-lease=1s",
+            "asf.run-max-attempts=2",
+            "asf.workflows-dir=../config/workflows",
+            "asf.agents-dir=../config/agents"
+        })
 class FirstSliceTest {
 
     private static final Duration LEASE = Duration.ofMillis(1100);
@@ -127,6 +138,9 @@ class FirstSliceTest {
     @Autowired
     RunCosts costs;
 
+    @Autowired
+    Workflows workflows;
+
     private RestClient http;
     private RunQueue runs;
     private RunAccess access;
@@ -140,6 +154,39 @@ class FirstSliceTest {
         access = new HttpRunAccess(http);
         ledger = new HttpUsageLedger(http);
         guard = new HttpBudgetGuard(http);
+    }
+
+    @Test
+    void findsTheBuiltInWorkflow() {
+        assertThat(workflows.find(new WorkflowRef("simple", "1.0.0")))
+                .contains(new CompiledWorkflow(
+                        "simple",
+                        "1.0.0",
+                        List.of(
+                                new Stage("implement", "coder"),
+                                new Stage("test", "tester", new Rework("implement", 3)))));
+        assertThat(workflows.find(new WorkflowRef("simple", "9.0.0"))).isEmpty();
+    }
+
+    @Test
+    void showsTheWorkflowVersionOfAWorkItemAlsoOfOneFromBeforeItWasRecorded() {
+        var id = submit("Show the version");
+        var run = claim(id);
+        assertThat(awaitStatus(id, "IN_PROGRESS").workflow()).isEqualTo("simple@1.0.0");
+        runs.finish(run.runId(), run.attempt(), new RunResult.Failed("stop here"));
+        awaitStatus(id, "BLOCKED");
+
+        // As the previous release inserts it, without the new columns.
+        var earlier = UUID.randomUUID();
+        jdbc.sql("""
+                        insert into work_management.work_item (id, intent_id, repository, description, status)
+                        select ?, intent_id, repository, description, 'RECEIVED' from work_management.work_item
+                        where id = ?""")
+                .params(earlier, id)
+                .update();
+
+        assertThat(http.get().uri("/work-items/{id}", earlier).retrieve().body(String.class))
+                .contains("\"workflow\":\"simple@1.0.0\"");
     }
 
     @Test
