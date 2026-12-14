@@ -24,6 +24,21 @@ jobs:
 
       - uses: ./.github/actions/prepare-tests
 
+      # A change that adds dependencies downloads them from Maven Central, which limits downloads: the cache of
+      # its branch is not visible to its pull request. Each attempt keeps what the earlier ones downloaded, and
+      # no test runs before everything is there.
+      - name: Download dependencies
+        shell: bash
+        run: |
+          for attempt in 1 2 3 4 5; do
+            ./mvnw -B -ntp -U verify -Dmaven.test.skip.exec=true && break
+            if [ "$attempt" = 5 ]; then
+              echo "::error::Could not download the dependencies"
+              exit 1
+            fi
+            sleep $((attempt * 60))
+          done
+
       - name: Build and test
         run: ./mvnw -B -ntp verify
 
