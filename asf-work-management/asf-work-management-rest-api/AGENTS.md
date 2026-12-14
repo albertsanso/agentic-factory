@@ -10,7 +10,8 @@ Public HTTP entry point of the factory.
 
 - Reaches the domain only by pushing commands and queries.
 - `repository` is a name from the configuration of the execution service, never a URL. An unknown one answers 400, and 503 when the names cannot be asked for.
-- No authentication yet. `GET /work-items/{id}/changes` lives in `asf-agent-execution-rest-api`.
+- The requester of an intent is the authenticated caller, taken from `java.security.Principal`; `requester` in a body is ignored. The control plane decides who may call what, so this module has no Spring Security, and a new endpoint needs a rule there.
+- `GET /work-items/{id}/changes` lives in `asf-agent-execution-rest-api`.
 
 ## Dependencies
 

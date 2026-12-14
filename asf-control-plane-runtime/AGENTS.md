@@ -6,14 +6,19 @@ Spring Boot process, port 8080: all authoritative state and the orchestrator.
 
 - `ControlPlaneApplication`
 - `BusConfiguration`: registers every command and query handler
-- `ContextConfiguration`: the `api` implementations that contexts use
+- `ContextConfiguration`: the `api` implementations that contexts use, and the identity with which the process calls the execution process
 - `OrchestratorConfiguration`: the delivery workflow and event subscriptions
 - `WorkflowConfiguration`, `WorkflowFiles`: read `config/workflows` and the role names of `config/agents`, and publish new versions
+- `SecurityConfiguration`: which service and which role of user may do what
+- `ApiUsers`: reads and checks `ASF_USERS_FILE` and knows the holder of an API token
 - `PlatformConfiguration`: clock, outbox relay, failed events and cleanup with their schedules, JPA scanning, one Flyway history per schema
 
 ## Rules
 
-- Wiring only, no logic.
+- Wiring only, no logic, apart from reading the configuration files above.
+- It signs its calls with the private key in `ASF_SERVICE_KEY_FILE` (`.asf/keys/control-plane.key`) and does not start without it.
+- It checks every caller: services by the public keys in `ASF_SERVICE_PUBLIC_KEYS_DIR` (`.asf/public-keys`: `agent-worker.pub`, `tool-gateway.pub`, `llm-gateway.pub`), users by `ASF_USERS_FILE` (`.asf/users.yaml`). It does not start with a missing or invalid one.
+- A new endpoint needs a rule in `SecurityConfiguration` and in the table of `FirstSliceTest`; without one it answers 403.
 - A handler that is missing in `BusConfiguration` shows up as a `NullPointerException` when its message is pushed.
 - A new database schema must be added to the list in `PlatformConfiguration`.
 - Keep `spring.jpa.open-in-view` off: repositories rely on loading fresh state after they lock a row.
@@ -26,9 +31,9 @@ Spring Boot process, port 8080: all authoritative state and the orchestrator.
 
 ## Dependencies
 
-- Uses: `asf-project-workflow-adapter-api`, `asf-project-workflow-persistence`, `asf-work-management-adapter-api`, `asf-agent-execution-adapter-api`, `asf-work-management-persistence`, `asf-work-management-rest-api`, `asf-agent-execution-persistence`, `asf-agent-execution-rest-api`, `asf-execution-client`, `asf-governance-persistence`, `asf-governance-rest-api`, `asf-orchestrator-dbos`, `asf-platform-messaging-rest-api`, `asf-agent-execution-client` (test), `asf-governance-client` (test)
+- Uses: `asf-project-workflow-adapter-api`, `asf-project-workflow-persistence`, `asf-work-management-adapter-api`, `asf-agent-execution-adapter-api`, `asf-work-management-persistence`, `asf-work-management-rest-api`, `asf-agent-execution-persistence`, `asf-agent-execution-rest-api`, `asf-execution-client`, `asf-governance-persistence`, `asf-governance-rest-api`, `asf-orchestrator-dbos`, `asf-platform-messaging-rest-api`, `asf-platform-security`, `asf-platform-web`, `asf-agent-execution-client` (test), `asf-governance-client` (test)
 - Used by: `asf-e2e-tests` (test)
 
 ## Tests
 
-`./mvnw test -pl asf-control-plane-runtime -am` (`FirstSliceTest`: the test plays the agent worker over HTTP; `WorkflowFilesTest`; `WorkflowPublicationTest` and `OutboxSettingsTest`: starts that must fail; all with PostgreSQL in Testcontainers).
+`./mvnw test -pl asf-control-plane-runtime -am` (`FirstSliceTest`: the test plays the agent worker over HTTP; `WorkflowFilesTest`; `WorkflowPublicationTest`, `OutboxSettingsTest` and `IdentityTest`: starts that must fail; `ApiUsersTest`; all with PostgreSQL in Testcontainers).

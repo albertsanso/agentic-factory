@@ -1,5 +1,5 @@
 server:
-  # The APIs have no authentication yet, so they are reachable only from this machine by default.
+  # Loopback only by default: tokens can be read on an unencrypted network.
   address: ${ASF_BIND_ADDRESS:127.0.0.1}
 
 spring:
@@ -31,6 +31,11 @@ dbos:
   executor-id: ${ASF_EXECUTOR_ID:local}
 
 asf:
+  # The public keys of the processes that call this one, as <service>.pub, and the users of the public API.
+  service-public-keys-dir: ${ASF_SERVICE_PUBLIC_KEYS_DIR:.asf/public-keys}
+  users-file: ${ASF_USERS_FILE:.asf/users.yaml}
+  # The private key with which this process identifies itself to the others (scripts/identities.sh).
+  service-key-file: ${ASF_SERVICE_KEY_FILE:.asf/keys/control-plane.key}
   execution-url: ${ASF_EXECUTION_URL:http://localhost:8083}
   # One file per version of a workflow definition. New work follows the highest version of the one named here.
   workflows-dir: ${ASF_WORKFLOWS_DIR:config/workflows}

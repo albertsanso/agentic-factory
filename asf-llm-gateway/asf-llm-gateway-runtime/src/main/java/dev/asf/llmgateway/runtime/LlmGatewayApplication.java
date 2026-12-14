@@ -12,6 +12,9 @@ import dev.asf.llmgateway.core.UsageRecorder;
 import dev.asf.llmgateway.core.application.completeconversation.CompleteConversationCommandHandler;
 import dev.asf.llmgateway.core.domain.model.ModelRoute;
 import dev.asf.llmgateway.core.domain.model.PriceList;
+import dev.asf.platform.security.BearerTokenInterceptor;
+import dev.asf.platform.security.ServiceName;
+import dev.asf.platform.security.TokenIssuer;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -57,12 +60,14 @@ public class LlmGatewayApplication {
     }
 
     @Bean
-    UsageLedger usageLedger(@Value("${asf.control-plane-url}") URI url) {
-        var factory = new JdkClientHttpRequestFactory(
-                HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build());
-        factory.setReadTimeout(Duration.ofSeconds(30));
-        return new HttpUsageLedger(
-                RestClient.builder().baseUrl(url).requestFactory(factory).build());
+    TokenIssuer tokenIssuer(@Value("${asf.service-key-file}") String keyFile) {
+        // Not injected as a Path: Spring would read a relative one as a resource of the web application.
+        return TokenIssuer.read(ServiceName.LLM_GATEWAY, Path.of(keyFile), Clock.systemUTC());
+    }
+
+    @Bean
+    UsageLedger usageLedger(@Value("${asf.control-plane-url}") URI url, TokenIssuer identity) {
+        return new HttpUsageLedger(controlPlane(url, Duration.ofSeconds(30), identity));
     }
 
     /** Spring closes it after the last request is answered. */
@@ -72,13 +77,10 @@ public class LlmGatewayApplication {
     }
 
     /** A call waits for the answer, so an unreachable control plane must not hold it up for long. */
+    /** A call waits for the answer, so an unreachable control plane must not hold it up for long. */
     @Bean
-    BudgetGuard budgetGuard(@Value("${asf.control-plane-url}") URI url) {
-        var factory = new JdkClientHttpRequestFactory(
-                HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build());
-        factory.setReadTimeout(Duration.ofSeconds(5));
-        return new HttpBudgetGuard(
-                RestClient.builder().baseUrl(url).requestFactory(factory).build());
+    BudgetGuard budgetGuard(@Value("${asf.control-plane-url}") URI url, TokenIssuer identity) {
+        return new HttpBudgetGuard(controlPlane(url, Duration.ofSeconds(5), identity));
     }
 
     @Bean
@@ -93,5 +95,16 @@ public class LlmGatewayApplication {
                 new AnthropicModelProvider(client), new ModelRoute(model, effort, maxOutputTokens),
                 usage,
                 new RunAllowance(budgets, usage))));
+    }
+
+    private static RestClient controlPlane(URI url, Duration readTimeout, TokenIssuer identity) {
+        var factory = new JdkClientHttpRequestFactory(
+                HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build());
+        factory.setReadTimeout(readTimeout);
+        return RestClient.builder()
+                .baseUrl(url)
+                .requestFactory(factory)
+                .requestInterceptor(new BearerTokenInterceptor(identity, ServiceName.CONTROL_PLANE, Clock.systemUTC()))
+                .build();
     }
 }

@@ -9,7 +9,7 @@ This document proposes a Maven multi-module structure on Java 25 for the factory
 1. **By function.** Each main project is one functional boundary: the seven bounded contexts of the domain model, plus the orchestrator, the agent worker, the two gateways, the execution plane and the channels.
 2. **By implementation role.** Inside each main project, submodules separate the contract (`api`), the business logic (`core`), the technical adapters (`rest-api`, `persistence`, `adapter-*`) and the deployable process (`runtime`).
 
-The complete structure has 16 top-level entries and 78 leaf modules, packaged into **six deployable processes**. Phase 1 of the roadmap needs 55 of those modules. A first slice of 45 modules is already implemented in this repository; see [First slice](#first-slice).
+The complete structure has 16 top-level entries and 78 leaf modules, packaged into **six deployable processes**. Phase 1 of the roadmap needs 55 of those modules. A first slice of 48 modules is already implemented in this repository; see [First slice](#first-slice).
 
 Three decisions shape everything else:
 
@@ -620,11 +620,11 @@ Some dependencies listed under [Dependencies between projects](#dependencies-bet
 
 ### First slice
 
-The first slice of phase 1 is implemented: 45 modules, packaged as five processes. An intent names a repository and goes through a Coder and a Tester agent to done. The agents read and change the code and run commands in a sandbox, and the result is a Git patch. They reach Claude only through the LLM gateway, and the sandbox only through the tool gateway.
+The first slice of phase 1 is implemented: 48 modules, packaged as five processes. An intent names a repository and goes through a Coder and a Tester agent to done. The agents read and change the code and run commands in a sandbox, and the result is a Git patch. They reach Claude only through the LLM gateway, and the sandbox only through the tool gateway.
 
 | Project | Modules present |
 | --- | --- |
-| `asf-platform` | kernel, messaging |
+| `asf-platform` | kernel, messaging, messaging-rest-api, security, web |
 | `asf-project-workflow` | api, core, adapter-api, persistence; definitions only |
 | `asf-work-management` | api, core, adapter-api, persistence, rest-api |
 | `asf-agent-execution` | api, core, adapter-api, persistence, rest-api, client |
@@ -646,8 +646,8 @@ What is still simplified, to be replaced as phase 1 continues:
 - **Long conversations are not compacted.** A run ends after 100 model calls, or when the context window is full.
 - **The LLM gateway only forwards and meters.** It holds the credentials, sets the model and effort for all roles, and reports the usage and cost of each call, which agent execution stores with the run. Before each call it checks the budgets with governance. Redaction and caching are missing.
 - **Agent definitions are a prompt and a tool list**, in `config/agents/<role>/`. Model and versions per role come with the agent registry.
-- **No authentication between processes**, apart from the run token for tools. They listen only on the local machine by default.
-- **Only the Tester sends work back.** Defects it finds return to the Coder for at most 3 rounds. A person can answer or retry blocked work, which runs the blocked stage again, and nothing checks who acts.
+- **Identities are keys and tokens in files.** Each process signs its calls with its own key and API users have a token with the role `requester` or `operator`; every receiver refuses what its rules do not allow. All agent workers share one identity, any API user sees all work, keys and users are read at startup, and there is no sign-in with an identity provider. TLS is left to configuration; the processes listen only on the local machine by default.
+- **Only the Tester sends work back.** Defects it finds return to the Coder for at most 3 rounds. A person can answer or retry blocked work, which runs the blocked stage again, and who did so is not stored.
 - **Governance holds only budgets**, in US dollars, per work item and per run. There are no budgets per role or project, no limits on tokens or time, and nothing reacts to `BudgetExceeded`.
 - **Workflow definitions are linear stages with a rework limit**, read from `config/workflows` when the control plane starts. There are no templates, inheritance, projects or publishing without a restart.
 - There are no gates or tracing.

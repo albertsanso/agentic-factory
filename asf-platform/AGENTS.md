@@ -9,9 +9,11 @@ Shared kernel and technical libraries. Not a bounded context: it owns no domain 
 | [asf-platform-kernel](asf-platform-kernel/AGENTS.md) | Types that several contexts need in their contracts. |
 | [asf-platform-messaging](asf-platform-messaging/AGENTS.md) | Transactional outbox and in-process event delivery, with retries and retention. |
 | [asf-platform-messaging-rest-api](asf-platform-messaging-rest-api/AGENTS.md) | HTTP to list and replay events that were set aside. |
+| [asf-platform-security](asf-platform-security/AGENTS.md) | Keys and short-lived tokens that identify one process to another. |
+| [asf-platform-web](asf-platform-web/AGENTS.md) | Spring Security setup that checks the token of each request against the rules of a process. |
 
 ## How it fits together
 
 Keep the kernel minimal: no entities, and no logic shared for convenience.
 
-Planned but not present yet: `asf-platform-web`, `-observability`, `-security`, `-test`.
+Planned but not present yet: `asf-platform-observability`, `-test`.

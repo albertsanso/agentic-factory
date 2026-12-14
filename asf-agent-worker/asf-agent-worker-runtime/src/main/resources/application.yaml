@@ -6,6 +6,8 @@ spring:
     keep-alive: true
 
 asf:
+  # The private key with which this process identifies itself to the others (scripts/identities.sh).
+  service-key-file: ${ASF_SERVICE_KEY_FILE:.asf/keys/agent-worker.key}
   worker:
     control-plane-url: ${ASF_CONTROL_PLANE_URL:http://localhost:8080}
     llm-gateway-url: ${ASF_LLM_GATEWAY_URL:http://localhost:8081}

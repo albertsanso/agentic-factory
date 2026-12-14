@@ -47,11 +47,13 @@ Code is split by bounded context (`asf-work-management`, `asf-agent-execution`, 
 - JPA entities (`*JPA`) exist only in `-persistence`, separate from the aggregates. There, everything that stores one domain entity (JPA entity, mappers, Spring Data helper, repository implementation) is in `dev.asf.<context>.persistence.<entity>`, such as `persistence.workitem`. The outbox itself is plain JDBC.
 - `core` classes are not Spring components. Runtimes wire them by hand, for the control plane in `BusConfiguration`, `ContextConfiguration`, `OrchestratorConfiguration` and `PlatformConfiguration`.
 
+Every call between processes and to the public API is authenticated: processes sign short-lived tokens with their own keys (`asf-platform-security`), API users have tokens from a file, and each receiving runtime except the tool gateway lists in its `SecurityConfiguration` who may do what (`asf-platform-web`), denying the rest. The tool gateway checks the run token only. A new endpoint needs a rule there. `scripts/identities.sh` creates the keys and users.
+
 Processes are separated by trust level:
 
 | Runtime | Only one that |
 | --- | --- |
-| `asf-control-plane-runtime` | holds state (database); hosts work management, run records, budgets and the orchestrator |
+| `asf-control-plane-runtime` | holds state (database) and the API users; hosts work management, run records, budgets and the orchestrator |
 | `asf-llm-gateway-runtime` | has model credentials |
 | `asf-tool-gateway-runtime` | gives agents their tools (MCP), checked per role |
 | `asf-execution-runtime` | creates sandboxes |
@@ -63,7 +65,7 @@ Before you change a module, read its `AGENTS.md`, and its parent's. Claude Code 
 
 | Module | Responsibility |
 | --- | --- |
-| [asf-platform](asf-platform/AGENTS.md) | Kernel types; outbox and event delivery |
+| [asf-platform](asf-platform/AGENTS.md) | Kernel types; outbox and event delivery; identities and access rules |
 | [asf-project-workflow](asf-project-workflow/AGENTS.md) | Workflow definitions and their published versions |
 | [asf-work-management](asf-work-management/AGENTS.md) | Intents, work items and their lifecycle |
 | [asf-agent-execution](asf-agent-execution/AGENTS.md) | Runs: queue, leases, tokens, collected changes, model usage and cost |

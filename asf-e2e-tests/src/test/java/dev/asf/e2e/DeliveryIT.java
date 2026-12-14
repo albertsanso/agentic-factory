@@ -39,7 +39,7 @@ class DeliveryIT {
         claude = new FakeClaude();
         factory = new Factory(claude.url(), repositories);
         factory.start();
-        http = RestClient.create(factory.url(Service.CONTROL_PLANE));
+        http = factory.api();
         foreignSandboxes = sandboxes();
     }
 
@@ -230,7 +230,10 @@ class DeliveryIT {
     }
 
     private static RestClient.RequestHeadersSpec<?> completion(String runId) {
-        return RestClient.create(factory.url(Service.LLM_GATEWAY))
+        return RestClient.builder()
+                .baseUrl(factory.url(Service.LLM_GATEWAY))
+                .requestInterceptor(factory.as(Service.WORKER, Service.LLM_GATEWAY))
+                .build()
                 .post()
                 .uri("/completions")
                 .body(Map.of(
@@ -279,7 +282,7 @@ class DeliveryIT {
     void anUnknownRepositoryIsRejectedAtIntake() {
         var status = http.post()
                 .uri("/intents")
-                .body(Map.of("requester", "e2e", "repository", "missing", "text", "Work on nothing"))
+                .body(Map.of("repository", "missing", "text", "Work on nothing"))
                 .exchange((_, response) -> response.getStatusCode().value());
 
         assertThat(status).isEqualTo(400);
@@ -415,7 +418,7 @@ class DeliveryIT {
     private static String submit(String text) {
         return http.post()
                 .uri("/intents")
-                .body(Map.of("requester", "e2e", "repository", "demo", "text", text))
+                .body(Map.of("repository", "demo", "text", text))
                 .retrieve()
                 .body(JsonNode.class)
                 .path("id")

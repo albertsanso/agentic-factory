@@ -1,0 +1,108 @@
+package dev.asf.controlplane;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import dev.asf.platform.security.InvalidTokenException;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+
+class ApiUsersTest {
+
+    private static final String HASH = "a".repeat(64);
+    private static final String OTHER = "b".repeat(64);
+
+    @TempDir
+    Path directory;
+
+    private Path file(String content) throws IOException {
+        return Files.writeString(directory.resolve("users.yaml"), content);
+    }
+
+    private static String user(String name, String role, String hash) {
+        return "  - name: %s\n    role: %s\n    token-sha256: %s\n".formatted(name, role, hash);
+    }
+
+    @Test
+    void knowsTheHolderOfAToken() throws Exception {
+        var token = "asf_" + "1".repeat(64);
+        var hash = HexFormat.of()
+                .formatHex(MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.UTF_8)));
+        var users = ApiUsers.read(file("users:\n" + user("alice", "operator", hash)));
+
+        var caller = users.authenticate(token);
+
+        assertThat(caller.getName()).isEqualTo("alice");
+        assertThat(caller.authorities()).containsExactly("ROLE_operator");
+        assertThatThrownBy(() -> users.authenticate("asf_" + "2".repeat(64)))
+                .isInstanceOf(InvalidTokenException.class)
+                .hasMessageNotContaining("asf_");
+        // As after the user was removed and the process started again.
+        var without = ApiUsers.read(file("users: []\n"));
+        assertThatThrownBy(() -> without.authenticate(token)).isInstanceOf(InvalidTokenException.class);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"'users: []'", "'users:'"})
+    void acceptsAnEmptyList(String content) throws IOException {
+        var users = ApiUsers.read(file(content));
+
+        assertThatThrownBy(() -> users.authenticate("asf_x")).isInstanceOf(InvalidTokenException.class);
+    }
+
+    @Test
+    void namesAMissingFile() {
+        var file = directory.resolve("users.yaml");
+
+        assertThatThrownBy(() -> ApiUsers.read(file)).hasMessageContaining(file.toString(), "missing");
+    }
+
+    @Test
+    void namesTheEntryThatIsWrong() throws IOException {
+        var alice = user("alice", "operator", HASH);
+
+        rejects("users:\n" + user("bob", "admin", HASH), "user 'bob' (entry 1) needs the role");
+        rejects("users:\n" + alice + user("alice", "requester", OTHER), "two users 'alice'");
+        rejects("users:\n" + alice + user("bob", "requester", HASH), "'alice' and 'bob' have the same token");
+        rejects("users:\n" + alice + user("' '", "requester", OTHER), "entry 2 has no name");
+        rejects("users:\n  - role: requester\n    token-sha256: " + HASH + "\n", "entry 1 has no name");
+        rejects("users:\n" + user("bob", "requester", "abc"), "user 'bob' (entry 1) needs a token-sha256");
+        rejects("users:\n" + alice + "    token: x\n", "user 'alice' (entry 1) has a setting");
+        rejects("users:\n  - alice\n", "entry 1 must be a user");
+        rejects("people: []\n", "must hold 'users'");
+        rejects("", "must hold 'users'");
+    }
+
+    @Test
+    void repeatsNothingOfTheFileThatCouldBeAToken() throws IOException {
+        var token = "asf_" + "3".repeat(64);
+        for (var content : new String[] {
+            "users:\n" + user("bob", "requester", token),
+            "users:\n" + user("bob", token, HASH),
+            "users:\n  - name: bob\n    token: \"" + token
+        }) {
+            var file = file(content);
+            assertThatThrownBy(() -> ApiUsers.read(file)).satisfies(e -> {
+                assertThat(e.getMessage()).contains(file.toString()).doesNotContain(token);
+                assertThat(e.getCause()).isNull();
+            });
+        }
+    }
+
+    private void rejects(String content, String problem) throws IOException {
+        var file = file(content);
+        assertThatThrownBy(() -> ApiUsers.read(file))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining(file.toString())
+                .hasMessageContaining(problem);
+    }
+}

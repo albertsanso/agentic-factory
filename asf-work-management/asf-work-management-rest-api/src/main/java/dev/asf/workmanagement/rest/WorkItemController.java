@@ -17,6 +17,7 @@ import dev.asf.workmanagement.core.application.resumeworkitem.ResumeWorkItemComm
 import dev.asf.workmanagement.core.application.retryworkitem.RetryWorkItemCommand;
 import dev.asf.workmanagement.core.application.submitintent.SubmitIntentCommand;
 import java.net.URI;
+import java.security.Principal;
 import java.util.List;
 import java.util.UUID;
 import org.albertsanso.commons.command.CommandBus;
@@ -44,13 +45,14 @@ public class WorkItemController {
         this.queries = queries;
     }
 
+    /** The requester is the authenticated caller, whatever the request says. */
     @PostMapping("/intents")
-    public ResponseEntity<?> submit(@RequestBody IntentRequest request) {
-        if (isBlank(request.requester()) || isBlank(request.repository()) || isBlank(request.text())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "requester, repository and text are required");
+    public ResponseEntity<?> submit(@RequestBody IntentRequest request, Principal requester) {
+        if (isBlank(request.repository()) || isBlank(request.text())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "repository and text are required");
         }
         var response = commands.push(
-                new SubmitIntentCommand("api", request.requester(), request.repository(), request.text()));
+                new SubmitIntentCommand("api", requester.getName(), request.repository(), request.text()));
         if (!response.isSuccess()) {
             return rejected((IntentRejection) response.getResponse());
         }
@@ -142,7 +144,7 @@ public class WorkItemController {
     }
 
     /** {@code repository} is a name from the configuration of the execution service. */
-    public record IntentRequest(String requester, String repository, String text) {}
+    public record IntentRequest(String repository, String text) {}
 
     public record AnswerRequest(String answer) {}
 

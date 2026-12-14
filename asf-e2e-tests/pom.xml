@@ -42,6 +42,12 @@
       <artifactId>asf-agent-worker-runtime</artifactId>
       <scope>test</scope>
     </dependency>
+    <!-- Signs the calls that tests make in the place of a process. -->
+    <dependency>
+      <groupId>dev.asf</groupId>
+      <artifactId>asf-platform-security</artifactId>
+      <scope>test</scope>
+    </dependency>
     <!-- Runs the hidden test of the demo repository in a sandbox. -->
     <dependency>
       <groupId>dev.asf</groupId>

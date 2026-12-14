@@ -10,3 +10,6 @@ target/
 logs/
 hs_err_pid*
 replay_pid*
+
+# Keys and API tokens of the factory (scripts/identities.sh)
+.asf/

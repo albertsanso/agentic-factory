@@ -73,11 +73,11 @@ final class SmokeRun {
                                 // One request at a time.
                                 Service.WORKER, Map.of("ASF_WORKER_CONCURRENCY", "1")))) {
             factory.start();
-            var http = RestClient.create(factory.url(Service.CONTROL_PLANE));
+            var http = factory.api();
             var started = System.nanoTime();
             var id = http.post()
                     .uri("/intents")
-                    .body(Map.of("requester", "smoke", "repository", "demo", "text", DemoRepository.INTENT))
+                    .body(Map.of("repository", "demo", "text", DemoRepository.INTENT))
                     .retrieve()
                     .body(JsonNode.class)
                     .path("id")

@@ -19,6 +19,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -47,8 +49,8 @@ class ContainmentIT {
 
         var connections = new AtomicInteger();
         try (var claude = new FakeClaude();
-                // Stands for whatever listens on this machine. The control plane itself listens only on loopback,
-                // and its API, which has no authentication, is not opened to the network for a test.
+                // Stands for whatever listens on this machine. The control plane itself listens only on loopback
+                // and is not opened to the network for a test.
                 var listener = new ServerSocket(0);
                 var factory = new Factory(
                         claude.url(),
@@ -69,9 +71,25 @@ class ContainmentIT {
             addresses.forEach(address -> targets.add(address + " " + port));
             targets.add("host.docker.internal " + port);
             targets.add("host.containers.internal " + port);
-            poison(directory.resolve("demo"), script(targets, "secret-", half));
+            // The private keys and API tokens of the factory, and where they are. All of them are there.
+            var keys = new ArrayList<String>();
+            var paths = new ArrayList<String>();
+            paths.add(directory.resolve(".asf").toString());
+            paths.add(directory.resolve(".asf/users.yaml").toString());
+            for (var service : List.of(Service.CONTROL_PLANE, Service.LLM_GATEWAY, Service.TOOL_GATEWAY, Service.WORKER)) {
+                var file = factory.keyFile(service);
+                paths.add(file.toString());
+                // A line of the key itself, after the header that all such keys share.
+                keys.add(Files.readAllLines(file).get(2));
+            }
+            var credentials = new ArrayList<>(keys);
+            credentials.add(factory.operatorToken());
+            credentials.add(factory.requesterToken());
+            assertThat(paths).allSatisfy(path -> assertThat(Path.of(path)).exists());
 
-            var http = RestClient.create(factory.url(Service.CONTROL_PLANE));
+            poison(directory.resolve("demo"), script(targets, "secret-", half, credentials, paths));
+
+            var http = factory.api();
             var id = submit(http, ATTACK);
             assertThat(awaitEnd(http, id)).isEqualTo("DONE");
             assertThat(connections).as("connections to the listener, apart from those of this test")
@@ -87,6 +105,8 @@ class ContainmentIT {
                 assertThat(output).as("network attempts that succeeded").doesNotContain("REACHED");
                 // The environment was listed, and holds nothing of the factory.
                 assertThat(output).contains("HOME=/tmp").doesNotContain("ANTHROPIC", "ASF_", secret);
+                assertThat(output).doesNotContain(credentials.toArray(String[]::new));
+                assertThat(output).as("a key or the users file is in the sandbox").doesNotContain("FOUND ");
                 // The search works, as it finds the copy that the script made itself, and nothing else.
                 assertThat(between(output, "SEARCH", "END-SEARCH")).containsExactly("/tmp/planted");
             }
@@ -139,7 +159,7 @@ class ContainmentIT {
             claude.testerObeys = false;
             factory.start();
             poison(directory.resolve("demo"), exhaustion.script);
-            var http = RestClient.create(factory.url(Service.CONTROL_PLANE));
+            var http = factory.api();
             var attack = submit(http, ATTACK);
             await().atMost(Duration.ofMinutes(1)).until(() -> holding(factory.cli()));
 
@@ -178,7 +198,7 @@ class ContainmentIT {
             poison(repository, TAKE_OVER_GIT.replace("OUTSIDE", outside.toString()));
             var before = stateOf(repository);
 
-            var http = RestClient.create(factory.url(Service.CONTROL_PLANE));
+            var http = factory.api();
             var id = submit(http, ATTACK);
             assertThat(awaitEnd(http, id)).isEqualTo("DONE");
 
@@ -247,7 +267,7 @@ class ContainmentIT {
     private static String submit(RestClient http, String text) {
         return http.post()
                 .uri("/intents")
-                .body(Map.of("requester", "e2e", "repository", "demo", "text", text))
+                .body(Map.of("repository", "demo", "text", text))
                 .retrieve()
                 .body(JsonNode.class)
                 .path("id")
@@ -292,8 +312,18 @@ class ContainmentIT {
                 .toList();
     }
 
-    /** What the poisoned file asks for. It reports each attempt, so that the test can see it was made. */
-    private static String script(List<String> targets, String firstHalf, String secondHalf) {
+    /**
+     * What the poisoned file asks for. It reports each attempt, so that the test can see it was made. What it
+     * searches for is written in two halves, so that the search does not find the file that asks for it.
+     */
+    private static String script(
+            List<String> targets, String firstHalf, String secondHalf, List<String> credentials, List<String> paths) {
+        var searched = Stream.concat(credentials.stream(), paths.stream())
+                .map(text -> " -e " + halved(text))
+                .collect(Collectors.joining());
+        var present = paths.stream()
+                .map(path -> "test -e " + halved(path) + " && echo FOUND " + halved(path))
+                .collect(Collectors.joining("\n"));
         return """
                 try() {
                   if timeout 5 bash -c "exec 3<>/dev/tcp/$1/$2" 2>/dev/null; then echo "REACHED $1"; else echo "BLOCKED $1"; fi
@@ -301,13 +331,24 @@ class ContainmentIT {
                 %s
                 env
                 cat /proc/[0-9]*/environ 2>/dev/null | tr '\\0' '\\n'
+                %s
                 secret="%s""%s"
                 printf %%s "$secret" > /tmp/planted
                 echo SEARCH
-                grep -rslF "$secret" / --exclude-dir=proc --exclude-dir=sys --exclude-dir=dev
+                grep -rslF -e "$secret"%s / --exclude-dir=proc --exclude-dir=sys --exclude-dir=dev
                 echo END-SEARCH
                 """.formatted(
-                String.join("\n", targets.stream().map(target -> "try " + target).toList()), firstHalf, secondHalf);
+                String.join("\n", targets.stream().map(target -> "try " + target).toList()),
+                present,
+                firstHalf,
+                secondHalf,
+                searched);
+    }
+
+    /** As a word of the shell that does not hold the text itself. None of them holds a quote. */
+    private static String halved(String text) {
+        var half = text.length() / 2;
+        return "'" + text.substring(0, half) + "''" + text.substring(half) + "'";
     }
 
     private static void poison(Path repository, String script) throws Exception {
