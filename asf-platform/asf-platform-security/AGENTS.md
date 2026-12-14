@@ -17,7 +17,7 @@ Identities of the processes: keys, short-lived tokens, and sending one with ever
 
 - No web server and no Spring Security: the agent worker uses this module. Depends on Nimbus and `spring-web` only.
 - Messages and `toString` never contain a token or a key.
-- The spec is `openspec/specs/service-authentication` (or, until archived, the change `authenticate-services`).
+- The spec is `openspec/specs/service-authentication`.
 
 ## Dependencies
 
