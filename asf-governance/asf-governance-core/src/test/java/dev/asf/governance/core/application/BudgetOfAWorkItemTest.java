@@ -15,6 +15,7 @@ import dev.asf.governance.core.application.setbudget.SetBudgetCommandHandler;
 import dev.asf.governance.core.domain.model.BudgetAmounts;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
+import dev.asf.platform.kernel.WorkflowRef;
 import dev.asf.workmanagement.api.WorkItemApi;
 import dev.asf.workmanagement.api.WorkItemStatus;
 import dev.asf.workmanagement.api.WorkItemView;
@@ -54,7 +55,8 @@ class BudgetOfAWorkItemTest {
         public Optional<WorkItemView> find(WorkItemId id) {
             return id.equals(WORK_ITEM)
                     ? Optional.of(new WorkItemView(
-                            id, "demo", "Do it", WorkItemStatus.RECEIVED, null, null, List.of(), 0))
+                            id, "demo", "Do it", WorkItemStatus.RECEIVED, null, null, List.of(), 0,
+                            new WorkflowRef("simple", "1.0.0")))
                     : Optional.empty();
         }
 

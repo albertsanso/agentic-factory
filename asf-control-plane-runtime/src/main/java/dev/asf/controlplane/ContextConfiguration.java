@@ -6,6 +6,8 @@ import dev.asf.agentexecution.api.RunApi;
 import dev.asf.agentexecution.api.RunCosts;
 import dev.asf.execution.api.SandboxApi;
 import dev.asf.execution.client.HttpSandboxClient;
+import dev.asf.projectworkflow.adapter.api.WorkflowsAdapter;
+import dev.asf.projectworkflow.api.Workflows;
 import dev.asf.workmanagement.adapter.api.WorkItemApiAdapter;
 import dev.asf.workmanagement.api.WorkItemApi;
 import java.net.URI;
@@ -26,6 +28,11 @@ class ContextConfiguration {
     @Bean
     WorkItemApi workItemApi(CommandBus commands, QueryBus queries) {
         return new WorkItemApiAdapter(commands, queries);
+    }
+
+    @Bean
+    Workflows workflows(QueryBus queries) {
+        return new WorkflowsAdapter(queries);
     }
 
     @Bean

@@ -5,7 +5,7 @@ Plain Java interpreter of a compiled workflow.
 ## Contents
 
 - Package `domain.model`: `Action`, `Trigger`, `Clarification` (entities and value objects)
-- `WorkflowInterpreter`: maps a `Trigger` to the next `Action`
+- `WorkflowInterpreter`: maps a `Trigger` to the next `Action` of one workflow, which `ChooseActionQuery` carries
 - `ChooseActionQuery`, `ComposeInstructionsQuery` and their handlers: the way in; each pair in its own `application.<use case>` package
 - `Trigger`: started, stage requested (by a person), stage succeeded, stage failed, defects found (with the rework rounds used)
 - `Action`: start stage, rework (return to an earlier stage), complete, block

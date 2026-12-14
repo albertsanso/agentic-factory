@@ -1,0 +1,10 @@
+workflow: simple
+version: 1.0.0
+stages:
+  - id: implement
+    agent: coder
+  - id: test
+    agent: tester
+    rework:
+      stage: implement
+      max-rounds: 3

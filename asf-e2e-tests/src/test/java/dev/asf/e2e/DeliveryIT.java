@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.web.client.RestClient;
@@ -30,6 +31,8 @@ class DeliveryIT {
     static Path repositories;
 
     private static RestClient http;
+    /** Sandboxes that were there before the first test, which this class did not make. */
+    private static List<String> foreignSandboxes;
 
     @BeforeAll
     static void startFactory() throws Exception {
@@ -37,6 +40,13 @@ class DeliveryIT {
         factory = new Factory(claude.url(), repositories);
         factory.start();
         http = RestClient.create(factory.url(Service.CONTROL_PLANE));
+        foreignSandboxes = sandboxes();
+    }
+
+    /** A test must not count a sandbox of an earlier test that is still being removed. */
+    @BeforeEach
+    void awaitSandboxRemoval() {
+        awaitSandboxes(foreignSandboxes);
     }
 
     @AfterAll

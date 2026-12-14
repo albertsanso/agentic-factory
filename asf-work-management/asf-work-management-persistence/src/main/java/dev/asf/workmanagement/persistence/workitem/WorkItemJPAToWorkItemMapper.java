@@ -2,6 +2,7 @@ package dev.asf.workmanagement.persistence.workitem;
 
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
+import dev.asf.platform.kernel.WorkflowRef;
 import dev.asf.workmanagement.core.domain.model.Clarification;
 import dev.asf.workmanagement.core.domain.model.WorkItem;
 import java.util.function.Function;
@@ -27,6 +28,7 @@ class WorkItemJPAToWorkItemMapper implements Function<WorkItemJPA, WorkItem> {
                         jpa.reworkRounds,
                         jpa.clarifications.stream()
                                 .map(c -> new Clarification(c.stage, c.question, c.answer))
-                                .toList());
+                                .toList(),
+                        new WorkflowRef(jpa.workflowName, jpa.workflowVersion));
     }
 }

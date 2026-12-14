@@ -5,7 +5,7 @@ What other projects may call and consume.
 ## Contents
 
 - `WorkItemApi`: find, enter stage, rework, complete, block
-- `WorkItemView` (with the clarifications of a person and the count of rework rounds), `WorkItemStatus`: `RECEIVED`, `IN_PROGRESS`, `BLOCKED`, `PAUSED`, `DONE`, `CANCELLED`
+- `WorkItemView` (with the clarifications of a person, the count of rework rounds and the workflow version), `WorkItemStatus`: `RECEIVED`, `IN_PROGRESS`, `BLOCKED`, `PAUSED`, `DONE`, `CANCELLED`
 - `IntentReceived`, `StageRequested`, `WorkItemCancelled`: domain events
 
 ## Rules

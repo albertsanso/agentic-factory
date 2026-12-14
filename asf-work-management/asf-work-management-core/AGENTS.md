@@ -19,6 +19,7 @@ Domain model and use cases of work items.
 - Does not depend on `asf-work-management-api`; adapters translate.
 - A new handler must be registered in `BusConfiguration` (`asf-control-plane-runtime`).
 - An intent is accepted only if `SandboxApi` names its repository; if that cannot be asked, it is refused.
+- A work item follows the workflow version that was current when its intent was accepted, and keeps it.
 - State changes go through `WorkItem` methods. A `DONE` or `CANCELLED` item cannot change.
 - `runId` is the run the item waits for. An outcome of another run is ignored without an error, or DBOS would repeat the step. Every action that requests a stage gives it a new one. Items from before it was stored have none and accept any.
 - `rework` counts a round only when the work item takes on the new run, so a repeated or late call counts nothing. A retry and an answer set the count to 0.
@@ -28,7 +29,7 @@ Domain model and use cases of work items.
 
 ## Dependencies
 
-- Uses: `asf-platform-kernel`, `asf-execution-api`, `commons-core`
+- Uses: `asf-platform-kernel`, `asf-execution-api`, `asf-project-workflow-api`, `commons-core`
 - Used by: `asf-work-management-adapter-api`, `asf-work-management-persistence`, `asf-work-management-rest-api`
 
 ## Tests

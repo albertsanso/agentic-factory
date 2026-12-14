@@ -4,19 +4,15 @@ import dev.asf.agentexecution.api.DefectsFound;
 import dev.asf.agentexecution.api.RunApi;
 import dev.asf.agentexecution.api.RunCompleted;
 import dev.asf.agentexecution.api.RunFailed;
-import dev.asf.orchestrator.core.WorkflowInterpreter;
 import dev.asf.orchestrator.dbos.DeliveryWorkflow;
 import dev.asf.orchestrator.dbos.WorkflowStarter;
 import dev.asf.platform.messaging.Subscription;
-import dev.asf.projectworkflow.api.CompiledWorkflow;
-import dev.asf.projectworkflow.api.CompiledWorkflow.Rework;
-import dev.asf.projectworkflow.api.CompiledWorkflow.Stage;
+import dev.asf.projectworkflow.api.Workflows;
 import dev.asf.workmanagement.api.IntentReceived;
 import dev.asf.workmanagement.api.StageRequested;
 import dev.asf.workmanagement.api.WorkItemApi;
 import dev.asf.workmanagement.api.WorkItemCancelled;
 import dev.dbos.transact.DBOS;
-import java.util.List;
 import org.albertsanso.commons.query.QueryBus;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -24,21 +20,10 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 class OrchestratorConfiguration {
 
-    /** Stands in for the definitions that asf-project-workflow-core will compile. */
-    @Bean
-    WorkflowInterpreter workflowInterpreter() {
-        return new WorkflowInterpreter(new CompiledWorkflow(
-                "simple",
-                "1.0.0",
-                List.of(
-                        new Stage("implement", "coder"),
-                        new Stage("test", "tester", new Rework("implement", 3)))));
-    }
-
     @Bean
     DeliveryWorkflow deliveryWorkflow(
-            DBOS dbos, QueryBus queries, WorkItemApi workItems, RunApi runs) {
-        return new DeliveryWorkflow(dbos, queries, workItems, runs);
+            DBOS dbos, QueryBus queries, WorkItemApi workItems, RunApi runs, Workflows workflows) {
+        return new DeliveryWorkflow(dbos, queries, workItems, runs, workflows);
     }
 
     @Bean

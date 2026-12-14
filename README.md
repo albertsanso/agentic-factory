@@ -87,6 +87,38 @@ ENV MAVEN_ARGS="-B -o -Dmaven.repo.local=/tmp/m2 -Dmaven.repo.local.tail=/deps"
 
 Rebuild it when the dependencies change. Keep secrets out of the repository and the image: the agents can read both, and what they read goes to Claude.
 
+## Change the workflow
+
+Which stages an intent goes through, with which agent, and how often defects may send the work back, is configuration. [config/workflows](config/workflows) holds one file per version of a workflow. The one that ships is [simple-1.0.0.yaml](config/workflows/simple-1.0.0.yaml):
+
+```yaml
+workflow: simple
+version: 1.0.0
+stages:
+  - id: implement
+    agent: coder
+  - id: test
+    agent: tester
+    rework:
+      stage: implement
+      max-rounds: 3
+```
+
+- `workflow` and the `id` of each stage are lower-case words with hyphens, and `version` is three numbers.
+- Stages run from top to bottom. `agent` is a role: a directory in `config/agents` with a `prompt.md`.
+- `rework` is optional. Its `stage` is an earlier stage, to which the defects that this stage finds return, at most `max-rounds` times. Without it, defects block the work item.
+- No other settings are supported. A definition that uses one, such as a gate, is rejected and not run without it.
+
+**A change needs a new version.** Add a file with a higher one, such as `simple-1.1.0.yaml`, and restart the control plane; the file name is only a convention. The control plane stores every version when it first sees it, and a stored version never changes: changing only comments or formatting is accepted, anything else stops the start.
+
+**New work starts with the highest version** of the workflow `simple`, or the one that `ASF_WORKFLOW` names, among the files. Versions compare by number, so 1.10.0 is higher than 1.9.0. To go back, remove the newest file and restart.
+
+**Running work keeps its version**, also after you answer, retry or resume it, and after the file of its version is gone. `GET /work-items/{id}` shows it in `workflow`, such as `simple@1.0.0`. It cannot be moved to another version: to run it with a corrected one, cancel it and submit the intent again. You can [fetch its changes](#run) first.
+
+**The control plane does not start with an invalid definition**, names the file and the stage, and publishes none of the new versions. Running work waits until you have corrected it and started it again.
+
+**A new agent role** needs a restart of the agent worker and the tool gateway before the control plane, as each reads the roles when it starts. A role that running work still needs must stay in `config/agents`.
+
 ## What the sandbox protects against
 
 Agents run code that nobody has reviewed, and a file in a repository can tell them what to do. The factory assumes that they obey, so these limits are set on the sandbox and not left to the model. Each has a test that runs on every build, with Docker or Podman.
@@ -281,7 +313,7 @@ Both amounts are required and above zero, otherwise the answer is 400. An unknow
 
 ### Rework rounds
 
-When the Tester finds a defect in the change, the work goes back to the Coder, who gets the findings and the tests that show them. The Tester then checks the result again. One return is a rework round, and the workflow allows 3 of them, so an intent whose defects are never solved takes up to 8 runs, each billed, before a person is asked, unless its [budget](#budgets) ends it sooner. After the last round the work item is `BLOCKED` with the open findings. Answer it to say that a finding is wrong or how to solve it, or retry it: either runs the Tester again and allows the full number of rounds again. If the Tester still finds defects, the Coder gets the findings and your answer.
+When the Tester finds a defect in the change, the work goes back to the Coder, who gets the findings and the tests that show them. The Tester then checks the result again. One return is a rework round, and the workflow that ships allows 3 of them, so with it an intent whose defects are never solved takes up to 8 runs, each billed, before a person is asked, unless its [budget](#budgets) ends it sooner. After the last round the work item is `BLOCKED` with the open findings. Answer it to say that a finding is wrong or how to solve it, or retry it: either runs the Tester again and allows the full number of rounds again. If the Tester still finds defects, the Coder gets the findings and your answer.
 
 ### Blocked, paused and unwanted work
 
@@ -319,21 +351,31 @@ Each of these answers 200 with the work item, 404 for an unknown one, and 409 wi
 
 ## Upgrade
 
+To a release with workflows from configuration, deploy `config/workflows` with the control plane. It also reads the names of the roles from `config/agents` now; if you start it outside the repository root, set `ASF_WORKFLOWS_DIR` and `ASF_AGENTS_DIR`. The steps of a workflow change, so let the old control plane [finish its open workflows](#open-workflows) before you replace it. Agent workers and gateways stay. Work items from before the upgrade follow `simple@1.0.0`, which does what was built in before.
+
+To go back, finish the open workflows again. It works only while every unfinished work item follows `simple@1.0.0`, because the old release runs its built-in workflow for all of them; this must count 0:
+
+```bash
+podman exec asf-db psql -U asf -d asf -c "select count(*) from work_management.work_item where status not in ('DONE', 'CANCELLED') and (workflow_name, workflow_version) <> ('simple', '1.0.0')"
+```
+
 To a release with budgets, upgrade the control plane before the LLM gateway: an older control plane answers 404 to a budget check, and the gateway would refuse every call as that of an unknown run. An older gateway works with the new control plane, without budgets. No workflow has to finish first, as `dbos.application.version` stays the same. Work items from before the upgrade get the default budgets at their next model call, and what they cost before counts; one that already cost more than the default is blocked until its budget is raised. To go back, replace the LLM gateway first and then the control plane; the old release ignores the budgets.
 
 To a release that meters model usage, upgrade the control plane before the LLM gateway: an older control plane answers 404 to a report of usage, and the gateway drops it as that of an unknown run. An older gateway works with a newer control plane, without metering. The new gateway needs `config/model-prices.yaml` before it starts, with a price for its model, and `ASF_CONTROL_PLANE_URL` if the control plane is not on the default port. No workflow has to finish first, and going back needs no preparation. Runs from before the upgrade show no calls.
-
-A release that changes the steps of a workflow has a new `dbos.application.version`, and the control plane does not continue workflows that another version started. Before you replace it, let the old control plane run until this counts 0, which takes well under a second once no new events arrive; blocked and paused work has no open workflow:
-
-```bash
-podman exec asf-db psql -U asf -d asf -c "select count(*) from dbos.workflow_status where status in ('PENDING', 'ENQUEUED')"
-```
 
 To a release with rework rounds, upgrade the control plane before the agent workers: an older control plane answers 404 to a report of defects, and the run is repeated. Older workers work with a newer control plane. Upgrade `config/agents` together with the workers, because an older worker rejects a report of defects as unusable. No workflow has to finish first, as `dbos.application.version` stays the same.
 
 Going back to a release from before rework rounds works only while no run is `DEFECTS_FOUND` and no event `DefectsFound` is pending: the old release cannot load such a run, and marks the event as delivered without acting on it. Since finished runs keep their status, this is in practice possible only until the first defect is found.
 
 Going back to a release from before retry, cancel and pause (`dbos.application.version` 1) works only while no work item is `PAUSED` or `CANCELLED` and no run is `CANCELLED`: it does not know these values.
+
+### Open workflows
+
+A release that changes the steps of a workflow has a new `dbos.application.version`, and the control plane does not continue workflows that another version started. Before you replace it, let the old control plane run until this counts 0, which takes well under a second once no new events arrive; blocked and paused work has no open workflow:
+
+```bash
+podman exec asf-db psql -U asf -d asf -c "select count(*) from dbos.workflow_status where status in ('PENDING', 'ENQUEUED')"
+```
 
 ## Configuration
 
@@ -345,6 +387,8 @@ Apart from the run token for tools, the APIs have no authentication yet, so they
 | `ASF_EXECUTOR_ID` | Control plane | `local` | Unique, stable ID per replica, used by DBOS to recover workflows |
 | `ASF_RUN_LEASE` | Control plane | `60s` | How long a run waits for a silent worker before another one takes it |
 | `ASF_WORK_ITEM_BUDGET_USD`, `ASF_RUN_BUDGET_USD` | Control plane | `40`, `6` | Default [budgets](#budgets) of a work item and of each of its runs, above zero |
+| `ASF_WORKFLOWS_DIR` | Control plane | `config/workflows` | [Workflow definitions](#change-the-workflow), read at startup |
+| `ASF_WORKFLOW` | Control plane | `simple` | The workflow that new work follows |
 | `ASF_LLM_MODEL`, `ASF_LLM_EFFORT` | LLM gateway | `claude-opus-5-5`, `high` | Model and effort for all agents |
 | `ASF_LLM_MAX_OUTPUT_TOKENS` | LLM gateway | `64000` | Longest answer to one model call |
 | `ASF_MODEL_PRICES_FILE` | LLM gateway | `config/model-prices.yaml` | [Prices](#usage-and-cost) of the models, read at startup |
@@ -357,6 +401,6 @@ Apart from the run token for tools, the APIs have no authentication yet, so they
 | `ASF_CONTROL_PLANE_URL` | Agent worker, tool gateway, LLM gateway | local port | Where to find the control plane |
 | `ASF_LLM_GATEWAY_URL`, `ASF_TOOL_GATEWAY_URL` | Agent worker | local ports | Where to find the gateways |
 | `ASF_EXECUTION_URL` | Control plane, tool gateway | local port | Where to find the execution process |
-| `ASF_AGENTS_DIR` | Agent worker, tool gateway | `config/agents` | Agent prompts and tool lists, read at startup |
+| `ASF_AGENTS_DIR` | Agent worker, tool gateway, control plane | `config/agents` | Agent prompts and tool lists, read at startup; the control plane reads only the names of the roles |
 | `ASF_WORKER_CONCURRENCY` | Agent worker | `4` | Runs performed at the same time |
 | `ASF_BIND_ADDRESS` | All except the agent worker | `127.0.0.1` | Address to listen on |

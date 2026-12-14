@@ -19,6 +19,8 @@ class WorkItemToWorkItemJPAMapper implements Function<WorkItem, WorkItemJPA> {
         jpa.id = workItem.id().value();
         jpa.intentId = workItem.intentId();
         jpa.repository = workItem.repository();
+        jpa.workflowName = workItem.workflow().name();
+        jpa.workflowVersion = workItem.workflow().version();
         jpa.description = workItem.description();
         jpa.status = workItem.status();
         jpa.stage = workItem.stage();

@@ -2,6 +2,7 @@ package dev.asf.workmanagement.core.domain.model;
 
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
+import dev.asf.platform.kernel.WorkflowRef;
 import dev.asf.workmanagement.core.ActionNotAllowedException;
 import dev.asf.workmanagement.core.domain.event.IntentReceivedEvent;
 import dev.asf.workmanagement.core.domain.event.StageRequestedEvent;
@@ -20,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class WorkItemTest {
 
+    private static final WorkflowRef WORKFLOW = new WorkflowRef("simple", "1.0.0");
     private static final RunId FIRST = new RunId(new UUID(0, 1));
     private static final RunId SECOND = new RunId(new UUID(0, 2));
     private static final RunId THIRD = new RunId(new UUID(0, 3));
@@ -28,12 +30,13 @@ class WorkItemTest {
 
     @Test
     void aNewWorkItemTakesTheIntentAndAnnouncesItself() {
-        var workItem = WorkItem.createNew(intent);
+        var workItem = WorkItem.createNew(intent, WORKFLOW);
 
         assertEquals(WorkItemStatus.RECEIVED, workItem.status());
         assertEquals(intent.id(), workItem.intentId());
         assertEquals("demo", workItem.repository());
         assertEquals("Add an endpoint", workItem.description());
+        assertEquals(WORKFLOW, workItem.workflow());
         assertEquals(1, workItem.getEvents().size());
         var event = assertInstanceOf(IntentReceivedEvent.class, workItem.getEvents().getFirst());
         assertEquals(workItem.id(), event.workItemId());
@@ -343,6 +346,22 @@ class WorkItemTest {
     }
 
     @Test
+    void retryAnswerAndResumeKeepTheWorkflowVersion() {
+        var workItem = waiting("test", FIRST);
+        workItem.block(FIRST, "red build");
+        workItem.retry();
+        assertEquals(WORKFLOW, workItem.workflow());
+
+        workItem.block(workItem.runId(), "which way?");
+        workItem.answer("this way");
+        assertEquals(WORKFLOW, workItem.workflow());
+
+        workItem.pause();
+        workItem.resume();
+        assertEquals(WORKFLOW, workItem.workflow());
+    }
+
+    @Test
     void anIntentNeedsEveryField() {
         assertThrows(
                 IllegalArgumentException.class, () -> Intent.createNew("api", "requester", " ", "text", Instant.EPOCH));
@@ -362,7 +381,8 @@ class WorkItemTest {
                 null,
                 null,
                 0,
-                List.of());
+                List.of(),
+                WORKFLOW);
     }
 
     private static WorkItem waiting(String stage, RunId run) {
@@ -377,6 +397,7 @@ class WorkItemTest {
                 run,
                 null,
                 0,
-                List.of());
+                List.of(),
+                WORKFLOW);
     }
 }

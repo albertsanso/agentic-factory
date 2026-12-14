@@ -22,9 +22,14 @@ import dev.asf.governance.core.application.findbudget.FindBudgetQueryHandler;
 import dev.asf.governance.core.application.setbudget.SetBudgetCommandHandler;
 import dev.asf.governance.core.domain.model.BudgetAmounts;
 import dev.asf.governance.core.domain.port.BudgetRepository;
-import dev.asf.orchestrator.core.WorkflowInterpreter;
 import dev.asf.orchestrator.core.application.chooseaction.ChooseActionQueryHandler;
 import dev.asf.orchestrator.core.application.composeinstructions.ComposeInstructionsQueryHandler;
+import dev.asf.projectworkflow.api.Workflows;
+import dev.asf.projectworkflow.core.WorkflowCatalogue;
+import dev.asf.projectworkflow.core.application.findcurrentworkflow.FindCurrentWorkflowQueryHandler;
+import dev.asf.projectworkflow.core.application.findworkflow.FindWorkflowQueryHandler;
+import dev.asf.projectworkflow.core.application.publishworkflows.PublishWorkflowsCommandHandler;
+import dev.asf.projectworkflow.core.domain.port.WorkflowDefinitionRepository;
 import dev.asf.workmanagement.api.WorkItemApi;
 import dev.asf.workmanagement.core.application.answerworkitem.AnswerWorkItemCommandHandler;
 import dev.asf.workmanagement.core.application.blockworkitem.BlockWorkItemCommandHandler;
@@ -79,11 +84,14 @@ class BusConfiguration {
             @Lazy RunCosts costs,
             @Lazy WorkItemApi workItemApi,
             BudgetAmounts defaultBudgets,
+            WorkflowDefinitionRepository definitions,
+            @Lazy Workflows workflows,
             @Value("${asf.run-lease}") Duration lease,
             @Value("${asf.run-max-attempts}") int maxAttempts) {
         var cleaner = new SandboxCleaner(sandboxes);
         return new SynchronousCommandBus(List.of(
-                new SubmitIntentCommandHandler(workItems, sandboxes, clock),
+                new PublishWorkflowsCommandHandler(definitions),
+                new SubmitIntentCommandHandler(workItems, sandboxes, workflows, clock),
                 new EnterStageCommandHandler(workItems),
                 new ReworkCommandHandler(workItems),
                 new CompleteWorkItemCommandHandler(workItems),
@@ -111,7 +119,8 @@ class BusConfiguration {
             ModelCallRepository modelCalls,
             SandboxApi sandboxes,
             Clock clock,
-            WorkflowInterpreter interpreter,
+            WorkflowCatalogue catalogue,
+            WorkflowDefinitionRepository definitions,
             BudgetRepository budgets,
             @Lazy RunCosts costs,
             @Lazy WorkItemApi workItemApi,
@@ -124,7 +133,9 @@ class BusConfiguration {
                 new FindUsageQueryHandler(modelCalls),
                 new FindRunCostQueryHandler(runs, modelCalls),
                 new FindWorkItemCostQueryHandler(modelCalls),
-                new ChooseActionQueryHandler(interpreter),
+                new FindCurrentWorkflowQueryHandler(catalogue, definitions),
+                new FindWorkflowQueryHandler(definitions),
+                new ChooseActionQueryHandler(),
                 new ComposeInstructionsQueryHandler(),
                 new FindBudgetQueryHandler(budgets, costs, workItemApi, defaultBudgets)));
     }

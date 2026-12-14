@@ -5,7 +5,7 @@ Durable workflows with DBOS, started by domain events.
 ## Contents
 
 - `WorkflowStarter`: one workflow per event; the event ID is the workflow ID
-- `DeliveryWorkflow`: performs one transition (for defects, after reading the rework rounds in a step), or cancels the runs of a cancelled work item, then ends
+- `DeliveryWorkflow`: performs one transition (after reading the workflow of the work item in a step, and for defects also the rework rounds), or cancels the runs of a cancelled work item, then ends
 
 ## Rules
 
@@ -18,9 +18,9 @@ Durable workflows with DBOS, started by domain events.
 
 ## Dependencies
 
-- Uses: `asf-orchestrator-core`, `asf-work-management-api`, `asf-agent-execution-api`, `commons-core`
+- Uses: `asf-orchestrator-core`, `asf-project-workflow-api`, `asf-work-management-api`, `asf-agent-execution-api`, `commons-core`
 - Used by: `asf-control-plane-runtime`
 
 ## Tests
 
-`./mvnw test -pl asf-orchestrator/asf-orchestrator-dbos -am` (`DeliveryWorkflowTest`, with a mocked `DBOS` that runs each step at once). Also covered by `FirstSliceTest` (`asf-control-plane-runtime`) and `DeliveryIT` (`asf-e2e-tests`).
+`./mvnw test -pl asf-orchestrator/asf-orchestrator-dbos -am` (`DeliveryWorkflowTest`, with a mocked `DBOS` that runs each step at once; `WorkflowSerializationTest`). Also covered by `FirstSliceTest` (`asf-control-plane-runtime`) and `DeliveryIT` (`asf-e2e-tests`).
