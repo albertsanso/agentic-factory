@@ -1,5 +1,6 @@
 package dev.asf.controlplane;
 
+import dev.asf.agentexecution.api.DefectsFound;
 import dev.asf.agentexecution.api.RunApi;
 import dev.asf.agentexecution.api.RunCompleted;
 import dev.asf.agentexecution.api.RunFailed;
@@ -8,6 +9,7 @@ import dev.asf.orchestrator.dbos.DeliveryWorkflow;
 import dev.asf.orchestrator.dbos.WorkflowStarter;
 import dev.asf.platform.messaging.Subscription;
 import dev.asf.projectworkflow.api.CompiledWorkflow;
+import dev.asf.projectworkflow.api.CompiledWorkflow.Rework;
 import dev.asf.projectworkflow.api.CompiledWorkflow.Stage;
 import dev.asf.workmanagement.api.IntentReceived;
 import dev.asf.workmanagement.api.StageRequested;
@@ -26,7 +28,11 @@ class OrchestratorConfiguration {
     @Bean
     WorkflowInterpreter workflowInterpreter() {
         return new WorkflowInterpreter(new CompiledWorkflow(
-                "simple", "1.0.0", List.of(new Stage("implement", "coder"), new Stage("test", "tester"))));
+                "simple",
+                "1.0.0",
+                List.of(
+                        new Stage("implement", "coder"),
+                        new Stage("test", "tester", new Rework("implement", 3)))));
     }
 
     @Bean
@@ -53,6 +59,11 @@ class OrchestratorConfiguration {
     @Bean
     Subscription<RunFailed> onRunFailed(WorkflowStarter starter) {
         return new Subscription<>(RunFailed.class, starter::on);
+    }
+
+    @Bean
+    Subscription<DefectsFound> onDefectsFound(WorkflowStarter starter) {
+        return new Subscription<>(DefectsFound.class, starter::on);
     }
 
     @Bean

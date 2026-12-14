@@ -24,6 +24,7 @@ class WorkItemJPAToWorkItemMapper implements Function<WorkItemJPA, WorkItem> {
                         jpa.blockedReason,
                         jpa.runId == null ? null : new RunId(jpa.runId),
                         jpa.dueStage,
+                        jpa.reworkRounds,
                         jpa.clarifications.stream()
                                 .map(c -> new Clarification(c.stage, c.question, c.answer))
                                 .toList());

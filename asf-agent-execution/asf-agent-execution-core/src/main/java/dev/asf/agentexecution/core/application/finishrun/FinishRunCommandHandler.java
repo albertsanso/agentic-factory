@@ -46,7 +46,7 @@ public class FinishRunCommandHandler extends DomainCommandHandler<FinishRunComma
         }
         var sandbox = new SandboxId(runId, attempt);
         RunChanges changes = null;
-        if (outcome instanceof RunOutcome.Succeeded) {
+        if (!(outcome instanceof RunOutcome.Failed)) {
             try {
                 changes = sandboxes
                         .changes(sandbox)

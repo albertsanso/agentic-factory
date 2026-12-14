@@ -49,6 +49,9 @@ class WorkItemJPA {
     @Column(name = "due_stage")
     String dueStage;
 
+    @Column(name = "rework_rounds", nullable = false)
+    int reworkRounds;
+
     /** Eager: {@code find} maps the row after the persistence context is gone. */
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(

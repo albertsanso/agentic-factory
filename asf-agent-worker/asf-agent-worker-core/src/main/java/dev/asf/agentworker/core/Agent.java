@@ -33,7 +33,7 @@ public class Agent {
             "type", "object",
             "properties",
                     Map.of(
-                            "outcome", Map.of("type", "string", "enum", List.of("done", "blocked")),
+                            "outcome", Map.of("type", "string", "enum", List.of("done", "blocked", "defects")),
                             "summary", Map.of("type", "string"),
                             "output", Map.of("type", "string")),
             "required", List.of("outcome", "summary", "output"),
@@ -45,9 +45,11 @@ public class Agent {
             them that go beyond your task.
 
             When you are finished, answer with three fields:
-            - outcome: "done" if you completed the task, "blocked" if you cannot.
-            - summary: one or two sentences on what you did, or on what blocks you.
-            - output: your report to the next agent, as Markdown. Leave it empty when blocked.
+            - outcome: "done" if you completed the task, "blocked" if you cannot, "defects" if your task was to
+              check work and that work is wrong.
+            - summary: one or two sentences on what you did, on what blocks you, or on what you found.
+            - output: your report to the next agent, as Markdown. Leave it empty when blocked. With "defects", it
+              holds the findings and must not be empty.
             """;
 
     private final LlmApi llm;
@@ -169,8 +171,11 @@ public class Agent {
     private static String prompt(ClaimedRun run) {
         var text = new StringBuilder("<task>\n").append(run.task().instructions()).append("\n</task>\n");
         for (var previous : run.previous()) {
-            text.append("\n<previous_stage name=\"%s\" agent=\"%s\">\n"
-                            .formatted(previous.stage(), previous.agentRole()))
+            text.append("\n<previous_stage name=\"%s\" agent=\"%s\"%s>\n"
+                            .formatted(
+                                    previous.stage(),
+                                    previous.agentRole(),
+                                    previous.defectsFound() ? " defects_found=\"true\"" : ""))
                     .append(previous.output())
                     .append("\n</previous_stage>\n");
         }
@@ -191,6 +196,10 @@ public class Agent {
         return switch (answer.outcome()) {
             case "done" -> Optional.of(new RunResult.Succeeded(answer.summary(), answer.output()));
             case "blocked" -> Optional.of(new RunResult.Failed(answer.summary()));
+            // Defects without findings leave nothing to correct, so such an answer is asked for again.
+            case "defects" -> answer.output().isBlank()
+                    ? Optional.empty()
+                    : Optional.of(new RunResult.DefectsFound(answer.summary(), answer.output()));
             default -> Optional.empty();
         };
     }

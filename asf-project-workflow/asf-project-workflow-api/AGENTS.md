@@ -4,11 +4,12 @@ Contract of the workflow definitions.
 
 ## Contents
 
-- `CompiledWorkflow`: name, version and ordered `Stage`s (id, agent role), ready to interpret
+- `CompiledWorkflow`: name, version and ordered `Stage`s (id, agent role, optional `Rework`: the earlier stage that defects lead back to, and the most rounds), ready to interpret
 
 ## Rules
 
 - A workflow needs at least one stage; the stage list is immutable.
+- `Rework` must name an earlier stage and allow at least one round.
 
 ## Dependencies
 
@@ -17,4 +18,4 @@ Contract of the workflow definitions.
 
 ## Tests
 
-No tests of its own. Covered by `WorkflowInterpreterTest` (`asf-orchestrator-core`).
+`./mvnw test -pl asf-project-workflow/asf-project-workflow-api -am` (`CompiledWorkflowTest`). Also covered by `WorkflowInterpreterTest` (`asf-orchestrator-core`).

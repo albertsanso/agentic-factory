@@ -24,6 +24,7 @@ import dev.asf.workmanagement.core.application.findworkitem.FindWorkItemQueryHan
 import dev.asf.workmanagement.core.application.pauseworkitem.PauseWorkItemCommandHandler;
 import dev.asf.workmanagement.core.application.resumeworkitem.ResumeWorkItemCommandHandler;
 import dev.asf.workmanagement.core.application.retryworkitem.RetryWorkItemCommandHandler;
+import dev.asf.workmanagement.core.application.rework.ReworkCommandHandler;
 import dev.asf.workmanagement.core.application.submitintent.SubmitIntentCommandHandler;
 import dev.asf.workmanagement.core.domain.port.WorkItemRepository;
 import java.time.Clock;
@@ -53,6 +54,7 @@ class BusConfiguration {
         return new SynchronousCommandBus(List.of(
                 new SubmitIntentCommandHandler(workItems, sandboxes, clock),
                 new EnterStageCommandHandler(workItems),
+                new ReworkCommandHandler(workItems),
                 new CompleteWorkItemCommandHandler(workItems),
                 new BlockWorkItemCommandHandler(workItems),
                 new RetryWorkItemCommandHandler(workItems),

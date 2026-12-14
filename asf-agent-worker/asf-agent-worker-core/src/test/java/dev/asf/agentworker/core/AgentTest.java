@@ -63,6 +63,41 @@ class AgentTest {
     }
 
     @Test
+    void reportsDefectsWithTheirFindings() {
+        answers.add(completed("""
+                {"outcome": "defects", "summary": "Wrong status", "output": "Health.java returns 500"}"""));
+
+        assertEquals(
+                new RunResult.DefectsFound("Wrong status", "Health.java returns 500"), perform(run("tester")));
+    }
+
+    @Test
+    void asksAgainForDefectsWithoutFindings() {
+        answers.add(completed("""
+                {"outcome": "defects", "summary": "Wrong", "output": "  "}"""));
+        answers.add(completed("""
+                {"outcome": "defects", "summary": "Wrong", "output": "Health.java returns 500"}"""));
+
+        assertEquals(new RunResult.DefectsFound("Wrong", "Health.java returns 500"), perform(run("tester")));
+        assertTrue(requests.getLast().conversation().getLast().user().contains("required format"));
+    }
+
+    @Test
+    void marksTheEarlierReportThatFoundDefects() {
+        answers.add(completed("""
+                {"outcome": "done", "summary": "s", "output": "o"}"""));
+
+        perform(run(
+                "tester",
+                new StageOutput("implement", "coder", "class Health {}", false),
+                new StageOutput("test", "tester", "It returns 500", true)));
+
+        var prompt = requests.getFirst().conversation().getFirst().user();
+        assertTrue(prompt.contains("<previous_stage name=\"implement\" agent=\"coder\">"));
+        assertTrue(prompt.contains("<previous_stage name=\"test\" agent=\"tester\" defects_found=\"true\">"));
+    }
+
+    @Test
     void repairsATruncatedAnswerOnce() {
         answers.add(new Completion("{\"outcome\": \"do", List.of(), "{}", Completion.Outcome.TRUNCATED, "m", 1, 1));
         answers.add(completed("""
@@ -158,13 +193,17 @@ class AgentTest {
     }
 
     private static ClaimedRun run(String role) {
+        return run(role, new StageOutput("implement", "coder", "class Health {}", false));
+    }
+
+    private static ClaimedRun run(String role, StageOutput... previous) {
         var task = new AgentTask(new WorkItemId(UUID.randomUUID()), "test", role, "demo", "Add a health endpoint");
         return new ClaimedRun(
                 new RunId(UUID.randomUUID()),
                 1,
                 "token",
                 task,
-                List.of(new StageOutput("implement", "coder", "class Health {}")),
+                List.of(previous),
                 Duration.ofSeconds(60));
     }
 }

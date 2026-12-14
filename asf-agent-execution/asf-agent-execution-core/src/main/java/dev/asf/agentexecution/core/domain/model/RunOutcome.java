@@ -6,4 +6,7 @@ public sealed interface RunOutcome {
     record Succeeded(String summary, String output) implements RunOutcome {}
 
     record Failed(String reason) implements RunOutcome {}
+
+    /** The agent did its job and the work it checked is wrong: {@code findings} says where. */
+    record DefectsFound(String summary, String findings) implements RunOutcome {}
 }

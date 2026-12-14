@@ -14,7 +14,8 @@ public record WorkItemDetails(
         WorkItemStatus status,
         String stage,
         String blockedReason,
-        List<Clarification> clarifications) {
+        List<Clarification> clarifications,
+        int reworkRounds) {
 
     public static WorkItemDetails from(WorkItem workItem) {
         return new WorkItemDetails(
@@ -24,6 +25,7 @@ public record WorkItemDetails(
                 workItem.status(),
                 workItem.stage(),
                 workItem.blockedReason(),
-                workItem.clarifications());
+                workItem.clarifications(),
+                workItem.reworkRounds());
     }
 }

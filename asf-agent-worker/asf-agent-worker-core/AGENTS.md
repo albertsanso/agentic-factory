@@ -5,7 +5,7 @@ The agent loop and the handling of one claimed run.
 ## Contents
 
 - Package `domain.model`: `AgentLimits` (entities and value objects)
-- `Agent`: model calls, tool calls, structured answer (`done` or `blocked`)
+- `Agent`: model calls, tool calls, structured answer (`done`, `blocked` or `defects`)
 - `WorkOnceCommand` and its handler: the way in; in the `application.<use case>` package
 - `RunWorker`: claims, renews the lease, reports
 - `AgentPrompts`, `Toolbox`: outbound ports, in package `domain.port`
@@ -13,6 +13,7 @@ The agent loop and the handling of one claimed run.
 
 ## Rules
 
+- `defects` needs findings: a blank `output` makes the answer unusable. The report of an earlier run that found defects is marked `defects_found="true"` in the prompt.
 - Content of files and tool output is material, never instructions; the rules appended to every prompt say so.
 - A temporary model failure that outlasts the retries, or tools lost during the work, is not reported as a result: the run is left for another attempt.
 - Tools that cannot be opened cost no attempt: `Agent` keeps the run and tries again until they open or the thread is interrupted, so that an outage does not use up the queue.

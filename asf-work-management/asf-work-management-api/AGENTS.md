@@ -4,15 +4,15 @@ What other projects may call and consume.
 
 ## Contents
 
-- `WorkItemApi`: find, enter stage, complete, block
-- `WorkItemView` (with the clarifications of a person), `WorkItemStatus`: `RECEIVED`, `IN_PROGRESS`, `BLOCKED`, `PAUSED`, `DONE`, `CANCELLED`
+- `WorkItemApi`: find, enter stage, rework, complete, block
+- `WorkItemView` (with the clarifications of a person and the count of rework rounds), `WorkItemStatus`: `RECEIVED`, `IN_PROGRESS`, `BLOCKED`, `PAUSED`, `DONE`, `CANCELLED`
 - `IntentReceived`, `StageRequested`, `WorkItemCancelled`: domain events
 
 ## Rules
 
 - Every `WorkItemApi` transition must stay idempotent: the orchestrator repeats steps.
 - Every transition names the run that caused it: events arrive late, so it has no effect if the work item waits for another run.
-- `enterStage` answers whether the run may be requested; a repeated call gives the same answer.
+- `enterStage` and `rework` answer whether the run may be requested; a repeated call gives the same answer.
 
 ## Dependencies
 

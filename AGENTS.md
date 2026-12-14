@@ -82,11 +82,11 @@ State changes append a `DomainEvent` to the outbox in the same transaction. `Out
 - Delivery is at least once and unordered, and steps can repeat: handlers and commands must be idempotent.
 - Events are matched by simple class name, so renaming an event record strands pending ones.
 - Change `dbos.application.version` only when the steps of a workflow change.
-- The workflow definition (`implement` by `coder`, then `test` by `tester`) is hard-coded in `OrchestratorConfiguration`.
+- The workflow definition (`implement` by `coder`, then `test` by `tester`, whose defects return to `implement` for at most 3 rounds) is hard-coded in `OrchestratorConfiguration`.
 
 ### Runs and sandboxes
 
-A worker claims a run and renews its lease; after three lost attempts the run fails. Each attempt gets its own run token and its own sandbox. When a run succeeds, the control plane collects the diff from the sandbox itself, not from the agent's report, and the next stage starts from a fresh sandbox with that diff applied. Sandboxes have no network and no credentials, and remove themselves when their lifetime ends.
+A worker claims a run and renews its lease; after three lost attempts the run fails. Each attempt gets its own run token and its own sandbox. When a run succeeds or reports defects, the control plane collects the diff from the sandbox itself, not from the agent's report, and the next stage starts from a fresh sandbox with that diff applied. Sandboxes have no network and no credentials, and remove themselves when their lifetime ends.
 
 Agent roles are configuration, not code: `config/agents/<role>/prompt.md` and `tools.yaml`. Repositories that intents may name are listed in `config/repositories.yaml`.
 

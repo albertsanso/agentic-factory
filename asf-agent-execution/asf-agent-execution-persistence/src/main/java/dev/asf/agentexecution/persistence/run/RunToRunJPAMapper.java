@@ -32,6 +32,10 @@ class RunToRunJPAMapper implements Function<Run, RunJPA> {
                 jpa.output = output;
             }
             case RunOutcome.Failed(var reason) -> jpa.result = reason;
+            case RunOutcome.DefectsFound(var summary, var findings) -> {
+                jpa.result = summary;
+                jpa.output = findings;
+            }
         }
         if (run.changes() != null) {
             jpa.baseCommit = run.changes().baseCommit();

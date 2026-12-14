@@ -79,6 +79,27 @@ class DeliveryIT {
     }
 
     @Test
+    void theCoderCorrectsTheDefectsThatTheTesterFinds() throws Exception {
+        var item = submit("Rework intent: print the answer");
+
+        awaitStatus(item, "DONE", 90);
+
+        assertThat(attempts(List.of(item))).containsExactly(1, 1, 1, 1);
+        var calls = callsFor("Rework intent");
+        assertThat(calls).hasSize(9);
+        // The second Coder reads the test of the Tester from its own sandbox.
+        var secondCoder = calls.get(5);
+        assertThat(secondCoder.path("system").asString()).contains("You are the Coder agent");
+        assertThat(secondCoder.path("messages").path(0).toString())
+                .contains("defects_found", "answer.sh: wrong number, shown by check.sh");
+        assertThat(secondCoder.path("messages").path(2).toString())
+                .contains("sh answer.sh")
+                .contains("\"is_error\":false");
+        var patch = http.get().uri("/work-items/{id}/changes", item).retrieve().body(String.class);
+        assertThat(patch).contains("+echo 42").doesNotContain("+echo 41").contains("+++ b/check.sh");
+    }
+
+    @Test
     void theToolGatewayRefusesCallersWithoutARun() {
         var status = RestClient.create(factory.url(Service.TOOL_GATEWAY))
                 .post()

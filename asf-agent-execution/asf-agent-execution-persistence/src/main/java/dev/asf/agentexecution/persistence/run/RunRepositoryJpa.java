@@ -1,8 +1,10 @@
 package dev.asf.agentexecution.persistence.run;
 
+import dev.asf.agentexecution.api.DefectsFound;
 import dev.asf.agentexecution.api.RunCompleted;
 import dev.asf.agentexecution.api.RunFailed;
 import dev.asf.agentexecution.api.RunStarted;
+import dev.asf.agentexecution.core.domain.event.DefectsFoundEvent;
 import dev.asf.agentexecution.core.domain.event.RunCompletedEvent;
 import dev.asf.agentexecution.core.domain.event.RunFailedEvent;
 import dev.asf.agentexecution.core.domain.event.RunStartedEvent;
@@ -119,6 +121,7 @@ public class RunRepositoryJpa implements RunRepository {
             case RunStartedEvent e -> new RunStarted(e.runId(), e.workItemId(), e.stage(), e.attempt());
             case RunCompletedEvent e -> new RunCompleted(e.runId(), e.workItemId(), e.stage());
             case RunFailedEvent e -> new RunFailed(e.runId(), e.workItemId(), e.stage(), e.reason());
+            case DefectsFoundEvent e -> new DefectsFound(e.runId(), e.workItemId(), e.stage(), e.findings());
             default -> throw new IllegalStateException("No published form of " + event.getClass());
         };
     }

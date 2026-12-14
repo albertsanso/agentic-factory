@@ -25,6 +25,7 @@ class WorkItemToWorkItemJPAMapper implements Function<WorkItem, WorkItemJPA> {
         jpa.blockedReason = workItem.blockedReason();
         jpa.runId = workItem.runId() == null ? null : workItem.runId().value();
         jpa.dueStage = workItem.dueStage();
+        jpa.reworkRounds = workItem.reworkRounds();
         // A mutable list: merging it into the loaded row changes its content.
         jpa.clarifications = workItem.clarifications().stream()
                 .map(WorkItemToWorkItemJPAMapper::row)

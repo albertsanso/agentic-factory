@@ -7,6 +7,7 @@ import dev.asf.orchestrator.core.application.composeinstructions.ComposeInstruct
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.projectworkflow.api.CompiledWorkflow;
+import dev.asf.projectworkflow.api.CompiledWorkflow.Rework;
 import dev.asf.projectworkflow.api.CompiledWorkflow.Stage;
 import dev.asf.workmanagement.api.WorkItemApi;
 import dev.asf.workmanagement.api.WorkItemStatus;
@@ -21,9 +22,13 @@ import java.util.UUID;
 import org.albertsanso.commons.query.SynchronousQueryBus;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentMatcher;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -35,6 +40,7 @@ class DeliveryWorkflowTest {
     private static final WorkItemId ID = new WorkItemId(new UUID(0, 1));
     private static final UUID EVENT = new UUID(0, 2);
     private static final RunId RUN = new RunId(EVENT);
+    private static final RunId TESTED = new RunId(new UUID(0, 3));
 
     private final DBOS dbos = mock(DBOS.class);
     private final WorkItemApi workItems = mock(WorkItemApi.class);
@@ -43,7 +49,12 @@ class DeliveryWorkflowTest {
             dbos,
             new SynchronousQueryBus(List.of(
                     new ChooseActionQueryHandler(new WorkflowInterpreter(
-                            new CompiledWorkflow("simple", "1.0.0", List.of(new Stage("implement", "coder"))))),
+                            new CompiledWorkflow(
+                                    "simple",
+                                    "1.0.0",
+                                    List.of(
+                                            new Stage("implement", "coder"),
+                                            new Stage("test", "tester", new Rework("implement", 3)))))),
                     new ComposeInstructionsQueryHandler())),
             workItems,
             runs);
@@ -95,7 +106,72 @@ class DeliveryWorkflowTest {
         verifyNoInteractions(runs);
     }
 
+    @Test
+    void readsTheRoundCountInAStepBeforeItDecidesOnRework() throws Exception {
+        var inProgress = view(WorkItemStatus.IN_PROGRESS);
+        when(workItems.find(ID)).thenReturn(inProgress);
+        when(workItems.rework(ID, "implement", RUN, TESTED)).thenReturn(true);
+
+        defectsFound();
+
+        var order = inOrder(dbos, workItems, runs);
+        order.verify(dbos).runStep(any(ThrowingSupplier.class), argThat(named("countReworkRounds")));
+        order.verify(workItems).find(ID);
+        order.verify(dbos).runStep(any(ThrowingSupplier.class), argThat(named("rework")));
+        order.verify(workItems).rework(ID, "implement", RUN, TESTED);
+        order.verify(runs).request(eq(RUN), any());
+    }
+
+    @Test
+    void blocksWhenTheCountReadHasReachedTheLimit() {
+        var used = view(WorkItemStatus.IN_PROGRESS, 3);
+        when(workItems.find(ID)).thenReturn(used);
+
+        defectsFound();
+
+        verify(workItems).block(eq(ID), eq(TESTED), contains("after 3 rework rounds"));
+        verifyNoInteractions(runs);
+    }
+
+    @Test
+    void requestsNoRunWhenTheReworkIsNotAllowed() {
+        var inProgress = view(WorkItemStatus.IN_PROGRESS);
+        when(workItems.find(ID)).thenReturn(inProgress);
+        when(workItems.rework(ID, "implement", RUN, TESTED)).thenReturn(false);
+
+        defectsFound();
+
+        verifyNoInteractions(runs);
+    }
+
+    @Test
+    void cancelsTheReworkRunWhenTheWorkItemWasCancelledInBetween() {
+        var inProgress = view(WorkItemStatus.IN_PROGRESS);
+        var cancelled = view(WorkItemStatus.CANCELLED);
+        // Read for the count, then for the request, then again after it.
+        when(workItems.find(ID)).thenReturn(inProgress, inProgress, cancelled);
+        when(workItems.rework(ID, "implement", RUN, TESTED)).thenReturn(true);
+
+        defectsFound();
+
+        verify(runs).request(eq(RUN), any());
+        verify(runs).cancel(ID);
+    }
+
+    private void defectsFound() {
+        delivery.defectsFound(EVENT.toString(), ID.toString(), "test", "off by one", TESTED.value().toString());
+    }
+
+    private static ArgumentMatcher<StepOptions> named(String name) {
+        return options -> options != null && options.name().equals(name);
+    }
+
     private static Optional<WorkItemView> view(WorkItemStatus status) {
-        return Optional.of(new WorkItemView(ID, "demo", "Do it", status, "implement", null, List.of()));
+        return view(status, 0);
+    }
+
+    private static Optional<WorkItemView> view(WorkItemStatus status, int reworkRounds) {
+        return Optional.of(
+                new WorkItemView(ID, "demo", "Do it", status, "implement", null, List.of(), reworkRounds));
     }
 }

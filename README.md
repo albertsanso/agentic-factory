@@ -177,9 +177,13 @@ Review it before you apply it with `git apply`: an agent wrote it, and no person
 podman exec asf-db psql -U asf -d asf -c "select stage, status, result, output from agent_execution.run order by requested_at"
 ```
 
+### Rework rounds
+
+When the Tester finds a defect in the change, the work goes back to the Coder, who gets the findings and the tests that show them. The Tester then checks the result again. One return is a rework round, and the workflow allows 3 of them, so an intent whose defects are never solved takes up to 8 runs, each billed, before a person is asked. After the last round the work item is `BLOCKED` with the open findings. Answer it to say that a finding is wrong or how to solve it, or retry it: either runs the Tester again and allows the full number of rounds again. If the Tester still finds defects, the Coder gets the findings and your answer.
+
 ### Blocked, paused and unwanted work
 
-A work item is `BLOCKED` when a run failed, for example because an agent asked a question or could not finish; `blockedReason` says why. Retry the blocked stage, or answer and run it again:
+A work item is also `BLOCKED` when a run failed, for example because an agent asked a question or could not finish; `blockedReason` says why. Retry the blocked stage, or answer and run it again:
 
 ```bash
 curl -i -X POST localhost:8080/work-items/<id>/retry
@@ -189,7 +193,7 @@ curl -i -X POST localhost:8080/work-items/<id>/retry
 curl -i localhost:8080/work-items/<id>/answer -H 'Content-Type: application/json' -d '{"answer": "Use the payment service"}'
 ```
 
-Either way the stage starts in a fresh sandbox that holds the changes of the earlier stages and nothing from the failed run. The reason and your answer become part of the instructions of this run and of every later one. Both send the work back to the same stage: an answer to the Tester does not run the Coder again. Each run is billed, and nothing limits how often you retry.
+Either way the stage starts in a fresh sandbox that holds the changes of the earlier stages and nothing from the failed run. The reason and your answer become part of the instructions of this run and of every later one. Both run the blocked stage again; the Coder follows a blocked Tester only if the Tester then finds defects. Each run is billed, and nothing limits how often you retry.
 
 Pause a work item that is `RECEIVED` or `IN_PROGRESS`, and resume it later. A run that was already requested still finishes, and its result is kept; the next stage waits until you resume. If that run fails, the item is `BLOCKED`; if it was the last one, the item is `DONE`.
 
@@ -218,6 +222,10 @@ A release that changes the steps of a workflow has a new `dbos.application.versi
 ```bash
 podman exec asf-db psql -U asf -d asf -c "select count(*) from dbos.workflow_status where status in ('PENDING', 'ENQUEUED')"
 ```
+
+To a release with rework rounds, upgrade the control plane before the agent workers: an older control plane answers 404 to a report of defects, and the run is repeated. Older workers work with a newer control plane. Upgrade `config/agents` together with the workers, because an older worker rejects a report of defects as unusable. No workflow has to finish first, as `dbos.application.version` stays the same.
+
+Going back to a release from before rework rounds works only while no run is `DEFECTS_FOUND` and no event `DefectsFound` is pending: the old release cannot load such a run, and marks the event as delivered without acting on it. Since finished runs keep their status, this is in practice possible only until the first defect is found.
 
 Going back to a release from before retry, cancel and pause (`dbos.application.version` 1) works only while no work item is `PAUSED` or `CANCELLED` and no run is `CANCELLED`: it does not know these values.
 

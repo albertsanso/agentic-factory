@@ -1,5 +1,6 @@
 package dev.asf.agentexecution.core.domain.model;
 
+import dev.asf.agentexecution.core.domain.event.DefectsFoundEvent;
 import dev.asf.agentexecution.core.domain.event.RunCompletedEvent;
 import dev.asf.agentexecution.core.domain.event.RunFailedEvent;
 import dev.asf.agentexecution.core.domain.event.RunStartedEvent;
@@ -155,6 +156,10 @@ public class Run extends Entity {
                 status = RunStatus.SUCCEEDED;
                 publishEvent(RunCompletedEvent.of(id, task.workItemId(), task.stage()));
             }
+            case RunOutcome.DefectsFound(_, var findings) -> {
+                status = RunStatus.DEFECTS_FOUND;
+                publishEvent(DefectsFoundEvent.of(id, task.workItemId(), task.stage(), findings));
+            }
             case RunOutcome.Failed(var reason) -> {
                 status = RunStatus.FAILED;
                 publishEvent(RunFailedEvent.of(id, task.workItemId(), task.stage(), reason));
@@ -198,7 +203,7 @@ public class Run extends Entity {
         return result;
     }
 
-    /** Null unless the run succeeded and used a sandbox. */
+    /** Null unless the run succeeded or found defects, and used a sandbox. */
     public RunChanges changes() {
         return changes;
     }

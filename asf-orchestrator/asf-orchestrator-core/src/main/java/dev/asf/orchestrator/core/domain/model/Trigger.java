@@ -11,4 +11,7 @@ public sealed interface Trigger {
     record StageSucceeded(String stage) implements Trigger {}
 
     record StageFailed(String stage, String reason) implements Trigger {}
+
+    /** The stage found the work wrong; {@code roundsUsed} counts the returns that the work item already had. */
+    record DefectsFound(String stage, String findings, int roundsUsed) implements Trigger {}
 }

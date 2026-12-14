@@ -20,7 +20,21 @@ public final class WorkflowInterpreter {
             case Trigger.StageSucceeded(var stage) -> after(stage);
             case Trigger.StageFailed(var stage, var reason) ->
                 new Action.Block("Stage '%s' failed: %s".formatted(stage, reason));
+            case Trigger.DefectsFound(var stage, var findings, var roundsUsed) ->
+                afterDefects(stage, findings, roundsUsed);
         };
+    }
+
+    private Action afterDefects(String stageId, String findings, int roundsUsed) {
+        var rework = workflow.stages().get(indexOf(stageId)).rework();
+        if (rework == null) {
+            return new Action.Block("Stage '%s' found defects:\n\n%s".formatted(stageId, findings));
+        }
+        if (roundsUsed >= rework.maxRounds()) {
+            return new Action.Block("Stage '%s' still found defects after %d rework rounds:\n\n%s"
+                    .formatted(stageId, rework.maxRounds(), findings));
+        }
+        return new Action.Rework(workflow.stages().get(indexOf(rework.stage())));
     }
 
     private Action after(String stageId) {
