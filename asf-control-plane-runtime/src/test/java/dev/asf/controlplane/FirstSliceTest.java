@@ -5,16 +5,20 @@ import static org.awaitility.Awaitility.await;
 
 import dev.asf.agentexecution.api.ClaimedRun;
 import dev.asf.agentexecution.api.DefectsFound;
+import dev.asf.agentexecution.api.ModelCallUsage;
 import dev.asf.agentexecution.api.RunAccess;
 import dev.asf.agentexecution.api.RunGrant;
 import dev.asf.agentexecution.api.RunQueue;
 import dev.asf.agentexecution.api.RunResult;
 import dev.asf.agentexecution.api.StageOutput;
+import dev.asf.agentexecution.api.UsageLedger;
 import dev.asf.agentexecution.client.HttpRunAccess;
 import dev.asf.agentexecution.client.HttpRunQueue;
+import dev.asf.agentexecution.client.HttpUsageLedger;
 import dev.asf.orchestrator.dbos.WorkflowStarter;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
+import dev.asf.agentexecution.rest.UsageController;
 import dev.asf.workmanagement.api.IntentReceived;
 import dev.asf.workmanagement.api.WorkItemApi;
 import dev.asf.workmanagement.rest.WorkItemController.AnswerRequest;
@@ -23,10 +27,12 @@ import dev.asf.workmanagement.rest.WorkItemController.WorkItemResponse;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.math.BigDecimal;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -44,6 +50,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.web.client.RestClient;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import tools.jackson.databind.json.JsonMapper;
 
 /** Drives the control plane over HTTP, with the test in the role of the agent worker. */
 @SpringBootTest(
@@ -111,12 +118,14 @@ class FirstSliceTest {
     private RestClient http;
     private RunQueue runs;
     private RunAccess access;
+    private UsageLedger ledger;
 
     @BeforeEach
     void client() {
         http = RestClient.create("http://localhost:" + port);
         runs = new HttpRunQueue(http);
         access = new HttpRunAccess(http);
+        ledger = new HttpUsageLedger(http);
     }
 
     @Test
@@ -305,6 +314,218 @@ class FirstSliceTest {
         succeed(rework, "second attempt");
         succeed(claim(id), "ok");
         awaitStatus(id, "DONE");
+    }
+
+    @Test
+    void storesAModelCallOnceAlsoAfterItsRunEnded() {
+        var id = submit("Meter the calls");
+        var run = claim(id);
+        var call = call(run, attempt("claude-opus-5-5", 100, "0.5"));
+
+        assertThat(ledger.record(call)).isTrue();
+        assertThat(ledger.record(call)).isTrue();
+        runs.finish(run.runId(), run.attempt(), new RunResult.Failed("stop here"));
+        awaitStatus(id, "BLOCKED");
+        assertThat(ledger.record(call)).isTrue();
+        var late = call(run, attempt("claude-opus-5-5", 1, "0.1"));
+        assertThat(ledger.record(late)).isTrue();
+
+        for (var recorded : List.of(call, late)) {
+            assertThat(jdbc.sql("select count(*) from agent_execution.model_call where id = ?")
+                            .param(recorded.callId())
+                            .query(Long.class)
+                            .single())
+                    .isEqualTo(1);
+            assertThat(jdbc.sql("select count(*) from platform.outbox "
+                                    + "where type = 'ModelUsageRecorded' and payload ->> 'callId' = ?")
+                            .param(recorded.callId().toString())
+                            .query(Long.class)
+                            .single())
+                    .isEqualTo(1);
+        }
+    }
+
+    @Test
+    void refusesTheUsageOfAnUnknownRun() {
+        var call = new ModelCallUsage(
+                UUID.randomUUID(),
+                new RunId(UUID.randomUUID()),
+                Instant.now(),
+                List.of(attempt("claude-opus-5-5", 1, "0.1")));
+
+        assertThat(ledger.record(call)).isFalse();
+    }
+
+    @Test
+    void reportsUsageAndCostPerWorkItemAndRun() {
+        var id = submit("Report the cost");
+        var first = claim(id);
+        ledger.record(call(first, attempt("claude-opus-5-5", 100, "0.25")));
+        // A declined attempt and the model that took over, in one call.
+        ledger.record(call(first, attempt("claude-opus-5-5", 10, "0.0001"), attempt("claude-opus-5", 20, "0.002")));
+        runs.finish(first.runId(), first.attempt(), new RunResult.Succeeded("", ""));
+        var second = claim(id);
+
+        var before = usage(id);
+        assertThat(before.runs()).hasSize(2);
+        assertThat(before.runs().getLast().calls()).isZero();
+        assertThat(before.runs().getLast().costUsd()).isEqualByComparingTo("0");
+        assertThat(before.runs().getLast().costComplete()).isTrue();
+        assertThat(before.runs().getLast().models()).isEmpty();
+
+        ledger.record(call(second, attempt("claude-opus-5-5", 1, "0.5")));
+        awaitLeaseExpiry();
+        var retried = claim(id);
+        assertThat(retried.attempt()).isEqualTo(2);
+        ledger.record(call(retried, attempt("some-fallback-model", 2, null)));
+
+        var report = usage(id);
+
+        var implement = report.runs().getFirst();
+        assertThat(implement.runId()).isEqualTo(first.runId().value());
+        assertThat(implement.stage()).isEqualTo("implement");
+        assertThat(implement.agentRole()).isEqualTo("coder");
+        assertThat(implement.status()).isEqualTo("SUCCEEDED");
+        assertThat(implement.attempts()).isEqualTo(1);
+        assertThat(implement.calls()).isEqualTo(2);
+        assertThat(implement.inputTokens()).isEqualTo(130);
+        assertThat(implement.cacheWriteTokens()).isEqualTo(130 * 5);
+        assertThat(implement.cacheReadTokens()).isEqualTo(130 * 4);
+        assertThat(implement.outputTokens()).isEqualTo(130 * 5);
+        assertThat(implement.costUsd()).isEqualByComparingTo("0.2521");
+        assertThat(implement.costComplete()).isTrue();
+        assertThat(implement.models()).containsExactlyInAnyOrder("claude-opus-5-5", "claude-opus-5");
+
+        var test = report.runs().getLast();
+        assertThat(test.attempts()).isEqualTo(2);
+        assertThat(test.status()).isEqualTo("RUNNING");
+        assertThat(test.calls()).isEqualTo(2);
+        assertThat(test.inputTokens()).isEqualTo(3);
+        assertThat(test.costUsd()).isEqualByComparingTo("0.5");
+        assertThat(test.costComplete()).isFalse();
+
+        var total = report.total();
+        assertThat(total.calls()).isEqualTo(4);
+        assertThat(total.inputTokens()).isEqualTo(133);
+        assertThat(total.cacheWriteTokens()).isEqualTo(133 * 5);
+        assertThat(total.cacheReadTokens()).isEqualTo(133 * 4);
+        assertThat(total.outputTokens()).isEqualTo(133 * 5);
+        assertThat(total.costUsd()).isEqualByComparingTo("0.7521");
+        assertThat(total.costComplete()).isFalse();
+        assertThat(total.models())
+                .containsExactlyInAnyOrder("claude-opus-5-5", "claude-opus-5", "some-fallback-model");
+
+        runs.finish(retried.runId(), retried.attempt(), new RunResult.Succeeded("", ""));
+        awaitStatus(id, "DONE");
+    }
+
+    /** The example in the README is this answer, apart from the IDs of the runs. */
+    @Test
+    void answersWithTheUsageThatTheReadmeShows() {
+        var id = submit("Show the usage");
+        var coder = claim(id);
+        ledger.record(call(
+                coder,
+                new ModelCallUsage.Attempt(
+                        "claude-opus-5-5", 1200, 18000, 0, 42000, 3100, new BigDecimal("0.165200"))));
+        runs.finish(coder.runId(), coder.attempt(), new RunResult.Succeeded("", ""));
+        var tester = claim(id);
+        ledger.record(call(
+                tester,
+                new ModelCallUsage.Attempt(
+                        "claude-opus-5-5", 900, 9000, 0, 12000, 800, new BigDecimal("0.067000"))));
+
+        var answer = http.get().uri("/work-items/{id}/usage", id).retrieve().body(String.class);
+
+        var json = JsonMapper.shared();
+        var example = """
+                {
+                  "total": {
+                    "calls": 2,
+                    "inputTokens": 2100,
+                    "cacheWriteTokens": 27000,
+                    "cacheReadTokens": 54000,
+                    "outputTokens": 3900,
+                    "costUsd": 0.2322,
+                    "costComplete": true,
+                    "models": ["claude-opus-5-5"]
+                  },
+                  "runs": [
+                    {
+                      "runId": "5f0c6a7e-2b1d-4c53-9a0e-3d2f8b6c1a90",
+                      "stage": "implement",
+                      "agentRole": "coder",
+                      "status": "SUCCEEDED",
+                      "attempts": 1,
+                      "calls": 1,
+                      "inputTokens": 1200,
+                      "cacheWriteTokens": 18000,
+                      "cacheReadTokens": 42000,
+                      "outputTokens": 3100,
+                      "costUsd": 0.1652,
+                      "costComplete": true,
+                      "models": ["claude-opus-5-5"]
+                    },
+                    {
+                      "runId": "c7a4d1e2-8f63-4b0a-b5d9-1e6a2c4f7b38",
+                      "stage": "test",
+                      "agentRole": "tester",
+                      "status": "RUNNING",
+                      "attempts": 1,
+                      "calls": 1,
+                      "inputTokens": 900,
+                      "cacheWriteTokens": 9000,
+                      "cacheReadTokens": 12000,
+                      "outputTokens": 800,
+                      "costUsd": 0.067,
+                      "costComplete": true,
+                      "models": ["claude-opus-5-5"]
+                    }
+                  ]
+                }
+                """
+                .replace("5f0c6a7e-2b1d-4c53-9a0e-3d2f8b6c1a90", coder.runId().toString())
+                .replace("c7a4d1e2-8f63-4b0a-b5d9-1e6a2c4f7b38", tester.runId().toString());
+        assertThat(json.readTree(answer)).isEqualTo(json.readTree(example));
+        runs.finish(tester.runId(), tester.attempt(), new RunResult.Succeeded("", ""));
+        awaitStatus(id, "DONE");
+    }
+
+    @Test
+    void reportsNothingForAnUnknownWorkItem() {
+        var report = usage(UUID.randomUUID());
+
+        assertThat(report.runs()).isEmpty();
+        assertThat(report.total().calls()).isZero();
+        assertThat(report.total().costUsd()).isEqualByComparingTo("0");
+        assertThat(report.total().costComplete()).isTrue();
+    }
+
+    private UsageController.UsageResponse usage(UUID workItemId) {
+        return http.get()
+                .uri("/work-items/{id}/usage", workItemId)
+                .retrieve()
+                .body(UsageController.UsageResponse.class);
+    }
+
+    private static ModelCallUsage call(ClaimedRun run, ModelCallUsage.Attempt... attempts) {
+        return new ModelCallUsage(UUID.randomUUID(), run.runId(), Instant.now(), List.of(attempts));
+    }
+
+    /** {@code tokens} of input, and multiples of it for the other counts, so that sums tell them apart. */
+    private static ModelCallUsage.Attempt attempt(String model, long tokens, String costUsd) {
+        return new ModelCallUsage.Attempt(
+                model,
+                tokens,
+                2 * tokens,
+                3 * tokens,
+                4 * tokens,
+                5 * tokens,
+                costUsd == null ? null : new BigDecimal(costUsd));
+    }
+
+    private static void awaitLeaseExpiry() {
+        await().pollDelay(LEASE).atMost(LEASE.plusSeconds(5)).until(() -> true);
     }
 
     private void succeed(ClaimedRun run, String output) {

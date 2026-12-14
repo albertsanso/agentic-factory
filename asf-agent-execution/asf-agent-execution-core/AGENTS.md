@@ -1,16 +1,19 @@
 # asf-agent-execution-core
 
-The `Run` aggregate and its use cases: leases, attempts, tokens and collecting changes.
+The `Run` and `ModelCall` aggregates and their use cases: leases, attempts, tokens, collecting changes and usage.
 
 ## Contents
 
-- Package `domain.model`: `Run`, `RunChanges`, `RunOutcome`, `RunStatus`, `RunTask`, `StageReport` (entities and value objects)
+- Package `domain.model`: `ModelCall`, `ModelUsage`, `Run`, `RunChanges`, `RunOutcome`, `RunStatus`, `RunTask`, `StageReport`, `UsageLine` (entities and value objects)
 - `Run`, `RunStatus`: aggregate root that owns the lifecycle of a run
+- `ModelCall`: aggregate root for one answered model call, with a `ModelUsage` per model that attempted it
+- `ModelUsageRecordedEvent`: recorded by `ModelCall`
 - `RunStartedEvent`, `RunCompletedEvent`, `RunFailedEvent`, `DefectsFoundEvent`: recorded by `Run`; in package `domain.event`
-- `RequestRunCommand`, `ClaimRunCommand`, `RenewLeaseCommand`, `OpenWorkspaceCommand`, `FinishRunCommand`, `CancelRunsCommand`, `FindTokenGrantQuery`, `FindChangesQuery`: the way in, each with its handler; each pair in its own `application.<use case>` package
-- `RunTask`, `RunOutcome`, `RunChanges`, `StageReport`, `RunClaim`, `TokenGrant`: values they carry
+- `RequestRunCommand`, `ClaimRunCommand`, `RenewLeaseCommand`, `OpenWorkspaceCommand`, `FinishRunCommand`, `CancelRunsCommand`, `FindTokenGrantQuery`, `FindChangesQuery`, `RecordModelCallCommand`, `FindUsageQuery`: the way in, each with its handler; each pair in its own `application.<use case>` package
+- `RunTask`, `RunOutcome`, `RunChanges`, `StageReport`, `RunClaim`, `TokenGrant`, `UsageReport`: values they carry
 - `SandboxCleaner`: destroys sandboxes that no claim needs
 - `RunRepository`: outbound port; it also publishes the events that a run recorded; in package `domain.port`
+- `ModelCallRepository`: outbound port; stores a call once and publishes its event; in package `domain.port`
 - `RunToken`: creates and hashes run tokens
 
 ## Rules
@@ -19,6 +22,7 @@ The `Run` aggregate and its use cases: leases, attempts, tokens and collecting c
 - A new handler must be registered in `BusConfiguration` (`asf-control-plane-runtime`).
 - State changes go through `Run` methods. What a claim asks for is guarded by `Run.isHeldBy` (attempt and status `RUNNING`): keep that guard.
 - Only the hash of a token is stored.
+- `ModelCall` is not part of `Run`: usage is accepted whatever the state of the run, without its lock.
 - A run ends `SUCCEEDED`, `FAILED` or `DEFECTS_FOUND`. A run that found defects keeps its report and changes like one that succeeded.
 - On success or found defects the changes are read from the sandbox, never taken from the agent. A `REJECTED` collection fails the run; other sandbox errors leave the run open so it can be reported or claimed again.
 - Claiming a later attempt destroys the sandbox of the previous one.
@@ -31,4 +35,4 @@ The `Run` aggregate and its use cases: leases, attempts, tokens and collecting c
 
 ## Tests
 
-`./mvnw test -pl asf-agent-execution/asf-agent-execution-core -am` (`RunTest`, `FinishRunCommandHandlerTest`, `CancelRunsCommandHandlerTest`).
+`./mvnw test -pl asf-agent-execution/asf-agent-execution-core -am` (`RunTest`, `FinishRunCommandHandlerTest`, `CancelRunsCommandHandlerTest`, `RecordModelCallCommandHandlerTest`).

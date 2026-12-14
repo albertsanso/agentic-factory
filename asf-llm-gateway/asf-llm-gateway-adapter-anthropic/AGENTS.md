@@ -10,7 +10,7 @@ Calls Claude through the Anthropic Java SDK.
 
 - The only place that maps to vendor types (the runtime creates the client).
 - Answers are streamed, the conversation is cached, and a refused request can fall back to another Claude model (beta). Thinking and tool calls before a fallback point are dropped.
-- Logs the model and token counts of each run; never log content or credentials.
+- Answers and failures carry the usage of every attempt (`usage.iterations`, else `usage`). A stream that breaks off carries what it reported until then. Never log content or credentials.
 
 ## Dependencies
 
@@ -19,4 +19,4 @@ Calls Claude through the Anthropic Java SDK.
 
 ## Tests
 
-No tests of its own. Covered by `DeliveryIT` (`asf-e2e-tests`).
+`./mvnw test -pl asf-llm-gateway/asf-llm-gateway-adapter-anthropic -am` (`AnthropicModelProviderTest`, against a local server).

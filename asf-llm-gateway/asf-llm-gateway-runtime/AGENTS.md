@@ -5,17 +5,20 @@ Spring Boot process, port 8081.
 ## Contents
 
 - `LlmGatewayApplication`: creates the Anthropic client and wires the gateway
+- `ModelPriceFiles`: reads the price list
 
 ## Rules
 
 - Credentials come from the environment or an `ant auth login` profile. No other process may have them.
 - `ASF_LLM_MODEL` and `ASF_LLM_EFFORT` set the route; `ASF_LLM_MAX_OUTPUT_TOKENS` sets the output limit.
+- `ASF_MODEL_PRICES_FILE` (`config/model-prices.yaml`) holds the prices; without one for `ASF_LLM_MODEL` the process does not start.
+- Usage is reported to `ASF_CONTROL_PLANE_URL`. Stopping tries for 5 seconds to deliver what waits.
 
 ## Dependencies
 
-- Uses: `asf-llm-gateway-rest-api`, `asf-llm-gateway-adapter-anthropic`
+- Uses: `asf-llm-gateway-rest-api`, `asf-llm-gateway-adapter-anthropic`, `asf-agent-execution-client`
 - Used by: `asf-e2e-tests` (test)
 
 ## Tests
 
-No tests of its own. Covered by `DeliveryIT` (`asf-e2e-tests`).
+`./mvnw test -pl asf-llm-gateway/asf-llm-gateway-runtime -am` (`ModelPricesTest`: the gateway starts with the price list of the repository).

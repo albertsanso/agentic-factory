@@ -11,19 +11,28 @@ import com.anthropic.errors.RateLimitException;
 import com.anthropic.errors.SseException;
 import com.anthropic.helpers.BetaMessageAccumulator;
 import com.anthropic.models.beta.AnthropicBeta;
+import com.anthropic.models.beta.messages.BetaAdvisorMessageIterationUsage;
 import com.anthropic.models.beta.messages.BetaCacheControlEphemeral;
 import com.anthropic.models.beta.messages.BetaContentBlock;
+import com.anthropic.models.beta.messages.BetaCacheCreation;
+import com.anthropic.models.beta.messages.BetaCompactionIterationUsage;
 import com.anthropic.models.beta.messages.BetaContentBlockParam;
+import com.anthropic.models.beta.messages.BetaFallbackMessageIterationUsage;
 import com.anthropic.models.beta.messages.BetaJsonOutputFormat;
 import com.anthropic.models.beta.messages.BetaMessage;
+import com.anthropic.models.beta.messages.BetaMessageDeltaUsage;
+import com.anthropic.models.beta.messages.BetaMessageIterationUsage;
 import com.anthropic.models.beta.messages.BetaMessageParam;
 import com.anthropic.models.beta.messages.BetaOutputConfig;
+import com.anthropic.models.beta.messages.BetaRawMessageStreamEvent;
 import com.anthropic.models.beta.messages.BetaStopReason;
 import com.anthropic.models.beta.messages.BetaTextBlock;
 import com.anthropic.models.beta.messages.BetaTool;
 import com.anthropic.models.beta.messages.BetaToolResultBlockParam;
 import com.anthropic.models.beta.messages.BetaToolUseBlock;
+import com.anthropic.models.beta.messages.BetaUsage;
 import com.anthropic.models.beta.messages.MessageCreateParams;
+import com.anthropic.models.messages.Model;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import dev.asf.llmgateway.core.ModelFailure;
@@ -33,17 +42,15 @@ import dev.asf.llmgateway.core.domain.model.ModelRequest;
 import dev.asf.llmgateway.core.domain.model.ModelRoute;
 import dev.asf.llmgateway.core.domain.model.OfferedTool;
 import dev.asf.llmgateway.core.domain.model.RequestedTool;
+import dev.asf.llmgateway.core.domain.model.TokenUsage;
 import dev.asf.llmgateway.core.domain.port.ModelProvider;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Collectors;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 public class AnthropicModelProvider implements ModelProvider {
-
-    private static final Logger log = LoggerFactory.getLogger(AnthropicModelProvider.class);
 
     private final AnthropicClient client;
 
@@ -53,18 +60,12 @@ public class AnthropicModelProvider implements ModelProvider {
 
     @Override
     public ModelAnswer complete(ModelRoute route, ModelRequest request) {
-        var message = send(params(route, request));
+        var reported = new ReportedUsage(route.model());
+        var message = send(params(route, request), reported);
         var usage = message.usage();
         var inputTokens = usage.inputTokens()
                 + usage.cacheReadInputTokens().orElse(0L)
                 + usage.cacheCreationInputTokens().orElse(0L);
-        log.info(
-                "Run {}: {} answered, {} input tokens ({} from the cache) and {} output tokens",
-                request.runId(),
-                message.model().asString(),
-                inputTokens,
-                usage.cacheReadInputTokens().orElse(0L),
-                usage.outputTokens());
         var outcome = outcome(message);
         var replay = replayable(message.content());
         var toolCalls = outcome == ModelAnswer.Outcome.TOOL_CALLS ? toolCalls(replay) : List.<RequestedTool>of();
@@ -80,7 +81,8 @@ public class AnthropicModelProvider implements ModelProvider {
                 outcome,
                 message.model().asString(),
                 inputTokens,
-                usage.outputTokens());
+                usage.outputTokens(),
+                reported.usages());
     }
 
     /**
@@ -177,19 +179,133 @@ public class AnthropicModelProvider implements ModelProvider {
     }
 
     /** Streams, because long answers would otherwise run into HTTP timeouts. */
-    private BetaMessage send(MessageCreateParams params) {
+    private BetaMessage send(MessageCreateParams params, ReportedUsage reported) {
         try (var stream = client.beta().messages().createStreaming(params)) {
             var accumulator = BetaMessageAccumulator.create();
-            stream.stream().forEach(accumulator::accumulate);
+            stream.stream().forEach(event -> {
+                reported.read(event);
+                accumulator.accumulate(event);
+            });
             return accumulator.message();
         } catch (RateLimitException
                 | InternalServerException
                 | SseException
                 | AnthropicIoException
                 | AnthropicRetryableException e) {
-            throw new ModelFailure("Claude is temporarily unavailable: " + e.getMessage(), true, e);
+            throw new ModelFailure("Claude is temporarily unavailable: " + e.getMessage(), true, e, reported.usages());
         } catch (AnthropicException e) {
-            throw new ModelFailure("Claude rejected the request: " + e.getMessage(), false, e);
+            throw new ModelFailure("Claude rejected the request: " + e.getMessage(), false, e, reported.usages());
+        } catch (IllegalStateException e) {
+            // The stream ended without an error, but before the message was complete.
+            throw new ModelFailure("The answer of Claude broke off", true, e, reported.usages());
+        }
+    }
+
+    /**
+     * The latest usage that a stream reported, which is all there is if it breaks off. The final number of
+     * output tokens only comes at the end.
+     */
+    private static final class ReportedUsage {
+
+        private final String requestedModel;
+        private BetaUsage start;
+        private String answeringModel;
+        private long inputTokens;
+        private long cacheWriteTokens;
+        private long cacheReadTokens;
+        private long outputTokens;
+        private List<TokenUsage> attempts = List.of();
+
+        ReportedUsage(String requestedModel) {
+            this.requestedModel = requestedModel;
+        }
+
+        void read(BetaRawMessageStreamEvent event) {
+            event.messageStart().ifPresent(started -> {
+                var message = started.message();
+                start = message.usage();
+                answeringModel = message.model().asString();
+                inputTokens = start.inputTokens();
+                cacheWriteTokens = start.cacheCreationInputTokens().orElse(0L);
+                cacheReadTokens = start.cacheReadInputTokens().orElse(0L);
+                outputTokens = start.outputTokens();
+                start.iterations().ifPresent(iterations -> attempts =
+                        iterations.stream().map(this::attempt).flatMap(Optional::stream).toList());
+            });
+            event.messageDelta().ifPresent(delta -> {
+                var usage = delta.usage();
+                inputTokens = usage.inputTokens().orElse(inputTokens);
+                cacheWriteTokens = usage.cacheCreationInputTokens().orElse(cacheWriteTokens);
+                cacheReadTokens = usage.cacheReadInputTokens().orElse(cacheReadTokens);
+                outputTokens = usage.outputTokens();
+                usage.iterations().ifPresent(iterations -> attempts =
+                        iterations.stream().map(this::attempt).flatMap(Optional::stream).toList());
+            });
+        }
+
+        /**
+         * One entry per model that attempted the call. The usage of the message covers only the one that
+         * answered, so the list of iterations counts if there is one. Empty if no answer started.
+         */
+        List<TokenUsage> usages() {
+            if (!attempts.isEmpty()) {
+                return attempts;
+            }
+            if (start == null) {
+                return List.of();
+            }
+            return List.of(usage(
+                    answeringModel,
+                    inputTokens,
+                    cacheWriteTokens,
+                    start.cacheCreation(),
+                    cacheReadTokens,
+                    outputTokens));
+        }
+
+        private Optional<TokenUsage> attempt(BetaUsage.Iteration iteration) {
+            return attempt(
+                    iteration.message(), iteration.fallbackMessage(), iteration.compaction(), iteration.advisorMessage());
+        }
+
+        private Optional<TokenUsage> attempt(BetaMessageDeltaUsage.Iteration iteration) {
+            return attempt(
+                    iteration.message(), iteration.fallbackMessage(), iteration.compaction(), iteration.advisorMessage());
+        }
+
+        /** Empty for a kind of iteration that this version does not know. */
+        private Optional<TokenUsage> attempt(
+                Optional<BetaMessageIterationUsage> message,
+                Optional<BetaFallbackMessageIterationUsage> fallback,
+                Optional<BetaCompactionIterationUsage> compaction,
+                Optional<BetaAdvisorMessageIterationUsage> advisor) {
+            return message.map(it -> usage(it.model().map(Model::asString).orElse(requestedModel), it.inputTokens(),
+                            it.cacheCreationInputTokens(), it.cacheCreation(), it.cacheReadInputTokens(),
+                            it.outputTokens()))
+                    .or(() -> fallback.map(it -> usage(it.model().asString(), it.inputTokens(),
+                            it.cacheCreationInputTokens(), it.cacheCreation(), it.cacheReadInputTokens(),
+                            it.outputTokens())))
+                    .or(() -> compaction.map(it -> usage(requestedModel, it.inputTokens(),
+                            it.cacheCreationInputTokens(), it.cacheCreation(), it.cacheReadInputTokens(),
+                            it.outputTokens())))
+                    .or(() -> advisor.map(it -> usage(it.model().asString(), it.inputTokens(),
+                            it.cacheCreationInputTokens(), it.cacheCreation(), it.cacheReadInputTokens(),
+                            it.outputTokens())));
+        }
+
+        /** Writes whose duration is not reported lasted five minutes, which is what the gateway asks for. */
+        private static TokenUsage usage(
+                String model,
+                long inputTokens,
+                long cacheWriteTokens,
+                Optional<BetaCacheCreation> cacheCreation,
+                long cacheReadTokens,
+                long outputTokens) {
+            long oneHour = cacheCreation.map(BetaCacheCreation::ephemeral1hInputTokens).orElse(0L);
+            long fiveMinutes = Math.max(
+                    cacheCreation.map(BetaCacheCreation::ephemeral5mInputTokens).orElse(0L),
+                    cacheWriteTokens - oneHour);
+            return new TokenUsage(model, inputTokens, fiveMinutes, oneHour, cacheReadTokens, outputTokens);
         }
     }
 

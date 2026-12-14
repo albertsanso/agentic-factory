@@ -1,18 +1,20 @@
 # asf-agent-execution-rest-api
 
-HTTP side of the run interfaces, plus the patch download.
+HTTP side of the run interfaces, plus the patch download and the usage report.
 
 ## Contents
 
 - `RunController`: `/runs/claim`, lease, `succeeded`, `failed`, `defects-found`
 - `RunAccessController`: `POST /run-grants`, workspace
+- `ModelCallController`: `PUT /runs/{id}/model-calls/{callId}`
+- `UsageController`: `GET /work-items/{id}/usage`
 - `ChangesController`: `GET /work-items/{id}/changes` with `X-Base-Commit`
 - `Contract`: translates answers to the types in `api`
 
 ## Rules
 
 - Reaches the domain only by pushing commands and queries; translates its answers to the types in `api`.
-- A lost claim answers 409, nothing to do answers 204.
+- A lost claim answers 409, nothing to do answers 204, usage of an unknown run 404.
 - Tokens travel in the request body, never in the URL.
 - Change these paths together with `asf-agent-execution-client`.
 

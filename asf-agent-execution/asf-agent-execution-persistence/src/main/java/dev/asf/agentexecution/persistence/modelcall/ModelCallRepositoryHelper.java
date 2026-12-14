@@ -1,0 +1,48 @@
+package dev.asf.agentexecution.persistence.modelcall;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+
+interface ModelCallRepositoryHelper extends JpaRepository<ModelCallJPA, UUID> {
+
+    /** Returns 0 if the call is stored already. */
+    @Modifying
+    @Query(nativeQuery = true, value = """
+            insert into agent_execution.model_call (id, run_id, answered_at)
+            values (:id, :runId, :answeredAt)
+            on conflict (id) do nothing""")
+    int insertIfAbsent(UUID id, UUID runId, Instant answeredAt);
+
+    @Modifying
+    @Query(nativeQuery = true, value = """
+            insert into agent_execution.model_usage (call_id, position, model, input_tokens, cache_write_5m_tokens,
+                cache_write_1h_tokens, cache_read_tokens, output_tokens, cost_usd)
+            values (:callId, :position, :model, :inputTokens, :cacheWrite5mTokens,
+                :cacheWrite1hTokens, :cacheReadTokens, :outputTokens, :costUsd)""")
+    void insertUsage(
+            UUID callId,
+            int position,
+            String model,
+            long inputTokens,
+            long cacheWrite5mTokens,
+            long cacheWrite1hTokens,
+            long cacheReadTokens,
+            long outputTokens,
+            BigDecimal costUsd);
+
+    @Query("""
+            select new dev.asf.agentexecution.persistence.modelcall.UsageRow(
+                r.id, r.stage, r.agentRole, r.status, r.attempt, c.id, u.model, u.inputTokens,
+                u.cacheWrite5mTokens, u.cacheWrite1hTokens, u.cacheReadTokens, u.outputTokens, u.costUsd)
+            from RunJPA r
+            left join ModelCallJPA c on c.runId = r.id
+            left join ModelUsageJPA u on u.callId = c.id
+            where r.workItemId = :workItemId
+            order by r.requestedAt, r.id, c.answeredAt, c.id, u.position""")
+    List<UsageRow> findUsage(UUID workItemId);
+}

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import dev.asf.e2e.Factory.Service;
+import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.SQLException;
@@ -97,6 +98,81 @@ class DeliveryIT {
                 .contains("\"is_error\":false");
         var patch = http.get().uri("/work-items/{id}/changes", item).retrieve().body(String.class);
         assertThat(patch).contains("+echo 42").doesNotContain("+echo 41").contains("+++ b/check.sh");
+    }
+
+    @Test
+    void theUsageOfADeliveredIntentIsReportedPerRun() {
+        var item = submit("Count what it costs");
+        awaitStatus(item, "DONE", 60);
+
+        var answered = callsFor("Count what it costs").size();
+        var report = awaitCalls(item, answered);
+
+        // FakeClaude reports 10 input and 20 output tokens for every answer, of claude-opus-5-5.
+        assertThat(answered).isEqualTo(6);
+        assertThat(report.path("total").path("inputTokens").asLong()).isEqualTo(60);
+        assertThat(report.path("total").path("outputTokens").asLong()).isEqualTo(120);
+        assertThat(report.path("total").path("costUsd").decimalValue()).isEqualByComparingTo(cost(6));
+        assertThat(report.path("total").path("costComplete").asBoolean()).isTrue();
+        assertThat(report.path("runs").valueStream().map(run -> run.path("agentRole").asString()))
+                .containsExactly("coder", "tester");
+        assertThat(report.path("runs").valueStream().map(run -> run.path("calls").asInt()))
+                .containsExactly(4, 2);
+        assertThat(report.path("runs").path(0).path("costUsd").decimalValue()).isEqualByComparingTo(cost(4));
+        assertThat(report.path("runs").path(1).path("costUsd").decimalValue()).isEqualByComparingTo(cost(2));
+    }
+
+    @Test
+    void theGatewayAnswersWithoutTheControlPlaneAndReportsTheUsageLater() throws Exception {
+        var item = submit("Count after an outage");
+        awaitStatus(item, "DONE", 60);
+        var runId = awaitCalls(item, 6).path("runs").path(0).path("runId").asString();
+
+        factory.kill(Service.CONTROL_PLANE);
+        try {
+            for (int call = 0; call < 2; call++) {
+                assertThat(complete(runId).path("outcome").asString()).isEqualTo("TOOL_CALLS");
+            }
+            // Long enough for deliveries to fail.
+            Thread.sleep(Duration.ofSeconds(3));
+        } finally {
+            factory.start(Service.CONTROL_PLANE);
+        }
+
+        awaitCalls(item, 8);
+        Thread.sleep(Duration.ofSeconds(3));
+        assertThat(usage(item).path("total").path("calls").asInt()).isEqualTo(8);
+        assertThat(usage(item).path("total").path("costUsd").decimalValue()).isEqualByComparingTo(cost(8));
+    }
+
+    /** Ten input tokens at $4 and twenty output tokens at $20 per million. */
+    private static BigDecimal cost(int calls) {
+        return new BigDecimal("0.00044").multiply(BigDecimal.valueOf(calls));
+    }
+
+    /** One model call for a run, as its worker would make it. */
+    private static JsonNode complete(String runId) {
+        return RestClient.create(factory.url(Service.LLM_GATEWAY))
+                .post()
+                .uri("/completions")
+                .body(Map.of(
+                        "runId", Map.of("value", runId),
+                        "system", "You are the Tester agent",
+                        "conversation", List.of(Map.of("user", "Answer without the control plane")),
+                        "tools", List.of(),
+                        "outputSchema", Map.of("type", "object")))
+                .retrieve()
+                .body(JsonNode.class);
+    }
+
+    private static JsonNode usage(String item) {
+        return http.get().uri("/work-items/{id}/usage", item).retrieve().body(JsonNode.class);
+    }
+
+    /** The gateway reports each call a moment after its answer, or seconds later after an outage. */
+    private static JsonNode awaitCalls(String item, int calls) {
+        return await().atMost(Duration.ofSeconds(60))
+                .until(() -> usage(item), report -> report.path("total").path("calls").asInt() == calls);
     }
 
     @Test

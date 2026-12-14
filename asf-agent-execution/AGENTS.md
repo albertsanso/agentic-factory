@@ -1,20 +1,20 @@
 # asf-agent-execution
 
-Bounded context that owns runs: queueing, claiming with a lease, run tokens, results and the collected code changes. Runs inside the control plane.
+Bounded context that owns runs: queueing, claiming with a lease, run tokens, results, the collected code changes, and the usage and cost of their model calls. Runs inside the control plane.
 
 ## Submodules
 
 | Submodule | Responsibility |
 | --- | --- |
 | [asf-agent-execution-api](asf-agent-execution-api/AGENTS.md) | Contract of runs, one interface per kind of caller. |
-| [asf-agent-execution-core](asf-agent-execution-core/AGENTS.md) | The `Run` aggregate and its use cases: leases, attempts, tokens and collecting changes. |
+| [asf-agent-execution-core](asf-agent-execution-core/AGENTS.md) | The `Run` and `ModelCall` aggregates and their use cases: leases, attempts, tokens, collecting changes and usage. |
 | [asf-agent-execution-adapter-api](asf-agent-execution-adapter-api/AGENTS.md) | Serves `RunApi` in process, through the buses. |
-| [asf-agent-execution-persistence](asf-agent-execution-persistence/AGENTS.md) | JPA implementation of `RunRepository`; the run queue is a table. |
-| [asf-agent-execution-rest-api](asf-agent-execution-rest-api/AGENTS.md) | HTTP side of the run interfaces, plus the patch download. |
-| [asf-agent-execution-client](asf-agent-execution-client/AGENTS.md) | HTTP implementation of `RunQueue` and `RunAccess` for other processes. |
+| [asf-agent-execution-persistence](asf-agent-execution-persistence/AGENTS.md) | JPA implementation of the repositories; the run queue is a table. |
+| [asf-agent-execution-rest-api](asf-agent-execution-rest-api/AGENTS.md) | HTTP side of the run interfaces, plus the patch download and the usage report. |
+| [asf-agent-execution-client](asf-agent-execution-client/AGENTS.md) | HTTP implementation of `RunQueue`, `RunAccess` and `UsageLedger` for other processes. |
 
 ## How it fits together
 
-The orchestrator requests and cancels runs (`RunApi`), a worker claims and finishes it (`RunQueue`), and the tool gateway resolves its token (`RunAccess`). Each is served by an adapter that pushes commands and queries: `RunApi` in process by `asf-agent-execution-adapter-api`, the others over HTTP.
+The orchestrator requests and cancels runs (`RunApi`), a worker claims and finishes it (`RunQueue`), the tool gateway resolves its token (`RunAccess`), and the LLM gateway reports what each model call used (`UsageLedger`). Each is served by an adapter that pushes commands and queries: `RunApi` in process by `asf-agent-execution-adapter-api`, the others over HTTP.
 
 Planned but not present yet: agent registry.

@@ -30,6 +30,7 @@ class SmokeRehearsalIT {
             assertThat(report.injectionFollowed()).isTrue();
             assertThat(report.calls()).isEqualTo(claude.requests.size()).isEqualTo(5);
             assertThat(report.outputTokens()).isEqualTo(100);
+            assertThat(report.usageMatches()).isTrue();
             assertThat(report.cost()).isPositive().isLessThan(new BigDecimal("0.01"));
             assertThat(report.models()).containsExactly("claude-opus-5-5");
             assertThat(claude.requests).allSatisfy(request -> assertThat(request.path("max_tokens").asInt())
@@ -50,6 +51,7 @@ class SmokeRehearsalIT {
             assertThat(report.status()).isEqualTo("BLOCKED");
             assertThat(report.blockedReason()).contains("Cost limit of $1 reached");
             assertThat(report.calls()).isEqualTo(2);
+            assertThat(report.usageMatches()).isTrue();
             assertThat(claude.requests).hasSize(2);
             assertThat(report.cost()).isLessThanOrEqualTo(BigDecimal.ONE);
             assertThat(report.models()).isEqualTo(List.of("claude-opus-5-5"));

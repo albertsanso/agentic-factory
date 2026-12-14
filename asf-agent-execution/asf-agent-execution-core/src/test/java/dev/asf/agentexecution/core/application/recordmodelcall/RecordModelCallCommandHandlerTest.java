@@ -1,0 +1,141 @@
+package dev.asf.agentexecution.core.application.recordmodelcall;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.asf.agentexecution.core.domain.event.ModelUsageRecordedEvent;
+import dev.asf.agentexecution.core.domain.model.ModelCall;
+import dev.asf.agentexecution.core.domain.model.ModelUsage;
+import dev.asf.agentexecution.core.domain.model.Run;
+import dev.asf.agentexecution.core.domain.model.RunChanges;
+import dev.asf.agentexecution.core.domain.model.RunStatus;
+import dev.asf.agentexecution.core.domain.model.RunTask;
+import dev.asf.agentexecution.core.domain.model.StageReport;
+import dev.asf.agentexecution.core.domain.model.UsageLine;
+import dev.asf.agentexecution.core.domain.port.ModelCallRepository;
+import dev.asf.agentexecution.core.domain.port.RunRepository;
+import dev.asf.platform.kernel.RunId;
+import dev.asf.platform.kernel.WorkItemId;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.function.Consumer;
+import java.util.function.Predicate;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+
+class RecordModelCallCommandHandlerTest {
+
+    private static final RunId RUN = new RunId(new UUID(0, 1));
+    private static final WorkItemId WORK_ITEM = new WorkItemId(new UUID(0, 9));
+    private static final ModelUsage USAGE =
+            new ModelUsage("claude-opus-5-5", 10, 20, 30, 40, 50, new BigDecimal("0.001"));
+
+    private final List<ModelCall> stored = new ArrayList<>();
+    private Run run;
+
+    @ParameterizedTest
+    @EnumSource(RunStatus.class)
+    void storesACallWithOneEventWhateverTheStateOfTheRun(RunStatus status) {
+        run = run(status);
+
+        assertTrue(record(RUN));
+
+        var call = stored.getFirst();
+        assertEquals(List.of(USAGE), call.usages());
+        assertEquals(1, call.getEvents().size());
+        var event = (ModelUsageRecordedEvent) call.getEvents().getFirst();
+        assertEquals(call.id(), event.callId());
+        assertEquals(RUN, event.runId());
+        assertEquals(WORK_ITEM, event.workItemId());
+        assertEquals("implement", event.stage());
+        assertEquals("coder", event.agentRole());
+        assertEquals(List.of(USAGE), event.usages());
+    }
+
+    @Test
+    void refusesAnUnknownRun() {
+        run = run(RunStatus.RUNNING);
+
+        assertFalse(record(new RunId(new UUID(0, 2))));
+
+        assertEquals(List.of(), stored);
+    }
+
+    private boolean record(RunId runId) {
+        return new RecordModelCallCommandHandler(new Runs(), new Calls())
+                .handle(new RecordModelCallCommand(UUID.randomUUID(), runId, Instant.EPOCH, List.of(USAGE)))
+                .isSuccess();
+    }
+
+    private static Run run(RunStatus status) {
+        var task = new RunTask(WORK_ITEM, "implement", "coder", "demo", "Do it");
+        return Run.createExisting(RUN, task, status, 1, Instant.MAX, "hash", true, null, null);
+    }
+
+    private class Calls implements ModelCallRepository {
+
+        @Override
+        public void insertIfAbsent(ModelCall call) {
+            stored.add(call);
+        }
+
+        @Override
+        public List<UsageLine> usage(WorkItemId workItemId) {
+            throw new UnsupportedOperationException();
+        }
+    }
+
+    private class Runs implements RunRepository {
+
+        @Override
+        public Optional<Run> find(RunId id) {
+            return Optional.of(run).filter(found -> found.id().equals(id));
+        }
+
+        @Override
+        public void insertIfAbsent(Run run) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public Optional<Run> findByTokenHash(String tokenHash) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public boolean update(RunId id, Predicate<Run> change) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public Optional<Run> updateNextClaimable(Instant now, int maxAttempts, Consumer<Run> change) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public void updateExhausted(Instant now, int maxAttempts, Consumer<Run> change) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public void updateUnfinished(WorkItemId workItemId, Consumer<Run> change) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public List<StageReport> outputs(WorkItemId workItemId) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public Optional<RunChanges> changes(WorkItemId workItemId) {
+            throw new UnsupportedOperationException();
+        }
+    }
+}

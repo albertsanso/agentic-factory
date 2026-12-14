@@ -1,6 +1,6 @@
 # asf-agent-execution-persistence
 
-JPA implementation of `RunRepository`; the run queue is a table.
+JPA implementation of `RunRepository` and `ModelCallRepository`; the run queue is a table.
 
 ## Contents
 
@@ -8,12 +8,14 @@ JPA implementation of `RunRepository`; the run queue is a table.
 - `RunRepositoryJpa`: implements the port; translates recorded events to the records in `api` and appends them to the outbox
 - `RunJPA`, `RunJPAToRunMapper`, `RunToRunJPAMapper`: the row and its mapping
 - `RunRepositoryHelper`: Spring Data and native queries, used only here
+- Package `modelcall`: `ModelCallRepositoryJpa`, `ModelCallJPA`, `ModelUsageJPA` and their helper; the repository inserts a call only if its ID is new, and reads the usage of a work item in one query
 
 ## Rules
 
 - Owns the `agent_execution` schema. Add a new `V<n>__*.sql`; never edit an applied migration.
 - Claiming uses `for update skip locked`. Cancelling waits for the locks instead, so that it misses no run. Every other update locks the row before it loads the run, because `Run` decides on what it loaded.
 - `requested_at` orders the queue; the database sets it and the domain does not know it.
+- `model_call` has no foreign key to `run`, so that an insert does not wait for the lock on the run.
 - Events are appended in the same transaction as the state change. An event the translation does not know fails the write.
 
 ## Dependencies
