@@ -26,6 +26,9 @@ class WorkflowPublicationTest {
     @TempDir
     Path directory;
 
+    @TempDir
+    static Path identities;
+
     /** How often a web server started. */
     private int ports;
 
@@ -85,13 +88,13 @@ class WorkflowPublicationTest {
         ApplicationListener<WebServerInitializedEvent> listener = _ -> ports++;
         new SpringApplicationBuilder(ControlPlaneApplication.class)
                 .listeners(listener)
-                .run(
+                .run(Identities.in(identities).and(
                         "--server.port=0",
                         "--spring.datasource.url=" + POSTGRES.getJdbcUrl(),
                         "--spring.datasource.username=" + POSTGRES.getUsername(),
                         "--spring.datasource.password=" + POSTGRES.getPassword(),
                         "--asf.workflows-dir=" + directory,
-                        "--asf.agents-dir=../config/agents")
+                        "--asf.agents-dir=../config/agents"))
                 .close();
     }
 

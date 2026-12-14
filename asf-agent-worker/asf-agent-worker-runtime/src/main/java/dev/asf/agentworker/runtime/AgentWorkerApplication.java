@@ -7,13 +7,19 @@ import dev.asf.agentworker.core.RunWorker;
 import dev.asf.agentworker.core.application.workonce.WorkOnceCommandHandler;
 import dev.asf.agentworker.core.domain.model.AgentLimits;
 import dev.asf.llmgateway.client.HttpLlmClient;
+import dev.asf.platform.security.BearerTokenInterceptor;
+import dev.asf.platform.security.ServiceName;
+import dev.asf.platform.security.TokenIssuer;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
+import java.nio.file.Path;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.Executors;
 import org.albertsanso.commons.command.SynchronousCommandBus;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -30,10 +36,17 @@ public class AgentWorkerApplication {
     }
 
     @Bean
-    WorkerPool workerPool(WorkerProperties properties) throws IOException {
+    TokenIssuer tokenIssuer(@Value("${asf.service-key-file}") String keyFile) {
+        return TokenIssuer.read(ServiceName.AGENT_WORKER, Path.of(keyFile), Clock.systemUTC());
+    }
+
+    @Bean
+    WorkerPool workerPool(WorkerProperties properties, TokenIssuer identity) throws IOException {
         var executor = Executors.newVirtualThreadPerTaskExecutor();
-        var runs = new HttpRunQueue(http(properties.controlPlaneUrl(), Duration.ofMinutes(5)));
-        var llm = new HttpLlmClient(http(properties.llmGatewayUrl(), properties.modelTimeout()));
+        var runs = new HttpRunQueue(
+                http(properties.controlPlaneUrl(), Duration.ofMinutes(5), identity, ServiceName.CONTROL_PLANE));
+        var llm = new HttpLlmClient(
+                http(properties.llmGatewayUrl(), properties.modelTimeout(), identity, ServiceName.LLM_GATEWAY));
         var agent = new Agent(
                 llm,
                 new PromptDirectory(properties.agentsDir()),
@@ -44,10 +57,14 @@ public class AgentWorkerApplication {
                 executor, properties.concurrency(), properties.pollInterval());
     }
 
-    private static RestClient http(URI baseUrl, Duration readTimeout) {
+    private static RestClient http(URI baseUrl, Duration readTimeout, TokenIssuer identity, ServiceName receiver) {
         var factory = new JdkClientHttpRequestFactory(
                 HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build());
         factory.setReadTimeout(readTimeout);
-        return RestClient.builder().baseUrl(baseUrl).requestFactory(factory).build();
+        return RestClient.builder()
+                .baseUrl(baseUrl)
+                .requestFactory(factory)
+                .requestInterceptor(new BearerTokenInterceptor(identity, receiver, Clock.systemUTC()))
+                .build();
     }
 }

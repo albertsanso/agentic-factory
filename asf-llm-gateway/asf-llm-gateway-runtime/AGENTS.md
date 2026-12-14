@@ -5,10 +5,13 @@ Spring Boot process, port 8081.
 ## Contents
 
 - `LlmGatewayApplication`: creates the Anthropic client and wires the gateway
+- `SecurityConfiguration`: who may call it: only the agent worker, `POST /completions`
 - `ModelPriceFiles`: reads the price list
 
 ## Rules
 
+- It signs its calls with the private key in `ASF_SERVICE_KEY_FILE` (`.asf/keys/llm-gateway.key`) and checks its callers with the public keys in `ASF_SERVICE_PUBLIC_KEYS_DIR` (`.asf/public-keys`, at least `agent-worker.pub`). Without them it does not start.
+- A new endpoint needs a rule in `SecurityConfiguration` and in the table of `SecurityConfigurationTest`.
 - Credentials come from the environment or an `ant auth login` profile. No other process may have them.
 - `ASF_LLM_MODEL` and `ASF_LLM_EFFORT` set the route; `ASF_LLM_MAX_OUTPUT_TOKENS` sets the output limit.
 - `ASF_MODEL_PRICES_FILE` (`config/model-prices.yaml`) holds the prices; without one for `ASF_LLM_MODEL` the process does not start.
@@ -17,9 +20,9 @@ Spring Boot process, port 8081.
 
 ## Dependencies
 
-- Uses: `asf-llm-gateway-rest-api`, `asf-llm-gateway-adapter-anthropic`, `asf-agent-execution-client`, `asf-governance-client`
+- Uses: `asf-llm-gateway-rest-api`, `asf-llm-gateway-adapter-anthropic`, `asf-agent-execution-client`, `asf-governance-client`, `asf-platform-web`
 - Used by: `asf-e2e-tests` (test)
 
 ## Tests
 
-`./mvnw test -pl asf-llm-gateway/asf-llm-gateway-runtime -am` (`ModelPricesTest`: the gateway starts with the price list of the repository).
+`./mvnw test -pl asf-llm-gateway/asf-llm-gateway-runtime -am` (`ModelPricesTest`: the gateway starts with the price list of the repository; `SecurityConfigurationTest`: who may call it; `IdentityTest`: no start without its key).

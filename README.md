@@ -16,6 +16,7 @@ The factory never changes your repository: it works on a clone.
 
 - JDK 25, with `JAVA_HOME` pointing to it
 - Git
+- OpenSSL, to create the [keys and API tokens](#keys-and-users)
 - `commons-core` and the in-memory buses from [albertsanso/commons](https://github.com/albertsanso/commons) in the local Maven repository: clone it and run `mvn install`, because they are not on Maven Central
 - Docker or Podman, for PostgreSQL and the sandboxes
 - A UTF-8 locale for the execution process, to run it
@@ -126,7 +127,7 @@ Agents run code that nobody has reviewed, and a file in a repository can tell th
 | An agent in its sandbox cannot | Tested by |
 | --- | --- |
 | Reach the network, including anything that listens on the host | `SandboxIT`, `ContainmentIT` |
-| Read the credentials or environment of the factory, or learn where the repository was cloned from | `SandboxIT`, `ContainmentIT` |
+| Read the credentials, keys, API tokens or environment of the factory, or learn where the repository was cloned from | `SandboxIT`, `ContainmentIT` |
 | Act as root, hold or gain capabilities, or change the system files | `SandboxIT` |
 | Use more memory or processes than its limits, or more disk space than its workspace, and so stop other work | `SandboxIT`, `ContainmentIT` |
 | Run code outside the sandbox through Git hooks or settings, or change files outside it through links | `ContainmentIT` |
@@ -139,12 +140,93 @@ It does not protect against:
 - **A fault in the kernel or the container tool.** A sandbox is a container and shares the host's kernel. It is not a virtual machine.
 - **What the patch does after you apply it.** The patch is untrusted work: it can change scripts and build files, and add links that point outside your repository. Review it before you apply or run it.
 - **What the agents can read going to Claude.** They can read the whole repository, its history and the sandbox image. Keep secrets out of all three.
-- **Other users of the machine.** Apart from the run token for tools, the APIs have no authentication yet, and anyone who can reach the execution process can start containers.
+- **The account that runs the factory.** Every call needs a [key or token](#keys-and-users), but processes that run under the same account of one machine can read each other's keys, and whoever holds a key can act as that process. All agent workers share one identity: any of them can report on any run.
 - **Heavy use of the processor.** Each sandbox has a limit, but no test checks it, and many sandboxes together can use all of the machine.
+
+## Keys and users
+
+Every call to the factory is authenticated. The processes sign their calls with keys of their own, and people and systems call the public API with an API token. No process starts without the keys that it needs, and there is no setting that turns this off.
+
+Create the keys once, from the repository root:
+
+```bash
+scripts/identities.sh init
+```
+
+It writes into `.asf/`, which Git ignores, readable only by you: a key pair for the control plane, the LLM gateway, the tool gateway and the agent worker, and an empty list of users. A second run creates only what is missing. Then add yourself. The token is printed once and only its hash is stored, so keep it, here in the variable that the commands below use:
+
+```bash
+export ASF_TOKEN=$(scripts/identities.sh add-user me operator)
+```
+
+| Role | May |
+| --- | --- |
+| `requester` | submit intents, read all work, and answer, retry, pause, resume and cancel it |
+| `operator` | all of that, and change [budgets](#budgets) and list and replay [failed events](#events-that-could-not-be-delivered) |
+
+The users are in `.asf/users.yaml`. To remove one, delete its entry. The control plane reads the file when it starts, so restart it after adding or removing a user; no work is lost.
+
+**On more than one machine**, give each process only its own private key, `.asf/keys/<service>.key`, and each receiver the public keys of its callers:
+
+| Process | Private key | Public keys in `.asf/public-keys` |
+| --- | --- | --- |
+| Control plane | `control-plane.key` | `agent-worker.pub`, `tool-gateway.pub`, `llm-gateway.pub` |
+| LLM gateway | `llm-gateway.key` | `agent-worker.pub` |
+| Tool gateway | `tool-gateway.key` | none |
+| Execution | none | `control-plane.pub`, `tool-gateway.pub` |
+| Agent worker | `agent-worker.key` | none |
+
+The users file belongs to the control plane. The clocks of the machines must be synchronised: a proof of identity is valid for 5 minutes, and clocks that differ by more than a minute stop the calls. The log of the receiver then says that the token has expired or is not valid yet.
+
+**To replace a key**, here that of the agent worker, without stopping work:
+
+1. Create the new key and add its public key to the file of the receivers, which may hold both:
+
+   ```bash
+   (umask 077 && openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out .asf/keys/agent-worker.key.new)
+   ```
+
+   ```bash
+   openssl pkey -in .asf/keys/agent-worker.key.new -pubout >> .asf/public-keys/agent-worker.pub
+   ```
+
+2. Restart the receivers, then give the process its new key and restart it:
+
+   ```bash
+   mv .asf/keys/agent-worker.key.new .asf/keys/agent-worker.key
+   ```
+
+3. Delete the old public key, the first one in `agent-worker.pub`, and restart the receivers.
+
+If a key may have leaked, replace the public key instead of adding to it, so that the old one stops working when the receivers restart.
+
+### Between machines
+
+Tokens can be read on an unencrypted network. The processes therefore listen only on the local machine unless `ASF_BIND_ADDRESS` says otherwise, and a process that listens elsewhere without TLS logs a warning. Put a proxy that ends TLS in front of them, or let them do it themselves, with a certificate whose names include the one in the URLs of its callers:
+
+```bash
+export ASF_BIND_ADDRESS=0.0.0.0 SERVER_SSL_CERTIFICATE=file:/etc/asf/tls.crt SERVER_SSL_CERTIFICATE_PRIVATE_KEY=file:/etc/asf/tls.key
+```
+
+Give the callers `https` URLs, such as `ASF_CONTROL_PLANE_URL=https://control.example:8080`. If a private certificate authority signed the certificates, the callers must trust it. A Java trust store replaces the list of authorities of the JDK, and the LLM gateway still needs that list to reach Claude, so add your authority to a copy of it:
+
+```bash
+cp "$JAVA_HOME/lib/security/cacerts" asf-truststore
+```
+
+```bash
+keytool -importcert -noprompt -keystore asf-truststore -storepass changeit -alias asf-ca -file ca.crt
+```
+
+```bash
+export JAVA_TOOL_OPTIONS="-Djavax.net.ssl.trustStore=$PWD/asf-truststore -Djavax.net.ssl.trustStorePassword=changeit"
+```
+
+`curl` needs the authority too, with `--cacert ca.crt`.
 
 ## Run
 
-Run these from the repository root, each process in its own terminal.
+Create the [keys and a user](#keys-and-users) first. Run these from the repository root, each process in its own terminal.
 
 1. Database:
 
@@ -189,18 +271,20 @@ Run these from the repository root, each process in its own terminal.
    java -jar asf-agent-worker/asf-agent-worker-runtime/target/asf-agent-worker-runtime-0.1.0-SNAPSHOT.jar
    ```
 
-An intent must name one of the configured repositories. `curl localhost:8080/repositories` lists their names. An unknown name is rejected with 400, and while the execution process is unreachable, intents are refused with 503.
+An intent must name one of the configured repositories. `curl -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/repositories` lists their names. An unknown name is rejected with 400, and while the execution process is unreachable, intents are refused with 503.
 
 Submit an intent, then follow the `Location` header until the status is `DONE`, or `BLOCKED` when it [needs you](#blocked-paused-and-unwanted-work). Each intent makes many billed calls to Claude: one for every step an agent takes, up to 100 per run and within its [budgets](#budgets).
 
 ```bash
-curl -i localhost:8080/intents -H 'Content-Type: application/json' -d '{"requester": "me", "repository": "my-service", "text": "Validate the IBAN checksum in the payment form"}'
+curl -i localhost:8080/intents -H "Authorization: Bearer $ASF_TOKEN" -H 'Content-Type: application/json' -d '{"repository": "my-service", "text": "Validate the IBAN checksum in the payment form"}'
 ```
+
+The requester of the intent is the user of the token. The commands below need it too, in the shell where `ASF_TOKEN` is set.
 
 Get the result as a patch, with the commit it applies to in the `X-Base-Commit` header:
 
 ```bash
-curl -i localhost:8080/work-items/<id>/changes
+curl -i -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/work-items/<id>/changes
 ```
 
 Review it before you apply it with `git apply`: an agent wrote it, and no person has looked at it. The agents' reports are in the database:
@@ -214,7 +298,7 @@ podman exec asf-db psql -U asf -d asf -c "select stage, status, result, output f
 What the model calls of a work item used and cost, in total and for each of its runs:
 
 ```bash
-curl localhost:8080/work-items/<id>/usage
+curl -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/work-items/<id>/usage
 ```
 
 ```json
@@ -282,7 +366,7 @@ The project owner keeps the prices up to date, through review like the repositor
 Every work item has a budget in US dollars, and every run of it another. The LLM gateway checks both before each model call. Unless a person sets others, they are $40 for a work item and $6 for a run. Show them, with what the work item cost so far and what is left of its budget:
 
 ```bash
-curl localhost:8080/work-items/<id>/budget
+curl -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/work-items/<id>/budget
 ```
 
 ```json
@@ -295,10 +379,10 @@ curl localhost:8080/work-items/<id>/budget
 }
 ```
 
-Set both, also while agents work. The new amounts apply from the next model call:
+An operator sets both, also while agents work. The new amounts apply from the next model call:
 
 ```bash
-curl -i -X PUT localhost:8080/work-items/<id>/budget -H 'Content-Type: application/json' -d '{"workItemBudgetUsd": 60, "runBudgetUsd": 10}'
+curl -i -X PUT localhost:8080/work-items/<id>/budget -H "Authorization: Bearer $ASF_TOKEN" -H 'Content-Type: application/json' -d '{"workItemBudgetUsd": 60, "runBudgetUsd": 10}'
 ```
 
 Both amounts are required and above zero, otherwise the answer is 400. An unknown work item gets 404. To give a new intent its own budgets, set them right after you submit it.
@@ -320,11 +404,11 @@ When the Tester finds a defect in the change, the work goes back to the Coder, w
 A work item is also `BLOCKED` when a run failed, for example because an agent asked a question or could not finish; `blockedReason` says why. Retry the blocked stage, or answer and run it again:
 
 ```bash
-curl -i -X POST localhost:8080/work-items/<id>/retry
+curl -i -X POST -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/work-items/<id>/retry
 ```
 
 ```bash
-curl -i localhost:8080/work-items/<id>/answer -H 'Content-Type: application/json' -d '{"answer": "Use the payment service"}'
+curl -i localhost:8080/work-items/<id>/answer -H "Authorization: Bearer $ASF_TOKEN" -H 'Content-Type: application/json' -d '{"answer": "Use the payment service"}'
 ```
 
 Either way the stage starts in a fresh sandbox that holds the changes of the earlier stages and nothing from the failed run. The reason and your answer become part of the instructions of this run and of every later one. Both run the blocked stage again; the Coder follows a blocked Tester only if the Tester then finds defects. Each run is billed, and counts towards the [budget](#budgets) of the work item.
@@ -332,17 +416,17 @@ Either way the stage starts in a fresh sandbox that holds the changes of the ear
 Pause a work item that is `RECEIVED` or `IN_PROGRESS`, and resume it later. A run that was already requested still finishes, and its result is kept; the next stage waits until you resume. If that run fails, the item is `BLOCKED`; if it was the last one, the item is `DONE`.
 
 ```bash
-curl -i -X POST localhost:8080/work-items/<id>/pause
+curl -i -X POST -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/work-items/<id>/pause
 ```
 
 ```bash
-curl -i -X POST localhost:8080/work-items/<id>/resume
+curl -i -X POST -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/work-items/<id>/resume
 ```
 
 Cancel a work item that is not `DONE`. It cannot be undone:
 
 ```bash
-curl -i -X POST localhost:8080/work-items/<id>/cancel
+curl -i -X POST -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/work-items/<id>/cancel
 ```
 
 The item is `CANCELLED` at once, and its run follows within a second: the agent's tools stop working, its result is ignored and its sandbox is removed. The worker notices only when it next renews its lease, up to 20 seconds later with the default `ASF_RUN_LEASE`, and may make a few more billed model calls until then. If the execution process is down, the sandbox stays until its lifetime ends.
@@ -353,27 +437,29 @@ Each of these answers 200 with the work item, 404 for an unknown one, and 409 wi
 
 What happens to a work item next is triggered by an event that the control plane records and then delivers. A delivery that fails is retried after 1 second, then after twice as long each time, up to 5 minutes. After 20 failed attempts, about an hour, the event is set aside: the log has an `ERROR` with its ID, and its work item stays where it is, such as `RECEIVED` or `IN_PROGRESS`, until you act. A failure while the database is down uses up no attempt.
 
-List the events that were set aside, the longest first and at most 100, each with its content (which names the work item or run) and its last error:
+An operator can list the events that were set aside, the longest first and at most 100, each with its content (which names the work item or run) and its last error:
 
 ```bash
-curl localhost:8080/events/failed
+curl -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/events/failed
 ```
 
 Once you have removed the cause, replay one. It is delivered again with all its attempts:
 
 ```bash
-curl -i -X POST localhost:8080/events/<eventId>/replay
+curl -i -X POST -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/events/<eventId>/replay
 ```
 
 The answer is 202, 404 for an unknown event and 409 for one that is not set aside. To replay everything in the list (run it again if there were more than 100):
 
 ```bash
-curl -s localhost:8080/events/failed | grep -o '{"eventId":"[^"]*","type"' | cut -d'"' -f4 | while read -r id; do curl -si -X POST "localhost:8080/events/$id/replay"; done
+curl -s -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/events/failed | grep -o '{"eventId":"[^"]*","type"' | cut -d'"' -f4 | while read -r id; do curl -si -X POST -H "Authorization: Bearer $ASF_TOKEN" "localhost:8080/events/$id/replay"; done
 ```
 
 Delivered events are removed 30 days after their delivery, or after `ASF_OUTBOX_RETENTION`. Events that are pending or set aside are never removed.
 
 ## Upgrade
+
+To a release with authentication, create the [keys and users](#keys-and-users) first; a process does not start without what it needs. Upgrade the callers before their receivers, as an old receiver ignores the tokens: agent workers, tool gateway, LLM gateway, control plane, execution. From the upgrade of the control plane on, people and systems need their API token, and `requester` in the body of an intent is ignored. No workflow has to finish first, as the database and `dbos.application.version` stay the same. To go back, replace the processes in the opposite order: the old releases ignore tokens, keys and users, but need `requester` in the body again.
 
 To a release that retries and removes events, **the first start deletes the events that were delivered more than 30 days ago**. To keep them longer, set `ASF_OUTBOX_RETENTION`, such as `365d`, before that start. No workflow has to finish first, as `dbos.application.version` stays the same, and events that are pending are delivered at once. Going back needs no preparation: the old release ignores what was added to the database. It retries the events that were set aside, for ever, as it did before. Deleted events do not come back.
 
@@ -405,7 +491,7 @@ podman exec asf-db psql -U asf -d asf -c "select count(*) from dbos.workflow_sta
 
 ## Configuration
 
-Apart from the run token for tools, the APIs have no authentication yet, so they listen only on the local machine. What each role may do is in `config/agents/<role>/tools.yaml`.
+Every call is authenticated with [keys and API tokens](#keys-and-users), and the processes listen only on the local machine by default. What each agent role may do is in `config/agents/<role>/tools.yaml`.
 
 | Variable | Process | Default | Purpose |
 | --- | --- | --- | --- |
@@ -430,4 +516,7 @@ Apart from the run token for tools, the APIs have no authentication yet, so they
 | `ASF_EXECUTION_URL` | Control plane, tool gateway | local port | Where to find the execution process |
 | `ASF_AGENTS_DIR` | Agent worker, tool gateway, control plane | `config/agents` | Agent prompts and tool lists, read at startup; the control plane reads only the names of the roles |
 | `ASF_WORKER_CONCURRENCY` | Agent worker | `4` | Runs performed at the same time |
-| `ASF_BIND_ADDRESS` | All except the agent worker | `127.0.0.1` | Address to listen on |
+| `ASF_BIND_ADDRESS` | All except the agent worker | `127.0.0.1` | Address to listen on; [TLS](#between-machines) is needed beyond the local machine |
+| `ASF_SERVICE_KEY_FILE` | All except execution | `.asf/keys/<service>.key` | [Private key](#keys-and-users) with which the process signs its calls |
+| `ASF_SERVICE_PUBLIC_KEYS_DIR` | Control plane, LLM gateway, execution | `.asf/public-keys` | Public keys of the callers, `<service>.pub` |
+| `ASF_USERS_FILE` | Control plane | `.asf/users.yaml` | The users of the public API and their roles |

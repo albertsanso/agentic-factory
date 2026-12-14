@@ -6,9 +6,18 @@ Only tool calls need a token. Anyone who can reach the ports can submit intents,
 
 ## What Changes
 
-- Give every process an identity and check it on every internal call.
-- Authenticate people and systems that use the public API, and take the requester from that identity.
-- Limit each identity to the operations it needs.
+- Give every process an identity of its own, a key pair, and check the identity of the caller on every internal call.
+- **BREAKING:** People and systems need an API token for the public API. The requester of an intent is the owner of the token; `requester` in the request body is ignored.
+- Limit each identity to the operations it needs. API users are requesters or operators; only operators change budgets and see or replay failed events.
+- Refuse to start without the needed keys. There is no switch that turns authentication off.
+- Add a script that creates the keys and API tokens.
+
+Out of scope:
+
+- Sign-in with an identity provider. It comes with `add-web-portal`, which is the first to need it.
+- Rights per work item or repository: every API user sees all work.
+- Storing who answered, cancelled or changed a budget (`record-audit-trail`).
+- Encryption by default. TLS can be configured, see design.md.
 
 ## Capabilities
 
@@ -22,11 +31,8 @@ None.
 
 ## Impact
 
-- **Affected:** All `*-rest-api`, `*-client` and runtime modules; new `asf-platform-security` and `asf-platform-web`. **BREAKING** for API callers.
+- **Affected:** New modules `asf-platform-security` and `asf-platform-web`; all five runtimes; `asf-work-management-rest-api`; the tests that call the APIs; README. The `*-client` modules and the other `*-rest-api` modules stay as they are.
+- **Dependencies:** Spring Security, managed by Spring Boot, and Nimbus JOSE + JWT in the version that it is built with.
+- **Setup:** Existing installations need keys and tokens before the upgrade.
 - **Roadmap phase:** 1
 - **Depends on:** nothing
-
-## Open Questions
-
-- Mutual TLS, or signed tokens from an identity provider?
-- Which identity provider do people sign in with?

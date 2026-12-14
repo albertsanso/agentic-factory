@@ -5,9 +5,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.asf.llmgateway.core.domain.model.PriceList;
 import java.nio.file.Path;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
 
@@ -16,8 +18,14 @@ class ModelPricesTest {
 
     private static final Path PRICES = Path.of("../../config/model-prices.yaml");
 
+    @TempDir
+    static Path directory;
+
+    private static Path identities;
+
     @BeforeAll
     static void credentials() {
+        identities = Identities.in(directory);
         // Nothing is called; the client only wants to be given some.
         System.setProperty("anthropic.apiKey", "test");
     }
@@ -49,10 +57,14 @@ class ModelPricesTest {
     }
 
     private static ConfigurableApplicationContext start(Path prices, String... arguments) {
-        var all = new String[arguments.length + 2];
-        all[0] = "--server.port=0";
-        all[1] = "--asf.llm.prices-file=" + prices;
-        System.arraycopy(arguments, 0, all, 2, arguments.length);
+        var all = Stream.concat(
+                        Stream.of(
+                                "--server.port=0",
+                                "--asf.llm.prices-file=" + prices,
+                                "--asf.service-key-file=" + identities.resolve("keys/llm-gateway.key"),
+                                "--asf.service-public-keys-dir=" + identities.resolve("public-keys")),
+                        Stream.of(arguments))
+                .toArray(String[]::new);
         return new SpringApplicationBuilder(LlmGatewayApplication.class).run(all);
     }
 }

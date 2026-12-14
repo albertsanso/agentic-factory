@@ -4,10 +4,10 @@ End-to-end tests that run the five packaged processes with real sandboxes.
 
 ## Contents
 
-- `Factory`: starts, kills and restarts each process, with PostgreSQL and a demo repository; it can run more than one agent worker
+- `Factory`: starts, kills and restarts each process, with PostgreSQL and a demo repository; it can run more than one agent worker. It creates keys and users with `scripts/identities.sh` and passes each process only its own private key (`ASF_SERVICE_KEY_FILE`): control plane, LLM gateway, tool gateway and agent worker need one, execution does not
 - `DeliveryIT`: delivery, rework of defects, failures, cancelling, recovery, usage and budget scenarios
 - `WorkflowVersionsIT`: changes the workflow files and restarts the control plane while work runs: running work keeps its version, new work gets the highest one
-- `ContainmentIT`: the fake model obeys a poisoned file of the repository, which tries to reach the network and to find credentials, or exhausts processes, memory or disk space while a second work item is delivered, or arms Git's hooks and settings and links to files outside the sandbox
+- `ContainmentIT`: the fake model obeys a poisoned file of the repository, which tries to reach the network and to find credentials, keys and API tokens, or exhausts processes, memory or disk space while a second work item is delivered, or arms Git's hooks and settings and links to files outside the sandbox
 - `RecoveryIT`: kills processes and freezes workers at random while intents are delivered, then checks the invariants in the database, the patches and the sandboxes; a second scenario lets a frozen worker report on a run that has passed to another attempt
 - `SmokeRun`: one intent on the demo repository through the factory and `MeteredClaude`, with its report
 - `SmokeIT`: `SmokeRun` with the real Claude API; writes `target/smoke-report.json`
@@ -27,7 +27,7 @@ End-to-end tests that run the five packaged processes with real sandboxes.
 
 ## Dependencies
 
-Depends on the five `-runtime` modules only to build their jars first, and on `asf-execution-adapter-docker` for `DemoRepository`, and on the Anthropic SDK for `SignInCheck`.
+Depends on the five `-runtime` modules only to build their jars first, and on `asf-execution-adapter-docker` for `DemoRepository`, and on the Anthropic SDK for `SignInCheck`, and on `asf-platform-security` to sign calls in the place of a process.
 
 ## Tests
 

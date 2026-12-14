@@ -41,7 +41,7 @@ class WorkflowVersionsIT {
                     ? held
                     : CompletableFuture.completedFuture(null);
             factory.start();
-            http = RestClient.create(factory.url(Service.CONTROL_PLANE));
+            http = factory.api();
             var old = submit("Old work");
             await().atMost(Duration.ofSeconds(30)).until(() -> !claude.requests.isEmpty());
 
@@ -81,7 +81,7 @@ class WorkflowVersionsIT {
     private String submit(String text) {
         return http.post()
                 .uri("/intents")
-                .body(Map.of("requester", "e2e", "repository", "demo", "text", text))
+                .body(Map.of("repository", "demo", "text", text))
                 .retrieve()
                 .body(JsonNode.class)
                 .path("id")

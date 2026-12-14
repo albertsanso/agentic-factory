@@ -11,14 +11,15 @@ Spring Boot process without a web server.
 
 ## Rules
 
-- No database and no model credentials.
+- No database, no model credentials and no web server.
+- It signs its calls to the control plane and the LLM gateway with the private key in `ASF_SERVICE_KEY_FILE` (`.asf/keys/agent-worker.key`) and does not start without it. The tool gateway gets the run token instead.
 - Prompts are read at startup from `config/agents`.
 
 ## Dependencies
 
-- Uses: `asf-agent-worker-core`, `asf-agent-worker-adapter-mcp`, `asf-agent-execution-client`, `asf-llm-gateway-client`
+- Uses: `asf-agent-worker-core`, `asf-agent-worker-adapter-mcp`, `asf-agent-execution-client`, `asf-llm-gateway-client`, `asf-platform-security`
 - Used by: `asf-e2e-tests` (test)
 
 ## Tests
 
-No tests of its own. Covered by `DeliveryIT` (`asf-e2e-tests`).
+`./mvnw test -pl asf-agent-worker/asf-agent-worker-runtime -am` (`IdentityTest`: no start without its key); the rest is covered by `DeliveryIT` (`asf-e2e-tests`).

@@ -1,6 +1,6 @@
 server:
   port: ${ASF_EXECUTION_PORT:8083}
-  # Anyone who can reach this port can start containers: there is no authentication yet.
+  # Loopback only by default: tokens can be read on an unencrypted network.
   address: ${ASF_BIND_ADDRESS:127.0.0.1}
 
 spring:
@@ -13,6 +13,8 @@ spring:
     import: optional:file:${ASF_REPOSITORIES_FILE:config/repositories.yaml}
 
 asf:
+  # The public keys of the processes that may call this one, as <service>.pub.
+  service-public-keys-dir: ${ASF_SERVICE_PUBLIC_KEYS_DIR:.asf/public-keys}
   sandbox:
     container-cli: ${ASF_CONTAINER_CLI:docker}
     default-image: docker.io/library/maven:3-eclipse-temurin-25

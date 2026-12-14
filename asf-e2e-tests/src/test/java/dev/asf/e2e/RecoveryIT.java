@@ -66,7 +66,7 @@ class RecoveryIT {
                 // frozen one to be still at work when the frozen worker goes on.
                 claude.delayMillis = 4000;
                 factory.start();
-                var http = RestClient.create(factory.url(Service.CONTROL_PLANE));
+                var http = factory.api();
                 var items = new LinkedHashMap<String, String>();
                 for (int i = 0; i < intents; i++) {
                     var marker = "intent-%03d".formatted(i);
@@ -120,7 +120,7 @@ class RecoveryIT {
             };
             try {
                 factory.start();
-                var http = RestClient.create(factory.url(Service.CONTROL_PLANE));
+                var http = factory.api();
                 var id = submit(http, "Recovery intent intent-000");
                 lastAnswerAsked.get(60, TimeUnit.SECONDS);
                 var runId = query(factory, "select id::text from agent_execution.run").getFirst();
@@ -304,7 +304,7 @@ class RecoveryIT {
     private static String submit(RestClient http, String text) {
         return http.post()
                 .uri("/intents")
-                .body(Map.of("requester", "recovery", "repository", "demo", "text", text))
+                .body(Map.of("repository", "demo", "text", text))
                 .retrieve()
                 .body(JsonNode.class)
                 .path("id")

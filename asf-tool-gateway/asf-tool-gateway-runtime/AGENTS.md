@@ -9,14 +9,15 @@ Spring Boot process, port 8082.
 
 ## Rules
 
+- It signs its calls with the private key in `ASF_SERVICE_KEY_FILE` (`.asf/keys/tool-gateway.key`) and does not start without it. Its own callers are checked by the run token only, so it has no Spring Security.
 - Policies are read at startup. A role without `tools.yaml` gets no tools.
 - No database: run data comes from the control plane.
 
 ## Dependencies
 
-- Uses: `asf-tool-gateway-mcp-server`, `asf-tool-gateway-adapter-sandbox`, `asf-agent-execution-client`, `asf-execution-client`
+- Uses: `asf-tool-gateway-mcp-server`, `asf-tool-gateway-adapter-sandbox`, `asf-agent-execution-client`, `asf-execution-client`, `asf-platform-security`
 - Used by: `asf-e2e-tests` (test)
 
 ## Tests
 
-No tests of its own. Covered by `DeliveryIT` (`asf-e2e-tests`).
+`./mvnw test -pl asf-tool-gateway/asf-tool-gateway-runtime -am` (`IdentityTest`: no start without its key); the rest is covered by `DeliveryIT` (`asf-e2e-tests`).

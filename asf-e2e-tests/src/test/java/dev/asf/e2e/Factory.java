@@ -3,6 +3,9 @@ package dev.asf.e2e;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
+import dev.asf.platform.security.BearerTokenInterceptor;
+import dev.asf.platform.security.ServiceName;
+import dev.asf.platform.security.TokenIssuer;
 import java.io.File;
 import java.io.IOException;
 import java.net.ServerSocket;
@@ -11,6 +14,7 @@ import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -59,6 +63,8 @@ final class Factory implements AutoCloseable {
     private final String apiKey;
     private final Map<Service, Map<String, String>> settings;
     private int workers = 1;
+    private String operatorToken;
+    private String requesterToken;
 
     /** Puts files into an empty directory and commits them. */
     interface RepositoryContent {
@@ -97,6 +103,7 @@ final class Factory implements AutoCloseable {
     void start() throws Exception {
         postgres.start();
         createRepository();
+        createIdentities();
         choosePorts();
         configure();
         for (var service : Service.values()) {
@@ -153,6 +160,44 @@ final class Factory implements AutoCloseable {
 
     String url(Service service) {
         return "http://localhost:" + ports.get(service);
+    }
+
+    /** The private key of a service that calls others. */
+    Path keyFile(Service service) {
+        return directory.resolve(".asf/keys/" + identity(service).id() + ".key");
+    }
+
+    /** Sends the identity of one service to another, for a test that calls in its place. */
+    BearerTokenInterceptor as(Service caller, Service receiver) {
+        var issuer = TokenIssuer.read(identity(caller), keyFile(caller), Clock.systemUTC());
+        return new BearerTokenInterceptor(issuer, identity(receiver), Clock.systemUTC());
+    }
+
+    /** The API token of a user with the role of operator. */
+    String operatorToken() {
+        return operatorToken;
+    }
+
+    String requesterToken() {
+        return requesterToken;
+    }
+
+    /** The public API of the control plane, called by an operator. */
+    RestClient api() {
+        return RestClient.builder()
+                .baseUrl(url(Service.CONTROL_PLANE))
+                .defaultHeaders(headers -> headers.setBearerAuth(operatorToken))
+                .build();
+    }
+
+    private static ServiceName identity(Service service) {
+        return switch (service) {
+            case CONTROL_PLANE -> ServiceName.CONTROL_PLANE;
+            case LLM_GATEWAY -> ServiceName.LLM_GATEWAY;
+            case EXECUTION -> ServiceName.EXECUTION;
+            case TOOL_GATEWAY -> ServiceName.TOOL_GATEWAY;
+            case WORKER -> ServiceName.AGENT_WORKER;
+        };
     }
 
     /** The database of the control plane, for checks that its API cannot answer. */
@@ -212,6 +257,21 @@ final class Factory implements AutoCloseable {
                 "ASF_LLM_GATEWAY_URL", url(Service.LLM_GATEWAY),
                 "ASF_AGENTS_DIR", agents,
                 "ASF_WORKER_POLL_INTERVAL", "100ms"));
+        var publicKeys = directory.resolve(".asf/public-keys").toString();
+        for (var service : Service.values()) {
+            var environment = new HashMap<>(environments.get(service));
+            // Execution calls nobody, so it has no key.
+            if (service != Service.EXECUTION) {
+                environment.put("ASF_SERVICE_KEY_FILE", keyFile(service).toString());
+            }
+            if (service == Service.CONTROL_PLANE) {
+                environment.put("ASF_USERS_FILE", directory.resolve(".asf/users.yaml").toString());
+            }
+            if (List.of(Service.CONTROL_PLANE, Service.LLM_GATEWAY, Service.EXECUTION).contains(service)) {
+                environment.put("ASF_SERVICE_PUBLIC_KEYS_DIR", publicKeys);
+            }
+            environments.put(service, environment);
+        }
         settings.forEach((service, extra) -> {
             var environment = new HashMap<>(environments.get(service));
             environment.putAll(extra);
@@ -225,6 +285,26 @@ final class Factory implements AutoCloseable {
         Files.writeString(directory.resolve("repositories.yaml"), """
                 asf.sandbox.repositories.demo.url: %s
                 """.formatted(repository));
+    }
+
+    /** Keys and one user of each role, as an installation creates them. */
+    private void createIdentities() throws Exception {
+        identities("init");
+        operatorToken = identities("add-user", "e2e", "operator");
+        requesterToken = identities("add-user", "e2e-requester", "requester");
+    }
+
+    private String identities(String... arguments) throws Exception {
+        var command = new ArrayList<>(
+                List.of("sh", ROOT.resolve("scripts/identities.sh").toString()));
+        command.addAll(List.of(arguments));
+        var process = new ProcessBuilder(command)
+                .directory(directory.toFile())
+                .redirectError(ProcessBuilder.Redirect.INHERIT)
+                .start();
+        var output = new String(process.getInputStream().readAllBytes()).strip();
+        assertThat(process.waitFor()).isZero();
+        return output;
     }
 
     static void writeReadme(Path repository) throws Exception {

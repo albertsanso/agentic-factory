@@ -6,12 +6,17 @@ import dev.asf.agentexecution.api.RunApi;
 import dev.asf.agentexecution.api.RunCosts;
 import dev.asf.execution.api.SandboxApi;
 import dev.asf.execution.client.HttpSandboxClient;
+import dev.asf.platform.security.BearerTokenInterceptor;
+import dev.asf.platform.security.ServiceName;
+import dev.asf.platform.security.TokenIssuer;
 import dev.asf.projectworkflow.adapter.api.WorkflowsAdapter;
 import dev.asf.projectworkflow.api.Workflows;
 import dev.asf.workmanagement.adapter.api.WorkItemApiAdapter;
 import dev.asf.workmanagement.api.WorkItemApi;
 import java.net.URI;
 import java.net.http.HttpClient;
+import java.nio.file.Path;
+import java.time.Clock;
 import java.time.Duration;
 import org.albertsanso.commons.command.CommandBus;
 import org.albertsanso.commons.query.QueryBus;
@@ -46,11 +51,21 @@ class ContextConfiguration {
     }
 
     @Bean
-    SandboxApi sandboxApi(@Value("${asf.execution-url}") URI url) {
+    TokenIssuer tokenIssuer(@Value("${asf.service-key-file}") String keyFile, Clock clock) {
+        // Not injected as a Path: Spring would read a relative one as a resource of the web application.
+        return TokenIssuer.read(ServiceName.CONTROL_PLANE, Path.of(keyFile), clock);
+    }
+
+    @Bean
+    SandboxApi sandboxApi(@Value("${asf.execution-url}") URI url, TokenIssuer identity, Clock clock) {
         var factory = new JdkClientHttpRequestFactory(
                 HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build());
         factory.setReadTimeout(Duration.ofMinutes(5));
         return new HttpSandboxClient(
-                RestClient.builder().baseUrl(url).requestFactory(factory).build());
+                RestClient.builder()
+                .baseUrl(url)
+                .requestFactory(factory)
+                .requestInterceptor(new BearerTokenInterceptor(identity, ServiceName.EXECUTION, clock))
+                .build());
     }
 }

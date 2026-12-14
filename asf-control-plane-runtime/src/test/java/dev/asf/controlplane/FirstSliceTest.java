@@ -23,6 +23,16 @@ import dev.asf.orchestrator.dbos.WorkflowStarter;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.platform.kernel.WorkflowRef;
+import dev.asf.platform.security.ServiceName;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
+import org.springframework.http.HttpMethod;
+import org.springframework.beans.factory.annotation.Qualifier;
+import java.util.stream.Collectors;
+import java.util.Set;
+import java.util.Map;
+import java.time.Clock;
+import dev.asf.platform.security.TokenIssuer;
+import dev.asf.platform.security.BearerTokenInterceptor;
 import dev.asf.projectworkflow.api.CompiledWorkflow;
 import dev.asf.projectworkflow.api.CompiledWorkflow.Rework;
 import dev.asf.projectworkflow.api.CompiledWorkflow.Stage;
@@ -39,6 +49,7 @@ import java.io.UncheckedIOException;
 import java.math.BigDecimal;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.nio.file.Path;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
@@ -51,6 +62,7 @@ import java.util.concurrent.Executors;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
@@ -119,6 +131,29 @@ class FirstSliceTest {
         }
     }
 
+    @TempDir
+    static Path directory;
+
+    private static Identities identities;
+    private static String operatorToken;
+    private static String requesterToken;
+
+    private static synchronized Identities identities() {
+        if (identities == null) {
+            identities = Identities.in(directory);
+            operatorToken = identities.addUser("requester", "operator");
+            requesterToken = identities.addUser("colleague", "requester");
+        }
+        return identities;
+    }
+
+    @DynamicPropertySource
+    static void identitySettings(DynamicPropertyRegistry registry) {
+        registry.add("asf.service-key-file", () -> identities().keyFile(ServiceName.CONTROL_PLANE).toString());
+        registry.add("asf.service-public-keys-dir", () -> identities().publicKeys().toString());
+        registry.add("asf.users-file", () -> identities().users().toString());
+    }
+
     @DynamicPropertySource
     static void executionUrl(DynamicPropertyRegistry registry) {
         registry.add("asf.execution-url", () -> "http://localhost:" + EXECUTION.getAddress().getPort());
@@ -145,6 +180,10 @@ class FirstSliceTest {
     @Autowired
     Workflows workflows;
 
+    @Autowired
+    @Qualifier("requestMappingHandlerMapping")
+    RequestMappingHandlerMapping mappings;
+
     private RestClient http;
     private RunQueue runs;
     private RunAccess access;
@@ -153,11 +192,192 @@ class FirstSliceTest {
 
     @BeforeEach
     void client() {
-        http = RestClient.create("http://localhost:" + port);
-        runs = new HttpRunQueue(http);
-        access = new HttpRunAccess(http);
-        ledger = new HttpUsageLedger(http);
-        guard = new HttpBudgetGuard(http);
+        http = RestClient.builder()
+                .baseUrl(url())
+                .defaultHeaders(headers -> headers.setBearerAuth(operatorToken))
+                .build();
+        runs = new HttpRunQueue(as(ServiceName.AGENT_WORKER));
+        access = new HttpRunAccess(as(ServiceName.TOOL_GATEWAY));
+        ledger = new HttpUsageLedger(as(ServiceName.LLM_GATEWAY));
+        guard = new HttpBudgetGuard(as(ServiceName.LLM_GATEWAY));
+    }
+
+    private String url() {
+        return "http://localhost:" + port;
+    }
+
+    /** Calls as {@code service}, but signed with the key of another. */
+    private RestClient as(ServiceName service, Path keyFile) {
+        var issuer = TokenIssuer.read(service, keyFile, Clock.systemUTC());
+        return RestClient.builder()
+                .baseUrl(url())
+                .requestInterceptor(
+                        new BearerTokenInterceptor(issuer, ServiceName.CONTROL_PLANE, Clock.systemUTC()))
+                .build();
+    }
+
+    /** Calls the control plane as this service. */
+    private RestClient as(ServiceName service) {
+        return RestClient.builder()
+                .baseUrl(url())
+                .requestInterceptor(identities().as(service, ServiceName.CONTROL_PLANE))
+                .build();
+    }
+
+    private RestClient asUser(String token) {
+        return RestClient.builder()
+                .baseUrl(url())
+                .defaultHeaders(headers -> headers.setBearerAuth(token))
+                .build();
+    }
+
+    /** Who may do what, as the design of the authentication says. */
+    private static final Map<String, Set<String>> ALLOWED = allowed();
+
+    private static Map<String, Set<String>> allowed() {
+        var worker = Set.of("agent-worker");
+        var tools = Set.of("tool-gateway");
+        var model = Set.of("llm-gateway");
+        var users = Set.of("requester", "operator");
+        var operators = Set.of("operator");
+        return Map.ofEntries(
+                Map.entry("POST /runs/claim", worker),
+                Map.entry("PUT /runs/{id}/attempts/{attempt}/lease", worker),
+                Map.entry("POST /runs/{id}/attempts/{attempt}/succeeded", worker),
+                Map.entry("POST /runs/{id}/attempts/{attempt}/failed", worker),
+                Map.entry("POST /runs/{id}/attempts/{attempt}/defects-found", worker),
+                Map.entry("POST /run-grants", tools),
+                Map.entry("PUT /runs/{id}/attempts/{attempt}/workspace", tools),
+                Map.entry("PUT /runs/{id}/model-calls/{callId}", model),
+                Map.entry("POST /runs/{id}/budget-checks", model),
+                Map.entry("POST /intents", users),
+                Map.entry("GET /repositories", users),
+                Map.entry("GET /work-items/{id}", users),
+                Map.entry("GET /work-items/{id}/changes", users),
+                Map.entry("GET /work-items/{id}/usage", users),
+                Map.entry("GET /work-items/{id}/budget", users),
+                Map.entry("POST /work-items/{id}/answer", users),
+                Map.entry("POST /work-items/{id}/retry", users),
+                Map.entry("POST /work-items/{id}/cancel", users),
+                Map.entry("POST /work-items/{id}/pause", users),
+                Map.entry("POST /work-items/{id}/resume", users),
+                Map.entry("PUT /work-items/{id}/budget", operators),
+                Map.entry("GET /events/failed", operators),
+                Map.entry("POST /events/{eventId}/replay", operators));
+    }
+
+    /** The status of an operation on things that do not exist, with a body that asks for nothing. */
+    private static int status(RestClient client, String operation) {
+        var parts = operation.split(" ");
+        var request = client.method(HttpMethod.valueOf(parts[0]))
+                .uri(parts[1].replace("{attempt}", "1")
+                        .replaceAll("\\{[a-zA-Z]+}", "00000000-0000-0000-0000-000000000001"));
+        if (!parts[0].equals("GET")) {
+            request.contentType(MediaType.APPLICATION_JSON).body("{}");
+        }
+        return request.exchange((_, response) -> response.getStatusCode().value());
+    }
+
+    @Test
+    void everyMappingHasARule() {
+        var mapped = mappings.getHandlerMethods().keySet().stream()
+                .flatMap(mapping -> mapping.getPathPatternsCondition().getPatternValues().stream()
+                        .filter(path -> !path.equals("/error"))
+                        .flatMap(path -> mapping.getMethodsCondition().getMethods().stream()
+                                .map(method -> method + " " + path)))
+                .collect(Collectors.toSet());
+
+        assertThat(mapped).isEqualTo(ALLOWED.keySet());
+    }
+
+    @Test
+    void opensEachOperationOnlyToItsCallers() {
+        var callers = Map.of(
+                "requester", asUser(requesterToken),
+                "operator", asUser(operatorToken),
+                "agent-worker", as(ServiceName.AGENT_WORKER),
+                "tool-gateway", as(ServiceName.TOOL_GATEWAY),
+                "llm-gateway", as(ServiceName.LLM_GATEWAY));
+
+        ALLOWED.forEach((operation, allowed) -> callers.forEach((caller, client) -> {
+            if (allowed.contains(caller)) {
+                assertThat(status(client, operation)).as(caller + " " + operation).isNotIn(401, 403);
+            } else {
+                assertThat(status(client, operation)).as(caller + " " + operation).isEqualTo(403);
+            }
+        }));
+    }
+
+    @Test
+    void refusesCallersThatItCannotIdentifyWithoutAnyEffect() {
+        var before = countWorkItems();
+        var strangers = List.of(
+                RestClient.create(url()),
+                asUser("asf_" + "0".repeat(64)),
+                asUser("not.a.token"),
+                // The execution process has no business here, and its key is not known.
+                as(ServiceName.EXECUTION, identities().keyFile(ServiceName.AGENT_WORKER)));
+
+        for (var stranger : strangers) {
+            ALLOWED.keySet().forEach(operation ->
+                    assertThat(status(stranger, operation)).as(operation).isEqualTo(401));
+            var submitted = reply(stranger.post().uri("/intents").body(new IntentRequest("demo", "Do it")));
+            assertThat(submitted.status()).isEqualTo(401);
+        }
+        assertThat(countWorkItems()).isEqualTo(before);
+    }
+
+    @Test
+    void recordsTheAuthenticatedUserAsTheRequester() {
+        var response = asUser(requesterToken)
+                .post()
+                .uri("/intents")
+                .body(Map.of("requester", "somebody else", "repository", "demo", "text", "Forge my name"))
+                .retrieve()
+                .body(WorkItemResponse.class);
+
+        assertThat(jdbc.sql("""
+                        select i.requester from work_management.intent i
+                        join work_management.work_item w on w.intent_id = i.id where w.id = ?""")
+                        .param(response.id())
+                        .query(String.class)
+                        .single())
+                .isEqualTo("colleague");
+        var run = claim(response.id());
+        runs.finish(run.runId(), run.attempt(), new RunResult.Failed("stop here"));
+        awaitStatus(response.id(), "BLOCKED");
+    }
+
+    @Test
+    void letsARequesterWorkOnTheWorkOfOthersButOnlyAnOperatorChangeItsBudget() {
+        var colleague = asUser(requesterToken);
+        var id = submit("Raise my budget");
+        var run = claim(id);
+        runs.finish(run.runId(), run.attempt(), new RunResult.Failed("Which service?"));
+        awaitStatus(id, "BLOCKED");
+        var budget = "{\"workItemBudgetUsd\":100,\"runBudgetUsd\":10}";
+        var before = http.get().uri("/work-items/{id}/budget", id).retrieve().body(String.class);
+
+        assertThat(reply(colleague.put()
+                                .uri("/work-items/{id}/budget", id)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .body(budget))
+                        .status())
+                .isEqualTo(403);
+        assertThat(http.get().uri("/work-items/{id}/budget", id).retrieve().body(String.class))
+                .isEqualTo(before);
+        assertThat(setBudget(id, budget).status()).isEqualTo(200);
+        assertThat(http.get().uri("/work-items/{id}/budget", id).retrieve().body(String.class))
+                .isNotEqualTo(before);
+
+        assertThat(reply(colleague.post()
+                                .uri("/work-items/{id}/answer", id)
+                                .body(new AnswerRequest("The billing service")))
+                        .status())
+                .isEqualTo(200);
+        var answered = claim(id);
+        runs.finish(answered.runId(), answered.attempt(), new RunResult.Failed("stop here"));
+        awaitStatus(id, "BLOCKED");
     }
 
     @Test
@@ -280,7 +500,7 @@ class FirstSliceTest {
     record Reply(int status, String body) {}
 
     private Reply post(String repository) {
-        return reply(http.post().uri("/intents").body(new IntentRequest("requester", repository, "Do it")));
+        return reply(http.post().uri("/intents").body(new IntentRequest(repository, "Do it")));
     }
 
     private long countWorkItems() {
@@ -1079,7 +1299,7 @@ class FirstSliceTest {
     private UUID submit(String text) {
         return http.post()
                 .uri("/intents")
-                .body(new IntentRequest("requester", "demo", text))
+                .body(new IntentRequest("demo", text))
                 .retrieve()
                 .body(WorkItemResponse.class)
                 .id();

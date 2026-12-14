@@ -8,6 +8,7 @@ The only interface is REST, and agents' reports have to be read from the databas
 
 - Show work items, reports, changes and cost in a web portal, as in screens 05 and 07 of the [mockups](../../../docs/requirements/portal-screens.md).
 - Let people submit intents, answer questions and decide at gates there.
+- Sign people in with an identity provider, and choose one. `authenticate-services` leaves both to this change: until then, API users have tokens from a configuration file.
 - Provide the navigation and conventions that all later screens share. Each of those belongs to the change that delivers its content.
 
 ## Capabilities
