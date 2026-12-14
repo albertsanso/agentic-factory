@@ -32,7 +32,7 @@ runs:
     # six retries take 105. This applies to every later Maven command of the job. Maven 3.9 reads the
     # aether.connector names and silently ignores the aether.transport ones of later versions.
     - name: Let Maven wait longer for Maven Central
-      run: echo "MAVEN_ARGS=-Daether.connector.http.retryHandler.count=6" >> "$GITHUB_ENV"
+      run: echo "MAVEN_ARGS=${MAVEN_ARGS:-} -Daether.connector.http.retryHandler.count=6" >> "$GITHUB_ENV"
       shell: bash
 
     # The first Maven command, so most likely to meet the limit. -U makes a later attempt ask again for what an
