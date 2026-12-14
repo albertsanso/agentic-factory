@@ -182,7 +182,11 @@ final class Factory implements AutoCloseable {
                 "ASF_DB_USER", postgres.getUsername(),
                 "ASF_DB_PASSWORD", postgres.getPassword(),
                 "ASF_EXECUTION_URL", url(Service.EXECUTION),
-                "ASF_RUN_LEASE", "3s"));
+                "ASF_RUN_LEASE", "3s",
+                // Set here, so that no variable of the machine counts. Above what any test spends, also the $2 of
+                // the smoke test.
+                "ASF_WORK_ITEM_BUDGET_USD", "30",
+                "ASF_RUN_BUDGET_USD", "5"));
         var gateway = new HashMap<>(Map.of(
                 "ASF_LLM_GATEWAY_PORT", "" + ports.get(Service.LLM_GATEWAY),
                 "ASF_CONTROL_PLANE_URL", url(Service.CONTROL_PLANE),

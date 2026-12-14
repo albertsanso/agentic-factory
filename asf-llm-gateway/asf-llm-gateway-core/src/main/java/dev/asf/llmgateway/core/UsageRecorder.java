@@ -9,9 +9,12 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -37,6 +40,8 @@ public class UsageRecorder implements AutoCloseable {
     private final BlockingQueue<Optional<ModelCallUsage>> queue = new LinkedBlockingQueue<>();
 
     private final AtomicInteger pending = new AtomicInteger();
+    /** The calls of each run that the ledger has not yet taken. */
+    private final Map<RunId, Integer> waiting = new ConcurrentHashMap<>();
     private final CountDownLatch closing = new CountDownLatch(1);
     private final Thread delivery;
 
@@ -60,11 +65,22 @@ public class UsageRecorder implements AutoCloseable {
         this.delivery = Thread.ofPlatform().name("usage-recorder").daemon().start(this::deliver);
     }
 
-    public void record(RunId runId, List<TokenUsage> usages) {
+    /** Returns what the call cost, as far as its models have a price. */
+    public BigDecimal record(RunId runId, List<TokenUsage> usages) {
         var callId = UUID.randomUUID();
         var attempts = usages.stream().map(usage -> priced(runId, callId, usage)).toList();
         pending.incrementAndGet();
+        waiting.merge(runId, 1, Integer::sum);
         queue.add(Optional.of(new ModelCallUsage(callId, runId, clock.instant(), attempts)));
+        return attempts.stream()
+                .map(ModelCallUsage.Attempt::costUsd)
+                .filter(Objects::nonNull)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    /** Whether the ledger has not yet taken the usage of every call of the run. */
+    public boolean waits(RunId runId) {
+        return waiting.containsKey(runId);
     }
 
     /** Delivers what waits, for a limited time. */
@@ -116,6 +132,7 @@ public class UsageRecorder implements AutoCloseable {
             for (var next = queue.take(); next.isPresent(); next = queue.take()) {
                 deliver(next.get());
                 pending.decrementAndGet();
+                waiting.computeIfPresent(next.get().runId(), (_, calls) -> calls == 1 ? null : calls - 1);
             }
         } catch (InterruptedException e) {
             // Closing gave up on what is left.

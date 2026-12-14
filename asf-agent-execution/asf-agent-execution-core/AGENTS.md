@@ -9,8 +9,8 @@ The `Run` and `ModelCall` aggregates and their use cases: leases, attempts, toke
 - `ModelCall`: aggregate root for one answered model call, with a `ModelUsage` per model that attempted it
 - `ModelUsageRecordedEvent`: recorded by `ModelCall`
 - `RunStartedEvent`, `RunCompletedEvent`, `RunFailedEvent`, `DefectsFoundEvent`: recorded by `Run`; in package `domain.event`
-- `RequestRunCommand`, `ClaimRunCommand`, `RenewLeaseCommand`, `OpenWorkspaceCommand`, `FinishRunCommand`, `CancelRunsCommand`, `FindTokenGrantQuery`, `FindChangesQuery`, `RecordModelCallCommand`, `FindUsageQuery`: the way in, each with its handler; each pair in its own `application.<use case>` package
-- `RunTask`, `RunOutcome`, `RunChanges`, `StageReport`, `RunClaim`, `TokenGrant`, `UsageReport`: values they carry
+- `RequestRunCommand`, `ClaimRunCommand`, `RenewLeaseCommand`, `OpenWorkspaceCommand`, `FinishRunCommand`, `CancelRunsCommand`, `FindTokenGrantQuery`, `FindChangesQuery`, `RecordModelCallCommand`, `FindUsageQuery`, `FindRunCostQuery`, `FindWorkItemCostQuery`: the way in, each with its handler; each pair in its own `application.<use case>` package
+- `RunTask`, `RunOutcome`, `RunChanges`, `StageReport`, `RunClaim`, `TokenGrant`, `UsageReport`, `Cost`, `RunCostReport`: values they carry
 - `SandboxCleaner`: destroys sandboxes that no claim needs
 - `RunRepository`: outbound port; it also publishes the events that a run recorded; in package `domain.port`
 - `ModelCallRepository`: outbound port; stores a call once and publishes its event; in package `domain.port`

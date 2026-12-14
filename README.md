@@ -159,7 +159,7 @@ Run these from the repository root, each process in its own terminal.
 
 An intent must name one of the configured repositories. `curl localhost:8080/repositories` lists their names. An unknown name is rejected with 400, and while the execution process is unreachable, intents are refused with 503.
 
-Submit an intent, then follow the `Location` header until the status is `DONE`, or `BLOCKED` when it [needs you](#blocked-paused-and-unwanted-work). Each intent makes many billed calls to Claude: one for every step an agent takes, up to 100 per run.
+Submit an intent, then follow the `Location` header until the status is `DONE`, or `BLOCKED` when it [needs you](#blocked-paused-and-unwanted-work). Each intent makes many billed calls to Claude: one for every step an agent takes, up to 100 per run and within its [budgets](#budgets).
 
 ```bash
 curl -i localhost:8080/intents -H 'Content-Type: application/json' -d '{"requester": "me", "repository": "my-service", "text": "Validate the IBAN checksum in the payment form"}'
@@ -245,9 +245,43 @@ It is not the bill, and can differ from it:
 
 The project owner keeps the prices up to date, through review like the repositories: check them against the [pricing page](https://platform.claude.com/docs/en/about-claude/pricing) whenever `ASF_LLM_MODEL` changes or Claude's prices do, and update the date in the file. The LLM gateway reads the file at startup, and does not start if the model in `ASF_LLM_MODEL` has no price in it.
 
+### Budgets
+
+Every work item has a budget in US dollars, and every run of it another. The LLM gateway checks both before each model call. Unless a person sets others, they are $40 for a work item and $6 for a run. Show them, with what the work item cost so far and what is left of its budget:
+
+```bash
+curl localhost:8080/work-items/<id>/budget
+```
+
+```json
+{
+  "workItemBudgetUsd": 40,
+  "runBudgetUsd": 6,
+  "costUsd": 0.2322,
+  "costComplete": true,
+  "leftUsd": 39.7678
+}
+```
+
+Set both, also while agents work. The new amounts apply from the next model call:
+
+```bash
+curl -i -X PUT localhost:8080/work-items/<id>/budget -H 'Content-Type: application/json' -d '{"workItemBudgetUsd": 60, "runBudgetUsd": 10}'
+```
+
+Both amounts are required and above zero, otherwise the answer is 400. An unknown work item gets 404. To give a new intent its own budgets, set them right after you submit it.
+
+**What counts** is the [recorded cost](#usage-and-cost): every attempt of a run counts towards the budget of the run, and every run of a work item, also for a later stage, a rework round or a retry, towards that of the work item. A call to a model without a price counts as free; `costComplete` then shows `false`, and the limit of 100 calls per run still applies. A work item gets the default budgets that apply at its first model call, and keeps them when the defaults change later.
+
+**A budget can be exceeded by one call.** A call is allowed as long as anything is left, and is not cut off. With the default model and output limit, that is at most $1.28 for the output, plus the input.
+
+**When a budget is used up**, the call is refused without reaching Claude, the run fails and the work item is `BLOCKED`. `blockedReason` says which budget it is, how large it is and what was spent, for example `Stage 'implement' failed: The budget of this run is used up: $6.12 of $6.00 spent`. `BudgetExceeded` is recorded in the outbox; nothing sends a message yet. As for any failed run, the unfinished work of the stage is lost. Raise the budget and then [retry](#blocked-paused-and-unwanted-work). A retry has the full budget of a run again. A retry without raising the budget of a work item that used it up is blocked again, without a model call.
+
+**While the control plane is unreachable**, agents keep working only within what was left when the gateway last checked their run, less what their calls cost since. After that, and for a run that the gateway never checked, a call is answered with 503 and the worker tries again, so the recorded cost decides once the control plane is back. If the outage outlasts the retries of the worker, the attempt is lost.
+
 ### Rework rounds
 
-When the Tester finds a defect in the change, the work goes back to the Coder, who gets the findings and the tests that show them. The Tester then checks the result again. One return is a rework round, and the workflow allows 3 of them, so an intent whose defects are never solved takes up to 8 runs, each billed, before a person is asked. After the last round the work item is `BLOCKED` with the open findings. Answer it to say that a finding is wrong or how to solve it, or retry it: either runs the Tester again and allows the full number of rounds again. If the Tester still finds defects, the Coder gets the findings and your answer.
+When the Tester finds a defect in the change, the work goes back to the Coder, who gets the findings and the tests that show them. The Tester then checks the result again. One return is a rework round, and the workflow allows 3 of them, so an intent whose defects are never solved takes up to 8 runs, each billed, before a person is asked, unless its [budget](#budgets) ends it sooner. After the last round the work item is `BLOCKED` with the open findings. Answer it to say that a finding is wrong or how to solve it, or retry it: either runs the Tester again and allows the full number of rounds again. If the Tester still finds defects, the Coder gets the findings and your answer.
 
 ### Blocked, paused and unwanted work
 
@@ -261,7 +295,7 @@ curl -i -X POST localhost:8080/work-items/<id>/retry
 curl -i localhost:8080/work-items/<id>/answer -H 'Content-Type: application/json' -d '{"answer": "Use the payment service"}'
 ```
 
-Either way the stage starts in a fresh sandbox that holds the changes of the earlier stages and nothing from the failed run. The reason and your answer become part of the instructions of this run and of every later one. Both run the blocked stage again; the Coder follows a blocked Tester only if the Tester then finds defects. Each run is billed, and nothing limits how often you retry.
+Either way the stage starts in a fresh sandbox that holds the changes of the earlier stages and nothing from the failed run. The reason and your answer become part of the instructions of this run and of every later one. Both run the blocked stage again; the Coder follows a blocked Tester only if the Tester then finds defects. Each run is billed, and counts towards the [budget](#budgets) of the work item.
 
 Pause a work item that is `RECEIVED` or `IN_PROGRESS`, and resume it later. A run that was already requested still finishes, and its result is kept; the next stage waits until you resume. If that run fails, the item is `BLOCKED`; if it was the last one, the item is `DONE`.
 
@@ -284,6 +318,8 @@ The item is `CANCELLED` at once, and its run follows within a second: the agent'
 Each of these answers 200 with the work item, 404 for an unknown one, and 409 with its status if that does not allow the action.
 
 ## Upgrade
+
+To a release with budgets, upgrade the control plane before the LLM gateway: an older control plane answers 404 to a budget check, and the gateway would refuse every call as that of an unknown run. An older gateway works with the new control plane, without budgets. No workflow has to finish first, as `dbos.application.version` stays the same. Work items from before the upgrade get the default budgets at their next model call, and what they cost before counts; one that already cost more than the default is blocked until its budget is raised. To go back, replace the LLM gateway first and then the control plane; the old release ignores the budgets.
 
 To a release that meters model usage, upgrade the control plane before the LLM gateway: an older control plane answers 404 to a report of usage, and the gateway drops it as that of an unknown run. An older gateway works with a newer control plane, without metering. The new gateway needs `config/model-prices.yaml` before it starts, with a price for its model, and `ASF_CONTROL_PLANE_URL` if the control plane is not on the default port. No workflow has to finish first, and going back needs no preparation. Runs from before the upgrade show no calls.
 
@@ -308,6 +344,7 @@ Apart from the run token for tools, the APIs have no authentication yet, so they
 | `ASF_DB_URL`, `ASF_DB_USER`, `ASF_DB_PASSWORD` | Control plane | local `asf` database | PostgreSQL connection |
 | `ASF_EXECUTOR_ID` | Control plane | `local` | Unique, stable ID per replica, used by DBOS to recover workflows |
 | `ASF_RUN_LEASE` | Control plane | `60s` | How long a run waits for a silent worker before another one takes it |
+| `ASF_WORK_ITEM_BUDGET_USD`, `ASF_RUN_BUDGET_USD` | Control plane | `40`, `6` | Default [budgets](#budgets) of a work item and of each of its runs, above zero |
 | `ASF_LLM_MODEL`, `ASF_LLM_EFFORT` | LLM gateway | `claude-opus-5-5`, `high` | Model and effort for all agents |
 | `ASF_LLM_MAX_OUTPUT_TOKENS` | LLM gateway | `64000` | Longest answer to one model call |
 | `ASF_MODEL_PRICES_FILE` | LLM gateway | `config/model-prices.yaml` | [Prices](#usage-and-cost) of the models, read at startup |

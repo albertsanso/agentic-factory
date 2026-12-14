@@ -3,6 +3,7 @@ package dev.asf.agentexecution.persistence.modelcall;
 import dev.asf.agentexecution.api.ModelCallUsage;
 import dev.asf.agentexecution.api.ModelUsageRecorded;
 import dev.asf.agentexecution.core.domain.event.ModelUsageRecordedEvent;
+import dev.asf.agentexecution.core.domain.model.Cost;
 import dev.asf.agentexecution.core.domain.model.ModelCall;
 import dev.asf.agentexecution.core.domain.model.ModelUsage;
 import dev.asf.agentexecution.core.domain.model.UsageLine;
@@ -11,6 +12,7 @@ import dev.asf.platform.kernel.DomainEvent;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.platform.messaging.Outbox;
+import java.math.BigDecimal;
 import java.util.List;
 import org.albertsanso.commons.event.Event;
 import org.springframework.stereotype.Repository;
@@ -47,6 +49,20 @@ public class ModelCallRepositoryJpa implements ModelCallRepository {
                     usage.costUsd());
         }
         call.getEvents().stream().map(ModelCallRepositoryJpa::published).forEach(outbox::append);
+    }
+
+    @Override
+    public Cost costOfRun(RunId runId) {
+        return cost(helper.costOfRun(runId.value()));
+    }
+
+    @Override
+    public Cost costOfWorkItem(WorkItemId workItemId) {
+        return cost(helper.costOfWorkItem(workItemId.value()));
+    }
+
+    private static Cost cost(CostRow row) {
+        return new Cost(row.costUsd() == null ? BigDecimal.ZERO : row.costUsd(), row.unpriced() == 0);
     }
 
     @Override

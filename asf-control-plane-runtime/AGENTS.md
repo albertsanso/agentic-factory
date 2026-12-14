@@ -17,10 +17,12 @@ Spring Boot process, port 8080: all authoritative state and the orchestrator.
 - A new database schema must be added to the list in `PlatformConfiguration`.
 - Keep `spring.jpa.open-in-view` off: repositories rely on loading fresh state after they lock a row.
 - A new event handler needs a `Subscription` bean.
+- Handlers that use another context take its `api` interface with `@Lazy`, as its adapter needs the buses.
+- `ASF_WORK_ITEM_BUDGET_USD` and `ASF_RUN_BUDGET_USD` set the default budgets; with one that is not above zero the process does not start.
 
 ## Dependencies
 
-- Uses: `asf-work-management-adapter-api`, `asf-agent-execution-adapter-api`, `asf-work-management-persistence`, `asf-work-management-rest-api`, `asf-agent-execution-persistence`, `asf-agent-execution-rest-api`, `asf-execution-client`, `asf-orchestrator-dbos`, `asf-agent-execution-client` (test)
+- Uses: `asf-work-management-adapter-api`, `asf-agent-execution-adapter-api`, `asf-work-management-persistence`, `asf-work-management-rest-api`, `asf-agent-execution-persistence`, `asf-agent-execution-rest-api`, `asf-execution-client`, `asf-governance-persistence`, `asf-governance-rest-api`, `asf-orchestrator-dbos`, `asf-agent-execution-client` (test), `asf-governance-client` (test)
 - Used by: `asf-e2e-tests` (test)
 
 ## Tests

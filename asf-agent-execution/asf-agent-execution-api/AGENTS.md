@@ -7,6 +7,7 @@ Contract of runs, one interface per kind of caller.
 - `RunApi`: for the orchestrator (request a run, cancel the runs of a work item, read changes)
 - `RunQueue`: for agent workers (claim, renew, finish)
 - `RunAccess`: for the tool gateway (who is behind a token)
+- `RunCosts`: for governance (what a run and a work item cost so far)
 - `UsageLedger` with `ModelCallUsage`: for the LLM gateway (what a model call used and cost)
 - `ClaimedRun`, `RunGrant`, `AgentTask`, `StageOutput`, `CodeChange`, `RunResult`
 - Events: `RunStarted`, `RunCompleted`, `RunFailed`, `DefectsFound`, `ModelUsageRecorded`

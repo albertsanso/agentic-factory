@@ -4,7 +4,10 @@ import com.anthropic.client.AnthropicClient;
 import com.anthropic.client.okhttp.AnthropicOkHttpClient;
 import dev.asf.agentexecution.api.UsageLedger;
 import dev.asf.agentexecution.client.HttpUsageLedger;
+import dev.asf.governance.api.BudgetGuard;
+import dev.asf.governance.client.HttpBudgetGuard;
 import dev.asf.llmgateway.adapter.anthropic.AnthropicModelProvider;
+import dev.asf.llmgateway.core.RunAllowance;
 import dev.asf.llmgateway.core.UsageRecorder;
 import dev.asf.llmgateway.core.application.completeconversation.CompleteConversationCommandHandler;
 import dev.asf.llmgateway.core.domain.model.ModelRoute;
@@ -68,14 +71,27 @@ public class LlmGatewayApplication {
         return new UsageRecorder(ledger, prices, Clock.systemUTC());
     }
 
+    /** A call waits for the answer, so an unreachable control plane must not hold it up for long. */
+    @Bean
+    BudgetGuard budgetGuard(@Value("${asf.control-plane-url}") URI url) {
+        var factory = new JdkClientHttpRequestFactory(
+                HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build());
+        factory.setReadTimeout(Duration.ofSeconds(5));
+        return new HttpBudgetGuard(
+                RestClient.builder().baseUrl(url).requestFactory(factory).build());
+    }
+
     @Bean
     CommandBus commandBus(
             AnthropicClient client,
             UsageRecorder usage,
+            BudgetGuard budgets,
             @Value("${asf.llm.model}") String model,
             @Value("${asf.llm.effort}") String effort,
             @Value("${asf.llm.max-output-tokens}") int maxOutputTokens) {
         return new SynchronousCommandBus(List.of(new CompleteConversationCommandHandler(
-                new AnthropicModelProvider(client), new ModelRoute(model, effort, maxOutputTokens), usage)));
+                new AnthropicModelProvider(client), new ModelRoute(model, effort, maxOutputTokens),
+                usage,
+                new RunAllowance(budgets, usage))));
     }
 }

@@ -36,6 +36,23 @@ interface ModelCallRepositoryHelper extends JpaRepository<ModelCallJPA, UUID> {
             BigDecimal costUsd);
 
     @Query("""
+            select new dev.asf.agentexecution.persistence.modelcall.CostRow(
+                sum(u.costUsd), count(u.callId) - count(u.costUsd))
+            from ModelCallJPA c
+            join ModelUsageJPA u on u.callId = c.id
+            where c.runId = :runId""")
+    CostRow costOfRun(UUID runId);
+
+    @Query("""
+            select new dev.asf.agentexecution.persistence.modelcall.CostRow(
+                sum(u.costUsd), count(u.callId) - count(u.costUsd))
+            from RunJPA r
+            join ModelCallJPA c on c.runId = r.id
+            join ModelUsageJPA u on u.callId = c.id
+            where r.workItemId = :workItemId""")
+    CostRow costOfWorkItem(UUID workItemId);
+
+    @Query("""
             select new dev.asf.agentexecution.persistence.modelcall.UsageRow(
                 r.id, r.stage, r.agentRole, r.status, r.attempt, c.id, u.model, u.inputTokens,
                 u.cacheWrite5mTokens, u.cacheWrite1hTokens, u.cacheReadTokens, u.outputTokens, u.costUsd)

@@ -1,10 +1,11 @@
 # asf-agent-execution-adapter-api
 
-Serves `RunApi` to other contexts in the same process.
+Serves `RunApi` and `RunCosts` to other contexts in the same process.
 
 ## Contents
 
 - `RunApiAdapter`: implements `RunApi`
+- `RunCostsAdapter`: implements `RunCosts`
 
 ## Rules
 

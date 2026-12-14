@@ -51,7 +51,7 @@ Processes are separated by trust level:
 
 | Runtime | Only one that |
 | --- | --- |
-| `asf-control-plane-runtime` | holds state (database); hosts work management, run records and the orchestrator |
+| `asf-control-plane-runtime` | holds state (database); hosts work management, run records, budgets and the orchestrator |
 | `asf-llm-gateway-runtime` | has model credentials |
 | `asf-tool-gateway-runtime` | gives agents their tools (MCP), checked per role |
 | `asf-execution-runtime` | creates sandboxes |
@@ -67,6 +67,7 @@ Before you change a module, read its `AGENTS.md`, and its parent's. Claude Code 
 | [asf-project-workflow](asf-project-workflow/AGENTS.md) | Workflow definitions (contract only so far) |
 | [asf-work-management](asf-work-management/AGENTS.md) | Intents, work items and their lifecycle |
 | [asf-agent-execution](asf-agent-execution/AGENTS.md) | Runs: queue, leases, tokens, collected changes, model usage and cost |
+| [asf-governance](asf-governance/AGENTS.md) | Cost budgets of work items and runs |
 | [asf-orchestrator](asf-orchestrator/AGENTS.md) | Stage transitions as durable workflows |
 | [asf-llm-gateway](asf-llm-gateway/AGENTS.md) | The only route to Claude |
 | [asf-tool-gateway](asf-tool-gateway/AGENTS.md) | Agent tools over MCP, checked per role |

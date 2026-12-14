@@ -10,7 +10,7 @@ HTTP endpoint of the gateway.
 ## Rules
 
 - Reaches the domain only by pushing commands and queries; translates its answers to the types in `api`.
-- A retryable failure answers 503, any other 502. Keep `asf-llm-gateway-client` in step.
+- A used up budget answers 402 with the reason, a retryable failure 503, any other 502. Keep `asf-llm-gateway-client` in step.
 
 ## Dependencies
 
@@ -19,4 +19,4 @@ HTTP endpoint of the gateway.
 
 ## Tests
 
-No tests of its own. Covered by `DeliveryIT` (`asf-e2e-tests`).
+`./mvnw test -pl asf-llm-gateway/asf-llm-gateway-rest-api -am` (`CompletionControllerTest`: what the client makes of 402 and 503).

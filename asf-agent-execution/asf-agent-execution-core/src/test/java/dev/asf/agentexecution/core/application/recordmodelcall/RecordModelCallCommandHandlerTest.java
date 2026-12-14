@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.asf.agentexecution.core.domain.event.ModelUsageRecordedEvent;
+import dev.asf.agentexecution.core.domain.model.Cost;
 import dev.asf.agentexecution.core.domain.model.ModelCall;
 import dev.asf.agentexecution.core.domain.model.ModelUsage;
 import dev.asf.agentexecution.core.domain.model.Run;
@@ -79,6 +80,16 @@ class RecordModelCallCommandHandlerTest {
     }
 
     private class Calls implements ModelCallRepository {
+
+        @Override
+        public Cost costOfRun(RunId runId) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public Cost costOfWorkItem(WorkItemId workItemId) {
+            throw new UnsupportedOperationException();
+        }
 
         @Override
         public void insertIfAbsent(ModelCall call) {

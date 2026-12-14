@@ -7,6 +7,7 @@ import dev.asf.agentexecution.api.ClaimedRun;
 import dev.asf.agentexecution.api.DefectsFound;
 import dev.asf.agentexecution.api.ModelCallUsage;
 import dev.asf.agentexecution.api.RunAccess;
+import dev.asf.agentexecution.api.RunCosts;
 import dev.asf.agentexecution.api.RunGrant;
 import dev.asf.agentexecution.api.RunQueue;
 import dev.asf.agentexecution.api.RunResult;
@@ -15,6 +16,9 @@ import dev.asf.agentexecution.api.UsageLedger;
 import dev.asf.agentexecution.client.HttpRunAccess;
 import dev.asf.agentexecution.client.HttpRunQueue;
 import dev.asf.agentexecution.client.HttpUsageLedger;
+import dev.asf.governance.api.BudgetCheck;
+import dev.asf.governance.api.BudgetGuard;
+import dev.asf.governance.client.HttpBudgetGuard;
 import dev.asf.orchestrator.dbos.WorkflowStarter;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
@@ -36,6 +40,10 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -45,6 +53,7 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Bean;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -115,10 +124,14 @@ class FirstSliceTest {
     @Autowired
     WorkItemApi workItems;
 
+    @Autowired
+    RunCosts costs;
+
     private RestClient http;
     private RunQueue runs;
     private RunAccess access;
     private UsageLedger ledger;
+    private BudgetGuard guard;
 
     @BeforeEach
     void client() {
@@ -126,6 +139,7 @@ class FirstSliceTest {
         runs = new HttpRunQueue(http);
         access = new HttpRunAccess(http);
         ledger = new HttpUsageLedger(http);
+        guard = new HttpBudgetGuard(http);
     }
 
     @Test
@@ -499,6 +513,160 @@ class FirstSliceTest {
         assertThat(report.total().calls()).isZero();
         assertThat(report.total().costUsd()).isEqualByComparingTo("0");
         assertThat(report.total().costComplete()).isTrue();
+    }
+
+    @Test
+    void addsUpTheCostOfARunAndItsWorkItem() {
+        var id = submit("Add up the cost");
+        var first = claim(id);
+        assertThat(costs.ofRun(first.runId()).orElseThrow())
+                .satisfies(cost -> {
+                    assertThat(cost.workItemId().value()).isEqualTo(id);
+                    assertThat(cost.run().costUsd()).isEqualByComparingTo("0");
+                    assertThat(cost.run().complete()).isTrue();
+                    assertThat(cost.workItem().costUsd()).isEqualByComparingTo("0");
+                });
+        ledger.record(call(first, attempt("claude-opus-5-5", 1, "0.25")));
+        awaitLeaseExpiry();
+        var retried = claim(id);
+        ledger.record(call(retried, attempt("claude-opus-5-5", 1, "0.5")));
+        runs.finish(retried.runId(), retried.attempt(), new RunResult.Succeeded("", ""));
+        var second = claim(id);
+        ledger.record(call(second, attempt("claude-opus-5-5", 1, "0.001"), attempt("some-fallback-model", 1, null)));
+
+        var implement = costs.ofRun(first.runId()).orElseThrow();
+        var test = costs.ofRun(second.runId()).orElseThrow();
+
+        assertThat(implement.run().costUsd()).isEqualByComparingTo("0.75");
+        assertThat(implement.run().complete()).isTrue();
+        assertThat(test.run().costUsd()).isEqualByComparingTo("0.001");
+        assertThat(test.run().complete()).isFalse();
+        assertThat(test.workItem().costUsd()).isEqualByComparingTo("0.751");
+        assertThat(test.workItem().complete()).isFalse();
+        assertThat(costs.ofWorkItem(new WorkItemId(id))).isEqualTo(test.workItem());
+        assertThat(costs.ofRun(new RunId(UUID.randomUUID()))).isEmpty();
+        runs.finish(second.runId(), second.attempt(), new RunResult.Succeeded("", ""));
+        awaitStatus(id, "DONE");
+    }
+
+    @Test
+    void reportsThatABudgetIsUsedUpOncePerRun() throws Exception {
+        var id = submit("Spend the budget");
+        var run = claim(id);
+        assertThat(guard.check(run.runId()).orElseThrow()).satisfies(check -> {
+            assertThat(check.runBudgetUsd()).isEqualByComparingTo("6");
+            assertThat(check.workItemBudgetUsd()).isEqualByComparingTo("40");
+            assertThat(check.runCostUsd()).isEqualByComparingTo("0");
+        });
+        assertThat(budgetsExceeded(run.runId())).isZero();
+        ledger.record(call(run, attempt("claude-opus-5-5", 1, "6")));
+
+        var start = new CountDownLatch(1);
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            var checks = IntStream.range(0, 2)
+                    .mapToObj(_ -> CompletableFuture.supplyAsync(
+                            () -> {
+                                awaitUninterruptibly(start);
+                                return guard.check(run.runId()).orElseThrow();
+                            },
+                            executor))
+                    .toList();
+            start.countDown();
+            for (var check : checks) {
+                assertThat(check.get().runCostUsd()).isEqualByComparingTo("6");
+            }
+        }
+
+        assertThat(budgetsExceeded(run.runId())).isEqualTo(1);
+        assertThat(jdbc.sql("""
+                        select payload ->> 'scope' from platform.outbox
+                        where type = 'BudgetExceeded' and payload -> 'runId' ->> 'value' = ?""")
+                        .param(run.runId().value().toString())
+                        .query(String.class)
+                        .single())
+                .isEqualTo("RUN");
+
+        assertThat(setBudget(id, "{\"workItemBudgetUsd\": 50, \"runBudgetUsd\": 8}").status()).isEqualTo(200);
+        assertThat(guard.check(run.runId()).orElseThrow()).satisfies(check -> {
+            assertThat(check.runBudgetUsd()).isEqualByComparingTo("8");
+            assertThat(check.workItemBudgetUsd()).isEqualByComparingTo("50");
+        });
+        runs.finish(run.runId(), run.attempt(), new RunResult.Failed("stop here"));
+        awaitStatus(id, "BLOCKED");
+    }
+
+    /** The example in the README is this answer. */
+    @Test
+    void showsTheBudgetAsTheReadmeDoes() {
+        var id = submit("Show the budget");
+        var run = claim(id);
+        guard.check(run.runId());
+        ledger.record(call(run, attempt("claude-opus-5-5", 1, "0.2322")));
+
+        var answer = http.get().uri("/work-items/{id}/budget", id).retrieve().body(String.class);
+
+        var json = JsonMapper.shared();
+        assertThat(json.readTree(answer)).isEqualTo(json.readTree("""
+                {
+                  "workItemBudgetUsd": 40,
+                  "runBudgetUsd": 6,
+                  "costUsd": 0.2322,
+                  "costComplete": true,
+                  "leftUsd": 39.7678
+                }
+                """));
+        runs.finish(run.runId(), run.attempt(), new RunResult.Failed("stop here"));
+        awaitStatus(id, "BLOCKED");
+    }
+
+    @Test
+    void refusesWrongBudgetRequests() {
+        var id = submit("Refuse wrong budgets");
+        var run = claim(id);
+        var unknown = UUID.randomUUID();
+
+        for (var body : List.of(
+                "{}",
+                "{\"workItemBudgetUsd\": 40}",
+                "{\"workItemBudgetUsd\": 40, \"runBudgetUsd\": 0}",
+                "{\"workItemBudgetUsd\": -1, \"runBudgetUsd\": 6}")) {
+            assertThat(setBudget(id, body).status()).as(body).isEqualTo(400);
+        }
+        assertThat(setBudget(unknown, "{\"workItemBudgetUsd\": 40, \"runBudgetUsd\": 6}").status())
+                .isEqualTo(404);
+        assertThat(reply(http.get().uri("/work-items/{id}/budget", unknown)).status()).isEqualTo(404);
+        assertThat(guard.check(new RunId(unknown))).isEmpty();
+        assertThat(jdbc.sql("select count(*) from governance.budget where work_item_id in (?, ?)")
+                        .params(id, unknown)
+                        .query(Long.class)
+                        .single())
+                .isZero();
+        runs.finish(run.runId(), run.attempt(), new RunResult.Failed("stop here"));
+        awaitStatus(id, "BLOCKED");
+    }
+
+    private Reply setBudget(UUID id, String body) {
+        return reply(http.put()
+                .uri("/work-items/{id}/budget", id)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(body));
+    }
+
+    private long budgetsExceeded(RunId runId) {
+        return jdbc.sql("""
+                        select count(*) from platform.outbox
+                        where type = 'BudgetExceeded' and payload -> 'runId' ->> 'value' = ?""")
+                .param(runId.value().toString())
+                .query(Long.class)
+                .single();
+    }
+
+    private static void awaitUninterruptibly(CountDownLatch latch) {
+        try {
+            latch.await();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     private UsageController.UsageResponse usage(UUID workItemId) {
