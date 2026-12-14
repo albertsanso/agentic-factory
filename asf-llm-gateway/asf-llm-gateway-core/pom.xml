@@ -23,6 +23,10 @@
       <artifactId>asf-agent-execution-api</artifactId>
     </dependency>
     <dependency>
+      <groupId>dev.asf</groupId>
+      <artifactId>asf-governance-api</artifactId>
+    </dependency>
+    <dependency>
       <groupId>org.slf4j</groupId>
       <artifactId>slf4j-api</artifactId>
     </dependency>

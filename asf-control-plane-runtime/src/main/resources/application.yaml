@@ -37,3 +37,7 @@ asf:
   # A worker renews the lease while it works; when it stops, another worker takes over after this time.
   run-lease: ${ASF_RUN_LEASE:60s}
   run-max-attempts: 3
+  # The budgets in US dollars of a work item and of each of its runs, unless a person sets others.
+  budget:
+    work-item-usd: ${ASF_WORK_ITEM_BUDGET_USD:40}
+    run-usd: ${ASF_RUN_BUDGET_USD:6}

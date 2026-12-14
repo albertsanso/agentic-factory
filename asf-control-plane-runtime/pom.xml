@@ -48,6 +48,14 @@
     </dependency>
     <dependency>
       <groupId>dev.asf</groupId>
+      <artifactId>asf-governance-persistence</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>dev.asf</groupId>
+      <artifactId>asf-governance-rest-api</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>dev.asf</groupId>
       <artifactId>asf-orchestrator-dbos</artifactId>
     </dependency>
     <dependency>
@@ -75,6 +83,11 @@
     <dependency>
       <groupId>dev.asf</groupId>
       <artifactId>asf-agent-execution-client</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>dev.asf</groupId>
+      <artifactId>asf-governance-client</artifactId>
       <scope>test</scope>
     </dependency>
     <dependency>

@@ -1,7 +1,9 @@
 package dev.asf.controlplane;
 
 import dev.asf.agentexecution.adapter.api.RunApiAdapter;
+import dev.asf.agentexecution.adapter.api.RunCostsAdapter;
 import dev.asf.agentexecution.api.RunApi;
+import dev.asf.agentexecution.api.RunCosts;
 import dev.asf.execution.api.SandboxApi;
 import dev.asf.execution.client.HttpSandboxClient;
 import dev.asf.workmanagement.adapter.api.WorkItemApiAdapter;
@@ -29,6 +31,11 @@ class ContextConfiguration {
     @Bean
     RunApi runApi(CommandBus commands, QueryBus queries) {
         return new RunApiAdapter(commands, queries);
+    }
+
+    @Bean
+    RunCosts runCosts(QueryBus queries) {
+        return new RunCostsAdapter(queries);
     }
 
     @Bean

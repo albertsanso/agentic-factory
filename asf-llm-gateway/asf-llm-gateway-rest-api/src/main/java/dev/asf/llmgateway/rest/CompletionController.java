@@ -2,6 +2,7 @@ package dev.asf.llmgateway.rest;
 
 import dev.asf.llmgateway.api.Completion;
 import dev.asf.llmgateway.api.CompletionRequest;
+import dev.asf.llmgateway.core.BudgetUsedUp;
 import dev.asf.llmgateway.core.ModelFailure;
 import dev.asf.llmgateway.core.application.completeconversation.CompleteConversationCommand;
 import dev.asf.llmgateway.core.domain.model.ModelAnswer;
@@ -29,6 +30,12 @@ public class CompletionController {
             throw new IllegalStateException(String.valueOf(response.getResponse()));
         }
         return Contract.completion((ModelAnswer) response.getResponse());
+    }
+
+    /** 402 tells the caller that only a person can help, by raising the budget. */
+    @ExceptionHandler
+    ProblemDetail onUsedUpBudget(BudgetUsedUp e) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.PAYMENT_REQUIRED, e.getMessage());
     }
 
     /** 503 tells the caller that a later retry may succeed. */

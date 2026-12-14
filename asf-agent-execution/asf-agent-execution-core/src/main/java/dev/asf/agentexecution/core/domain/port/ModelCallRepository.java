@@ -1,7 +1,9 @@
 package dev.asf.agentexecution.core.domain.port;
 
+import dev.asf.agentexecution.core.domain.model.Cost;
 import dev.asf.agentexecution.core.domain.model.ModelCall;
 import dev.asf.agentexecution.core.domain.model.UsageLine;
+import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
 import java.util.List;
 
@@ -12,6 +14,12 @@ public interface ModelCallRepository {
      * this ID is stored already.
      */
     void insertIfAbsent(ModelCall call);
+
+    /** Adds up every attempt of every call of the run. */
+    Cost costOfRun(RunId runId);
+
+    /** Adds up the calls of all runs of the work item. */
+    Cost costOfWorkItem(WorkItemId workItemId);
 
     /** Every run of the work item with its calls: oldest run first, then oldest call. */
     List<UsageLine> usage(WorkItemId workItemId);

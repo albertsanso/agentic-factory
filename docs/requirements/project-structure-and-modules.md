@@ -9,7 +9,7 @@ This document proposes a Maven multi-module structure on Java 25 for the factory
 1. **By function.** Each main project is one functional boundary: the seven bounded contexts of the domain model, plus the orchestrator, the agent worker, the two gateways, the execution plane and the channels.
 2. **By implementation role.** Inside each main project, submodules separate the contract (`api`), the business logic (`core`), the technical adapters (`rest-api`, `persistence`, `adapter-*`) and the deployable process (`runtime`).
 
-The complete structure has 16 top-level entries and 77 leaf modules, packaged into **six deployable processes**. Phase 1 of the roadmap needs 53 of those modules. A first slice of 37 modules is already implemented in this repository; see [First slice](#first-slice).
+The complete structure has 16 top-level entries and 77 leaf modules, packaged into **six deployable processes**. Phase 1 of the roadmap needs 53 of those modules. A first slice of 42 modules is already implemented in this repository; see [First slice](#first-slice).
 
 Three decisions shape everything else:
 
@@ -130,10 +130,10 @@ Event handlers need no module type. A handler is a use case in `core`; the runti
 ```
 asf-governance/
   asf-governance-api/           dev.asf.governance.api
-    BudgetApi, PolicyApi, GateApi, GateRequested, GateDecided, BudgetExceeded
+    BudgetGuard, PolicyApi, GateApi, GateRequested, GateDecided, BudgetExceeded
   asf-governance-core/          dev.asf.governance.core
     domain/                     Gate, Approval, Policy, RiskAssessment, Budget, AuditEvent
-    usecase/                    EvaluateGate, DecideGate, AssessRisk, CheckBudget, RecordUsage
+    usecase/                    EvaluateGate, DecideGate, AssessRisk, CheckBudget, SetBudget, FindBudget
     port/                       GateRepository, BudgetRepository, PolicyEngine, AuditLog
   asf-governance-persistence/   dev.asf.governance.persistence
   asf-governance-rest-api/      dev.asf.governance.rest
@@ -289,7 +289,7 @@ Types that several contexts need in their contracts, such as `WorkItemId`, `RunI
 | Module | Calls or consumes (`api`) | Reason |
 | --- | --- | --- |
 | `asf-project-workflow-core` | governance | Check overrides against mandatory gates (SD-7) |
-| `asf-governance-core` | project-workflow, agent-execution | Read gate rules; consume usage events for budgets |
+| `asf-governance-core` | project-workflow, agent-execution, work-management | Read gate rules; read what runs and work items cost, for budgets; find the work item of a budget |
 | `asf-agent-execution-core` | quality, execution | Promote an agent version only with a passing eval (SD-6); collect the changes when a run ends |
 | `asf-knowledge-core` | change-delivery | Re-index a repository after a merge |
 | `asf-work-management-adapter-classifier` | llm-gateway | Classify intents |
@@ -618,7 +618,7 @@ Some dependencies listed under [Dependencies between projects](#dependencies-bet
 
 ### First slice
 
-The first slice of phase 1 is implemented: 37 modules, packaged as five processes. An intent names a repository and goes through a Coder and a Tester agent to done. The agents read and change the code and run commands in a sandbox, and the result is a Git patch. They reach Claude only through the LLM gateway, and the sandbox only through the tool gateway.
+The first slice of phase 1 is implemented: 42 modules, packaged as five processes. An intent names a repository and goes through a Coder and a Tester agent to done. The agents read and change the code and run commands in a sandbox, and the result is a Git patch. They reach Claude only through the LLM gateway, and the sandbox only through the tool gateway.
 
 | Project | Modules present |
 | --- | --- |
@@ -626,6 +626,7 @@ The first slice of phase 1 is implemented: 37 modules, packaged as five processe
 | `asf-project-workflow` | api |
 | `asf-work-management` | api, core, adapter-api, persistence, rest-api |
 | `asf-agent-execution` | api, core, adapter-api, persistence, rest-api, client |
+| `asf-governance` | api, core, persistence, rest-api, client; budgets only |
 | `asf-orchestrator` | core, dbos |
 | `asf-llm-gateway` | api, core, rest-api, client, adapter-anthropic, runtime |
 | `asf-tool-gateway` | core, mcp-server, adapter-sandbox, runtime |
@@ -641,10 +642,11 @@ What is still simplified, to be replaced as phase 1 continues:
 - **Sandboxes have no network at all.** The image of a repository must already hold its dependencies. An egress proxy with an allow-list can relax this later.
 - **Stages pass a report and a patch, both stored with the run.** The artifact store will replace this. A patch can be up to 5 MB and must be valid UTF-8, apart from binary files.
 - **Long conversations are not compacted.** A run ends after 100 model calls, or when the context window is full.
-- **The LLM gateway only forwards and meters.** It holds the credentials, sets the model and effort for all roles, and reports the usage and cost of each call, which agent execution stores with the run. Redaction, budget checks and caching are missing.
+- **The LLM gateway only forwards and meters.** It holds the credentials, sets the model and effort for all roles, and reports the usage and cost of each call, which agent execution stores with the run. Before each call it checks the budgets with governance. Redaction and caching are missing.
 - **Agent definitions are a prompt and a tool list**, in `config/agents/<role>/`. Model and versions per role come with the agent registry.
 - **No authentication between processes**, apart from the run token for tools. They listen only on the local machine by default.
 - **Only the Tester sends work back.** Defects it finds return to the Coder for at most 3 rounds. A person can answer or retry blocked work, which runs the blocked stage again, and nothing checks who acts.
+- **Governance holds only budgets**, in US dollars, per work item and per run. There are no budgets per role or project, no limits on tokens or time, and nothing reacts to `BudgetExceeded`.
 - The workflow definition is hard-coded, and there are no gates or tracing.
 
 When Claude's safety classifiers decline a request, the gateway lets the API retry it on another Claude model (the server-side `fallbacks` option, in beta). `Completion.model` tells which model answered.

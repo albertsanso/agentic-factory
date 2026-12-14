@@ -41,7 +41,7 @@ class PlatformConfiguration {
     /** Each project owns a schema and its own migration history, so versions never collide. */
     @Bean
     FlywayMigrationStrategy migratePerSchema() {
-        return flyway -> List.of("platform", "work_management", "agent_execution").forEach(schema -> Flyway.configure()
+        return flyway -> List.of("platform", "work_management", "agent_execution", "governance").forEach(schema -> Flyway.configure()
                 .configuration(flyway.getConfiguration())
                 .schemas(schema)
                 .defaultSchema(schema)

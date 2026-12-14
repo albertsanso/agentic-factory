@@ -4,8 +4,10 @@ import dev.asf.agentexecution.core.SandboxCleaner;
 import dev.asf.agentexecution.core.application.cancelruns.CancelRunsCommandHandler;
 import dev.asf.agentexecution.core.application.claimrun.ClaimRunCommandHandler;
 import dev.asf.agentexecution.core.application.findchanges.FindChangesQueryHandler;
+import dev.asf.agentexecution.core.application.findruncost.FindRunCostQueryHandler;
 import dev.asf.agentexecution.core.application.findtokengrant.FindTokenGrantQueryHandler;
 import dev.asf.agentexecution.core.application.findusage.FindUsageQueryHandler;
+import dev.asf.agentexecution.core.application.findworkitemcost.FindWorkItemCostQueryHandler;
 import dev.asf.agentexecution.core.application.finishrun.FinishRunCommandHandler;
 import dev.asf.agentexecution.core.application.openworkspace.OpenWorkspaceCommandHandler;
 import dev.asf.agentexecution.core.application.recordmodelcall.RecordModelCallCommandHandler;
@@ -13,10 +15,17 @@ import dev.asf.agentexecution.core.application.renewlease.RenewLeaseCommandHandl
 import dev.asf.agentexecution.core.application.requestrun.RequestRunCommandHandler;
 import dev.asf.agentexecution.core.domain.port.ModelCallRepository;
 import dev.asf.agentexecution.core.domain.port.RunRepository;
+import dev.asf.agentexecution.api.RunCosts;
 import dev.asf.execution.api.SandboxApi;
+import dev.asf.governance.core.application.checkbudget.CheckBudgetCommandHandler;
+import dev.asf.governance.core.application.findbudget.FindBudgetQueryHandler;
+import dev.asf.governance.core.application.setbudget.SetBudgetCommandHandler;
+import dev.asf.governance.core.domain.model.BudgetAmounts;
+import dev.asf.governance.core.domain.port.BudgetRepository;
 import dev.asf.orchestrator.core.WorkflowInterpreter;
 import dev.asf.orchestrator.core.application.chooseaction.ChooseActionQueryHandler;
 import dev.asf.orchestrator.core.application.composeinstructions.ComposeInstructionsQueryHandler;
+import dev.asf.workmanagement.api.WorkItemApi;
 import dev.asf.workmanagement.core.application.answerworkitem.AnswerWorkItemCommandHandler;
 import dev.asf.workmanagement.core.application.blockworkitem.BlockWorkItemCommandHandler;
 import dev.asf.workmanagement.core.application.cancelworkitem.CancelWorkItemCommandHandler;
@@ -30,6 +39,7 @@ import dev.asf.workmanagement.core.application.retryworkitem.RetryWorkItemComman
 import dev.asf.workmanagement.core.application.rework.ReworkCommandHandler;
 import dev.asf.workmanagement.core.application.submitintent.SubmitIntentCommandHandler;
 import dev.asf.workmanagement.core.domain.port.WorkItemRepository;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
@@ -40,10 +50,23 @@ import org.albertsanso.commons.query.SynchronousQueryBus;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Lazy;
 
-/** Registers every handler of the contexts in this process. A message without a handler here fails when pushed. */
+/**
+ * Registers every handler of the contexts in this process. A message without a handler here fails when pushed.
+ *
+ * <p>Handlers that use another context get its interface lazily: the adapter behind it needs these buses.
+ */
 @Configuration
 class BusConfiguration {
+
+    /** Fails, so that the process does not start, if one of the two is not above zero. */
+    @Bean
+    BudgetAmounts defaultBudgets(
+            @Value("${asf.budget.work-item-usd}") BigDecimal workItemUsd,
+            @Value("${asf.budget.run-usd}") BigDecimal runUsd) {
+        return new BudgetAmounts(workItemUsd, runUsd);
+    }
 
     @Bean
     CommandBus commandBus(
@@ -52,6 +75,10 @@ class BusConfiguration {
             ModelCallRepository modelCalls,
             SandboxApi sandboxes,
             Clock clock,
+            BudgetRepository budgets,
+            @Lazy RunCosts costs,
+            @Lazy WorkItemApi workItemApi,
+            BudgetAmounts defaultBudgets,
             @Value("${asf.run-lease}") Duration lease,
             @Value("${asf.run-max-attempts}") int maxAttempts) {
         var cleaner = new SandboxCleaner(sandboxes);
@@ -72,7 +99,9 @@ class BusConfiguration {
                 new RenewLeaseCommandHandler(runs, clock, lease),
                 new OpenWorkspaceCommandHandler(runs),
                 new RecordModelCallCommandHandler(runs, modelCalls),
-                new FinishRunCommandHandler(runs, sandboxes, cleaner)));
+                new FinishRunCommandHandler(runs, sandboxes, cleaner),
+                new CheckBudgetCommandHandler(budgets, costs, defaultBudgets),
+                new SetBudgetCommandHandler(budgets, workItemApi)));
     }
 
     @Bean
@@ -82,14 +111,21 @@ class BusConfiguration {
             ModelCallRepository modelCalls,
             SandboxApi sandboxes,
             Clock clock,
-            WorkflowInterpreter interpreter) {
+            WorkflowInterpreter interpreter,
+            BudgetRepository budgets,
+            @Lazy RunCosts costs,
+            @Lazy WorkItemApi workItemApi,
+            BudgetAmounts defaultBudgets) {
         return new SynchronousQueryBus(List.of(
                 new FindWorkItemQueryHandler(workItems),
                 new FindRepositoriesQueryHandler(sandboxes),
                 new FindTokenGrantQueryHandler(runs, clock),
                 new FindChangesQueryHandler(runs),
                 new FindUsageQueryHandler(modelCalls),
+                new FindRunCostQueryHandler(runs, modelCalls),
+                new FindWorkItemCostQueryHandler(modelCalls),
                 new ChooseActionQueryHandler(interpreter),
-                new ComposeInstructionsQueryHandler()));
+                new ComposeInstructionsQueryHandler(),
+                new FindBudgetQueryHandler(budgets, costs, workItemApi, defaultBudgets)));
     }
 }

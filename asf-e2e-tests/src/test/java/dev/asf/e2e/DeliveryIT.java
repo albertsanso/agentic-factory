@@ -123,26 +123,86 @@ class DeliveryIT {
     }
 
     @Test
-    void theGatewayAnswersWithoutTheControlPlaneAndReportsTheUsageLater() throws Exception {
+    void theGatewayAnswersWithinTheBudgetWithoutTheControlPlaneAndReportsTheUsageLater() throws Exception {
         var item = submit("Count after an outage");
         awaitStatus(item, "DONE", 60);
-        var runId = awaitCalls(item, 6).path("runs").path(0).path("runId").asString();
+        var runId = awaitCalls(item, 6).path("runs").path(1).path("runId").asString();
+        // The run of the Tester cost two calls, so this leaves room for two and a half more.
+        setBudget(item, "30", "0.002");
+        // This check is what the gateway remembers of the run.
+        assertThat(complete(runId).path("outcome").asString()).isEqualTo("TOOL_CALLS");
+        awaitCalls(item, 7);
+        var reached = claude.requests.size();
 
         factory.kill(Service.CONTROL_PLANE);
         try {
             for (int call = 0; call < 2; call++) {
                 assertThat(complete(runId).path("outcome").asString()).isEqualTo("TOOL_CALLS");
             }
+            for (int call = 0; call < 2; call++) {
+                assertThat(statusOfCompletion(runId)).isEqualTo(503);
+            }
+            assertThat(claude.requests).hasSize(reached + 2);
             // Long enough for deliveries to fail.
             Thread.sleep(Duration.ofSeconds(3));
         } finally {
             factory.start(Service.CONTROL_PLANE);
         }
 
-        awaitCalls(item, 8);
+        awaitCalls(item, 9);
         Thread.sleep(Duration.ofSeconds(3));
-        assertThat(usage(item).path("total").path("calls").asInt()).isEqualTo(8);
-        assertThat(usage(item).path("total").path("costUsd").decimalValue()).isEqualByComparingTo(cost(8));
+        assertThat(usage(item).path("total").path("calls").asInt()).isEqualTo(9);
+        assertThat(usage(item).path("total").path("costUsd").decimalValue()).isEqualByComparingTo(cost(9));
+    }
+
+    @Test
+    void aWorkItemWithoutBudgetIsBlockedUntilItIsRaised() {
+        var item = submit("Spend more than allowed");
+        // Room for two calls and a part of the third, which is still made.
+        setBudget(item, "0.001", "5");
+
+        var reason = awaitStatus(item, "BLOCKED", 60).path("blockedReason").asString();
+
+        assertThat(reason)
+                .isEqualTo("Stage 'implement' failed: The budget of the work item is used up: "
+                        + "$0.00132 of $0.001 spent");
+        assertThat(callsFor("Spend more than allowed")).hasSize(3);
+        var budget = http.get().uri("/work-items/{id}/budget", item).retrieve().body(JsonNode.class);
+        assertThat(budget.path("costUsd").decimalValue()).isEqualByComparingTo(cost(3));
+        assertThat(budget.path("leftUsd").decimalValue()).isEqualByComparingTo("0");
+
+        retry(item);
+        awaitStatus(item, "BLOCKED", 60);
+        assertThat(callsFor("Spend more than allowed")).hasSize(3);
+
+        setBudget(item, "1", "5");
+        retry(item);
+        awaitStatus(item, "DONE", 90);
+        assertThat(callsFor("Spend more than allowed")).hasSize(9);
+    }
+
+    @Test
+    void workItemsGetTheDefaultBudgetsOfTheControlPlane() {
+        var item = submit("Work within the defaults");
+        awaitStatus(item, "DONE", 60);
+
+        var budget = http.get().uri("/work-items/{id}/budget", item).retrieve().body(JsonNode.class);
+
+        assertThat(budget.path("workItemBudgetUsd").decimalValue()).isEqualByComparingTo("30");
+        assertThat(budget.path("runBudgetUsd").decimalValue()).isEqualByComparingTo("5");
+    }
+
+    private static void setBudget(String item, String workItemUsd, String runUsd) {
+        http.put()
+                .uri("/work-items/{id}/budget", item)
+                .body(Map.of(
+                        "workItemBudgetUsd", new BigDecimal(workItemUsd), "runBudgetUsd", new BigDecimal(runUsd)))
+                .retrieve()
+                .toBodilessEntity();
+    }
+
+    private static void retry(String item) {
+        http.post().uri("/work-items/{id}/retry", item).retrieve().toBodilessEntity();
     }
 
     /** Ten input tokens at $4 and twenty output tokens at $20 per million. */
@@ -152,6 +212,14 @@ class DeliveryIT {
 
     /** One model call for a run, as its worker would make it. */
     private static JsonNode complete(String runId) {
+        return completion(runId).retrieve().body(JsonNode.class);
+    }
+
+    private static int statusOfCompletion(String runId) {
+        return completion(runId).exchange((_, response) -> response.getStatusCode().value());
+    }
+
+    private static RestClient.RequestHeadersSpec<?> completion(String runId) {
         return RestClient.create(factory.url(Service.LLM_GATEWAY))
                 .post()
                 .uri("/completions")
@@ -160,9 +228,7 @@ class DeliveryIT {
                         "system", "You are the Tester agent",
                         "conversation", List.of(Map.of("user", "Answer without the control plane")),
                         "tools", List.of(),
-                        "outputSchema", Map.of("type", "object")))
-                .retrieve()
-                .body(JsonNode.class);
+                        "outputSchema", Map.of("type", "object")));
     }
 
     private static JsonNode usage(String item) {

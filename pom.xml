@@ -12,6 +12,7 @@
     <module>asf-project-workflow</module>
     <module>asf-work-management</module>
     <module>asf-agent-execution</module>
+    <module>asf-governance</module>
     <module>asf-orchestrator</module>
     <module>asf-llm-gateway</module>
     <module>asf-execution</module>
@@ -124,6 +125,31 @@
       <dependency>
         <groupId>dev.asf</groupId>
         <artifactId>asf-agent-execution-persistence</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.asf</groupId>
+        <artifactId>asf-governance-api</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.asf</groupId>
+        <artifactId>asf-governance-core</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.asf</groupId>
+        <artifactId>asf-governance-persistence</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.asf</groupId>
+        <artifactId>asf-governance-rest-api</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.asf</groupId>
+        <artifactId>asf-governance-client</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>
