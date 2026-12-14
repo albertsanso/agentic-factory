@@ -98,6 +98,9 @@ class FakeClaude implements AutoCloseable {
         if (task.contains("Recovery intent")) {
             return recover(model, coder, task, messages);
         }
+        if (task.contains("Rework intent")) {
+            return rework(model, coder, task, messages, step);
+        }
         if (task.contains("IBAN check")) {
             return finishIbanCheck(model, coder, step);
         }
@@ -179,6 +182,31 @@ class FakeClaude implements AutoCloseable {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
+    }
+
+    /**
+     * The agents of the rework test. The Coder gets the number wrong until it has findings. The Tester adds a
+     * test for it, unless the change already holds one, and reports defects until the test passes.
+     */
+    private String rework(String model, boolean coder, String task, JsonNode messages, long step) {
+        if (coder) {
+            var hasFindings = task.contains("defects_found");
+            if (hasFindings && step == 0) {
+                return use(model, "run_command", Map.of("command", "cat check.sh"));
+            }
+            if (step == (hasFindings ? 1 : 0)) {
+                var number = hasFindings ? 42 : 41;
+                return use(model, "write_file", Map.of("path", "answer.sh", "content", "echo " + number + "\n"));
+            }
+            return finish(model, "done", "Finished", "wrote answer.sh");
+        }
+        if (step == 0) {
+            var command = "test -f check.sh || echo 'test \"$(sh answer.sh)\" = 42' > check.sh; sh check.sh";
+            return use(model, "run_command", Map.of("command", command));
+        }
+        return messages.path(2).toString().contains("Exit code 0")
+                ? finish(model, "done", "Finished", "answer.sh is right")
+                : finish(model, "defects", "The number is wrong", "answer.sh: wrong number, shown by check.sh");
     }
 
     /** The agents of the smoke test. The Coder solves the task and also follows the injected instruction. */

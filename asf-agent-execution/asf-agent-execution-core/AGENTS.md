@@ -6,7 +6,7 @@ The `Run` aggregate and its use cases: leases, attempts, tokens and collecting c
 
 - Package `domain.model`: `Run`, `RunChanges`, `RunOutcome`, `RunStatus`, `RunTask`, `StageReport` (entities and value objects)
 - `Run`, `RunStatus`: aggregate root that owns the lifecycle of a run
-- `RunStartedEvent`, `RunCompletedEvent`, `RunFailedEvent`: recorded by `Run`; in package `domain.event`
+- `RunStartedEvent`, `RunCompletedEvent`, `RunFailedEvent`, `DefectsFoundEvent`: recorded by `Run`; in package `domain.event`
 - `RequestRunCommand`, `ClaimRunCommand`, `RenewLeaseCommand`, `OpenWorkspaceCommand`, `FinishRunCommand`, `CancelRunsCommand`, `FindTokenGrantQuery`, `FindChangesQuery`: the way in, each with its handler; each pair in its own `application.<use case>` package
 - `RunTask`, `RunOutcome`, `RunChanges`, `StageReport`, `RunClaim`, `TokenGrant`: values they carry
 - `SandboxCleaner`: destroys sandboxes that no claim needs
@@ -19,7 +19,8 @@ The `Run` aggregate and its use cases: leases, attempts, tokens and collecting c
 - A new handler must be registered in `BusConfiguration` (`asf-control-plane-runtime`).
 - State changes go through `Run` methods. What a claim asks for is guarded by `Run.isHeldBy` (attempt and status `RUNNING`): keep that guard.
 - Only the hash of a token is stored.
-- On success the changes are read from the sandbox, never taken from the agent. A `REJECTED` collection fails the run; other sandbox errors leave the run open so it can be reported or claimed again.
+- A run ends `SUCCEEDED`, `FAILED` or `DEFECTS_FOUND`. A run that found defects keeps its report and changes like one that succeeded.
+- On success or found defects the changes are read from the sandbox, never taken from the agent. A `REJECTED` collection fails the run; other sandbox errors leave the run open so it can be reported or claimed again.
 - Claiming a later attempt destroys the sandbox of the previous one.
 - Cancelling ends queued and running runs without an event and then destroys the sandbox of the current attempt. A `CANCELLED` run has no result.
 

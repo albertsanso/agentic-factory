@@ -407,7 +407,7 @@ Each event is a record in the `api` module of the project whose state it describ
 | Module | Events |
 | --- | --- |
 | `asf-work-management-api` | IntentReceived, PlanCreated, RequirementChanged, IterationPlanned, IterationStarted, IterationClosed |
-| `asf-agent-execution-api` | RunStarted, RunCompleted, RunFailed |
+| `asf-agent-execution-api` | RunStarted, RunCompleted, RunFailed, DefectsFound |
 | `asf-governance-api` | SpecApproved, GateRequested, GateDecided, BudgetExceeded |
 | `asf-change-delivery-api` | ChangeSetProposed, PullRequestOpened, PullRequestMerged, DeploymentCompleted |
 | `asf-project-workflow-api` | WorkflowDefinitionPublished |
@@ -644,7 +644,7 @@ What is still simplified, to be replaced as phase 1 continues:
 - **The LLM gateway only forwards.** It holds the credentials, sets the model and effort for all roles, and logs token usage. Redaction, budget checks, caching and usage events are missing.
 - **Agent definitions are a prompt and a tool list**, in `config/agents/<role>/`. Model and versions per role come with the agent registry.
 - **No authentication between processes**, apart from the run token for tools. They listen only on the local machine by default.
-- **Blocked work goes back to the same stage.** A person can answer or retry it, but there is no way back to an earlier stage, and no check of who acts.
+- **Only the Tester sends work back.** Defects it finds return to the Coder for at most 3 rounds. A person can answer or retry blocked work, which runs the blocked stage again, and nothing checks who acts.
 - The workflow definition is hard-coded, and there are no gates or tracing.
 
 When Claude's safety classifiers decline a request, the gateway lets the API retry it on another Claude model (the server-side `fallbacks` option, in beta). `Completion.model` tells which model answered.

@@ -19,6 +19,12 @@ public interface WorkItemApi {
      */
     boolean enterStage(WorkItemId id, String stage, RunId runId, RunId after);
 
+    /**
+     * As {@link #enterStage}, for the return to the earlier stage {@code stage} because the run {@code after}
+     * found defects. It counts one rework round when the work item accepts {@code runId}.
+     */
+    boolean rework(WorkItemId id, String stage, RunId runId, RunId after);
+
     void complete(WorkItemId id, RunId runId);
 
     void block(WorkItemId id, RunId runId, String reason);

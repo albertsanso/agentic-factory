@@ -275,6 +275,74 @@ class WorkItemTest {
     }
 
     @Test
+    void aRepeatedReworkCountsOnceAndGivesTheSameAnswer() {
+        var workItem = waiting("test", FIRST);
+
+        assertTrue(workItem.rework("implement", SECOND, FIRST));
+        assertTrue(workItem.rework("implement", SECOND, FIRST));
+
+        assertEquals(1, workItem.reworkRounds());
+        assertEquals("implement", workItem.stage());
+        assertEquals(SECOND, workItem.runId());
+    }
+
+    @Test
+    void aLateReworkIsIgnored() {
+        var workItem = waiting("test", SECOND);
+
+        assertFalse(workItem.rework("implement", THIRD, FIRST));
+
+        assertEquals(0, workItem.reworkRounds());
+        assertEquals("test", workItem.stage());
+        assertEquals(SECOND, workItem.runId());
+    }
+
+    @Test
+    void reworkDuringAPauseKeepsTheStageAndCountsTheRoundOnce() {
+        var workItem = waiting("test", FIRST);
+        workItem.pause();
+
+        assertFalse(workItem.rework("implement", SECOND, FIRST));
+        assertFalse(workItem.rework("implement", SECOND, FIRST));
+        assertEquals("implement", workItem.dueStage());
+        assertEquals("test", workItem.stage());
+        assertEquals(1, workItem.reworkRounds());
+        workItem.resume();
+
+        assertEquals("implement", workItem.stage());
+        assertEquals(1, workItem.reworkRounds());
+        assertFalse(workItem.rework("implement", SECOND, FIRST));
+        assertEquals(1, workItem.reworkRounds());
+    }
+
+    @Test
+    void aCancelledWorkItemAcceptsNoRework() {
+        var workItem = waiting("test", FIRST);
+        workItem.cancel();
+
+        assertFalse(workItem.rework("implement", SECOND, FIRST));
+
+        assertEquals(WorkItemStatus.CANCELLED, workItem.status());
+        assertEquals(0, workItem.reworkRounds());
+    }
+
+    @Test
+    void aRetryAndAnAnswerAllowTheFullNumberOfRoundsAgain() {
+        var retried = waiting("test", FIRST);
+        retried.rework("implement", SECOND, FIRST);
+        retried.block(SECOND, "stuck");
+        var answered = waiting("test", FIRST);
+        answered.rework("implement", SECOND, FIRST);
+        answered.block(SECOND, "stuck");
+
+        retried.retry();
+        answered.answer("Try the other way");
+
+        assertEquals(0, retried.reworkRounds());
+        assertEquals(0, answered.reworkRounds());
+    }
+
+    @Test
     void anIntentNeedsEveryField() {
         assertThrows(
                 IllegalArgumentException.class, () -> Intent.createNew("api", "requester", " ", "text", Instant.EPOCH));
@@ -293,6 +361,7 @@ class WorkItemTest {
                 blockedReason,
                 null,
                 null,
+                0,
                 List.of());
     }
 
@@ -307,6 +376,7 @@ class WorkItemTest {
                 null,
                 run,
                 null,
+                0,
                 List.of());
     }
 }

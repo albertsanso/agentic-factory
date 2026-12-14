@@ -22,7 +22,8 @@ final class Contract {
                 new AgentTask(
                         task.workItemId(), task.stage(), task.agentRole(), task.repository(), task.instructions()),
                 claim.previous().stream()
-                        .map(report -> new StageOutput(report.stage(), report.agentRole(), report.output()))
+                        .map(report -> new StageOutput(
+                                report.stage(), report.agentRole(), report.output(), report.defectsFound()))
                         .toList(),
                 claim.lease());
     }

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import dev.asf.agentexecution.api.ClaimedRun;
+import dev.asf.agentexecution.api.DefectsFound;
 import dev.asf.agentexecution.api.RunAccess;
 import dev.asf.agentexecution.api.RunGrant;
 import dev.asf.agentexecution.api.RunQueue;
@@ -171,7 +172,7 @@ class FirstSliceTest {
         runs.finish(implement.runId(), implement.attempt(), new RunResult.Succeeded("Wrote it", "class Health {}"));
 
         var test = claim(id);
-        assertThat(test.previous()).containsExactly(new StageOutput("implement", "coder", "class Health {}"));
+        assertThat(test.previous()).containsExactly(new StageOutput("implement", "coder", "class Health {}", false));
         runs.finish(test.runId(), test.attempt(), new RunResult.Succeeded("Checked it", "ok"));
 
         assertThat(awaitStatus(id, "DONE").stage()).isEqualTo("test");
@@ -210,6 +211,126 @@ class FirstSliceTest {
         runs.finish(run.runId(), run.attempt(), new RunResult.Failed("Which service?"));
 
         assertThat(awaitStatus(id, "BLOCKED").blockedReason()).isEqualTo("Stage 'implement' failed: Which service?");
+    }
+
+    @Test
+    void storesARunThatReportsDefectsWithItsFindings() {
+        var id = submit("Report a defect");
+        var implement = claim(id);
+        runs.finish(implement.runId(), implement.attempt(), new RunResult.Succeeded("Wrote it", "class Health {}"));
+        var test = claim(id);
+        // Holds the rework back, so that no run is left in the queue for another test.
+        act(id, "pause");
+
+        runs.finish(test.runId(), test.attempt(), new RunResult.DefectsFound("It is wrong", "No status code"));
+
+        assertThat(jdbc.sql("select status, result, output from agent_execution.run where id = ?")
+                        .param(test.runId().value())
+                        .query()
+                        .singleRow())
+                .containsEntry("status", "DEFECTS_FOUND")
+                .containsEntry("result", "It is wrong")
+                .containsEntry("output", "No status code");
+        act(id, "cancel");
+        awaitStatus(id, "CANCELLED");
+    }
+
+    @Test
+    void returnsDefectsToTheCoderUntilTheRoundsAreUsedUpAndAgainAfterAnAnswer() {
+        var id = submit("Add a health endpoint");
+        succeed(claim(id), "first attempt");
+
+        var test = claim(id);
+        findDefects(test, "defect 1");
+
+        var rework = claim(id);
+        assertThat(rework.task().stage()).isEqualTo("implement");
+        assertThat(rework.task().agentRole()).isEqualTo("coder");
+        assertThat(rework.previous())
+                .containsExactly(
+                        new StageOutput("implement", "coder", "first attempt", false),
+                        new StageOutput("test", "tester", "defect 1", true));
+        redeliverDefects(id, test.runId(), "defect 1");
+        succeed(rework, "second attempt");
+
+        var again = claim(id);
+        assertThat(again.task().stage()).isEqualTo("test");
+        assertThat(again.previous())
+                .extracting(StageOutput::output)
+                .containsExactly("first attempt", "defect 1", "second attempt");
+        assertThat(reworkRounds(id)).isEqualTo(1);
+        findDefects(again, "defect 2");
+        for (int round = 2; round <= 3; round++) {
+            succeed(claim(id), "attempt " + (round + 1));
+            findDefects(claim(id), "defect " + (round + 1));
+        }
+
+        assertThat(awaitStatus(id, "BLOCKED").blockedReason())
+                .isEqualTo("Stage 'test' still found defects after 3 rework rounds:\n\ndefect 4");
+        assertThat(runStatuses(id)).hasSize(8);
+
+        act(id, "answer", new AnswerRequest("Return 204"));
+        var answered = claim(id);
+        assertThat(answered.task().stage()).isEqualTo("test");
+        assertThat(reworkRounds(id)).isZero();
+        findDefects(answered, "defect 5");
+
+        var coder = claim(id);
+        assertThat(coder.task().stage()).isEqualTo("implement");
+        assertThat(coder.task().instructions()).contains("defect 4", "Return 204");
+        assertThat(coder.previous()).last().isEqualTo(new StageOutput("test", "tester", "defect 5", true));
+        assertThat(reworkRounds(id)).isEqualTo(1);
+        succeed(coder, "done at last");
+        succeed(claim(id), "ok");
+        awaitStatus(id, "DONE");
+    }
+
+    @Test
+    void holdsTheReworkBackWhileTheWorkItemIsPaused() {
+        var id = submit("Pause during the check");
+        succeed(claim(id), "first attempt");
+        var test = claim(id);
+        act(id, "pause");
+
+        findDefects(test, "defect");
+
+        awaitDueStage(id);
+        assertThat(runs.claim()).isEmpty();
+        awaitStatus(id, "PAUSED");
+        act(id, "resume");
+        var rework = claim(id);
+        assertThat(rework.task().stage()).isEqualTo("implement");
+        assertThat(rework.previous()).last().isEqualTo(new StageOutput("test", "tester", "defect", true));
+        assertThat(reworkRounds(id)).isEqualTo(1);
+        succeed(rework, "second attempt");
+        succeed(claim(id), "ok");
+        awaitStatus(id, "DONE");
+    }
+
+    private void succeed(ClaimedRun run, String output) {
+        runs.finish(run.runId(), run.attempt(), new RunResult.Succeeded("", output));
+    }
+
+    private void findDefects(ClaimedRun run, String findings) {
+        runs.finish(run.runId(), run.attempt(), new RunResult.DefectsFound("It is wrong", findings));
+    }
+
+    private void redeliverDefects(UUID workItemId, RunId runId, String findings) {
+        var eventId = jdbc.sql("""
+                        select event_id from platform.outbox
+                        where type = 'DefectsFound' and payload -> 'runId' ->> 'value' = ?""")
+                .param(runId.value().toString())
+                .query(UUID.class)
+                .single();
+
+        starter.on(eventId, new DefectsFound(runId, new WorkItemId(workItemId), "test", findings));
+    }
+
+    private int reworkRounds(UUID workItemId) {
+        return jdbc.sql("select rework_rounds from work_management.work_item where id = ?")
+                .param(workItemId)
+                .query(Integer.class)
+                .single();
     }
 
     @Test
@@ -282,7 +403,7 @@ class FirstSliceTest {
         var test = claim(id);
         assertThat(test.runId()).isNotEqualTo(failed.runId());
         assertThat(test.task().stage()).isEqualTo("test");
-        assertThat(test.previous()).containsExactly(new StageOutput("implement", "coder", "class Health {}"));
+        assertThat(test.previous()).containsExactly(new StageOutput("implement", "coder", "class Health {}", false));
 
         workItems.block(new WorkItemId(id), failed.runId(), "Stage 'test' failed: outage, delivered again");
 
@@ -384,7 +505,7 @@ class FirstSliceTest {
 
         var test = claim(id);
         assertThat(test.task().stage()).isEqualTo("test");
-        assertThat(test.previous()).containsExactly(new StageOutput("implement", "coder", "class Health {}"));
+        assertThat(test.previous()).containsExactly(new StageOutput("implement", "coder", "class Health {}", false));
         runs.finish(test.runId(), test.attempt(), new RunResult.Succeeded("", ""));
         awaitStatus(id, "DONE");
         var cancelled = act(id, "cancel");

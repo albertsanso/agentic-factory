@@ -4,7 +4,7 @@ HTTP side of the run interfaces, plus the patch download.
 
 ## Contents
 
-- `RunController`: `/runs/claim`, lease, `succeeded`, `failed`
+- `RunController`: `/runs/claim`, lease, `succeeded`, `failed`, `defects-found`
 - `RunAccessController`: `POST /run-grants`, workspace
 - `ChangesController`: `GET /work-items/{id}/changes` with `X-Base-Commit`
 - `Contract`: translates answers to the types in `api`

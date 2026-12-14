@@ -10,6 +10,7 @@ import dev.asf.workmanagement.core.application.blockworkitem.BlockWorkItemComman
 import dev.asf.workmanagement.core.application.completeworkitem.CompleteWorkItemCommand;
 import dev.asf.workmanagement.core.application.enterstage.EnterStageCommand;
 import dev.asf.workmanagement.core.application.findworkitem.FindWorkItemQuery;
+import dev.asf.workmanagement.core.application.rework.ReworkCommand;
 import java.util.Optional;
 import org.albertsanso.commons.command.CommandBus;
 import org.albertsanso.commons.command.DomainCommand;
@@ -36,6 +37,11 @@ public class WorkItemApiAdapter implements WorkItemApi {
     @Override
     public boolean enterStage(WorkItemId id, String stage, RunId runId, RunId after) {
         return (Boolean) push(new EnterStageCommand(id, stage, runId, after));
+    }
+
+    @Override
+    public boolean rework(WorkItemId id, String stage, RunId runId, RunId after) {
+        return (Boolean) push(new ReworkCommand(id, stage, runId, after));
     }
 
     @Override
@@ -66,6 +72,7 @@ public class WorkItemApiAdapter implements WorkItemApi {
                 workItem.blockedReason(),
                 workItem.clarifications().stream()
                         .map(c -> new WorkItemView.Clarification(c.stage(), c.question(), c.answer()))
-                        .toList());
+                        .toList(),
+                workItem.reworkRounds());
     }
 }

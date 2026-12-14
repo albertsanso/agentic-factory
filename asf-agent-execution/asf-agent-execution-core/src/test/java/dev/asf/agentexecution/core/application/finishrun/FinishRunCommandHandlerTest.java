@@ -36,6 +36,7 @@ class FinishRunCommandHandlerTest {
 
     private static final RunId RUN = new RunId(new UUID(0, 1));
     private static final RunOutcome SUCCESS = new RunOutcome.Succeeded("s", "o");
+    private static final RunOutcome DEFECTS = new RunOutcome.DefectsFound("s", "findings");
 
     private final FakeRepository repository = new FakeRepository();
     private final FakeSandboxes sandboxes = new FakeSandboxes();
@@ -67,6 +68,36 @@ class FinishRunCommandHandlerTest {
         sandboxes.failure = new SandboxException(Reason.REJECTED, "too large");
 
         handler.handle(new FinishRunCommand(RUN, 1, SUCCESS));
+
+        assertEquals(new RunOutcome.Failed("too large"), repository.run.result());
+        assertNull(repository.run.changes());
+    }
+
+    @Test
+    void storesTheChangesOfARunThatFoundDefects() {
+        sandboxes.changes = Optional.of(new ChangeSet("abc", "diff"));
+
+        handler.handle(new FinishRunCommand(RUN, 1, DEFECTS));
+
+        assertEquals(DEFECTS, repository.run.result());
+        assertEquals(new RunChanges("abc", "diff"), repository.run.changes());
+        assertTrue(sandboxes.destroyed);
+    }
+
+    @Test
+    void keepsTheRunThatFoundDefectsOpenWhenTheSandboxIsLost() {
+        sandboxes.changes = Optional.empty();
+
+        assertThrows(SandboxException.class, () -> handler.handle(new FinishRunCommand(RUN, 1, DEFECTS)));
+
+        assertNull(repository.run.result());
+    }
+
+    @Test
+    void failsTheRunThatFoundDefectsWhenTheChangesCannotBeUsed() {
+        sandboxes.failure = new SandboxException(Reason.REJECTED, "too large");
+
+        handler.handle(new FinishRunCommand(RUN, 1, DEFECTS));
 
         assertEquals(new RunOutcome.Failed("too large"), repository.run.result());
         assertNull(repository.run.changes());

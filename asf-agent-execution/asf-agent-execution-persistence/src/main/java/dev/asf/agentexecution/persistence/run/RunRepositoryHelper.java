@@ -57,14 +57,16 @@ interface RunRepositoryHelper extends JpaRepository<RunJPA, UUID> {
     List<RunJPA> findUnfinishedForUpdate(UUID workItemId);
 
     @Query("""
-            select new dev.asf.agentexecution.core.domain.model.StageReport(r.stage, r.agentRole, r.output) from RunJPA r
-            where r.workItemId = :workItemId and r.status = SUCCEEDED
+            select new dev.asf.agentexecution.core.domain.model.StageReport(
+                r.stage, r.agentRole, r.output, case when r.status = DEFECTS_FOUND then true else false end)
+            from RunJPA r
+            where r.workItemId = :workItemId and r.status in (SUCCEEDED, DEFECTS_FOUND)
             order by r.requestedAt""")
     List<StageReport> findOutputs(UUID workItemId);
 
     @Query("""
             select new dev.asf.agentexecution.core.domain.model.RunChanges(r.baseCommit, r.patch) from RunJPA r
-            where r.workItemId = :workItemId and r.status = SUCCEEDED and r.patch is not null
+            where r.workItemId = :workItemId and r.status in (SUCCEEDED, DEFECTS_FOUND) and r.patch is not null
             order by r.requestedAt desc limit 1""")
     Optional<RunChanges> findLatestChanges(UUID workItemId);
 }

@@ -37,6 +37,7 @@ public class HttpRunQueue implements RunQueue {
                 switch (result) {
                     case RunResult.Succeeded _ -> "succeeded";
                     case RunResult.Failed _ -> "failed";
+                    case RunResult.DefectsFound _ -> "defects-found";
                 };
         http.post()
                 .uri("/runs/{id}/attempts/{attempt}/{outcome}", runId, attempt, outcome)

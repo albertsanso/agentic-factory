@@ -1,5 +1,6 @@
 package dev.asf.agentexecution.core.domain.model;
 
+import dev.asf.agentexecution.core.domain.event.DefectsFoundEvent;
 import dev.asf.agentexecution.core.domain.event.RunCompletedEvent;
 import dev.asf.agentexecution.core.domain.event.RunFailedEvent;
 import dev.asf.agentexecution.core.domain.event.RunStartedEvent;
@@ -115,6 +116,30 @@ class RunTest {
         assertEquals(RunStatus.FAILED, run.status());
         var event = assertInstanceOf(RunFailedEvent.class, run.getEvents().getLast());
         assertEquals("Which service?", event.reason());
+    }
+
+    @Test
+    void defectsEndTheRunAndKeepTheFindingsAndTheChanges() {
+        claim(NOW);
+        var outcome = new RunOutcome.DefectsFound("Wrong", "findings");
+        var changes = new RunChanges("abc", "diff");
+
+        assertTrue(run.finish(1, outcome, changes));
+
+        assertEquals(RunStatus.DEFECTS_FOUND, run.status());
+        assertEquals(outcome, run.result());
+        assertEquals(changes, run.changes());
+        assertNull(run.leaseUntil());
+        var event = assertInstanceOf(DefectsFoundEvent.class, run.getEvents().getLast());
+        assertEquals(run.id(), event.runId());
+        assertEquals("implement", event.stage());
+        assertEquals("findings", event.findings());
+        assertEquals(2, run.getEvents().size());
+
+        assertFalse(run.finish(1, new RunOutcome.Succeeded("late", "stale"), null));
+        assertFalse(run.cancel());
+        assertEquals(outcome, run.result());
+        assertEquals(2, run.getEvents().size());
     }
 
     @Test

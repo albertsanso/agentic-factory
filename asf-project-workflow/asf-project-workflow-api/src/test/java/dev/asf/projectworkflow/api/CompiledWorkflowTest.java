@@ -1,0 +1,40 @@
+package dev.asf.projectworkflow.api;
+
+import dev.asf.projectworkflow.api.CompiledWorkflow.Rework;
+import dev.asf.projectworkflow.api.CompiledWorkflow.Stage;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+class CompiledWorkflowTest {
+
+    private static final Stage IMPLEMENT = new Stage("implement", "coder");
+
+    @Test
+    void aStageMayReturnToAnEarlierOne() {
+        assertDoesNotThrow(() -> workflow(IMPLEMENT, testReturningTo("implement", 1)));
+    }
+
+    @Test
+    void rejectsReworkOfAStageThatIsNotEarlier() {
+        assertThrows(IllegalArgumentException.class, () -> workflow(IMPLEMENT, testReturningTo("deploy", 3)));
+        assertThrows(IllegalArgumentException.class, () -> workflow(IMPLEMENT, testReturningTo("test", 3)));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> workflow(new Stage("implement", "coder", new Rework("test", 3)), new Stage("test", "tester")));
+    }
+
+    @Test
+    void rejectsALimitBelowOne() {
+        assertThrows(IllegalArgumentException.class, () -> workflow(IMPLEMENT, testReturningTo("implement", 0)));
+    }
+
+    private static Stage testReturningTo(String stage, int maxRounds) {
+        return new Stage("test", "tester", new Rework(stage, maxRounds));
+    }
+
+    private static CompiledWorkflow workflow(Stage... stages) {
+        return new CompiledWorkflow("simple", "1.0.0", List.of(stages));
+    }
+}

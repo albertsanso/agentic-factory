@@ -54,6 +54,18 @@ public class DeliveryWorkflow {
         perform(new Trigger.StageFailed(stage, reason), runId(eventId), runId(runId), workItemId);
     }
 
+    /**
+     * The count of rounds is read in a step of its own: a repeated workflow then decides with the count from
+     * before its own {@code rework}.
+     */
+    @Workflow(name = "defectsFound")
+    public void defectsFound(String eventId, String workItemId, String stage, String findings, String runId) {
+        var id = WorkItemId.parse(workItemId);
+        int roundsUsed = dbos.runStep(
+                () -> workItems.find(id).orElseThrow().reworkRounds(), options("countReworkRounds"));
+        perform(new Trigger.DefectsFound(stage, findings, roundsUsed), runId(eventId), runId(runId), workItemId);
+    }
+
     /** The work item already waits for {@code runId}, which the event of the person's action names. */
     @Workflow(name = "stageRequested")
     public void stageRequested(String eventId, String workItemId, String stage, String runId) {
@@ -77,6 +89,13 @@ public class DeliveryWorkflow {
             case Action.StartStage(var stage) -> {
                 boolean mayRequest = dbos.runStep(
                         () -> workItems.enterStage(id, stage.id(), newRun, run), options("enterStage"));
+                if (mayRequest) {
+                    step("requestRun", () -> requestRun(id, stage, newRun));
+                }
+            }
+            case Action.Rework(var stage) -> {
+                boolean mayRequest = dbos.runStep(
+                        () -> workItems.rework(id, stage.id(), newRun, run), options("rework"));
                 if (mayRequest) {
                     step("requestRun", () -> requestRun(id, stage, newRun));
                 }

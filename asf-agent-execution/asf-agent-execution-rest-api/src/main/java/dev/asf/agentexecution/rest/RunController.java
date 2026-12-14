@@ -58,6 +58,13 @@ public class RunController {
         finish(id, attempt, new RunOutcome.Failed(result.reason()));
     }
 
+    @PostMapping("/{id}/attempts/{attempt}/defects-found")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void defectsFound(
+            @PathVariable UUID id, @PathVariable int attempt, @RequestBody RunResult.DefectsFound result) {
+        finish(id, attempt, new RunOutcome.DefectsFound(result.summary(), result.findings()));
+    }
+
     private void finish(UUID id, int attempt, RunOutcome outcome) {
         var response = commands.push(new FinishRunCommand(new RunId(id), attempt, outcome));
         if (!response.isSuccess()) {

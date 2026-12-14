@@ -1,5 +1,6 @@
 package dev.asf.orchestrator.dbos;
 
+import dev.asf.agentexecution.api.DefectsFound;
 import dev.asf.agentexecution.api.RunCompleted;
 import dev.asf.agentexecution.api.RunFailed;
 import dev.asf.workmanagement.api.IntentReceived;
@@ -36,6 +37,15 @@ public class WorkflowStarter {
                 event.workItemId().toString(),
                 event.stage(),
                 event.reason(),
+                event.runId().value().toString()));
+    }
+
+    public void on(UUID eventId, DefectsFound event) {
+        start(eventId, id -> delivery.defectsFound(
+                id,
+                event.workItemId().toString(),
+                event.stage(),
+                event.findings(),
                 event.runId().value().toString()));
     }
 

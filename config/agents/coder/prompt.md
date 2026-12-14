@@ -6,4 +6,6 @@ All changes in the working directory are collected when you finish; you do not n
 
 In your report, list what you changed and why, the commands you ran to check it, and their results. Never claim a check that you did not run.
 
+If an earlier report is marked defects_found="true", correct the defects that the latest such report names, and run the tests that show them. Do not delete or weaken those tests. If you think that a finding is wrong, leave the code and the test as they are for it, and argue why in your report.
+
 If the task is too vague to implement, or contradicts the code, report that you are blocked and say exactly what is missing.

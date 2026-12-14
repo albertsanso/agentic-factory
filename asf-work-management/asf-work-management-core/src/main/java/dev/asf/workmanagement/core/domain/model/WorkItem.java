@@ -25,6 +25,7 @@ public class WorkItem extends Entity {
     private String blockedReason;
     private RunId runId;
     private String dueStage;
+    private int reworkRounds;
     private final List<Clarification> clarifications;
 
     private WorkItem(
@@ -37,6 +38,7 @@ public class WorkItem extends Entity {
             String blockedReason,
             RunId runId,
             String dueStage,
+            int reworkRounds,
             List<Clarification> clarifications) {
         this.id = Objects.requireNonNull(id, "id must not be null");
         this.intentId = Objects.requireNonNull(intentId, "intentId must not be null");
@@ -47,6 +49,7 @@ public class WorkItem extends Entity {
         this.blockedReason = blockedReason;
         this.runId = runId;
         this.dueStage = dueStage;
+        this.reworkRounds = reworkRounds;
         this.clarifications = new ArrayList<>(clarifications);
     }
 
@@ -62,6 +65,7 @@ public class WorkItem extends Entity {
                 null,
                 null,
                 null,
+                0,
                 List.of());
         workItem.publishEvent(IntentReceivedEvent.of(workItem.id));
         return workItem;
@@ -78,9 +82,20 @@ public class WorkItem extends Entity {
             String blockedReason,
             RunId runId,
             String dueStage,
+            int reworkRounds,
             List<Clarification> clarifications) {
         return new WorkItem(
-                id, intentId, repository, description, status, stage, blockedReason, runId, dueStage, clarifications);
+                id,
+                intentId,
+                repository,
+                description,
+                status,
+                stage,
+                blockedReason,
+                runId,
+                dueStage,
+                reworkRounds,
+                clarifications);
     }
 
     /**
@@ -110,6 +125,19 @@ public class WorkItem extends Entity {
         return true;
     }
 
+    /**
+     * As {@link #enterStage}, for the return to {@code next} because the run {@code after} found defects. The
+     * round counts when the work item takes on the new run, so once however often this is repeated.
+     */
+    public boolean rework(String next, RunId run, RunId after) {
+        var awaited = runId;
+        var mayRequest = enterStage(next, run, after);
+        if (!Objects.equals(awaited, runId)) {
+            reworkRounds++;
+        }
+        return mayRequest;
+    }
+
     /** The last stage succeeded with the run {@code run}. */
     public void complete(RunId run) {
         if (status == WorkItemStatus.CANCELLED || !awaits(run)) {
@@ -130,11 +158,12 @@ public class WorkItem extends Entity {
         blockedReason = reason;
     }
 
-    /** Runs the blocked stage again. */
+    /** Runs the blocked stage again, and allows the full number of rework rounds again. */
     public void retry() {
         requireStatus(WorkItemStatus.BLOCKED);
         status = WorkItemStatus.IN_PROGRESS;
         blockedReason = null;
+        reworkRounds = 0;
         requestStage(stage);
     }
 
@@ -239,6 +268,11 @@ public class WorkItem extends Entity {
     /** The stage that waits for the pause to end, or null. */
     public String dueStage() {
         return dueStage;
+    }
+
+    /** The returns to an earlier stage since the start, or since a person last retried or answered. */
+    public int reworkRounds() {
+        return reworkRounds;
     }
 
     /** Oldest first. */

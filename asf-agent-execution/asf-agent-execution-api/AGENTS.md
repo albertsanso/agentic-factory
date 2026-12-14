@@ -8,12 +8,13 @@ Contract of runs, one interface per kind of caller.
 - `RunQueue`: for agent workers (claim, renew, finish)
 - `RunAccess`: for the tool gateway (who is behind a token)
 - `ClaimedRun`, `RunGrant`, `AgentTask`, `StageOutput`, `CodeChange`, `RunResult`
-- Events: `RunStarted`, `RunCompleted`, `RunFailed`
+- Events: `RunStarted`, `RunCompleted`, `RunFailed`, `DefectsFound`
 
 ## Rules
 
 - `attempt` identifies a claim: calls for an ended or replaced claim have no effect.
 - Requesting the same `RunId` twice must stay harmless.
+- `RunResult.DefectsFound` is not a failure: the agent did its job and the work it checked is wrong. A `StageOutput` says whether its run ended that way.
 
 ## Dependencies
 
