@@ -7,19 +7,20 @@ Contract of runs, one interface per kind of caller.
 - `RunApi`: for the orchestrator (request a run, cancel the runs of a work item, read changes)
 - `RunQueue`: for agent workers (claim, renew, finish)
 - `RunAccess`: for the tool gateway (who is behind a token)
+- `UsageLedger` with `ModelCallUsage`: for the LLM gateway (what a model call used and cost)
 - `ClaimedRun`, `RunGrant`, `AgentTask`, `StageOutput`, `CodeChange`, `RunResult`
-- Events: `RunStarted`, `RunCompleted`, `RunFailed`, `DefectsFound`
+- Events: `RunStarted`, `RunCompleted`, `RunFailed`, `DefectsFound`, `ModelUsageRecorded`
 
 ## Rules
 
 - `attempt` identifies a claim: calls for an ended or replaced claim have no effect.
-- Requesting the same `RunId` twice must stay harmless.
+- Requesting the same `RunId` twice must stay harmless, and so must reporting the same call ID.
 - `RunResult.DefectsFound` is not a failure: the agent did its job and the work it checked is wrong. A `StageOutput` says whether its run ended that way.
 
 ## Dependencies
 
 - Uses: `asf-platform-kernel`
-- Used by: `asf-agent-execution-adapter-api`, `asf-agent-execution-client`, `asf-agent-execution-persistence`, `asf-agent-execution-rest-api`, `asf-agent-worker-core`, `asf-orchestrator-dbos`, `asf-tool-gateway-core`
+- Used by: `asf-agent-execution-adapter-api`, `asf-agent-execution-client`, `asf-agent-execution-persistence`, `asf-agent-execution-rest-api`, `asf-agent-worker-core`, `asf-llm-gateway-core`, `asf-orchestrator-dbos`, `asf-tool-gateway-core`
 
 ## Tests
 

@@ -185,6 +185,8 @@ final class Factory implements AutoCloseable {
                 "ASF_RUN_LEASE", "3s"));
         var gateway = new HashMap<>(Map.of(
                 "ASF_LLM_GATEWAY_PORT", "" + ports.get(Service.LLM_GATEWAY),
+                "ASF_CONTROL_PLANE_URL", url(Service.CONTROL_PLANE),
+                "ASF_MODEL_PRICES_FILE", ROOT.resolve("config/model-prices.yaml").toString(),
                 "ANTHROPIC_BASE_URL", modelUrl));
         if (apiKey != null) {
             gateway.put("ANTHROPIC_API_KEY", apiKey);

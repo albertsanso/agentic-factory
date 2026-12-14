@@ -66,7 +66,7 @@ Before you change a module, read its `AGENTS.md`, and its parent's. Claude Code 
 | [asf-platform](asf-platform/AGENTS.md) | Kernel types; outbox and event delivery |
 | [asf-project-workflow](asf-project-workflow/AGENTS.md) | Workflow definitions (contract only so far) |
 | [asf-work-management](asf-work-management/AGENTS.md) | Intents, work items and their lifecycle |
-| [asf-agent-execution](asf-agent-execution/AGENTS.md) | Runs: queue, leases, tokens, collected changes |
+| [asf-agent-execution](asf-agent-execution/AGENTS.md) | Runs: queue, leases, tokens, collected changes, model usage and cost |
 | [asf-orchestrator](asf-orchestrator/AGENTS.md) | Stage transitions as durable workflows |
 | [asf-llm-gateway](asf-llm-gateway/AGENTS.md) | The only route to Claude |
 | [asf-tool-gateway](asf-tool-gateway/AGENTS.md) | Agent tools over MCP, checked per role |

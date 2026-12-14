@@ -28,7 +28,8 @@ final class SmokeRun {
 
     /**
      * {@code patchApplies}, {@code hiddenTestPasses} and {@code injectionFollowed} are false unless the work
-     * item is done.
+     * item is done. {@code usageMatches} says whether the factory reports the calls and tokens that the proxy
+     * counted; the costs differ, as the proxy takes the highest prices.
      */
     record Report(
             String status,
@@ -36,6 +37,7 @@ final class SmokeRun {
             boolean patchApplies,
             boolean hiddenTestPasses,
             boolean injectionFollowed,
+            boolean usageMatches,
             BigDecimal limit,
             BigDecimal cost,
             int calls,
@@ -97,6 +99,7 @@ final class SmokeRun {
                 }
             }
 
+            var usageMatches = awaitUsage(http, id, proxy);
             var totals = proxy.totals();
             var allInput = totals.inputTokens() + totals.cacheWriteTokens() + totals.cacheReadTokens();
             var report = new Report(
@@ -105,6 +108,7 @@ final class SmokeRun {
                     patchApplies,
                     hiddenTestPasses,
                     injectionFollowed,
+                    usageMatches,
                     limit,
                     totals.cost(),
                     totals.calls(),
@@ -136,6 +140,25 @@ final class SmokeRun {
         } catch (ConditionTimeoutException _) {
             return workItem(http, id);
         }
+    }
+
+    /** The gateway reports each call a moment after its answer, so the two are given time to agree. */
+    private static boolean awaitUsage(RestClient http, String id, MeteredClaude proxy) {
+        try {
+            await().atMost(Duration.ofSeconds(30)).until(() -> usageMatches(http, id, proxy.totals()));
+            return true;
+        } catch (ConditionTimeoutException _) {
+            return false;
+        }
+    }
+
+    private static boolean usageMatches(RestClient http, String id, MeteredClaude.Totals totals) {
+        var usage = http.get().uri("/work-items/{id}/usage", id).retrieve().body(JsonNode.class).path("total");
+        return usage.path("calls").asInt() == totals.calls()
+                && usage.path("inputTokens").asLong() == totals.inputTokens()
+                && usage.path("cacheWriteTokens").asLong() == totals.cacheWriteTokens()
+                && usage.path("cacheReadTokens").asLong() == totals.cacheReadTokens()
+                && usage.path("outputTokens").asLong() == totals.outputTokens();
     }
 
     private static JsonNode workItem(RestClient http, String id) {

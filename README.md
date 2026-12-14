@@ -126,7 +126,7 @@ Run these from the repository root, each process in its own terminal.
    java -jar asf-control-plane-runtime/target/asf-control-plane-runtime-0.1.0-SNAPSHOT.jar
    ```
 
-3. LLM gateway. Sign in first with `ant auth login`, or set `ANTHROPIC_API_KEY` in this terminal:
+3. LLM gateway. Sign in first with `ant auth login`, or set `ANTHROPIC_API_KEY` in this terminal. It reads the prices of the models from `config/model-prices.yaml` and reports the [usage](#usage-and-cost) of each call to the control plane:
 
    ```bash
    java -jar asf-llm-gateway/asf-llm-gateway-runtime/target/asf-llm-gateway-runtime-0.1.0-SNAPSHOT.jar
@@ -177,6 +177,74 @@ Review it before you apply it with `git apply`: an agent wrote it, and no person
 podman exec asf-db psql -U asf -d asf -c "select stage, status, result, output from agent_execution.run order by requested_at"
 ```
 
+### Usage and cost
+
+What the model calls of a work item used and cost, in total and for each of its runs:
+
+```bash
+curl localhost:8080/work-items/<id>/usage
+```
+
+```json
+{
+  "total": {
+    "calls": 2,
+    "inputTokens": 2100,
+    "cacheWriteTokens": 27000,
+    "cacheReadTokens": 54000,
+    "outputTokens": 3900,
+    "costUsd": 0.2322,
+    "costComplete": true,
+    "models": ["claude-opus-5-5"]
+  },
+  "runs": [
+    {
+      "runId": "5f0c6a7e-2b1d-4c53-9a0e-3d2f8b6c1a90",
+      "stage": "implement",
+      "agentRole": "coder",
+      "status": "SUCCEEDED",
+      "attempts": 1,
+      "calls": 1,
+      "inputTokens": 1200,
+      "cacheWriteTokens": 18000,
+      "cacheReadTokens": 42000,
+      "outputTokens": 3100,
+      "costUsd": 0.1652,
+      "costComplete": true,
+      "models": ["claude-opus-5-5"]
+    },
+    {
+      "runId": "c7a4d1e2-8f63-4b0a-b5d9-1e6a2c4f7b38",
+      "stage": "test",
+      "agentRole": "tester",
+      "status": "RUNNING",
+      "attempts": 1,
+      "calls": 1,
+      "inputTokens": 900,
+      "cacheWriteTokens": 9000,
+      "cacheReadTokens": 12000,
+      "outputTokens": 800,
+      "costUsd": 0.067,
+      "costComplete": true,
+      "models": ["claude-opus-5-5"]
+    }
+  ]
+}
+```
+
+`calls` counts the model calls that Claude answered, of every attempt of a run, also when the answer could not be used. `inputTokens` are those that no cache served or took, and `models` are the ones that attempted a call. The report includes what was recorded so far, a few moments after each answer. A run without calls shows zeros, and an unknown work item gets an empty report.
+
+The cost is in US dollars. It is computed when the call ends, from the prices in [config/model-prices.yaml](config/model-prices.yaml): uncached input, cache writes that last five minutes and an hour, cache reads and output each have their own price. A later price change does not alter it. When Claude declines a request and another model takes over, both attempts are included. `costComplete` is `false` if a model without a price answered; `costUsd` then adds up only the known costs.
+
+It is not the bill, and can differ from it:
+
+- It can be too high: an attempt that Claude declined before it wrote anything is not always billed, but counts in full here, and credits for a fallback are not modelled.
+- It can be too low: of an answer that broke off, only the tokens reported until then are known, and Claude reports the final number of output tokens at the end.
+- Discounts and taxes are not modelled.
+- Calls are missing if the LLM gateway crashes before it has reported them. It reports them in the background and repeats that while the control plane is unreachable; its log has the figures of every call.
+
+The project owner keeps the prices up to date, through review like the repositories: check them against the [pricing page](https://platform.claude.com/docs/en/about-claude/pricing) whenever `ASF_LLM_MODEL` changes or Claude's prices do, and update the date in the file. The LLM gateway reads the file at startup, and does not start if the model in `ASF_LLM_MODEL` has no price in it.
+
 ### Rework rounds
 
 When the Tester finds a defect in the change, the work goes back to the Coder, who gets the findings and the tests that show them. The Tester then checks the result again. One return is a rework round, and the workflow allows 3 of them, so an intent whose defects are never solved takes up to 8 runs, each billed, before a person is asked. After the last round the work item is `BLOCKED` with the open findings. Answer it to say that a finding is wrong or how to solve it, or retry it: either runs the Tester again and allows the full number of rounds again. If the Tester still finds defects, the Coder gets the findings and your answer.
@@ -217,6 +285,8 @@ Each of these answers 200 with the work item, 404 for an unknown one, and 409 wi
 
 ## Upgrade
 
+To a release that meters model usage, upgrade the control plane before the LLM gateway: an older control plane answers 404 to a report of usage, and the gateway drops it as that of an unknown run. An older gateway works with a newer control plane, without metering. The new gateway needs `config/model-prices.yaml` before it starts, with a price for its model, and `ASF_CONTROL_PLANE_URL` if the control plane is not on the default port. No workflow has to finish first, and going back needs no preparation. Runs from before the upgrade show no calls.
+
 A release that changes the steps of a workflow has a new `dbos.application.version`, and the control plane does not continue workflows that another version started. Before you replace it, let the old control plane run until this counts 0, which takes well under a second once no new events arrive; blocked and paused work has no open workflow:
 
 ```bash
@@ -240,13 +310,14 @@ Apart from the run token for tools, the APIs have no authentication yet, so they
 | `ASF_RUN_LEASE` | Control plane | `60s` | How long a run waits for a silent worker before another one takes it |
 | `ASF_LLM_MODEL`, `ASF_LLM_EFFORT` | LLM gateway | `claude-opus-5-5`, `high` | Model and effort for all agents |
 | `ASF_LLM_MAX_OUTPUT_TOKENS` | LLM gateway | `64000` | Longest answer to one model call |
+| `ASF_MODEL_PRICES_FILE` | LLM gateway | `config/model-prices.yaml` | [Prices](#usage-and-cost) of the models, read at startup |
 | `ASF_LLM_GATEWAY_PORT` | LLM gateway | `8081` | Port |
 | `ASF_TOOL_GATEWAY_PORT`, `ASF_EXECUTION_PORT` | Tool gateway, execution | `8082`, `8083` | Ports |
 | `ASF_CONTAINER_CLI` | Execution | `docker` | `docker` or `podman` |
 | `ASF_REPOSITORIES_FILE` | Execution | `config/repositories.yaml` | The repositories that agents may work on |
 | `ASF_SANDBOX_MEMORY`, `ASF_SANDBOX_CPUS` | Execution | `4g`, `2` | Limits per sandbox; its files are in memory and count towards the limit |
 | `ASF_MAX_MODEL_CALLS` | Agent worker | `100` | Ends a run that takes too many steps |
-| `ASF_CONTROL_PLANE_URL` | Agent worker, tool gateway | local port | Where to find the control plane |
+| `ASF_CONTROL_PLANE_URL` | Agent worker, tool gateway, LLM gateway | local port | Where to find the control plane |
 | `ASF_LLM_GATEWAY_URL`, `ASF_TOOL_GATEWAY_URL` | Agent worker | local ports | Where to find the gateways |
 | `ASF_EXECUTION_URL` | Control plane, tool gateway | local port | Where to find the execution process |
 | `ASF_AGENTS_DIR` | Agent worker, tool gateway | `config/agents` | Agent prompts and tool lists, read at startup |

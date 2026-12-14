@@ -1,0 +1,215 @@
+package dev.asf.llmgateway.adapter.anthropic;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.anthropic.client.AnthropicClient;
+import com.anthropic.client.okhttp.AnthropicOkHttpClient;
+import com.sun.net.httpserver.HttpServer;
+import dev.asf.llmgateway.core.ModelFailure;
+import dev.asf.llmgateway.core.domain.model.Message;
+import dev.asf.llmgateway.core.domain.model.ModelAnswer;
+import dev.asf.llmgateway.core.domain.model.ModelRequest;
+import dev.asf.llmgateway.core.domain.model.ModelRoute;
+import dev.asf.llmgateway.core.domain.model.TokenUsage;
+import dev.asf.platform.kernel.RunId;
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/** Against a local server that answers as the Messages API streams. */
+class AnthropicModelProviderTest {
+
+    private static final String REQUESTED = "claude-opus-5-5";
+
+    private HttpServer server;
+    private AnthropicClient client;
+    private volatile int status = 200;
+    private volatile String body = "";
+    /** Whether the connection closes before the announced length of the answer is reached. */
+    private volatile boolean cut;
+
+    @BeforeEach
+    void start() throws IOException {
+        server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        server.createContext("/", exchange -> {
+            try (exchange) {
+                exchange.getRequestBody().readAllBytes();
+                var bytes = body.getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().set("Content-Type", status == 200 ? "text/event-stream" : "application/json");
+                exchange.sendResponseHeaders(status, bytes.length + (cut ? 100 : 0));
+                exchange.getResponseBody().write(bytes);
+                exchange.getResponseBody().flush();
+            }
+        });
+        server.start();
+        client = AnthropicOkHttpClient.builder()
+                .baseUrl("http://127.0.0.1:" + server.getAddress().getPort())
+                .apiKey("test")
+                .maxRetries(0)
+                .build();
+    }
+
+    @AfterEach
+    void stop() {
+        client.close();
+        server.stop(0);
+    }
+
+    @Test
+    void reportsTheUsageOfAPlainAnswer() {
+        body = start("\"input_tokens\": 10, \"output_tokens\": 1")
+                + text()
+                + end("end_turn", "\"output_tokens\": 20");
+
+        var answer = complete();
+
+        assertEquals(List.of(new TokenUsage(REQUESTED, 10, 0, 0, 0, 20)), answer.usages());
+        assertEquals(10, answer.inputTokens());
+        assertEquals(20, answer.outputTokens());
+    }
+
+    @Test
+    void reportsCacheWritesOfBothDurationsAndCacheReads() {
+        body = start("""
+                        "input_tokens": 10, "output_tokens": 1, "cache_creation_input_tokens": 70,
+                        "cache_read_input_tokens": 80,
+                        "cache_creation": {"ephemeral_5m_input_tokens": 30, "ephemeral_1h_input_tokens": 40}""")
+                + text()
+                + end("end_turn", "\"output_tokens\": 20");
+
+        var answer = complete();
+
+        assertEquals(List.of(new TokenUsage(REQUESTED, 10, 30, 40, 80, 20)), answer.usages());
+        assertEquals(160, answer.inputTokens());
+    }
+
+    @Test
+    void takesTheRequestedModelForAnEntryWithoutOne() {
+        body = start("\"input_tokens\": 10, \"output_tokens\": 1")
+                + text()
+                + end("end_turn", """
+                        "output_tokens": 20, "iterations": [
+                          {"type": "message", "input_tokens": 10, "output_tokens": 20,
+                           "cache_creation_input_tokens": 5, "cache_read_input_tokens": 0}]""");
+
+        assertEquals(List.of(new TokenUsage(REQUESTED, 10, 5, 0, 0, 20)), complete().usages());
+    }
+
+    @Test
+    void reportsADeclinedAttemptAndTheFallbackThatFollowed() {
+        body = start("\"input_tokens\": 10, \"output_tokens\": 1")
+                + block(0, "{\"type\": \"fallback\", \"from\": {\"model\": \"claude-opus-5-5\"},"
+                        + " \"to\": {\"model\": \"claude-opus-5\"}}")
+                + end("end_turn", """
+                        "input_tokens": 12, "output_tokens": 20, "iterations": [
+                          {"type": "message", "model": "claude-opus-5-5", "input_tokens": 10, "output_tokens": 3,
+                           "cache_creation_input_tokens": 0, "cache_read_input_tokens": 7},
+                          {"type": "fallback_message", "model": "claude-opus-5", "input_tokens": 12,
+                           "output_tokens": 20, "cache_creation_input_tokens": 9, "cache_read_input_tokens": 0,
+                           "cache_creation": {"ephemeral_5m_input_tokens": 0, "ephemeral_1h_input_tokens": 9}}]""");
+
+        assertEquals(
+                List.of(
+                        new TokenUsage(REQUESTED, 10, 0, 0, 7, 3),
+                        new TokenUsage("claude-opus-5", 12, 0, 9, 0, 20)),
+                complete().usages());
+    }
+
+    @Test
+    void reportsTheUsageOfARefusal() {
+        body = start("\"input_tokens\": 10, \"output_tokens\": 1") + end("refusal", "\"output_tokens\": 2");
+
+        var answer = complete();
+
+        assertEquals(ModelAnswer.Outcome.REFUSED, answer.outcome());
+        assertEquals(List.of(new TokenUsage(REQUESTED, 10, 0, 0, 0, 2)), answer.usages());
+    }
+
+    @Test
+    void reportsTheUsageOfATruncatedAnswer() {
+        body = start("\"input_tokens\": 10, \"output_tokens\": 1")
+                + text()
+                + end("max_tokens", "\"output_tokens\": 100");
+
+        var answer = complete();
+
+        assertEquals(ModelAnswer.Outcome.TRUNCATED, answer.outcome());
+        assertEquals(List.of(new TokenUsage(REQUESTED, 10, 0, 0, 0, 100)), answer.usages());
+    }
+
+    @Test
+    void reportsWhatWasUsedUntilTheStreamBrokeOff() {
+        body = start("\"input_tokens\": 10, \"output_tokens\": 1") + text();
+        cut = true;
+
+        var failure = assertThrows(ModelFailure.class, this::complete);
+
+        assertTrue(failure.isRetryable());
+        assertEquals(List.of(new TokenUsage(REQUESTED, 10, 0, 0, 0, 1)), failure.usages());
+    }
+
+    @Test
+    void reportsWhatWasUsedWhenTheStreamEndsTooEarly() {
+        body = start("\"input_tokens\": 10, \"output_tokens\": 1") + text();
+
+        var failure = assertThrows(ModelFailure.class, this::complete);
+
+        assertTrue(failure.isRetryable());
+        assertEquals(List.of(new TokenUsage(REQUESTED, 10, 0, 0, 0, 1)), failure.usages());
+    }
+
+    @Test
+    void reportsNoUsageForAnErrorWithoutAnAnswer() {
+        status = 400;
+        body = "{\"type\": \"error\", \"error\": {\"type\": \"invalid_request_error\", \"message\": \"no\"}}";
+
+        var failure = assertThrows(ModelFailure.class, this::complete);
+
+        assertEquals(List.of(), failure.usages());
+    }
+
+    private ModelAnswer complete() {
+        var request = new ModelRequest(
+                new RunId(UUID.randomUUID()),
+                "system",
+                List.of(new Message("Do it", null, null)),
+                List.of(),
+                Map.of("type", "object"));
+        return new AnthropicModelProvider(client).complete(new ModelRoute(REQUESTED, "high", 100), request);
+    }
+
+    private static String start(String usage) {
+        return event("message_start", """
+                "message": {"id": "msg_1", "type": "message", "role": "assistant", "model": "%s", "content": [],
+                "usage": {%s}}""".formatted(REQUESTED, usage));
+    }
+
+    private static String text() {
+        return block(0, "{\"type\": \"text\", \"text\": \"{}\"}");
+    }
+
+    private static String block(int index, String block) {
+        return event("content_block_start", "\"index\": %d, \"content_block\": %s".formatted(index, block))
+                + event("content_block_stop", "\"index\": %d".formatted(index));
+    }
+
+    private static String end(String stopReason, String usage) {
+        return event("message_delta", "\"delta\": {\"stop_reason\": \"%s\"}, \"usage\": {%s}"
+                        .formatted(stopReason, usage))
+                + event("message_stop", null);
+    }
+
+    private static String event(String type, String fields) {
+        var data = "{\"type\": \"%s\"%s}".formatted(type, fields == null ? "" : ", " + fields.replace("\n", " "));
+        return "event: %s\ndata: %s\n\n".formatted(type, data);
+    }
+}

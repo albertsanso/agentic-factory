@@ -2,9 +2,19 @@ package dev.asf.llmgateway.runtime;
 
 import com.anthropic.client.AnthropicClient;
 import com.anthropic.client.okhttp.AnthropicOkHttpClient;
+import dev.asf.agentexecution.api.UsageLedger;
+import dev.asf.agentexecution.client.HttpUsageLedger;
 import dev.asf.llmgateway.adapter.anthropic.AnthropicModelProvider;
+import dev.asf.llmgateway.core.UsageRecorder;
 import dev.asf.llmgateway.core.application.completeconversation.CompleteConversationCommandHandler;
 import dev.asf.llmgateway.core.domain.model.ModelRoute;
+import dev.asf.llmgateway.core.domain.model.PriceList;
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Duration;
 import java.util.List;
 import org.albertsanso.commons.command.CommandBus;
 import org.albertsanso.commons.command.SynchronousCommandBus;
@@ -12,6 +22,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.context.annotation.Bean;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.web.client.RestClient;
 
 @SpringBootApplication(scanBasePackages = "dev.asf.llmgateway")
 public class LlmGatewayApplication {
@@ -26,13 +38,44 @@ public class LlmGatewayApplication {
         return AnthropicOkHttpClient.fromEnv();
     }
 
+    /** Without a price for the model it asks for, no cost would be known at all. */
+    @Bean
+    PriceList priceList(
+            @Value("${asf.llm.prices-file}") String pricesFile, @Value("${asf.llm.model}") String model)
+            throws IOException {
+        // Not injected as a Path: Spring would read a relative one as a resource of the web application.
+        var file = Path.of(pricesFile);
+        var prices = ModelPriceFiles.read(file);
+        if (!prices.has(model)) {
+            throw new IllegalStateException(
+                    "No price for model '%s' in %s".formatted(model, file.toAbsolutePath()));
+        }
+        return prices;
+    }
+
+    @Bean
+    UsageLedger usageLedger(@Value("${asf.control-plane-url}") URI url) {
+        var factory = new JdkClientHttpRequestFactory(
+                HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build());
+        factory.setReadTimeout(Duration.ofSeconds(30));
+        return new HttpUsageLedger(
+                RestClient.builder().baseUrl(url).requestFactory(factory).build());
+    }
+
+    /** Spring closes it after the last request is answered. */
+    @Bean(destroyMethod = "close")
+    UsageRecorder usageRecorder(UsageLedger ledger, PriceList prices) {
+        return new UsageRecorder(ledger, prices, Clock.systemUTC());
+    }
+
     @Bean
     CommandBus commandBus(
             AnthropicClient client,
+            UsageRecorder usage,
             @Value("${asf.llm.model}") String model,
             @Value("${asf.llm.effort}") String effort,
             @Value("${asf.llm.max-output-tokens}") int maxOutputTokens) {
         return new SynchronousCommandBus(List.of(new CompleteConversationCommandHandler(
-                new AnthropicModelProvider(client), new ModelRoute(model, effort, maxOutputTokens))));
+                new AnthropicModelProvider(client), new ModelRoute(model, effort, maxOutputTokens), usage)));
     }
 }

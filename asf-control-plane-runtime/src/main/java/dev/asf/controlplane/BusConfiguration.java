@@ -5,10 +5,13 @@ import dev.asf.agentexecution.core.application.cancelruns.CancelRunsCommandHandl
 import dev.asf.agentexecution.core.application.claimrun.ClaimRunCommandHandler;
 import dev.asf.agentexecution.core.application.findchanges.FindChangesQueryHandler;
 import dev.asf.agentexecution.core.application.findtokengrant.FindTokenGrantQueryHandler;
+import dev.asf.agentexecution.core.application.findusage.FindUsageQueryHandler;
 import dev.asf.agentexecution.core.application.finishrun.FinishRunCommandHandler;
 import dev.asf.agentexecution.core.application.openworkspace.OpenWorkspaceCommandHandler;
+import dev.asf.agentexecution.core.application.recordmodelcall.RecordModelCallCommandHandler;
 import dev.asf.agentexecution.core.application.renewlease.RenewLeaseCommandHandler;
 import dev.asf.agentexecution.core.application.requestrun.RequestRunCommandHandler;
+import dev.asf.agentexecution.core.domain.port.ModelCallRepository;
 import dev.asf.agentexecution.core.domain.port.RunRepository;
 import dev.asf.execution.api.SandboxApi;
 import dev.asf.orchestrator.core.WorkflowInterpreter;
@@ -46,6 +49,7 @@ class BusConfiguration {
     CommandBus commandBus(
             WorkItemRepository workItems,
             RunRepository runs,
+            ModelCallRepository modelCalls,
             SandboxApi sandboxes,
             Clock clock,
             @Value("${asf.run-lease}") Duration lease,
@@ -67,6 +71,7 @@ class BusConfiguration {
                 new ClaimRunCommandHandler(runs, cleaner, clock, lease, maxAttempts),
                 new RenewLeaseCommandHandler(runs, clock, lease),
                 new OpenWorkspaceCommandHandler(runs),
+                new RecordModelCallCommandHandler(runs, modelCalls),
                 new FinishRunCommandHandler(runs, sandboxes, cleaner)));
     }
 
@@ -74,6 +79,7 @@ class BusConfiguration {
     QueryBus queryBus(
             WorkItemRepository workItems,
             RunRepository runs,
+            ModelCallRepository modelCalls,
             SandboxApi sandboxes,
             Clock clock,
             WorkflowInterpreter interpreter) {
@@ -82,6 +88,7 @@ class BusConfiguration {
                 new FindRepositoriesQueryHandler(sandboxes),
                 new FindTokenGrantQueryHandler(runs, clock),
                 new FindChangesQueryHandler(runs),
+                new FindUsageQueryHandler(modelCalls),
                 new ChooseActionQueryHandler(interpreter),
                 new ComposeInstructionsQueryHandler()));
     }

@@ -18,6 +18,19 @@
       <groupId>org.albertsanso</groupId>
       <artifactId>commons-core</artifactId>
     </dependency>
+    <dependency>
+      <groupId>dev.asf</groupId>
+      <artifactId>asf-agent-execution-api</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.slf4j</groupId>
+      <artifactId>slf4j-api</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
   </dependencies>
 
   <build>

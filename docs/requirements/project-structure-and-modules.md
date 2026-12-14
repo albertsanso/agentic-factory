@@ -60,6 +60,7 @@ flowchart TB
     AW --> TG
     AW -->|context packs| KN
     TG -->|shell, files, tests| EX
+    LG -->|records usage| AE
     LG -.->|budget check| GOV
     TG -.->|policy check| GOV
     TG -->|checks run tokens| AE
@@ -213,7 +214,7 @@ asf/
   asf-llm-gateway/
     asf-llm-gateway-api/
     asf-llm-gateway-core/                       # routing, redaction, caching, metering
-    asf-llm-gateway-persistence/                # usage outbox, cache
+    asf-llm-gateway-persistence/                # cache
     asf-llm-gateway-rest-api/
     asf-llm-gateway-client/
     asf-llm-gateway-adapter-anthropic/
@@ -288,14 +289,14 @@ Types that several contexts need in their contracts, such as `WorkItemId`, `RunI
 | Module | Calls or consumes (`api`) | Reason |
 | --- | --- | --- |
 | `asf-project-workflow-core` | governance | Check overrides against mandatory gates (SD-7) |
-| `asf-governance-core` | project-workflow, llm-gateway | Read gate rules; consume usage events for budgets |
+| `asf-governance-core` | project-workflow, agent-execution | Read gate rules; consume usage events for budgets |
 | `asf-agent-execution-core` | quality, execution | Promote an agent version only with a passing eval (SD-6); collect the changes when a run ends |
 | `asf-knowledge-core` | change-delivery | Re-index a repository after a merge |
 | `asf-work-management-adapter-classifier` | llm-gateway | Classify intents |
 | `asf-orchestrator-core` | project-workflow | Interpret the compiled definition |
 | `asf-orchestrator-dbos` | work-management, agent-execution, governance, change-delivery, knowledge, quality, execution | Workflow steps call every context |
 | `asf-agent-worker-core` | agent-execution, llm-gateway, knowledge | Claim runs and return results; model calls; context packs |
-| `asf-llm-gateway-core` | governance | Budget check before each call (SD-2) |
+| `asf-llm-gateway-core` | agent-execution, governance | Record the usage of each call with its run; budget check before each call (SD-2) |
 | `asf-tool-gateway-core` | agent-execution, governance | Find out which run a token stands for; policy check on each tool call (SD-2) |
 | `asf-tool-gateway-adapter-sandbox` | execution | Run tools inside the sandbox |
 | `asf-channels-core` | governance, work-management | Deliver gate requests; submit approvals and intents |
@@ -407,11 +408,10 @@ Each event is a record in the `api` module of the project whose state it describ
 | Module | Events |
 | --- | --- |
 | `asf-work-management-api` | IntentReceived, PlanCreated, RequirementChanged, IterationPlanned, IterationStarted, IterationClosed |
-| `asf-agent-execution-api` | RunStarted, RunCompleted, RunFailed, DefectsFound |
+| `asf-agent-execution-api` | RunStarted, RunCompleted, RunFailed, DefectsFound, ModelUsageRecorded |
 | `asf-governance-api` | SpecApproved, GateRequested, GateDecided, BudgetExceeded |
 | `asf-change-delivery-api` | ChangeSetProposed, PullRequestOpened, PullRequestMerged, DeploymentCompleted |
 | `asf-project-workflow-api` | WorkflowDefinitionPublished |
-| `asf-llm-gateway-api` | ModelUsageRecorded |
 | `asf-tool-gateway-api` | ToolInvoked |
 
 The overview names the orchestrator as the emitter of run, plan, change set and iteration events. Here the orchestrator asks the owning context to change state, and that context emits the event. The orchestrator has no database of its own, so it could not honour the transactional outbox pattern.
@@ -522,7 +522,7 @@ A `core` module activates the rule by naming the plugin, and its dependency list
     </dependency>
     <dependency>
       <groupId>dev.asf</groupId>
-      <artifactId>asf-llm-gateway-api</artifactId>
+      <artifactId>asf-agent-execution-api</artifactId>
     </dependency>
   </dependencies>
 
@@ -641,7 +641,7 @@ What is still simplified, to be replaced as phase 1 continues:
 - **Sandboxes have no network at all.** The image of a repository must already hold its dependencies. An egress proxy with an allow-list can relax this later.
 - **Stages pass a report and a patch, both stored with the run.** The artifact store will replace this. A patch can be up to 5 MB and must be valid UTF-8, apart from binary files.
 - **Long conversations are not compacted.** A run ends after 100 model calls, or when the context window is full.
-- **The LLM gateway only forwards.** It holds the credentials, sets the model and effort for all roles, and logs token usage. Redaction, budget checks, caching and usage events are missing.
+- **The LLM gateway only forwards and meters.** It holds the credentials, sets the model and effort for all roles, and reports the usage and cost of each call, which agent execution stores with the run. Redaction, budget checks and caching are missing.
 - **Agent definitions are a prompt and a tool list**, in `config/agents/<role>/`. Model and versions per role come with the agent registry.
 - **No authentication between processes**, apart from the run token for tools. They listen only on the local machine by default.
 - **Only the Tester sends work back.** Defects it finds return to the Coder for at most 3 rounds. A person can answer or retry blocked work, which runs the blocked stage again, and nothing checks who acts.
@@ -660,7 +660,7 @@ Seventy-seven modules is a lot for a small team: more POMs, slower IDE imports a
 
 ## Open decisions
 
-1. **Build or buy the LLM gateway.** With a product such as LiteLLM, `asf-llm-gateway` shrinks to `api`, `client` and a thin adapter. Budget checks and usage events are still needed.
+1. **Build or buy the LLM gateway.** With a product such as LiteLLM, `asf-llm-gateway` shrinks to `api`, `client` and a thin adapter. Budget checks and metering are still needed.
 2. **Location of `../../config`.** Same repository at first, for simplicity. A separate repository gives stricter access control and its own release cycle, and fits the overview's "config repo" better.
 3. **Names.** `dev.asf` and the `asf-` prefix are placeholders. Renaming gets harder with every module, so settle them soon.
 4. **Long model calls.** The gateway answers only when the model has finished, so a connection can stay open for many minutes. Decide whether to stream between gateway and worker before proxies or load balancers sit in between.
