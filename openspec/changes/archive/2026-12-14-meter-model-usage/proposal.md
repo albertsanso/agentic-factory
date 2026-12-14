@@ -15,7 +15,7 @@ Not included:
 - Stopping work that costs too much. That is `add-run-budgets`.
 - Usage per attempt, and time taken per call. That is `trace-agent-runs` and `add-observability`.
 - Figures over a period or per role for all work items. That is `add-factory-dashboard`; role and time are stored, so it can compute them.
-- Other currencies. The [mockups](../../../docs/requirements/portal-screens.md) show euros; converting needs an exchange rate and is left to the portal.
+- Other currencies. The [mockups](../../../../docs/requirements/portal-screens.md) show euros; converting needs an exchange rate and is left to the portal.
 
 ## Capabilities
 
