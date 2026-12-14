@@ -71,6 +71,7 @@ import tools.jackson.databind.json.JsonMapper;
         webEnvironment = WebEnvironment.RANDOM_PORT,
         properties = {
             "asf.outbox.poll-interval=50ms",
+            "asf.outbox.cleanup-interval=100ms",
             "asf.run-lease=1s",
             "asf.run-max-attempts=2",
             "asf.workflows-dir=../config/workflows",
@@ -128,6 +129,9 @@ class FirstSliceTest {
 
     @Autowired
     JdbcClient jdbc;
+
+    @Autowired
+    JsonMapper json;
 
     @Autowired
     WorkflowStarter starter;
@@ -219,6 +223,58 @@ class FirstSliceTest {
         } finally {
             executionDown = false;
         }
+    }
+
+    @Test
+    void listsAnEventThatWasSetAsideAndReplaysIt() {
+        // As the relay leaves it after the last attempt, inserted in one step so that it is never pending.
+        var workItem = UUID.randomUUID();
+        var event = UUID.randomUUID();
+        var intent = UUID.randomUUID();
+        jdbc.sql("""
+                        insert into work_management.intent (id, channel, requester, repository, text, received_at)
+                        values (?, 'api', 'requester', 'demo', 'Replay me', now())""")
+                .param(intent)
+                .update();
+        jdbc.sql("""
+                        insert into work_management.work_item (id, intent_id, repository, description, status)
+                        values (?, ?, 'demo', 'Replay me', 'RECEIVED')""")
+                .params(workItem, intent)
+                .update();
+        jdbc.sql("""
+                        insert into platform.outbox (event_id, type, payload, attempts, last_error, failed_at)
+                        values (?, 'IntentReceived', ?::jsonb, 20, 'broken', now())""")
+                .params(event, json.writeValueAsString(new IntentReceived(new WorkItemId(workItem))))
+                .update();
+
+        assertThat(http.get().uri("/events/failed").retrieve().body(String.class))
+                .contains(event.toString(), "IntentReceived", workItem.toString(), "\"error\":\"broken\"");
+
+        assertThat(reply(http.post().uri("/events/{id}/replay", event)).status()).isEqualTo(202);
+
+        var run = claim(workItem);
+        assertThat(reply(http.post().uri("/events/{id}/replay", event)).status()).isEqualTo(409);
+        assertThat(reply(http.post().uri("/events/{id}/replay", UUID.randomUUID())).status())
+                .isEqualTo(404);
+        runs.finish(run.runId(), run.attempt(), new RunResult.Failed("stop here"));
+        awaitStatus(workItem, "BLOCKED");
+    }
+
+    @Test
+    void removesAnExpiredEventOnSchedule() {
+        var event = UUID.randomUUID();
+        jdbc.sql("""
+                        insert into platform.outbox (event_id, type, payload, published_at)
+                        values (?, 'Expired', '{}', now() - interval '31 days')""")
+                .param(event)
+                .update();
+
+        await().atMost(Duration.ofSeconds(10))
+                .until(() -> jdbc.sql("select count(*) from platform.outbox where event_id = ?")
+                                .param(event)
+                                .query(Long.class)
+                                .single()
+                        == 0);
     }
 
     record Reply(int status, String body) {}

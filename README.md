@@ -349,7 +349,33 @@ The item is `CANCELLED` at once, and its run follows within a second: the agent'
 
 Each of these answers 200 with the work item, 404 for an unknown one, and 409 with its status if that does not allow the action.
 
+### Events that could not be delivered
+
+What happens to a work item next is triggered by an event that the control plane records and then delivers. A delivery that fails is retried after 1 second, then after twice as long each time, up to 5 minutes. After 20 failed attempts, about an hour, the event is set aside: the log has an `ERROR` with its ID, and its work item stays where it is, such as `RECEIVED` or `IN_PROGRESS`, until you act. A failure while the database is down uses up no attempt.
+
+List the events that were set aside, the longest first and at most 100, each with its content (which names the work item or run) and its last error:
+
+```bash
+curl localhost:8080/events/failed
+```
+
+Once you have removed the cause, replay one. It is delivered again with all its attempts:
+
+```bash
+curl -i -X POST localhost:8080/events/<eventId>/replay
+```
+
+The answer is 202, 404 for an unknown event and 409 for one that is not set aside. To replay everything in the list (run it again if there were more than 100):
+
+```bash
+curl -s localhost:8080/events/failed | grep -o '{"eventId":"[^"]*","type"' | cut -d'"' -f4 | while read -r id; do curl -si -X POST "localhost:8080/events/$id/replay"; done
+```
+
+Delivered events are removed 30 days after their delivery, or after `ASF_OUTBOX_RETENTION`. Events that are pending or set aside are never removed.
+
 ## Upgrade
+
+To a release that retries and removes events, **the first start deletes the events that were delivered more than 30 days ago**. To keep them longer, set `ASF_OUTBOX_RETENTION`, such as `365d`, before that start. No workflow has to finish first, as `dbos.application.version` stays the same, and events that are pending are delivered at once. Going back needs no preparation: the old release ignores what was added to the database. It retries the events that were set aside, for ever, as it did before. Deleted events do not come back.
 
 To a release with workflows from configuration, deploy `config/workflows` with the control plane. It also reads the names of the roles from `config/agents` now; if you start it outside the repository root, set `ASF_WORKFLOWS_DIR` and `ASF_AGENTS_DIR`. The steps of a workflow change, so let the old control plane [finish its open workflows](#open-workflows) before you replace it. Agent workers and gateways stay. Work items from before the upgrade follow `simple@1.0.0`, which does what was built in before.
 
@@ -387,6 +413,7 @@ Apart from the run token for tools, the APIs have no authentication yet, so they
 | `ASF_EXECUTOR_ID` | Control plane | `local` | Unique, stable ID per replica, used by DBOS to recover workflows |
 | `ASF_RUN_LEASE` | Control plane | `60s` | How long a run waits for a silent worker before another one takes it |
 | `ASF_WORK_ITEM_BUDGET_USD`, `ASF_RUN_BUDGET_USD` | Control plane | `40`, `6` | Default [budgets](#budgets) of a work item and of each of its runs, above zero |
+| `ASF_OUTBOX_RETENTION` | Control plane | `30d` | How long [delivered events](#events-that-could-not-be-delivered) are kept, above zero |
 | `ASF_WORKFLOWS_DIR` | Control plane | `config/workflows` | [Workflow definitions](#change-the-workflow), read at startup |
 | `ASF_WORKFLOW` | Control plane | `simple` | The workflow that new work follows |
 | `ASF_LLM_MODEL`, `ASF_LLM_EFFORT` | LLM gateway | `claude-opus-5-5`, `high` | Model and effort for all agents |

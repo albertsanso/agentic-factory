@@ -79,6 +79,11 @@
       </dependency>
       <dependency>
         <groupId>dev.asf</groupId>
+        <artifactId>asf-platform-messaging-rest-api</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.asf</groupId>
         <artifactId>asf-project-workflow-api</artifactId>
         <version>${project.version}</version>
       </dependency>

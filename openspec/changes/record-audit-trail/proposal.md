@@ -23,6 +23,7 @@ None.
 
 - **Affected:** `asf-governance-core` (audit), `asf-platform-messaging`.
 - **Roadmap phase:** 1
+- **Events:** delivered events are removed from the outbox after a retention period (`harden-event-delivery`), so the trail must copy them through a `Subscription` before they expire.
 - **Depends on:** `add-agent-registry`, `add-risk-gates`, `govern-tool-calls`, `meter-model-usage`
 
 ## Open Questions

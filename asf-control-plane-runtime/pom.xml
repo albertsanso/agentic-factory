@@ -12,6 +12,10 @@
   <dependencies>
     <dependency>
       <groupId>dev.asf</groupId>
+      <artifactId>asf-platform-messaging-rest-api</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>dev.asf</groupId>
       <artifactId>asf-project-workflow-adapter-api</artifactId>
     </dependency>
     <dependency>

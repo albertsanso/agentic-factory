@@ -6,9 +6,9 @@ The outbox relay always reads the 100 oldest pending events. Events that fail ev
 
 ## What Changes
 
-- Retry failing events with increasing delays and set them aside after a limit.
-- Let an operator see and replay events that were set aside.
-- Remove delivered events after a retention period.
+- Retry failing events with increasing delays, and set them aside after a limit (20 attempts, about an hour).
+- Let an operator list the events that were set aside, with their error, and replay them one by one over HTTP.
+- Remove delivered events after a retention period, 30 days by default, counted from their delivery.
 
 ## Capabilities
 
@@ -22,10 +22,8 @@ None.
 
 ## Impact
 
-- **Affected:** `OutboxRelay`, `platform.outbox` schema.
+- **Affected:** `OutboxRelay`, `platform.outbox` schema, configuration of the control plane; new module `asf-platform-messaging-rest-api`.
+- **API:** new `GET /events/failed` and `POST /events/{eventId}/replay`. Nothing existing changes.
+- **Data:** the first cleanup after the upgrade deletes events that were delivered longer ago than the retention period.
 - **Roadmap phase:** 1
 - **Depends on:** nothing
-
-## Open Questions
-
-- Is retention allowed to delete events before the audit trail (`record-audit-trail`) has its own copy?

@@ -12,6 +12,7 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
@@ -96,11 +97,7 @@ final class Factory implements AutoCloseable {
     void start() throws Exception {
         postgres.start();
         createRepository();
-        for (var service : Service.values()) {
-            if (service != Service.WORKER) {
-                ports.put(service, freePort());
-            }
-        }
+        choosePorts();
         configure();
         for (var service : Service.values()) {
             for (int number = 0; number < (service == Service.WORKER ? workers : 1); number++) {
@@ -281,9 +278,21 @@ final class Factory implements AutoCloseable {
                 .anyMatch(directory -> Files.isExecutable(Path.of(directory).resolve(program)));
     }
 
-    private static int freePort() throws IOException {
-        try (var socket = new ServerSocket(0)) {
-            return socket.getLocalPort();
+    /** A free port for each service that listens. All are held open together, so that no two get the same. */
+    private void choosePorts() throws IOException {
+        var sockets = new ArrayList<ServerSocket>();
+        try {
+            for (var service : Service.values()) {
+                if (service != Service.WORKER) {
+                    var socket = new ServerSocket(0);
+                    sockets.add(socket);
+                    ports.put(service, socket.getLocalPort());
+                }
+            }
+        } finally {
+            for (var socket : sockets) {
+                socket.close();
+            }
         }
     }
 }

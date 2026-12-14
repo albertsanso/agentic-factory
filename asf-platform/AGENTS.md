@@ -7,7 +7,8 @@ Shared kernel and technical libraries. Not a bounded context: it owns no domain 
 | Submodule | Responsibility |
 | --- | --- |
 | [asf-platform-kernel](asf-platform-kernel/AGENTS.md) | Types that several contexts need in their contracts. |
-| [asf-platform-messaging](asf-platform-messaging/AGENTS.md) | Transactional outbox and in-process event delivery. |
+| [asf-platform-messaging](asf-platform-messaging/AGENTS.md) | Transactional outbox and in-process event delivery, with retries and retention. |
+| [asf-platform-messaging-rest-api](asf-platform-messaging-rest-api/AGENTS.md) | HTTP to list and replay events that were set aside. |
 
 ## How it fits together
 
