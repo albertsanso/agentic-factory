@@ -26,4 +26,4 @@ None.
 
 - **Affected:** `asf-change-delivery` webhooks, workflow definitions, `config/agents/`.
 - **Roadmap phase:** 2
-- **Depends on:** `deliver-pull-requests`, `add-review-agents`
+- **Depends on:** `deliver-pull-requests`, `follow-pull-requests`, `add-review-agents`
