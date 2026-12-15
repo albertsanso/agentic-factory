@@ -1,0 +1,48 @@
+package dev.asf.governance.persistence.riskassessment;
+
+import dev.asf.governance.core.domain.model.RiskAssessment;
+import dev.asf.governance.core.domain.port.RiskAssessmentRepository;
+import dev.asf.platform.kernel.RunId;
+import dev.asf.platform.kernel.WorkItemId;
+import java.util.Optional;
+import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.json.JsonMapper;
+
+@Repository
+public class RiskAssessmentRepositoryJpa implements RiskAssessmentRepository {
+
+    private final RiskAssessmentRepositoryHelper helper;
+    private final RiskAssessmentJPAToRiskAssessmentMapper toDomain;
+    private final JsonMapper json;
+
+    RiskAssessmentRepositoryJpa(
+            RiskAssessmentRepositoryHelper helper,
+            RiskAssessmentJPAToRiskAssessmentMapper toDomain,
+            JsonMapper json) {
+        this.helper = helper;
+        this.toDomain = toDomain;
+        this.json = json;
+    }
+
+    @Override
+    public Optional<RiskAssessment> find(RunId runId) {
+        return helper.findById(runId.value()).map(toDomain);
+    }
+
+    @Override
+    @Transactional
+    public RiskAssessment insertIfAbsent(RiskAssessment assessment) {
+        helper.insertIfAbsent(
+                assessment.runId().value(),
+                assessment.workItemId().value(),
+                assessment.assessedAt(),
+                json.writeValueAsString(assessment.risk()));
+        return find(assessment.runId()).orElseThrow();
+    }
+
+    @Override
+    public Optional<RiskAssessment> latest(WorkItemId workItemId) {
+        return helper.findFirstByWorkItemIdOrderByAssessedAtDesc(workItemId.value()).map(toDomain);
+    }
+}

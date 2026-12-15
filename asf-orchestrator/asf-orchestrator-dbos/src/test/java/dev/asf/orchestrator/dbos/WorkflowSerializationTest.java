@@ -1,10 +1,13 @@
 package dev.asf.orchestrator.dbos;
 
+import dev.asf.platform.kernel.RiskTier;
 import dev.asf.projectworkflow.api.CompiledWorkflow;
+import dev.asf.projectworkflow.api.CompiledWorkflow.Gate;
 import dev.asf.projectworkflow.api.CompiledWorkflow.Rework;
 import dev.asf.projectworkflow.api.CompiledWorkflow.Stage;
 import dev.dbos.transact.json.DBOSJavaSerializer;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -20,5 +23,25 @@ class WorkflowSerializationTest {
         var serializer = DBOSJavaSerializer.INSTANCE;
 
         assertEquals(workflow, serializer.deserialize(serializer.serialize(workflow)));
+    }
+
+    @Test
+    void aWorkflowWithAGateSurvivesBeingStored() {
+        var gate = new Gate("implement", Map.of("code-owner", new RiskTier(2), "security", new RiskTier(3)));
+        var workflow = new CompiledWorkflow(
+                "simple",
+                "1.1.0",
+                List.of(new Stage("implement", "coder"), new Stage("test", "tester", new Rework("implement", 3), gate)));
+        var serializer = DBOSJavaSerializer.INSTANCE;
+
+        assertEquals(workflow, serializer.deserialize(serializer.serialize(workflow)));
+    }
+
+    /** The result of the step {@code assessRisk}. */
+    @Test
+    void aRiskTierSurvivesBeingStored() {
+        var serializer = DBOSJavaSerializer.INSTANCE;
+
+        assertEquals(new RiskTier(2), serializer.deserialize(serializer.serialize(new RiskTier(2))));
     }
 }

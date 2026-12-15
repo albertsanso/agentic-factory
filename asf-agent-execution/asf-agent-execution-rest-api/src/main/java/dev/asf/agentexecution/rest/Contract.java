@@ -3,6 +3,7 @@ package dev.asf.agentexecution.rest;
 import dev.asf.agentexecution.api.AgentTask;
 import dev.asf.agentexecution.api.ClaimedRun;
 import dev.asf.agentexecution.api.CodeChange;
+import dev.asf.agentexecution.api.RiskClaim;
 import dev.asf.agentexecution.api.RunGrant;
 import dev.asf.agentexecution.api.StageOutput;
 import dev.asf.agentexecution.core.RunClaim;
@@ -26,6 +27,13 @@ final class Contract {
                                 report.stage(), report.agentRole(), report.output(), report.defectsFound()))
                         .toList(),
                 claim.lease());
+    }
+
+    /** Null if the worker claimed nothing. */
+    static dev.asf.agentexecution.core.domain.model.RiskClaim riskClaim(RiskClaim claim) {
+        return claim == null
+                ? null
+                : new dev.asf.agentexecution.core.domain.model.RiskClaim(claim.tier(), claim.reason());
     }
 
     static RunGrant runGrant(TokenGrant grant) {

@@ -44,8 +44,8 @@ The specs follow the third column. Rows marked **open** are also open questions 
 | --- | --- | --- |
 | 02, 03, 05 | The Regulated template has 12 stages on its card, 10 in the editor and 9 in the work item, where Design is missing | **Open**, `set-up-projects` |
 | 02, 03 | The card promises a signature at every stage; the editor has 3 signed gates, 2 unsigned ones and 5 automatic stages | **Open**, `set-up-projects` |
-| 07, overview | At tier 3 the overview asks for a code owner and security; one code owner approves here | **Open**, `add-risk-gates` |
-| 03, 07 | Separation of duties is a setting per gate and off for the Standard template at tier 2; the existing spec always enforces it | Always on. **Open**, `add-risk-gates` |
+| 07, overview | At tier 3 the overview asks for a code owner and security; one code owner approves here | Decided: a code owner at tier 2, a code owner and security at tier 3, each another person. The shipped `simple@1.1.0` says so |
+| 03, 07 | Separation of duties is a setting per gate and off for the Standard template at tier 2; the existing spec always enforces it | Decided: always on. The requester cannot decide, and each role needs another person |
 | 08, overview | The overview lets the registry promote a canary; the screen has a button | People promote, falling back is automatic. **Open**, `evaluate-agents` |
 | 03, 08, overview | Workflows and agents are configuration that is reviewed like code; the screens publish with a button | Decided: the portal publishes directly. Agent versions still need an evaluation before they get work |
 | 01, 05, 07 | WI-2391 has waited three hours for its merge approval while it is still being verified and a test run is in progress | A gate opens only when its stage is reached |

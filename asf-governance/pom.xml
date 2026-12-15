@@ -15,6 +15,7 @@
     <module>asf-governance-core</module>
     <module>asf-governance-persistence</module>
     <module>asf-governance-rest-api</module>
+    <module>asf-governance-adapter-api</module>
     <module>asf-governance-client</module>
   </modules>
 </project>

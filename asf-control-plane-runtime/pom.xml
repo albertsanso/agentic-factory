@@ -72,6 +72,10 @@
     </dependency>
     <dependency>
       <groupId>dev.asf</groupId>
+      <artifactId>asf-governance-adapter-api</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>dev.asf</groupId>
       <artifactId>asf-orchestrator-dbos</artifactId>
     </dependency>
     <dependency>

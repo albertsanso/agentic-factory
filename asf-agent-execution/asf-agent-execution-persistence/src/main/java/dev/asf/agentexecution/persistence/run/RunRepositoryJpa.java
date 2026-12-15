@@ -8,8 +8,10 @@ import dev.asf.agentexecution.core.domain.event.DefectsFoundEvent;
 import dev.asf.agentexecution.core.domain.event.RunCompletedEvent;
 import dev.asf.agentexecution.core.domain.event.RunFailedEvent;
 import dev.asf.agentexecution.core.domain.event.RunStartedEvent;
+import dev.asf.agentexecution.core.domain.model.RiskClaim;
 import dev.asf.agentexecution.core.domain.model.Run;
 import dev.asf.agentexecution.core.domain.model.RunChanges;
+import dev.asf.agentexecution.core.domain.model.RunStatus;
 import dev.asf.agentexecution.core.domain.model.StageReport;
 import dev.asf.agentexecution.core.domain.port.RunRepository;
 import dev.asf.platform.kernel.DomainEvent;
@@ -103,6 +105,13 @@ public class RunRepositoryJpa implements RunRepository {
     @Override
     public List<StageReport> outputs(WorkItemId workItemId) {
         return helper.findOutputs(workItemId.value());
+    }
+
+    @Override
+    public Optional<RiskClaim> highestRiskClaim(WorkItemId workItemId) {
+        return helper.findFirstByWorkItemIdAndStatusInAndRiskTierNotNullOrderByRiskTierDescRequestedAtAsc(
+                        workItemId.value(), List.of(RunStatus.SUCCEEDED, RunStatus.DEFECTS_FOUND))
+                .map(RunJPAToRunMapper::claim);
     }
 
     @Override

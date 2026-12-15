@@ -15,6 +15,7 @@ import dev.asf.workmanagement.core.domain.port.WorkItemRepository;
 import dev.asf.workmanagement.persistence.intent.IntentRepositoryHelper;
 import dev.asf.workmanagement.persistence.intent.IntentToIntentJPAMapper;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.function.Consumer;
 import org.albertsanso.commons.event.Event;
 import org.springframework.stereotype.Repository;
@@ -55,6 +56,11 @@ public class WorkItemRepositoryJpa implements WorkItemRepository {
     @Override
     public Optional<WorkItem> find(WorkItemId id) {
         return workItems.findById(id.value()).map(toDomain);
+    }
+
+    @Override
+    public Optional<String> findRequester(UUID intentId) {
+        return intents.findRequester(intentId);
     }
 
     @Override

@@ -25,6 +25,18 @@ public interface WorkItemApi {
      */
     boolean rework(WorkItemId id, String stage, RunId runId, RunId after);
 
+    /**
+     * The stage that succeeded with the run {@code runId} waits for people. Returns whether its gate may open:
+     * not if the work item has ended, is blocked or waits for another run. A paused one stays paused.
+     */
+    boolean awaitApproval(WorkItemId id, RunId runId);
+
+    /**
+     * As {@link #enterStage}, for the return to {@code stage} because a person asked for changes. When the work
+     * item accepts {@code runId}, it keeps {@code comment} for every later run and counts rework rounds anew.
+     */
+    boolean requestChanges(WorkItemId id, String stage, RunId runId, RunId after, String comment);
+
     void complete(WorkItemId id, RunId runId);
 
     void block(WorkItemId id, RunId runId, String reason);

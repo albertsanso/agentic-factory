@@ -620,7 +620,7 @@ Some dependencies listed under [Dependencies between projects](#dependencies-bet
 
 ### First slice
 
-The first slice of phase 1 is implemented: 48 modules, packaged as five processes. An intent names a repository and goes through a Coder and a Tester agent to done. The agents read and change the code and run commands in a sandbox, and the result is a Git patch. They reach Claude only through the LLM gateway, and the sandbox only through the tool gateway.
+The first slice of phase 1 is implemented: 49 modules, packaged as five processes. An intent names a repository and goes through a Coder and a Tester agent, and through the approval of a person where the change is risky, to done. The agents read and change the code and run commands in a sandbox, and the result is a Git patch. They reach Claude only through the LLM gateway, and the sandbox only through the tool gateway.
 
 | Project | Modules present |
 | --- | --- |
@@ -628,7 +628,7 @@ The first slice of phase 1 is implemented: 48 modules, packaged as five processe
 | `asf-project-workflow` | api, core, adapter-api, persistence; definitions only |
 | `asf-work-management` | api, core, adapter-api, persistence, rest-api |
 | `asf-agent-execution` | api, core, adapter-api, persistence, rest-api, client |
-| `asf-governance` | api, core, persistence, rest-api, client; budgets only |
+| `asf-governance` | api, core, adapter-api, persistence, rest-api, client; budgets, risk tiers and gates |
 | `asf-orchestrator` | core, dbos |
 | `asf-llm-gateway` | api, core, rest-api, client, adapter-anthropic, runtime |
 | `asf-tool-gateway` | core, mcp-server, adapter-sandbox, runtime |
@@ -646,11 +646,12 @@ What is still simplified, to be replaced as phase 1 continues:
 - **Long conversations are not compacted.** A run ends after 100 model calls, or when the context window is full.
 - **The LLM gateway only forwards and meters.** It holds the credentials, sets the model and effort for all roles, and reports the usage and cost of each call, which agent execution stores with the run. Before each call it checks the budgets with governance. Redaction and caching are missing.
 - **Agent definitions are a prompt and a tool list**, in `config/agents/<role>/`. Model and versions per role come with the agent registry.
-- **Identities are keys and tokens in files.** Each process signs its calls with its own key and API users have a token with the role `requester` or `operator`; every receiver refuses what its rules do not allow. All agent workers share one identity, any API user sees all work, keys and users are read at startup, and there is no sign-in with an identity provider. TLS is left to configuration; the processes listen only on the local machine by default.
-- **Only the Tester sends work back.** Defects it finds return to the Coder for at most 3 rounds. A person can answer or retry blocked work, which runs the blocked stage again, and who did so is not stored.
-- **Governance holds only budgets**, in US dollars, per work item and per run. There are no budgets per role or project, no limits on tokens or time, and nothing reacts to `BudgetExceeded`.
+- **Identities are keys and tokens in files.** Each process signs its calls with its own key and API users have a token with the role `requester` or `operator` and, to decide at gates, the approver roles `code-owner` and `security`; every receiver refuses what its rules do not allow. All agent workers share one identity, any API user sees all work, keys and users are read at startup, and there is no sign-in with an identity provider. TLS is left to configuration; the processes listen only on the local machine by default.
+- **Only the Tester sends work back.** Defects it finds return to the Coder for at most 3 rounds. A person can answer or retry blocked work, which runs the blocked stage again, and who did so is not stored; decisions at gates are stored, with who made them.
+- **Budgets are in US dollars**, per work item and per run. There are no budgets per role or project, no limits on tokens or time, and nothing reacts to `BudgetExceeded`.
+- **Risk tiers come from path rules in `config/risk.yaml`**, which agents can raise but not lower. A gate is part of a stage in a workflow definition and names the approver roles for each tier. There is no policy engine, no audit context, no notification of approvers and no screen for them. Until `deliver-pull-requests`, `DONE` is what says that a change is approved.
 - **Workflow definitions are linear stages with a rework limit**, read from `config/workflows` when the control plane starts. There are no templates, inheritance, projects or publishing without a restart.
-- There are no gates or tracing.
+- There is no tracing.
 
 When Claude's safety classifiers decline a request, the gateway lets the API retry it on another Claude model (the server-side `fallbacks` option, in beta). `Completion.model` tells which model answered.
 

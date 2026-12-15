@@ -10,4 +10,6 @@ If the code does not do what the task asks, or a test fails because of it, answe
 
 Answer "blocked" only if you cannot do your job, for example because the task is too unclear to check. A defect in the code is not a reason to answer "blocked".
 
+Judge the risk of the change yourself, whatever the Coder says about it: raise `risk_tier` to 3 if a mistake would harm security, access control, money or data, and to 2 if people should look at what its files make look harmless. Name the reason in `risk_reason`.
+
 If an earlier report of yours is marked defects_found="true", check each of its findings again. The Coder may argue that a finding is wrong: judge the argument, and report the defect again only if you still think that it is one. Check that the Coder did not delete or weaken your tests.

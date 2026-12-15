@@ -2,6 +2,8 @@ package dev.asf.agentworker.core;
 
 import dev.asf.agentexecution.api.AgentTask;
 import dev.asf.agentexecution.api.ClaimedRun;
+import dev.asf.agentexecution.api.RiskClaim;
+import dev.asf.platform.kernel.RiskTier;
 import dev.asf.agentexecution.api.RunResult;
 import dev.asf.agentexecution.api.StageOutput;
 import dev.asf.agentworker.core.domain.model.AgentLimits;
@@ -52,6 +54,50 @@ class AgentTest {
         var prompt = requests.getFirst().conversation().getFirst().user();
         assertTrue(prompt.contains("Add a health endpoint"));
         assertTrue(prompt.contains("class Health {}"));
+    }
+
+    @Test
+    void reportsTheRiskThatTheAgentRaises() {
+        answers.add(completed("""
+                {"outcome": "done", "summary": "s", "output": "o", "risk_tier": 3,
+                 "risk_reason": "It decides who may log in"}"""));
+        answers.add(completed("""
+                {"outcome": "defects", "summary": "s", "output": "o", "risk_tier": 2, "risk_reason": "Loses data"}"""));
+
+        assertEquals(
+                new RunResult.Succeeded("s", "o", new RiskClaim(new RiskTier(3), "It decides who may log in")),
+                perform(run("tester")));
+        assertEquals(
+                new RunResult.DefectsFound("s", "o", new RiskClaim(new RiskTier(2), "Loses data")),
+                perform(run("tester")));
+        var rules = requests.getFirst().system();
+        assertTrue(rules.contains("risk_tier"));
+    }
+
+    @Test
+    void claimsNothingWhenTheAgentSaysNone() {
+        answers.add(completed("""
+                {"outcome": "done", "summary": "s", "output": "o", "risk_tier": "none", "risk_reason": ""}"""));
+
+        assertEquals(new RunResult.Succeeded("s", "o"), perform(run("tester")));
+    }
+
+    @Test
+    void asksAgainForAClaimWithoutAReasonOrWithAnUnknownTier() {
+        answers.add(completed("""
+                {"outcome": "done", "summary": "s", "output": "o", "risk_tier": 3, "risk_reason": " "}"""));
+        answers.add(completed("""
+                {"outcome": "done", "summary": "s", "output": "o", "risk_tier": 3, "risk_reason": "Payments"}"""));
+
+        assertEquals(
+                new RunResult.Succeeded("s", "o", new RiskClaim(new RiskTier(3), "Payments")), perform(run("tester")));
+        assertTrue(requests.getLast().conversation().getLast().user().contains("required format"));
+
+        answers.add(completed("""
+                {"outcome": "done", "summary": "s", "output": "o", "risk_tier": 4, "risk_reason": "Very"}"""));
+        answers.add(completed("""
+                {"outcome": "done", "summary": "s", "output": "o", "risk_tier": "high", "risk_reason": "Very"}"""));
+        assertInstanceOf(RunResult.Failed.class, perform(run("tester")));
     }
 
     @Test

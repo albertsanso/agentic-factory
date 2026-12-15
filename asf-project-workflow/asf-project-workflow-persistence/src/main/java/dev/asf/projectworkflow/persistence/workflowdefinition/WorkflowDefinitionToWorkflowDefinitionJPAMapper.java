@@ -18,6 +18,19 @@ class WorkflowDefinitionToWorkflowDefinitionJPAMapper
         row.stages = definition.stages().stream()
                 .map(WorkflowDefinitionToWorkflowDefinitionJPAMapper::row)
                 .collect(Collectors.toCollection(ArrayList::new));
+        for (int position = 0; position < definition.stages().size(); position++) {
+            var gate = definition.stages().get(position).gate();
+            if (gate == null) {
+                continue;
+            }
+            for (var entry : gate.approvers().entrySet()) {
+                var approver = new WorkflowGateApproverJPA();
+                approver.position = position;
+                approver.role = entry.getKey();
+                approver.tier = entry.getValue().level();
+                row.approvers.add(approver);
+            }
+        }
         return row;
     }
 
@@ -28,6 +41,9 @@ class WorkflowDefinitionToWorkflowDefinitionJPAMapper
         if (stage.rework() != null) {
             row.reworkStage = stage.rework().stage();
             row.reworkMaxRounds = stage.rework().maxRounds();
+        }
+        if (stage.gate() != null) {
+            row.gateReturnTo = stage.gate().returnTo();
         }
         return row;
     }

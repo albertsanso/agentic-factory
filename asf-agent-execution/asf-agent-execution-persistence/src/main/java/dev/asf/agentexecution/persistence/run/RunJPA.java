@@ -56,6 +56,12 @@ class RunJPA {
     @Column(name = "output")
     String output;
 
+    @Column(name = "risk_tier")
+    Integer riskTier;
+
+    @Column(name = "risk_reason")
+    String riskReason;
+
     @Column(name = "base_commit")
     String baseCommit;
 

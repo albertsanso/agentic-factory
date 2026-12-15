@@ -2,7 +2,9 @@ package dev.asf.orchestrator.core;
 
 import dev.asf.orchestrator.core.domain.model.Action;
 import dev.asf.orchestrator.core.domain.model.Trigger;
+import dev.asf.platform.kernel.RiskTier;
 import dev.asf.projectworkflow.api.CompiledWorkflow;
+import java.util.List;
 
 /** Pure function from definition and trigger to next action; knows nothing about the workflow engine. */
 public final class WorkflowInterpreter {
@@ -17,7 +19,8 @@ public final class WorkflowInterpreter {
         return switch (trigger) {
             case Trigger.Started _ -> new Action.StartStage(workflow.stages().getFirst());
             case Trigger.StageRequested(var stage) -> new Action.StartStage(workflow.stages().get(indexOf(stage)));
-            case Trigger.StageSucceeded(var stage) -> after(stage);
+            case Trigger.StageSucceeded(var stage, var tier) -> succeeded(stage, tier);
+            case Trigger.GateDecided(var stage, var approved) -> approved ? after(stage) : returned(stage);
             case Trigger.StageFailed(var stage, var reason) ->
                 new Action.Block("Stage '%s' failed: %s".formatted(stage, reason));
             case Trigger.DefectsFound(var stage, var findings, var roundsUsed) ->
@@ -35,6 +38,20 @@ public final class WorkflowInterpreter {
                     .formatted(stageId, rework.maxRounds(), findings));
         }
         return new Action.Rework(workflow.stages().get(indexOf(rework.stage())));
+    }
+
+    private Action succeeded(String stageId, RiskTier tier) {
+        var stage = workflow.stages().get(indexOf(stageId));
+        var roles = stage.gate() == null ? List.<String>of() : stage.gate().rolesAt(tier);
+        return roles.isEmpty() ? after(stageId) : new Action.OpenGate(stage, roles);
+    }
+
+    private Action returned(String stageId) {
+        var gate = workflow.stages().get(indexOf(stageId)).gate();
+        if (gate == null) {
+            throw new IllegalArgumentException("Stage '%s' has no gate".formatted(stageId));
+        }
+        return new Action.ReturnForChanges(workflow.stages().get(indexOf(gate.returnTo())));
     }
 
     private Action after(String stageId) {

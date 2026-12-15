@@ -4,9 +4,11 @@ import dev.asf.agentexecution.core.domain.event.DefectsFoundEvent;
 import dev.asf.agentexecution.core.domain.event.RunCompletedEvent;
 import dev.asf.agentexecution.core.domain.event.RunFailedEvent;
 import dev.asf.agentexecution.core.domain.event.RunStartedEvent;
+import dev.asf.platform.kernel.RiskTier;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -32,6 +34,32 @@ class RunTest {
         assertEquals(RunStatus.QUEUED, run.status());
         assertEquals(0, run.attempt());
         assertFalse(run.hasEvents());
+    }
+
+    @Test
+    void keepsTheRiskClaimOfARunThatSucceededOrFoundDefects() {
+        var claim = new RiskClaim(new RiskTier(3), "It decides who may log in");
+        for (var outcome : List.of(
+                new RunOutcome.Succeeded("s", "o", claim), new RunOutcome.DefectsFound("s", "f", claim))) {
+            var claimed = Run.createNew(new RunId(UUID.randomUUID()), TASK);
+            claimed.claim(NOW, LEASE, MAX_ATTEMPTS, "hash");
+
+            assertTrue(claimed.finish(1, outcome, null));
+
+            assertEquals(outcome, claimed.result());
+        }
+    }
+
+    @Test
+    void aReportWithoutARiskClaimsNothingAsOneOfAnOlderWorkerOrAFailedRun() {
+        assertNull(new RunOutcome.Succeeded("s", "o").risk());
+        assertNull(new RunOutcome.DefectsFound("s", "f").risk());
+        claim(NOW);
+
+        assertTrue(run.finish(1, new RunOutcome.Failed("broken"), null));
+
+        assertEquals(new RunOutcome.Failed("broken"), run.result());
+        assertThrows(IllegalArgumentException.class, () -> new RiskClaim(new RiskTier(1), " "));
     }
 
     @Test

@@ -1,5 +1,6 @@
 package dev.asf.agentexecution.core.domain.port;
 
+import dev.asf.agentexecution.core.domain.model.RiskClaim;
 import dev.asf.agentexecution.core.domain.model.Run;
 import dev.asf.agentexecution.core.domain.model.RunChanges;
 import dev.asf.agentexecution.core.domain.model.StageReport;
@@ -37,6 +38,9 @@ public interface RunRepository {
 
     /** Outputs of the finished stages of a work item, oldest first. */
     List<StageReport> outputs(WorkItemId workItemId);
+
+    /** The highest risk claim of the finished runs of a work item, the earliest of those if several are. */
+    Optional<RiskClaim> highestRiskClaim(WorkItemId workItemId);
 
     /** The changes of the latest finished stage that had any. */
     Optional<RunChanges> changes(WorkItemId workItemId);

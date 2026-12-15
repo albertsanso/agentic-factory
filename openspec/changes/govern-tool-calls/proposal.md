@@ -28,6 +28,6 @@ None.
 - **Roadmap phase:** 1
 - **Depends on:** `authenticate-services`
 
-## Open Questions
+## Decided
 
-- A shell command can write to any path, so protected paths also need a check on the collected changes. Is that check part of this change or of `add-risk-gates`?
+- A shell command can write to any path, so protected paths also need a check on the collected changes. `add-risk-gates` has that check: it raises the risk tier of the change instead of refusing it.

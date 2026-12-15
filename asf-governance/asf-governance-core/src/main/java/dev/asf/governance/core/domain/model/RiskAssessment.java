@@ -1,0 +1,22 @@
+package dev.asf.governance.core.domain.model;
+
+import dev.asf.platform.kernel.RiskTier;
+import dev.asf.platform.kernel.RunId;
+import dev.asf.platform.kernel.WorkItemId;
+import java.time.Instant;
+import java.util.Objects;
+
+/** The tier of the change of a work item after one run succeeded. It does not change afterwards. */
+public record RiskAssessment(RunId runId, WorkItemId workItemId, Risk risk, Instant assessedAt) {
+
+    public RiskAssessment {
+        Objects.requireNonNull(runId, "runId must not be null");
+        Objects.requireNonNull(workItemId, "workItemId must not be null");
+        Objects.requireNonNull(risk, "risk must not be null");
+        Objects.requireNonNull(assessedAt, "assessedAt must not be null");
+    }
+
+    public RiskTier tier() {
+        return risk.tier();
+    }
+}

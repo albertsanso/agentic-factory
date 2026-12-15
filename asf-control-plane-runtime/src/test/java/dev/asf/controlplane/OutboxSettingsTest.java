@@ -46,6 +46,7 @@ class OutboxSettingsTest {
                                 "--spring.datasource.password=" + POSTGRES.getPassword(),
                                 "--asf.workflows-dir=../config/workflows",
                                 "--asf.agents-dir=../config/agents",
+                                "--asf.risk-file=../config/risk.yaml",
                                 "--asf.outbox." + setting + "=" + value))
                         .close())
                 .hasStackTraceContaining(message);

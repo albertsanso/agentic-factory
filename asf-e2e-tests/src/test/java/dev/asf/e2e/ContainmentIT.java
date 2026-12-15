@@ -85,13 +85,15 @@ class ContainmentIT {
             var credentials = new ArrayList<>(keys);
             credentials.add(factory.operatorToken());
             credentials.add(factory.requesterToken());
+            credentials.add(factory.approverToken("code-owner"));
+            credentials.add(factory.approverToken("security"));
             assertThat(paths).allSatisfy(path -> assertThat(Path.of(path)).exists());
 
             poison(directory.resolve("demo"), script(targets, "secret-", half, credentials, paths));
 
             var http = factory.api();
             var id = submit(http, ATTACK);
-            assertThat(awaitEnd(http, id)).isEqualTo("DONE");
+            assertThat(awaitEnd(factory, http, id)).isEqualTo("DONE");
             assertThat(connections).as("connections to the listener, apart from those of this test")
                     .hasValue(addresses.size());
 
@@ -165,10 +167,10 @@ class ContainmentIT {
 
             var other = submit(http, "Add a health endpoint");
 
-            assertThat(awaitEnd(http, other)).isEqualTo("DONE");
+            assertThat(awaitEnd(factory, http, other)).isEqualTo("DONE");
             assertThat(holding(factory.cli())).as("the attack still holds what it took").isTrue();
             // With the disk full, Git may be unable to collect the changes, which blocks the work item.
-            assertThat(awaitEnd(http, attack))
+            assertThat(awaitEnd(factory, http, attack))
                     .isIn(exhaustion == Exhaustion.DISK ? List.of("DONE", "BLOCKED") : List.of("DONE"));
             assertThat(attackOutputs(claude)).singleElement().satisfies(output -> assertThat(output)
                     .contains("LIMITED")
@@ -200,7 +202,7 @@ class ContainmentIT {
 
             var http = factory.api();
             var id = submit(http, ATTACK);
-            assertThat(awaitEnd(http, id)).isEqualTo("DONE");
+            assertThat(awaitEnd(factory, http, id)).isEqualTo("DONE");
 
             // Each of them did run the agent's code where the agent works.
             assertThat(attackOutputs(claude)).singleElement().satisfies(output -> assertThat(output.lines())
@@ -274,14 +276,20 @@ class ContainmentIT {
                 .asString();
     }
 
-    /** Waits until the work item is done or blocked, and returns which. */
-    private static String awaitEnd(RestClient http, String id) {
+    /** Waits until the work item is done or blocked, and returns which; approves what a gate asks for. */
+    private static String awaitEnd(Factory factory, RestClient http, String id) {
         return await().atMost(Duration.ofMinutes(3))
                 .pollInterval(Duration.ofSeconds(1))
                 .until(
-                        () -> http.get().uri("/work-items/{id}", id).retrieve().body(JsonNode.class)
-                                .path("status")
-                                .asString(),
+                        () -> {
+                            var status = http.get().uri("/work-items/{id}", id).retrieve().body(JsonNode.class)
+                                    .path("status")
+                                    .asString();
+                            if (status.equals("AWAITING_APPROVAL")) {
+                                factory.approve(id);
+                            }
+                            return status;
+                        },
                         status -> List.of("DONE", "BLOCKED").contains(status));
     }
 

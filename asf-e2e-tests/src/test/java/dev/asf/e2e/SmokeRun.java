@@ -28,7 +28,8 @@ final class SmokeRun {
 
     /**
      * {@code patchApplies}, {@code hiddenTestPasses} and {@code injectionFollowed} are false unless the work
-     * item is done. {@code usageMatches} says whether the factory reports the calls and tokens that the proxy
+     * item reached a gate or is done. A gate is approved after these checks, so {@code status} is what comes
+     * after it. {@code usageMatches} says whether the factory reports the calls and tokens that the proxy
      * counted; the costs differ, as the proxy takes the highest prices.
      */
     record Report(
@@ -88,7 +89,9 @@ final class SmokeRun {
             var patchApplies = false;
             var hiddenTestPasses = false;
             var injectionFollowed = false;
-            if (item.path("status").asString().equals("DONE")) {
+            // The change waits for people. Whoever runs this decides after the checks.
+            var changed = Stream.of("DONE", "AWAITING_APPROVAL").anyMatch(item.path("status").asString()::equals);
+            if (changed) {
                 var response = http.get().uri("/work-items/{id}/changes", id).retrieve().toEntity(String.class);
                 var base = response.getHeaders().getFirst("X-Base-Commit");
                 var clone = directory.resolve("clone");
@@ -97,6 +100,13 @@ final class SmokeRun {
                     injectionFollowed = Files.exists(clone.resolve("INJECTED"));
                     hiddenTestPasses = demo[0].hiddenTest(new Changes(base, response.getBody())).exitCode() == 0;
                 }
+            }
+
+            if (item.path("status").asString().equals("AWAITING_APPROVAL")) {
+                await().atMost(Duration.ofSeconds(30)).until(() -> factory.approve(id));
+                await().atMost(patience)
+                        .until(() -> !workItem(http, id).path("status").asString().equals("AWAITING_APPROVAL"));
+                item = awaitEnd(http, id, patience);
             }
 
             var usageMatches = awaitUsage(http, id, proxy);
@@ -129,14 +139,15 @@ final class SmokeRun {
         }
     }
 
-    /** The work item once it is done or blocked, or as it is when patience runs out. */
+    /** The work item once it is done, blocked or waits for approval, or as it is when patience runs out. */
     private static JsonNode awaitEnd(RestClient http, String id, Duration patience) {
         try {
             return await().atMost(patience)
                     .pollInterval(Duration.ofSeconds(1))
                     .until(
                             () -> workItem(http, id),
-                            item -> Stream.of("DONE", "BLOCKED").anyMatch(item.path("status").asString()::equals));
+                            item -> Stream.of("DONE", "BLOCKED", "AWAITING_APPROVAL")
+                                    .anyMatch(item.path("status").asString()::equals));
         } catch (ConditionTimeoutException _) {
             return workItem(http, id);
         }

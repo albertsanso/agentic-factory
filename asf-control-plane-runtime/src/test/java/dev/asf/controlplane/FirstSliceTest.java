@@ -1,11 +1,21 @@
 package dev.asf.controlplane;
 
+import java.nio.file.Files;
+import dev.asf.governance.rest.GateController.DecisionRequest;
+import java.util.concurrent.Callable;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import dev.asf.agentexecution.api.ClaimedRun;
+import dev.asf.agentexecution.api.CodeChange;
+import dev.asf.execution.api.ChangeSet;
+import dev.asf.governance.api.GateApi;
+import dev.asf.platform.kernel.RiskTier;
+import java.util.concurrent.ConcurrentHashMap;
 import dev.asf.agentexecution.api.DefectsFound;
 import dev.asf.agentexecution.api.ModelCallUsage;
+import dev.asf.agentexecution.api.RiskClaim;
 import dev.asf.agentexecution.api.RunAccess;
 import dev.asf.agentexecution.api.RunCosts;
 import dev.asf.agentexecution.api.RunGrant;
@@ -76,6 +86,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.web.client.RestClient;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /** Drives the control plane over HTTP, with the test in the role of the agent worker. */
@@ -87,7 +98,8 @@ import tools.jackson.databind.json.JsonMapper;
             "asf.run-lease=1s",
             "asf.run-max-attempts=2",
             "asf.workflows-dir=../config/workflows",
-            "asf.agents-dir=../config/agents"
+            "asf.agents-dir=../config/agents",
+            "asf.risk-file=../config/risk.yaml"
         })
 class FirstSliceTest {
 
@@ -104,21 +116,37 @@ class FirstSliceTest {
         }
     }
 
-    /** Stands in for the execution process: it names the repositories and can do nothing else. */
+    /** Stands in for the execution process: it names the repositories and gives the changes of a sandbox. */
     static final HttpServer EXECUTION = execution();
 
     static volatile boolean executionDown;
+
+    /** What the sandbox of each run holds, by the run ID. */
+    static final Map<String, String> PATCHES = new ConcurrentHashMap<>();
 
     private static HttpServer execution() {
         try {
             var server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
             server.createContext("/", exchange -> {
                 try (exchange) {
-                    if (executionDown || !exchange.getRequestURI().getPath().equals("/repositories")) {
+                    var path = exchange.getRequestURI().getPath();
+                    if (executionDown) {
                         exchange.sendResponseHeaders(503, -1);
                         return;
                     }
-                    var body = "[\"demo\"]".getBytes(StandardCharsets.UTF_8);
+                    byte[] body;
+                    if (path.equals("/repositories")) {
+                        body = "[\"demo\"]".getBytes(StandardCharsets.UTF_8);
+                    } else if (path.startsWith("/sandboxes/") && exchange.getRequestMethod().equals("DELETE")) {
+                        exchange.sendResponseHeaders(204, -1);
+                        return;
+                    } else if (path.startsWith("/sandboxes/") && path.endsWith("/changes")) {
+                        var patch = PATCHES.get(path.split("/")[2]);
+                        body = JsonMapper.shared().writeValueAsBytes(new ChangeSet("0123abc", patch));
+                    } else {
+                        exchange.sendResponseHeaders(503, -1);
+                        return;
+                    }
                     exchange.getResponseHeaders().set("Content-Type", "application/json");
                     exchange.sendResponseHeaders(200, body.length);
                     exchange.getResponseBody().write(body);
@@ -137,12 +165,22 @@ class FirstSliceTest {
     private static Identities identities;
     private static String operatorToken;
     private static String requesterToken;
+    /** Approvers: one for each role, one for both, and an operator who is none. */
+    private static String ownerToken;
+    private static String securityToken;
+    private static String leadToken;
+    private static String opsToken;
 
     private static synchronized Identities identities() {
         if (identities == null) {
             identities = Identities.in(directory);
-            operatorToken = identities.addUser("requester", "operator");
+            // Who submits the intents here. The approver roles do not let them decide about their own work.
+            operatorToken = identities.addUser("requester", "operator", "code-owner", "security");
             requesterToken = identities.addUser("colleague", "requester");
+            ownerToken = identities.addUser("owner", "requester", "code-owner");
+            securityToken = identities.addUser("guard", "operator", "security");
+            leadToken = identities.addUser("lead", "requester", "code-owner", "security");
+            opsToken = identities.addUser("ops", "operator");
         }
         return identities;
     }
@@ -183,6 +221,9 @@ class FirstSliceTest {
     @Autowired
     @Qualifier("requestMappingHandlerMapping")
     RequestMappingHandlerMapping mappings;
+
+    @Autowired
+    GateApi gates;
 
     private RestClient http;
     private RunQueue runs;
@@ -261,6 +302,12 @@ class FirstSliceTest {
                 Map.entry("POST /work-items/{id}/cancel", users),
                 Map.entry("POST /work-items/{id}/pause", users),
                 Map.entry("POST /work-items/{id}/resume", users),
+                Map.entry("GET /work-items/{id}/risk", users),
+                Map.entry("GET /work-items/{id}/gates", users),
+                Map.entry("GET /gates", users),
+                Map.entry("GET /gates/{id}", users),
+                Map.entry("POST /gates/{id}/approve", users),
+                Map.entry("POST /gates/{id}/request-changes", users),
                 Map.entry("PUT /work-items/{id}/budget", operators),
                 Map.entry("GET /events/failed", operators),
                 Map.entry("POST /events/{eventId}/replay", operators));
@@ -396,7 +443,7 @@ class FirstSliceTest {
     void showsTheWorkflowVersionOfAWorkItemAlsoOfOneFromBeforeItWasRecorded() {
         var id = submit("Show the version");
         var run = claim(id);
-        assertThat(awaitStatus(id, "IN_PROGRESS").workflow()).isEqualTo("simple@1.0.0");
+        assertThat(awaitStatus(id, "IN_PROGRESS").workflow()).isEqualTo("simple@1.1.0");
         runs.finish(run.runId(), run.attempt(), new RunResult.Failed("stop here"));
         awaitStatus(id, "BLOCKED");
 
@@ -522,6 +569,98 @@ class FirstSliceTest {
         runs.finish(test.runId(), test.attempt(), new RunResult.Succeeded("Checked it", "ok"));
 
         assertThat(awaitStatus(id, "DONE").stage()).isEqualTo("test");
+    }
+
+    @Test
+    void assessesTheChangeAfterEveryStageAndShowsItWithItsDigest() {
+        var id = submit("Assess the change");
+        var implement = claim(id);
+        assertThat(reply(http.get().uri("/work-items/{id}/risk", id)).status()).isEqualTo(404);
+
+        succeedWithChanges(implement, newFile("README.md"));
+        var test = claim(id);
+
+        assertThat(risk(id).path("tier").asInt()).isZero();
+        succeedWithChanges(test, newFile("README.md") + newFile(".github/workflows/build.yml"));
+        approveAll(id);
+        assertThat(awaitStatus(id, "DONE").stage()).isEqualTo("test");
+
+        var risk = risk(id);
+        assertThat(risk.path("tier").asInt()).isEqualTo(3);
+        assertThat(risk.path("reasons").toString())
+                .contains("\"rule\":\"ci\"", "\"files\":[\".github/workflows/build.yml\"]", "documentation");
+        // The run keeps its first assessment, although more has changed since.
+        assertThat(gates.assess(new WorkItemId(id), implement.runId())).isEqualTo(RiskTier.LOWEST);
+        assertThat(gates.assess(new WorkItemId(id), test.runId())).isEqualTo(RiskTier.HIGHEST);
+
+        var changes = http.get().uri("/work-items/{id}/changes", id).retrieve().toEntity(String.class);
+        assertThat(changes.getHeaders().getFirst("X-Change-Digest"))
+                .isEqualTo(new CodeChange(changes.getHeaders().getFirst("X-Base-Commit"), changes.getBody())
+                        .digest());
+    }
+
+    @Test
+    void keepsTheHighestRiskThatAnyRunClaimed() {
+        var id = submit("Claim a risk");
+        var implement = claim(id);
+        PATCHES.put(implement.runId().value().toString(), newFile("README.md"));
+        access.openWorkspace(implement.runId(), implement.attempt());
+        runs.finish(
+                implement.runId(),
+                implement.attempt(),
+                new RunResult.Succeeded("", "", new RiskClaim(new RiskTier(3), "It decides who may log in")));
+
+        // As an older worker reports, without the field.
+        var test = claim(id);
+        PATCHES.put(test.runId().value().toString(), newFile("README.md"));
+        access.openWorkspace(test.runId(), test.attempt());
+        assertThat(reply(as(ServiceName.AGENT_WORKER)
+                                .post()
+                                .uri("/runs/{id}/attempts/1/succeeded", test.runId().value())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .body("{\"summary\":\"Checked\",\"output\":\"ok\"}"))
+                        .status())
+                .isEqualTo(204);
+        approveAll(id);
+        awaitStatus(id, "DONE");
+
+        var risk = risk(id);
+        assertThat(risk.path("tier").asInt()).isEqualTo(3);
+        assertThat(risk.path("reasons").toString()).contains("\"rule\":\"agent\"", "It decides who may log in");
+    }
+
+    @Test
+    void refusesAClaimWithoutAReason() {
+        var id = submit("Claim without a reason");
+        var run = claim(id);
+
+        var status = reply(as(ServiceName.AGENT_WORKER)
+                        .post()
+                        .uri("/runs/{id}/attempts/1/succeeded", run.runId().value())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"summary\":\"s\",\"output\":\"o\",\"risk\":{\"tier\":{\"level\":3},\"reason\":\" \"}}"))
+                .status();
+
+        assertThat(status).isEqualTo(400);
+        runs.finish(run.runId(), run.attempt(), new RunResult.Failed("stop here"));
+        awaitStatus(id, "BLOCKED");
+    }
+
+    /** A patch that adds an empty file. */
+    private static String newFile(String path) {
+        return "diff --git a/%1$s b/%1$s\nnew file mode 100644\nindex 0000000..e69de29\n".formatted(path);
+    }
+
+    /** Finishes the run after it used a sandbox that holds this patch. */
+    private void succeedWithChanges(ClaimedRun run, String patch) {
+        PATCHES.put(run.runId().value().toString(), patch);
+        assertThat(access.openWorkspace(run.runId(), run.attempt())).isTrue();
+        succeed(run, "Changed it");
+    }
+
+    private JsonNode risk(UUID id) {
+        return JsonMapper.shared()
+                .readTree(http.get().uri("/work-items/{id}/risk", id).retrieve().body(String.class));
     }
 
     @Test
@@ -1310,5 +1449,400 @@ class FirstSliceTest {
                 .until(
                         () -> http.get().uri("/work-items/{id}", id).retrieve().body(WorkItemResponse.class),
                         w -> w.status().equals(status));
+    }
+
+    /** Ordinary source: tier 2, for a code owner. */
+    private static final String SOURCE = "src/main/java/Health.java";
+
+    /** A file of the CI: tier 3, for a code owner and security. */
+    private static final String CI = ".github/workflows/build.yml";
+
+    @Test
+    void aGateOfOneRolePassesWithItsApproval() {
+        var id = runToGate("Change some code", SOURCE);
+        var gate = openGate(id);
+
+        assertThat(gate.path("stage").asString()).isEqualTo("test");
+        assertThat(gate.path("tier").asInt()).isEqualTo(2);
+        assertThat(gate.path("requiredRoles").toString()).isEqualTo("[\"code-owner\"]");
+        assertThat(gate.path("change").asString()).isEqualTo(changeDigest(id));
+        assertThat(gate.path("evidence").toString())
+                .contains(
+                        "\"check\":\"REPORT\"",
+                        "\"agentRole\":\"coder\"",
+                        "\"agentRole\":\"tester\"",
+                        "\"detail\":\"Changed it\"");
+        var waiting = listed(ownerToken, id);
+        assertThat(waiting.path("repository").asString()).isEqualTo("demo");
+        assertThat(waiting.path("description").asString()).isEqualTo("Change some code");
+        assertThat(waiting.path("missingRoles").toString()).isEqualTo("[\"code-owner\"]");
+        assertThat(waiting.path("waitingSince").asString()).isNotBlank();
+        // Neither the requester, somebody without a role, nor somebody with another role.
+        assertThat(listed(operatorToken, id)).isNull();
+        assertThat(listed(requesterToken, id)).isNull();
+        assertThat(listed(securityToken, id)).isNull();
+        // Yet they see it with the work item.
+        assertThat(reply(asUser(requesterToken).get().uri("/work-items/{id}/gates", id)).body())
+                .contains(gate.path("id").asString());
+
+        assertThat(approve(ownerToken, gate, "code-owner").status()).isEqualTo(200);
+
+        awaitStatus(id, "DONE");
+        var decided = json.readTree(reply(http.get().uri("/gates/{id}", gate.path("id").asString()))
+                .body());
+        assertThat(decided.path("status").asString()).isEqualTo("APPROVED");
+        var decision = decided.path("decisions").get(0);
+        assertThat(decision.path("approver").asString()).isEqualTo("owner");
+        assertThat(decision.path("role").asString()).isEqualTo("code-owner");
+        assertThat(decision.path("decision").asString()).isEqualTo("APPROVED");
+        assertThat(decision.path("change").asString()).isEqualTo(changeDigest(id));
+        assertThat(decision.path("decidedAt").asString()).isNotBlank();
+    }
+
+    @Test
+    void aGateOfTwoRolesNeedsTwoPeopleAndAnswersEachRefusal() {
+        var id = runToGate("Change the build", CI);
+        var gate = openGate(id);
+        var path = "/gates/{id}/approve";
+        var uri = gate.path("id").asString();
+        var change = gate.path("change").asString();
+        assertThat(gate.path("requiredRoles").toString()).isEqualTo("[\"code-owner\",\"security\"]");
+
+        assertThat(decide(ownerToken, uri, "approve", null, change, null).status()).isEqualTo(400);
+        assertThat(decide(ownerToken, uri, "approve", "code-owner", " ", null).status()).isEqualTo(400);
+        assertThat(decide(ownerToken, uri, "request-changes", "code-owner", change, null).status())
+                .isEqualTo(400);
+        assertThat(decide(ownerToken, UUID.randomUUID().toString(), "approve", "code-owner", change, null)
+                        .status())
+                .isEqualTo(404);
+        refused(decide(operatorToken, uri, "approve", "code-owner", change, null), 403, "You requested this work");
+        refused(decide(requesterToken, uri, "approve", "code-owner", change, null), 403, "do not have");
+        refused(decide(opsToken, uri, "approve", "code-owner", change, null), 403, "do not have");
+        refused(decide(securityToken, uri, "approve", "code-owner", change, null), 403, "do not have");
+        refused(decide(ownerToken, uri, "approve", "code-owner", "0".repeat(64), null), 409, "another change");
+        for (var service : List.of(ServiceName.AGENT_WORKER, ServiceName.TOOL_GATEWAY, ServiceName.LLM_GATEWAY)) {
+            assertThat(reply(as(service)
+                                    .post()
+                                    .uri(path, uri)
+                                    .body(new DecisionRequest("code-owner", change, null)))
+                            .status())
+                    .isEqualTo(403);
+        }
+
+        assertThat(decide(leadToken, uri, "approve", "code-owner", change, null).status()).isEqualTo(200);
+        refused(decide(leadToken, uri, "approve", "security", change, null), 409, "already approved");
+        refused(decide(ownerToken, uri, "approve", "code-owner", change, null), 409, "does not wait");
+        assertThat(openGate(id).path("missingRoles").toString()).isEqualTo("[\"security\"]");
+        awaitStatus(id, "AWAITING_APPROVAL");
+        assertThat(listed(leadToken, id)).isNull();
+
+        assertThat(decide(securityToken, uri, "approve", "security", change, null).status()).isEqualTo(200);
+
+        awaitStatus(id, "DONE");
+        refused(decide(securityToken, uri, "approve", "security", change, null), 409, "already decided");
+    }
+
+    @Test
+    void requestedChangesReachTheNextRunAndTheNextGateNeedsNewApprovals() {
+        var id = submit("Add a health endpoint for review");
+        succeedWithChanges(claim(id), newFile(SOURCE));
+        var test = claim(id);
+        PATCHES.put(test.runId().value().toString(), newFile(SOURCE));
+        access.openWorkspace(test.runId(), test.attempt());
+        findDefects(test, "No status code");
+        succeedWithChanges(claim(id), newFile(SOURCE));
+        succeedWithChanges(claim(id), newFile(CI));
+        var gate = openGate(id);
+        assertThat(reworkRounds(id)).isEqualTo(1);
+        assertThat(approve(ownerToken, gate, "code-owner").status()).isEqualTo(200);
+
+        var reply = decide(
+                securityToken,
+                gate.path("id").asString(),
+                "request-changes",
+                "security",
+                gate.path("change").asString(),
+                "Name it /health");
+
+        assertThat(reply.status()).isEqualTo(200);
+        assertThat(reply.body()).contains("\"status\":\"CHANGES_REQUESTED\"", "\"comment\":\"Name it /health\"");
+        var implement = claim(id);
+        assertThat(implement.task().stage()).isEqualTo("implement");
+        assertThat(implement.task().instructions()).contains("asked for this change:\nName it /health");
+        assertThat(reworkRounds(id)).isZero();
+        succeedWithChanges(implement, newFile(CI));
+        var again = claim(id);
+        assertThat(again.task().instructions()).contains("Name it /health");
+        succeedWithChanges(again, newFile(CI));
+
+        var next = openGate(id);
+        assertThat(next.path("id").asString()).isNotEqualTo(gate.path("id").asString());
+        assertThat(next.path("missingRoles").toString()).isEqualTo("[\"code-owner\",\"security\"]");
+        refused(approve(securityToken, gate, "security"), 409, "already decided");
+        approveAll(id);
+        awaitStatus(id, "DONE");
+        assertThat(json.readTree(reply(http.get().uri("/work-items/{id}/gates", id)).body())
+                        .size())
+                .isEqualTo(2);
+    }
+
+    @Test
+    void cancellingWithdrawsTheOpenGate() {
+        var id = runToGate("Cancel while waiting", SOURCE);
+        var gate = openGate(id);
+
+        act(id, "cancel");
+
+        await().atMost(Duration.ofSeconds(20)).until(() -> gateStatus(gate).equals("WITHDRAWN"));
+        assertThat(listed(ownerToken, id)).isNull();
+        refused(approve(ownerToken, gate, "code-owner"), 409, "withdrawn");
+        awaitStatus(id, "CANCELLED");
+    }
+
+    @Test
+    void anApprovalOfTheLastGateDuringAPauseCompletesTheWork() {
+        var id = runToGate("Approve during a pause", SOURCE);
+        var gate = openGate(id);
+        act(id, "pause");
+
+        assertThat(approve(ownerToken, gate, "code-owner").status()).isEqualTo(200);
+
+        awaitStatus(id, "DONE");
+    }
+
+    @Test
+    void changesRequestedDuringAPauseReturnOnResuming() {
+        var id = runToGate("Request changes during a pause", SOURCE);
+        var gate = openGate(id);
+        act(id, "pause");
+        act(id, "resume");
+        awaitStatus(id, "AWAITING_APPROVAL");
+        assertThat(runStatuses(id)).containsOnly("SUCCEEDED");
+        act(id, "pause");
+
+        decide(
+                ownerToken,
+                gate.path("id").asString(),
+                "request-changes",
+                "code-owner",
+                gate.path("change").asString(),
+                "Smaller");
+        awaitDueStage(id);
+        awaitStatus(id, "PAUSED");
+        act(id, "resume");
+
+        var implement = claim(id);
+        assertThat(implement.task().instructions()).contains("Smaller");
+        runs.finish(implement.runId(), implement.attempt(), new RunResult.Failed("stop here"));
+        awaitStatus(id, "BLOCKED");
+    }
+
+    @Test
+    void aGateReachedDuringAPauseOpensAndTheWorkStaysPaused() {
+        var id = submit("Pause before the gate");
+        succeedWithChanges(claim(id), newFile(SOURCE));
+        var test = claim(id);
+        act(id, "pause");
+        succeedWithChanges(test, newFile(SOURCE));
+
+        var gate = openGate(id);
+
+        awaitStatus(id, "PAUSED");
+        act(id, "resume");
+        awaitStatus(id, "AWAITING_APPROVAL");
+        assertThat(approve(ownerToken, gate, "code-owner").status()).isEqualTo(200);
+        awaitStatus(id, "DONE");
+    }
+
+    @Test
+    void twoLastApprovalsAtTheSameTimeAreRecordedAndTheWorkGoesOnOnce() throws Exception {
+        for (int round = 0; round < 3; round++) {
+            var id = runToGate("Approve at once", CI);
+            var gate = openGate(id);
+            var start = new CountDownLatch(1);
+            try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+                var owner = executor.submit(() -> {
+                    awaitUninterruptibly(start);
+                    return approve(ownerToken, gate, "code-owner");
+                });
+                var security = executor.submit(() -> {
+                    awaitUninterruptibly(start);
+                    return approve(securityToken, gate, "security");
+                });
+                start.countDown();
+                assertThat(owner.get().status()).isEqualTo(200);
+                assertThat(security.get().status()).isEqualTo(200);
+            }
+
+            awaitStatus(id, "DONE");
+            assertThat(json.readTree(reply(http.get().uri("/gates/{id}", gate.path("id").asString()))
+                                    .body())
+                            .path("decisions")
+                            .size())
+                    .isEqualTo(2);
+            assertThat(events("GateDecided", gate)).isEqualTo(1);
+        }
+    }
+
+    @Test
+    void opensOneGatePerIdAndKeepsEveryDecision() throws Exception {
+        var id = runToGate("Keep the record", SOURCE);
+        var gate = openGate(id);
+        var run = jdbc.sql("select run_id from governance.gate where id = ?")
+                .param(UUID.fromString(gate.path("id").asString()))
+                .query(UUID.class)
+                .single();
+        var again = UUID.randomUUID();
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            Callable<Void> open = () -> {
+                gates.open(again, new WorkItemId(id), "test", new RunId(run), List.of("code-owner"));
+                return null;
+            };
+            for (var opening : executor.invokeAll(List.of(open, open))) {
+                opening.get();
+            }
+        }
+        gates.open(again, new WorkItemId(id), "test", new RunId(run), List.of("code-owner"));
+
+        assertThat(jdbc.sql("select count(*) from governance.gate where work_item_id = ?")
+                        .param(id)
+                        .query(Long.class)
+                        .single())
+                .isEqualTo(2);
+        assertThat(jdbc.sql("select count(*) from platform.outbox where type = 'GateRequested' "
+                                + "and payload ->> 'gateId' = ?")
+                        .param(again.toString())
+                        .query(Long.class)
+                        .single())
+                .isEqualTo(1);
+
+        approve(ownerToken, gate, "code-owner");
+        awaitStatus(id, "DONE");
+        var key = UUID.fromString(gate.path("id").asString());
+        for (var statement : List.of(
+                "update governance.gate_decision set approver = 'somebody' where gate_id = ?",
+                "delete from governance.gate_decision where gate_id = ?")) {
+            assertThatThrownBy(() -> jdbc.sql(statement).param(key).update())
+                    .hasMessageContaining("cannot be changed or deleted");
+        }
+        assertThatThrownBy(() -> jdbc.sql("truncate governance.gate_decision").update())
+                .hasMessageContaining("cannot be changed or deleted");
+        gates.withdraw(new WorkItemId(id));
+    }
+
+    @Test
+    void theExamplesOfTheReadmeHaveTheShapeOfTheAnswers() throws IOException {
+        var id = runToGate("Compare with the README", SOURCE);
+        var gate = openGate(id);
+        var listed = json.readTree(reply(asUser(ownerToken).get().uri("/gates")).body());
+        var one = json.readTree(reply(http.get().uri("/gates/{id}", gate.path("id").asString()))
+                .body());
+
+        assertThat(shape(listed)).isEqualTo(shape(readme("GET /gates")));
+        assertThat(shape(one)).isEqualTo(shape(readme("GET /gates/{id}")));
+
+        act(id, "cancel");
+        await().atMost(Duration.ofSeconds(20)).until(() -> gateStatus(gate).equals("WITHDRAWN"));
+    }
+
+    /** The JSON block that follows the marker of this example. */
+    private JsonNode readme(String example) throws IOException {
+        var readme = Files.readString(Path.of("../README.md"));
+        var start = readme.indexOf("```json", readme.indexOf("<!-- example: " + example + " -->"));
+        var body = readme.substring(start + "```json".length(), readme.indexOf("```", start + 7));
+        return json.readTree(body);
+    }
+
+    /** The names of the fields, and of those within them; of a list, those of its first element. */
+    private static String shape(JsonNode node) {
+        if (node.isArray()) {
+            return node.isEmpty() || !node.get(0).isObject() ? "[]" : "[" + shape(node.get(0)) + "]";
+        }
+        if (!node.isObject()) {
+            return "";
+        }
+        return node.propertyNames().stream()
+                .sorted()
+                .map(name -> name + shape(node.get(name)))
+                .collect(Collectors.joining(",", "{", "}"));
+    }
+
+    /** A work item whose two stages succeeded with this file, so that it reaches the gate. */
+    private UUID runToGate(String text, String file) {
+        var id = submit(text);
+        succeedWithChanges(claim(id), newFile(file));
+        succeedWithChanges(claim(id), newFile(file));
+        return id;
+    }
+
+    /** Waits for the open gate of the work item. */
+    private JsonNode openGate(UUID workItemId) {
+        return await().atMost(Duration.ofSeconds(20))
+                .until(
+                        () -> json.readTree(reply(http.get().uri("/work-items/{id}/gates", workItemId))
+                                        .body())
+                                .get(0),
+                        gate -> gate != null && gate.path("status").asString().equals("OPEN"));
+    }
+
+    private String gateStatus(JsonNode gate) {
+        return json.readTree(reply(http.get().uri("/gates/{id}", gate.path("id").asString()))
+                        .body())
+                .path("status")
+                .asString();
+    }
+
+    /** The entry of the work item in the gates that the holder of the token can decide, or null. */
+    private JsonNode listed(String token, UUID workItemId) {
+        for (var gate : json.readTree(reply(asUser(token).get().uri("/gates")).body())) {
+            if (gate.path("workItemId").asString().equals(workItemId.toString())) {
+                return gate;
+            }
+        }
+        return null;
+    }
+
+    private Reply decide(
+            String token, String gateId, String decision, String role, String change, String comment) {
+        return reply(asUser(token)
+                .post()
+                .uri("/gates/{id}/{decision}", gateId, decision)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(new DecisionRequest(role, change, comment)));
+    }
+
+    private Reply approve(String token, JsonNode gate, String role) {
+        return decide(
+                token, gate.path("id").asString(), "approve", role, gate.path("change").asString(), null);
+    }
+
+    /** Approves the open gate for every role that it misses, each through another person. */
+    private void approveAll(UUID workItemId) {
+        var gate = openGate(workItemId);
+        for (var role : gate.path("missingRoles")) {
+            var token = role.asString().equals("security") ? securityToken : ownerToken;
+            assertThat(approve(token, gate, role.asString()).status()).isEqualTo(200);
+        }
+    }
+
+    private static void refused(Reply reply, int status, String detail) {
+        assertThat(reply.body()).contains(detail);
+        assertThat(reply.status()).isEqualTo(status);
+    }
+
+    private String changeDigest(UUID workItemId) {
+        return http.get()
+                .uri("/work-items/{id}/changes", workItemId)
+                .retrieve()
+                .toEntity(String.class)
+                .getHeaders()
+                .getFirst("X-Change-Digest");
+    }
+
+    private long events(String type, JsonNode gate) {
+        return jdbc.sql("select count(*) from platform.outbox where type = ? and payload ->> 'gateId' = ?")
+                .params(type, gate.path("id").asString())
+                .query(Long.class)
+                .single();
     }
 }

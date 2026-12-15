@@ -7,7 +7,8 @@ import java.util.List;
 /**
  * {@code stage} is null until the first stage starts; {@code blockedReason} is set only when blocked.
  * {@code clarifications} are oldest first. {@code reworkRounds} counts the returns to an earlier stage since the
- * start, or since a person last retried or answered. {@code workflow} is the version that the work item follows.
+ * start, or since a person last retried, answered or asked for changes. {@code workflow} is the version that the work
+ * item follows, and {@code requester} who submitted its intent.
  */
 public record WorkItemView(
         WorkItemId id,
@@ -18,8 +19,18 @@ public record WorkItemView(
         String blockedReason,
         List<Clarification> clarifications,
         int reworkRounds,
-        WorkflowRef workflow) {
+        WorkflowRef workflow,
+        String requester) {
 
-    /** What a person answered when the work item was blocked for {@code question} in {@code stage}. */
-    public record Clarification(String stage, String question, String answer) {}
+    /**
+     * What a person answered when the work item was blocked for {@code question} in {@code stage}; or, if
+     * {@code requestedChange}, what a reviewer asked to change at the gate after {@code stage}, with an empty
+     * question.
+     */
+    public record Clarification(String stage, String question, String answer, boolean requestedChange) {
+
+        public Clarification(String stage, String question, String answer) {
+            this(stage, question, answer, false);
+        }
+    }
 }

@@ -5,7 +5,7 @@ JPA implementation of `WorkflowDefinitionRepository`.
 ## Contents
 
 - Package `workflowdefinition`: `WorkflowDefinitionRepositoryJpa`, the rows and their mappers
-- `db/migration/project_workflow`: `V1` also inserts `simple@1.0.0` as it was built in, for work from before versions were recorded
+- `db/migration/project_workflow`: `V1` also inserts `simple@1.0.0` as it was built in, for work from before versions were recorded; `V2` adds the gates of stages
 
 ## Rules
 

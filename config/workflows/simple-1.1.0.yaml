@@ -1,0 +1,17 @@
+# The Coder implements and the Tester checks. A change that is risky enough then waits for people.
+# The gate is after the last stage, so what is approved is what the work item ends with.
+workflow: simple
+version: 1.1.0
+stages:
+  - id: implement
+    agent: coder
+  - id: test
+    agent: tester
+    rework:
+      stage: implement
+      max-rounds: 3
+    gate:
+      return-to: implement
+      approvers:
+        code-owner: 2
+        security: 3

@@ -49,7 +49,10 @@ public class RunController {
     @PostMapping("/{id}/attempts/{attempt}/succeeded")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void succeeded(@PathVariable UUID id, @PathVariable int attempt, @RequestBody RunResult.Succeeded result) {
-        finish(id, attempt, new RunOutcome.Succeeded(result.summary(), result.output()));
+        finish(
+                id,
+                attempt,
+                new RunOutcome.Succeeded(result.summary(), result.output(), Contract.riskClaim(result.risk())));
     }
 
     @PostMapping("/{id}/attempts/{attempt}/failed")
@@ -62,7 +65,10 @@ public class RunController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void defectsFound(
             @PathVariable UUID id, @PathVariable int attempt, @RequestBody RunResult.DefectsFound result) {
-        finish(id, attempt, new RunOutcome.DefectsFound(result.summary(), result.findings()));
+        finish(
+                id,
+                attempt,
+                new RunOutcome.DefectsFound(result.summary(), result.findings(), Contract.riskClaim(result.risk())));
     }
 
     private void finish(UUID id, int attempt, RunOutcome outcome) {

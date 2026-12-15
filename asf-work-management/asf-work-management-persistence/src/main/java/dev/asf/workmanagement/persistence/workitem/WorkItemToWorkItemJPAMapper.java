@@ -28,6 +28,7 @@ class WorkItemToWorkItemJPAMapper implements Function<WorkItem, WorkItemJPA> {
         jpa.runId = workItem.runId() == null ? null : workItem.runId().value();
         jpa.dueStage = workItem.dueStage();
         jpa.reworkRounds = workItem.reworkRounds();
+        jpa.awaitingApproval = workItem.awaitingApproval();
         // A mutable list: merging it into the loaded row changes its content.
         jpa.clarifications = workItem.clarifications().stream()
                 .map(WorkItemToWorkItemJPAMapper::row)
@@ -40,6 +41,7 @@ class WorkItemToWorkItemJPAMapper implements Function<WorkItem, WorkItemJPA> {
         jpa.stage = clarification.stage();
         jpa.question = clarification.question();
         jpa.answer = clarification.answer();
+        jpa.kind = clarification.kind();
         return jpa;
     }
 }

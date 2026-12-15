@@ -156,7 +156,7 @@ public class Run extends Entity {
                 status = RunStatus.SUCCEEDED;
                 publishEvent(RunCompletedEvent.of(id, task.workItemId(), task.stage()));
             }
-            case RunOutcome.DefectsFound(_, var findings) -> {
+            case RunOutcome.DefectsFound(_, var findings, _) -> {
                 status = RunStatus.DEFECTS_FOUND;
                 publishEvent(DefectsFoundEvent.of(id, task.workItemId(), task.stage(), findings));
             }

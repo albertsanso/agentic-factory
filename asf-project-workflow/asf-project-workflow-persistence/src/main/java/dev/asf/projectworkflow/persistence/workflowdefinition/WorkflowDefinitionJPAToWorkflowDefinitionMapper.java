@@ -1,10 +1,14 @@
 package dev.asf.projectworkflow.persistence.workflowdefinition;
 
+import dev.asf.platform.kernel.RiskTier;
 import dev.asf.platform.kernel.WorkflowRef;
+import dev.asf.projectworkflow.core.domain.model.Gate;
 import dev.asf.projectworkflow.core.domain.model.Rework;
 import dev.asf.projectworkflow.core.domain.model.Stage;
 import dev.asf.projectworkflow.core.domain.model.WorkflowDefinition;
 import java.util.function.Function;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -15,13 +19,25 @@ class WorkflowDefinitionJPAToWorkflowDefinitionMapper
     public WorkflowDefinition apply(WorkflowDefinitionJPA row) {
         return new WorkflowDefinition(
                 new WorkflowRef(row.key.name(), row.key.version()),
-                row.stages.stream()
-                        .map(stage -> new Stage(
-                                stage.stageId,
-                                stage.agentRole,
-                                stage.reworkStage == null
-                                        ? null
-                                        : new Rework(stage.reworkStage, stage.reworkMaxRounds)))
+                IntStream.range(0, row.stages.size())
+                        .mapToObj(position -> stage(row, position))
                         .toList());
+    }
+
+    private static Stage stage(WorkflowDefinitionJPA row, int position) {
+        var stage = row.stages.get(position);
+        return new Stage(
+                stage.stageId,
+                stage.agentRole,
+                stage.reworkStage == null ? null : new Rework(stage.reworkStage, stage.reworkMaxRounds),
+                stage.gateReturnTo == null
+                        ? null
+                        : new Gate(
+                                stage.gateReturnTo,
+                                row.approvers.stream()
+                                        .filter(approver -> approver.position == position)
+                                        .collect(Collectors.toMap(
+                                                approver -> approver.role,
+                                                approver -> new RiskTier(approver.tier)))));
     }
 }

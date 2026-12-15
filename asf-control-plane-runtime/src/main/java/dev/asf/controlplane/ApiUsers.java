@@ -1,5 +1,6 @@
 package dev.asf.controlplane;
 
+import dev.asf.governance.core.domain.port.Approvers;
 import dev.asf.platform.security.InvalidTokenException;
 import dev.asf.platform.web.Caller;
 import dev.asf.platform.web.TokenAuthenticator;
@@ -11,11 +12,13 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.constructor.SafeConstructor;
@@ -27,7 +30,7 @@ import org.yaml.snakeyaml.error.YAMLException;
  * hashes of their tokens, which is enough for a value of 32 random bytes. No message repeats what the file
  * holds apart from names, in case somebody puts a token into it.
  */
-final class ApiUsers implements TokenAuthenticator {
+final class ApiUsers implements TokenAuthenticator, Approvers {
 
     /** What API tokens start with, which tells them from the tokens of the services. */
     static final String PREFIX = "asf_";
@@ -48,10 +51,13 @@ final class ApiUsers implements TokenAuthenticator {
         }
     }
 
-    private record User(String name, Role role, byte[] tokenHash) {}
+    private record User(String name, Role role, byte[] tokenHash, Set<String> approves) {}
 
     private static final Pattern HASH = Pattern.compile("[0-9a-fA-F]{64}");
-    private static final Set<String> KEYS = Set.of("name", "role", "token-sha256");
+    /** As the workflow definitions write the roles of their gates. */
+    private static final Pattern APPROVER_ROLE = Pattern.compile("[a-z][a-z0-9]*(-[a-z0-9]+)*");
+
+    private static final Set<String> KEYS = Set.of("name", "role", "token-sha256", "approves");
 
     private final List<User> users;
 
@@ -103,6 +109,20 @@ final class ApiUsers implements TokenAuthenticator {
         return new Caller(found.name(), "user " + found.name(), List.of(found.role().authority()));
     }
 
+    @Override
+    public Set<String> rolesOf(String name) {
+        return users.stream()
+                .filter(user -> user.name().equals(name))
+                .findFirst()
+                .map(User::approves)
+                .orElse(Set.of());
+    }
+
+    /** The approver roles that at least one user has. */
+    Set<String> approverRoles() {
+        return users.stream().flatMap(user -> user.approves().stream()).collect(Collectors.toUnmodifiableSet());
+    }
+
     private static Object load(Path file, String where) {
         String text;
         try {
@@ -135,7 +155,7 @@ final class ApiUsers implements TokenAuthenticator {
         }
         var named = "user '%s' (%s)".formatted(name, numbered);
         if (!KEYS.containsAll(entry.keySet())) {
-            throw invalid(where, named + " has a setting other than name, role and token-sha256");
+            throw invalid(where, named + " has a setting other than name, role, token-sha256 and approves");
         }
         Role role = null;
         for (var candidate : Role.values()) {
@@ -149,7 +169,25 @@ final class ApiUsers implements TokenAuthenticator {
         if (!(entry.get("token-sha256") instanceof String hash) || !HASH.matcher(hash).matches()) {
             throw invalid(where, named + " needs a token-sha256 of 64 hexadecimal digits");
         }
-        return new User(name, role, HexFormat.of().parseHex(hash));
+        return new User(name, role, HexFormat.of().parseHex(hash), approves(where, named, entry));
+    }
+
+    private static Set<String> approves(String where, String named, Map<?, ?> entry) {
+        if (!entry.containsKey("approves")) {
+            return Set.of();
+        }
+        var problem = named + " needs approves to be a list of approver roles in lower case, such as [code-owner]";
+        if (!(entry.get("approves") instanceof List<?> list)) {
+            throw invalid(where, problem);
+        }
+        var roles = new HashSet<String>();
+        for (var value : list) {
+            if (!(value instanceof String role) || !APPROVER_ROLE.matcher(role).matches()) {
+                throw invalid(where, problem);
+            }
+            roles.add(role);
+        }
+        return Set.copyOf(roles);
     }
 
     private static IllegalStateException invalid(String where, String problem) {

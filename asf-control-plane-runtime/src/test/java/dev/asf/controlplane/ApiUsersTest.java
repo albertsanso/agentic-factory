@@ -3,7 +3,9 @@ package dev.asf.controlplane;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import dev.asf.platform.kernel.RiskTier;
 import dev.asf.platform.security.InvalidTokenException;
+import dev.asf.projectworkflow.api.CompiledWorkflow;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -11,6 +13,9 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -104,5 +109,58 @@ class ApiUsersTest {
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining(file.toString())
                 .hasMessageContaining(problem);
+    }
+
+    @Test
+    void knowsTheApproverRolesOfAUser() throws IOException {
+        var users = ApiUsers.read(file("users:\n"
+                + user("alice", "requester", HASH) + "    approves: [code-owner, security]\n"
+                + user("bob", "operator", OTHER)));
+
+        assertThat(users.rolesOf("alice")).containsExactlyInAnyOrder("code-owner", "security");
+        assertThat(users.rolesOf("bob")).isEmpty();
+        assertThat(users.rolesOf("nobody")).isEmpty();
+        assertThat(users.approverRoles()).containsExactlyInAnyOrder("code-owner", "security");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"'approves: code-owner'", "'approves:'", "'approves: [\"\"]'", "'approves: [Code Owner]'",
+            "'approves: [7]'", "'approves: [code-owner-]'"})
+    void refusesAMalformedApproverRoleAndNamesTheEntry(String setting) throws IOException {
+        var content = "users:\n" + user("alice", "operator", HASH) + "    " + setting + "\n";
+
+        assertThatThrownBy(() -> ApiUsers.read(file(content)))
+                .hasMessageContaining("user 'alice' (entry 1) needs approves to be a list of approver roles");
+    }
+
+    @Test
+    void warnsAboutARoleOfAGateThatNobodyHas() {
+        var gate = new CompiledWorkflow.Gate(
+                "implement", Map.of("code-owner", new RiskTier(2), "security", new RiskTier(3)));
+        var workflow = new CompiledWorkflow(
+                "simple", "1.1.0", List.of(new CompiledWorkflow.Stage("implement", "coder", null, gate)));
+
+        assertThat(WorkflowConfiguration.rolesNobodyHas(workflow, Set.of("code-owner")))
+                .singleElement()
+                .asString()
+                .contains("'security'", "'implement'", "simple@1.1.0");
+        assertThat(WorkflowConfiguration.rolesNobodyHas(workflow, Set.of("code-owner", "security")))
+                .isEmpty();
+    }
+
+    @Test
+    void readsWhatTheScriptWrites() {
+        var identities = Identities.in(directory);
+        identities.addUser("alice", "requester", "code-owner", "security");
+        identities.addUser("bob", "operator");
+        identities.addUser("carol", "requester", "security");
+
+        var users = ApiUsers.read(identities.users());
+
+        assertThat(users.rolesOf("alice")).containsExactlyInAnyOrder("code-owner", "security");
+        assertThat(users.rolesOf("bob")).isEmpty();
+        assertThat(users.rolesOf("carol")).containsExactly("security");
+        assertThatThrownBy(() -> identities.addUser("dan", "requester", "Code Owner"))
+                .isInstanceOf(IllegalStateException.class);
     }
 }

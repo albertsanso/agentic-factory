@@ -17,9 +17,10 @@ public record WorkItemDetails(
         String blockedReason,
         List<Clarification> clarifications,
         int reworkRounds,
-        WorkflowRef workflow) {
+        WorkflowRef workflow,
+        String requester) {
 
-    public static WorkItemDetails from(WorkItem workItem) {
+    public static WorkItemDetails from(WorkItem workItem, String requester) {
         return new WorkItemDetails(
                 workItem.id(),
                 workItem.repository(),
@@ -29,6 +30,7 @@ public record WorkItemDetails(
                 workItem.blockedReason(),
                 workItem.clarifications(),
                 workItem.reworkRounds(),
-                workItem.workflow());
+                workItem.workflow(),
+                requester);
     }
 }

@@ -25,6 +25,7 @@ import java.util.stream.Stream;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import tools.jackson.databind.JsonNode;
 
 /**
  * Every process of the factory, run from its jar, with PostgreSQL and a repository named "demo". The model
@@ -65,6 +66,8 @@ final class Factory implements AutoCloseable {
     private int workers = 1;
     private String operatorToken;
     private String requesterToken;
+    private String codeOwnerToken;
+    private String securityToken;
 
     /** Puts files into an empty directory and commits them. */
     interface RepositoryContent {
@@ -182,6 +185,47 @@ final class Factory implements AutoCloseable {
         return requesterToken;
     }
 
+    /** The API token of the approver with this role. */
+    String approverToken(String role) {
+        return switch (role) {
+            case "code-owner" -> codeOwnerToken;
+            case "security" -> securityToken;
+            default -> throw new IllegalArgumentException("No approver with the role " + role);
+        };
+    }
+
+    /**
+     * Approves the open gate of the work item for every role that it misses, each through its approver. Returns
+     * whether there was one.
+     */
+    boolean approve(String workItemId) {
+        var gates = api().get().uri("/work-items/{id}/gates", workItemId).retrieve().body(JsonNode.class);
+        for (var gate : gates) {
+            if (gate.path("status").asString().equals("OPEN")) {
+                for (var role : gate.path("missingRoles")) {
+                    decide(gate, role.asString(), "approve", null);
+                }
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** {@code decision} is {@code approve}, or {@code request-changes} with a comment. */
+    void decide(JsonNode gate, String role, String decision, String comment) {
+        var body = new HashMap<String, String>();
+        body.put("role", role);
+        body.put("change", gate.path("change").asString());
+        body.put("comment", comment);
+        RestClient.create(url(Service.CONTROL_PLANE))
+                .post()
+                .uri("/gates/{id}/{decision}", gate.path("id").asString(), decision)
+                .header("Authorization", "Bearer " + approverToken(role))
+                .body(body)
+                .retrieve()
+                .toBodilessEntity();
+    }
+
     /** The public API of the control plane, called by an operator. */
     RestClient api() {
         return RestClient.builder()
@@ -227,6 +271,7 @@ final class Factory implements AutoCloseable {
                 Map.entry("ASF_WORKFLOWS_DIR", ROOT.resolve("config/workflows").toString()),
                 Map.entry("ASF_WORKFLOW", "simple"),
                 Map.entry("ASF_AGENTS_DIR", agents),
+                Map.entry("ASF_RISK_FILE", ROOT.resolve("config/risk.yaml").toString()),
                 Map.entry("ASF_RUN_LEASE", "3s"),
                 // Set here, so that no variable of the machine counts. Above what any test spends, also the $2 of
                 // the smoke test.
@@ -287,11 +332,13 @@ final class Factory implements AutoCloseable {
                 """.formatted(repository));
     }
 
-    /** Keys and one user of each role, as an installation creates them. */
+    /** Keys, one user of each role and an approver for each role of the gates, as an installation creates them. */
     private void createIdentities() throws Exception {
         identities("init");
         operatorToken = identities("add-user", "e2e", "operator");
         requesterToken = identities("add-user", "e2e-requester", "requester");
+        codeOwnerToken = identities("add-user", "e2e-code-owner", "requester", "code-owner");
+        securityToken = identities("add-user", "e2e-security", "requester", "security");
     }
 
     private String identities(String... arguments) throws Exception {

@@ -25,6 +25,7 @@ import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
 
@@ -87,6 +88,11 @@ class SubmitIntentCommandHandlerTest {
 
         @Override
         public Optional<WorkItem> find(WorkItemId id) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public Optional<String> findRequester(UUID intentId) {
             throw new UnsupportedOperationException();
         }
 

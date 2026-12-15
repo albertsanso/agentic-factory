@@ -1,6 +1,7 @@
 package dev.asf.agentexecution.core.application.finishrun;
 
 import dev.asf.agentexecution.core.SandboxCleaner;
+import dev.asf.agentexecution.core.domain.model.RiskClaim;
 import dev.asf.agentexecution.core.domain.model.Run;
 import dev.asf.agentexecution.core.domain.model.RunChanges;
 import dev.asf.agentexecution.core.domain.model.RunOutcome;
@@ -195,6 +196,11 @@ class FinishRunCommandHandlerTest {
         @Override
         public List<StageReport> outputs(WorkItemId workItemId) {
             return List.of();
+        }
+
+        @Override
+        public Optional<RiskClaim> highestRiskClaim(WorkItemId workItemId) {
+            throw new UnsupportedOperationException();
         }
 
         @Override

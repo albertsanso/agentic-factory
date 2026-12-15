@@ -1,7 +1,9 @@
 package dev.asf.controlplane;
 
 import dev.asf.projectworkflow.core.DeclaredWorkflow;
+import dev.asf.platform.kernel.RiskTier;
 import dev.asf.projectworkflow.core.InvalidWorkflowException;
+import dev.asf.projectworkflow.core.domain.model.Gate;
 import dev.asf.projectworkflow.core.domain.model.Rework;
 import dev.asf.projectworkflow.core.domain.model.Stage;
 import java.io.IOException;
@@ -9,6 +11,7 @@ import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -60,7 +63,7 @@ final class WorkflowFiles {
         var content = mapping(value, numbered, "the stage");
         // By its ID where it has one, which says more than its position.
         var where = content.get("id") instanceof String id ? "%s: Stage '%s'".formatted(file, id) : numbered;
-        requireKeys(content, where, Set.of("id", "agent"), Set.of("rework"));
+        requireKeys(content, where, Set.of("id", "agent"), Set.of("rework", "gate"));
         Rework rework = null;
         if (content.containsKey("rework")) {
             var declared = mapping(content.get("rework"), where, "'rework'");
@@ -70,7 +73,27 @@ final class WorkflowFiles {
             }
             rework = new Rework(text(declared, "stage", where), rounds);
         }
-        return new Stage(text(content, "id", where), text(content, "agent", where), rework);
+        var gate = content.containsKey("gate") ? gate(where, content.get("gate")) : null;
+        return new Stage(text(content, "id", where), text(content, "agent", where), rework, gate);
+    }
+
+    private static Gate gate(String where, Object value) {
+        var declared = mapping(value, where, "'gate'");
+        requireKeys(declared, where + ": 'gate'", Set.of("return-to", "approvers"), Set.of());
+        var approvers = new LinkedHashMap<String, RiskTier>();
+        mapping(declared.get("approvers"), where, "'approvers'").forEach((role, tier) -> {
+            if (!(role instanceof String name)) {
+                throw new InvalidWorkflowException("%s: an approver role must be a text: %s".formatted(where, role));
+            }
+            if (!(tier instanceof Integer level)
+                    || level < RiskTier.LOWEST.level()
+                    || level > RiskTier.HIGHEST.level()) {
+                throw new InvalidWorkflowException(
+                        "%s: the approver role '%s' needs a tier from 0 to 3".formatted(where, name));
+            }
+            approvers.put(name, new RiskTier(level));
+        });
+        return new Gate(text(declared, "return-to", where), approvers);
     }
 
     private static Object load(String file, String text) {

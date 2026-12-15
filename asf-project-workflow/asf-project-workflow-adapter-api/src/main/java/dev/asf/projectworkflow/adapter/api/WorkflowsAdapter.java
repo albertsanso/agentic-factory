@@ -46,7 +46,12 @@ public class WorkflowsAdapter implements Workflows {
                                         ? null
                                         : new CompiledWorkflow.Rework(
                                                 stage.rework().stage(),
-                                                stage.rework().maxRounds())))
+                                                stage.rework().maxRounds()),
+                                stage.gate() == null
+                                        ? null
+                                        : new CompiledWorkflow.Gate(
+                                                stage.gate().returnTo(),
+                                                stage.gate().approvers())))
                         .toList());
     }
 }

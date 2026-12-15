@@ -4,7 +4,7 @@
 set -eu
 
 usage() {
-    echo "Usage: $0 init | add-user <name> <requester|operator>" >&2
+    echo "Usage: $0 init | add-user <name> <requester|operator> [<approver role>...]" >&2
     exit 2
 }
 
@@ -46,6 +46,14 @@ init() {
 add_user() {
     name=$1
     role=$2
+    shift 2
+    approves=
+    for approver in "$@"; do
+        case $approver in
+            '' | [!a-z]* | *[!a-z0-9-]* | *- | *--*) fail "An approver role is lower-case words with hyphens, not '$approver'" ;;
+        esac
+        approves=${approves:+$approves, }$approver
+    done
     case $name in
         '' | *[!A-Za-z0-9._@-]*) fail "A name may hold letters, digits and . _ @ - only" ;;
     esac
@@ -68,8 +76,9 @@ add_user() {
     [ -z "$(tail -c 1 "$new")" ] || echo >> "$new"
     printf '%s- name: "%s"\n%s  role: %s\n%s  token-sha256: %s\n' \
         "$indent" "$name" "$indent" "$role" "$indent" "$hash" >> "$new"
+    [ -z "$approves" ] || printf '%s  approves: [%s]\n' "$indent" "$approves" >> "$new"
     mv "$new" "$users"
-    echo "Added $name as $role. The token is shown only now:" >&2
+    echo "Added $name as $role${approves:+, who approves as $approves}. The token is shown only now:" >&2
     echo "$token"
 }
 
@@ -79,8 +88,9 @@ case ${1-} in
         init
         ;;
     add-user)
-        [ $# -eq 3 ] || usage
-        add_user "$2" "$3"
+        [ $# -ge 3 ] || usage
+        shift
+        add_user "$@"
         ;;
     *) usage ;;
 esac

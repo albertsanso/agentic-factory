@@ -59,6 +59,7 @@ public record WorkflowDefinition(WorkflowRef ref, List<Stage> stages) {
         if (stage.agentRole() == null || stage.agentRole().isBlank()) {
             throw new IllegalArgumentException("Stage '%s' needs an agent".formatted(stage.id()));
         }
+        validateGate(stage, earlier);
         var rework = stage.rework();
         if (rework == null) {
             return;
@@ -69,6 +70,27 @@ public record WorkflowDefinition(WorkflowRef ref, List<Stage> stages) {
         }
         if (rework.maxRounds() < 1) {
             throw new IllegalArgumentException("Stage '%s' needs at least one rework round".formatted(stage.id()));
+        }
+    }
+
+    private static void validateGate(Stage stage, Set<String> earlier) {
+        var gate = stage.gate();
+        if (gate == null) {
+            return;
+        }
+        if (gate.approvers().isEmpty()) {
+            throw new IllegalArgumentException("Stage '%s': a gate needs approvers".formatted(stage.id()));
+        }
+        for (var role : gate.approvers().keySet()) {
+            if (!NAME.matcher(role).matches()) {
+                throw new IllegalArgumentException("Stage '%s': the approver role '%s' must be lower-case words"
+                        .formatted(stage.id(), role) + " with hyphens");
+            }
+        }
+        if (!stage.id().equals(gate.returnTo()) && !earlier.contains(gate.returnTo())) {
+            throw new IllegalArgumentException(
+                    "Stage '%s': requested changes can return to the stage itself or an earlier one, not to '%s'"
+                            .formatted(stage.id(), gate.returnTo()));
         }
     }
 }

@@ -33,6 +33,15 @@ The system SHALL bring a change up to date when the target branch has moved and 
 - **WHEN** the change conflicts with the target branch
 - **THEN** an agent resolves it and verification runs again, or the work item is blocked
 
+### Requirement: Authors of commits do not approve
+
+The system SHALL refuse a decision at a gate by a user who authored a commit of the change.
+
+#### Scenario: Own commit
+
+- **WHEN** a user with the required role approves a change that holds a commit of theirs
+- **THEN** the decision is refused
+
 ### Requirement: Credentials are short-lived
 
 The system SHALL use credentials limited to one repository that expire within an hour, and SHALL keep them out of sandboxes and prompts.

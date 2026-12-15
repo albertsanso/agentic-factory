@@ -8,6 +8,7 @@ import dev.asf.agentexecution.core.domain.event.ModelUsageRecordedEvent;
 import dev.asf.agentexecution.core.domain.model.Cost;
 import dev.asf.agentexecution.core.domain.model.ModelCall;
 import dev.asf.agentexecution.core.domain.model.ModelUsage;
+import dev.asf.agentexecution.core.domain.model.RiskClaim;
 import dev.asf.agentexecution.core.domain.model.Run;
 import dev.asf.agentexecution.core.domain.model.RunChanges;
 import dev.asf.agentexecution.core.domain.model.RunStatus;
@@ -141,6 +142,11 @@ class RecordModelCallCommandHandlerTest {
 
         @Override
         public List<StageReport> outputs(WorkItemId workItemId) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public Optional<RiskClaim> highestRiskClaim(WorkItemId workItemId) {
             throw new UnsupportedOperationException();
         }
 

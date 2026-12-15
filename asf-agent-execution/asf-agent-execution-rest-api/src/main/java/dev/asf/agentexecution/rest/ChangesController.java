@@ -1,5 +1,6 @@
 package dev.asf.agentexecution.rest;
 
+import dev.asf.agentexecution.api.CodeChange;
 import dev.asf.agentexecution.core.application.findchanges.FindChangesQuery;
 import dev.asf.agentexecution.core.domain.model.RunChanges;
 import dev.asf.platform.kernel.WorkItemId;
@@ -28,6 +29,11 @@ public class ChangesController {
             return ResponseEntity.notFound().build();
         }
         var changes = response.getResponse();
-        return ResponseEntity.ok().header("X-Base-Commit", changes.baseCommit()).body(changes.patch());
+        var digest = new CodeChange(changes.baseCommit(), changes.patch()).digest();
+        return ResponseEntity.ok()
+                .header("X-Base-Commit", changes.baseCommit())
+                // What an approver names to say which change they decide about.
+                .header("X-Change-Digest", digest)
+                .body(changes.patch());
     }
 }

@@ -1,6 +1,6 @@
 # Agentic software factory
 
-First slice of the factory described in [project structure and modules](docs/requirements/project-structure-and-modules.md). An intent goes through the outbox and durable DBOS workflows to two agents, a Coder and a Tester. They work on a Git repository inside a sandbox, and the result is a patch that you can review and apply.
+First slice of the factory described in [project structure and modules](docs/requirements/project-structure-and-modules.md). An intent goes through the outbox and durable DBOS workflows to two agents, a Coder and a Tester. They work on a Git repository inside a sandbox, and the result is a patch that you can review and apply. A change that is risky enough first waits for people to [approve it](#gates-and-approvals).
 
 | Process | Port | Role |
 | --- | --- | --- |
@@ -90,11 +90,11 @@ Rebuild it when the dependencies change. Keep secrets out of the repository and 
 
 ## Change the workflow
 
-Which stages an intent goes through, with which agent, and how often defects may send the work back, is configuration. [config/workflows](config/workflows) holds one file per version of a workflow. The one that ships is [simple-1.0.0.yaml](config/workflows/simple-1.0.0.yaml):
+Which stages an intent goes through, with which agent, and how often defects may send the work back, is configuration. [config/workflows](config/workflows) holds one file per version of a workflow. The newest one that ships is [simple-1.1.0.yaml](config/workflows/simple-1.1.0.yaml); [simple-1.0.0.yaml](config/workflows/simple-1.0.0.yaml) is the same without a gate:
 
 ```yaml
 workflow: simple
-version: 1.0.0
+version: 1.1.0
 stages:
   - id: implement
     agent: coder
@@ -103,22 +103,171 @@ stages:
     rework:
       stage: implement
       max-rounds: 3
+    gate:
+      return-to: implement
+      approvers:
+        code-owner: 2
+        security: 3
 ```
 
 - `workflow` and the `id` of each stage are lower-case words with hyphens, and `version` is three numbers.
 - Stages run from top to bottom. `agent` is a role: a directory in `config/agents` with a `prompt.md`.
 - `rework` is optional. Its `stage` is an earlier stage, to which the defects that this stage finds return, at most `max-rounds` times. Without it, defects block the work item.
-- No other settings are supported. A definition that uses one, such as a gate, is rejected and not run without it.
+- `gate` is optional and keeps the work item waiting for people after the stage has succeeded. Each entry of `approvers` names an approver role and the lowest [risk tier](#risk-tiers) at which its approval is needed; below every tier in the list the stage passes without a person. If a person asks for changes instead, the work returns to `return-to`, which is this stage or an earlier one. See [gates and approvals](#gates-and-approvals).
+- No other settings are supported. A definition that uses one, also within `gate`, is rejected and not run without it.
 
-**A change needs a new version.** Add a file with a higher one, such as `simple-1.1.0.yaml`, and restart the control plane; the file name is only a convention. The control plane stores every version when it first sees it, and a stored version never changes: changing only comments or formatting is accepted, anything else stops the start.
+**A change needs a new version.** Add a file with a higher one, such as `simple-1.2.0.yaml`, and restart the control plane; the file name is only a convention. The control plane stores every version when it first sees it, and a stored version never changes: changing only comments or formatting is accepted, anything else stops the start.
 
 **New work starts with the highest version** of the workflow `simple`, or the one that `ASF_WORKFLOW` names, among the files. Versions compare by number, so 1.10.0 is higher than 1.9.0. To go back, remove the newest file and restart.
 
-**Running work keeps its version**, also after you answer, retry or resume it, and after the file of its version is gone. `GET /work-items/{id}` shows it in `workflow`, such as `simple@1.0.0`. It cannot be moved to another version: to run it with a corrected one, cancel it and submit the intent again. You can [fetch its changes](#run) first.
+**Running work keeps its version**, also after you answer, retry or resume it, and after the file of its version is gone. `GET /work-items/{id}` shows it in `workflow`, such as `simple@1.1.0`. It cannot be moved to another version: to run it with a corrected one, cancel it and submit the intent again. You can [fetch its changes](#run) first.
 
 **The control plane does not start with an invalid definition**, names the file and the stage, and publishes none of the new versions. Running work waits until you have corrected it and started it again.
 
 **A new agent role** needs a restart of the agent worker and the tool gateway before the control plane, as each reads the roles when it starts. A role that running work still needs must stay in `config/agents`.
+
+## Risk tiers
+
+Every time a stage succeeds, the control plane gives the change of the work item a risk tier from 0, the least scrutiny, to 3, the most. It computes it from the patch that it collected from the sandbox itself, by the rules in [config/risk.yaml](config/risk.yaml), so it does not depend on what an agent reports:
+
+```yaml
+default-tier: 2
+large-change: { lines: 500, tier: 2 }
+rules:
+  - name: documentation
+    tier: 0
+    paths: ["**/*.md", "docs/**"]
+  - name: ci
+    tier: 3
+    paths: [".github/**", "**/Jenkinsfile", "**/.gitlab-ci.yml"]
+```
+
+- A file gets the highest tier of the rules that match its path, or `default-tier` if none does. The change gets the highest tier of its files. The order of the rules has no meaning, so no rule hides another: `AGENTS.md` is documentation and instructions for agents, and gets 3.
+- A pattern is matched against the whole path from the root of the repository. `*` and `?` stay within a name, `**` crosses directories, `**/` also matches no directory, and upper and lower case are the same. Every other character means itself: there are no `{a,b}` or `[ab]`.
+- A change that adds and removes more than `lines` lines gets at least the tier of `large-change`. A symbolic link or submodule gets at least the default tier, wherever it lies. A change without files is tier 0, and one that cannot be read is tier 3.
+
+The agents can raise the tier in their answer, with a reason, and never lower it. What an agent raised stays for the rest of the work item, also if a later run removes the change that caused it. It shows as the reason of the rule `agent`.
+
+The shipped file gives tier 3 to CI, infrastructure, policy and ownership files, instructions for agents, database migrations, and paths that name authentication, security or payments. Change it to fit your repositories, and restart the control plane. New rules apply from the next assessment; tiers that were computed before stay. With a missing or invalid file the control plane does not start and names the file and the rule. `ASF_RISK_FILE` names another one.
+
+The latest tier of a work item, with the rules that led to it and the files they matched:
+
+```bash
+curl -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/work-items/<id>/risk
+```
+
+```json
+{
+  "tier": 3,
+  "reasons": [
+    { "rule": "ci", "tier": 3, "files": [".github/workflows/build.yml"], "detail": null },
+    { "rule": "default", "tier": 2, "files": ["src/main/java/App.java"], "detail": null }
+  ],
+  "assessedAt": "2026-12-15T09:30:00Z"
+}
+```
+
+Before the first stage has succeeded the answer is 404.
+
+## Gates and approvals
+
+A stage of a workflow can have a [gate](#change-the-workflow). In the shipped `simple@1.1.0` it is after the Tester: at [tier](#risk-tiers) 2 a change waits for a `code-owner`, at tier 3 also for `security`, and below tier 2 the work item is `DONE` without a person. While it waits its status is `AWAITING_APPROVAL`, and nothing runs. Keep the gate after the last stage that changes code: nothing asks again about what a later stage changes.
+
+**To work without gates**, do not deploy `config/workflows/simple-1.1.0.yaml`. New work then follows `simple@1.0.0` and ends without approval.
+
+The people who decide are API users with [approver roles](#approvers). These rules have no setting:
+
+- The requester of the work cannot decide about it, whatever their roles.
+- Each required role needs an approval, each from another person.
+- A decision names the change that it is about, so nobody approves something that they did not see.
+- A decided gate stays decided. Every decision is kept with who, when, for which role and about which change, and the database refuses to change or delete it. Whoever administers the database can still remove that protection.
+- A request for changes needs a comment. The work returns to the stage that the gate names, and every later run receives the comment as the words of a reviewer. All [rework rounds](#rework-rounds) are allowed again, and the next gate needs new approvals.
+
+Cancelling a work item withdraws its gate. A paused one keeps it, and you can decide it; what follows starts when you resume.
+
+**What waits for you**, oldest first, leaving out what you cannot decide:
+
+```bash
+curl -H "Authorization: Bearer $ASF_APPROVER_TOKEN" localhost:8080/gates
+```
+
+<!-- example: GET /gates -->
+```json
+[
+  {
+    "id": "0d0f8d2e-6f4a-3b1a-9a57-2f7f0b9d1c11",
+    "workItemId": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+    "repository": "my-service",
+    "description": "Validate the IBAN checksum in the payment form",
+    "stage": "test",
+    "tier": 2,
+    "missingRoles": ["code-owner"],
+    "waitingSince": "2026-12-15T09:30:00Z"
+  }
+]
+```
+
+**Review the change.** Fetch the patch; the header `X-Change-Digest` names it:
+
+```bash
+curl -i -H "Authorization: Bearer $ASF_APPROVER_TOKEN" localhost:8080/work-items/<id>/changes
+```
+
+**Look at the evidence.** It was copied when the gate opened and does not change. `mark` is `ATTENTION` for tier 3, a tier that an agent raised, each deleted file, each binary file (which you cannot review as text) and a stage that reported defects. The `detail` of a `REPORT` is in the words of the agent with that role.
+
+```bash
+curl -H "Authorization: Bearer $ASF_APPROVER_TOKEN" localhost:8080/gates/<gate>
+```
+
+<!-- example: GET /gates/{id} -->
+```json
+{
+  "id": "0d0f8d2e-6f4a-3b1a-9a57-2f7f0b9d1c11",
+  "workItemId": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+  "stage": "test",
+  "status": "OPEN",
+  "tier": 2,
+  "requiredRoles": ["code-owner"],
+  "missingRoles": ["code-owner"],
+  "change": "9f2c4a0d6a1f3e7b8c5d2e1f0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b",
+  "openedAt": "2026-12-15T09:30:00Z",
+  "reasons": [
+    { "rule": "default", "tier": 2, "files": ["src/main/java/Iban.java"], "detail": null }
+  ],
+  "evidence": [
+    { "check": "TIER", "mark": "PASSED", "subject": null, "agentRole": null, "detail": null },
+    { "check": "REPORT", "mark": "PASSED", "subject": "test", "agentRole": "tester", "detail": "All tests pass." }
+  ],
+  "decisions": []
+}
+```
+
+**Decide**, with the role that you decide for and the digest as `change`. Approve it:
+
+```bash
+curl -i localhost:8080/gates/<gate>/approve -H "Authorization: Bearer $ASF_APPROVER_TOKEN" -H 'Content-Type: application/json' -d '{"role": "code-owner", "change": "<digest>"}'
+```
+
+Or ask for changes:
+
+```bash
+curl -i localhost:8080/gates/<gate>/request-changes -H "Authorization: Bearer $ASF_APPROVER_TOKEN" -H 'Content-Type: application/json' -d '{"role": "code-owner", "change": "<digest>", "comment": "Reject spaces in the number too"}'
+```
+
+The answer is the gate with 200, or:
+
+| Status | Because |
+| --- | --- |
+| 400 | `role`, `change` or, when asking for changes, `comment` is missing |
+| 403 | you requested the work, or you do not have the role |
+| 404 | there is no such gate |
+| 409 | the gate is decided or withdrawn, the change is another one, the role has approved already, or you have |
+
+Everybody with an API token can read all gates of a work item, newest first, with their evidence and decisions:
+
+```bash
+curl -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/work-items/<id>/gates
+```
 
 ## What the sandbox protects against
 
@@ -163,6 +312,18 @@ export ASF_TOKEN=$(scripts/identities.sh add-user me operator)
 | --- | --- |
 | `requester` | submit intents, read all work, and answer, retry, pause, resume and cancel it |
 | `operator` | all of that, and change [budgets](#budgets) and list and replay [failed events](#events-that-could-not-be-delivered) |
+
+### Approvers
+
+Deciding a [gate](#gates-and-approvals) takes an approver role, which any user can have besides `requester` or `operator`. Neither of those two includes it. The roles are the names that the gates of your workflows use, `code-owner` and `security` in the shipped one; give them after the role of the user:
+
+```bash
+export ASF_APPROVER_TOKEN=$(scripts/identities.sh add-user alice requester code-owner)
+```
+
+It is `approves: [code-owner]` in the entry of the user. Nobody can approve what they submitted, so **working alone needs a second user**: submit with one token and approve with the other. A change of tier 3 needs two different approvers besides the requester. The factory cannot know that two users are one person, so whoever adds users must see to that.
+
+At startup the control plane warns about each approver role of the current workflow that no user has. Work that reaches such a gate waits until you have added one, or cancel it.
 
 The users are in `.asf/users.yaml`. To remove one, delete its entry. The control plane reads the file when it starts, so restart it after adding or removing a user; no work is lost.
 
@@ -273,7 +434,7 @@ Create the [keys and a user](#keys-and-users) first. Run these from the reposito
 
 An intent must name one of the configured repositories. `curl -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/repositories` lists their names. An unknown name is rejected with 400, and while the execution process is unreachable, intents are refused with 503.
 
-Submit an intent, then follow the `Location` header until the status is `DONE`, or `BLOCKED` when it [needs you](#blocked-paused-and-unwanted-work). Each intent makes many billed calls to Claude: one for every step an agent takes, up to 100 per run and within its [budgets](#budgets).
+Submit an intent, then follow the `Location` header until the status is `DONE`, `AWAITING_APPROVAL` when [people must decide](#gates-and-approvals), or `BLOCKED` when it [needs you](#blocked-paused-and-unwanted-work). Each intent makes many billed calls to Claude: one for every step an agent takes, up to 100 per run and within its [budgets](#budgets).
 
 ```bash
 curl -i localhost:8080/intents -H "Authorization: Bearer $ASF_TOKEN" -H 'Content-Type: application/json' -d '{"repository": "my-service", "text": "Validate the IBAN checksum in the payment form"}'
@@ -287,7 +448,7 @@ Get the result as a patch, with the commit it applies to in the `X-Base-Commit` 
 curl -i -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/work-items/<id>/changes
 ```
 
-Review it before you apply it with `git apply`: an agent wrote it, and no person has looked at it. The agents' reports are in the database:
+Review it before you apply it with `git apply`: an agent wrote it. Unless the work item passed a gate and is `DONE`, no person has approved it. The agents' reports are in the database:
 
 ```bash
 podman exec asf-db psql -U asf -d asf -c "select stage, status, result, output from agent_execution.run order by requested_at"
@@ -397,7 +558,7 @@ Both amounts are required and above zero, otherwise the answer is 400. An unknow
 
 ### Rework rounds
 
-When the Tester finds a defect in the change, the work goes back to the Coder, who gets the findings and the tests that show them. The Tester then checks the result again. One return is a rework round, and the workflow that ships allows 3 of them, so with it an intent whose defects are never solved takes up to 8 runs, each billed, before a person is asked, unless its [budget](#budgets) ends it sooner. After the last round the work item is `BLOCKED` with the open findings. Answer it to say that a finding is wrong or how to solve it, or retry it: either runs the Tester again and allows the full number of rounds again. If the Tester still finds defects, the Coder gets the findings and your answer.
+When the Tester finds a defect in the change, the work goes back to the Coder, who gets the findings and the tests that show them. The Tester then checks the result again. One return is a rework round, and the workflow that ships allows 3 of them, so with it an intent whose defects are never solved takes up to 8 runs, each billed, before a person is asked, unless its [budget](#budgets) ends it sooner. After the last round the work item is `BLOCKED` with the open findings. Answer it to say that a finding is wrong or how to solve it, or retry it: either runs the Tester again and allows the full number of rounds again, as does a request for changes at a [gate](#gates-and-approvals), which itself counts as no round. If the Tester still finds defects, the Coder gets the findings and your answer.
 
 ### Blocked, paused and unwanted work
 
@@ -413,7 +574,7 @@ curl -i localhost:8080/work-items/<id>/answer -H "Authorization: Bearer $ASF_TOK
 
 Either way the stage starts in a fresh sandbox that holds the changes of the earlier stages and nothing from the failed run. The reason and your answer become part of the instructions of this run and of every later one. Both run the blocked stage again; the Coder follows a blocked Tester only if the Tester then finds defects. Each run is billed, and counts towards the [budget](#budgets) of the work item.
 
-Pause a work item that is `RECEIVED` or `IN_PROGRESS`, and resume it later. A run that was already requested still finishes, and its result is kept; the next stage waits until you resume. If that run fails, the item is `BLOCKED`; if it was the last one, the item is `DONE`.
+Pause a work item that is `RECEIVED`, `IN_PROGRESS` or `AWAITING_APPROVAL`, and resume it later. A run that was already requested still finishes, and its result is kept; the next stage waits until you resume. If that run fails, the item is `BLOCKED`; if it was the last one and no [gate](#gates-and-approvals) asks for approval, the item is `DONE`.
 
 ```bash
 curl -i -X POST -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/work-items/<id>/pause
@@ -459,6 +620,14 @@ Delivered events are removed 30 days after their delivery, or after `ASF_OUTBOX_
 
 ## Upgrade
 
+To a release with risk tiers and gates, let the old control plane [finish its open workflows](#open-workflows), as `dbos.application.version` changes. Then deploy `config/risk.yaml` and `config/workflows` with the control plane, [add approvers](#approvers) to the users file and replace the control plane. Replace the agent workers and `config/agents` after it: an older control plane would lose the risk that newer workers claim, while older workers work with a newer control plane and claim none. New work follows `simple@1.1.0` and its risky changes wait for people; to stay without gates, do not deploy `simple-1.1.0.yaml`. Work items from before the upgrade finish with `simple@1.0.0`, without gates.
+
+To go back, every unfinished work item must follow `simple@1.0.0`, because the old release passes every gate and does not know `AWAITING_APPROVAL`; let the others end or cancel them until the count below is 0. Then finish the open workflows, remove `config/workflows/simple-1.1.0.yaml` and the `approves` entries of the users file, which the old release refuses, and replace the agent workers with `config/agents`, then the control plane. The old release ignores what was added to the database.
+
+```bash
+podman exec asf-db psql -U asf -d asf -c "select count(*) from work_management.work_item where status not in ('DONE', 'CANCELLED') and (workflow_name, workflow_version) <> ('simple', '1.0.0')"
+```
+
 To a release with authentication, create the [keys and users](#keys-and-users) first; a process does not start without what it needs. Upgrade the callers before their receivers, as an old receiver ignores the tokens: agent workers, tool gateway, LLM gateway, control plane, execution. From the upgrade of the control plane on, people and systems need their API token, and `requester` in the body of an intent is ignored. No workflow has to finish first, as the database and `dbos.application.version` stay the same. To go back, replace the processes in the opposite order: the old releases ignore tokens, keys and users, but need `requester` in the body again.
 
 To a release that retries and removes events, **the first start deletes the events that were delivered more than 30 days ago**. To keep them longer, set `ASF_OUTBOX_RETENTION`, such as `365d`, before that start. No workflow has to finish first, as `dbos.application.version` stays the same, and events that are pending are delivered at once. Going back needs no preparation: the old release ignores what was added to the database. It retries the events that were set aside, for ever, as it did before. Deleted events do not come back.
@@ -502,6 +671,7 @@ Every call is authenticated with [keys and API tokens](#keys-and-users), and the
 | `ASF_OUTBOX_RETENTION` | Control plane | `30d` | How long [delivered events](#events-that-could-not-be-delivered) are kept, above zero |
 | `ASF_WORKFLOWS_DIR` | Control plane | `config/workflows` | [Workflow definitions](#change-the-workflow), read at startup |
 | `ASF_WORKFLOW` | Control plane | `simple` | The workflow that new work follows |
+| `ASF_RISK_FILE` | Control plane | `config/risk.yaml` | The rules of the [risk tiers](#risk-tiers), read at startup |
 | `ASF_LLM_MODEL`, `ASF_LLM_EFFORT` | LLM gateway | `claude-opus-5-5`, `high` | Model and effort for all agents |
 | `ASF_LLM_MAX_OUTPUT_TOKENS` | LLM gateway | `64000` | Longest answer to one model call |
 | `ASF_MODEL_PRICES_FILE` | LLM gateway | `config/model-prices.yaml` | [Prices](#usage-and-cost) of the models, read at startup |
@@ -519,4 +689,4 @@ Every call is authenticated with [keys and API tokens](#keys-and-users), and the
 | `ASF_BIND_ADDRESS` | All except the agent worker | `127.0.0.1` | Address to listen on; [TLS](#between-machines) is needed beyond the local machine |
 | `ASF_SERVICE_KEY_FILE` | All except execution | `.asf/keys/<service>.key` | [Private key](#keys-and-users) with which the process signs its calls |
 | `ASF_SERVICE_PUBLIC_KEYS_DIR` | Control plane, LLM gateway, execution | `.asf/public-keys` | Public keys of the callers, `<service>.pub` |
-| `ASF_USERS_FILE` | Control plane | `.asf/users.yaml` | The users of the public API and their roles |
+| `ASF_USERS_FILE` | Control plane | `.asf/users.yaml` | The users of the public API, their roles and [approver roles](#approvers) |

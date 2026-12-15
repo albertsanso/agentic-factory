@@ -362,6 +362,167 @@ class WorkItemTest {
     }
 
     @Test
+    void aGateIsAwaitedOnceHoweverOftenItIsAsked() {
+        var workItem = awaiting();
+
+        assertTrue(workItem.awaitApproval(FIRST));
+
+        assertEquals(WorkItemStatus.AWAITING_APPROVAL, workItem.status());
+        assertEquals("test", workItem.stage());
+        assertEquals(FIRST, workItem.runId());
+        assertFalse(workItem.hasEvents());
+    }
+
+    @Test
+    void noGateOpensForAnotherRunABlockedOrAnEndedWorkItem() {
+        var other = waiting("test", SECOND);
+        assertFalse(other.awaitApproval(FIRST));
+        var blocked = waiting("test", FIRST);
+        blocked.block(FIRST, "red build");
+        assertFalse(blocked.awaitApproval(FIRST));
+        var done = waiting("test", FIRST);
+        done.complete(FIRST);
+        assertFalse(done.awaitApproval(FIRST));
+        var cancelled = waiting("test", FIRST);
+        cancelled.cancel();
+        assertFalse(cancelled.awaitApproval(FIRST));
+
+        assertEquals(WorkItemStatus.IN_PROGRESS, other.status());
+        assertEquals(WorkItemStatus.BLOCKED, blocked.status());
+        assertEquals(WorkItemStatus.DONE, done.status());
+        assertEquals(WorkItemStatus.CANCELLED, cancelled.status());
+    }
+
+    @Test
+    void anApprovalMovesOnOrCompletes() {
+        var next = awaiting();
+        var last = awaiting();
+
+        assertTrue(next.enterStage("deploy", SECOND, FIRST));
+        last.complete(FIRST);
+
+        assertEquals(WorkItemStatus.IN_PROGRESS, next.status());
+        assertFalse(next.awaitingApproval());
+        assertEquals(WorkItemStatus.DONE, last.status());
+        assertFalse(last.awaitingApproval());
+    }
+
+    @Test
+    void workThatAwaitsApprovalCanBeCancelledButNotAnsweredOrRetried() {
+        var workItem = awaiting();
+
+        assertEquals(
+                WorkItemStatus.AWAITING_APPROVAL,
+                assertThrows(ActionNotAllowedException.class, workItem::retry).status());
+        assertThrows(ActionNotAllowedException.class, () -> workItem.answer("yes"));
+        assertThrows(ActionNotAllowedException.class, workItem::resume);
+        workItem.cancel();
+
+        assertEquals(WorkItemStatus.CANCELLED, workItem.status());
+        assertFalse(workItem.awaitingApproval());
+    }
+
+    @Test
+    void resumingBeforeTheDecisionAwaitsApprovalAgainWithoutARun() {
+        var workItem = awaiting();
+
+        workItem.pause();
+        assertEquals(WorkItemStatus.PAUSED, workItem.status());
+        assertTrue(workItem.awaitApproval(FIRST));
+        assertEquals(WorkItemStatus.PAUSED, workItem.status());
+        workItem.resume();
+
+        assertEquals(WorkItemStatus.AWAITING_APPROVAL, workItem.status());
+        assertFalse(workItem.hasEvents());
+    }
+
+    @Test
+    void aGateReachedDuringAPauseOpensAndTheWorkItemStaysPaused() {
+        var workItem = waiting("test", FIRST);
+        workItem.pause();
+
+        assertTrue(workItem.awaitApproval(FIRST));
+
+        assertEquals(WorkItemStatus.PAUSED, workItem.status());
+        workItem.resume();
+        assertEquals(WorkItemStatus.AWAITING_APPROVAL, workItem.status());
+    }
+
+    @Test
+    void approvedDuringAPauseTheNextStageStartsOnResuming() {
+        var workItem = awaiting();
+        workItem.pause();
+
+        assertFalse(workItem.enterStage("deploy", SECOND, FIRST));
+        workItem.resume();
+
+        assertEquals(WorkItemStatus.IN_PROGRESS, workItem.status());
+        assertEquals("deploy", workItem.stage());
+        assertInstanceOf(StageRequestedEvent.class, workItem.getEvents().getFirst());
+    }
+
+    @Test
+    void theLastGateApprovedDuringAPauseCompletesTheWorkItem() {
+        var workItem = awaiting();
+        workItem.pause();
+
+        workItem.complete(FIRST);
+
+        assertEquals(WorkItemStatus.DONE, workItem.status());
+        assertFalse(workItem.awaitingApproval());
+    }
+
+    @Test
+    void requestedChangesReturnWithTheCommentAndAllRoundsOnce() {
+        var workItem = waiting("test", FIRST);
+        workItem.rework("implement", SECOND, FIRST);
+        workItem.enterStage("test", THIRD, SECOND);
+        workItem.awaitApproval(THIRD);
+        var next = new RunId(new UUID(0, 4));
+
+        assertTrue(workItem.requestChanges("implement", next, THIRD, "Name it /health"));
+        assertTrue(workItem.requestChanges("implement", next, THIRD, "Name it /health"));
+
+        assertEquals(WorkItemStatus.IN_PROGRESS, workItem.status());
+        assertEquals("implement", workItem.stage());
+        assertEquals(0, workItem.reworkRounds());
+        assertEquals(List.of(Clarification.requestedChange("test", "Name it /health")), workItem.clarifications());
+    }
+
+    @Test
+    void changesRequestedDuringAPauseReturnOnResuming() {
+        var workItem = awaiting();
+        workItem.pause();
+
+        assertFalse(workItem.requestChanges("implement", SECOND, FIRST, "Name it /health"));
+        assertFalse(workItem.requestChanges("implement", SECOND, FIRST, "Name it /health"));
+        assertEquals("implement", workItem.dueStage());
+        assertEquals(1, workItem.clarifications().size());
+        workItem.resume();
+
+        assertEquals("implement", workItem.stage());
+        assertEquals(1, workItem.clarifications().size());
+    }
+
+    @Test
+    void aLateRequestForChangesAlsoAfterDoneOrBlockedChangesNothing() {
+        var moved = waiting("test", SECOND);
+        var done = awaiting();
+        done.complete(FIRST);
+        var blocked = waiting("test", SECOND);
+        blocked.block(SECOND, "red build");
+        var cancelled = awaiting();
+        cancelled.cancel();
+
+        for (var workItem : List.of(moved, done, blocked, cancelled)) {
+            var status = workItem.status();
+            assertFalse(workItem.requestChanges("implement", THIRD, FIRST, "late"));
+            assertEquals(status, workItem.status());
+            assertTrue(workItem.clarifications().isEmpty());
+        }
+    }
+
+    @Test
     void anIntentNeedsEveryField() {
         assertThrows(
                 IllegalArgumentException.class, () -> Intent.createNew("api", "requester", " ", "text", Instant.EPOCH));
@@ -382,7 +543,8 @@ class WorkItemTest {
                 null,
                 0,
                 List.of(),
-                WORKFLOW);
+                WORKFLOW,
+                false);
     }
 
     private static WorkItem waiting(String stage, RunId run) {
@@ -398,6 +560,13 @@ class WorkItemTest {
                 null,
                 0,
                 List.of(),
-                WORKFLOW);
+                WORKFLOW,
+                false);
+    }
+
+    private static WorkItem awaiting() {
+        var workItem = waiting("test", FIRST);
+        assertTrue(workItem.awaitApproval(FIRST));
+        return workItem;
     }
 }

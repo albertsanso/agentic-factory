@@ -24,8 +24,10 @@ record Identities(Path directory) {
     }
 
     /** The token of the new user. */
-    String addUser(String name, String role) {
-        return run("add-user", name, role);
+    String addUser(String name, String role, String... approves) {
+        var arguments = new ArrayList<>(List.of("add-user", name, role));
+        arguments.addAll(List.of(approves));
+        return run(arguments.toArray(String[]::new));
     }
 
     Path keyFile(ServiceName service) {
