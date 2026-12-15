@@ -22,17 +22,41 @@ public record WorkItemView(
         int reworkRounds,
         WorkflowRef workflow,
         String requester,
-        boolean delivering) {
+        boolean delivering,
+        boolean inReview) {
+
+    public WorkItemView(
+            WorkItemId id,
+            String repository,
+            String description,
+            WorkItemStatus status,
+            String stage,
+            String blockedReason,
+            List<Clarification> clarifications,
+            int reworkRounds,
+            WorkflowRef workflow,
+            String requester,
+            boolean delivering) {
+        this(id, repository, description, status, stage, blockedReason, clarifications, reworkRounds, workflow, requester, delivering, false);
+    }
 
     /**
-     * What a person answered when the work item was blocked for {@code question} in {@code stage}; or, if
-     * {@code requestedChange}, what a reviewer asked to change at the gate after {@code stage}, with an empty
-     * question.
+     * What a person answered when the work item was blocked for {@code question} in {@code stage}; or, for the
+     * other kinds, what a reviewer asked to change at a gate or on the pull request, or what its checks reported,
+     * with an empty question.
      */
-    public record Clarification(String stage, String question, String answer, boolean requestedChange) {
+    public record Clarification(String stage, String question, String answer, Kind kind) {
+
+        public enum Kind {
+            ANSWER,
+            REQUESTED_CHANGE,
+            REVIEW,
+            CHECKS,
+            CONFLICT
+        }
 
         public Clarification(String stage, String question, String answer) {
-            this(stage, question, answer, false);
+            this(stage, question, answer, Kind.ANSWER);
         }
     }
 }

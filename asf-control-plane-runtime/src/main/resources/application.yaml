@@ -29,7 +29,7 @@ dbos:
   application:
     # DBOS recovers a workflow only on the version that started it. Change this only when the steps of a
     # workflow change, not on every release.
-    version: "5"
+    version: "6"
   # Must be unique and stable per replica: a process recovers only the workflows of its own executor ID.
   executor-id: ${ASF_EXECUTOR_ID:local}
 
@@ -64,6 +64,12 @@ asf:
     app-key-file: ${ASF_GITHUB_APP_KEY_FILE:}
     api-url: ${ASF_GITHUB_API_URL:https://api.github.com}
     url: ${ASF_GITHUB_URL:https://github.com}
+    # How often the open pull requests of the factory are looked at: for reviews, checks, conflicts, merges and
+    # closings. At least 30 seconds.
+    poll-interval: ${ASF_GITHUB_POLL_INTERVAL:PT2M}
+  feedback:
+    # The most characters of reviews, check output and conflicts that one round of feedback sends to the agents.
+    max-chars: ${ASF_FEEDBACK_MAX_CHARS:32000}
   # The address of the factory, for the link in a pull request. Without it the description names the work item only.
   public-url: ${ASF_PUBLIC_URL:}
   # A worker renews the lease while it works; when it stops, another worker takes over after this time.

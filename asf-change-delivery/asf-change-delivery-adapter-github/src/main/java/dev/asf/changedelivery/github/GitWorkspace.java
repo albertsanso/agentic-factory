@@ -28,6 +28,9 @@ public class GitWorkspace implements Workspace {
     private static final Pattern BASE_MISSING = Pattern.compile(
             "(?i)not our ref|couldn't find remote ref|unadvertised object|bad object|reference is not a tree"
                     + "|not a valid object|invalid revision|fatal: remote error: upload-pack");
+    private static final int MAX_PATCH_CHARS = 5_000_000;
+    private static final Pattern NOT_FAST_FORWARD = Pattern.compile(
+            "(?i)non-fast-forward|fetch first|stale info|\\(fast-forward\\)|updates were rejected");
     private static final Pattern ACCESS = Pattern.compile(
             "(?i)authentication failed|repository not found|returned error: (401|403|404)|permission to .* denied"
                     + "|could not read username|invalid credentials");
@@ -70,12 +73,7 @@ public class GitWorkspace implements Workspace {
             Instant date) {
         var token = ((GitHubCredential) credential).token();
         var url = githubUrl + "/" + repository + ".git";
-        Path directory;
-        try {
-            directory = Files.createTempDirectory("asf-delivery-");
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+        var directory = newDirectory();
         try {
             var run = new Run(directory, token, date);
             run.git(null, "init", "--quiet", "--template=");
@@ -102,6 +100,214 @@ public class GitWorkspace implements Workspace {
             return head;
         } finally {
             delete(directory);
+        }
+    }
+
+    @Override
+    public ImportedChange importBranch(
+            Credential credential, String repository, String head, String base, String mergeBase, boolean conflict) {
+        var token = ((GitHubCredential) credential).token();
+        var url = githubUrl + "/" + repository + ".git";
+        var directory = newDirectory();
+        try {
+            var run = new Run(directory, token, Instant.EPOCH);
+            run.git(null, "init", "--quiet", "--template=");
+            fetch(run, url, repository, head, token);
+            fetch(run, url, repository, mergeBase, token);
+            var diff = requireOk(
+                    run.git(null, "diff", "--binary", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames",
+                            "--src-prefix=a/", "--dst-prefix=b/", mergeBase, head),
+                    "read the changes of the branch", token);
+            if (diff.stdout.length() > MAX_PATCH_CHARS) {
+                throw new DeliveryRefused("The branch of the pull request differs from its base by more than 5 MB.");
+            }
+            if (!conflict) {
+                return new ImportedChange(mergeBase, diff.stdout, false, List.of());
+            }
+            fetch(run, url, repository, base, token);
+            return new ImportedChange(
+                    base, diff.stdout, true, conflictingFiles(run, base, mergeBase, head, diff.stdout, token));
+        } finally {
+            delete(directory);
+        }
+    }
+
+    /** The files that the sandbox will find in conflict: those that applying the change with a three-way merge leaves. */
+    private static List<String> conflictingFiles(
+            Run run, String base, String mergeBase, String head, String patch, String token) {
+        requireOk(run.git(null, "checkout", "--quiet", "--detach", base), "check out " + base, token);
+        var apply = run.git(patch.getBytes(StandardCharsets.UTF_8), "apply", "--3way", "--index", "--binary", "-");
+        var files = new java.util.TreeSet<String>();
+        run.git(null, "diff", "--name-only", "--diff-filter=U").stdout.lines().forEach(files::add);
+        if (files.isEmpty()) {
+            Pattern.compile("(?m)^error: (?:patch failed: (.+):\\d+|(.+): already exists in working directory)$")
+                    .matcher(apply.stderr).results()
+                    .forEach(match -> files.add(match.group(1) != null ? match.group(1) : match.group(2)));
+        }
+        if (files.isEmpty()) {
+            // The files that the branch and the base branch both changed since they parted.
+            var theirs = run.git(null, "diff", "--name-only", mergeBase, base).stdout.lines().toList();
+            run.git(null, "diff", "--name-only", mergeBase, head).stdout.lines()
+                    .filter(theirs::contains)
+                    .forEach(files::add);
+        }
+        return List.copyOf(files);
+    }
+
+    @Override
+    public Update update(
+            Credential credential,
+            String repository,
+            String branch,
+            String baseCommit,
+            String patch,
+            String importedHead,
+            String extraParent,
+            String message,
+            Instant date) {
+        var token = ((GitHubCredential) credential).token();
+        var url = githubUrl + "/" + repository + ".git";
+        var directory = newDirectory();
+        try {
+            var run = new Run(directory, token, date);
+            run.git(null, "init", "--quiet", "--template=");
+            fetch(run, url, repository, baseCommit, token);
+            fetch(run, url, repository, importedHead, token);
+            if (extraParent != null && !extraParent.equals(baseCommit)) {
+                fetch(run, url, repository, extraParent, token);
+            }
+            requireOk(run.git(null, "checkout", "--quiet", "--detach", baseCommit), "check out " + baseCommit, token);
+            var apply = run.git(patch.getBytes(StandardCharsets.UTF_8), "apply", "--index", "--binary", "-");
+            if (apply.exit != 0) {
+                throw new DeliveryRefused("The change does not apply to the commit " + baseCommit + " of "
+                        + repository + ": " + Redaction.summary(apply.stderr, token, 2));
+            }
+            var markers = conflictMarkers(run);
+            if (!markers.isEmpty()) {
+                throw new DeliveryRefused("The change still contains conflict markers in: " + String.join(", ", markers)
+                        + ". Nothing was pushed.");
+            }
+            var tree = requireOk(run.git(null, "write-tree"), "write the tree", token).stdout.strip();
+            var headTree = requireOk(run.git(null, "rev-parse", importedHead + "^{tree}"), "read the head", token)
+                    .stdout.strip();
+            String commit;
+            if (tree.equals(headTree) && extraParent == null) {
+                // The round changed nothing in the branch.
+                commit = importedHead;
+            } else {
+                var parents = new ArrayList<String>(List.of("-p", importedHead));
+                if (extraParent != null) {
+                    parents.addAll(List.of("-p", extraParent));
+                }
+                var arguments = new ArrayList<String>(List.of("commit-tree", tree));
+                arguments.addAll(parents);
+                arguments.addAll(List.of("-F", "-"));
+                commit = requireOk(
+                                run.git(message.getBytes(StandardCharsets.UTF_8), arguments.toArray(String[]::new)),
+                                "commit", token)
+                        .stdout.strip();
+            }
+            var made = new ArrayList<String>();
+            if (!commit.equals(importedHead)) {
+                made.add(commit);
+            }
+            var remote = remoteHead(run, url, repository, branch, token);
+            if (commit.equals(remote)) {
+                // Pushed before a crash.
+                return new Update(commit, made);
+            }
+            if (remote == null || remote.equals(importedHead)) {
+                if (commit.equals(importedHead)) {
+                    return new Update(commit, made);
+                }
+                push(run, url, repository, branch, commit, token);
+                return new Update(commit, made);
+            }
+            // People pushed while the round ran: both stay, if they merge.
+            var merged = mergeWithRemote(run, url, repository, remote, commit, message, token);
+            made.add(merged);
+            push(run, url, repository, branch, merged, token);
+            return new Update(merged, made);
+        } finally {
+            delete(directory);
+        }
+    }
+
+    private String mergeWithRemote(
+            Run run, String url, String repository, String remote, String commit, String message, String token) {
+        var deepen = run.git(null, "fetch", "--quiet", "--depth=200", url, remote);
+        if (deepen.exit != 0) {
+            throw fetchFailure(deepen, repository, remote, token);
+        }
+        // The index still holds the change of the round, which is already a commit.
+        requireOk(run.git(null, "checkout", "--quiet", "--force", "--detach", remote), "check out the branch", token);
+        var merge = run.git(
+                null,
+                "merge", "--no-ff", "--no-edit", "--quiet",
+                "-m", "Merge the changes that were pushed during the round\n\n" + trailers(message),
+                commit);
+        if (merge.exit != 0) {
+            var files = new java.util.TreeSet<String>();
+            run.git(null, "diff", "--name-only", "--diff-filter=U").stdout.lines().forEach(files::add);
+            run.git(null, "merge", "--abort");
+            throw new DeliveryRefused("People pushed to the branch while it was revised, and their changes "
+                    + (files.isEmpty()
+                            ? "cannot be merged with the new commit: " + Redaction.summary(merge.stderr, token, 2)
+                            : "conflict with the new commit in: " + String.join(", ", files))
+                    + ". Nothing was pushed; their commits remain. Resolve it on the branch and retry.");
+        }
+        return requireOk(run.git(null, "rev-parse", "HEAD"), "read the merge", token).stdout.strip();
+    }
+
+    /** The lines of the message that name the work item and the run. */
+    private static String trailers(String message) {
+        return message.lines().filter(line -> line.startsWith("ASF-")).collect(java.util.stream.Collectors.joining("\n")) + "\n";
+    }
+
+    private static List<String> conflictMarkers(Run run) {
+        var check = run.git(null, "diff", "--cached", "--check");
+        var files = new java.util.TreeSet<String>();
+        check.stdout.lines()
+                .filter(line -> line.contains("leftover conflict marker"))
+                .map(line -> line.substring(0, Math.max(0, line.indexOf(':'))))
+                .filter(file -> !file.isEmpty())
+                .forEach(files::add);
+        return List.copyOf(files);
+    }
+
+    private static String remoteHead(Run run, String url, String repository, String branch, String token) {
+        var result = run.git(null, "ls-remote", url, "refs/heads/" + branch);
+        if (result.exit != 0) {
+            throw fetchFailure(result, repository, branch, token);
+        }
+        var line = result.stdout.lines().findFirst().orElse(null);
+        return line == null || line.isBlank() ? null : line.split("\\s+")[0];
+    }
+
+    /** Never forced: a branch that moved makes the platform refuse, and the caller starts again from the branch. */
+    private static void push(Run run, String url, String repository, String branch, String commit, String token) {
+        var push = run.git(null, "push", "--quiet", url, commit + ":refs/heads/" + branch);
+        if (push.exit != 0) {
+            if (NOT_FAST_FORWARD.matcher(push.stderr).find()) {
+                throw new TransientDeliveryException(
+                        "The branch " + branch + " of " + repository + " moved while it was updated.");
+            }
+            throw pushFailure(push, repository, branch, token);
+        }
+    }
+
+    private static void fetch(Run run, String url, String repository, String commit, String token) {
+        var fetch = run.git(null, "fetch", "--quiet", "--depth=1", url, commit);
+        if (fetch.exit != 0) {
+            throw fetchFailure(fetch, repository, commit, token);
+        }
+    }
+
+    private static Path newDirectory() {
+        try {
+            return Files.createTempDirectory("asf-delivery-");
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
         }
     }
 

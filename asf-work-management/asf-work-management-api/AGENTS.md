@@ -4,15 +4,15 @@ What other projects may call and consume.
 
 ## Contents
 
-- `WorkItemApi`: find, enter stage, rework, await approval, request changes, await delivery, complete, block
-- `WorkItemView` (with the clarifications of people, answers or requested changes, the count of rework rounds, the workflow version and the requester), `WorkItemStatus`: `RECEIVED`, `IN_PROGRESS`, `BLOCKED`, `PAUSED`, `AWAITING_APPROVAL`, `DELIVERING`, `DONE`, `CANCELLED`
+- `WorkItemApi`: find, enter stage, rework, await approval, request changes, await delivery, complete, block; and for work in review: `inReview`, `revise` (feedback returns to a stage), `blockInReview` (the rounds are used up), `merged`, `closed`
+- `WorkItemView` (with the clarifications of people, answers or requested changes, the count of rework rounds, the workflow version and the requester), `WorkItemStatus`: `RECEIVED`, `IN_PROGRESS`, `BLOCKED`, `PAUSED`, `AWAITING_APPROVAL`, `DELIVERING`, `IN_REVIEW`, `DONE`, `CANCELLED`; its `inReview` flag and the `Kind` of a clarification (`ANSWER`, `REQUESTED_CHANGE`, `REVIEW`, `CHECKS`, `CONFLICT`)
 - `IntentReceived`, `StageRequested`, `DeliveryRequested`, `WorkItemCancelled`: domain events
 
 ## Rules
 
 - Every `WorkItemApi` transition must stay idempotent: the orchestrator repeats steps.
 - Every transition names the run that caused it: events arrive late, so it has no effect if the work item waits for another run.
-- `awaitDelivery` answers whether delivery may start, as the others do.
+- `awaitDelivery` answers whether delivery may start, as the others do. `revise` answers whether the run may be requested, and applies only in review; `merged` and `closed` need no run, as people decide them.
 - `enterStage`, `rework`, `requestChanges` and `awaitApproval` answer whether the run may be requested; a repeated call gives the same answer.
 
 ## Dependencies

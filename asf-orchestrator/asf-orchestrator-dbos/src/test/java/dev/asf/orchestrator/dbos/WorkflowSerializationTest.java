@@ -53,4 +53,17 @@ class WorkflowSerializationTest {
         assertEquals(true, serializer.deserialize(serializer.serialize(true)));
         assertEquals(false, serializer.deserialize(serializer.serialize(false)));
     }
+
+    /** The arguments of the workflows that feedback starts, and the kinds that work management stores. */
+    @Test
+    void theArgumentsOfTheFeedbackWorkflowsSurviveBeingStored() {
+        var serializer = DBOSJavaSerializer.INSTANCE;
+        var arguments = List.of(
+                "event", "workItem", "run", "CHECKS", "Output of check `build`:\n```\nFAILED\n```\n", true);
+
+        assertEquals(arguments, serializer.deserialize(serializer.serialize(arguments)));
+        for (var kind : dev.asf.workmanagement.api.WorkItemView.Clarification.Kind.values()) {
+            assertEquals(kind, serializer.deserialize(serializer.serialize(kind)));
+        }
+    }
 }

@@ -64,6 +64,9 @@ class WorkItemJPA {
     @Column(name = "delivering", nullable = false)
     boolean delivering;
 
+    @Column(name = "in_review", nullable = false)
+    boolean inReview;
+
     /** Eager: {@code find} maps the row after the persistence context is gone. */
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(

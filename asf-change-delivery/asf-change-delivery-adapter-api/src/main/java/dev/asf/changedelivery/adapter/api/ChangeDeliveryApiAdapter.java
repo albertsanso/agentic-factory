@@ -2,12 +2,15 @@ package dev.asf.changedelivery.adapter.api;
 
 import dev.asf.changedelivery.api.ChangeDeliveryApi;
 import dev.asf.changedelivery.api.DeliveryStatus;
+import dev.asf.changedelivery.api.FeedbackKind;
 import dev.asf.changedelivery.api.PullRequestView;
 import dev.asf.changedelivery.core.PullRequestDetails;
 import dev.asf.changedelivery.core.application.finddelivers.FindDeliversQuery;
+import dev.asf.changedelivery.core.application.findauthors.FindAuthorsQuery;
 import dev.asf.changedelivery.core.application.findpullrequest.FindPullRequestQuery;
 import dev.asf.changedelivery.core.application.withdrawchangeset.WithdrawChangeSetCommand;
 import dev.asf.platform.kernel.WorkItemId;
+import java.util.List;
 import java.util.Optional;
 import org.albertsanso.commons.command.CommandBus;
 import org.albertsanso.commons.query.DomainQueryResponse;
@@ -42,6 +45,15 @@ public class ChangeDeliveryApiAdapter implements ChangeDeliveryApi {
     }
 
     @Override
+    public List<String> authors(WorkItemId workItemId) {
+        DomainQueryResponse<List<String>> response = queries.push(new FindAuthorsQuery(workItemId));
+        if (!response.isSuccess()) {
+            throw new IllegalStateException(String.valueOf(response.getResponse()));
+        }
+        return response.getResponse();
+    }
+
+    @Override
     public Optional<PullRequestView> find(WorkItemId workItemId) {
         DomainQueryResponse<PullRequestDetails> response = queries.push(new FindPullRequestQuery(workItemId));
         return response.isSuccess() ? Optional.of(view(response.getResponse())) : Optional.empty();
@@ -55,6 +67,17 @@ public class ChangeDeliveryApiAdapter implements ChangeDeliveryApi {
                 details.url(),
                 details.branch(),
                 details.commit(),
-                details.reason());
+                details.reason(),
+                details.mergeCommit(),
+                details.checkedAt(),
+                details.feedback().stream()
+                        .map(f -> new PullRequestView.Feedback(
+                                f.kinds().stream()
+                                        .map(kind -> FeedbackKind.valueOf(kind.name()))
+                                        .toList(),
+                                f.at(),
+                                f.summary(),
+                                f.countsAsRound()))
+                        .toList());
     }
 }

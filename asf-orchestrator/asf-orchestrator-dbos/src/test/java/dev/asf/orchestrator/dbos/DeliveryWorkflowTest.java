@@ -353,11 +353,112 @@ class DeliveryWorkflowTest {
     }
 
     @Test
-    void anOpenPullRequestCompletesTheWorkItemForTheRunItWaitsFor() {
-        delivery.delivered(EVENT.toString(), ID.toString(), TESTED.value().toString());
+    void anEmptyChangeCompletesTheWorkItemForTheRunItWaitsFor() {
+        delivery.delivered(EVENT.toString(), ID.toString(), TESTED.value().toString(), false);
 
         verify(workItems).complete(ID, TESTED);
+        verify(workItems, never()).inReview(any(), any());
         verifyNoInteractions(runs);
+    }
+
+    @Test
+    void anOpenPullRequestPutsTheWorkItemInReviewForTheRunItWaitsFor() {
+        delivery.delivered(EVENT.toString(), ID.toString(), TESTED.value().toString(), true);
+
+        verify(workItems).inReview(ID, TESTED);
+        verify(workItems, never()).complete(any(), any());
+        verifyNoInteractions(runs);
+    }
+
+    @Test
+    void checksReturnToTheFirstStageAndRequestARun() {
+        when(workItems.find(ID)).thenReturn(view(WorkItemStatus.IN_REVIEW, 1));
+        when(workItems.revise(ID, "implement", RUN, TESTED, WorkItemView.Clarification.Kind.CHECKS, "build red", true))
+                .thenReturn(true);
+
+        delivery.feedbackReceived(EVENT.toString(), ID.toString(), TESTED.value().toString(), "CHECKS", "build red", true);
+
+        verify(workItems).revise(ID, "implement", RUN, TESTED, WorkItemView.Clarification.Kind.CHECKS, "build red", true);
+        verify(runs).request(eq(RUN), any());
+    }
+
+    @Test
+    void feedbackForAWorkItemThatDoesNotAcceptItRequestsNoRun() {
+        when(workItems.find(ID)).thenReturn(view(WorkItemStatus.DONE));
+        when(workItems.revise(any(), any(), any(), any(), any(), any(), org.mockito.ArgumentMatchers.anyBoolean()))
+                .thenReturn(false);
+
+        delivery.feedbackReceived(EVENT.toString(), ID.toString(), TESTED.value().toString(), "REVIEW", "rename", false);
+
+        verifyNoInteractions(runs);
+    }
+
+    @Test
+    void checksBlockWhenTheRoundsAreUsedUpAndAReviewNever() {
+        when(workItems.find(ID)).thenReturn(view(WorkItemStatus.IN_REVIEW, 3));
+
+        delivery.feedbackReceived(EVENT.toString(), ID.toString(), TESTED.value().toString(), "CHECKS", "build red", true);
+
+        verify(workItems)
+                .blockInReview(
+                        eq(ID),
+                        eq(TESTED),
+                        eq("implement"),
+                        contains("build red"),
+                        eq(WorkItemView.Clarification.Kind.CHECKS),
+                        eq("build red"));
+        verify(workItems, never()).revise(any(), any(), any(), any(), any(), any(), org.mockito.ArgumentMatchers.anyBoolean());
+        verifyNoInteractions(runs);
+    }
+
+    @Test
+    void aReviewReturnsEvenWhenTheRoundsAreUsedUp() {
+        when(workItems.find(ID)).thenReturn(view(WorkItemStatus.IN_REVIEW, 3));
+        when(workItems.revise(ID, "implement", RUN, TESTED, WorkItemView.Clarification.Kind.REVIEW, "rename", false))
+                .thenReturn(true);
+
+        delivery.feedbackReceived(EVENT.toString(), ID.toString(), TESTED.value().toString(), "REVIEW", "rename", false);
+
+        verify(runs).request(eq(RUN), any());
+        verify(workItems, never()).blockInReview(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void aMergeFinishesTheWorkItemAndStopsItsRunsAndGates() {
+        delivery.pullRequestMerged(EVENT.toString(), ID.toString());
+
+        var order = inOrder(workItems, runs, gates);
+        order.verify(workItems).merged(ID);
+        order.verify(runs).cancel(ID);
+        order.verify(gates).withdraw(ID);
+    }
+
+    @Test
+    void aMergeDuringARoundStopsTheRunThatWasRequestedInBetween() {
+        // The round requested its run after the merge was recorded; it reads the status again and cancels it.
+        when(workItems.enterStage(ID, "implement", RUN, null)).thenReturn(true);
+        when(workItems.find(ID)).thenReturn(view(WorkItemStatus.IN_PROGRESS), view(WorkItemStatus.IN_PROGRESS), view(WorkItemStatus.DONE));
+
+        delivery.started(EVENT.toString(), ID.toString());
+
+        verify(runs).cancel(ID);
+    }
+
+    @Test
+    void aClosingCancelsTheWorkItemWithTheReason() {
+        delivery.pullRequestClosed(EVENT.toString(), ID.toString());
+
+        verify(workItems).closed(ID, "pull request closed");
+    }
+
+    @Test
+    void aRepeatedFeedbackWorkflowDecidesWithTheCountFromBefore() throws Exception {
+        when(workItems.find(ID)).thenReturn(view(WorkItemStatus.IN_REVIEW, 1));
+
+        delivery.feedbackReceived(EVENT.toString(), ID.toString(), TESTED.value().toString(), "CHECKS", "red", true);
+
+        verify(dbos).runStep(any(ThrowingSupplier.class), argThat(named("countReworkRounds")));
+        verify(dbos).runStep(any(ThrowingSupplier.class), argThat(named("findWorkflow")));
     }
 
     @Test

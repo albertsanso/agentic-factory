@@ -27,7 +27,7 @@ public class StageResultsAdapter implements StageResults {
         }
         var report = response.getResponse();
         return new Results(
-                report.changes().map(changes -> new CodeChange(changes.baseCommit(), changes.patch())),
+                report.changes().map(changes -> new CodeChange(changes.baseCommit(), changes.patch(), changes.threeWay())),
                 report.reports().stream()
                         .map(r -> new StageOutput(r.stage(), r.agentRole(), r.output(), r.defectsFound()))
                         .toList(),

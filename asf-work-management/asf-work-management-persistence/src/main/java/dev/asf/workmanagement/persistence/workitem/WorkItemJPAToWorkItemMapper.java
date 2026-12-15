@@ -31,6 +31,7 @@ class WorkItemJPAToWorkItemMapper implements Function<WorkItemJPA, WorkItem> {
                                 .toList(),
                         new WorkflowRef(jpa.workflowName, jpa.workflowVersion),
                         jpa.awaitingApproval,
-                        jpa.delivering);
+                        jpa.delivering,
+                        jpa.inReview);
     }
 }

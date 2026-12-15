@@ -18,6 +18,7 @@ The `Budget` and `Gate` aggregates, the risk assessment and their use cases.
 - `GateRepository`: outbound port; it also publishes the events a gate recorded; `Approvers`: the approver roles of a user, implemented by the runtime
 - `OpenGateCommand`, `WithdrawGatesCommand`, `ApproveGateCommand`, `RequestGateChangesCommand`, `FindGateQuery`, `FindWorkItemGatesQuery`, `FindDecidableGatesQuery`: the way in to gates
 - `FindGateRecordQuery` with `GateHistory`: the assessment and decided gates of a work item
+- `GateDetails` also lists those authors.
 - `BudgetStatus`, `BudgetView`, `BudgetRejection`, `GateDetails`, `GateRejection`: values they answer with
 
 ## Rules
@@ -28,7 +29,7 @@ The `Budget` and `Gate` aggregates, the risk assessment and their use cases.
 - The tier rests on the patch that people approve, not on a second source. A patch that does not parse completely is tier 3; never let the reader leave a file out.
 - A claim of an agent only raises the tier. The order of the rules has no meaning: the highest matching one wins.
 - An assessment is stored under its run and never changes, so that a repeated step of a workflow reads the same tier.
-- The requester of the work never decides its gate, a role needs one approval, and each approval of a gate comes from another person. Nothing switches this off.
+- The requester of the work never decides its gate, a role needs one approval, and each approval of a gate comes from another person. Nothing switches this off. Neither do those who authored or committed a commit that people pushed to the change (`ChangeDeliveryApi.authors`, compared with the GitHub login that `Approvers.loginOf` gives, without regard to case); an approver without a login cannot decide a change that holds such commits.
 - A decision must name the digest of the change of its gate. A closed gate takes no decision.
 - The evidence is copied when the gate opens. Later runs do not change it.
 - The handler of a decision asks `Approvers`; it never takes roles from the caller.
@@ -36,7 +37,7 @@ The `Budget` and `Gate` aggregates, the risk assessment and their use cases.
 
 ## Dependencies
 
-- Uses: `asf-platform-kernel`, `asf-agent-execution-api`, `asf-work-management-api`, `commons-core`
+- Uses: `asf-platform-kernel`, `asf-agent-execution-api`, `asf-work-management-api`, `asf-change-delivery-api`, `commons-core`
 - Used by: `asf-governance-persistence`, `asf-governance-rest-api`
 
 ## Tests

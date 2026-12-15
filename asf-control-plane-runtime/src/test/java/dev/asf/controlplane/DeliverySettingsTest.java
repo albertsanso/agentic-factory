@@ -53,6 +53,7 @@ class DeliverySettingsTest {
     @CsvSource({
         "'--asf.sandbox.repositories.api.github=not-a-slug', asf.sandbox.repositories.api.github must be owner/name",
         "'--asf.sandbox.repositories.api.github=acme/api --asf.sandbox.repositories.api.base=a..b', asf.sandbox.repositories.api.base is not a branch name",
+        "'--asf.sandbox.repositories.api.github=acme/api --asf.sandbox.repositories.api.checks[0]=', asf.sandbox.repositories.api.checks must be a list of names of checks",
         "'--asf.sandbox.repositories.api.github=acme/api', ASF_GITHUB_APP_ID is missing",
         "'--asf.sandbox.repositories.api.github=acme/api --asf.github.app-id=1', ASF_GITHUB_APP_KEY_FILE is missing"
     })
@@ -60,6 +61,19 @@ class DeliverySettingsTest {
         assertThatThrownBy(() -> start(settings.split(" ")))
                 .hasStackTraceContaining(message)
                 .hasStackTraceContaining(settings.contains("api") ? "'api'" : "");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"PT10S", "PT29S", "0s", "1ms"})
+    void doesNotStartWithAPollIntervalUnderThirtySeconds(String interval) {
+        assertThatThrownBy(() -> start("--asf.github.poll-interval=" + interval))
+                .hasStackTraceContaining("ASF_GITHUB_POLL_INTERVAL")
+                .hasStackTraceContaining("at least 30 seconds");
+    }
+
+    @Test
+    void startsWithTheShortestPollInterval() {
+        assertThatCode(() -> start("--asf.github.poll-interval=PT30S")).doesNotThrowAnyException();
     }
 
     @Test

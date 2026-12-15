@@ -8,6 +8,7 @@ Domain model and use cases of work items.
 - `WorkItem`: aggregate root that owns the lifecycle
 - `Intent`: entity, what a requester asked for; never changes
 - `IntentReceivedEvent`, `StageRequestedEvent`, `DeliveryRequestedEvent`, `WorkItemCancelledEvent`: recorded by `WorkItem`; in package `domain.event`
+- `AwaitReviewCommand`, `ReviseWorkCommand`, `BlockInReviewCommand`, `MergeWorkItemCommand`, `CloseWorkItemCommand`: the orchestrator's way in for work in review (`inReview`, `revise`, `blockInReview`, `merged`, `closed`)
 - `SubmitIntentCommand`, `EnterStageCommand`, `ReworkCommand`, `AwaitApprovalCommand`, `AwaitDeliveryCommand`, `RequestChangesCommand`, `CompleteWorkItemCommand`, `BlockWorkItemCommand` (the orchestrator), `RetryWorkItemCommand`, `AnswerWorkItemCommand`, `CancelWorkItemCommand`, `PauseWorkItemCommand`, `ResumeWorkItemCommand` (a person), `FindWorkItemQuery`, `FindRepositoriesQuery`: the way in, each with its handler; each pair in its own `application.<use case>` package
 - `WorkItemDetails`, `WorkItemStatus`: what a query answers
 - `IntentRejection`: why an intent was refused
@@ -25,7 +26,8 @@ Domain model and use cases of work items.
 - `rework` counts a round only when the work item takes on the new run, so a repeated or late call counts nothing. A retry, an answer and requested changes set the count to 0.
 - `AWAITING_APPROVAL` can be paused and cancelled, not answered or retried. `awaitingApproval` is kept during a pause, so that `resume` returns to waiting.
 - `DELIVERING` (`delivering` is the flag) waits for change delivery, like a run: `awaitDelivery` is accepted only for the run that is awaited. It can be cancelled and, once delivery failed, retried (which delivers again); it cannot be paused or answered. `complete` ends it, `block` blocks it.
-- A requested change is a `Clarification` of kind `REQUESTED_CHANGE`, so every later run receives it in order with the answers.
+- A requested change is a `Clarification` of kind `REQUESTED_CHANGE`, so every later run receives it in order with the answers. Feedback of the pull request has the kinds `REVIEW`, `CHECKS` and `CONFLICT`.
+- `IN_REVIEW` (`inReview` is the flag) waits for people, like `DELIVERING` waits for delivery, and keeps the delivered run as the one it awaits: feedback names it. `revise` applies only in review, also when paused from there (the flag stays), takes on the new run once, and counts a round only for failed checks without a review; a review allows all rounds again. Used-up rounds block at the first stage (`blockInReview`), so that a retry runs the Coder with the failed checks. `merged` finishes the work item in every status but `CANCELLED`; `closed` cancels it and keeps the reason as `blockedReason`. A paused work item that was in review is `IN_REVIEW` again when resumed without feedback. A person can pause and cancel work in review, not answer or retry it.
 - A person's action that the status does not allow throws `ActionNotAllowedException`, so the update rolls back. It must not extend `IllegalStateException` or `IllegalArgumentException`, which Spring translates on the way out of the repository.
 - `createNew` records events, `createExisting` (loading from storage) does not.
 - The repository contract is transactional: `create` stores intent, work item and recorded events together; `update` locks the row.

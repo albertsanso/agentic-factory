@@ -6,7 +6,7 @@ JPA implementation of `WorkItemRepository`.
 
 - Packages `workitem` and `intent`: each holds the classes of that entity
 - `WorkItemRepositoryJpa`: implements the port; translates recorded events to the records in `api` and appends them to the outbox
-- `WorkItemJPA`, `IntentJPA`: rows, with one mapper per direction that is needed; `ClarificationJPA` is an ordered element collection of the work item, loaded eagerly
+- `WorkItemJPA`, `IntentJPA`: rows, with one mapper per direction that is needed; `ClarificationJPA` is an ordered element collection of the work item, loaded eagerly; `in_review` is a flag column (V10)
 - `WorkItemRepositoryHelper`, `IntentRepositoryHelper`: Spring Data, used only here
 
 ## Rules

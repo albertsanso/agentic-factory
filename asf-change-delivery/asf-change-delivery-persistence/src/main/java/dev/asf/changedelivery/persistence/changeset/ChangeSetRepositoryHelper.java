@@ -2,6 +2,7 @@ package dev.asf.changedelivery.persistence.changeset;
 
 import jakarta.persistence.LockModeType;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -31,4 +32,11 @@ interface ChangeSetRepositoryHelper extends JpaRepository<ChangeSetJPA, UUID> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select c from ChangeSetJPA c where c.workItemId = :id")
     Optional<ChangeSetJPA> findByIdForUpdate(UUID id);
+
+    /** The work items whose pull request is on the platform and not finished. */
+    @Query(nativeQuery = true, value = """
+            select work_item_id from change_delivery.change_set
+            where number is not null and status in ('OPEN', 'REVISING', 'FAILED')
+            order by created_at""")
+    List<UUID> findFollowed();
 }

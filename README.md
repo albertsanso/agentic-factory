@@ -171,7 +171,7 @@ Before the first stage has succeeded the answer is 404.
 
 ## Gates and approvals
 
-A stage of a workflow can have a [gate](#change-the-workflow). In the shipped `simple@1.1.0` it is after the Tester: at [tier](#risk-tiers) 2 a change waits for a `code-owner`, at tier 3 also for `security`, and below tier 2 the work item goes on without a person: it is `DONE`, or for a repository with [pull requests](#pull-requests) it is `DELIVERING` first. While it waits its status is `AWAITING_APPROVAL`, and nothing runs. Keep the gate after the last stage that changes code: nothing asks again about what a later stage changes.
+A stage of a workflow can have a [gate](#change-the-workflow). In the shipped `simple@1.1.0` it is after the Tester: at [tier](#risk-tiers) 2 a change waits for a `code-owner`, at tier 3 also for `security`, and below tier 2 the work item goes on without a person: it is `DONE`, or for a repository with [pull requests](#pull-requests) it is `DELIVERING` first, and then `IN_REVIEW`. While it waits its status is `AWAITING_APPROVAL`, and nothing runs. Keep the gate after the last stage that changes code: nothing asks again about what a later stage changes.
 
 **To work without gates**, do not deploy `config/workflows/simple-1.1.0.yaml`. New work then follows `simple@1.0.0` and ends without approval.
 
@@ -238,9 +238,12 @@ curl -H "Authorization: Bearer $ASF_APPROVER_TOKEN" localhost:8080/gates/<gate>
     { "check": "TIER", "mark": "PASSED", "subject": null, "agentRole": null, "detail": null },
     { "check": "REPORT", "mark": "PASSED", "subject": "test", "agentRole": "tester", "detail": "All tests pass." }
   ],
-  "decisions": []
+  "decisions": [],
+  "authors": []
 }
 ```
+
+`authors` are those who authored or committed the commits that people pushed to the branch of the [pull request](#pull-requests); they cannot decide about the change, and an approver without a `github` login in the [users file](#keys-and-users) cannot decide about a change that holds such commits. It is empty while only the agents wrote it.
 
 **Decide**, with the role that you decide for and the digest as `change`. Approve it:
 
@@ -259,7 +262,7 @@ The answer is the gate with 200, or:
 | Status | Because |
 | --- | --- |
 | 400 | `role`, `change` or, when asking for changes, `comment` is missing |
-| 403 | you requested the work, or you do not have the role |
+| 403 | you requested the work, you do not have the role, you wrote or committed a commit of the change, or the change holds commits of people and your `github` login is not known |
 | 404 | there is no such gate |
 | 409 | the gate is decided or withdrawn, the change is another one, the role has approved already, or you have |
 
@@ -401,9 +404,17 @@ asf:
 
 `github` is the owner and the name; `base` is the branch that the pull request targets, and the default branch of the repository if you leave it out. The branch of the factory starts at the commit that the sandbox cloned, which is the commit in `X-Base-Commit` of the patch. A repository without `github` ends as before, `DONE` with a patch.
 
+`url` must hold the base branch of GitHub: a round after feedback starts in a sandbox that checks out a commit of the base branch from it. Point it at the repository on GitHub, or at a mirror that is kept current; with a mirror that lags, the round fails at the checkout and the work item is blocked.
+
+`checks` is optional. It names the checks and commit statuses whose failure sends the work back; the others are ignored. Without it, every one counts:
+
+```yaml
+        checks: [build, test]
+```
+
 **Create the GitHub App.** Only the control plane gets credentials, and they are short-lived:
 
-1. Create a GitHub App for your account or organisation, with exactly two repository permissions: *Contents: read and write* and *Pull requests: read and write*. Nothing else, and no webhook.
+1. Create a GitHub App for your account or organisation, with exactly these repository permissions: *Contents: read and write*, *Pull requests: read and write*, *Checks: read-only*, *Commit statuses: read-only* and *Actions: read-only*. Nothing else, and no webhook. The last three let the factory read the checks of a pull request and the logs of failed ones. An App that lacks them still delivers and follows reviews, conflicts, merges and closings, but not checks, and the control plane logs once for each repository which permission is missing. **An App that exists already** needs the three permissions added, and an owner of each installation must accept them, before checks are followed.
 2. Install it only on the repositories that you list with `github`.
 3. Download its private key (PEM) and put it where only the control plane can read it, such as `chmod 600`. Set `ASF_GITHUB_APP_ID` and `ASF_GITHUB_APP_KEY_FILE` for the control plane, and `ASF_PUBLIC_URL` for the link in the description. The control plane does not start with `github` and no valid App, and says which setting is missing.
 4. Protect the default branch of each repository, so that nothing can be merged without a review. The App cannot merge, and the factory never does.
@@ -412,7 +423,7 @@ For each delivery the control plane signs a token of the App, trades it for an i
 
 **What people see.** The branch is `asf/<work item id>`. It has one commit, by `asf[bot]`, whose message is the first line of the intent and the work item as a trailer, on top of that commit; its tree is the change that the control plane collected from the sandbox, the same that `/work-items/<id>/changes` gives. The pull request has the intent, the risk tier and its reasons, who approved the change and with which role, and the reports of the agents. What the agents wrote is put in code spans, so that a mention, an issue number or a closing keyword in it does nothing. The description is cut at the limit of GitHub.
 
-While the control plane pushes and opens it, the work item is `DELIVERING`. Then it is `DONE`, and:
+While the control plane pushes and opens it, the work item is `DELIVERING`. Then it is `IN_REVIEW`, which waits for people on GitHub (see [Review](#review-on-github)), and:
 
 ```bash
 curl -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/work-items/<id>/pull-request
@@ -426,20 +437,46 @@ curl -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/work-items/<id>/pull-r
   "url": "https://github.com/acme/my-service/pull/42",
   "branch": "asf/7c9e6679-7425-40de-944b-e07fc1f90ae7",
   "commit": "9f2c4a0d6a1f3e7b8c5d2e1f0a9b8c7d6e5f4a3b",
-  "reason": null
+  "reason": null,
+  "mergeCommit": null,
+  "checkedAt": "2026-01-02T03:04:05Z",
+  "feedback": []
 }
 ```
 
-The answer is 404 for work that was never delivered, such as work on a repository without `github`. `status` is `REQUESTED` while it is being made, `OPEN`, `FAILED` with a `reason`, `EMPTY` when the change had nothing to deliver (the work item is `DONE` without a pull request), or `WITHDRAWN` after a cancel.
+The answer is 404 for work that was never delivered, such as work on a repository without `github`. `status` is `REQUESTED` while it is being made, `OPEN`, `REVISING` while agents work on feedback, `MERGED` or `CLOSED` once people did that, `FAILED` with a `reason`, `EMPTY` when the change had nothing to deliver (the work item is `DONE` without a pull request), or `WITHDRAWN` after a cancel. `commit` is the latest head of the branch that the factory saw, `mergeCommit` is set once the pull request is merged, `checkedAt` is when the factory last looked at it on GitHub, and `feedback` is what it returned to the agents, oldest first: the `kinds` (`REVIEW`, `CHECKS`, `CONFLICT`), the time, whether it counted as a rework round, and the first 500 characters of the text.
 
 **When it fails.** A failure that repeating can fix, such as GitHub being down or slow, is retried by itself with growing delays; the work item stays `DELIVERING`. One that repeating cannot fix, such as a key that GitHub refuses, a repository that the App is not installed on or a change that is not the one that was approved, makes the work item `BLOCKED` with the reason. Fix the cause and [retry](#blocked-paused-and-unwanted-work); it delivers again and finds the branch and the pull request that exist. It is safe to repeat at any point: there is one branch and one open pull request for a work item.
 
-**Cancel** a work item that is `DELIVERING` to stop the delivery, and to close its pull request and remove its branch if they were made already. A work item that is `DONE` cannot be cancelled, and nothing else closes or merges a pull request: when people merge or close it on GitHub, the factory does not follow.
+**Cancel** a work item that is `DELIVERING` or `IN_REVIEW` to stop the delivery, and to close its pull request. The branch is removed too, unless people pushed commits to it: then it stays. A work item that is `DONE` cannot be cancelled, and the factory never merges.
 
-**Upgrade and going back.** To a release with pull requests, let the old control plane [finish its open workflows](#open-workflows), as `dbos.application.version` changes, and then replace it. Without `github` in `config/repositories.yaml` nothing changes. To start, add `github` and `base` to a repository, and the App settings above to the control plane. To go back, no work item may be `DELIVERING`; this must count 0. Then finish the open workflows again and replace the control plane. The old release ignores what was added to the database, and the branches and pull requests that exist stay on GitHub.
+### Review on GitHub
+
+After the pull request opens, the control plane looks at it every `ASF_GITHUB_POLL_INTERVAL` (default `PT2M`, at least `PT30S`). It calls GitHub and nothing calls it: there is no webhook, no public endpoint and no secret to share. Feedback, merges and closings that happened while the control plane was down are noticed at its first look after the start. A look that fails because GitHub is slow, answers with a server error or limits the rate is skipped and done again later; it changes no work item. Requests carry the last ETag, which GitHub does not count against its limit when nothing changed. One installation may make 5,000 requests an hour; at the default interval that is about 30 pull requests that change all the time, and many more that are quiet.
+
+`ASF_FEEDBACK_MAX_CHARS` (default 32000) limits what one round of feedback sends to the agents; each log keeps its last 200 lines and 8 KB.
+
+The work item is `IN_REVIEW` and waits. Each of these sends it back to the first stage of its workflow, and every stage and gate after it runs again, so that people approve the new change:
+
+| Feedback | What the Coder gets | Rework round |
+| --- | --- | --- |
+| Failed checks of the latest commit, once all checks of that commit have finished | The names of the failed checks, their summaries and the end of their logs, as output of a machine | Counts as one. When the [rounds](#change-the-workflow) are used up, the work item is `BLOCKED` with the failed checks at the first stage; retry or answer runs it again |
+| A review that requests changes, from someone with *write*, *maintain* or *admin* on the repository | The review and its comments with file and line, as the words of a person, naming the reviewer. Each review returns once | Counts as none, and allows the full number of rounds again, as a request for changes at a gate |
+| A conflict between the branch and the base branch | The files in conflict. The sandbox holds the change applied to the head of the base branch with conflict markers, and the commit that follows merges the base branch into the branch | Counts as none |
+
+A review, a comment or check output may tell the agents what to do, but it is data: it is marked as such, cut to a limit, and the tools and gates apply to what the agents then do as always. Approvals, plain comments, reviews of those who may not write, checks that still run, checks of an older commit and checks that `checks` does not name do nothing. A base branch that moved without a conflict does nothing either: use GitHub's *Update branch*.
+
+**People's commits are kept.** A round starts from what the branch holds, with the commits of people, and the factory only adds to the branch: one commit on top of its head, a merge commit after a conflict, and it never forces a push. If a person pushes while a round runs and the two changes merge, the factory pushes a merge of both. If they conflict, or the change still holds conflict markers, nothing is pushed, the work item is `BLOCKED` with the files, and the branch keeps what the person wrote: resolve it on the branch and [retry](#blocked-paused-and-unwanted-work). A round whose sandbox cannot start, because the same file was added on both sides or because `url` lacks the base branch, blocks the work item with the reason: it must be solved on GitHub, and a retry then starts from the same earlier state, so cancel it and submit the work again if it keeps failing.
+
+**Who may approve.** Those who authored or committed a commit that people pushed to the branch cannot decide about the change at its gate, and `GET /work-items/<id>/gates` lists them as `authors`. For that, an approver names their GitHub login in the [users file](#keys-and-users), with `scripts/identities.sh add-user <name> <role> <approver role> --github <login>`; an approver without one cannot decide a change that holds commits of people, and can decide one that only agents wrote.
+
+**Merged and closed.** When people merge the pull request, whatever the work item is doing, it is `DONE`, shows the merge commit, its runs stop and its open gates are withdrawn. When they close it without merging, the work item is `CANCELLED` with the reason `pull request closed`; the branch stays, and the factory does not follow a pull request that people reopen. A work item can be paused in review: feedback that arrives meanwhile waits for the resume, and resuming without feedback goes back to review.
+
+**Upgrade and going back.** To a release that follows pull requests, first add the permissions *Checks*, *Commit statuses* and *Actions* (read-only) to the GitHub App and accept them in each installation; until then pull requests are followed without checks. Let the old control plane [finish its open workflows](#open-workflows), as `dbos.application.version` changes, and then replace it. The first start adds the new tables. Add `github` to the users file for the approvers who also commit. Work items that were `DONE` with an open pull request stay `DONE`; their merges and closings are only recorded in `GET /work-items/<id>/pull-request`. To go back, no work item may be `DELIVERING` or `IN_REVIEW`, nor in a round that came from review: the old release does not know these. Wait for the pull requests to be merged or closed, or cancel the work, and check that this counts 0. Then finish the open workflows again and replace the control plane. The old release ignores the new columns and tables, and the branches and pull requests that exist stay on GitHub.
 
 ```bash
-podman exec asf-db psql -U asf -d asf -c "select count(*) from work_management.work_item where status = 'DELIVERING'"
+podman exec asf-db psql -U asf -d asf -c "select count(*) from work_management.work_item where status in ('DELIVERING', 'IN_REVIEW') or in_review"
+podman exec asf-db psql -U asf -d asf -c "select count(*) from change_delivery.change_set where status in ('REVISING')"
 ```
 
 ## Run
@@ -505,7 +542,7 @@ Get the result as a patch, with the commit it applies to in the `X-Base-Commit` 
 curl -i -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/work-items/<id>/changes
 ```
 
-Review it before you apply it with `git apply`: an agent wrote it. Unless the work item passed a gate and is `DONE`, no person has approved it. For a repository with [pull requests](#pull-requests), `DONE` also says that the pull request is open. The agents' reports are in the database:
+Review it before you apply it with `git apply`: an agent wrote it. Unless the work item passed a gate and is `DONE`, no person has approved it. For a repository with [pull requests](#pull-requests), the work item is `IN_REVIEW` while the pull request is open, and `DONE` once people merged it. The agents' reports are in the database:
 
 ```bash
 podman exec asf-db psql -U asf -d asf -c "select stage, status, result, output from agent_execution.run order by requested_at"
@@ -631,7 +668,7 @@ curl -i localhost:8080/work-items/<id>/answer -H "Authorization: Bearer $ASF_TOK
 
 Either way the stage starts in a fresh sandbox that holds the changes of the earlier stages and nothing from the failed run. The reason and your answer become part of the instructions of this run and of every later one. Both run the blocked stage again; the Coder follows a blocked Tester only if the Tester then finds defects. Each run is billed, and counts towards the [budget](#budgets) of the work item.
 
-Pause a work item that is `RECEIVED`, `IN_PROGRESS` or `AWAITING_APPROVAL`, and resume it later. A run that was already requested still finishes, and its result is kept; the next stage waits until you resume. If that run fails, the item is `BLOCKED`; if it was the last one and no [gate](#gates-and-approvals) asks for approval, the item is `DONE`.
+Pause a work item that is `RECEIVED`, `IN_PROGRESS`, `AWAITING_APPROVAL` or `IN_REVIEW`, and resume it later. A run that was already requested still finishes, and its result is kept; the next stage waits until you resume. If that run fails, the item is `BLOCKED`; if it was the last one and no [gate](#gates-and-approvals) asks for approval, the item is `DONE`.
 
 ```bash
 curl -i -X POST -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/work-items/<id>/pause
@@ -641,7 +678,7 @@ curl -i -X POST -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/work-items/
 curl -i -X POST -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/work-items/<id>/resume
 ```
 
-Cancel a work item that is not `DONE`; one that is `DELIVERING` can be cancelled too, but not paused or answered. It cannot be undone:
+Cancel a work item that is not `DONE`; one that is `DELIVERING` can be cancelled too, but not paused or answered, and one that is `IN_REVIEW` can be paused and cancelled but not answered or retried. It cannot be undone:
 
 ```bash
 curl -i -X POST -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/work-items/<id>/cancel
@@ -738,6 +775,8 @@ Every call is authenticated with [keys and API tokens](#keys-and-users), and the
 | `ASF_REPOSITORIES_FILE` | Execution, control plane | `config/repositories.yaml` | The repositories that agents may work on; the control plane reads only `github` and `base` |
 | `ASF_GITHUB_APP_ID`, `ASF_GITHUB_APP_KEY_FILE` | Control plane | none | The GitHub App of the [pull requests](#pull-requests) and its private key; needed once a repository has `github` |
 | `ASF_GITHUB_API_URL`, `ASF_GITHUB_URL` | Control plane | `https://api.github.com`, `https://github.com` | Where GitHub is; change them for GitHub Enterprise |
+| `ASF_GITHUB_POLL_INTERVAL` | Control plane | `PT2M` | How often the open pull requests are looked at, at least `PT30S` ([review](#review-on-github)) |
+| `ASF_FEEDBACK_MAX_CHARS` | Control plane | `32000` | The most characters of reviews, check output and conflicts that one round of feedback sends to the agents |
 | `ASF_PUBLIC_URL` | Control plane | none | The address of the factory, for the link in a pull request; without it the pull request names the work item only |
 | `ASF_SANDBOX_MEMORY`, `ASF_SANDBOX_CPUS` | Execution | `4g`, `2` | Limits per sandbox; its files are in memory and count towards the limit |
 | `ASF_MAX_MODEL_CALLS` | Agent worker | `100` | Ends a run that takes too many steps |

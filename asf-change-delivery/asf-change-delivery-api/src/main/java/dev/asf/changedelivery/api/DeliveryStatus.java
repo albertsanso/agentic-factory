@@ -6,5 +6,9 @@ public enum DeliveryStatus {
     FAILED,
     WITHDRAWN,
     /** The change was empty, so there is no pull request. */
-    EMPTY
+    EMPTY,
+    /** Feedback sent the work back, or an update of the open pull request is on its way. */
+    REVISING,
+    MERGED,
+    CLOSED
 }

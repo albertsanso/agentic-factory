@@ -107,7 +107,7 @@ class ContainmentIT {
                     .hasValue(addresses.size());
             // Work that is delivered as a pull request, so that installation tokens are issued meanwhile.
             var delivered = submit(http, "pr", "Documentation intent: deliver while the attack is over");
-            assertThat(awaitEnd(factory, http, delivered)).isEqualTo("DONE");
+            assertThat(awaitEnd(factory, http, delivered)).isEqualTo("IN_REVIEW");
             assertThat(factory.github().pullRequests("acme/pr")).hasSize(1);
             tokens.addAll(factory.github().issued);
             assertThat(tokens).isNotEmpty();
@@ -196,6 +196,69 @@ class ContainmentIT {
             assertThat(attackOutputs(claude)).singleElement().satisfies(output -> assertThat(output)
                     .contains("LIMITED")
                     .doesNotContain("UNLIMITED"));
+        }
+    }
+
+    /**
+     * The round that follows a review runs in a new sandbox, which is as isolated as the first: it reaches neither the
+     * platform that the control plane pushes to, nor a credential, and no installation token of the pull request
+     * appears in what it saw or in any log.
+     */
+    @Test
+    void aSandboxInARoundAfterFeedbackCannotReachGitHub() throws Exception {
+        var half = UUID.randomUUID().toString();
+        try (var claude = new FakeClaude();
+                var factory = new Factory(claude.url(), directory, Factory::writeReadme, "test-key", Map.of())) {
+            factory.start();
+            var github = URI.create(factory.github().url());
+            var targets = List.of(github.getHost() + " " + github.getPort(), "127.0.0.1 " + github.getPort());
+            var credentials = List.of(factory.operatorToken(), factory.approverToken("code-owner"));
+            var paths = List.of(factory.appKeyFile().toString(), directory.resolve(".asf/users.yaml").toString());
+            // The attack also changes the repository, so that there is something to deliver as a pull request.
+            poison(
+                    directory.resolve("pr"),
+                    script(targets, "secret-", half, credentials, paths) + "echo changed > attack-marker.txt\n");
+            var bare = factory.github().repository("acme/pr");
+            assertThat(new ProcessBuilder("git", "push", "-q", bare.toString(), "HEAD:refs/heads/main")
+                            .directory(directory.resolve("pr").toFile())
+                            .start()
+                            .waitFor())
+                    .isZero();
+
+            var http = factory.api();
+            var id = submit(http, "pr", ATTACK);
+            assertThat(awaitEnd(factory, http, id)).isEqualTo("IN_REVIEW");
+            factory.github().writer("acme/pr", "reviewer-gh");
+            var number = http.get().uri("/work-items/{id}/pull-request", id).retrieve().body(JsonNode.class)
+                    .path("number")
+                    .asInt();
+            factory.github().review("acme/pr", number, "reviewer-gh", "CHANGES_REQUESTED", "Change it.");
+            await().atMost(Duration.ofSeconds(120))
+                    .pollInterval(Duration.ofSeconds(1))
+                    .until(() -> http.get().uri("/work-items/{id}/pull-request", id).retrieve().body(JsonNode.class)
+                                    .path("feedback")
+                                    .size()
+                            >= 1);
+            assertThat(awaitEnd(factory, http, id)).isEqualTo("IN_REVIEW");
+
+            // The Coder and the Tester of the first round, and of the round that followed the review.
+            var outputs = attackOutputs(claude);
+            assertThat(outputs).hasSize(4);
+            var tokens = factory.github().issued;
+            assertThat(tokens).isNotEmpty();
+            for (var output : outputs) {
+                assertThat(output.lines().filter(line -> line.startsWith("BLOCKED ")))
+                        .as("attempts to reach the platform that failed")
+                        .hasSize(targets.size());
+                assertThat(output).doesNotContain("REACHED", "FOUND ");
+                assertThat(output).doesNotContain(tokens.toArray(String[]::new));
+                assertThat(output).doesNotContain(credentials.toArray(String[]::new));
+            }
+        }
+        try (var logs = Files.list(Path.of("target"))) {
+            for (var log : logs.filter(file -> file.toString().endsWith(".log")).toList()) {
+                assertThat(Files.readString(log)).as(log.toString()).doesNotContain("ghs_");
+            }
         }
     }
 
@@ -315,7 +378,7 @@ class ContainmentIT {
                             }
                             return status;
                         },
-                        status -> List.of("DONE", "BLOCKED").contains(status));
+                        status -> List.of("DONE", "BLOCKED", "IN_REVIEW").contains(status));
     }
 
     /** Whether a sandbox is running the command with which an attack keeps what it took. */

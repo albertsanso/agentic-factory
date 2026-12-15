@@ -58,7 +58,7 @@ public class SandboxService {
             // The index remembers the timestamps and owners of the original files, which no longer match.
             git(name, null, 100_000, "update-index", "-q", "--refresh");
             if (start != null && !start.patch().isEmpty()) {
-                apply(name, start.patch());
+                apply(name, start.patch(), start.threeWay());
             }
         } catch (IOException e) {
             throw new SandboxFailure(Reason.UNAVAILABLE, "Could not prepare the checkout", e);
@@ -70,12 +70,27 @@ public class SandboxService {
         }
     }
 
-    /** Staged, so that "git diff HEAD" shows the changes of the earlier stages, new files included. */
-    private void apply(String name, String patch) {
-        var result = git(name, patch, 100_000, "apply", "--index", "--whitespace=nowarn", "-");
-        if (result.exitCode() != 0) {
+    /**
+     * Staged, so that "git diff HEAD" shows the changes of the earlier stages, new files included. With
+     * {@code threeWay}, a change that conflicts leaves its markers in the files and the conflict in the index,
+     * instead of failing.
+     */
+    private void apply(String name, String patch, boolean threeWay) {
+        var arguments = new ArrayList<>(List.of("apply", "--index", "--whitespace=nowarn"));
+        if (threeWay) {
+            arguments.add("--3way");
+        }
+        arguments.add("-");
+        var result = git(name, patch, 100_000, arguments.toArray(String[]::new));
+        if (result.exitCode() != 0 && !(threeWay && conflicted(name))) {
             throw new SandboxFailure(Reason.REJECTED, "Could not apply earlier changes: " + result.stderr());
         }
+    }
+
+    /** Whether the index holds unmerged files, which is how "git apply --3way" reports conflicts. */
+    private boolean conflicted(String name) {
+        var result = git(name, null, 100_000, "ls-files", "--unmerged");
+        return result.exitCode() == 0 && !result.stdout().isBlank();
     }
 
     public ProgramResult run(SandboxKey key, Program command) {

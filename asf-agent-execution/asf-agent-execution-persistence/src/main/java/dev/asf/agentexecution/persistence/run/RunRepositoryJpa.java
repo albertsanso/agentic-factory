@@ -21,6 +21,7 @@ import dev.asf.platform.messaging.Outbox;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import org.albertsanso.commons.event.Event;
@@ -116,7 +117,14 @@ public class RunRepositoryJpa implements RunRepository {
 
     @Override
     public Optional<RunChanges> changes(WorkItemId workItemId) {
-        return helper.findLatestChanges(workItemId.value());
+        return helper.findLatestChanges(workItemId.value())
+                .map(row -> new RunChanges(row.getBaseCommit(), row.getPatch(), row.getThreeWay()));
+    }
+
+    @Override
+    @Transactional
+    public void importChange(WorkItemId workItemId, UUID importId, RunChanges changes) {
+        helper.insertImport(importId, workItemId.value(), changes.baseCommit(), changes.patch(), changes.threeWay());
     }
 
     private void save(Run run) {

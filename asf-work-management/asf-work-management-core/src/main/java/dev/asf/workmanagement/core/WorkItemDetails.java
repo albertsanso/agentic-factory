@@ -19,7 +19,8 @@ public record WorkItemDetails(
         int reworkRounds,
         WorkflowRef workflow,
         String requester,
-        boolean delivering) {
+        boolean delivering,
+        boolean inReview) {
 
     public static WorkItemDetails from(WorkItem workItem, String requester) {
         return new WorkItemDetails(
@@ -33,6 +34,7 @@ public record WorkItemDetails(
                 workItem.reworkRounds(),
                 workItem.workflow(),
                 requester,
-                workItem.delivering());
+                workItem.delivering(),
+                workItem.inReview());
     }
 }

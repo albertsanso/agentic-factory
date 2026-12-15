@@ -11,10 +11,16 @@ import dev.asf.changedelivery.github.GitWorkspace;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
+import java.util.function.Function;
 import java.util.regex.Pattern;
+import org.albertsanso.commons.command.CommandBus;
+import org.albertsanso.commons.query.QueryBus;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -35,11 +41,19 @@ class DeliveryConfiguration {
 
     @Bean
     DeliveryTargets deliveryTargets(Environment environment) {
-        return targets(RepositoryFile.read(environment));
+        var binder = Binder.get(environment);
+        return targets(
+                RepositoryFile.read(environment),
+                name -> binder.bind("asf.sandbox.repositories." + name + ".checks", Bindable.listOf(String.class))
+                        .orElse(List.of()));
     }
 
-    /** What {@code asf.sandbox.repositories} says about pull requests; a mistake stops the start. */
-    static DeliveryTargets targets(Map<String, Map<String, String>> repositories) {
+    /**
+     * What {@code asf.sandbox.repositories} says about pull requests; a mistake stops the start. {@code checks} reads
+     * the list of checks of a repository, which does not fit in the settings as text.
+     */
+    static DeliveryTargets targets(
+            Map<String, Map<String, String>> repositories, Function<String, List<String>> checks) {
         var targets = new TreeMap<String, DeliveryTarget>();
         repositories.forEach((name, settings) -> {
             var github = settings.get("github");
@@ -56,9 +70,26 @@ class DeliveryConfiguration {
                 throw new IllegalStateException("Repository '" + name + "': asf.sandbox.repositories." + name
                         + ".base is not a branch name: '" + base + "'.");
             }
-            targets.put(name, new DeliveryTarget(github, base));
+            targets.put(name, new DeliveryTarget(github, base, checks(name, checks.apply(name))));
         });
         return repository -> Optional.ofNullable(targets.get(repository));
+    }
+
+    /**
+     * The checks that count when the pull request is followed: {@code checks: [build, test]}, or one setting with
+     * the names separated by commas. None means that all count.
+     */
+    private static List<String> checks(String repository, List<String> names) {
+        var cleaned = new ArrayList<String>();
+        for (var name : names) {
+            var trimmed = name == null ? "" : name.strip();
+            if (trimmed.isEmpty() || trimmed.length() > 100 || trimmed.chars().anyMatch(Character::isISOControl)) {
+                throw new IllegalStateException("Repository '" + repository + "': asf.sandbox.repositories."
+                        + repository + ".checks must be a list of names of checks, such as [build, test].");
+            }
+            cleaned.add(trimmed);
+        }
+        return cleaned;
     }
 
     /** The App is needed only for repositories with {@code github}; then its settings must be there and valid. */
@@ -101,6 +132,12 @@ class DeliveryConfiguration {
     }
 
     @Bean
+    PullRequestPoller pullRequestPoller(
+            CommandBus commands, QueryBus queries, @Value("${asf.github.poll-interval}") Duration interval) {
+        return new PullRequestPoller(commands, queries, interval);
+    }
+
+    @Bean
     Workspace workspace(@Value("${asf.github.url}") String url) {
         return new GitWorkspace(url);
     }
@@ -129,7 +166,42 @@ class DeliveryConfiguration {
         }
 
         @Override
-        public void withdraw(Credential credential, String repository, String branch) {
+        public void withdraw(Credential credential, String repository, String branch, boolean deleteBranch) {
+            throw none();
+        }
+
+        @Override
+        public PullRequestState pullRequest(Credential credential, String repository, int number) {
+            throw none();
+        }
+
+        @Override
+        public List<Commit> commits(Credential credential, String repository, int number) {
+            throw none();
+        }
+
+        @Override
+        public List<Review> reviews(Credential credential, String repository, int number) {
+            throw none();
+        }
+
+        @Override
+        public boolean canWrite(Credential credential, String repository, String login) {
+            throw none();
+        }
+
+        @Override
+        public String branchHead(Credential credential, String repository, String branch) {
+            throw none();
+        }
+
+        @Override
+        public String mergeBase(Credential credential, String repository, String base, String head) {
+            throw none();
+        }
+
+        @Override
+        public List<Check> checks(Credential credential, String repository, String commit) {
             throw none();
         }
     }

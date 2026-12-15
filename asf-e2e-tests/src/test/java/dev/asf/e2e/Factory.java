@@ -73,6 +73,7 @@ final class Factory implements AutoCloseable {
     private String requesterToken;
     private String codeOwnerToken;
     private String securityToken;
+    private String committerToken;
 
     /** Puts files into an empty directory and commits them. */
     interface RepositoryContent {
@@ -190,6 +191,11 @@ final class Factory implements AutoCloseable {
         return requesterToken;
     }
 
+    /** The API token of an approver who wrote to the pull requests of the tests, as {@code committer-gh}. */
+    String committerToken() {
+        return committerToken;
+    }
+
     /** The API token of the approver with this role. */
     String approverToken(String role) {
         return switch (role) {
@@ -301,6 +307,8 @@ final class Factory implements AutoCloseable {
                 Map.entry("ASF_GITHUB_APP_KEY_FILE", appKeyFile.toString()),
                 Map.entry("ASF_GITHUB_API_URL", github.url()),
                 Map.entry("ASF_GITHUB_URL", github.url()),
+                // The shortest the control plane accepts: the tests wait for it.
+                Map.entry("ASF_GITHUB_POLL_INTERVAL", "PT30S"),
                 // Set here, so that no variable of the machine counts. Above what any test spends, also the $2 of
                 // the smoke test.
                 Map.entry("ASF_WORK_ITEM_BUDGET_USD", "30"),
@@ -380,8 +388,11 @@ final class Factory implements AutoCloseable {
         identities("init");
         operatorToken = identities("add-user", "e2e", "operator");
         requesterToken = identities("add-user", "e2e-requester", "requester");
-        codeOwnerToken = identities("add-user", "e2e-code-owner", "requester", "code-owner");
-        securityToken = identities("add-user", "e2e-security", "requester", "security");
+        // With the logins that the approvers have on the platform: needed when people committed to a pull request.
+        codeOwnerToken = identities("add-user", "e2e-code-owner", "requester", "code-owner", "--github", "code-owner-gh");
+        securityToken = identities("add-user", "e2e-security", "requester", "security", "--github", "security-gh");
+        // Somebody who writes to a pull request, and who then may not approve it.
+        committerToken = identities("add-user", "e2e-committer", "requester", "code-owner", "--github", "committer-gh");
     }
 
     private String identities(String... arguments) throws Exception {

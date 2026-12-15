@@ -5,7 +5,7 @@ Durable workflows with DBOS, started by domain events.
 ## Contents
 
 - `WorkflowStarter`: one workflow per event; the event ID is the workflow ID
-- `DeliveryWorkflow`: performs one transition (after reading the workflow of the work item in a step, for a success also the risk tier that `GateApi` assesses, and for defects the rework rounds), or cancels the runs and withdraws the gate and the change set of a cancelled work item, then ends. `gateDecided` moves on after an approval or returns with the comment. After the last stage, `findDelivery` and then `awaitDelivery` or `complete`; `delivered` and `deliveryFailed` complete or block the work item once change delivery has answered. Delivery itself never runs here
+- `DeliveryWorkflow`: performs one transition (after reading the workflow of the work item in a step, for a success also the risk tier that `GateApi` assesses, and for defects the rework rounds), or cancels the runs and withdraws the gate and the change set of a cancelled work item, then ends. `gateDecided` moves on after an approval or returns with the comment. `delivered` puts the work item in review when a pull request is open (`inReview`), and completes it for an empty change. `feedbackReceived` revises or blocks it, `pullRequestMerged` finishes it and cancels its runs and gates, `pullRequestClosed` cancels it with the reason. After the last stage, `findDelivery` and then `awaitDelivery` or `complete`; `delivered` and `deliveryFailed` complete or block the work item once change delivery has answered. Delivery itself never runs here
 
 ## Rules
 

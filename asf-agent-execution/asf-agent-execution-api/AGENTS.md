@@ -4,7 +4,7 @@ Contract of runs, one interface per kind of caller.
 
 ## Contents
 
-- `RunApi`: for the orchestrator (request a run, cancel the runs of a work item, read changes)
+- `RunApi`: for the orchestrator and change delivery (request a run, cancel the runs of a work item, `importChange`: make a branch the starting point of later runs, read the newest changes)
 - `RunQueue`: for agent workers (claim, renew, finish)
 - `RunAccess`: for the tool gateway (who is behind a token)
 - `RunCosts`: for governance (what a run and a work item cost so far)
@@ -16,7 +16,7 @@ Contract of runs, one interface per kind of caller.
 ## Rules
 
 - The risk of a `RunResult` is optional: workers of an older release do not send it.
-- `CodeChange.digest()` identifies a change. Approvals name it, so never change how it is computed.
+- `CodeChange.digest()` identifies a change. Approvals name it, so never change how it is computed. `threeWay` marks an imported change that a sandbox applies with a three-way merge, and is no part of the digest.
 - `attempt` identifies a claim: calls for an ended or replaced claim have no effect.
 - Requesting the same `RunId` twice must stay harmless, and so must reporting the same call ID.
 - `RunResult.DefectsFound` is not a failure: the agent did its job and the work it checked is wrong. A `StageOutput` says whether its run ended that way.

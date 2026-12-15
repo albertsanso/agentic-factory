@@ -4,6 +4,7 @@ import dev.asf.agentexecution.api.CodeChange;
 import dev.asf.agentexecution.api.StageResults;
 import dev.asf.changedelivery.core.DeliveryRefused;
 import dev.asf.changedelivery.core.DeliveryTarget;
+import dev.asf.changedelivery.core.Withdrawal;
 import dev.asf.changedelivery.core.PullRequestDescription;
 import dev.asf.changedelivery.core.domain.model.ChangeSet;
 import dev.asf.changedelivery.core.domain.model.ChangeSetStatus;
@@ -83,15 +84,18 @@ public class DeliverChangeCommandHandler extends DomainCommandHandler<DeliverCha
         if (existing != null) {
             switch (existing.status()) {
                 case OPEN, EMPTY -> {
-                    // What was recorded may be lost, or the event came twice: say it again.
-                    changeSets.update(id, changeSet -> changeSet.republish(run));
-                    return;
+                    if (existing.status() == ChangeSetStatus.EMPTY || existing.runId().equals(run)) {
+                        // What was recorded may be lost, or the event came twice: say it again.
+                        changeSets.update(id, changeSet -> changeSet.republish(run));
+                        return;
+                    }
+                    // Another run changed the branch of an open pull request: it is updated.
                 }
-                case WITHDRAWN -> {
+                case WITHDRAWN, MERGED, CLOSED -> {
                     return;
                 }
                 case FAILED -> changeSets.update(id, changeSet -> changeSet.again(run));
-                case REQUESTED -> {}
+                case REQUESTED, REVISING -> {}
             }
         }
         if (workItem.status() == WorkItemStatus.CANCELLED) {
@@ -101,6 +105,10 @@ public class DeliverChangeCommandHandler extends DomainCommandHandler<DeliverCha
         var target = targets.find(workItem.repository()).orElse(null);
         var results = stageResults.of(id);
         var change = results.changes().filter(c -> !c.patch().isBlank()).orElse(null);
+        if (existing != null && existing.number() != null) {
+            updatePullRequest(run, workItem, target, existing, change, results.reports());
+            return;
+        }
         var changeSet = existing != null
                 ? existing
                 : changeSets.insertIfAbsent(ChangeSet.request(
@@ -127,6 +135,60 @@ public class DeliverChangeCommandHandler extends DomainCommandHandler<DeliverCha
             var gates = gateRecords.find(id).orElse(null);
             requireApproved(gates, change);
             publish(workItem, target, changeSet, change, gates, results.reports());
+        } catch (DeliveryRefused refused) {
+            changeSets.update(id, failing -> failing.failed(refused.getMessage()));
+        }
+    }
+
+    /**
+     * A round after feedback: the change goes on top of the branch of the open pull request, which people may have
+     * written to. The pull request that exists is the one that shows it.
+     */
+    private void updatePullRequest(
+            RunId run,
+            WorkItemView workItem,
+            DeliveryTarget target,
+            ChangeSet existing,
+            CodeChange change,
+            java.util.List<dev.asf.agentexecution.api.StageOutput> reports) {
+        var id = workItem.id();
+        try {
+            if (target == null) {
+                throw new DeliveryRefused(
+                        "The repository '" + workItem.repository() + "' is not configured for pull requests.");
+            }
+            if (change == null) {
+                throw new DeliveryRefused("The round produced no change to add to the pull request.");
+            }
+            requireApproved(gateRecords.find(id).orElse(null), change);
+            var updating = new AtomicBoolean();
+            var now = clock.instant();
+            changeSets.update(
+                    id, current -> updating.set(current.updating(run, change.baseCommit(), change.digest(), now)));
+            if (!updating.get()) {
+                // Merged, closed or cancelled in the meantime.
+                return;
+            }
+            var current = changeSets.find(id).orElseThrow();
+            var follow = current.follow();
+            var head = follow.importedHead() != null ? follow.importedHead() : current.commit();
+            // After a conflict, the commit also merges the base branch, so that the pull request merges again.
+            var extraParent =
+                    follow.importedConflict() && change.baseCommit().equals(follow.importedBase())
+                            ? change.baseCommit()
+                            : null;
+            Credential credential = host.credential(target.github());
+            var update = workspace.update(
+                    credential,
+                    target.github(),
+                    current.branch(),
+                    change.baseCommit(),
+                    change.patch(),
+                    head,
+                    extraParent,
+                    PullRequestDescription.roundMessage(workItem.description(), id, run),
+                    follow.roundAt());
+            changeSets.update(id, updated -> updated.updated(update.head(), update.made()));
         } catch (DeliveryRefused refused) {
             changeSets.update(id, failing -> failing.failed(refused.getMessage()));
         }
@@ -162,7 +224,7 @@ public class DeliverChangeCommandHandler extends DomainCommandHandler<DeliverCha
         changeSets.update(id, current -> recorded.set(current.opened(pullRequest.number(), pullRequest.url())));
         if (!recorded.get()) {
             // Cancelled in between: the pull request that people may have seen for a moment is closed again.
-            host.withdraw(credential, target.github(), changeSet.branch());
+            host.withdraw(credential, target.github(), changeSet.branch(), true);
         }
     }
 
@@ -192,7 +254,7 @@ public class DeliverChangeCommandHandler extends DomainCommandHandler<DeliverCha
         if (existing != null && existing.status() != ChangeSetStatus.WITHDRAWN && existing.commit() != null) {
             targets.find(workItem.repository()).ifPresent(target -> {
                 var credential = host.credential(target.github());
-                host.withdraw(credential, target.github(), existing.branch());
+                Withdrawal.withdraw(host, credential, target.github(), existing);
             });
         }
     }

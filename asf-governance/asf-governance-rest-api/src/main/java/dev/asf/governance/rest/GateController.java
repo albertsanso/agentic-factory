@@ -97,7 +97,7 @@ public class GateController {
         var rejection = (GateRejection) response.getResponse();
         var status = switch (rejection) {
             case NOT_FOUND -> HttpStatus.NOT_FOUND;
-            case REQUESTER, NOT_AN_APPROVER -> HttpStatus.FORBIDDEN;
+            case REQUESTER, NOT_AN_APPROVER, OWN_COMMIT, UNKNOWN_LOGIN -> HttpStatus.FORBIDDEN;
             case NO_COMMENT -> HttpStatus.BAD_REQUEST;
             case CLOSED, OTHER_CHANGE, ROLE_NOT_MISSING, ALREADY_APPROVED -> HttpStatus.CONFLICT;
         };
@@ -137,6 +137,10 @@ public class GateController {
         }
     }
 
+    /**
+     * {@code authors} are those who authored or committed the commits that people pushed to the change, and who
+     * therefore do not decide about it.
+     */
     public record GateResponse(
             UUID id,
             String workItemId,
@@ -149,7 +153,8 @@ public class GateController {
             Instant openedAt,
             List<Reason> reasons,
             List<Check> evidence,
-            List<DecisionResponse> decisions) {
+            List<DecisionResponse> decisions,
+            List<String> authors) {
 
         static GateResponse of(GateDetails gate) {
             return new GateResponse(
@@ -164,7 +169,8 @@ public class GateController {
                     gate.openedAt(),
                     gate.evidence().reasons().stream().map(Reason::of).toList(),
                     gate.evidence().items().stream().map(Check::of).toList(),
-                    gate.decisions().stream().map(DecisionResponse::of).toList());
+                    gate.decisions().stream().map(DecisionResponse::of).toList(),
+                    gate.authors());
         }
     }
 

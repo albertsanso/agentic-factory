@@ -47,4 +47,37 @@ public interface WorkItemApi {
     void complete(WorkItemId id, RunId runId);
 
     void block(WorkItemId id, RunId runId, String reason);
+
+    /**
+     * The pull request of the run {@code runId} is open: the work item waits in review, for feedback that names
+     * that run. Returns false, and changes nothing, if it waits for another run or is not in delivery.
+     */
+    boolean inReview(WorkItemId id, RunId runId);
+
+    /**
+     * As {@link #enterStage}, for the return to {@code stage} because feedback of {@code kind} arrived on the
+     * pull request of the run {@code after}. Applies only in review. The work item keeps {@code text} for every
+     * later run, and counts one rework round if {@code countsAsRound}; a review allows all rounds again.
+     */
+    boolean revise(
+            WorkItemId id,
+            String stage,
+            RunId runId,
+            RunId after,
+            WorkItemView.Clarification.Kind kind,
+            String text,
+            boolean countsAsRound);
+
+    /**
+     * Feedback arrived on the pull request of the run {@code after}, but the rounds are used up: blocks the work
+     * item at {@code stage}, which runs again with {@code text} on a retry. Applies only in review.
+     */
+    void blockInReview(
+            WorkItemId id, RunId after, String stage, String reason, WorkItemView.Clarification.Kind kind, String text);
+
+    /** People merged the pull request: the work item is done, whatever it was doing. */
+    void merged(WorkItemId id);
+
+    /** People closed the pull request without merging it: the work item is cancelled with {@code reason}. */
+    void closed(WorkItemId id, String reason);
 }

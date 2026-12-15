@@ -5,7 +5,7 @@ Contract of the sandboxes.
 ## Contents
 
 - `SandboxApi`: create, run, changes, destroy, repositories
-- `SandboxSpec`, `SandboxId`, `Command`, `CommandResult`, `ChangeSet`
+- `SandboxSpec`, `SandboxId`, `Command`, `CommandResult`, `ChangeSet` (with `threeWay` when it is a starting point that may conflict)
 - `SandboxException`: `REJECTED`, `LOST`, `UNAVAILABLE`
 
 ## Rules

@@ -74,6 +74,51 @@ class WorkflowInterpreterTest {
     }
 
     @Test
+    void feedbackReturnsToTheFirstStage() {
+        assertEquals(
+                new Action.Revise(IMPLEMENT, true), interpreter.next(new Trigger.FeedbackReceived(true, 0, "red")));
+        assertEquals(
+                new Action.Revise(IMPLEMENT, false), interpreter.next(new Trigger.FeedbackReceived(false, 0, "review")));
+    }
+
+    @Test
+    void failedChecksBlockOnceTheRoundsAreUsedUp() {
+        assertEquals(
+                new Action.Revise(IMPLEMENT, true), interpreter.next(new Trigger.FeedbackReceived(true, 2, "red")));
+        assertEquals(new Action.Block("red"), interpreter.next(new Trigger.FeedbackReceived(true, 3, "red")));
+    }
+
+    @Test
+    void failedChecksBlockAtOnceWithoutAnyReworkInTheDefinition() {
+        var plain = new WorkflowInterpreter(
+                new CompiledWorkflow("plain", "1.0.0", List.of(IMPLEMENT, new Stage("test", "tester"))));
+
+        assertEquals(new Action.Block("red"), plain.next(new Trigger.FeedbackReceived(true, 0, "red")));
+        assertEquals(
+                new Action.Revise(IMPLEMENT, false), plain.next(new Trigger.FeedbackReceived(false, 0, "review")));
+    }
+
+    @Test
+    void aReviewAndAConflictNeverBlock() {
+        assertEquals(
+                new Action.Revise(IMPLEMENT, false),
+                interpreter.next(new Trigger.FeedbackReceived(false, 99, "rename it")));
+    }
+
+    @Test
+    void theLimitIsTheHighestInTheDefinition() {
+        var two = new CompiledWorkflow(
+                "two",
+                "1.0.0",
+                List.of(IMPLEMENT, new Stage("a", "x", new Rework("implement", 2)), new Stage("b", "y", new Rework("implement", 5))));
+
+        assertEquals(
+                new Action.Revise(IMPLEMENT, true),
+                new WorkflowInterpreter(two).next(new Trigger.FeedbackReceived(true, 4, "red")));
+        assertEquals(new Action.Block("red"), new WorkflowInterpreter(two).next(new Trigger.FeedbackReceived(true, 5, "red")));
+    }
+
+    @Test
     void rejectsAnUnknownStage() {
         assertThrows(
                 IllegalArgumentException.class, () -> interpreter.next(new Trigger.StageSucceeded("deploy", TIER)));

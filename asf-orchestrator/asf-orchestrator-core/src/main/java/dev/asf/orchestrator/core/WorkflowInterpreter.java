@@ -25,6 +25,8 @@ public final class WorkflowInterpreter {
                 new Action.Block("Stage '%s' failed: %s".formatted(stage, reason));
             case Trigger.DefectsFound(var stage, var findings, var roundsUsed) ->
                 afterDefects(stage, findings, roundsUsed);
+            case Trigger.FeedbackReceived(var countsAsRound, var roundsUsed, var text) ->
+                afterFeedback(countsAsRound, roundsUsed, text);
         };
     }
 
@@ -38,6 +40,23 @@ public final class WorkflowInterpreter {
                     .formatted(stageId, rework.maxRounds(), findings));
         }
         return new Action.Rework(workflow.stages().get(indexOf(rework.stage())));
+    }
+
+    /**
+     * Feedback returns to the first stage, with all stages and gates after it. Failed checks count as a round, and
+     * block when the rounds are used up; the limit is the highest in the definition, or 0 without any rework.
+     */
+    private Action afterFeedback(boolean countsAsRound, int roundsUsed, String text) {
+        var limit = workflow.stages().stream()
+                .map(CompiledWorkflow.Stage::rework)
+                .filter(rework -> rework != null)
+                .mapToInt(CompiledWorkflow.Rework::maxRounds)
+                .max()
+                .orElse(0);
+        if (countsAsRound && roundsUsed >= limit) {
+            return new Action.Block(text);
+        }
+        return new Action.Revise(workflow.stages().getFirst(), countsAsRound);
     }
 
     private Action succeeded(String stageId, RiskTier tier) {

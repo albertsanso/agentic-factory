@@ -1,10 +1,12 @@
 package dev.asf.governance.core.application.approvegate;
 
+import dev.asf.changedelivery.api.ChangeDeliveryApi;
 import dev.asf.governance.core.GateRejectedException;
 import dev.asf.governance.core.GateRejection;
 import dev.asf.governance.core.domain.port.Approvers;
 import dev.asf.governance.core.domain.port.GateRepository;
 import java.time.Clock;
+import java.util.Set;
 import org.albertsanso.commons.command.DomainCommandHandler;
 import org.albertsanso.commons.command.DomainCommandResponse;
 
@@ -13,22 +15,31 @@ public class ApproveGateCommandHandler extends DomainCommandHandler<ApproveGateC
 
     private final GateRepository gates;
     private final Approvers approvers;
+    private final ChangeDeliveryApi delivery;
     private final Clock clock;
 
-    public ApproveGateCommandHandler(GateRepository gates, Approvers approvers, Clock clock) {
+    public ApproveGateCommandHandler(GateRepository gates, Approvers approvers, ChangeDeliveryApi delivery, Clock clock) {
         this.gates = gates;
         this.approvers = approvers;
+        this.delivery = delivery;
         this.clock = clock;
     }
 
     @Override
     public DomainCommandResponse handle(ApproveGateCommand command) {
         var roles = approvers.rolesOf(command.approver());
+        var login = approvers.loginOf(command.approver());
+        var gate = gates.find(command.gateId()).orElse(null);
+        if (gate == null) {
+            return DomainCommandResponse.failResponse(GateRejection.NOT_FOUND);
+        }
+        // Those who wrote the commits that people pushed to this change: they do not decide about it.
+        var authors = Set.copyOf(delivery.authors(gate.workItemId()));
         try {
             return gates.update(
                             command.gateId(),
-                            gate -> gate.approve(
-                            command.approver(), roles, command.role(), command.change(), clock.instant()))
+                            changed -> changed.approve(
+                                    command.approver(), roles, command.role(), command.change(), clock.instant(), login, authors))
                     ? DomainCommandResponse.successResponse(command.gateId())
                     : DomainCommandResponse.failResponse(GateRejection.NOT_FOUND);
         } catch (GateRejectedException e) {

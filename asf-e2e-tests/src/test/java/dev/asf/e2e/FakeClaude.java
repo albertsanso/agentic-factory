@@ -111,6 +111,9 @@ class FakeClaude implements AutoCloseable {
         if (task.contains("Recovery intent")) {
             return recover(model, coder, task, messages);
         }
+        if (task.contains("Pull request intent")) {
+            return pullRequestRound(model, coder, task, step);
+        }
         if (task.contains("Documentation intent")) {
             return coder && step == 0
                     ? use(model, "write_file", Map.of("path", "docs/guide.md", "content", "How to use it\n"))
@@ -149,6 +152,20 @@ class FakeClaude implements AutoCloseable {
         }
         if (step == (coder ? 2 : 0)) {
             return use(model, "run_command", Map.of("command", "sh greet.sh && cat README.md"));
+        }
+        return finish(model, "done", "Finished", "report of the " + (coder ? "coder" : "tester"));
+    }
+
+    /**
+     * The agents of the tests that follow a pull request. The Coder writes the same file in every round, with a
+     * content that depends on everything it was told, so that each round, with different feedback, changes it and the
+     * same round changes it the same way. The Tester finds nothing wrong.
+     */
+    private String pullRequestRound(String model, boolean coder, String task, long step) {
+        if (coder && step == 0) {
+            return use(model, "write_file", Map.of(
+                    "path", "src/main/Note.java",
+                    "content", "class Note { /* " + Integer.toHexString(task.hashCode()) + " */ }\n"));
         }
         return finish(model, "done", "Finished", "report of the " + (coder ? "coder" : "tester"));
     }

@@ -25,7 +25,15 @@ public record GateDetails(
         GateStatus status,
         Instant openedAt,
         Evidence evidence,
-        List<Decision> decisions) {
+        List<Decision> decisions,
+        List<String> authors) {
+
+    /** The authors and committers of the commits that people pushed to the change, if any. */
+    public GateDetails withAuthors(List<String> authors) {
+        return new GateDetails(
+                id, workItemId, repository, description, stage, tier, requiredRoles, missingRoles, changeDigest,
+                status, openedAt, evidence, decisions, List.copyOf(authors));
+    }
 
     public static GateDetails from(Gate gate, WorkItemView workItem) {
         return new GateDetails(
@@ -41,6 +49,7 @@ public record GateDetails(
                 gate.status(),
                 gate.openedAt(),
                 gate.evidence(),
-                gate.decisions());
+                gate.decisions(),
+                List.of());
     }
 }

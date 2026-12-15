@@ -43,7 +43,7 @@ final class Contract {
                 grant.attempt(),
                 grant.agentRole(),
                 grant.repository(),
-                start == null ? null : new CodeChange(start.baseCommit(), start.patch()),
+                start == null ? null : new CodeChange(start.baseCommit(), start.patch(), start.threeWay()),
                 grant.workspaceOpened());
     }
 }
