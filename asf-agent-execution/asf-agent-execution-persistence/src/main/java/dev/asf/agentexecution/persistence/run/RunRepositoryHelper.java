@@ -1,9 +1,11 @@
 package dev.asf.agentexecution.persistence.run;
 
 import dev.asf.agentexecution.core.domain.model.RunChanges;
+import dev.asf.agentexecution.core.domain.model.RunStatus;
 import dev.asf.agentexecution.core.domain.model.StageReport;
 import jakarta.persistence.LockModeType;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -63,6 +65,9 @@ interface RunRepositoryHelper extends JpaRepository<RunJPA, UUID> {
             where r.workItemId = :workItemId and r.status in (SUCCEEDED, DEFECTS_FOUND)
             order by r.requestedAt""")
     List<StageReport> findOutputs(UUID workItemId);
+
+    Optional<RunJPA> findFirstByWorkItemIdAndStatusInAndRiskTierNotNullOrderByRiskTierDescRequestedAtAsc(
+            UUID workItemId, Collection<RunStatus> statuses);
 
     @Query("""
             select new dev.asf.agentexecution.core.domain.model.RunChanges(r.baseCommit, r.patch) from RunJPA r

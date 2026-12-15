@@ -80,7 +80,9 @@ class RecoveryIT {
                         .pollInterval(Duration.ofSeconds(1))
                         .until(
                                 () -> workItems(http, items),
-                                all -> all.values().stream().allMatch(RecoveryIT::ended));
+                                all -> all.values().stream().allMatch(RecoveryIT::atRest));
+                // What waits for people is approved once the faults are over.
+                ended = approveAndAwaitEnd(factory, http, items);
                 assertThat(faults).as("too few faults to prove anything").isGreaterThanOrEqualTo(3);
                 check(factory, http, items, ended, before, seed);
             } finally {
@@ -138,8 +140,9 @@ class RecoveryIT {
                                 .count() > 1);
                 replacement.complete(null);
 
-                var item = await().atMost(Duration.ofSeconds(60))
-                        .until(() -> workItems(http, Map.of(id, "")).get(id), RecoveryIT::ended);
+                await().atMost(Duration.ofSeconds(60))
+                        .until(() -> workItems(http, Map.of(id, "")).get(id), RecoveryIT::atRest);
+                var item = approveAndAwaitEnd(factory, http, Map.of(id, "")).get(id);
                 assertThat(item.path("status").asString()).isEqualTo("DONE");
                 var patch = http.get().uri("/work-items/{id}/changes", id).retrieve().body(String.class);
                 assertThat(patch).as("4: the change of intent-000").contains("+intent-000");
@@ -149,6 +152,56 @@ class RecoveryIT {
                 removeNewSandboxes(factory, before);
             }
         }
+    }
+
+    @Test
+    void aGateIsDecidedAfterARestartOfTheControlPlaneAndTheWorkGoesOnOnce() throws Exception {
+        var before = sandboxes(Factory.containerCli());
+
+        try (var claude = new FakeClaude();
+                var factory = factory(claude, "10s")) {
+            try {
+                factory.start();
+                var http = factory.api();
+                var id = submit(http, "Recovery intent intent-000");
+                await().atMost(Duration.ofSeconds(60))
+                        .until(() -> query(factory, "select id::text from governance.gate where status = 'OPEN'")
+                                .size() == 1);
+
+                factory.restart(Service.CONTROL_PLANE);
+
+                assertThat(factory.approve(id)).isTrue();
+                var item = await().atMost(Duration.ofSeconds(60))
+                        .until(() -> workItems(http, Map.of(id, "")).get(id), RecoveryIT::ended);
+                assertThat(item.path("status").asString()).isEqualTo("DONE");
+                assertThat(query(factory, "select stage from agent_execution.run order by requested_at"))
+                        .containsExactly("implement", "test");
+                assertThat(query(factory, "select id::text from governance.gate")).hasSize(1);
+                assertThat(query(factory, "select approver from governance.gate_decision")).hasSize(1);
+                assertThat(query(factory, "select workflow_uuid from dbos.workflow_status where name = 'gateDecided'"))
+                        .hasSize(1);
+            } finally {
+                removeNewSandboxes(factory, before);
+            }
+        }
+    }
+
+    /** Approves every gate and waits until every work item is done or blocked. */
+    private static Map<String, JsonNode> approveAndAwaitEnd(
+            Factory factory, RestClient http, Map<String, String> items) {
+        return await().atMost(Duration.ofMinutes(3))
+                .pollInterval(Duration.ofSeconds(1))
+                .until(
+                        () -> {
+                            var all = workItems(http, items);
+                            all.forEach((id, item) -> {
+                                if (item.path("status").asString().equals("AWAITING_APPROVAL")) {
+                                    factory.approve(id);
+                                }
+                            });
+                            return all;
+                        },
+                        all -> all.values().stream().allMatch(RecoveryIT::ended));
     }
 
     /** With two workers. */
@@ -188,7 +241,7 @@ class RecoveryIT {
         while (System.nanoTime() < deadline) {
             // Far enough apart that most runs still finish: a fault can cost every run under way an attempt.
             Thread.sleep(random.nextInt(2000, 8000));
-            if (workItems(http, items).values().stream().allMatch(RecoveryIT::ended)) {
+            if (workItems(http, items).values().stream().allMatch(RecoveryIT::atRest)) {
                 break;
             }
             if (++faults % 3 == 2) {
@@ -294,6 +347,11 @@ class RecoveryIT {
 
     private static Duration deadline(int intents) {
         return Duration.ofSeconds(60 + intents * 6L);
+    }
+
+    /** Nothing runs for it, until a person acts if it waits for one. */
+    private static boolean atRest(JsonNode item) {
+        return ended(item) || item.path("status").asString().equals("AWAITING_APPROVAL");
     }
 
     private static boolean ended(JsonNode item) {

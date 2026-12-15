@@ -9,8 +9,8 @@ The `Run` and `ModelCall` aggregates and their use cases: leases, attempts, toke
 - `ModelCall`: aggregate root for one answered model call, with a `ModelUsage` per model that attempted it
 - `ModelUsageRecordedEvent`: recorded by `ModelCall`
 - `RunStartedEvent`, `RunCompletedEvent`, `RunFailedEvent`, `DefectsFoundEvent`: recorded by `Run`; in package `domain.event`
-- `RequestRunCommand`, `ClaimRunCommand`, `RenewLeaseCommand`, `OpenWorkspaceCommand`, `FinishRunCommand`, `CancelRunsCommand`, `FindTokenGrantQuery`, `FindChangesQuery`, `RecordModelCallCommand`, `FindUsageQuery`, `FindRunCostQuery`, `FindWorkItemCostQuery`: the way in, each with its handler; each pair in its own `application.<use case>` package
-- `RunTask`, `RunOutcome`, `RunChanges`, `StageReport`, `RunClaim`, `TokenGrant`, `UsageReport`, `Cost`, `RunCostReport`: values they carry
+- `RequestRunCommand`, `ClaimRunCommand`, `RenewLeaseCommand`, `OpenWorkspaceCommand`, `FinishRunCommand`, `CancelRunsCommand`, `FindTokenGrantQuery`, `FindChangesQuery`, `RecordModelCallCommand`, `FindUsageQuery`, `FindRunCostQuery`, `FindWorkItemCostQuery`, `FindStageResultsQuery`: the way in, each with its handler; each pair in its own `application.<use case>` package
+- `RunTask`, `RunOutcome`, `RunChanges`, `StageReport`, `RunClaim`, `TokenGrant`, `UsageReport`, `Cost`, `RunCostReport`, `StageResultsReport`, `RiskClaim`: values they carry
 - `SandboxCleaner`: destroys sandboxes that no claim needs
 - `RunRepository`: outbound port; it also publishes the events that a run recorded; in package `domain.port`
 - `ModelCallRepository`: outbound port; stores a call once and publishes its event; in package `domain.port`
@@ -22,6 +22,7 @@ The `Run` and `ModelCall` aggregates and their use cases: leases, attempts, toke
 - A new handler must be registered in `BusConfiguration` (`asf-control-plane-runtime`).
 - State changes go through `Run` methods. What a claim asks for is guarded by `Run.isHeldBy` (attempt and status `RUNNING`): keep that guard.
 - Only the hash of a token is stored.
+- A run that succeeded or found defects may carry a `RiskClaim`; a failed one claims nothing. The highest claim of a work item counts, also one of an earlier run.
 - `ModelCall` is not part of `Run`: usage is accepted whatever the state of the run, without its lock.
 - A run ends `SUCCEEDED`, `FAILED` or `DEFECTS_FOUND`. A run that found defects keeps its report and changes like one that succeeded.
 - On success or found defects the changes are read from the sandbox, never taken from the agent. A `REJECTED` collection fails the run; other sandbox errors leave the run open so it can be reported or claimed again.

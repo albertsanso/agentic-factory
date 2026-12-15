@@ -1,6 +1,7 @@
 package dev.asf.orchestrator.core.domain.model;
 
 import dev.asf.projectworkflow.api.CompiledWorkflow;
+import java.util.List;
 
 /** What the orchestrator must do next. */
 public sealed interface Action {
@@ -9,6 +10,12 @@ public sealed interface Action {
 
     /** Return to the earlier {@code stage} to correct defects. It counts as a rework round. */
     record Rework(CompiledWorkflow.Stage stage) implements Action {}
+
+    /** Ask people with these roles to approve what {@code stage} produced. */
+    record OpenGate(CompiledWorkflow.Stage stage, List<String> roles) implements Action {}
+
+    /** A person asked for changes: return to {@code stage}. It counts as no rework round. */
+    record ReturnForChanges(CompiledWorkflow.Stage stage) implements Action {}
 
     record Complete() implements Action {}
 

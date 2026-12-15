@@ -26,7 +26,7 @@ dbos:
   application:
     # DBOS recovers a workflow only on the version that started it. Change this only when the steps of a
     # workflow change, not on every release.
-    version: "3"
+    version: "4"
   # Must be unique and stable per replica: a process recovers only the workflows of its own executor ID.
   executor-id: ${ASF_EXECUTOR_ID:local}
 
@@ -42,6 +42,8 @@ asf:
   workflow: ${ASF_WORKFLOW:simple}
   # Only the names of the roles are read here, to check the definitions.
   agents-dir: ${ASF_AGENTS_DIR:config/agents}
+  # The rules by which the risk tier of a change is computed.
+  risk-file: ${ASF_RISK_FILE:config/risk.yaml}
   outbox:
     poll-interval: 500ms
     # A failing event is retried after 1s, 2s, 4s and so on, and set aside after the last attempt, after

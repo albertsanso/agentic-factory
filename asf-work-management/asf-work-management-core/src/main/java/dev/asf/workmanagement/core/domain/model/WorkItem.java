@@ -29,6 +29,7 @@ public class WorkItem extends Entity {
     private String dueStage;
     private int reworkRounds;
     private final List<Clarification> clarifications;
+    private boolean awaitingApproval;
 
     private WorkItem(
             WorkItemId id,
@@ -42,7 +43,8 @@ public class WorkItem extends Entity {
             String dueStage,
             int reworkRounds,
             List<Clarification> clarifications,
-            WorkflowRef workflow) {
+            WorkflowRef workflow,
+            boolean awaitingApproval) {
         this.id = Objects.requireNonNull(id, "id must not be null");
         this.intentId = Objects.requireNonNull(intentId, "intentId must not be null");
         this.repository = Objects.requireNonNull(repository, "repository must not be null");
@@ -55,6 +57,7 @@ public class WorkItem extends Entity {
         this.reworkRounds = reworkRounds;
         this.clarifications = new ArrayList<>(clarifications);
         this.workflow = Objects.requireNonNull(workflow, "workflow must not be null");
+        this.awaitingApproval = awaitingApproval;
     }
 
     /** The work that a new intent asks for. It follows {@code workflow} from start to end. */
@@ -71,7 +74,8 @@ public class WorkItem extends Entity {
                 null,
                 0,
                 List.of(),
-                workflow);
+                workflow,
+                false);
         workItem.publishEvent(IntentReceivedEvent.of(workItem.id));
         return workItem;
     }
@@ -89,7 +93,8 @@ public class WorkItem extends Entity {
             String dueStage,
             int reworkRounds,
             List<Clarification> clarifications,
-            WorkflowRef workflow) {
+            WorkflowRef workflow,
+            boolean awaitingApproval) {
         return new WorkItem(
                 id,
                 intentId,
@@ -102,7 +107,8 @@ public class WorkItem extends Entity {
                 dueStage,
                 reworkRounds,
                 clarifications,
-                workflow);
+                workflow,
+                awaitingApproval);
     }
 
     /**
@@ -123,6 +129,7 @@ public class WorkItem extends Entity {
         requireOpen();
         runId = run;
         blockedReason = null;
+        awaitingApproval = false;
         if (status == WorkItemStatus.PAUSED) {
             dueStage = next;
             return false;
@@ -145,6 +152,43 @@ public class WorkItem extends Entity {
         return mayRequest;
     }
 
+    /**
+     * The stage that succeeded with the run {@code run} waits for people. Returns whether its gate may open: not
+     * if the work item waits for another run, has ended or is blocked. A paused one stays paused and remembers it.
+     */
+    public boolean awaitApproval(RunId run) {
+        if (status == WorkItemStatus.CANCELLED
+                || status == WorkItemStatus.DONE
+                || status == WorkItemStatus.BLOCKED
+                || !awaits(run)) {
+            return false;
+        }
+        awaitingApproval = true;
+        if (status != WorkItemStatus.PAUSED) {
+            status = WorkItemStatus.AWAITING_APPROVAL;
+        }
+        return true;
+    }
+
+    /**
+     * As {@link #enterStage}, for the return to {@code next} because a person asked for changes to what the run
+     * {@code after} produced. When the work item takes on the new run, it keeps the comment and allows the full
+     * number of rework rounds again, so once however often this is repeated.
+     */
+    public boolean requestChanges(String next, RunId run, RunId after, String comment) {
+        if (status == WorkItemStatus.DONE) {
+            return false;
+        }
+        var awaited = runId;
+        var reviewed = stage;
+        var mayRequest = enterStage(next, run, after);
+        if (!Objects.equals(awaited, runId)) {
+            clarifications.add(Clarification.requestedChange(reviewed, comment));
+            reworkRounds = 0;
+        }
+        return mayRequest;
+    }
+
     /** The last stage succeeded with the run {@code run}. */
     public void complete(RunId run) {
         if (status == WorkItemStatus.CANCELLED || !awaits(run)) {
@@ -153,6 +197,7 @@ public class WorkItem extends Entity {
         status = WorkItemStatus.DONE;
         blockedReason = null;
         dueStage = null;
+        awaitingApproval = false;
     }
 
     /** The run {@code run} failed. */
@@ -163,6 +208,7 @@ public class WorkItem extends Entity {
         requireOpen();
         status = WorkItemStatus.BLOCKED;
         blockedReason = reason;
+        awaitingApproval = false;
     }
 
     /** Runs the blocked stage again, and allows the full number of rework rounds again. */
@@ -192,12 +238,13 @@ public class WorkItem extends Entity {
         status = WorkItemStatus.CANCELLED;
         blockedReason = null;
         dueStage = null;
+        awaitingApproval = false;
         publishEvent(WorkItemCancelledEvent.of(id));
     }
 
     /** Holds back the next stage. A run that was already requested goes on. */
     public void pause() {
-        requireStatus(WorkItemStatus.RECEIVED, WorkItemStatus.IN_PROGRESS);
+        requireStatus(WorkItemStatus.RECEIVED, WorkItemStatus.IN_PROGRESS, WorkItemStatus.AWAITING_APPROVAL);
         status = WorkItemStatus.PAUSED;
     }
 
@@ -205,6 +252,10 @@ public class WorkItem extends Entity {
     public void resume() {
         requireStatus(WorkItemStatus.PAUSED);
         if (dueStage == null) {
+            if (awaitingApproval) {
+                status = WorkItemStatus.AWAITING_APPROVAL;
+                return;
+            }
             status = stage == null ? WorkItemStatus.RECEIVED : WorkItemStatus.IN_PROGRESS;
             return;
         }
@@ -282,7 +333,15 @@ public class WorkItem extends Entity {
         return dueStage;
     }
 
-    /** The returns to an earlier stage since the start, or since a person last retried or answered. */
+    /** Also true while a work item that awaits approval is paused. */
+    public boolean awaitingApproval() {
+        return awaitingApproval;
+    }
+
+    /**
+     * The returns to an earlier stage since the start, or since a person last retried, answered or asked for
+     * changes.
+     */
     public int reworkRounds() {
         return reworkRounds;
     }

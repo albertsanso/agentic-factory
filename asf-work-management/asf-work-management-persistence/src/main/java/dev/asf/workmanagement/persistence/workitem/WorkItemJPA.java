@@ -58,6 +58,9 @@ class WorkItemJPA {
     @Column(name = "rework_rounds", nullable = false)
     int reworkRounds;
 
+    @Column(name = "awaiting_approval", nullable = false)
+    boolean awaitingApproval;
+
     /** Eager: {@code find} maps the row after the persistence context is gone. */
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(

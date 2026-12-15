@@ -8,12 +8,15 @@ Contract of runs, one interface per kind of caller.
 - `RunQueue`: for agent workers (claim, renew, finish)
 - `RunAccess`: for the tool gateway (who is behind a token)
 - `RunCosts`: for governance (what a run and a work item cost so far)
+- `StageResults`: for governance (the changes, the latest report of each stage and the highest `RiskClaim`)
 - `UsageLedger` with `ModelCallUsage`: for the LLM gateway (what a model call used and cost)
-- `ClaimedRun`, `RunGrant`, `AgentTask`, `StageOutput`, `CodeChange`, `RunResult`
+- `ClaimedRun`, `RunGrant`, `AgentTask`, `StageOutput`, `CodeChange`, `RunResult`, `RiskClaim`
 - Events: `RunStarted`, `RunCompleted`, `RunFailed`, `DefectsFound`, `ModelUsageRecorded`
 
 ## Rules
 
+- The risk of a `RunResult` is optional: workers of an older release do not send it.
+- `CodeChange.digest()` identifies a change. Approvals name it, so never change how it is computed.
 - `attempt` identifies a claim: calls for an ended or replaced claim have no effect.
 - Requesting the same `RunId` twice must stay harmless, and so must reporting the same call ID.
 - `RunResult.DefectsFound` is not a failure: the agent did its job and the work it checked is wrong. A `StageOutput` says whether its run ended that way.
@@ -25,4 +28,4 @@ Contract of runs, one interface per kind of caller.
 
 ## Tests
 
-No tests of its own. Covered by `FirstSliceTest` (`asf-control-plane-runtime`) and `DeliveryIT` (`asf-e2e-tests`).
+`./mvnw test -pl asf-agent-execution/asf-agent-execution-api -am` (`CodeChangeTest`). Also covered by `FirstSliceTest` (`asf-control-plane-runtime`) and `DeliveryIT` (`asf-e2e-tests`).

@@ -4,6 +4,8 @@ import dev.asf.agentexecution.api.DefectsFound;
 import dev.asf.agentexecution.api.RunApi;
 import dev.asf.agentexecution.api.RunCompleted;
 import dev.asf.agentexecution.api.RunFailed;
+import dev.asf.governance.api.GateApi;
+import dev.asf.governance.api.GateDecided;
 import dev.asf.orchestrator.dbos.DeliveryWorkflow;
 import dev.asf.orchestrator.dbos.WorkflowStarter;
 import dev.asf.platform.messaging.Subscription;
@@ -22,8 +24,13 @@ class OrchestratorConfiguration {
 
     @Bean
     DeliveryWorkflow deliveryWorkflow(
-            DBOS dbos, QueryBus queries, WorkItemApi workItems, RunApi runs, Workflows workflows) {
-        return new DeliveryWorkflow(dbos, queries, workItems, runs, workflows);
+            DBOS dbos,
+            QueryBus queries,
+            WorkItemApi workItems,
+            RunApi runs,
+            Workflows workflows,
+            GateApi gates) {
+        return new DeliveryWorkflow(dbos, queries, workItems, runs, workflows, gates);
     }
 
     @Bean
@@ -54,6 +61,11 @@ class OrchestratorConfiguration {
     @Bean
     Subscription<StageRequested> onStageRequested(WorkflowStarter starter) {
         return new Subscription<>(StageRequested.class, starter::on);
+    }
+
+    @Bean
+    Subscription<GateDecided> onGateDecided(WorkflowStarter starter) {
+        return new Subscription<>(GateDecided.class, starter::on);
     }
 
     @Bean

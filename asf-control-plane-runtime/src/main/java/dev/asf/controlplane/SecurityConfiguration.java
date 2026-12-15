@@ -16,6 +16,7 @@ import org.springframework.boot.web.server.autoconfigure.ServerProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
 import org.springframework.http.HttpMethod;
 
 /** Who may call the control plane: the three processes that need it, and the users of the public API. */
@@ -23,17 +24,22 @@ import org.springframework.http.HttpMethod;
 @Import(TokenSecurity.class)
 class SecurityConfiguration {
 
+    /** Also says who may decide gates. */
     @Bean
+    ApiUsers apiUsers(@Value("${asf.users-file}") String usersFile) {
+        return ApiUsers.read(Path.of(usersFile));
+    }
+
+    /** Primary, as the users alone authenticate tokens too. */
+    @Bean
+    @Primary
     TokenAuthenticator callers(
-            @Value("${asf.service-public-keys-dir}") String publicKeys,
-            @Value("${asf.users-file}") String usersFile,
-            Clock clock) {
+            @Value("${asf.service-public-keys-dir}") String publicKeys, ApiUsers users, Clock clock) {
         var services = ServiceCallers.read(
                 Path.of(publicKeys),
                 ServiceName.CONTROL_PLANE,
                 Set.of(ServiceName.AGENT_WORKER, ServiceName.TOOL_GATEWAY, ServiceName.LLM_GATEWAY),
                 clock);
-        var users = ApiUsers.read(Path.of(usersFile));
         return token -> token.startsWith(ApiUsers.PREFIX)
                 ? users.authenticate(token)
                 : services.authenticate(token);
@@ -68,7 +74,11 @@ class SecurityConfiguration {
                         "/work-items/*",
                         "/work-items/*/changes",
                         "/work-items/*/usage",
-                        "/work-items/*/budget")
+                        "/work-items/*/budget",
+                        "/work-items/*/risk",
+                        "/work-items/*/gates",
+                        "/gates",
+                        "/gates/*")
                 .hasAnyAuthority(requester, operator)
                 .requestMatchers(
                         HttpMethod.POST,
@@ -77,6 +87,9 @@ class SecurityConfiguration {
                         "/work-items/*/cancel",
                         "/work-items/*/pause",
                         "/work-items/*/resume")
+                .hasAnyAuthority(requester, operator)
+                // Who may decide which gate is up to governance, which asks for the approver roles.
+                .requestMatchers(HttpMethod.POST, "/gates/*/approve", "/gates/*/request-changes")
                 .hasAnyAuthority(requester, operator)
                 .requestMatchers(HttpMethod.PUT, "/work-items/*/budget").hasAuthority(operator)
                 .requestMatchers(HttpMethod.GET, "/events/failed").hasAuthority(operator)

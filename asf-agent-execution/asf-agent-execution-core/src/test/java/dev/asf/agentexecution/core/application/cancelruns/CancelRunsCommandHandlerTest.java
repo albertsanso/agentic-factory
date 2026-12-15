@@ -1,6 +1,7 @@
 package dev.asf.agentexecution.core.application.cancelruns;
 
 import dev.asf.agentexecution.core.SandboxCleaner;
+import dev.asf.agentexecution.core.domain.model.RiskClaim;
 import dev.asf.agentexecution.core.domain.model.Run;
 import dev.asf.agentexecution.core.domain.model.RunChanges;
 import dev.asf.agentexecution.core.domain.model.RunStatus;
@@ -135,6 +136,11 @@ class CancelRunsCommandHandlerTest {
 
         @Override
         public List<StageReport> outputs(WorkItemId workItemId) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public Optional<RiskClaim> highestRiskClaim(WorkItemId workItemId) {
             throw new UnsupportedOperationException();
         }
 

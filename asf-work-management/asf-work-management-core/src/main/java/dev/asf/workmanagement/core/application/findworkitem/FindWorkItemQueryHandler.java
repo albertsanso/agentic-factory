@@ -17,7 +17,10 @@ public class FindWorkItemQueryHandler extends DomainQueryHandler<FindWorkItemQue
     public DomainQueryResponse<WorkItemDetails> handle(FindWorkItemQuery query) {
         return repository
                 .find(query.workItemId())
-                .map(WorkItemDetails::from)
+                .map(workItem -> WorkItemDetails.from(
+                        workItem,
+                        // Every work item comes from an intent, so there is one.
+                        repository.findRequester(workItem.intentId()).orElseThrow()))
                 .map(DomainQueryResponse::sucessResponse)
                 .orElseGet(() -> DomainQueryResponse.failResponse(null));
     }

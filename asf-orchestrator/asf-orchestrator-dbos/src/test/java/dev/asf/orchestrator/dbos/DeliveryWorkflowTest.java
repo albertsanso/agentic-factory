@@ -1,12 +1,15 @@
 package dev.asf.orchestrator.dbos;
 
 import dev.asf.agentexecution.api.RunApi;
+import dev.asf.governance.api.GateApi;
+import dev.asf.platform.kernel.RiskTier;
 import dev.asf.orchestrator.core.application.chooseaction.ChooseActionQueryHandler;
 import dev.asf.orchestrator.core.application.composeinstructions.ComposeInstructionsQueryHandler;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.platform.kernel.WorkflowRef;
 import dev.asf.projectworkflow.api.CompiledWorkflow;
+import dev.asf.projectworkflow.api.CompiledWorkflow.Gate;
 import dev.asf.projectworkflow.api.CompiledWorkflow.Rework;
 import dev.asf.projectworkflow.api.CompiledWorkflow.Stage;
 import dev.asf.projectworkflow.api.Workflows;
@@ -18,6 +21,7 @@ import dev.dbos.transact.execution.ThrowingRunnable;
 import dev.dbos.transact.execution.ThrowingSupplier;
 import dev.dbos.transact.workflow.StepOptions;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.albertsanso.commons.query.SynchronousQueryBus;
@@ -32,6 +36,7 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -52,13 +57,15 @@ class DeliveryWorkflowTest {
     private final WorkItemApi workItems = mock(WorkItemApi.class);
     private final RunApi runs = mock(RunApi.class);
     private final Workflows workflows = mock(Workflows.class);
+    private final GateApi gates = mock(GateApi.class);
     private final DeliveryWorkflow delivery = new DeliveryWorkflow(
             dbos,
             new SynchronousQueryBus(
                     List.of(new ChooseActionQueryHandler(), new ComposeInstructionsQueryHandler())),
             workItems,
             runs,
-            workflows);
+            workflows,
+            gates);
 
     @BeforeEach
     void workflowOfTheWorkItem() {
@@ -194,6 +201,128 @@ class DeliveryWorkflowTest {
         order.verify(workItems).enterStage(ID, "implement", RUN, null);
     }
 
+    @Test
+    void readsTheTierInAStepBeforeItDecidesAndDecidesTheSameWhenRepeated() throws Exception {
+        var inProgress = view(WorkItemStatus.IN_PROGRESS);
+        when(workItems.find(ID)).thenReturn(inProgress);
+        when(gates.assess(ID, TESTED)).thenReturn(new RiskTier(2));
+
+        stageSucceeded();
+        stageSucceeded();
+
+        var order = inOrder(dbos, gates, workItems);
+        order.verify(dbos).runStep(any(ThrowingSupplier.class), argThat(named("assessRisk")));
+        order.verify(gates).assess(ID, TESTED);
+        order.verify(dbos).runStep(any(ThrowingSupplier.class), argThat(named("findWorkflow")));
+        order.verify(dbos).runStep(any(ThrowingSupplier.class), argThat(named("enterStage")));
+        // Both times the same, with the same run for the next stage.
+        verify(workItems, times(2)).enterStage(ID, "test", RUN, TESTED);
+    }
+
+    private static final CompiledWorkflow GATED = new CompiledWorkflow(
+            "simple",
+            "1.1.0",
+            List.of(
+                    new Stage("implement", "coder"),
+                    new Stage(
+                            "test",
+                            "tester",
+                            new Rework("implement", 3),
+                            new Gate("implement", Map.of("code-owner", new RiskTier(2))))));
+
+    @Test
+    void opensTheGateInTwoStepsUnderTheEventIdAlsoWhenRepeated() throws Exception {
+        gated();
+        when(workItems.awaitApproval(ID, TESTED)).thenReturn(true);
+
+        testSucceeded();
+        testSucceeded();
+
+        var order = inOrder(dbos, workItems, gates);
+        order.verify(dbos).runStep(any(ThrowingSupplier.class), argThat(named("awaitApproval")));
+        order.verify(workItems).awaitApproval(ID, TESTED);
+        order.verify(dbos).runStep(any(ThrowingRunnable.class), argThat(named("openGate")));
+        order.verify(gates).open(EVENT, ID, "test", TESTED, List.of("code-owner"));
+        // The same ID both times, so that the second opens none.
+        verify(gates, times(2)).open(EVENT, ID, "test", TESTED, List.of("code-owner"));
+        verify(gates, never()).withdraw(any());
+        verify(workItems, never()).complete(any(), any());
+        verifyNoInteractions(runs);
+    }
+
+    @Test
+    void opensNoGateWhenTheWorkItemDoesNotAwaitIt() {
+        gated();
+        when(workItems.awaitApproval(ID, TESTED)).thenReturn(false);
+
+        testSucceeded();
+
+        verify(gates, never()).open(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void withdrawsTheGateWhenTheWorkItemWasCancelledInBetween() {
+        var waiting = view(WorkItemStatus.AWAITING_APPROVAL, 0, GATED.ref());
+        var cancelled = view(WorkItemStatus.CANCELLED, 0, GATED.ref());
+        // Read for the workflow, then again after opening.
+        when(workItems.find(ID)).thenReturn(waiting, cancelled);
+        when(workflows.find(GATED.ref())).thenReturn(Optional.of(GATED));
+        when(gates.assess(ID, TESTED)).thenReturn(new RiskTier(2));
+        when(workItems.awaitApproval(ID, TESTED)).thenReturn(true);
+
+        testSucceeded();
+
+        var order = inOrder(gates);
+        order.verify(gates).open(EVENT, ID, "test", TESTED, List.of("code-owner"));
+        order.verify(gates).withdraw(ID);
+    }
+
+    @Test
+    void completesAfterAnApprovalOfTheLastGate() {
+        gated();
+
+        delivery.gateDecided(
+                EVENT.toString(), ID.toString(), "test", TESTED.value().toString(), true, null);
+
+        verify(workItems).complete(ID, TESTED);
+        verifyNoInteractions(runs);
+    }
+
+    @Test
+    void returnsWithTheCommentAndRequestsARunOnceTheWorkItemAllowsIt() {
+        gated();
+        when(workItems.requestChanges(ID, "implement", RUN, TESTED, "Rename it")).thenReturn(true);
+
+        delivery.gateDecided(
+                EVENT.toString(), ID.toString(), "test", TESTED.value().toString(), false, "Rename it");
+
+        verify(workItems).requestChanges(ID, "implement", RUN, TESTED, "Rename it");
+        verify(runs).request(eq(RUN), any());
+    }
+
+    @Test
+    void cancellingCancelsTheRunsAndWithdrawsTheGate() {
+        delivery.cancelled(EVENT.toString(), ID.toString());
+
+        verify(runs).cancel(ID);
+        verify(gates).withdraw(ID);
+    }
+
+    private void gated() {
+        var waiting = view(WorkItemStatus.AWAITING_APPROVAL, 0, GATED.ref());
+        when(workItems.find(ID)).thenReturn(waiting);
+        when(workflows.find(GATED.ref())).thenReturn(Optional.of(GATED));
+        when(gates.assess(ID, TESTED)).thenReturn(new RiskTier(2));
+    }
+
+    private void testSucceeded() {
+        delivery.stageSucceeded(EVENT.toString(), ID.toString(), "test", TESTED.value().toString());
+    }
+
+    private void stageSucceeded() {
+        delivery.stageSucceeded(EVENT.toString(), ID.toString(), "implement", TESTED.value().toString());
+    }
+
     private void defectsFound() {
         delivery.defectsFound(EVENT.toString(), ID.toString(), "test", "off by one", TESTED.value().toString());
     }
@@ -212,6 +341,6 @@ class DeliveryWorkflowTest {
 
     private static Optional<WorkItemView> view(WorkItemStatus status, int reworkRounds, WorkflowRef workflow) {
         return Optional.of(new WorkItemView(
-                ID, "demo", "Do it", status, "implement", null, List.of(), reworkRounds, workflow));
+                ID, "demo", "Do it", status, "implement", null, List.of(), reworkRounds, workflow, "requester"));
     }
 }

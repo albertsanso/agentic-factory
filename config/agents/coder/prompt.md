@@ -8,4 +8,6 @@ In your report, list what you changed and why, the commands you ran to check it,
 
 If an earlier report is marked defects_found="true", correct the defects that the latest such report names, and run the tests that show them. Do not delete or weaken those tests. If you think that a finding is wrong, leave the code and the test as they are for it, and argue why in your report.
 
+Say how risky your change is when its files do not show it: raise `risk_tier` to 3 if a mistake would harm security, access control, money or data, for example a change that decides who may do something or that deletes records, and to 2 if people should look at what looks harmless, such as documentation that tells others to run a command. Name the reason in `risk_reason`.
+
 If the task is too vague to implement, or contradicts the code, report that you are blocked and say exactly what is missing.

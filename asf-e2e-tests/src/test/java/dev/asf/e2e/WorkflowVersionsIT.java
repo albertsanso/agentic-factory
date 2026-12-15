@@ -78,6 +78,41 @@ class WorkflowVersionsIT {
         }
     }
 
+    @Test
+    void workThatStartedWithoutAGateEndsWithoutOne() throws Exception {
+        var root = Path.of(System.getProperty("asf.root"), "config/workflows");
+        var workflows = Files.createDirectory(directory.resolve("workflows"));
+        Files.copy(root.resolve("simple-1.0.0.yaml"), workflows.resolve("simple-1.0.0.yaml"));
+
+        try (var claude = new FakeClaude();
+                var factory = new Factory(
+                        claude.url(),
+                        directory,
+                        Factory::writeReadme,
+                        "test-key",
+                        Map.of(Service.CONTROL_PLANE, Map.of("ASF_WORKFLOWS_DIR", workflows.toString())))) {
+            var held = new CompletableFuture<Void>();
+            claude.gate = request -> request.path("messages").toString().contains("Old work")
+                    ? held
+                    : CompletableFuture.completedFuture(null);
+            factory.start();
+            http = factory.api();
+            var old = submit("Old work");
+            await().atMost(Duration.ofSeconds(30)).until(() -> !claude.requests.isEmpty());
+
+            Files.copy(root.resolve("simple-1.1.0.yaml"), workflows.resolve("simple-1.1.0.yaml"));
+            factory.restart(Service.CONTROL_PLANE);
+            held.complete(null);
+
+            assertThat(awaitStatus(old, "DONE").path("workflow").asString()).isEqualTo("simple@1.0.0");
+            assertThat(http.get().uri("/work-items/{id}/gates", old).retrieve().body(JsonNode.class))
+                    .isEmpty();
+            var added = submit("New work");
+            assertThat(awaitStatus(added, "AWAITING_APPROVAL").path("workflow").asString())
+                    .isEqualTo("simple@1.1.0");
+        }
+    }
+
     private String submit(String text) {
         return http.post()
                 .uri("/intents")

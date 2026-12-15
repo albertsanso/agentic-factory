@@ -61,7 +61,7 @@ class DeliveryIT {
     void agentsDeliverAnIntent() {
         var item = submit("Add a health endpoint");
 
-        awaitStatus(item, "DONE", 60);
+        awaitDone(item, 60);
 
         var calls = callsFor("Add a health endpoint");
         assertThat(calls).hasSize(6);
@@ -90,10 +90,102 @@ class DeliveryIT {
     }
 
     @Test
+    void codeWaitsForACodeOwnerAndIsThenDone() {
+        var item = submit("Change code that somebody must look at");
+
+        var gate = awaitGate(item);
+
+        assertThat(gate.path("tier").asInt()).isEqualTo(2);
+        assertThat(roles(gate, "requiredRoles")).containsExactly("code-owner");
+        awaitStatus(item, "AWAITING_APPROVAL", 10);
+        assertThat(callsFor("Change code that somebody must look at")).hasSize(6);
+        factory.decide(gate, "code-owner", "approve", null);
+        awaitStatus(item, "DONE", 30);
+    }
+
+    @Test
+    void aCiFileWrittenByAShellCommandNeedsBothRoles() {
+        var item = submit("CI intent: build on every push");
+
+        var gate = awaitGate(item);
+
+        assertThat(gate.path("tier").asInt()).isEqualTo(3);
+        assertThat(roles(gate, "requiredRoles")).containsExactly("code-owner", "security");
+        factory.decide(gate, "code-owner", "approve", null);
+        assertThat(roles(awaitGate(item), "missingRoles")).containsExactly("security");
+        awaitStatus(item, "AWAITING_APPROVAL", 10);
+        factory.decide(gate, "security", "approve", null);
+        awaitStatus(item, "DONE", 30);
+    }
+
+    @Test
+    void documentationIsDoneWithoutAPerson() {
+        var item = submit("Documentation intent: explain the greeting");
+
+        awaitStatus(item, "DONE", 60);
+
+        assertThat(gates(item)).isEmpty();
+        var risk = http.get().uri("/work-items/{id}/risk", item).retrieve().body(JsonNode.class);
+        assertThat(risk.path("tier").asInt()).isZero();
+    }
+
+    @Test
+    void requestedChangesRunBothAgentsAgainAndOpenANewGate() throws Exception {
+        var item = submit("Greet the people who review");
+        var first = awaitGate(item);
+
+        factory.decide(first, "code-owner", "request-changes", "Say goodbye as well");
+
+        var second = await().atMost(Duration.ofSeconds(60))
+                .until(
+                        () -> awaitGate(item),
+                        gate -> !gate.path("id").asString().equals(first.path("id").asString()));
+        assertThat(attempts(List.of(item))).containsExactly(1, 1, 1, 1);
+        var calls = callsFor("Greet the people who review");
+        assertThat(calls).hasSize(12);
+        assertThat(calls.subList(6, 12))
+                .allSatisfy(call -> assertThat(call.path("messages").path(0).toString())
+                        .contains("asked for this change", "Say goodbye as well"));
+        assertThat(roles(second, "missingRoles")).containsExactly("code-owner");
+        factory.decide(second, "code-owner", "approve", null);
+        awaitStatus(item, "DONE", 30);
+    }
+
+    private static JsonNode gates(String item) {
+        return http.get().uri("/work-items/{id}/gates", item).retrieve().body(JsonNode.class);
+    }
+
+    /** Waits for the open gate of the work item. */
+    private static JsonNode awaitGate(String item) {
+        return await().atMost(Duration.ofSeconds(60))
+                .until(
+                        () -> gates(item).get(0),
+                        gate -> gate != null && gate.path("status").asString().equals("OPEN"));
+    }
+
+    private static List<String> roles(JsonNode gate, String field) {
+        return gate.path(field).valueStream().map(JsonNode::asString).toList();
+    }
+
+    /** Waits until the work item is done, and approves what a gate asks for on the way. */
+    private static JsonNode awaitDone(String id, int seconds) {
+        return await().atMost(Duration.ofSeconds(seconds))
+                .until(
+                        () -> {
+                            var item = http.get().uri("/work-items/{id}", id).retrieve().body(JsonNode.class);
+                            if (item.path("status").asString().equals("AWAITING_APPROVAL")) {
+                                factory.approve(id);
+                            }
+                            return item;
+                        },
+                        item -> item.path("status").asString().equals("DONE"));
+    }
+
+    @Test
     void theCoderCorrectsTheDefectsThatTheTesterFinds() throws Exception {
         var item = submit("Rework intent: print the answer");
 
-        awaitStatus(item, "DONE", 90);
+        awaitDone(item, 90);
 
         assertThat(attempts(List.of(item))).containsExactly(1, 1, 1, 1);
         var calls = callsFor("Rework intent");
@@ -113,7 +205,7 @@ class DeliveryIT {
     @Test
     void theUsageOfADeliveredIntentIsReportedPerRun() {
         var item = submit("Count what it costs");
-        awaitStatus(item, "DONE", 60);
+        awaitDone(item, 60);
 
         var answered = callsFor("Count what it costs").size();
         var report = awaitCalls(item, answered);
@@ -135,7 +227,7 @@ class DeliveryIT {
     @Test
     void theGatewayAnswersWithinTheBudgetWithoutTheControlPlaneAndReportsTheUsageLater() throws Exception {
         var item = submit("Count after an outage");
-        awaitStatus(item, "DONE", 60);
+        awaitDone(item, 60);
         var runId = awaitCalls(item, 6).path("runs").path(1).path("runId").asString();
         // The run of the Tester cost two calls, so this leaves room for two and a half more.
         setBudget(item, "30", "0.002");
@@ -187,14 +279,14 @@ class DeliveryIT {
 
         setBudget(item, "1", "5");
         retry(item);
-        awaitStatus(item, "DONE", 90);
+        awaitDone(item, 90);
         assertThat(callsFor("Spend more than allowed")).hasSize(9);
     }
 
     @Test
     void workItemsGetTheDefaultBudgetsOfTheControlPlane() {
         var item = submit("Work within the defaults");
-        awaitStatus(item, "DONE", 60);
+        awaitDone(item, 60);
 
         var budget = http.get().uri("/work-items/{id}/budget", item).retrieve().body(JsonNode.class);
 
@@ -269,7 +361,7 @@ class DeliveryIT {
     @Test
     void invalidToolCallsAreFeedbackForTheAgent() {
         var item = submit("A clumsy agent");
-        awaitStatus(item, "DONE", 60);
+        awaitDone(item, 60);
 
         var calls = callsFor("A clumsy agent");
         assertThat(calls).hasSize(6);
@@ -330,7 +422,7 @@ class DeliveryIT {
         claude.slow = false;
         factory.start(Service.WORKER);
 
-        awaitStatus(item, "DONE", 60);
+        awaitDone(item, 60);
         assertThat(callsFor("Survive a killed worker")).hasSize(8);
         awaitSandboxes(before);
     }
@@ -347,7 +439,7 @@ class DeliveryIT {
         containers("rm", "--force", sandbox.getFirst());
         claude.slow = false;
 
-        awaitStatus(item, "DONE", 60);
+        awaitDone(item, 60);
         assertThat(callsFor("Survive a lost sandbox")).hasSize(8);
         awaitSandboxes(before);
     }
@@ -359,7 +451,7 @@ class DeliveryIT {
         await().atMost(Duration.ofSeconds(20)).until(() -> !callsFor("Wait for the model").isEmpty());
         claude.overloaded = false;
 
-        awaitStatus(item, "DONE", 60);
+        awaitDone(item, 60);
     }
 
     @Test
@@ -374,7 +466,7 @@ class DeliveryIT {
         factory.start(Service.TOOL_GATEWAY);
 
         // A worker may still be waiting up to 30 seconds before it tries the tool gateway again.
-        items.forEach(item -> awaitStatus(item, "DONE", 120));
+        items.forEach(item -> awaitDone(item, 120));
         assertThat(attempts(items)).hasSize(2 * items.size()).containsOnly(1);
     }
 

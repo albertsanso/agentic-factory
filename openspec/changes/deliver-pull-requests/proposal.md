@@ -9,6 +9,7 @@ The factory ends with a patch that a person has to download and apply. It never 
 - Push the changes to a branch and open a pull request.
 - Follow CI results and review comments, and react to them.
 - Use short-lived credentials that never enter a sandbox.
+- Refuse the approval of a gate by an author of a commit in the change. `add-risk-gates` refuses the requester only, as until this change only agents author changes.
 
 ## Capabilities
 

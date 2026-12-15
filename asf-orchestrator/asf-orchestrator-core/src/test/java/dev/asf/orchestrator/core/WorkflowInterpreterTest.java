@@ -3,14 +3,19 @@ package dev.asf.orchestrator.core;
 import dev.asf.orchestrator.core.domain.model.Action;
 import dev.asf.orchestrator.core.domain.model.Trigger;
 import dev.asf.projectworkflow.api.CompiledWorkflow;
+import dev.asf.projectworkflow.api.CompiledWorkflow.Gate;
 import dev.asf.projectworkflow.api.CompiledWorkflow.Rework;
 import dev.asf.projectworkflow.api.CompiledWorkflow.Stage;
+import dev.asf.platform.kernel.RiskTier;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class WorkflowInterpreterTest {
+
+    private static final RiskTier TIER = new RiskTier(2);
 
     private static final Stage IMPLEMENT = new Stage("implement", "coder");
     private static final Stage TEST = new Stage("test", "tester", new Rework("implement", 3));
@@ -30,12 +35,12 @@ class WorkflowInterpreterTest {
 
     @Test
     void movesToTheNextStage() {
-        assertEquals(new Action.StartStage(TEST), interpreter.next(new Trigger.StageSucceeded("implement")));
+        assertEquals(new Action.StartStage(TEST), interpreter.next(new Trigger.StageSucceeded("implement", TIER)));
     }
 
     @Test
     void completesAfterTheLastStage() {
-        assertEquals(new Action.Complete(), interpreter.next(new Trigger.StageSucceeded("test")));
+        assertEquals(new Action.Complete(), interpreter.next(new Trigger.StageSucceeded("test", TIER)));
     }
 
     @Test
@@ -71,6 +76,59 @@ class WorkflowInterpreterTest {
     @Test
     void rejectsAnUnknownStage() {
         assertThrows(
-                IllegalArgumentException.class, () -> interpreter.next(new Trigger.StageSucceeded("deploy")));
+                IllegalArgumentException.class, () -> interpreter.next(new Trigger.StageSucceeded("deploy", TIER)));
+    }
+
+    private static final Stage GATED_IMPLEMENT = new Stage(
+            "implement",
+            "coder",
+            null,
+            new Gate(
+                    "implement",
+                    Map.of("code-owner", new RiskTier(2), "security", new RiskTier(3))));
+    private static final Stage GATED_TEST = new Stage(
+            "test",
+            "tester",
+            new Rework("implement", 3),
+            new Gate("implement", Map.of("code-owner", new RiskTier(2))));
+
+    private final WorkflowInterpreter gated =
+            new WorkflowInterpreter(new CompiledWorkflow("simple", "1.1.0", List.of(GATED_IMPLEMENT, GATED_TEST)));
+
+    @Test
+    void opensAGateForTheRolesThatTheTierRequires() {
+        assertEquals(
+                new Action.OpenGate(GATED_IMPLEMENT, List.of("code-owner")),
+                gated.next(new Trigger.StageSucceeded("implement", new RiskTier(2))));
+        assertEquals(
+                new Action.OpenGate(GATED_IMPLEMENT, List.of("code-owner", "security")),
+                gated.next(new Trigger.StageSucceeded("implement", new RiskTier(3))));
+    }
+
+    @Test
+    void opensNoGateBelowTheLowestTier() {
+        assertEquals(
+                new Action.StartStage(GATED_TEST),
+                gated.next(new Trigger.StageSucceeded("implement", new RiskTier(1))));
+        assertEquals(new Action.Complete(), gated.next(new Trigger.StageSucceeded("test", new RiskTier(1))));
+    }
+
+    @Test
+    void opensNoGateForDefects() {
+        assertEquals(
+                new Action.Rework(GATED_IMPLEMENT), gated.next(new Trigger.DefectsFound("test", "off by one", 0)));
+    }
+
+    @Test
+    void completesAfterAnApprovedGateOnTheLastStage() {
+        assertEquals(
+                new Action.StartStage(GATED_TEST), gated.next(new Trigger.GateDecided("implement", true)));
+        assertEquals(new Action.Complete(), gated.next(new Trigger.GateDecided("test", true)));
+    }
+
+    @Test
+    void returnsToTheStageThatTheGateNames() {
+        assertEquals(
+                new Action.ReturnForChanges(GATED_IMPLEMENT), gated.next(new Trigger.GateDecided("test", false)));
     }
 }

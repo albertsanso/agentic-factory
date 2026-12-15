@@ -1,9 +1,11 @@
 package dev.asf.agentexecution.persistence.run;
 
+import dev.asf.agentexecution.core.domain.model.RiskClaim;
 import dev.asf.agentexecution.core.domain.model.Run;
 import dev.asf.agentexecution.core.domain.model.RunChanges;
 import dev.asf.agentexecution.core.domain.model.RunOutcome;
 import dev.asf.agentexecution.core.domain.model.RunTask;
+import dev.asf.platform.kernel.RiskTier;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
 import java.util.function.Function;
@@ -36,9 +38,13 @@ class RunJPAToRunMapper implements Function<RunJPA, Run> {
     private static RunOutcome result(RunJPA jpa) {
         return switch (jpa.status) {
             case QUEUED, RUNNING, CANCELLED -> null;
-            case SUCCEEDED -> new RunOutcome.Succeeded(jpa.result, jpa.output);
+            case SUCCEEDED -> new RunOutcome.Succeeded(jpa.result, jpa.output, claim(jpa));
             case FAILED -> new RunOutcome.Failed(jpa.result);
-            case DEFECTS_FOUND -> new RunOutcome.DefectsFound(jpa.result, jpa.output);
+            case DEFECTS_FOUND -> new RunOutcome.DefectsFound(jpa.result, jpa.output, claim(jpa));
         };
+    }
+
+    static RiskClaim claim(RunJPA jpa) {
+        return jpa.riskTier == null ? null : new RiskClaim(new RiskTier(jpa.riskTier), jpa.riskReason);
     }
 }

@@ -1,8 +1,10 @@
 package dev.asf.controlplane;
 
+import dev.asf.platform.kernel.RiskTier;
 import dev.asf.platform.kernel.WorkflowRef;
 import dev.asf.projectworkflow.core.DeclaredWorkflow;
 import dev.asf.projectworkflow.core.InvalidWorkflowException;
+import dev.asf.projectworkflow.core.domain.model.Gate;
 import dev.asf.projectworkflow.core.domain.model.Rework;
 import dev.asf.projectworkflow.core.domain.model.Stage;
 import java.io.IOException;
@@ -11,6 +13,7 @@ import java.nio.file.Path;
 import java.sql.DriverManager;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -68,8 +71,11 @@ class WorkflowFilesTest {
                 }
             }
 
-            assertThat(shipped).containsExactly(
-                    new DeclaredWorkflow("simple-1.0.0.yaml", "simple", "1.0.0", stored));
+            // Later versions are files of their own; the one that the schema starts with never changes.
+            assertThat(shipped)
+                    .contains(new DeclaredWorkflow("simple-1.0.0.yaml", "simple", "1.0.0", stored))
+                    .extracting(DeclaredWorkflow::version)
+                    .containsExactly("1.0.0", "1.1.0");
         }
     }
 
@@ -91,11 +97,36 @@ class WorkflowFilesTest {
                 "a.yaml: Stage 'test': 'rework': unknown setting 'from'");
     }
 
+    private static final String GATED = VALID + """
+                gate:
+                  return-to: implement
+                  approvers:
+                    code-owner: 2
+                    security: 3
+            """;
+
     @Test
-    void refusesAGate() {
+    void readsAGate() throws IOException {
+        Files.writeString(directory.resolve("a.yaml"), GATED);
+
+        assertThat(WorkflowFiles.read(directory).getFirst().stages().getLast().gate())
+                .isEqualTo(new Gate("implement", Map.of("code-owner", new RiskTier(2), "security", new RiskTier(3))));
+    }
+
+    @Test
+    void refusesAMalformedGate() {
         assertRefused(
                 VALID.replace("agent: coder", "agent: coder\n    gate: human"),
-                "a.yaml: Stage 'implement': unknown setting 'gate'");
+                "a.yaml: Stage 'implement': 'gate' must be a list of keys and values");
+        assertRefused(
+                GATED.replace("return-to: implement", "return-to: implement\n      separate-duties: false"),
+                "a.yaml: Stage 'test': 'gate': unknown setting 'separate-duties'");
+        assertRefused(GATED.replace("      return-to: implement\n", ""), "'return-to' is missing");
+        assertRefused(GATED.replace("security: 3", "security: 4"), "'security' needs a tier from 0 to 3");
+        assertRefused(GATED.replace("security: 3", "security: high"), "'security' needs a tier from 0 to 3");
+        assertRefused(
+                GATED.replace("approvers:\n        code-owner: 2\n        security: 3", "approvers: [code-owner]"),
+                "'approvers' must be a list of keys and values");
     }
 
     @Test

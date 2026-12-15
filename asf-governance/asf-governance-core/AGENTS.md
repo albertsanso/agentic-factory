@@ -1,20 +1,36 @@
 # asf-governance-core
 
-The `Budget` aggregate and its use cases.
+The `Budget` and `Gate` aggregates, the risk assessment and their use cases.
 
 ## Contents
 
 - `Budget`: aggregate root for the budgets of one work item (`BudgetAmounts`: for the work item and for each run) and the runs it announced as exceeded; in package `domain.model`
 - `BudgetExceededEvent`: recorded by `Budget`; in package `domain.event`
 - `BudgetRepository`: outbound port; it also publishes the events a budget recorded; in package `domain.port`
+- `RiskRules` with `RiskRule`, `PathPattern` and `LargeChange`; `RiskAssessment` with its `Risk`, `RiskReason` and `ChangedFile`; in package `domain.model`
+- `RiskAssessor`: computes the risk of a change and of an agent's claim by the rules
+- `PatchReader`: which files a patch touches
+- `RiskAssessmentRepository`: outbound port; one assessment per run; in package `domain.port`
+- `AssessRiskCommand`, `FindRiskQuery`: the way in to assessments
 - `CheckBudgetCommand`, `SetBudgetCommand`, `FindBudgetQuery`: the way in, each with its handler in its own `application.<use case>` package
-- `BudgetStatus`, `BudgetView`, `BudgetRejection`: values they answer with
+- `Gate`: aggregate root for one wait on people, with its `Decision`s, `GateStatus` and `Evidence`; in package `domain.model`
+- `GateRequestedEvent`, `GateDecidedEvent`: recorded by `Gate`; in package `domain.event`
+- `GateRepository`: outbound port; it also publishes the events a gate recorded; `Approvers`: the approver roles of a user, implemented by the runtime
+- `OpenGateCommand`, `WithdrawGatesCommand`, `ApproveGateCommand`, `RequestGateChangesCommand`, `FindGateQuery`, `FindWorkItemGatesQuery`, `FindDecidableGatesQuery`: the way in to gates
+- `BudgetStatus`, `BudgetView`, `BudgetRejection`, `GateDetails`, `GateRejection`: values they answer with
 
 ## Rules
 
 - Stores no cost: it asks `RunCosts` of agent execution each time.
 - The budget of a work item is stored at its first check, with the defaults of that moment, or earlier when a person sets it. A later change of the defaults does not reach it.
 - A used up budget of the work item is named before that of the run.
+- The tier rests on the patch that people approve, not on a second source. A patch that does not parse completely is tier 3; never let the reader leave a file out.
+- A claim of an agent only raises the tier. The order of the rules has no meaning: the highest matching one wins.
+- An assessment is stored under its run and never changes, so that a repeated step of a workflow reads the same tier.
+- The requester of the work never decides its gate, a role needs one approval, and each approval of a gate comes from another person. Nothing switches this off.
+- A decision must name the digest of the change of its gate. A closed gate takes no decision.
+- The evidence is copied when the gate opens. Later runs do not change it.
+- The handler of a decision asks `Approvers`; it never takes roles from the caller.
 - A new handler must be registered in `BusConfiguration` (`asf-control-plane-runtime`).
 
 ## Dependencies
@@ -24,4 +40,4 @@ The `Budget` aggregate and its use cases.
 
 ## Tests
 
-`./mvnw test -pl asf-governance/asf-governance-core -am` (`BudgetTest`, `CheckBudgetCommandHandlerTest`, `BudgetOfAWorkItemTest`).
+`./mvnw test -pl asf-governance/asf-governance-core -am` (`BudgetTest`, `CheckBudgetCommandHandlerTest`, `BudgetOfAWorkItemTest`; `GateTest` for every decision of a gate and its evidence; `RiskAssessorTest` and `PatchReaderTest`, which make patches with a real `git`).

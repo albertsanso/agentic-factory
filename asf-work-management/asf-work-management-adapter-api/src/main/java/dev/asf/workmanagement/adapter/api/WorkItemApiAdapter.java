@@ -6,11 +6,14 @@ import dev.asf.workmanagement.api.WorkItemApi;
 import dev.asf.workmanagement.api.WorkItemStatus;
 import dev.asf.workmanagement.api.WorkItemView;
 import dev.asf.workmanagement.core.WorkItemDetails;
+import dev.asf.workmanagement.core.application.awaitapproval.AwaitApprovalCommand;
 import dev.asf.workmanagement.core.application.blockworkitem.BlockWorkItemCommand;
 import dev.asf.workmanagement.core.application.completeworkitem.CompleteWorkItemCommand;
 import dev.asf.workmanagement.core.application.enterstage.EnterStageCommand;
 import dev.asf.workmanagement.core.application.findworkitem.FindWorkItemQuery;
+import dev.asf.workmanagement.core.application.requestchanges.RequestChangesCommand;
 import dev.asf.workmanagement.core.application.rework.ReworkCommand;
+import dev.asf.workmanagement.core.domain.model.Clarification;
 import java.util.Optional;
 import org.albertsanso.commons.command.CommandBus;
 import org.albertsanso.commons.command.DomainCommand;
@@ -45,6 +48,16 @@ public class WorkItemApiAdapter implements WorkItemApi {
     }
 
     @Override
+    public boolean awaitApproval(WorkItemId id, RunId runId) {
+        return (Boolean) push(new AwaitApprovalCommand(id, runId));
+    }
+
+    @Override
+    public boolean requestChanges(WorkItemId id, String stage, RunId runId, RunId after, String comment) {
+        return (Boolean) push(new RequestChangesCommand(id, stage, runId, after, comment));
+    }
+
+    @Override
     public void complete(WorkItemId id, RunId runId) {
         push(new CompleteWorkItemCommand(id, runId));
     }
@@ -71,9 +84,11 @@ public class WorkItemApiAdapter implements WorkItemApi {
                 workItem.stage(),
                 workItem.blockedReason(),
                 workItem.clarifications().stream()
-                        .map(c -> new WorkItemView.Clarification(c.stage(), c.question(), c.answer()))
+                        .map(c -> new WorkItemView.Clarification(
+                                c.stage(), c.question(), c.answer(), c.kind() == Clarification.Kind.REQUESTED_CHANGE))
                         .toList(),
                 workItem.reworkRounds(),
-                workItem.workflow());
+                workItem.workflow(),
+                workItem.requester());
     }
 }

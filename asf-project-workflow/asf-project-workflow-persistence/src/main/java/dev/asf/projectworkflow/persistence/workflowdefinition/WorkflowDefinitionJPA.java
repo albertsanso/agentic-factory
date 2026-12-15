@@ -9,7 +9,9 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.OrderColumn;
 import jakarta.persistence.Table;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import org.springframework.data.domain.Persistable;
 
 /** Row of {@code project_workflow.workflow_definition}. */
@@ -31,6 +33,16 @@ class WorkflowDefinitionJPA implements Persistable<WorkflowDefinitionKey> {
             })
     @OrderColumn(name = "position")
     List<WorkflowStageJPA> stages = new ArrayList<>();
+
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(
+            name = "workflow_gate_approver",
+            schema = "project_workflow",
+            joinColumns = {
+                @JoinColumn(name = "workflow_name", referencedColumnName = "name"),
+                @JoinColumn(name = "workflow_version", referencedColumnName = "version")
+            })
+    Set<WorkflowGateApproverJPA> approvers = new HashSet<>();
 
     @Override
     public WorkflowDefinitionKey getId() {

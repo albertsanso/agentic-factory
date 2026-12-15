@@ -73,6 +73,35 @@ class WorkflowPublicationTest {
     }
 
     @Test
+    void refusesAChangedGateOfAPublishedVersionAndGivesItBackAsStored() throws Exception {
+        var shipped = Files.readString(Path.of("../config/workflows/simple-1.0.0.yaml"))
+                .replace("workflow: simple", "workflow: gated");
+        write("simple-1.0.0.yaml", Files.readString(Path.of("../config/workflows/simple-1.0.0.yaml")));
+        var gated = shipped.stripTrailing() + """
+
+                    gate:
+                      return-to: implement
+                      approvers:
+                        code-owner: 2
+                        security: 3
+                """;
+        var file = write("gated-1.0.0.yaml", gated);
+        start();
+
+        // The same content again, read back from the database and compared.
+        start();
+
+        for (var changed : List.of(
+                gated.replace("security: 3", "security: 2"),
+                gated.replace("return-to: implement", "return-to: test"),
+                shipped)) {
+            Files.writeString(file, changed);
+            assertThatThrownBy(this::start)
+                    .hasStackTraceContaining("gated@1.0.0 is published with other content");
+        }
+    }
+
+    @Test
     void storesNothingOfAStartThatFails() throws Exception {
         var shipped = Files.readString(Path.of("../config/workflows/simple-1.0.0.yaml"));
         write("strict-1.0.0.yaml", shipped.replace("workflow: simple", "workflow: strict"));
@@ -94,7 +123,8 @@ class WorkflowPublicationTest {
                         "--spring.datasource.username=" + POSTGRES.getUsername(),
                         "--spring.datasource.password=" + POSTGRES.getPassword(),
                         "--asf.workflows-dir=" + directory,
-                        "--asf.agents-dir=../config/agents"))
+                        "--asf.agents-dir=../config/agents",
+                        "--asf.risk-file=../config/risk.yaml"))
                 .close();
     }
 

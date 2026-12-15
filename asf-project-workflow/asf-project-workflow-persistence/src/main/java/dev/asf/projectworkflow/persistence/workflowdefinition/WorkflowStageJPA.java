@@ -18,4 +18,7 @@ class WorkflowStageJPA {
 
     @Column(name = "rework_max_rounds")
     Integer reworkMaxRounds;
+
+    @Column(name = "gate_return_to")
+    String gateReturnTo;
 }

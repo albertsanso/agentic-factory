@@ -2,11 +2,13 @@ package dev.asf.orchestrator.dbos;
 
 import dev.asf.agentexecution.api.AgentTask;
 import dev.asf.agentexecution.api.RunApi;
+import dev.asf.governance.api.GateApi;
 import dev.asf.orchestrator.core.application.chooseaction.ChooseActionQuery;
 import dev.asf.orchestrator.core.application.composeinstructions.ComposeInstructionsQuery;
 import dev.asf.orchestrator.core.domain.model.Action;
 import dev.asf.orchestrator.core.domain.model.Clarification;
 import dev.asf.orchestrator.core.domain.model.Trigger;
+import dev.asf.platform.kernel.RiskTier;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.projectworkflow.api.CompiledWorkflow;
@@ -16,6 +18,7 @@ import dev.asf.workmanagement.api.WorkItemStatus;
 import dev.dbos.transact.DBOS;
 import dev.dbos.transact.workflow.StepOptions;
 import dev.dbos.transact.workflow.Workflow;
+import java.util.List;
 import java.util.UUID;
 import org.albertsanso.commons.query.DomainQueryResponse;
 import org.albertsanso.commons.query.QueryBus;
@@ -32,14 +35,16 @@ public class DeliveryWorkflow {
     private final WorkItemApi workItems;
     private final RunApi runs;
     private final Workflows workflows;
+    private final GateApi gates;
 
     public DeliveryWorkflow(
-            DBOS dbos, QueryBus queries, WorkItemApi workItems, RunApi runs, Workflows workflows) {
+            DBOS dbos, QueryBus queries, WorkItemApi workItems, RunApi runs, Workflows workflows, GateApi gates) {
         this.dbos = dbos;
         this.queries = queries;
         this.workItems = workItems;
         this.runs = runs;
         this.workflows = workflows;
+        this.gates = gates;
     }
 
     /** {@code eventId} also identifies the run this transition starts, so a repeated step cannot start two. */
@@ -48,9 +53,16 @@ public class DeliveryWorkflow {
         perform(new Trigger.Started(), runId(eventId), null, workItemId);
     }
 
+    /**
+     * The change is assessed after every stage, also one without a gate, so that its tier is known. In a step of
+     * its own: a repeated workflow decides with the same tier.
+     */
     @Workflow(name = "stageSucceeded")
     public void stageSucceeded(String eventId, String workItemId, String stage, String runId) {
-        perform(new Trigger.StageSucceeded(stage), runId(eventId), runId(runId), workItemId);
+        var id = WorkItemId.parse(workItemId);
+        var run = runId(runId);
+        RiskTier tier = dbos.runStep(() -> gates.assess(id, run), options("assessRisk"));
+        perform(new Trigger.StageSucceeded(stage, tier), runId(eventId), run, workItemId);
     }
 
     @Workflow(name = "stageFailed")
@@ -76,10 +88,21 @@ public class DeliveryWorkflow {
         perform(new Trigger.StageRequested(stage), runId(runId), runId(runId), workItemId);
     }
 
+    /**
+     * The gate after {@code stage} is decided. {@code runId} is the run that the work item still waits for;
+     * {@code comment} is what a person asked to change, and null for an approval.
+     */
+    @Workflow(name = "gateDecided")
+    public void gateDecided(
+            String eventId, String workItemId, String stage, String runId, boolean approved, String comment) {
+        perform(new Trigger.GateDecided(stage, approved), runId(eventId), runId(runId), workItemId, comment);
+    }
+
     @Workflow(name = "cancelled")
     public void cancelled(String eventId, String workItemId) {
         var id = WorkItemId.parse(workItemId);
         step("cancelRuns", () -> runs.cancel(id));
+        step("withdrawGates", () -> gates.withdraw(id));
     }
 
     /**
@@ -87,6 +110,10 @@ public class DeliveryWorkflow {
      * null for the first stage.
      */
     private void perform(Trigger trigger, RunId newRun, RunId run, String workItemId) {
+        perform(trigger, newRun, run, workItemId, null);
+    }
+
+    private void perform(Trigger trigger, RunId newRun, RunId run, String workItemId, String comment) {
         var id = WorkItemId.parse(workItemId);
         // A step, so that a short database failure is retried and a repeated workflow decides the same.
         CompiledWorkflow workflow = dbos.runStep(
@@ -108,6 +135,21 @@ public class DeliveryWorkflow {
                     step("requestRun", () -> requestRun(id, stage, newRun));
                 }
             }
+            case Action.OpenGate(var stage, var roles) -> {
+                boolean mayOpen = dbos.runStep(() -> workItems.awaitApproval(id, run), options("awaitApproval"));
+                if (mayOpen) {
+                    // The event ID, which also names the new run of other transitions.
+                    step("openGate", () -> openGate(newRun.value(), id, stage.id(), run, roles));
+                }
+            }
+            case Action.ReturnForChanges(var stage) -> {
+                boolean mayRequest = dbos.runStep(
+                        () -> workItems.requestChanges(id, stage.id(), newRun, run, comment),
+                        options("requestChanges"));
+                if (mayRequest) {
+                    step("requestRun", () -> requestRun(id, stage, newRun));
+                }
+            }
             case Action.Complete _ -> step("complete", () -> workItems.complete(id, run));
             case Action.Block(var reason) -> step("block", () -> workItems.block(id, run, reason));
         }
@@ -118,7 +160,7 @@ public class DeliveryWorkflow {
         DomainQueryResponse<String> instructions = queries.push(new ComposeInstructionsQuery(
                 workItem.description(),
                 workItem.clarifications().stream()
-                        .map(c -> new Clarification(c.question(), c.answer()))
+                        .map(c -> new Clarification(c.question(), c.answer(), c.requestedChange()))
                         .toList()));
         runs.request(
                 runId,
@@ -127,6 +169,14 @@ public class DeliveryWorkflow {
         // A cancel may have come in between. Read again: whichever of the two comes last sees the other.
         if (workItems.find(id).orElseThrow().status() == WorkItemStatus.CANCELLED) {
             runs.cancel(id);
+        }
+    }
+
+    private void openGate(UUID gateId, WorkItemId id, String stage, RunId run, List<String> roles) {
+        gates.open(gateId, id, stage, run, roles);
+        // As for a run: a cancel may have come in between.
+        if (workItems.find(id).orElseThrow().status() == WorkItemStatus.CANCELLED) {
+            gates.withdraw(id);
         }
     }
 

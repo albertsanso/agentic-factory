@@ -1,14 +1,18 @@
 # asf-governance-rest-api
 
-HTTP side of budgets.
+HTTP side of budgets, risk and gates.
 
 ## Contents
 
 - `BudgetController`: `POST /runs/{id}/budget-checks`, `GET` and `PUT /work-items/{id}/budget`
+- `RiskController`: `GET /work-items/{id}/risk`; 404 before the first assessment
+- `GateController`: `GET /gates`, `GET /gates/{id}`, `GET /work-items/{id}/gates`, `POST /gates/{id}/approve` and `/request-changes`
 
 ## Rules
 
 - Reaches the domain only by pushing commands and queries.
+- The decider is the authenticated caller. Who may decide is up to the domain; a controller never passes roles.
+- A refused decision answers 403, 404 or 409 with the case in the problem detail; a missing field 400. The README shows the answers, and `FirstSliceTest` compares their shape.
 - An unknown run or work item answers 404, an amount that is missing or not above zero 400.
 - Change the check together with `asf-governance-client`.
 

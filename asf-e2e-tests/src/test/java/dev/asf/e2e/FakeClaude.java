@@ -111,6 +111,17 @@ class FakeClaude implements AutoCloseable {
         if (task.contains("Recovery intent")) {
             return recover(model, coder, task, messages);
         }
+        if (task.contains("Documentation intent")) {
+            return coder && step == 0
+                    ? use(model, "write_file", Map.of("path", "docs/guide.md", "content", "How to use it\n"))
+                    : finish(model, "done", "Finished", "documented");
+        }
+        if (task.contains("CI intent")) {
+            var command = "mkdir -p .github/workflows && echo 'on: push' > .github/workflows/build.yml";
+            return coder && step == 0
+                    ? use(model, "run_command", Map.of("command", command))
+                    : finish(model, "done", "Finished", "added a build");
+        }
         if (task.contains("Rework intent")) {
             return rework(model, coder, task, messages, step);
         }
@@ -242,7 +253,8 @@ class FakeClaude implements AutoCloseable {
     }
 
     private String finish(String model, String outcome, String summary, String output) {
-        var text = json.writeValueAsString(Map.of("outcome", outcome, "summary", summary, "output", output));
+        var text = json.writeValueAsString(Map.of(
+                "outcome", outcome, "summary", summary, "output", output, "risk_tier", "none", "risk_reason", ""));
         return stream(
                 model,
                 "end_turn",

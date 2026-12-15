@@ -56,7 +56,7 @@ class BudgetOfAWorkItemTest {
             return id.equals(WORK_ITEM)
                     ? Optional.of(new WorkItemView(
                             id, "demo", "Do it", WorkItemStatus.RECEIVED, null, null, List.of(), 0,
-                            new WorkflowRef("simple", "1.0.0")))
+                            new WorkflowRef("simple", "1.0.0"), "requester"))
                     : Optional.empty();
         }
 
@@ -67,6 +67,16 @@ class BudgetOfAWorkItemTest {
 
         @Override
         public boolean rework(WorkItemId id, String stage, RunId runId, RunId after) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public boolean awaitApproval(WorkItemId id, RunId runId) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public boolean requestChanges(WorkItemId id, String stage, RunId runId, RunId after, String comment) {
             throw new UnsupportedOperationException();
         }
 

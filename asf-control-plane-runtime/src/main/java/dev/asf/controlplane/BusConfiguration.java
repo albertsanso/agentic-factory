@@ -5,6 +5,7 @@ import dev.asf.agentexecution.core.application.cancelruns.CancelRunsCommandHandl
 import dev.asf.agentexecution.core.application.claimrun.ClaimRunCommandHandler;
 import dev.asf.agentexecution.core.application.findchanges.FindChangesQueryHandler;
 import dev.asf.agentexecution.core.application.findruncost.FindRunCostQueryHandler;
+import dev.asf.agentexecution.core.application.findstageresults.FindStageResultsQueryHandler;
 import dev.asf.agentexecution.core.application.findtokengrant.FindTokenGrantQueryHandler;
 import dev.asf.agentexecution.core.application.findusage.FindUsageQueryHandler;
 import dev.asf.agentexecution.core.application.findworkitemcost.FindWorkItemCostQueryHandler;
@@ -17,11 +18,25 @@ import dev.asf.agentexecution.core.domain.port.ModelCallRepository;
 import dev.asf.agentexecution.core.domain.port.RunRepository;
 import dev.asf.agentexecution.api.RunCosts;
 import dev.asf.execution.api.SandboxApi;
+import dev.asf.agentexecution.api.StageResults;
+import dev.asf.governance.core.RiskAssessor;
+import dev.asf.governance.core.application.approvegate.ApproveGateCommandHandler;
+import dev.asf.governance.core.application.finddecidablegates.FindDecidableGatesQueryHandler;
+import dev.asf.governance.core.application.findgate.FindGateQueryHandler;
+import dev.asf.governance.core.application.findworkitemgates.FindWorkItemGatesQueryHandler;
+import dev.asf.governance.core.application.opengate.OpenGateCommandHandler;
+import dev.asf.governance.core.application.requestgatechanges.RequestGateChangesCommandHandler;
+import dev.asf.governance.core.application.withdrawgates.WithdrawGatesCommandHandler;
+import dev.asf.governance.core.domain.port.Approvers;
+import dev.asf.governance.core.domain.port.GateRepository;
+import dev.asf.governance.core.application.assessrisk.AssessRiskCommandHandler;
 import dev.asf.governance.core.application.checkbudget.CheckBudgetCommandHandler;
 import dev.asf.governance.core.application.findbudget.FindBudgetQueryHandler;
+import dev.asf.governance.core.application.findrisk.FindRiskQueryHandler;
 import dev.asf.governance.core.application.setbudget.SetBudgetCommandHandler;
 import dev.asf.governance.core.domain.model.BudgetAmounts;
 import dev.asf.governance.core.domain.port.BudgetRepository;
+import dev.asf.governance.core.domain.port.RiskAssessmentRepository;
 import dev.asf.orchestrator.core.application.chooseaction.ChooseActionQueryHandler;
 import dev.asf.orchestrator.core.application.composeinstructions.ComposeInstructionsQueryHandler;
 import dev.asf.projectworkflow.api.Workflows;
@@ -32,6 +47,7 @@ import dev.asf.projectworkflow.core.application.publishworkflows.PublishWorkflow
 import dev.asf.projectworkflow.core.domain.port.WorkflowDefinitionRepository;
 import dev.asf.workmanagement.api.WorkItemApi;
 import dev.asf.workmanagement.core.application.answerworkitem.AnswerWorkItemCommandHandler;
+import dev.asf.workmanagement.core.application.awaitapproval.AwaitApprovalCommandHandler;
 import dev.asf.workmanagement.core.application.blockworkitem.BlockWorkItemCommandHandler;
 import dev.asf.workmanagement.core.application.cancelworkitem.CancelWorkItemCommandHandler;
 import dev.asf.workmanagement.core.application.completeworkitem.CompleteWorkItemCommandHandler;
@@ -41,6 +57,7 @@ import dev.asf.workmanagement.core.application.findworkitem.FindWorkItemQueryHan
 import dev.asf.workmanagement.core.application.pauseworkitem.PauseWorkItemCommandHandler;
 import dev.asf.workmanagement.core.application.resumeworkitem.ResumeWorkItemCommandHandler;
 import dev.asf.workmanagement.core.application.retryworkitem.RetryWorkItemCommandHandler;
+import dev.asf.workmanagement.core.application.requestchanges.RequestChangesCommandHandler;
 import dev.asf.workmanagement.core.application.rework.ReworkCommandHandler;
 import dev.asf.workmanagement.core.application.submitintent.SubmitIntentCommandHandler;
 import dev.asf.workmanagement.core.domain.port.WorkItemRepository;
@@ -86,6 +103,11 @@ class BusConfiguration {
             BudgetAmounts defaultBudgets,
             WorkflowDefinitionRepository definitions,
             @Lazy Workflows workflows,
+            RiskAssessmentRepository assessments,
+            @Lazy StageResults stageResults,
+            RiskAssessor riskAssessor,
+            GateRepository gates,
+            Approvers approvers,
             @Value("${asf.run-lease}") Duration lease,
             @Value("${asf.run-max-attempts}") int maxAttempts) {
         var cleaner = new SandboxCleaner(sandboxes);
@@ -94,6 +116,8 @@ class BusConfiguration {
                 new SubmitIntentCommandHandler(workItems, sandboxes, workflows, clock),
                 new EnterStageCommandHandler(workItems),
                 new ReworkCommandHandler(workItems),
+                new AwaitApprovalCommandHandler(workItems),
+                new RequestChangesCommandHandler(workItems),
                 new CompleteWorkItemCommandHandler(workItems),
                 new BlockWorkItemCommandHandler(workItems),
                 new RetryWorkItemCommandHandler(workItems),
@@ -109,7 +133,12 @@ class BusConfiguration {
                 new RecordModelCallCommandHandler(runs, modelCalls),
                 new FinishRunCommandHandler(runs, sandboxes, cleaner),
                 new CheckBudgetCommandHandler(budgets, costs, defaultBudgets),
-                new SetBudgetCommandHandler(budgets, workItemApi)));
+                new SetBudgetCommandHandler(budgets, workItemApi),
+                new AssessRiskCommandHandler(assessments, stageResults, riskAssessor, clock),
+                new OpenGateCommandHandler(gates, assessments, stageResults, workItemApi, clock),
+                new WithdrawGatesCommandHandler(gates),
+                new ApproveGateCommandHandler(gates, approvers, clock),
+                new RequestGateChangesCommandHandler(gates, approvers, clock)));
     }
 
     @Bean
@@ -124,12 +153,16 @@ class BusConfiguration {
             BudgetRepository budgets,
             @Lazy RunCosts costs,
             @Lazy WorkItemApi workItemApi,
-            BudgetAmounts defaultBudgets) {
+            BudgetAmounts defaultBudgets,
+            RiskAssessmentRepository assessments,
+            GateRepository gates,
+            Approvers approvers) {
         return new SynchronousQueryBus(List.of(
                 new FindWorkItemQueryHandler(workItems),
                 new FindRepositoriesQueryHandler(sandboxes),
                 new FindTokenGrantQueryHandler(runs, clock),
                 new FindChangesQueryHandler(runs),
+                new FindStageResultsQueryHandler(runs),
                 new FindUsageQueryHandler(modelCalls),
                 new FindRunCostQueryHandler(runs, modelCalls),
                 new FindWorkItemCostQueryHandler(modelCalls),
@@ -137,6 +170,10 @@ class BusConfiguration {
                 new FindWorkflowQueryHandler(definitions),
                 new ChooseActionQueryHandler(),
                 new ComposeInstructionsQueryHandler(),
-                new FindBudgetQueryHandler(budgets, costs, workItemApi, defaultBudgets)));
+                new FindBudgetQueryHandler(budgets, costs, workItemApi, defaultBudgets),
+                new FindRiskQueryHandler(assessments),
+                new FindGateQueryHandler(gates, workItemApi),
+                new FindWorkItemGatesQueryHandler(gates, workItemApi),
+                new FindDecidableGatesQueryHandler(gates, approvers, workItemApi)));
     }
 }

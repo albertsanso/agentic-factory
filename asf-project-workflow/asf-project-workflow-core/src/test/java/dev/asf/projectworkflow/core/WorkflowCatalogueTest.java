@@ -1,10 +1,13 @@
 package dev.asf.projectworkflow.core;
 
+import dev.asf.platform.kernel.RiskTier;
 import dev.asf.platform.kernel.WorkflowRef;
+import dev.asf.projectworkflow.core.domain.model.Gate;
 import dev.asf.projectworkflow.core.domain.model.Rework;
 import dev.asf.projectworkflow.core.domain.model.Stage;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -41,6 +44,41 @@ class WorkflowCatalogueTest {
                             new Stage("deploy", "coder")),
                     "a.yaml", "Stage 'test'", "earlier stage");
         }
+    }
+
+    @Test
+    void acceptsAGateThatReturnsToItsStageOrAnEarlierOne() {
+        for (var target : List.of("implement", "test")) {
+            var gated = new Stage("test", "tester", null, gate(target, Map.of("code-owner", new RiskTier(2))));
+
+            assertEquals(gated, catalogue(file("1.0.0", IMPLEMENT, gated)).definitions().getFirst().stages().get(1));
+        }
+    }
+
+    @Test
+    void refusesAGateThatReturnsToALaterOrUnknownStage() {
+        for (var target : List.of("deploy", "review")) {
+            assertRefused(
+                    file("1.0.0", IMPLEMENT,
+                            new Stage("test", "tester", null, gate(target, Map.of("code-owner", new RiskTier(2)))),
+                            new Stage("deploy", "coder")),
+                    "a.yaml", "Stage 'test'", "'" + target + "'");
+        }
+    }
+
+    @Test
+    void refusesAGateWithoutApproversOrWithAMalformedRole() {
+        assertRefused(file("1.0.0", new Stage("implement", "coder", null, gate("implement", Map.of()))),
+                "a.yaml", "Stage 'implement'", "needs approvers");
+        assertRefused(
+                file("1.0.0",
+                        new Stage("implement", "coder", null,
+                                gate("implement", Map.of("Code Owner", new RiskTier(2))))),
+                "a.yaml", "Stage 'implement'", "'Code Owner'");
+    }
+
+    private static Gate gate(String returnTo, Map<String, RiskTier> approvers) {
+        return new Gate(returnTo, approvers);
     }
 
     @Test
