@@ -46,7 +46,8 @@ class PullRequestIT {
         awaitStatus(item, "AWAITING_APPROVAL", 60);
         assertThat(factory.github().pullRequests("acme/pr")).isEmpty();
 
-        factory.approve(item);
+        // The work item awaits approval a step before its gate opens.
+        await().atMost(Duration.ofSeconds(30)).until(() -> factory.approve(item));
         awaitStatus(item, "DONE", 60);
 
         var pulls = factory.github().pullRequests("acme/pr");
