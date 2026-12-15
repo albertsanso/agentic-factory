@@ -1,0 +1,46 @@
+package dev.asf.changedelivery.core.application.withdrawchangeset;
+
+import dev.asf.changedelivery.core.DeliveryRefused;
+import dev.asf.changedelivery.core.domain.model.ChangeSet;
+import dev.asf.changedelivery.core.domain.model.ChangeSetStatus;
+import dev.asf.changedelivery.core.domain.port.ChangeSetRepository;
+import dev.asf.changedelivery.core.domain.port.DeliveryTargets;
+import dev.asf.changedelivery.core.domain.port.SourceHost;
+import org.albertsanso.commons.command.DomainCommandHandler;
+import org.albertsanso.commons.command.DomainCommandResponse;
+
+/**
+ * Marks the change set withdrawn first, so that a delivery that is still running sees it and closes what it
+ * opens. Then it removes what is on the platform, which is also what a repeated call does.
+ */
+public class WithdrawChangeSetCommandHandler extends DomainCommandHandler<WithdrawChangeSetCommand> {
+
+    private final ChangeSetRepository changeSets;
+    private final DeliveryTargets targets;
+    private final SourceHost host;
+
+    public WithdrawChangeSetCommandHandler(ChangeSetRepository changeSets, DeliveryTargets targets, SourceHost host) {
+        this.changeSets = changeSets;
+        this.targets = targets;
+        this.host = host;
+    }
+
+    @Override
+    public DomainCommandResponse handle(WithdrawChangeSetCommand command) {
+        var id = command.workItemId();
+        changeSets.update(id, ChangeSet::withdraw);
+        var changeSet = changeSets.find(id).orElse(null);
+        if (changeSet != null && changeSet.status() == ChangeSetStatus.WITHDRAWN && changeSet.commit() != null) {
+            // Something may be on the platform; withdrawing what is not there does nothing.
+            targets.find(changeSet.repository()).ifPresent(target -> {
+                try {
+                    var credential = host.credential(target.github());
+                    host.withdraw(credential, target.github(), changeSet.branch());
+                } catch (DeliveryRefused e) {
+                    // Without access nothing more can be done, and the work item is cancelled in any case.
+                }
+            });
+        }
+        return DomainCommandResponse.successResponse(id);
+    }
+}

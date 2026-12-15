@@ -76,6 +76,7 @@ class SecurityConfiguration {
                         "/work-items/*/usage",
                         "/work-items/*/budget",
                         "/work-items/*/risk",
+                        "/work-items/*/pull-request",
                         "/work-items/*/gates",
                         "/gates",
                         "/gates/*")

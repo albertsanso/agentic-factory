@@ -28,8 +28,9 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.JsonNode;
 
 /**
- * Every process of the factory, run from its jar, with PostgreSQL and a repository named "demo". The model
- * is whatever answers at the URL given here.
+ * Every process of the factory, run from its jar, with PostgreSQL and two repositories with the same content: "demo",
+ * which ends with a patch, and "pr", which ends with a pull request on {@link FakeGitHub}. The model is whatever
+ * answers at the URL given here.
  */
 final class Factory implements AutoCloseable {
 
@@ -51,6 +52,8 @@ final class Factory implements AutoCloseable {
     /** One process: all services have one, the worker can have more, numbered from 0. */
     private record Instance(Service service, int number) {}
 
+    private static final String APP_ID = "4242";
+
     private static final Path ROOT = Path.of(System.getProperty("asf.root")).toAbsolutePath().normalize();
 
     private final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
@@ -64,6 +67,8 @@ final class Factory implements AutoCloseable {
     private final String apiKey;
     private final Map<Service, Map<String, String>> settings;
     private int workers = 1;
+    private FakeGitHub github;
+    private Path appKeyFile;
     private String operatorToken;
     private String requesterToken;
     private String codeOwnerToken;
@@ -244,6 +249,21 @@ final class Factory implements AutoCloseable {
         };
     }
 
+    /** The GitHub of this factory, which holds the repository "pr" as {@code acme/pr}. */
+    FakeGitHub github() {
+        return github;
+    }
+
+    /** The private key of the GitHub App, as the control plane reads it. */
+    Path appKeyFile() {
+        return appKeyFile;
+    }
+
+    /** The directory of the factory: its repositories, keys and configuration. */
+    Path directory() {
+        return directory;
+    }
+
     /** The database of the control plane, for checks that its API cannot answer. */
     Connection database() throws SQLException {
         return DriverManager.getConnection(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
@@ -258,6 +278,9 @@ final class Factory implements AutoCloseable {
     public void close() {
         processes.values().forEach(Process::destroyForcibly);
         postgres.stop();
+        if (github != null) {
+            github.close();
+        }
     }
 
     private void configure() {
@@ -273,6 +296,11 @@ final class Factory implements AutoCloseable {
                 Map.entry("ASF_AGENTS_DIR", agents),
                 Map.entry("ASF_RISK_FILE", ROOT.resolve("config/risk.yaml").toString()),
                 Map.entry("ASF_RUN_LEASE", "3s"),
+                Map.entry("ASF_REPOSITORIES_FILE", directory.resolve("repositories.yaml").toString()),
+                Map.entry("ASF_GITHUB_APP_ID", APP_ID),
+                Map.entry("ASF_GITHUB_APP_KEY_FILE", appKeyFile.toString()),
+                Map.entry("ASF_GITHUB_API_URL", github.url()),
+                Map.entry("ASF_GITHUB_URL", github.url()),
                 // Set here, so that no variable of the machine counts. Above what any test spends, also the $2 of
                 // the smoke test.
                 Map.entry("ASF_WORK_ITEM_BUDGET_USD", "30"),
@@ -327,9 +355,24 @@ final class Factory implements AutoCloseable {
     private void createRepository() throws Exception {
         var repository = Files.createDirectory(directory.resolve("demo"));
         content.createIn(repository);
+        // The same content on GitHub, which the sandboxes clone from as from any URL.
+        var work = Files.createDirectory(directory.resolve("pr"));
+        content.createIn(work);
+        var generator = java.security.KeyPairGenerator.getInstance("RSA");
+        generator.initialize(2048);
+        var keys = generator.generateKeyPair();
+        appKeyFile = directory.resolve("github-app.pem");
+        Files.writeString(appKeyFile, "-----BEGIN PRIVATE KEY-----\n"
+                + java.util.Base64.getMimeEncoder(64, "\n".getBytes()).encodeToString(keys.getPrivate().getEncoded())
+                + "\n-----END PRIVATE KEY-----\n");
+        github = new FakeGitHub(directory.resolve("github"), APP_ID, keys.getPublic());
+        github.create("acme/pr", work);
         Files.writeString(directory.resolve("repositories.yaml"), """
                 asf.sandbox.repositories.demo.url: %s
-                """.formatted(repository));
+                asf.sandbox.repositories.pr.url: %s/acme/pr.git
+                asf.sandbox.repositories.pr.github: acme/pr
+                asf.sandbox.repositories.pr.base: main
+                """.formatted(repository, github.url()));
     }
 
     /** Keys, one user of each role and an approver for each role of the gates, as an installation creates them. */

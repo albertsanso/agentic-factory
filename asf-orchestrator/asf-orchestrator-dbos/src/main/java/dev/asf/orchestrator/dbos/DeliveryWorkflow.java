@@ -2,6 +2,7 @@ package dev.asf.orchestrator.dbos;
 
 import dev.asf.agentexecution.api.AgentTask;
 import dev.asf.agentexecution.api.RunApi;
+import dev.asf.changedelivery.api.ChangeDeliveryApi;
 import dev.asf.governance.api.GateApi;
 import dev.asf.orchestrator.core.application.chooseaction.ChooseActionQuery;
 import dev.asf.orchestrator.core.application.composeinstructions.ComposeInstructionsQuery;
@@ -36,15 +37,23 @@ public class DeliveryWorkflow {
     private final RunApi runs;
     private final Workflows workflows;
     private final GateApi gates;
+    private final ChangeDeliveryApi changeDelivery;
 
     public DeliveryWorkflow(
-            DBOS dbos, QueryBus queries, WorkItemApi workItems, RunApi runs, Workflows workflows, GateApi gates) {
+            DBOS dbos,
+            QueryBus queries,
+            WorkItemApi workItems,
+            RunApi runs,
+            Workflows workflows,
+            GateApi gates,
+            ChangeDeliveryApi changeDelivery) {
         this.dbos = dbos;
         this.queries = queries;
         this.workItems = workItems;
         this.runs = runs;
         this.workflows = workflows;
         this.gates = gates;
+        this.changeDelivery = changeDelivery;
     }
 
     /** {@code eventId} also identifies the run this transition starts, so a repeated step cannot start two. */
@@ -103,6 +112,22 @@ public class DeliveryWorkflow {
         var id = WorkItemId.parse(workItemId);
         step("cancelRuns", () -> runs.cancel(id));
         step("withdrawGates", () -> gates.withdraw(id));
+        step("withdrawChangeSet", () -> changeDelivery.withdraw(id));
+    }
+
+    /**
+     * The pull request of the work item is open, or its change was empty. {@code runId} is the run that the work
+     * item has waited for since the last stage.
+     */
+    @Workflow(name = "delivered")
+    public void delivered(String eventId, String workItemId, String runId) {
+        step("complete", () -> workItems.complete(WorkItemId.parse(workItemId), runId(runId)));
+    }
+
+    /** Delivery failed in a way that repeating it cannot fix. */
+    @Workflow(name = "deliveryFailed")
+    public void deliveryFailed(String eventId, String workItemId, String runId, String reason) {
+        step("block", () -> workItems.block(WorkItemId.parse(workItemId), runId(runId), reason));
     }
 
     /**
@@ -150,7 +175,16 @@ public class DeliveryWorkflow {
                     step("requestRun", () -> requestRun(id, stage, newRun));
                 }
             }
-            case Action.Complete _ -> step("complete", () -> workItems.complete(id, run));
+            case Action.Complete _ -> {
+                // Read in a step: a repeated workflow decides the same, whatever the configuration says by then.
+                var repository = workItems.find(id).orElseThrow().repository();
+                boolean delivers = dbos.runStep(() -> changeDelivery.delivers(repository), options("findDelivery"));
+                if (delivers) {
+                    step("awaitDelivery", () -> workItems.awaitDelivery(id, run));
+                } else {
+                    step("complete", () -> workItems.complete(id, run));
+                }
+            }
             case Action.Block(var reason) -> step("block", () -> workItems.block(id, run, reason));
         }
     }

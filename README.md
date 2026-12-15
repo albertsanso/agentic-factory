@@ -1,6 +1,6 @@
 # Agentic software factory
 
-First slice of the factory described in [project structure and modules](docs/requirements/project-structure-and-modules.md). An intent goes through the outbox and durable DBOS workflows to two agents, a Coder and a Tester. They work on a Git repository inside a sandbox, and the result is a patch that you can review and apply. A change that is risky enough first waits for people to [approve it](#gates-and-approvals).
+First slice of the factory described in [project structure and modules](docs/requirements/project-structure-and-modules.md). An intent goes through the outbox and durable DBOS workflows to two agents, a Coder and a Tester. They work on a Git repository inside a sandbox, and the result is a patch that you can review and apply. A change that is risky enough first waits for people to [approve it](#gates-and-approvals). For a repository on GitHub, the approved change also becomes a [pull request](#pull-requests).
 
 | Process | Port | Role |
 | --- | --- | --- |
@@ -10,7 +10,7 @@ First slice of the factory described in [project structure and modules](docs/req
 | Execution | 8083 | The only process that creates sandboxes |
 | Agent worker | none | Claims runs from the control plane and performs them |
 
-The factory never changes your repository: it works on a clone.
+The factory never changes your repository: it works on a clone. Only for a repository that you connect to [GitHub](#pull-requests) it pushes one branch of its own, `asf/<work item>`, and opens a pull request; it never merges.
 
 ## Requirements
 
@@ -171,7 +171,7 @@ Before the first stage has succeeded the answer is 404.
 
 ## Gates and approvals
 
-A stage of a workflow can have a [gate](#change-the-workflow). In the shipped `simple@1.1.0` it is after the Tester: at [tier](#risk-tiers) 2 a change waits for a `code-owner`, at tier 3 also for `security`, and below tier 2 the work item is `DONE` without a person. While it waits its status is `AWAITING_APPROVAL`, and nothing runs. Keep the gate after the last stage that changes code: nothing asks again about what a later stage changes.
+A stage of a workflow can have a [gate](#change-the-workflow). In the shipped `simple@1.1.0` it is after the Tester: at [tier](#risk-tiers) 2 a change waits for a `code-owner`, at tier 3 also for `security`, and below tier 2 the work item goes on without a person: it is `DONE`, or for a repository with [pull requests](#pull-requests) it is `DELIVERING` first. While it waits its status is `AWAITING_APPROVAL`, and nothing runs. Keep the gate after the last stage that changes code: nothing asks again about what a later stage changes.
 
 **To work without gates**, do not deploy `config/workflows/simple-1.1.0.yaml`. New work then follows `simple@1.0.0` and ends without approval.
 
@@ -385,6 +385,63 @@ export JAVA_TOOL_OPTIONS="-Djavax.net.ssl.trustStore=$PWD/asf-truststore -Djavax
 
 `curl` needs the authority too, with `--cacert ca.crt`.
 
+## Pull requests
+
+When the last stage and its [gate](#gates-and-approvals) have passed, the control plane can push the change to GitHub and open one pull request, instead of leaving you the patch. It is on for a repository when its entry in `config/repositories.yaml` has `github`:
+
+```yaml
+asf:
+  sandbox:
+    repositories:
+      my-service:
+        url: https://github.com/acme/my-service.git
+        github: acme/my-service
+        base: main
+```
+
+`github` is the owner and the name; `base` is the branch that the pull request targets, and the default branch of the repository if you leave it out. The branch of the factory starts at the commit that the sandbox cloned, which is the commit in `X-Base-Commit` of the patch. A repository without `github` ends as before, `DONE` with a patch.
+
+**Create the GitHub App.** Only the control plane gets credentials, and they are short-lived:
+
+1. Create a GitHub App for your account or organisation, with exactly two repository permissions: *Contents: read and write* and *Pull requests: read and write*. Nothing else, and no webhook.
+2. Install it only on the repositories that you list with `github`.
+3. Download its private key (PEM) and put it where only the control plane can read it, such as `chmod 600`. Set `ASF_GITHUB_APP_ID` and `ASF_GITHUB_APP_KEY_FILE` for the control plane, and `ASF_PUBLIC_URL` for the link in the description. The control plane does not start with `github` and no valid App, and says which setting is missing.
+4. Protect the default branch of each repository, so that nothing can be merged without a review. The App cannot merge, and the factory never does.
+
+For each delivery the control plane signs a token of the App, trades it for an installation token that is limited to that one repository, and pushes with it. The token lasts an hour at most, reaches Git only in its environment, and is never in a command line, a file, a log or the sandbox. Agents never see it.
+
+**What people see.** The branch is `asf/<work item id>`. It has one commit, by `asf[bot]`, whose message is the first line of the intent and the work item as a trailer, on top of that commit; its tree is the change that the control plane collected from the sandbox, the same that `/work-items/<id>/changes` gives. The pull request has the intent, the risk tier and its reasons, who approved the change and with which role, and the reports of the agents. What the agents wrote is put in code spans, so that a mention, an issue number or a closing keyword in it does nothing. The description is cut at the limit of GitHub.
+
+While the control plane pushes and opens it, the work item is `DELIVERING`. Then it is `DONE`, and:
+
+```bash
+curl -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/work-items/<id>/pull-request
+```
+
+<!-- example: GET /work-items/{id}/pull-request -->
+```json
+{
+  "status": "OPEN",
+  "number": 42,
+  "url": "https://github.com/acme/my-service/pull/42",
+  "branch": "asf/7c9e6679-7425-40de-944b-e07fc1f90ae7",
+  "commit": "9f2c4a0d6a1f3e7b8c5d2e1f0a9b8c7d6e5f4a3b",
+  "reason": null
+}
+```
+
+The answer is 404 for work that was never delivered, such as work on a repository without `github`. `status` is `REQUESTED` while it is being made, `OPEN`, `FAILED` with a `reason`, `EMPTY` when the change had nothing to deliver (the work item is `DONE` without a pull request), or `WITHDRAWN` after a cancel.
+
+**When it fails.** A failure that repeating can fix, such as GitHub being down or slow, is retried by itself with growing delays; the work item stays `DELIVERING`. One that repeating cannot fix, such as a key that GitHub refuses, a repository that the App is not installed on or a change that is not the one that was approved, makes the work item `BLOCKED` with the reason. Fix the cause and [retry](#blocked-paused-and-unwanted-work); it delivers again and finds the branch and the pull request that exist. It is safe to repeat at any point: there is one branch and one open pull request for a work item.
+
+**Cancel** a work item that is `DELIVERING` to stop the delivery, and to close its pull request and remove its branch if they were made already. A work item that is `DONE` cannot be cancelled, and nothing else closes or merges a pull request: when people merge or close it on GitHub, the factory does not follow.
+
+**Upgrade and going back.** To a release with pull requests, let the old control plane [finish its open workflows](#open-workflows), as `dbos.application.version` changes, and then replace it. Without `github` in `config/repositories.yaml` nothing changes. To start, add `github` and `base` to a repository, and the App settings above to the control plane. To go back, no work item may be `DELIVERING`; this must count 0. Then finish the open workflows again and replace the control plane. The old release ignores what was added to the database, and the branches and pull requests that exist stay on GitHub.
+
+```bash
+podman exec asf-db psql -U asf -d asf -c "select count(*) from work_management.work_item where status = 'DELIVERING'"
+```
+
 ## Run
 
 Create the [keys and a user](#keys-and-users) first. Run these from the repository root, each process in its own terminal.
@@ -448,7 +505,7 @@ Get the result as a patch, with the commit it applies to in the `X-Base-Commit` 
 curl -i -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/work-items/<id>/changes
 ```
 
-Review it before you apply it with `git apply`: an agent wrote it. Unless the work item passed a gate and is `DONE`, no person has approved it. The agents' reports are in the database:
+Review it before you apply it with `git apply`: an agent wrote it. Unless the work item passed a gate and is `DONE`, no person has approved it. For a repository with [pull requests](#pull-requests), `DONE` also says that the pull request is open. The agents' reports are in the database:
 
 ```bash
 podman exec asf-db psql -U asf -d asf -c "select stage, status, result, output from agent_execution.run order by requested_at"
@@ -584,13 +641,13 @@ curl -i -X POST -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/work-items/
 curl -i -X POST -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/work-items/<id>/resume
 ```
 
-Cancel a work item that is not `DONE`. It cannot be undone:
+Cancel a work item that is not `DONE`; one that is `DELIVERING` can be cancelled too, but not paused or answered. It cannot be undone:
 
 ```bash
 curl -i -X POST -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/work-items/<id>/cancel
 ```
 
-The item is `CANCELLED` at once, and its run follows within a second: the agent's tools stop working, its result is ignored and its sandbox is removed. The worker notices only when it next renews its lease, up to 20 seconds later with the default `ASF_RUN_LEASE`, and may make a few more billed model calls until then. If the execution process is down, the sandbox stays until its lifetime ends.
+The item is `CANCELLED` at once, and its pull request, if there is one, is closed and its branch removed. Its run follows within a second: the agent's tools stop working, its result is ignored and its sandbox is removed. The worker notices only when it next renews its lease, up to 20 seconds later with the default `ASF_RUN_LEASE`, and may make a few more billed model calls until then. If the execution process is down, the sandbox stays until its lifetime ends.
 
 Each of these answers 200 with the work item, 404 for an unknown one, and 409 with its status if that does not allow the action.
 
@@ -678,7 +735,10 @@ Every call is authenticated with [keys and API tokens](#keys-and-users), and the
 | `ASF_LLM_GATEWAY_PORT` | LLM gateway | `8081` | Port |
 | `ASF_TOOL_GATEWAY_PORT`, `ASF_EXECUTION_PORT` | Tool gateway, execution | `8082`, `8083` | Ports |
 | `ASF_CONTAINER_CLI` | Execution | `docker` | `docker` or `podman` |
-| `ASF_REPOSITORIES_FILE` | Execution | `config/repositories.yaml` | The repositories that agents may work on |
+| `ASF_REPOSITORIES_FILE` | Execution, control plane | `config/repositories.yaml` | The repositories that agents may work on; the control plane reads only `github` and `base` |
+| `ASF_GITHUB_APP_ID`, `ASF_GITHUB_APP_KEY_FILE` | Control plane | none | The GitHub App of the [pull requests](#pull-requests) and its private key; needed once a repository has `github` |
+| `ASF_GITHUB_API_URL`, `ASF_GITHUB_URL` | Control plane | `https://api.github.com`, `https://github.com` | Where GitHub is; change them for GitHub Enterprise |
+| `ASF_PUBLIC_URL` | Control plane | none | The address of the factory, for the link in a pull request; without it the pull request names the work item only |
 | `ASF_SANDBOX_MEMORY`, `ASF_SANDBOX_CPUS` | Execution | `4g`, `2` | Limits per sandbox; its files are in memory and count towards the limit |
 | `ASF_MAX_MODEL_CALLS` | Agent worker | `100` | Ends a run that takes too many steps |
 | `ASF_CONTROL_PLANE_URL` | Agent worker, tool gateway, LLM gateway | local port | Where to find the control plane |

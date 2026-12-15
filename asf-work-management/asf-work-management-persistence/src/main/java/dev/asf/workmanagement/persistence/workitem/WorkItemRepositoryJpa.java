@@ -3,9 +3,11 @@ package dev.asf.workmanagement.persistence.workitem;
 import dev.asf.platform.kernel.DomainEvent;
 import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.platform.messaging.Outbox;
+import dev.asf.workmanagement.api.DeliveryRequested;
 import dev.asf.workmanagement.api.IntentReceived;
 import dev.asf.workmanagement.api.StageRequested;
 import dev.asf.workmanagement.api.WorkItemCancelled;
+import dev.asf.workmanagement.core.domain.event.DeliveryRequestedEvent;
 import dev.asf.workmanagement.core.domain.event.IntentReceivedEvent;
 import dev.asf.workmanagement.core.domain.event.StageRequestedEvent;
 import dev.asf.workmanagement.core.domain.event.WorkItemCancelledEvent;
@@ -81,6 +83,7 @@ public class WorkItemRepositoryJpa implements WorkItemRepository {
         return switch (event) {
             case IntentReceivedEvent e -> new IntentReceived(e.workItemId());
             case StageRequestedEvent e -> new StageRequested(e.workItemId(), e.stage(), e.runId());
+            case DeliveryRequestedEvent e -> new DeliveryRequested(e.workItemId(), e.runId());
             case WorkItemCancelledEvent e -> new WorkItemCancelled(e.workItemId());
             default -> throw new IllegalStateException("No published form of " + event.getClass());
         };

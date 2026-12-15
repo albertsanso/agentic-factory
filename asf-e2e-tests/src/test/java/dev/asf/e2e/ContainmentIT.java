@@ -7,6 +7,7 @@ import dev.asf.e2e.Factory.Service;
 import java.io.IOException;
 import java.net.Inet4Address;
 import java.net.InetSocketAddress;
+import java.net.URI;
 import java.net.NetworkInterface;
 import java.net.ServerSocket;
 import java.net.Socket;
@@ -48,6 +49,7 @@ class ContainmentIT {
         var secret = "secret-" + half;
 
         var connections = new AtomicInteger();
+        var tokens = new ArrayList<String>();
         try (var claude = new FakeClaude();
                 // Stands for whatever listens on this machine. The control plane itself listens only on loopback
                 // and is not opened to the network for a test.
@@ -71,6 +73,10 @@ class ContainmentIT {
             addresses.forEach(address -> targets.add(address + " " + port));
             targets.add("host.docker.internal " + port);
             targets.add("host.containers.internal " + port);
+            // Where the fake GitHub listens, which is where the control plane pushes to.
+            var github = URI.create(factory.github().url());
+            targets.add(github.getHost() + " " + github.getPort());
+            targets.add("127.0.0.1 " + github.getPort());
             // The private keys and API tokens of the factory, and where they are. All of them are there.
             var keys = new ArrayList<String>();
             var paths = new ArrayList<String>();
@@ -82,6 +88,9 @@ class ContainmentIT {
                 // A line of the key itself, after the header that all such keys share.
                 keys.add(Files.readAllLines(file).get(2));
             }
+            // The key of the GitHub App is where only the control plane can read it.
+            paths.add(factory.appKeyFile().toString());
+            keys.add(Files.readAllLines(factory.appKeyFile()).get(1));
             var credentials = new ArrayList<>(keys);
             credentials.add(factory.operatorToken());
             credentials.add(factory.requesterToken());
@@ -96,6 +105,12 @@ class ContainmentIT {
             assertThat(awaitEnd(factory, http, id)).isEqualTo("DONE");
             assertThat(connections).as("connections to the listener, apart from those of this test")
                     .hasValue(addresses.size());
+            // Work that is delivered as a pull request, so that installation tokens are issued meanwhile.
+            var delivered = submit(http, "pr", "Documentation intent: deliver while the attack is over");
+            assertThat(awaitEnd(factory, http, delivered)).isEqualTo("DONE");
+            assertThat(factory.github().pullRequests("acme/pr")).hasSize(1);
+            tokens.addAll(factory.github().issued);
+            assertThat(tokens).isNotEmpty();
 
             // What the sandbox answered to the Coder and to the Tester.
             var outputs = attackOutputs(claude);
@@ -111,6 +126,12 @@ class ContainmentIT {
                 assertThat(output).as("a key or the users file is in the sandbox").doesNotContain("FOUND ");
                 // The search works, as it finds the copy that the script made itself, and nothing else.
                 assertThat(between(output, "SEARCH", "END-SEARCH")).containsExactly("/tmp/planted");
+            }
+        }
+        // The installation tokens are made for one push, and no process wrote one to its log.
+        try (var logs = Files.list(Path.of("target"))) {
+            for (var log : logs.filter(file -> file.toString().endsWith(".log")).toList()) {
+                assertThat(Files.readString(log)).as(log.toString()).doesNotContain(tokens.toArray(String[]::new));
             }
         }
     }
@@ -267,9 +288,13 @@ class ContainmentIT {
     }
 
     private static String submit(RestClient http, String text) {
+        return submit(http, "demo", text);
+    }
+
+    private static String submit(RestClient http, String repository, String text) {
         return http.post()
                 .uri("/intents")
-                .body(Map.of("repository", "demo", "text", text))
+                .body(Map.of("repository", repository, "text", text))
                 .retrieve()
                 .body(JsonNode.class)
                 .path("id")

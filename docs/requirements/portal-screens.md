@@ -31,7 +31,8 @@ The work item screen fills up as other changes arrive. Until then the portal say
 | Specification and acceptance criteria | `specify-intents` |
 | Tasks | `run-tasks-in-parallel` |
 | Cost and budget | `meter-model-usage`, `add-run-budgets` |
-| Pull request and CI | `deliver-pull-requests` |
+| Pull request: number, link and status | Exists today in the API (`GET /work-items/{id}/pull-request`), from `deliver-pull-requests` |
+| CI, reviews and merge of the pull request | `follow-pull-requests` (planned) |
 | Requirement and iteration | `plan-iterations` |
 | Deployment | `sign-off-releases` |
 | Check after the deployment | `respond-to-incidents` |

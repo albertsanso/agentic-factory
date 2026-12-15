@@ -3,6 +3,8 @@ package dev.asf.orchestrator.dbos;
 import dev.asf.agentexecution.api.DefectsFound;
 import dev.asf.agentexecution.api.RunCompleted;
 import dev.asf.agentexecution.api.RunFailed;
+import dev.asf.changedelivery.api.DeliveryFailed;
+import dev.asf.changedelivery.api.PullRequestOpened;
 import dev.asf.governance.api.GateDecided;
 import dev.asf.workmanagement.api.IntentReceived;
 import dev.asf.workmanagement.api.StageRequested;
@@ -67,6 +69,16 @@ public class WorkflowStarter {
 
     public void on(UUID eventId, WorkItemCancelled event) {
         start(eventId, id -> delivery.cancelled(id, event.workItemId().toString()));
+    }
+
+    public void on(UUID eventId, PullRequestOpened event) {
+        start(eventId, id -> delivery.delivered(
+                id, event.workItemId().toString(), event.runId().value().toString()));
+    }
+
+    public void on(UUID eventId, DeliveryFailed event) {
+        start(eventId, id -> delivery.deliveryFailed(
+                id, event.workItemId().toString(), event.runId().value().toString(), event.reason()));
     }
 
     private void start(UUID eventId, Consumer<String> workflow) {

@@ -1,10 +1,11 @@
 # asf-governance-adapter-api
 
-Serves `GateApi` to other contexts in the same process.
+Serves `GateApi` and `GateRecords` to other contexts in the same process.
 
 ## Contents
 
 - `GateApiAdapter`: implements `GateApi`
+- `GateRecordsAdapter`: implements `GateRecords`
 
 ## Rules
 

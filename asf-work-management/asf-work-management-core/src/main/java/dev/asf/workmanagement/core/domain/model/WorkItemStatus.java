@@ -6,6 +6,7 @@ public enum WorkItemStatus {
     BLOCKED,
     PAUSED,
     AWAITING_APPROVAL,
+    DELIVERING,
     DONE,
     CANCELLED
 }

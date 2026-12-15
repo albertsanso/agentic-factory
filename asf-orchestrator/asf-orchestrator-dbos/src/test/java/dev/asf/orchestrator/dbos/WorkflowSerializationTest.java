@@ -44,4 +44,13 @@ class WorkflowSerializationTest {
 
         assertEquals(new RiskTier(2), serializer.deserialize(serializer.serialize(new RiskTier(2))));
     }
+
+    /** The results of the steps {@code findDelivery} and {@code awaitDelivery}. */
+    @Test
+    void theAnswersOfTheDeliveryStepsSurviveBeingStored() {
+        var serializer = DBOSJavaSerializer.INSTANCE;
+
+        assertEquals(true, serializer.deserialize(serializer.serialize(true)));
+        assertEquals(false, serializer.deserialize(serializer.serialize(false)));
+    }
 }

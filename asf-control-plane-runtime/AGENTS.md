@@ -12,6 +12,7 @@ Spring Boot process, port 8080: all authoritative state and the orchestrator.
 - `RiskConfiguration`, `RiskFile`: read and check `config/risk.yaml` (`ASF_RISK_FILE`)
 - `SecurityConfiguration`: which service and which role of user may do what
 - `ApiUsers`: reads and checks `ASF_USERS_FILE`, knows the holder of an API token and implements `Approvers`
+- `DeliveryConfiguration`: reads `github` and `base` of `config/repositories.yaml` and the GitHub App settings, builds `SourceHost` and `Workspace`, or a refusing host when no repository has `github`
 - `PlatformConfiguration`: clock, outbox relay, failed events and cleanup with their schedules, JPA scanning, one Flyway history per schema
 
 ## Rules
@@ -22,6 +23,8 @@ Spring Boot process, port 8080: all authoritative state and the orchestrator.
 - Gate endpoints are open to both roles of user; governance asks `Approvers` who may decide which gate.
 - A new endpoint needs a rule in `SecurityConfiguration` and in the table of `FirstSliceTest`; without one it answers 403.
 - A handler that is missing in `BusConfiguration` shows up as a `NullPointerException` when its message is pushed.
+- With `github` on a repository and no valid `ASF_GITHUB_APP_ID` and `ASF_GITHUB_APP_KEY_FILE`, it does not start; the message names the repository and the setting. The key file is read only here.
+- A `DeliveryRequestedEvent` is handled by a subscription that pushes `DeliverChangeCommand` and throws on failure, so that the outbox repeats it.
 - A new database schema must be added to the list in `PlatformConfiguration`.
 - With a missing or invalid risk file it does not start, and the message names the file and the rule.
 - Keep `spring.jpa.open-in-view` off: repositories rely on loading fresh state after they lock a row.
@@ -34,9 +37,9 @@ Spring Boot process, port 8080: all authoritative state and the orchestrator.
 
 ## Dependencies
 
-- Uses: `asf-project-workflow-adapter-api`, `asf-project-workflow-persistence`, `asf-work-management-adapter-api`, `asf-agent-execution-adapter-api`, `asf-work-management-persistence`, `asf-work-management-rest-api`, `asf-agent-execution-persistence`, `asf-agent-execution-rest-api`, `asf-execution-client`, `asf-governance-persistence`, `asf-governance-rest-api`, `asf-governance-adapter-api`, `asf-orchestrator-dbos`, `asf-platform-messaging-rest-api`, `asf-platform-security`, `asf-platform-web`, `asf-agent-execution-client` (test), `asf-governance-client` (test)
+- Uses: `asf-project-workflow-adapter-api`, `asf-project-workflow-persistence`, `asf-work-management-adapter-api`, `asf-agent-execution-adapter-api`, `asf-work-management-persistence`, `asf-work-management-rest-api`, `asf-agent-execution-persistence`, `asf-agent-execution-rest-api`, `asf-execution-client`, `asf-governance-persistence`, `asf-governance-rest-api`, `asf-governance-adapter-api`, `asf-change-delivery-persistence`, `asf-change-delivery-rest-api`, `asf-change-delivery-adapter-api`, `asf-change-delivery-adapter-github`, `asf-orchestrator-dbos`, `asf-platform-messaging-rest-api`, `asf-platform-security`, `asf-platform-web`, `asf-agent-execution-client` (test), `asf-governance-client` (test)
 - Used by: `asf-e2e-tests` (test)
 
 ## Tests
 
-`./mvnw test -pl asf-control-plane-runtime -am` (`FirstSliceTest`: the test plays the agent worker over HTTP; `WorkflowFilesTest`; `RiskFileTest`; `WorkflowPublicationTest`, `OutboxSettingsTest` and `IdentityTest`: starts that must fail; `ApiUsersTest`; all with PostgreSQL in Testcontainers).
+`./mvnw test -pl asf-control-plane-runtime -am` (`FirstSliceTest`: the test plays the agent worker over HTTP; `WorkflowFilesTest`; `RiskFileTest`; `WorkflowPublicationTest`, `OutboxSettingsTest` and `IdentityTest`: starts that must fail; `ApiUsersTest`; `DeliverySettingsTest`: starts that must fail, and a start without the App; all with PostgreSQL in Testcontainers).

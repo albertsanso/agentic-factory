@@ -2,7 +2,7 @@
 
 This file provides guidance to coding agents when working with code in this repository. Add guidance here: [CLAUDE.md](CLAUDE.md) only imports this file.
 
-First slice of an agentic software factory: an intent goes through an outbox and durable DBOS workflows to a Coder and a Tester agent, which change a Git repository inside a sandbox. The result is a patch. Java 25, Maven multi-module, Spring Boot 4, PostgreSQL. [README.md](README.md) says how to run the processes and lists their environment variables.
+First slice of an agentic software factory: an intent goes through an outbox and durable DBOS workflows to a Coder and a Tester agent, which change a Git repository inside a sandbox. The result is a patch, and for a repository on GitHub also a pull request. Java 25, Maven multi-module, Spring Boot 4, PostgreSQL. [README.md](README.md) says how to run the processes and lists their environment variables.
 
 ## Build and test
 
@@ -53,7 +53,7 @@ Processes are separated by trust level:
 
 | Runtime | Only one that |
 | --- | --- |
-| `asf-control-plane-runtime` | holds state (database) and the API users; hosts work management, run records, budgets and the orchestrator |
+| `asf-control-plane-runtime` | holds state (database), the API users and the GitHub App key; hosts work management, run records, budgets, change delivery and the orchestrator |
 | `asf-llm-gateway-runtime` | has model credentials |
 | `asf-tool-gateway-runtime` | gives agents their tools (MCP), checked per role |
 | `asf-execution-runtime` | creates sandboxes |
@@ -70,6 +70,7 @@ Before you change a module, read its `AGENTS.md`, and its parent's. Claude Code 
 | [asf-work-management](asf-work-management/AGENTS.md) | Intents, work items and their lifecycle |
 | [asf-agent-execution](asf-agent-execution/AGENTS.md) | Runs: queue, leases, tokens, collected changes, model usage and cost |
 | [asf-governance](asf-governance/AGENTS.md) | Cost budgets of work items and runs; risk tiers of changes; gates and their decisions |
+| [asf-change-delivery](asf-change-delivery/AGENTS.md) | Pushing an approved change to a branch and opening a pull request |
 | [asf-orchestrator](asf-orchestrator/AGENTS.md) | Stage transitions as durable workflows |
 | [asf-llm-gateway](asf-llm-gateway/AGENTS.md) | The only route to Claude |
 | [asf-tool-gateway](asf-tool-gateway/AGENTS.md) | Agent tools over MCP, checked per role |
@@ -86,7 +87,7 @@ State changes append a `DomainEvent` to the outbox in the same transaction. `Out
 - An event whose delivery fails is retried with growing delays and set aside after 20 attempts, until an operator replays it. Delivered events are removed after a retention period, so do not rely on the outbox for history.
 - Events are matched by simple class name, so renaming an event record strands pending ones.
 - Change `dbos.application.version` only when the steps of a workflow change.
-- Workflow definitions are files in `config/workflows`, one per version. The control plane publishes them at startup; a published version never changes, and a work item keeps the one it started with. The shipped `simple@1.1.0` is `implement` by `coder`, then `test` by `tester`, whose defects return to `implement` for at most 3 rounds, with a gate after `test`: from tier 2 a change waits for approval. `simple@1.0.0`, which has no gate, stays for the work that started with it. A gate waits like a run does: the workflow opens it and ends, and the decision is an event that starts the next one.
+- Workflow definitions are files in `config/workflows`, one per version. The control plane publishes them at startup; a published version never changes, and a work item keeps the one it started with. The shipped `simple@1.1.0` is `implement` by `coder`, then `test` by `tester`, whose defects return to `implement` for at most 3 rounds, with a gate after `test`: from tier 2 a change waits for approval. `simple@1.0.0`, which has no gate, stays for the work that started with it. A gate waits like a run does: the workflow opens it and ends, and the decision is an event that starts the next one. So does delivery: for a repository with `github` in `config/repositories.yaml`, the work item is `DELIVERING` after the last stage and gate, and the control plane pushes the change and opens the pull request outside any workflow (`asf-change-delivery`); the events `PullRequestOpened` and `DeliveryFailed` start the workflows that complete or block the work item. Other repositories end `DONE` at once.
 
 ### Runs and sandboxes
 

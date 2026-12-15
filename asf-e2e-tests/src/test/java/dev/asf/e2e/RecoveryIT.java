@@ -186,6 +186,49 @@ class RecoveryIT {
         }
     }
 
+    @Test
+    void aKillBetweenThePushAndTheOpeningOfThePullRequestStillGivesOnePullRequest() throws Exception {
+        var before = sandboxes(Factory.containerCli());
+
+        try (var claude = new FakeClaude();
+                var factory = factory(claude, "10s")) {
+            try {
+                factory.start();
+                var http = factory.api();
+                var github = factory.github();
+                github.holdReached = new java.util.concurrent.CountDownLatch(1);
+                github.holdRelease = new java.util.concurrent.CountDownLatch(1);
+                var id = http.post()
+                        .uri("/intents")
+                        .body(Map.of("repository", "pr", "text", "Documentation intent: kill while delivering"))
+                        .retrieve()
+                        .body(JsonNode.class)
+                        .path("id")
+                        .asString();
+                assertThat(github.holdReached.await(90, TimeUnit.SECONDS)).isTrue();
+                // The branch is pushed, and the pull request is not there yet.
+                assertThat(github.branch("acme/pr", "asf/" + id)).isNotNull();
+                assertThat(github.pullRequests("acme/pr")).isEmpty();
+
+                factory.kill(Service.CONTROL_PLANE);
+                var release = github.holdRelease;
+                github.holdRelease = null;
+                release.countDown();
+                factory.start(Service.CONTROL_PLANE);
+
+                var item = await().atMost(Duration.ofSeconds(90))
+                        .until(() -> workItems(http, Map.of(id, "")).get(id), RecoveryIT::ended);
+                assertThat(item.path("status").asString()).isEqualTo("DONE");
+                assertThat(github.pullRequests("acme/pr")).hasSize(1);
+                assertThat(github.pullRequests("acme/pr").getFirst().head()).isEqualTo("asf/" + id);
+                assertThat(query(factory, "select status from change_delivery.change_set"))
+                        .containsExactly("OPEN");
+            } finally {
+                removeNewSandboxes(factory, before);
+            }
+        }
+    }
+
     /** Approves every gate and waits until every work item is done or blocked. */
     private static Map<String, JsonNode> approveAndAwaitEnd(
             Factory factory, RestClient http, Map<String, String> items) {

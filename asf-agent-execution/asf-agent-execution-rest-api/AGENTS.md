@@ -8,7 +8,7 @@ HTTP side of the run interfaces, plus the patch download and the usage report.
 - `RunAccessController`: `POST /run-grants`, workspace
 - `ModelCallController`: `PUT /runs/{id}/model-calls/{callId}`
 - `UsageController`: `GET /work-items/{id}/usage`
-- `ChangesController`: `GET /work-items/{id}/changes` with `X-Base-Commit` and `X-Change-Digest`
+- `ChangesController`: `GET /work-items/{id}/changes` with `X-Base-Commit` and `X-Change-Digest`; change delivery pushes this same change
 - `Contract`: translates answers to the types in `api`
 
 ## Rules

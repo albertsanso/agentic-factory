@@ -56,7 +56,7 @@ class BudgetOfAWorkItemTest {
             return id.equals(WORK_ITEM)
                     ? Optional.of(new WorkItemView(
                             id, "demo", "Do it", WorkItemStatus.RECEIVED, null, null, List.of(), 0,
-                            new WorkflowRef("simple", "1.0.0"), "requester"))
+                            new WorkflowRef("simple", "1.0.0"), "requester", false))
                     : Optional.empty();
         }
 
@@ -72,6 +72,11 @@ class BudgetOfAWorkItemTest {
 
         @Override
         public boolean awaitApproval(WorkItemId id, RunId runId) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public boolean awaitDelivery(WorkItemId id, RunId runId) {
             throw new UnsupportedOperationException();
         }
 
