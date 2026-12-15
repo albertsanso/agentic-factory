@@ -2,51 +2,105 @@
 
 ## Purpose
 
-Brings the agents' work into the team's normal review and CI process.
+Brings the agents' work into the team's normal review process as a pull request.
 
 ## ADDED Requirements
 
 ### Requirement: Finished work becomes a pull request
 
-The system SHALL open one pull request per work item, with a summary, the checks that ran and a link to the work item.
+The system SHALL deliver a work item whose last stage, and that stage's gate if it has one, has passed, if its repository is configured for pull requests. To deliver it, the system SHALL push the collected change to a branch of its own and open one pull request against the base branch of the repository. The work item SHALL be done only once the pull request is open, and SHALL show it.
 
-#### Scenario: Retry
+#### Scenario: Delivered
 
-- **WHEN** opening the pull request is repeated after a crash
-- **THEN** there is still exactly one pull request
+- **WHEN** the last stage of a work item succeeds, or its gate is approved, and the repository is configured for pull requests
+- **THEN** a branch for the work item holds one commit on the base commit with exactly the collected change, a pull request from it is open, and the work item is done
 
-### Requirement: CI results return to the workflow
+#### Scenario: Repository without pull requests
 
-The system SHALL return failed CI checks to the Coder within the limit for rework rounds.
+- **WHEN** the last stage of a work item succeeds and its repository is not configured for pull requests
+- **THEN** the work item is done with the patch only, as before
 
-#### Scenario: Red build
+#### Scenario: Retry after a crash
 
-- **WHEN** a required check fails
-- **THEN** the Coder receives the failed check and its log
+- **WHEN** pushing or opening the pull request is repeated after a crash, or the same event is processed twice
+- **THEN** there is still exactly one branch and one pull request for the work item
 
-### Requirement: Conflicts are handled
+#### Scenario: Nothing changed
 
-The system SHALL bring a change up to date when the target branch has moved and the change no longer applies.
+- **WHEN** the collected change of a finished work item is empty
+- **THEN** no branch or pull request is created, and the work item is done and shows that nothing changed
 
-#### Scenario: Conflict
+#### Scenario: Look up the pull request
 
-- **WHEN** the change conflicts with the target branch
-- **THEN** an agent resolves it and verification runs again, or the work item is blocked
+- **WHEN** a person asks for the pull request of a work item
+- **THEN** they get its status, number, address, branch and commit, or a not-found answer before delivery started
 
-### Requirement: Authors of commits do not approve
+### Requirement: What is delivered is what was approved
 
-The system SHALL refuse a decision at a gate by a user who authored a commit of the change.
+The system SHALL deliver the change with the same digest as the one collected from the sandbox and decided at the gate, on the commit that the agents started from.
 
-#### Scenario: Own commit
+#### Scenario: Patch differs
 
-- **WHEN** a user with the required role approves a change that holds a commit of theirs
-- **THEN** the decision is refused
+- **WHEN** the change found at delivery has another digest than the one requested
+- **THEN** nothing is pushed and the work item is blocked with that reason
+
+#### Scenario: Base commit unknown to the platform
+
+- **WHEN** the base commit of the change does not exist in the repository on the platform
+- **THEN** nothing is pushed and the work item is blocked with that reason
+
+### Requirement: Pull requests describe the work
+
+The system SHALL give each pull request a title from the intent and a description with the intent, the risk tier and its reasons, the decisions at gates with their approvers, the latest report of each stage marked as written by an agent, and the work item.
+
+#### Scenario: Report with mentions
+
+- **WHEN** an agent's report names a user with `@`, an issue with `#`, or contains a keyword that closes an issue
+- **THEN** the description shows the text, and the platform notifies nobody and closes nothing because of it
+
+### Requirement: Failed deliveries block the work
+
+The system SHALL block a work item, with the reason, when delivery fails in a way that a repetition cannot fix. It SHALL retry failures that may pass, such as an unavailable platform, without blocking.
+
+#### Scenario: App not installed
+
+- **WHEN** the platform refuses access to the repository
+- **THEN** the work item is blocked with a reason that names the repository and the missing access
+
+#### Scenario: Platform unavailable
+
+- **WHEN** the platform does not answer or answers with a server error
+- **THEN** delivery is tried again later and the work item stays in delivery
+
+### Requirement: The system does not merge
+
+The system SHALL change no branch other than the branch of the work item, and SHALL NOT merge pull requests.
+
+#### Scenario: Push
+
+- **WHEN** a work item is delivered
+- **THEN** only the branch of the work item has changed in the repository
 
 ### Requirement: Credentials are short-lived
 
-The system SHALL use credentials limited to one repository that expire within an hour, and SHALL keep them out of sandboxes and prompts.
+The system SHALL use credentials that are limited to one repository and to pushing and pull requests, and that expire within an hour. It SHALL keep them out of sandboxes, prompts, logs, error messages, URLs and files.
 
 #### Scenario: Push
 
 - **WHEN** a branch is pushed
-- **THEN** the credential is used outside the sandbox only
+- **THEN** the credential is used outside the sandbox only, and appears neither in the arguments of a process nor in a file of the workspace
+
+#### Scenario: Other repository
+
+- **WHEN** a credential issued for one repository is used for another
+- **THEN** the platform refuses it
+
+#### Scenario: Error from the platform
+
+- **WHEN** Git or the platform fails with a message that contains the credential
+- **THEN** neither the log nor the reason of the work item contains it
+
+#### Scenario: Missing App settings
+
+- **WHEN** a repository is configured for pull requests and the credentials of the App are missing or unreadable
+- **THEN** the control plane does not start, and names what is missing
