@@ -22,8 +22,8 @@ The system SHALL read workflow definitions with stages, agent roles and limits f
 
 #### Scenario: Unchanged process
 
-- **WHEN** the system runs with the definition that ships with it
-- **THEN** the Coder implements, the Tester verifies, and defects return to the Coder for at most 3 rounds
+- **WHEN** the system runs with the definitions that ship with it
+- **THEN** the Coder implements, the Tester verifies, defects return to the Coder for at most 3 rounds, and a code owner approves the result from tier 2 on, together with security at tier 3
 
 ### Requirement: New work uses the highest version
 
@@ -46,7 +46,7 @@ The system SHALL start new work items with the highest version of the configured
 
 ### Requirement: Invalid definitions are rejected
 
-The system SHALL NOT start with an invalid definition, and SHALL name the file and, if one is concerned, the stage. A definition is invalid if it names an unknown agent role, repeats a stage, has no stages, returns defects to a stage that is not earlier, or has a malformed name, version or limit. It SHALL publish none of the definitions then.
+The system SHALL NOT start with an invalid definition, and SHALL name the file and, if one is concerned, the stage. A definition is invalid if it names an unknown agent role, repeats a stage, has no stages, returns defects to a stage that is not earlier, has a gate without approvers or with a malformed role or tier, returns requested changes to a later or unknown stage, or has a malformed name, version or limit. It SHALL publish none of the definitions then.
 
 #### Scenario: Unknown role
 
@@ -57,6 +57,16 @@ The system SHALL NOT start with an invalid definition, and SHALL name the file a
 
 - **WHEN** a definition uses the same stage ID twice
 - **THEN** it is rejected with the file and the stage
+
+#### Scenario: Gate that returns forward
+
+- **WHEN** a gate returns requested changes to a stage after its own
+- **THEN** the definition is rejected with the file and the stage
+
+#### Scenario: Gate without approvers
+
+- **WHEN** a gate names no approver role
+- **THEN** the definition is rejected with the file and the stage
 
 #### Scenario: Valid and invalid files together
 
@@ -69,7 +79,7 @@ The system SHALL reject a definition with a setting that it does not support, so
 
 #### Scenario: Gate that is not supported
 
-- **WHEN** a stage of a definition asks for a human gate, which the system cannot open yet
+- **WHEN** a gate of a definition has a setting that the system does not know, such as one that switches off the separation of duties
 - **THEN** the definition is rejected with the file, the stage and the setting
 
 ### Requirement: Published versions do not change
@@ -78,7 +88,7 @@ The system SHALL reject a definition that reuses a published version with differ
 
 #### Scenario: Changed content
 
-- **WHEN** the stages, roles or limits of a published version are changed in its file
+- **WHEN** the stages, roles, limits or gates of a published version are changed in its file
 - **THEN** the system does not start, and says that this version is published and a change needs a new one
 
 #### Scenario: Same content
@@ -123,3 +133,22 @@ The system SHALL show the name and version of the workflow with each work item.
 
 - **WHEN** a person reads a work item that started with version 1.0.0 of the workflow `simple`
 - **THEN** the answer contains `simple@1.0.0`, also after a newer version was published
+
+### Requirement: Stages can have a gate
+
+The system SHALL let a definition set a gate after a stage, with the approver roles, the lowest tier from which each is required, and the stage to which requested changes return.
+
+#### Scenario: Role from a tier on
+
+- **WHEN** a gate requires `code-owner` from tier 2 and `security` from tier 3 on
+- **THEN** tier 1 asks nobody, tier 2 asks the code owner, and tier 3 asks both
+
+#### Scenario: Process without approvals
+
+- **WHEN** the highest version of the configured workflow has no gate
+- **THEN** new work finishes without asking a person
+
+#### Scenario: Role that nobody has
+
+- **WHEN** the system starts with a gate for a role that no API user has
+- **THEN** it starts, and its log names the workflow, the stage and the role

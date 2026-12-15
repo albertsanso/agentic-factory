@@ -37,7 +37,7 @@ The system SHALL start the implementation stage again with the findings when ver
 
 ### Requirement: Rework rounds are limited
 
-The system SHALL limit the number of rework rounds to the maximum in the workflow definition. One round is one return to implementation. Rounds SHALL be counted from the start of the work item, or from the last time a person answered or retried it.
+The system SHALL limit the number of rework rounds to the maximum in the workflow definition. One round is one return to implementation because of defects. Rounds SHALL be counted from the start of the work item, or from the last time a person answered it, retried it or requested changes at a gate.
 
 #### Scenario: Rounds used up
 
@@ -48,6 +48,11 @@ The system SHALL limit the number of rework rounds to the maximum in the workflo
 
 - **WHEN** a person answers or retries a work item whose rounds are used up
 - **THEN** verification runs again, and if it still finds defects, the Coder runs again with the findings and the answer, for up to the full number of rounds
+
+#### Scenario: Person requests changes
+
+- **WHEN** an approver requests changes after the work item has used rounds
+- **THEN** that return counts as no round, and the full number of rounds is allowed again
 
 #### Scenario: Repeated event
 
