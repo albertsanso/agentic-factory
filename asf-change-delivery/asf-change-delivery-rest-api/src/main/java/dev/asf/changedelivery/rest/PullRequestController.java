@@ -3,6 +3,8 @@ package dev.asf.changedelivery.rest;
 import dev.asf.changedelivery.core.PullRequestDetails;
 import dev.asf.changedelivery.core.application.findpullrequest.FindPullRequestQuery;
 import dev.asf.platform.kernel.WorkItemId;
+import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import org.albertsanso.commons.query.DomainQueryResponse;
 import org.albertsanso.commons.query.QueryBus;
@@ -35,10 +37,34 @@ public class PullRequestController {
                 details.url(),
                 details.branch(),
                 details.commit(),
-                details.reason());
+                details.reason(),
+                details.mergeCommit(),
+                details.checkedAt(),
+                details.feedback().stream()
+                        .map(feedback -> new FeedbackResponse(
+                                feedback.kinds().stream().map(Enum::name).toList(),
+                                feedback.at(),
+                                feedback.summary(),
+                                feedback.countsAsRound()))
+                        .toList());
     }
 
-    /** {@code number} and {@code url} are null without a pull request; {@code reason} unless delivery failed. */
+    /**
+     * {@code number} and {@code url} are null without a pull request; {@code reason} unless delivery failed;
+     * {@code commit} is the latest head that the factory saw; {@code mergeCommit} is set once people merged it,
+     * {@code checkedAt} once the platform was looked at. {@code feedback} is what went back to the agents.
+     */
     public record PullRequestResponse(
-            String status, Integer number, String url, String branch, String commit, String reason) {}
+            String status,
+            Integer number,
+            String url,
+            String branch,
+            String commit,
+            String reason,
+            String mergeCommit,
+            Instant checkedAt,
+            List<FeedbackResponse> feedback) {}
+
+    /** {@code summary} is the first 500 characters of what the agents were given. */
+    public record FeedbackResponse(List<String> kinds, Instant at, String summary, boolean countsAsRound) {}
 }

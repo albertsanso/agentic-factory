@@ -151,6 +151,11 @@ class RecordModelCallCommandHandlerTest {
         }
 
         @Override
+        public void importChange(WorkItemId workItemId, java.util.UUID importId, RunChanges changes) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
         public Optional<RunChanges> changes(WorkItemId workItemId) {
             throw new UnsupportedOperationException();
         }

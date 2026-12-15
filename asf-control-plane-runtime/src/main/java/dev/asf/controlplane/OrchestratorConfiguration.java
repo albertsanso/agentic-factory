@@ -3,6 +3,9 @@ package dev.asf.controlplane;
 import dev.asf.agentexecution.api.DefectsFound;
 import dev.asf.changedelivery.api.ChangeDeliveryApi;
 import dev.asf.changedelivery.api.DeliveryFailed;
+import dev.asf.changedelivery.api.PullRequestClosed;
+import dev.asf.changedelivery.api.PullRequestFeedback;
+import dev.asf.changedelivery.api.PullRequestMerged;
 import dev.asf.changedelivery.api.PullRequestOpened;
 import dev.asf.changedelivery.core.application.deliverchange.DeliverChangeCommand;
 import dev.asf.agentexecution.api.RunApi;
@@ -83,6 +86,21 @@ class OrchestratorConfiguration {
     @Bean
     Subscription<PullRequestOpened> onPullRequestOpened(WorkflowStarter starter) {
         return new Subscription<>(PullRequestOpened.class, starter::on);
+    }
+
+    @Bean
+    Subscription<PullRequestFeedback> onPullRequestFeedback(WorkflowStarter starter) {
+        return new Subscription<>(PullRequestFeedback.class, starter::on);
+    }
+
+    @Bean
+    Subscription<PullRequestMerged> onPullRequestMerged(WorkflowStarter starter) {
+        return new Subscription<>(PullRequestMerged.class, starter::on);
+    }
+
+    @Bean
+    Subscription<PullRequestClosed> onPullRequestClosed(WorkflowStarter starter) {
+        return new Subscription<>(PullRequestClosed.class, starter::on);
     }
 
     @Bean

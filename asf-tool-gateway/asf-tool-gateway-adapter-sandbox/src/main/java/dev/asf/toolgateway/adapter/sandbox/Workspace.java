@@ -29,7 +29,7 @@ public class Workspace {
         if (!grant.workspaceOpened()) {
             var start = grant.start();
             sandboxes.create(new SandboxSpec(
-                    id, grant.repository(), start == null ? null : new ChangeSet(start.baseCommit(), start.patch())));
+                    id, grant.repository(), start == null ? null : new ChangeSet(start.baseCommit(), start.patch(), start.threeWay())));
             if (!runs.openWorkspace(grant.runId(), grant.attempt())) {
                 sandboxes.destroy(id);
                 throw new SandboxException(Reason.LOST, "The run has ended or moved to another worker");

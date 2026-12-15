@@ -85,7 +85,8 @@ public class WorkItemController {
                 workItem.stage(),
                 workItem.blockedReason(),
                 workItem.workflow().toString(),
-                workItem.delivering());
+                workItem.delivering(),
+                workItem.inReview());
     }
 
     @PostMapping("/work-items/{id}/answer")
@@ -157,5 +158,6 @@ public class WorkItemController {
             String stage,
             String blockedReason,
             String workflow,
-            boolean delivering) {}
+            boolean delivering,
+            boolean inReview) {}
 }

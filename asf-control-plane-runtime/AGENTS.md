@@ -11,8 +11,9 @@ Spring Boot process, port 8080: all authoritative state and the orchestrator.
 - `WorkflowConfiguration`, `WorkflowFiles`: read `config/workflows` and the role names of `config/agents`, and publish new versions; warn about approver roles that no user has
 - `RiskConfiguration`, `RiskFile`: read and check `config/risk.yaml` (`ASF_RISK_FILE`)
 - `SecurityConfiguration`: which service and which role of user may do what
-- `ApiUsers`: reads and checks `ASF_USERS_FILE`, knows the holder of an API token and implements `Approvers`
-- `DeliveryConfiguration`: reads `github` and `base` of `config/repositories.yaml` and the GitHub App settings, builds `SourceHost` and `Workspace`, or a refusing host when no repository has `github`
+- `ApiUsers`: reads and checks `ASF_USERS_FILE` (also the optional `github` login of a user), knows the holder of an API token and implements `Approvers`
+- `PullRequestPoller`: the scheduler that checks every followed pull request every `ASF_GITHUB_POLL_INTERVAL`, one command each, and goes on when one fails
+- `DeliveryConfiguration`: reads `github`, `base` and `checks` of `config/repositories.yaml` and the GitHub App settings, builds `SourceHost` and `Workspace`, or a refusing host when no repository has `github`
 - `PlatformConfiguration`: clock, outbox relay, failed events and cleanup with their schedules, JPA scanning, one Flyway history per schema
 
 ## Rules
@@ -25,6 +26,7 @@ Spring Boot process, port 8080: all authoritative state and the orchestrator.
 - A handler that is missing in `BusConfiguration` shows up as a `NullPointerException` when its message is pushed.
 - With `github` on a repository and no valid `ASF_GITHUB_APP_ID` and `ASF_GITHUB_APP_KEY_FILE`, it does not start; the message names the repository and the setting. The key file is read only here.
 - A `DeliveryRequestedEvent` is handled by a subscription that pushes `DeliverChangeCommand` and throws on failure, so that the outbox repeats it.
+- `ASF_GITHUB_POLL_INTERVAL` under 30 seconds, and a `checks` that is not a list of names, stop the start and name the setting. `ASF_FEEDBACK_MAX_CHARS` limits one round of feedback.
 - A new database schema must be added to the list in `PlatformConfiguration`.
 - With a missing or invalid risk file it does not start, and the message names the file and the rule.
 - Keep `spring.jpa.open-in-view` off: repositories rely on loading fresh state after they lock a row.
@@ -42,4 +44,4 @@ Spring Boot process, port 8080: all authoritative state and the orchestrator.
 
 ## Tests
 
-`./mvnw test -pl asf-control-plane-runtime -am` (`FirstSliceTest`: the test plays the agent worker over HTTP; `WorkflowFilesTest`; `RiskFileTest`; `WorkflowPublicationTest`, `OutboxSettingsTest` and `IdentityTest`: starts that must fail; `ApiUsersTest`; `DeliverySettingsTest`: starts that must fail, and a start without the App; all with PostgreSQL in Testcontainers).
+`./mvnw test -pl asf-control-plane-runtime -am` (`FirstSliceTest`: the test plays the agent worker over HTTP; `WorkflowFilesTest`; `RiskFileTest`; `WorkflowPublicationTest`, `OutboxSettingsTest` and `IdentityTest`: starts that must fail; `ApiUsersTest`; `DeliverySettingsTest`: starts that must fail, and a start without the App; `DeliveryTargetsTest`: the checks of a repository; all with PostgreSQL in Testcontainers).

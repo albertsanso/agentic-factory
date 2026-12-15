@@ -11,7 +11,13 @@ public record Clarification(String stage, String question, String answer, Kind k
 
     public enum Kind {
         ANSWER,
-        REQUESTED_CHANGE
+        REQUESTED_CHANGE,
+        /** Changes requested in a review of the pull request: the words of a person. */
+        REVIEW,
+        /** Failed checks of the pull request: output of a machine. */
+        CHECKS,
+        /** Files that conflict with the base branch. */
+        CONFLICT
     }
 
     public Clarification {
@@ -29,5 +35,10 @@ public record Clarification(String stage, String question, String answer, Kind k
 
     public static Clarification requestedChange(String stage, String comment) {
         return new Clarification(stage, "", comment, Kind.REQUESTED_CHANGE);
+    }
+
+    /** Feedback from the pull request of the change that the run of {@code stage} produced. */
+    public static Clarification feedback(String stage, Kind kind, String text) {
+        return new Clarification(stage, "", text, kind);
     }
 }

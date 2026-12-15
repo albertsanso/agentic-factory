@@ -51,7 +51,7 @@ public class SandboxController {
         push(new CreateSandboxCommand(
                 new SandboxKey(spec.id().runId(), spec.id().attempt()),
                 spec.repository(),
-                start == null ? null : new Changes(start.baseCommit(), start.patch())));
+                start == null ? null : new Changes(start.baseCommit(), start.patch(), start.threeWay())));
     }
 
     @PostMapping("/{runId}/{attempt}/commands")

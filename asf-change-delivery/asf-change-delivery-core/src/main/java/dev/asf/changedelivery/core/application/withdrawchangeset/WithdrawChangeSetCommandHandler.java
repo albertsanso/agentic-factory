@@ -1,6 +1,7 @@
 package dev.asf.changedelivery.core.application.withdrawchangeset;
 
 import dev.asf.changedelivery.core.DeliveryRefused;
+import dev.asf.changedelivery.core.Withdrawal;
 import dev.asf.changedelivery.core.domain.model.ChangeSet;
 import dev.asf.changedelivery.core.domain.model.ChangeSetStatus;
 import dev.asf.changedelivery.core.domain.port.ChangeSetRepository;
@@ -35,7 +36,7 @@ public class WithdrawChangeSetCommandHandler extends DomainCommandHandler<Withdr
             targets.find(changeSet.repository()).ifPresent(target -> {
                 try {
                     var credential = host.credential(target.github());
-                    host.withdraw(credential, target.github(), changeSet.branch());
+                    Withdrawal.withdraw(host, credential, target.github(), changeSet);
                 } catch (DeliveryRefused e) {
                     // Without access nothing more can be done, and the work item is cancelled in any case.
                 }

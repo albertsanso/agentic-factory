@@ -39,7 +39,7 @@ final class FakeGitHub implements AutoCloseable {
     /** What reached the fake, with the kind of credential it carried and never the credential. */
     record Request(String method, String path, String credential) {}
 
-    private record Token(String repository, Instant expires) {}
+    private record Token(String repository, Instant expires, boolean reads) {}
 
     record PullRequest(int number, String head, String base, String title, String body, String state, String url) {}
 
@@ -61,8 +61,34 @@ final class FakeGitHub implements AutoCloseable {
     volatile java.util.concurrent.CountDownLatch holdRelease;
     /** Counted down when a request to open a pull request is held. */
     volatile java.util.concurrent.CountDownLatch holdReached;
+    /**
+     * While set, the next push of a branch is applied, and its answer waits for this, and is then dropped: the
+     * caller does not know that the branch has changed.
+     */
+    volatile java.util.concurrent.CountDownLatch holdPushRelease;
+    /** Counted down when a push is held. */
+    volatile java.util.concurrent.CountDownLatch holdPushReached;
     /** Whether the next tokens are already expired. */
     volatile boolean issueExpired;
+    /** Whether the installation has accepted the permissions to read checks, statuses and logs. */
+    volatile boolean acceptReadPermissions = true;
+    /** How many requests were answered with 304, because the caller had the answer already. */
+    final AtomicInteger notModified = new AtomicInteger();
+
+    /** A review of a pull request, as the platform lists it. */
+    record Review(long id, String login, String state, String body, List<Comment> comments) {}
+
+    record Comment(String path, int line, String body) {}
+
+    /** A check run (or a status, with {@code app} not {@code github-actions}) of a commit. */
+    record Check(long id, String name, String status, String conclusion, String summary, String log) {}
+
+    private final Map<String, List<Review>> reviews = new ConcurrentHashMap<>();
+    private final Map<String, List<Check>> checks = new ConcurrentHashMap<>();
+    private final Map<String, java.util.Set<String>> writers = new ConcurrentHashMap<>();
+    private final Map<String, String> merges = new ConcurrentHashMap<>();
+    private final Map<Long, String> logs = new ConcurrentHashMap<>();
+    private final AtomicInteger ids = new AtomicInteger(1000);
 
     FakeGitHub(Path root, String appId, PublicKey appKey) throws IOException {
         this.root = Files.createDirectories(root);
@@ -189,6 +215,16 @@ final class FakeGitHub implements AutoCloseable {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
+        var heldPush = holdPushRelease;
+        if (heldPush != null && exchange.getRequestMethod().equals("POST") && path.endsWith("/git-receive-pack")) {
+            holdPushReached.countDown();
+            try {
+                heldPush.await(60, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            throw new IOException("Dropped on purpose");
+        }
         var separator = indexOf(output, "\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
         var status = 200;
         if (separator < 0) {
@@ -265,6 +301,12 @@ final class FakeGitHub implements AutoCloseable {
         var bearer = authorization != null && authorization.startsWith("Bearer ")
                 ? authorization.substring(7)
                 : null;
+        if (path.startsWith("/blob/") && method.equals("GET")) {
+            // The signed address of a log: it takes no credential.
+            var text = logs.get(Long.parseLong(path.substring("/blob/".length())));
+            reply(exchange, text == null ? 404 : 200, text == null ? new byte[0] : text.getBytes(StandardCharsets.UTF_8), "text/plain");
+            return;
+        }
         if (bearer == null) {
             message(exchange, 401, "Requires authentication");
             return;
@@ -286,17 +328,26 @@ final class FakeGitHub implements AutoCloseable {
             var request = json.readTree(body);
             var repositories = request.path("repositories");
             var permissions = request.path("permissions");
-            if (repositories.size() != 1 || permissions.size() != 2
+            var reads = permissions.size() == 5
+                    && permissions.path("checks").asString().equals("read")
+                    && permissions.path("statuses").asString().equals("read")
+                    && permissions.path("actions").asString().equals("read");
+            if (repositories.size() != 1 || (permissions.size() != 2 && !reads)
                     || !permissions.path("contents").asString().equals("write")
                     || !permissions.path("pull_requests").asString().equals("write")) {
-                message(exchange, 422, "The token must be for one repository with contents and pull_requests");
+                message(exchange, 422, "The token must be for one repository with contents and pull_requests, "
+                        + "and may read checks, statuses and actions");
+                return;
+            }
+            if (reads && !acceptReadPermissions) {
+                message(exchange, 422, "The permissions requested are not granted to this installation.");
                 return;
             }
             // The owner is the one that the installation belongs to.
             var repository = issueForRepository != null ? issueForRepository : "acme/" + repositories.get(0).asString();
             var token = "ghs_" + UUID.randomUUID().toString().replace("-", "") + tokenCount.incrementAndGet();
             var expires = issueExpired ? Instant.now().minusSeconds(60) : Instant.now().plusSeconds(3600);
-            tokens.put(token, new Token(repository, expires));
+            tokens.put(token, new Token(repository, expires, reads));
             issued.add(token);
             send(exchange, 201, Map.of("token", token, "expires_at", expires.toString()));
             return;
@@ -330,6 +381,44 @@ final class FakeGitHub implements AutoCloseable {
             send(exchange, 200, found);
         } else if (rest.equals("/pulls") && method.equals("POST")) {
             open(exchange, repository, json.readTree(body));
+        } else if (rest.matches("/pulls/\\d+") && method.equals("GET")) {
+            pull(exchange, repository, Integer.parseInt(rest.substring("/pulls/".length())));
+        } else if (rest.matches("/pulls/\\d+/commits") && method.equals("GET")) {
+            commits(exchange, repository, Integer.parseInt(rest.split("/")[2]), query);
+        } else if (rest.matches("/pulls/\\d+/reviews") && method.equals("GET")) {
+            reviews(exchange, repository, Integer.parseInt(rest.split("/")[2]), query);
+        } else if (rest.matches("/pulls/\\d+/reviews/\\d+/comments") && method.equals("GET")) {
+            comments(exchange, repository, Integer.parseInt(rest.split("/")[2]), Long.parseLong(rest.split("/")[4]), query);
+        } else if (rest.matches("/collaborators/[^/]+/permission") && method.equals("GET")) {
+            var login = URLDecoder.decode(rest.split("/")[2], StandardCharsets.UTF_8);
+            var writes = writers.getOrDefault(repository, java.util.Set.of()).contains(login);
+            send(exchange, writes ? 200 : 404, writes ? Map.of("permission", "write") : Map.of("message", "Not Found"));
+        } else if (rest.startsWith("/branches/") && method.equals("GET")) {
+            var branch = URLDecoder.decode(rest.substring("/branches/".length()), StandardCharsets.UTF_8);
+            var sha = branchQuietly(repository, branch);
+            send(exchange, sha == null ? 404 : 200, sha == null ? Map.of("message", "Branch not found") : Map.of("name", branch, "commit", Map.of("sha", sha)));
+        } else if (rest.startsWith("/compare/") && method.equals("GET")) {
+            var range = URLDecoder.decode(rest.substring("/compare/".length()), StandardCharsets.UTF_8).split("\\.\\.\\.");
+            try {
+                var base = run(repository(repository), "git", "merge-base", range[0], range[1]).strip();
+                send(exchange, 200, Map.of("merge_base_commit", Map.of("sha", base), "status", "diverged"));
+            } catch (Exception e) {
+                message(exchange, 404, "Not Found");
+            }
+        } else if (rest.matches("/commits/[0-9a-f]+/check-runs") && method.equals("GET")) {
+            checkRuns(exchange, repository, rest.split("/")[2], bearer);
+        } else if (rest.matches("/commits/[0-9a-f]+/status") && method.equals("GET")) {
+            statuses(exchange, repository, rest.split("/")[2], bearer);
+        } else if (rest.matches("/actions/jobs/\\d+/logs") && method.equals("GET")) {
+            var job = Long.parseLong(rest.split("/")[3]);
+            if (!tokens.get(bearer).reads()) {
+                message(exchange, 403, "Resource not accessible by integration");
+            } else if (!logs.containsKey(job)) {
+                message(exchange, 410, "Gone");
+            } else {
+                exchange.getResponseHeaders().set("Location", url() + "/blob/" + job);
+                exchange.sendResponseHeaders(302, -1);
+            }
         } else if (rest.matches("/pulls/\\d+") && method.equals("PATCH")) {
             var number = Integer.parseInt(rest.substring("/pulls/".length()));
             close(exchange, repository, number, json.readTree(body));
@@ -413,6 +502,240 @@ final class FakeGitHub implements AutoCloseable {
         return view;
     }
 
+    private PullRequest pullRequest(String repository, int number) {
+        return pullRequests.getOrDefault(repository, List.of()).stream()
+                .filter(pr -> pr.number() == number)
+                .findFirst()
+                .orElse(null);
+    }
+
+    private void pull(HttpExchange exchange, String repository, int number) throws IOException {
+        var pr = pullRequest(repository, number);
+        if (pr == null) {
+            message(exchange, 404, "Not Found");
+            return;
+        }
+        var head = branchQuietly(repository, pr.head());
+        var merged = merges.get(repository + "#" + number);
+        var view = new HashMap<String, Object>();
+        view.put("number", number);
+        view.put("state", pr.state());
+        view.put("merged", merged != null);
+        view.put("merge_commit_sha", merged);
+        view.put("head", Map.of("sha", String.valueOf(head), "ref", pr.head()));
+        view.put("base", Map.of("ref", pr.base()));
+        view.put("mergeable_state", merged != null || !pr.state().equals("open") ? "unknown" : mergeable(repository, pr));
+        send(exchange, 200, view);
+    }
+
+    /** "dirty" when the head does not merge into the base branch, as the platform says it. */
+    private String mergeable(String repository, PullRequest pr) {
+        try {
+            var process = new ProcessBuilder(
+                            "git", "merge-tree", "--write-tree", "--name-only", pr.base(), "refs/heads/" + pr.head())
+                    .directory(repository(repository).toFile())
+                    .redirectErrorStream(true)
+                    .start();
+            process.getInputStream().readAllBytes();
+            return process.waitFor() == 0 ? "clean" : "dirty";
+        } catch (Exception e) {
+            return "unknown";
+        }
+    }
+
+    private void commits(HttpExchange exchange, String repository, int number, String query) throws IOException {
+        var pr = pullRequest(repository, number);
+        if (pr == null) {
+            message(exchange, 404, "Not Found");
+            return;
+        }
+        if (!"1".equals(param(query, "page")) && param(query, "page") != null) {
+            send(exchange, 200, List.of());
+            return;
+        }
+        try {
+            var log = run(
+                    repository(repository), "git", "log", "--reverse", "--format=%H%x09%an%x09%ae%x09%cn%x09%ce",
+                    pr.base() + "..refs/heads/" + pr.head());
+            var list = new ArrayList<Map<String, Object>>();
+            for (var line : log.lines().filter(l -> !l.isBlank()).toList()) {
+                var f = line.split("\t", -1);
+                var entry = new HashMap<String, Object>();
+                entry.put("sha", f[0]);
+                entry.put("author", login(f[2]) == null ? null : Map.of("login", login(f[2])));
+                entry.put("committer", login(f[4]) == null ? null : Map.of("login", login(f[4])));
+                entry.put("commit", Map.of("author", Map.of("name", f[1]), "committer", Map.of("name", f[3])));
+                list.add(entry);
+            }
+            send(exchange, 200, list);
+        } catch (Exception e) {
+            message(exchange, 404, "Not Found");
+        }
+    }
+
+    /** People commit as {@code login@users.noreply.github.com}, which the platform links to the account. */
+    private static String login(String email) {
+        return email.endsWith("@users.noreply.github.com") && !email.startsWith("asf[bot]")
+                ? email.substring(0, email.indexOf('@'))
+                : null;
+    }
+
+    private void reviews(HttpExchange exchange, String repository, int number, String query) throws IOException {
+        if (param(query, "page") != null && !"1".equals(param(query, "page"))) {
+            send(exchange, 200, List.of());
+            return;
+        }
+        var list = new ArrayList<Map<String, Object>>();
+        for (var review : reviews.getOrDefault(repository + "#" + number, List.of())) {
+            list.add(Map.of(
+                    "id", review.id(), "user", Map.of("login", review.login()), "state", review.state(),
+                    "body", review.body()));
+        }
+        send(exchange, 200, list);
+    }
+
+    private void comments(HttpExchange exchange, String repository, int number, long id, String query)
+            throws IOException {
+        if (param(query, "page") != null && !"1".equals(param(query, "page"))) {
+            send(exchange, 200, List.of());
+            return;
+        }
+        var list = new ArrayList<Map<String, Object>>();
+        reviews.getOrDefault(repository + "#" + number, List.of()).stream()
+                .filter(review -> review.id() == id)
+                .flatMap(review -> review.comments().stream())
+                .forEach(comment -> list.add(Map.of("path", comment.path(), "line", comment.line(), "body", comment.body())));
+        send(exchange, 200, list);
+    }
+
+    private void checkRuns(HttpExchange exchange, String repository, String commit, String bearer)
+            throws IOException {
+        if (!tokens.get(bearer).reads()) {
+            message(exchange, 403, "Resource not accessible by integration");
+            return;
+        }
+        var runs = new ArrayList<Map<String, Object>>();
+        for (var check : checks.getOrDefault(repository + "@" + commit, List.of())) {
+            if (check.id() < 0) {
+                continue;
+            }
+            var run = new HashMap<String, Object>();
+            run.put("id", check.id());
+            run.put("name", check.name());
+            run.put("status", check.status());
+            run.put("conclusion", check.conclusion());
+            run.put("app", Map.of("slug", "github-actions"));
+            run.put("output", Map.of("title", "", "summary", check.summary() == null ? "" : check.summary()));
+            runs.add(run);
+        }
+        send(exchange, 200, Map.of("total_count", runs.size(), "check_runs", runs));
+    }
+
+    private void statuses(HttpExchange exchange, String repository, String commit, String bearer) throws IOException {
+        if (!tokens.get(bearer).reads()) {
+            message(exchange, 403, "Resource not accessible by integration");
+            return;
+        }
+        var list = new ArrayList<Map<String, Object>>();
+        for (var check : checks.getOrDefault(repository + "@" + commit, List.of())) {
+            if (check.id() >= 0) {
+                continue;
+            }
+            list.add(Map.of(
+                    "context", check.name(), "state", check.conclusion(),
+                    "description", check.summary() == null ? "" : check.summary()));
+        }
+        send(exchange, 200, Map.of("state", "pending", "statuses", list));
+    }
+
+    private String branchQuietly(String repository, String branch) {
+        try {
+            return branch(repository, branch);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    // ---- What people and machines do on the platform, for tests
+
+    /** Someone with this login may write to the repository. */
+    void writer(String repository, String login) {
+        writers.computeIfAbsent(repository, _ -> ConcurrentHashMap.newKeySet()).add(login);
+    }
+
+    /** A review of a pull request; the ID is returned. */
+    long review(String repository, int number, String login, String state, String body, Comment... comments) {
+        var id = (long) ids.incrementAndGet();
+        reviews.computeIfAbsent(repository + "#" + number, _ -> new CopyOnWriteArrayList<>())
+                .add(new Review(id, login, state, body, List.of(comments)));
+        return id;
+    }
+
+    /** A check run of Actions on a commit, with the log of its job. */
+    void checkRun(String repository, String commit, String name, String conclusion, String summary, String log) {
+        var id = (long) ids.incrementAndGet();
+        if (log != null) {
+            logs.put(id, log);
+        }
+        checks.computeIfAbsent(repository + "@" + commit, _ -> new CopyOnWriteArrayList<>())
+                .add(new Check(id, name, "completed", conclusion, summary, log));
+    }
+
+    /** A run that has not finished. */
+    void runningCheck(String repository, String commit, String name) {
+        checks.computeIfAbsent(repository + "@" + commit, _ -> new CopyOnWriteArrayList<>())
+                .add(new Check(ids.incrementAndGet(), name, "in_progress", null, null, null));
+    }
+
+    /** Merges the pull request into its base branch, as a person does it on the platform. */
+    synchronized void merge(String repository, int number) throws Exception {
+        var pr = pullRequest(repository, number);
+        var bare = repository(repository);
+        var head = "refs/heads/" + pr.head();
+        var tree = run(bare, "git", "merge-tree", "--write-tree", pr.base(), head).lines().findFirst().orElseThrow();
+        var commit = run(
+                        bare, "git", "-c", "user.name=Merger", "-c", "user.email=merger@users.noreply.github.com",
+                        "commit-tree", tree, "-p", pr.base(), "-p", head, "-m", "Merge pull request #" + number)
+                .strip();
+        run(bare, "git", "update-ref", "refs/heads/" + pr.base(), commit);
+        merges.put(repository + "#" + number, commit);
+        setState(repository, number, "closed");
+    }
+
+    /** Closes the pull request without merging it, as a person does. */
+    synchronized void closePullRequest(String repository, int number) {
+        setState(repository, number, "closed");
+    }
+
+    private void setState(String repository, int number, String state) {
+        var list = pullRequests.get(repository);
+        for (var i = 0; i < list.size(); i++) {
+            var pr = list.get(i);
+            if (pr.number() == number) {
+                list.set(i, new PullRequest(pr.number(), pr.head(), pr.base(), pr.title(), pr.body(), state, pr.url()));
+            }
+        }
+    }
+
+    /** Commits a file to a branch, as {@code login} does, through a clone. Returns the new commit. */
+    String commit(String repository, String branch, String file, String content, String login) throws Exception {
+        var work = Files.createTempDirectory("asf-person-");
+        try {
+            run(work, "git", "clone", "-q", "--branch", branch, repository(repository).toString(), work.toString());
+            Files.createDirectories(work.resolve(file).getParent() == null ? work : work.resolve(file).getParent());
+            Files.writeString(work.resolve(file), content);
+            run(work, "git", "add", "--all");
+            run(work, "git", "-c", "user.name=" + login, "-c", "user.email=" + login + "@users.noreply.github.com",
+                    "commit", "-q", "-m", "A change by " + login);
+            run(work, "git", "push", "-q", "origin", "HEAD:refs/heads/" + branch);
+            return run(work, "git", "rev-parse", "HEAD").strip();
+        } finally {
+            try (var files = Files.walk(work)) {
+                files.sorted(java.util.Comparator.reverseOrder()).forEach(path -> path.toFile().delete());
+            }
+        }
+    }
+
     private boolean validJwt(String jwt) {
         var parts = jwt.split("\\.");
         if (parts.length != 3) {
@@ -453,7 +776,17 @@ final class FakeGitHub implements AutoCloseable {
     }
 
     private void send(HttpExchange exchange, int status, Object body) throws IOException {
-        reply(exchange, status, json.writeValueAsBytes(body), "application/json");
+        var bytes = json.writeValueAsBytes(body);
+        if (status == 200 && exchange.getRequestMethod().equals("GET")) {
+            var etag = "\"" + Integer.toHexString(java.util.Arrays.hashCode(bytes)) + "\"";
+            exchange.getResponseHeaders().set("ETag", etag);
+            if (etag.equals(exchange.getRequestHeaders().getFirst("If-None-Match"))) {
+                notModified.incrementAndGet();
+                exchange.sendResponseHeaders(304, -1);
+                return;
+            }
+        }
+        reply(exchange, status, bytes, "application/json");
     }
 
     private static void reply(HttpExchange exchange, int status, byte[] body, String type) throws IOException {

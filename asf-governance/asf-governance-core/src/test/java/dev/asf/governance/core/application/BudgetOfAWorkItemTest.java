@@ -94,6 +94,44 @@ class BudgetOfAWorkItemTest {
         public void block(WorkItemId id, RunId runId, String reason) {
             throw new UnsupportedOperationException();
         }
+
+        @Override
+        public boolean inReview(WorkItemId id, RunId runId) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public boolean revise(
+                WorkItemId id,
+                String stage,
+                RunId runId,
+                RunId after,
+                WorkItemView.Clarification.Kind kind,
+                String text,
+                boolean countsAsRound) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public void blockInReview(
+                WorkItemId id,
+                RunId after,
+                String stage,
+                String reason,
+                WorkItemView.Clarification.Kind kind,
+                String text) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public void merged(WorkItemId id) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public void closed(WorkItemId id, String reason) {
+            throw new UnsupportedOperationException();
+        }
     };
 
     @Test

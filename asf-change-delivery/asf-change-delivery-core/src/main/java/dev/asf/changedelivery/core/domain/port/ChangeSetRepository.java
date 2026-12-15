@@ -2,8 +2,10 @@ package dev.asf.changedelivery.core.domain.port;
 
 import dev.asf.changedelivery.core.domain.model.ChangeSet;
 import dev.asf.platform.kernel.WorkItemId;
+import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 /** Every write also publishes the events that the change set recorded, in the same transaction. */
@@ -23,4 +25,14 @@ public interface ChangeSetRepository {
 
     /** Loads, changes and stores the change set in one transaction, holding a lock on its row. */
     boolean update(WorkItemId workItemId, Consumer<ChangeSet> change);
+
+    /**
+     * As {@link #update}, for a change that may not apply: if {@code change} returns false, nothing is kept. If it
+     * returns true, {@code alongside} runs in the same transaction, before the change set is stored: if it fails,
+     * neither is kept.
+     */
+    boolean update(WorkItemId workItemId, Predicate<ChangeSet> change, Runnable alongside);
+
+    /** The work items whose pull request is followed: open, being revised, or whose update failed. */
+    List<WorkItemId> findFollowed();
 }

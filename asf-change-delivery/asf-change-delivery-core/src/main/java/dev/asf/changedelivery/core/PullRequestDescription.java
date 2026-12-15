@@ -41,6 +41,11 @@ public final class PullRequestDescription {
         return title(intent, workItemId) + "\n\nASF-Work-Item: " + workItemId + "\n";
     }
 
+    /** The message of a commit that a round adds to the branch: the title, and the work item and run it comes from. */
+    public static String roundMessage(String intent, WorkItemId workItemId, dev.asf.platform.kernel.RunId run) {
+        return title(intent, workItemId) + "\n\nASF-Work-Item: " + workItemId + "\nASF-Run: " + run + "\n";
+    }
+
     /**
      * {@code gates} is null for work without any. {@code publicUrl} is the address of the factory, or null: then
      * the description names the work item without a link.

@@ -4,11 +4,16 @@ import dev.asf.agentexecution.api.DefectsFound;
 import dev.asf.agentexecution.api.RunCompleted;
 import dev.asf.agentexecution.api.RunFailed;
 import dev.asf.changedelivery.api.DeliveryFailed;
+import dev.asf.changedelivery.api.FeedbackKind;
+import dev.asf.changedelivery.api.PullRequestClosed;
+import dev.asf.changedelivery.api.PullRequestFeedback;
+import dev.asf.changedelivery.api.PullRequestMerged;
 import dev.asf.changedelivery.api.PullRequestOpened;
 import dev.asf.governance.api.GateDecided;
 import dev.asf.workmanagement.api.IntentReceived;
 import dev.asf.workmanagement.api.StageRequested;
 import dev.asf.workmanagement.api.WorkItemCancelled;
+import dev.asf.workmanagement.api.WorkItemView;
 import dev.dbos.transact.DBOS;
 import dev.dbos.transact.StartWorkflowOptions;
 import java.util.UUID;
@@ -73,7 +78,31 @@ public class WorkflowStarter {
 
     public void on(UUID eventId, PullRequestOpened event) {
         start(eventId, id -> delivery.delivered(
-                id, event.workItemId().toString(), event.runId().value().toString()));
+                id, event.workItemId().toString(), event.runId().value().toString(), event.number() != null));
+    }
+
+    public void on(UUID eventId, PullRequestFeedback event) {
+        // The strongest kind names the feedback: a review is the word of a person, checks are data.
+        var kind = event.kinds().contains(FeedbackKind.REVIEW)
+                ? WorkItemView.Clarification.Kind.REVIEW
+                : event.kinds().contains(FeedbackKind.CHECKS)
+                        ? WorkItemView.Clarification.Kind.CHECKS
+                        : WorkItemView.Clarification.Kind.CONFLICT;
+        start(eventId, id -> delivery.feedbackReceived(
+                id,
+                event.workItemId().toString(),
+                event.runId().value().toString(),
+                kind.name(),
+                event.text(),
+                event.countsAsRound()));
+    }
+
+    public void on(UUID eventId, PullRequestMerged event) {
+        start(eventId, id -> delivery.pullRequestMerged(id, event.workItemId().toString()));
+    }
+
+    public void on(UUID eventId, PullRequestClosed event) {
+        start(eventId, id -> delivery.pullRequestClosed(id, event.workItemId().toString()));
     }
 
     public void on(UUID eventId, DeliveryFailed event) {

@@ -51,13 +51,16 @@ final class ApiUsers implements TokenAuthenticator, Approvers {
         }
     }
 
-    private record User(String name, Role role, byte[] tokenHash, Set<String> approves) {}
+    private record User(String name, Role role, byte[] tokenHash, Set<String> approves, String github) {}
 
     private static final Pattern HASH = Pattern.compile("[0-9a-fA-F]{64}");
     /** As the workflow definitions write the roles of their gates. */
     private static final Pattern APPROVER_ROLE = Pattern.compile("[a-z][a-z0-9]*(-[a-z0-9]+)*");
 
-    private static final Set<String> KEYS = Set.of("name", "role", "token-sha256", "approves");
+    /** A login on GitHub: up to 39 letters, digits and single hyphens, which neither start nor end it. */
+    private static final Pattern GITHUB_LOGIN = Pattern.compile("[A-Za-z0-9]+(-[A-Za-z0-9]+)*");
+
+    private static final Set<String> KEYS = Set.of("name", "role", "token-sha256", "approves", "github");
 
     private final List<User> users;
 
@@ -118,6 +121,15 @@ final class ApiUsers implements TokenAuthenticator, Approvers {
                 .orElse(Set.of());
     }
 
+    @Override
+    public String loginOf(String name) {
+        return users.stream()
+                .filter(user -> user.name().equals(name))
+                .findFirst()
+                .map(User::github)
+                .orElse(null);
+    }
+
     /** The approver roles that at least one user has. */
     Set<String> approverRoles() {
         return users.stream().flatMap(user -> user.approves().stream()).collect(Collectors.toUnmodifiableSet());
@@ -155,7 +167,7 @@ final class ApiUsers implements TokenAuthenticator, Approvers {
         }
         var named = "user '%s' (%s)".formatted(name, numbered);
         if (!KEYS.containsAll(entry.keySet())) {
-            throw invalid(where, named + " has a setting other than name, role, token-sha256 and approves");
+            throw invalid(where, named + " has a setting other than name, role, token-sha256, approves and github");
         }
         Role role = null;
         for (var candidate : Role.values()) {
@@ -169,7 +181,19 @@ final class ApiUsers implements TokenAuthenticator, Approvers {
         if (!(entry.get("token-sha256") instanceof String hash) || !HASH.matcher(hash).matches()) {
             throw invalid(where, named + " needs a token-sha256 of 64 hexadecimal digits");
         }
-        return new User(name, role, HexFormat.of().parseHex(hash), approves(where, named, entry));
+        return new User(name, role, HexFormat.of().parseHex(hash), approves(where, named, entry), github(where, named, entry));
+    }
+
+    private static String github(String where, String named, Map<?, ?> entry) {
+        if (!entry.containsKey("github")) {
+            return null;
+        }
+        if (!(entry.get("github") instanceof String login)
+                || login.length() > 39
+                || !GITHUB_LOGIN.matcher(login).matches()) {
+            throw invalid(where, named + " needs github to be a login on GitHub, such as octocat");
+        }
+        return login;
     }
 
     private static Set<String> approves(String where, String named, Map<?, ?> entry) {

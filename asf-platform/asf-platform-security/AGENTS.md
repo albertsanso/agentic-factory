@@ -11,7 +11,7 @@ Identities of the processes: keys, short-lived tokens, and sending one with ever
 - `Exposure`: the warning for a process that listens beyond this machine without TLS
 - `KeyFileException`, `InvalidTokenException`
 
-`scripts/identities.sh` creates the keys and API tokens that these classes and the control plane read.
+`scripts/identities.sh` creates the keys and API tokens that these classes and the control plane read. `add-user` takes `--github <login>`, the login that an approver has on GitHub.
 
 ## Rules
 

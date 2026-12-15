@@ -110,6 +110,59 @@ class SandboxIT {
     }
 
     @Test
+    void appliesAChangeThatConflictsWithAThreeWayMergeAndLeavesMarkers(@TempDir Path moved) throws Exception {
+        // "base" holds A.txt with three lines; the change edits line 2 against it; the head then edits it too.
+        Files.writeString(moved.resolve("A.txt"), "1\n2\n3\n");
+        Files.writeString(moved.resolve("B.txt"), "b\n");
+        in(moved, "git", "init", "-q");
+        in(moved, "git", "add", ".");
+        in(moved, "git", "-c", "user.name=t", "-c", "user.email=t@localhost", "commit", "-qm", "base");
+        var base = in(moved, "git", "rev-parse", "HEAD").strip();
+        // A real diff, because a three-way merge needs the blob IDs that it names.
+        Files.writeString(moved.resolve("A.txt"), "1\nII\n3\n");
+        Files.writeString(moved.resolve("B.txt"), "b\nc\n");
+        var conflicting = in(moved, "git", "diff", "--no-color");
+        in(moved, "git", "checkout", "-q", ".");
+        Files.writeString(moved.resolve("A.txt"), "1\ntwo\n3\n");
+        in(moved, "git", "-c", "user.name=t", "-c", "user.email=t@localhost", "commit", "-aqm", "head");
+        var newBase = in(moved, "git", "rev-parse", "HEAD").strip();
+        var service = new SandboxService(
+                Map.of("demo", new Repository(moved.toString(), IMAGE)),
+                new GitSourceControl(),
+                new DockerRuntime(cli(), new Limits("256m", "1", 100, "64m", Duration.ofMinutes(10))));
+        var failed = new SandboxKey(new RunId(UUID.randomUUID()), 1);
+        var merged = new SandboxKey(new RunId(UUID.randomUUID()), 1);
+        CREATED.add(failed);
+        CREATED.add(merged);
+
+        // Without the merge, the change does not apply to the moved base.
+        assertThrows(SandboxFailure.class, () -> service.create(failed, "demo", new Changes(newBase, conflicting)));
+        service.create(merged, "demo", new Changes(newBase, conflicting, true));
+
+        var file = sh(service, merged, "cat A.txt").stdout();
+        assertTrue(file.contains("<<<<<<<") && file.contains("=======") && file.contains(">>>>>>>"), file);
+        assertEquals("b\nc\n", sh(service, merged, "cat B.txt").stdout());
+        assertFalse(sh(service, merged, "git ls-files --unmerged").stdout().isBlank());
+        // The agent resolves it, and the diff is taken against the new base.
+        sh(service, merged, "printf '1\\nresolved\\n3\\n' > A.txt");
+        var changes = service.changes(merged).orElseThrow();
+        assertEquals(newBase, changes.baseCommit());
+        assertTrue(changes.patch().contains("+resolved"), changes.patch());
+        assertTrue(changes.patch().contains("+c"), changes.patch());
+        assertFalse(changes.patch().contains("<<<<<<<"), changes.patch());
+        assertNotEquals(base, newBase);
+    }
+
+    @Test
+    void appliesACleanChangeThatIsMarkedThreeWayAsBefore() {
+        var id = create(new Changes(
+                head, "diff --git a/kept.txt b/kept.txt\n--- a/kept.txt\n+++ b/kept.txt\n@@ -1,2 +1,3 @@\n one\n two\n+three\n", true));
+
+        assertEquals("one\ntwo\nthree\n", sh(id, "cat kept.txt").stdout());
+        assertEquals("", sh(id, "git ls-files --unmerged").stdout());
+    }
+
+    @Test
     void keepsNonAsciiFileNames() {
         var id = create(null);
         // A lost "ü" or "ï" turns into "?", which the shell would match against this file.
@@ -174,6 +227,17 @@ class SandboxIT {
         CREATED.add(id);
         sandboxes.create(id, "demo", start);
         return id;
+    }
+
+    private static ProgramResult sh(SandboxService service, SandboxKey id, String script) {
+        return service.run(id, new Program(List.of("sh", "-c", script), null, Duration.ofSeconds(60), 100_000));
+    }
+
+    private static String in(Path directory, String... command) throws Exception {
+        var process = new ProcessBuilder(command).directory(directory.toFile()).start();
+        var output = new String(process.getInputStream().readAllBytes());
+        assertEquals(0, process.waitFor());
+        return output;
     }
 
     private static ProgramResult sh(SandboxKey id, String script) {

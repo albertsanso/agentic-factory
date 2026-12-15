@@ -623,6 +623,234 @@ class WorkItemTest {
         assertTrue(workItem.clarifications().isEmpty());
     }
 
+    private static final RunId SECOND_RUN = new RunId(UUID.randomUUID());
+    private static final RunId THIRD_RUN = new RunId(UUID.randomUUID());
+
+    private static WorkItem inReview() {
+        var workItem = waiting("test", FIRST);
+        workItem.awaitDelivery(FIRST);
+        assertTrue(workItem.inReview(FIRST));
+        return workItem;
+    }
+
+    @Test
+    void anOpenPullRequestPutsTheWorkItemInReview() {
+        var workItem = inReview();
+
+        assertEquals(WorkItemStatus.IN_REVIEW, workItem.status());
+        assertTrue(workItem.inReview());
+        assertFalse(workItem.delivering());
+        assertEquals(FIRST, workItem.runId());
+    }
+
+    @Test
+    void reviewIsEnteredOnlyForTheDeliveredRun() {
+        var workItem = waiting("test", FIRST);
+        workItem.awaitDelivery(FIRST);
+
+        assertFalse(workItem.inReview(SECOND_RUN));
+        assertEquals(WorkItemStatus.DELIVERING, workItem.status());
+        assertFalse(waiting("test", FIRST).inReview(FIRST));
+    }
+
+    @Test
+    void checksReturnToTheFirstStageAndCountOneRound() {
+        var workItem = inReview();
+
+        assertTrue(workItem.revise("implement", SECOND_RUN, FIRST, Clarification.Kind.CHECKS, "build failed", true));
+
+        assertEquals(WorkItemStatus.IN_PROGRESS, workItem.status());
+        assertEquals("implement", workItem.stage());
+        assertEquals(SECOND_RUN, workItem.runId());
+        assertEquals(1, workItem.reworkRounds());
+        assertFalse(workItem.inReview());
+        assertEquals(
+                List.of(Clarification.feedback("test", Clarification.Kind.CHECKS, "build failed")),
+                workItem.clarifications());
+    }
+
+    @Test
+    void aReviewAllowsAllRoundsAgain() {
+        var workItem = inReview();
+        workItem.revise("implement", SECOND_RUN, FIRST, Clarification.Kind.CHECKS, "red", true);
+        workItem.awaitDelivery(SECOND_RUN);
+        workItem.inReview(SECOND_RUN);
+        assertEquals(1, workItem.reworkRounds());
+
+        workItem.revise("implement", THIRD_RUN, SECOND_RUN, Clarification.Kind.REVIEW, "rename it", false);
+
+        assertEquals(0, workItem.reworkRounds());
+    }
+
+    @Test
+    void aConflictCountsNoRound() {
+        var workItem = inReview();
+
+        workItem.revise("implement", SECOND_RUN, FIRST, Clarification.Kind.CONFLICT, "A.java", false);
+
+        assertEquals(0, workItem.reworkRounds());
+    }
+
+    @Test
+    void feedbackIsAppliedOnce() {
+        var workItem = inReview();
+        workItem.revise("implement", SECOND_RUN, FIRST, Clarification.Kind.CHECKS, "red", true);
+
+        assertTrue(workItem.revise("implement", SECOND_RUN, FIRST, Clarification.Kind.CHECKS, "red", true));
+
+        assertEquals(1, workItem.reworkRounds());
+        assertEquals(1, workItem.clarifications().size());
+    }
+
+    @Test
+    void feedbackForAnotherRunChangesNothing() {
+        var workItem = inReview();
+
+        assertFalse(workItem.revise("implement", SECOND_RUN, THIRD_RUN, Clarification.Kind.REVIEW, "x", false));
+
+        assertEquals(WorkItemStatus.IN_REVIEW, workItem.status());
+        assertEquals(FIRST, workItem.runId());
+        assertTrue(workItem.clarifications().isEmpty());
+    }
+
+    @Test
+    void feedbackAfterAMergeOrACancelChangesNothing() {
+        var merged = inReview();
+        merged.merged();
+        assertFalse(merged.revise("implement", SECOND_RUN, FIRST, Clarification.Kind.REVIEW, "x", false));
+        assertEquals(WorkItemStatus.DONE, merged.status());
+
+        var cancelled = inReview();
+        cancelled.cancel();
+        assertFalse(cancelled.revise("implement", SECOND_RUN, FIRST, Clarification.Kind.REVIEW, "x", false));
+        assertEquals(WorkItemStatus.CANCELLED, cancelled.status());
+    }
+
+    @Test
+    void feedbackDuringAPauseWaitsForTheResume() {
+        var workItem = inReview();
+        workItem.pause();
+        assertEquals(WorkItemStatus.PAUSED, workItem.status());
+        var before = workItem.getEvents().size();
+
+        assertFalse(workItem.revise("implement", SECOND_RUN, FIRST, Clarification.Kind.REVIEW, "x", false));
+        assertEquals(WorkItemStatus.PAUSED, workItem.status());
+        assertEquals(before, workItem.getEvents().size());
+
+        workItem.resume();
+
+        assertEquals(WorkItemStatus.IN_PROGRESS, workItem.status());
+        assertEquals("implement", workItem.stage());
+        assertInstanceOf(StageRequestedEvent.class, workItem.getEvents().getLast());
+    }
+
+    @Test
+    void resumingWithoutFeedbackReturnsToReview() {
+        var workItem = inReview();
+        workItem.pause();
+
+        workItem.resume();
+
+        assertEquals(WorkItemStatus.IN_REVIEW, workItem.status());
+        assertTrue(workItem.inReview());
+    }
+
+    @Test
+    void aMergeFinishesTheWorkItemWhateverItDoes() {
+        for (var workItem : List.of(inReview(), waiting("test", FIRST), awaiting())) {
+            workItem.merged();
+            assertEquals(WorkItemStatus.DONE, workItem.status());
+        }
+        var blocked = waiting("test", FIRST);
+        blocked.block(FIRST, "x");
+        blocked.merged();
+        assertEquals(WorkItemStatus.DONE, blocked.status());
+        var paused = inReview();
+        paused.pause();
+        paused.merged();
+        assertEquals(WorkItemStatus.DONE, paused.status());
+    }
+
+    @Test
+    void aMergeDoesNotReviveACancelledWorkItem() {
+        var workItem = inReview();
+        workItem.cancel();
+        workItem.merged();
+        assertEquals(WorkItemStatus.CANCELLED, workItem.status());
+    }
+
+    @Test
+    void aClosingCancelsWithTheReasonOnce() {
+        var workItem = inReview();
+
+        workItem.closed("pull request closed");
+        workItem.closed("pull request closed");
+
+        assertEquals(WorkItemStatus.CANCELLED, workItem.status());
+        assertEquals("pull request closed", workItem.blockedReason());
+        assertEquals(
+                1,
+                workItem.getEvents().stream()
+                        .filter(WorkItemCancelledEvent.class::isInstance)
+                        .count());
+    }
+
+    @Test
+    void aClosingChangesNothingForWorkThatIsDoneOrCancelled() {
+        var done = waiting("test", FIRST);
+        done.complete(FIRST);
+        done.closed("pull request closed");
+        assertEquals(WorkItemStatus.DONE, done.status());
+        assertNull(done.blockedReason());
+
+        var cancelled = inReview();
+        cancelled.cancel();
+        cancelled.closed("pull request closed");
+        assertEquals(WorkItemStatus.CANCELLED, cancelled.status());
+        assertNull(cancelled.blockedReason());
+    }
+
+    @Test
+    void aPersonCanCancelInReview() {
+        var workItem = inReview();
+        workItem.cancel();
+        assertEquals(WorkItemStatus.CANCELLED, workItem.status());
+    }
+
+    @Test
+    void usedUpRoundsBlockAtTheFirstStageAndARetryRunsItWithTheChecks() {
+        var workItem = inReview();
+
+        workItem.blockInReview(FIRST, "implement", "Rounds used up", Clarification.Kind.CHECKS, "build failed");
+
+        assertEquals(WorkItemStatus.BLOCKED, workItem.status());
+        assertEquals("implement", workItem.stage());
+        assertEquals("Rounds used up", workItem.blockedReason());
+        assertFalse(workItem.inReview());
+        assertFalse(workItem.delivering());
+
+        workItem.retry();
+
+        assertEquals(WorkItemStatus.IN_PROGRESS, workItem.status());
+        var event = assertInstanceOf(StageRequestedEvent.class, workItem.getEvents().getLast());
+        assertEquals("implement", event.stage());
+        assertEquals(
+                Clarification.feedback("test", Clarification.Kind.CHECKS, "build failed"),
+                workItem.clarifications().getLast());
+    }
+
+    @Test
+    void blockingInReviewTwiceOrAfterReviewChangesNothing() {
+        var workItem = inReview();
+        workItem.blockInReview(FIRST, "implement", "Rounds used up", Clarification.Kind.CHECKS, "red");
+        workItem.blockInReview(FIRST, "implement", "Rounds used up", Clarification.Kind.CHECKS, "red");
+        assertEquals(1, workItem.clarifications().size());
+
+        var other = waiting("test", FIRST);
+        other.blockInReview(FIRST, "implement", "x", Clarification.Kind.CHECKS, "red");
+        assertEquals(WorkItemStatus.IN_PROGRESS, other.status());
+    }
+
     private static WorkItem existing(WorkItemStatus status, String stage, String blockedReason) {
         return WorkItem.createExisting(
                 new WorkItemId(UUID.randomUUID()),
@@ -637,6 +865,7 @@ class WorkItemTest {
                 0,
                 List.of(),
                 WORKFLOW,
+                false,
                 false,
                 false);
     }
@@ -655,6 +884,7 @@ class WorkItemTest {
                 0,
                 List.of(),
                 WORKFLOW,
+                false,
                 false,
                 false);
     }

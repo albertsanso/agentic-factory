@@ -17,6 +17,9 @@ public sealed interface Action {
     /** A person asked for changes: return to {@code stage}. It counts as no rework round. */
     record ReturnForChanges(CompiledWorkflow.Stage stage) implements Action {}
 
+    /** Feedback on the pull request: return to the first {@code stage}. It counts as a round if {@code countsAsRound}. */
+    record Revise(CompiledWorkflow.Stage stage, boolean countsAsRound) implements Action {}
+
     record Complete() implements Action {}
 
     record Block(String reason) implements Action {}

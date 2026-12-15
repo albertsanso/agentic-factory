@@ -9,7 +9,7 @@ The `Run` and `ModelCall` aggregates and their use cases: leases, attempts, toke
 - `ModelCall`: aggregate root for one answered model call, with a `ModelUsage` per model that attempted it
 - `ModelUsageRecordedEvent`: recorded by `ModelCall`
 - `RunStartedEvent`, `RunCompletedEvent`, `RunFailedEvent`, `DefectsFoundEvent`: recorded by `Run`; in package `domain.event`
-- `RequestRunCommand`, `ClaimRunCommand`, `RenewLeaseCommand`, `OpenWorkspaceCommand`, `FinishRunCommand`, `CancelRunsCommand`, `FindTokenGrantQuery`, `FindChangesQuery`, `RecordModelCallCommand`, `FindUsageQuery`, `FindRunCostQuery`, `FindWorkItemCostQuery`, `FindStageResultsQuery`: the way in, each with its handler; each pair in its own `application.<use case>` package
+- `RequestRunCommand`, `ClaimRunCommand`, `RenewLeaseCommand`, `OpenWorkspaceCommand`, `FinishRunCommand`, `CancelRunsCommand`, `FindTokenGrantQuery`, `FindChangesQuery`, `ImportChangeCommand`, `RecordModelCallCommand`, `FindUsageQuery`, `FindRunCostQuery`, `FindWorkItemCostQuery`, `FindStageResultsQuery`: the way in, each with its handler; each pair in its own `application.<use case>` package
 - `RunTask`, `RunOutcome`, `RunChanges`, `StageReport`, `RunClaim`, `TokenGrant`, `UsageReport`, `Cost`, `RunCostReport`, `StageResultsReport`, `RiskClaim`: values they carry
 - `SandboxCleaner`: destroys sandboxes that no claim needs
 - `RunRepository`: outbound port; it also publishes the events that a run recorded; in package `domain.port`
@@ -27,6 +27,7 @@ The `Run` and `ModelCall` aggregates and their use cases: leases, attempts, toke
 - A run ends `SUCCEEDED`, `FAILED` or `DEFECTS_FOUND`. A run that found defects keeps its report and changes like one that succeeded.
 - On success or found defects the changes are read from the sandbox, never taken from the agent. A `REJECTED` collection fails the run; other sandbox errors leave the run open so it can be reported or claimed again.
 - Claiming a later attempt destroys the sandbox of the previous one.
+- `FindChangesQuery` answers with the newest of the changes of finished runs and the imported ones (`importChange`, once per import ID). The next run starts from it; the reports of the stages come from runs only.
 - Cancelling ends queued and running runs without an event and then destroys the sandbox of the current attempt. A `CANCELLED` run has no result.
 
 ## Dependencies

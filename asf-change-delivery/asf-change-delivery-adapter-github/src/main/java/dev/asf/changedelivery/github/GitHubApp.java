@@ -18,8 +18,19 @@ import tools.jackson.databind.json.JsonMapper;
  */
 public class GitHubApp {
 
-    /** The only rights that a token gets. */
-    static final Map<String, String> PERMISSIONS = Map.of("contents", "write", "pull_requests", "write");
+    /** What a token can do to deliver: write the branch and the pull request. */
+    static final Map<String, String> DELIVERY_PERMISSIONS = Map.of("contents", "write", "pull_requests", "write");
+
+    /**
+     * The only rights that a token gets: those of delivery, and reading what follows a pull request: its checks,
+     * their commit statuses and the logs of Actions.
+     */
+    static final Map<String, String> PERMISSIONS = Map.of(
+            "contents", "write",
+            "pull_requests", "write",
+            "checks", "read",
+            "statuses", "read",
+            "actions", "read");
 
     private final String appId;
     private final PrivateKey key;
@@ -62,11 +73,14 @@ public class GitHubApp {
             throw http.failure(installation, "find the installation of the GitHub App on " + repository, jwt);
         }
         var name = repository.substring(repository.indexOf('/') + 1);
+        var tokens = "/app/installations/" + installation.body().path("id").asLong() + "/access_tokens";
         var created = http.send(
-                "POST",
-                "/app/installations/" + installation.body().path("id").asLong() + "/access_tokens",
-                jwt,
-                Map.of("repositories", List.of(name), "permissions", PERMISSIONS));
+                "POST", tokens, jwt, Map.of("repositories", List.of(name), "permissions", PERMISSIONS));
+        if (created.status() == 422) {
+            // The installation has not accepted the permissions to read checks: delivery needs no more than its own.
+            created = http.send(
+                    "POST", tokens, jwt, Map.of("repositories", List.of(name), "permissions", DELIVERY_PERMISSIONS));
+        }
         if (!created.ok()) {
             throw http.failure(created, "create a token for " + repository, jwt);
         }

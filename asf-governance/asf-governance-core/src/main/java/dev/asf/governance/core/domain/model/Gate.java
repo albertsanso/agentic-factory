@@ -128,7 +128,22 @@ public class Gate extends Entity {
 
     /** {@code approverRoles} are those that {@code approver} has; {@code change} is the digest they name. */
     public void approve(String approver, Set<String> approverRoles, String role, String change, Instant now) {
-        requireDecidable(approver, approverRoles, role, change);
+        approve(approver, approverRoles, role, change, now, null, Set.of());
+    }
+
+    /**
+     * As {@link #approve(String, Set, String, String, Instant)}. {@code login} is the login of {@code approver} on
+     * the platform, or null, and {@code authors} those who wrote the commits that people pushed to the change.
+     */
+    public void approve(
+            String approver,
+            Set<String> approverRoles,
+            String role,
+            String change,
+            Instant now,
+            String login,
+            Set<String> authors) {
+        requireDecidable(approver, approverRoles, role, change, login, authors);
         decisions.add(new Decision(role, approver, true, null, change, now));
         if (missingRoles().isEmpty()) {
             close(GateStatus.APPROVED, approver, null);
@@ -137,7 +152,19 @@ public class Gate extends Entity {
 
     public void requestChanges(
             String approver, Set<String> approverRoles, String role, String change, String comment, Instant now) {
-        requireDecidable(approver, approverRoles, role, change);
+        requestChanges(approver, approverRoles, role, change, comment, now, null, Set.of());
+    }
+
+    public void requestChanges(
+            String approver,
+            Set<String> approverRoles,
+            String role,
+            String change,
+            String comment,
+            Instant now,
+            String login,
+            Set<String> authors) {
+        requireDecidable(approver, approverRoles, role, change, login, authors);
         if (comment == null || comment.isBlank()) {
             throw new GateRejectedException(GateRejection.NO_COMMENT);
         }
@@ -167,12 +194,22 @@ public class Gate extends Entity {
         return Collections.unmodifiableSortedSet(missing);
     }
 
-    private void requireDecidable(String approver, Set<String> approverRoles, String role, String change) {
+    private void requireDecidable(
+            String approver, Set<String> approverRoles, String role, String change, String login, Set<String> authors) {
         if (status != GateStatus.OPEN) {
             throw new GateRejectedException(GateRejection.CLOSED);
         }
         if (requester.equals(approver)) {
             throw new GateRejectedException(GateRejection.REQUESTER);
+        }
+        if (!authors.isEmpty()) {
+            if (login == null) {
+                throw new GateRejectedException(GateRejection.UNKNOWN_LOGIN);
+            }
+            // Logins on the platform do not differ by case.
+            if (authors.stream().anyMatch(login::equalsIgnoreCase)) {
+                throw new GateRejectedException(GateRejection.OWN_COMMIT);
+            }
         }
         if (!approverRoles.contains(role)) {
             throw new GateRejectedException(GateRejection.NOT_AN_APPROVER);

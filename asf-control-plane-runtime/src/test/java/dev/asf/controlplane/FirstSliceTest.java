@@ -11,9 +11,14 @@ import dev.asf.agentexecution.api.ClaimedRun;
 import dev.asf.agentexecution.api.CodeChange;
 import dev.asf.execution.api.ChangeSet;
 import dev.asf.changedelivery.core.DeliveryRefused;
+import dev.asf.changedelivery.core.application.checkpullrequest.CheckPullRequestCommand;
+import dev.asf.agentexecution.api.RunApi;
+import dev.asf.agentexecution.api.StageResults;
 import dev.asf.changedelivery.core.application.deliverchange.DeliverChangeCommand;
 import dev.asf.changedelivery.core.domain.port.Credential;
 import dev.asf.changedelivery.core.domain.port.SourceHost;
+import dev.asf.changedelivery.core.domain.port.SourceHost.Check;
+import dev.asf.changedelivery.core.domain.port.SourceHost.Review;
 import dev.asf.changedelivery.github.GitHubCredential;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -113,7 +118,9 @@ import tools.jackson.databind.json.JsonMapper;
             // The repository 'pr' ends with a pull request; 'demo' with the patch.
             "asf.sandbox.repositories.pr.github=acme/pr",
             "asf.sandbox.repositories.pr.base=main",
-            "asf.github.app-id=1234"
+            "asf.github.app-id=1234",
+            // Checked by the tests themselves, which call the check at once.
+            "asf.github.poll-interval=PT10M"
         })
 class FirstSliceTest {
 
@@ -138,6 +145,9 @@ class FirstSliceTest {
     /** What the sandbox of each run holds, by the run ID. */
     static final Map<String, String> PATCHES = new ConcurrentHashMap<>();
 
+    /** The commit that the sandbox of a run was based on, by the run ID, when it is not the first commit. */
+    static final Map<String, String> BASES = new ConcurrentHashMap<>();
+
     private static HttpServer execution() {
         try {
             var server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
@@ -156,7 +166,7 @@ class FirstSliceTest {
                         return;
                     } else if (path.startsWith("/sandboxes/") && path.endsWith("/changes")) {
                         var patch = PATCHES.get(path.split("/")[2]);
-                        body = JsonMapper.shared().writeValueAsBytes(new ChangeSet(remote().base, patch));
+                        body = JsonMapper.shared().writeValueAsBytes(new ChangeSet(BASES.getOrDefault(path.split("/")[2], remote().base), patch));
                     } else {
                         exchange.sendResponseHeaders(503, -1);
                         return;
@@ -184,6 +194,10 @@ class FirstSliceTest {
     private static String securityToken;
     private static String leadToken;
     private static String opsToken;
+    /** Approvers on GitHub: one who writes to the pull requests of the tests, and one who does not. */
+    private static String committerToken;
+
+    private static String githubOwnerToken;
 
     private static synchronized Identities identities() {
         if (identities == null) {
@@ -195,6 +209,9 @@ class FirstSliceTest {
             securityToken = identities.addUser("guard", "operator", "security");
             leadToken = identities.addUser("lead", "requester", "code-owner", "security");
             opsToken = identities.addUser("ops", "operator");
+            // Who wrote commits to a pull request, and who did not.
+            committerToken = identities.addUser("committer", "requester", "code-owner", "--github", "committer-gh");
+            githubOwnerToken = identities.addUser("gh-owner", "requester", "code-owner", "--github", "gh-owner");
         }
         return identities;
     }
@@ -256,13 +273,33 @@ class FirstSliceTest {
         registry.add("asf.github.url", () -> "file://" + remote().root());
     }
 
-    /** Stands in for GitHub: the credential and the pull requests. Git itself runs against the bare repository. */
+    /** What people and the platform did to one pull request, as a test sets it. */
+    static final class PullRequestScene {
+
+        volatile boolean merged;
+        volatile boolean closed;
+        volatile String mergeCommit;
+        volatile String mergeable = "clean";
+        final List<Review> reviews = new CopyOnWriteArrayList<>();
+        /** The checks that the platform shows for a commit. */
+        final Map<String, List<Check>> checks = new ConcurrentHashMap<>();
+        final java.util.Set<String> writers = ConcurrentHashMap.newKeySet();
+        final List<String> permissionLookups = new CopyOnWriteArrayList<>();
+        volatile RuntimeException unavailable;
+    }
+
+    /**
+     * Stands in for GitHub: the credential and the pull requests, with what people did to them. Git itself runs
+     * against the bare repository, which the platform reads as GitHub would: heads, commits, merge bases.
+     */
     static final class Platform implements SourceHost {
 
         final AtomicInteger credentials = new AtomicInteger();
         final AtomicInteger opened = new AtomicInteger();
         final Map<String, PullRequest> pullRequests = new ConcurrentHashMap<>();
+        final Map<Integer, PullRequestScene> scenes = new ConcurrentHashMap<>();
         final List<String> withdrawn = new CopyOnWriteArrayList<>();
+        final List<Boolean> deletedBranches = new CopyOnWriteArrayList<>();
         final List<String> titles = new CopyOnWriteArrayList<>();
         final List<String> bodies = new CopyOnWriteArrayList<>();
         volatile String refuse;
@@ -275,9 +312,27 @@ class FirstSliceTest {
             credentials.set(0);
             opened.set(0);
             pullRequests.clear();
+            scenes.clear();
             withdrawn.clear();
+            deletedBranches.clear();
             titles.clear();
             bodies.clear();
+        }
+
+        PullRequestScene scene(int number) {
+            return scenes.computeIfAbsent(number, _ -> new PullRequestScene());
+        }
+
+        private String branchOf(int number) {
+            return pullRequests.entrySet().stream()
+                    .filter(entry -> entry.getValue().number() == number)
+                    .map(Map.Entry::getKey)
+                    .findFirst()
+                    .orElseThrow();
+        }
+
+        private static Path bare() {
+            return remote().root().resolve("acme/pr.git");
         }
 
         @Override
@@ -311,8 +366,100 @@ class FirstSliceTest {
         }
 
         @Override
-        public void withdraw(Credential credential, String repository, String branch) {
+        public void withdraw(Credential credential, String repository, String branch, boolean deleteBranch) {
             withdrawn.add(branch);
+            deletedBranches.add(deleteBranch);
+            if (deleteBranch) {
+                try {
+                    git(bare(), "update-ref", "-d", "refs/heads/" + branch);
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            }
+            var pull = pullRequests.get(branch);
+            if (pull != null) {
+                scene(pull.number()).closed = true;
+            }
+        }
+
+        private PullRequestScene reachable(int number) {
+            var scene = scene(number);
+            if (scene.unavailable != null) {
+                throw scene.unavailable;
+            }
+            return scene;
+        }
+
+        @Override
+        public PullRequestState pullRequest(Credential credential, String repository, int number) {
+            var scene = reachable(number);
+            try {
+                var head = git(bare(), "rev-parse", "refs/heads/" + branchOf(number)).strip();
+                return new PullRequestState(
+                        !scene.merged && !scene.closed, scene.merged, scene.mergeCommit, head, "main", scene.mergeable);
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        }
+
+        /** The commits of the branch that the base does not hold; people write as {@code login@users.noreply...}. */
+        @Override
+        public List<Commit> commits(Credential credential, String repository, int number) {
+            reachable(number);
+            try {
+                var log = git(
+                        bare(), "log", "--reverse", "--format=%H%x09%an%x09%ae%x09%cn%x09%ce",
+                        "refs/heads/main..refs/heads/" + branchOf(number));
+                return log.lines().filter(line -> !line.isBlank()).map(line -> {
+                    var fields = line.split("\t", -1);
+                    return new Commit(fields[0], login(fields[2]), fields[1], login(fields[4]), fields[3]);
+                }).toList();
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        }
+
+        private static String login(String email) {
+            return email.endsWith("@users.noreply.github.com") && !email.startsWith("asf[bot]")
+                    ? email.substring(0, email.indexOf('@'))
+                    : null;
+        }
+
+        @Override
+        public List<Review> reviews(Credential credential, String repository, int number) {
+            return List.copyOf(reachable(number).reviews);
+        }
+
+        @Override
+        public boolean canWrite(Credential credential, String repository, String login) {
+            // The pull request of the review is not named; the scenes share their writers.
+            scenes.values().forEach(scene -> scene.permissionLookups.add(login));
+            return scenes.values().stream().anyMatch(scene -> scene.writers.contains(login));
+        }
+
+        @Override
+        public String branchHead(Credential credential, String repository, String branch) {
+            try {
+                return git(bare(), "rev-parse", "refs/heads/" + branch).strip();
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        }
+
+        @Override
+        public String mergeBase(Credential credential, String repository, String base, String head) {
+            try {
+                return git(bare(), "merge-base", base, head).strip();
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        }
+
+        @Override
+        public List<Check> checks(Credential credential, String repository, String commit) {
+            return scenes.values().stream()
+                    .flatMap(scene -> scene.checks.getOrDefault(commit, List.of()).stream())
+                    .toList();
         }
     }
 
@@ -366,6 +513,12 @@ class FirstSliceTest {
 
     @Autowired
     CommandBus commands;
+
+    @Autowired
+    RunApi runApi;
+
+    @Autowired
+    StageResults stageResults;
 
     private RestClient http;
     private RunQueue runs;
@@ -1975,7 +2128,7 @@ class FirstSliceTest {
     }
 
     @Test
-    void anApprovedChangeBecomesOnePullRequestAndTheWorkItemIsDone() throws Exception {
+    void anApprovedChangeBecomesOnePullRequestAndTheWorkItemIsInReview() throws Exception {
         PLATFORM.reset();
         assertThat(pullRequest(UUID.randomUUID()).status()).isEqualTo(404);
         var id = runToGateOfPr("Add a health check\nWith details", SOURCE);
@@ -1983,7 +2136,7 @@ class FirstSliceTest {
 
         assertThat(approve(ownerToken, openGate(id), "code-owner").status()).isEqualTo(200);
 
-        awaitStatus(id, "DONE");
+        awaitStatus(id, "IN_REVIEW");
         var shown = json.readTree(pullRequest(id).body());
         assertThat(shape(shown)).isEqualTo(shape(readme("GET /work-items/{id}/pull-request")));
         assertThat(shown.path("status").asString()).isEqualTo("OPEN");
@@ -1995,6 +2148,7 @@ class FirstSliceTest {
         assertThat(git(bare, "rev-parse", "refs/heads/asf/" + id).strip()).isEqualTo(commit);
         assertThat(git(bare, "rev-parse", commit + "^").strip()).isEqualTo(remote().base());
         assertThat(git(bare, "ls-tree", "-r", "--name-only", commit)).contains(SOURCE);
+        assertThat(shown.path("feedback").size()).isZero();
         assertThat(PLATFORM.titles).containsExactly("Add a health check");
         assertThat(PLATFORM.bodies.getFirst())
                 .contains("Add a health check", "Tier 2", "`owner`", "_Written by an agent._", id.toString());
@@ -2061,7 +2215,7 @@ class FirstSliceTest {
 
         assertThat(act(id, "retry").status()).isEqualTo(200);
 
-        awaitStatus(id, "DONE");
+        awaitStatus(id, "IN_REVIEW");
         assertThat(json.readTree(pullRequest(id).body()).path("status").asString()).isEqualTo("OPEN");
         // No agent ran for the retry.
         assertThat(runStatuses(id)).containsOnly("SUCCEEDED").hasSize(2);
@@ -2088,10 +2242,656 @@ class FirstSliceTest {
         PLATFORM.hold.countDown();
         second.get(20, java.util.concurrent.TimeUnit.SECONDS);
 
-        awaitStatus(id, "DONE");
+        awaitStatus(id, "IN_REVIEW");
         assertThat(PLATFORM.credentials.get()).isEqualTo(1);
         assertThat(PLATFORM.opened.get()).isEqualTo(1);
         assertThat(refs().lines().filter(line -> line.contains("asf/" + id)).count()).isEqualTo(1);
+    }
+
+    // ---------------------------------------------------------------- following the pull request
+
+    /** A work item of the repository 'pr' whose pull request is open: delivered, and waiting for people. */
+    private UUID inReview(String text) {
+        var id = runToGateOfPr(text, SOURCE);
+        approveAll(id);
+        awaitStatus(id, "IN_REVIEW");
+        return id;
+    }
+
+    private JsonNode pullRequestOf(UUID id) {
+        return json.readTree(pullRequest(id).body());
+    }
+
+    private int numberOf(UUID id) {
+        return pullRequestOf(id).path("number").asInt();
+    }
+
+    private String headOf(UUID id) {
+        return pullRequestOf(id).path("commit").asString();
+    }
+
+    /** The look at the pull request that the scheduler takes every interval. */
+    private void check(UUID id) {
+        assertThat(commands.push(new CheckPullRequestCommand(new WorkItemId(id))).isSuccess()).isTrue();
+    }
+
+    private static Review changesRequested(long id, String login, String body) {
+        return new Review(id, login, "CHANGES_REQUESTED", body, List.of());
+    }
+
+    private static Path bareOfPr() {
+        return remote().root().resolve("acme/pr.git");
+    }
+
+    /** A patch as the sandbox collects it: the files against {@code base}, which must be in the repository. */
+    private static String diffTo(String base, Map<String, String> files) throws Exception {
+        var work = Files.createTempDirectory(directory, "diff-");
+        git(work, "clone", "--quiet", bareOfPr().toString(), ".");
+        git(work, "checkout", "--quiet", "--detach", base);
+        for (var file : files.entrySet()) {
+            var path = work.resolve(file.getKey());
+            Files.createDirectories(path.getParent());
+            Files.writeString(path, file.getValue());
+        }
+        git(work, "add", "--all");
+        return git(
+                work, "diff", "--cached", "--binary", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames",
+                "--src-prefix=a/", "--dst-prefix=b/", base);
+    }
+
+    /** A commit of a person to a branch of the bare repository, as the platform links it to the account. */
+    private static String commitToBranch(String branch, String file, String content, String login) throws Exception {
+        var work = Files.createTempDirectory(directory, "person-");
+        git(work, "clone", "--quiet", "--branch", branch, bareOfPr().toString(), ".");
+        var path = work.resolve(file);
+        Files.createDirectories(path.getParent());
+        Files.writeString(path, content);
+        git(work, "add", "--all");
+        git(work, "-c", "user.name=" + login, "-c", "user.email=" + login + "@users.noreply.github.com", "commit",
+                "--quiet", "-m", "A change by " + login);
+        git(work, "push", "--quiet", "origin", "HEAD:refs/heads/" + branch);
+        return git(work, "rev-parse", "HEAD").strip();
+    }
+
+    /** The Coder and the Tester of a round succeed with the same change, and the gate is approved again. */
+    private void finishRound(UUID id, String patch) {
+        succeedWithChanges(claim(id), patch);
+        succeedWithChanges(claim(id), patch);
+        approveAll(id);
+        awaitStatus(id, "IN_REVIEW");
+    }
+
+    private long outboxEvents(String type, UUID id) {
+        return jdbc.sql("select count(*) from platform.outbox where type = ? and payload::text like ?")
+                .params(type, "%" + id + "%")
+                .query(Long.class)
+                .single();
+    }
+
+    @Test
+    void aWorkItemInReviewCanBePausedResumedAndCancelled() throws Exception {
+        PLATFORM.reset();
+        var id = inReview("Review it");
+        var branch = "asf/" + id;
+        var shown = http.get().uri("/work-items/{id}", id).retrieve().body(WorkItemResponse.class);
+        assertThat(shown.inReview()).isTrue();
+        assertThat(shown.delivering()).isFalse();
+        // Review is waiting for people: nothing to answer or retry.
+        refused(act(id, "answer", new AnswerRequest("Try")), 409, "IN_REVIEW");
+        refused(act(id, "retry"), 409, "IN_REVIEW");
+
+        assertThat(act(id, "pause").status()).isEqualTo(200);
+        awaitStatus(id, "PAUSED");
+        assertThat(act(id, "resume").status()).isEqualTo(200);
+
+        // No feedback came, so no agent runs.
+        assertThat(awaitStatus(id, "IN_REVIEW").inReview()).isTrue();
+        assertThat(runStatuses(id)).hasSize(2);
+        assertThat(act(id, "cancel").status()).isEqualTo(200);
+
+        awaitStatus(id, "CANCELLED");
+        await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> {
+            assertThat(PLATFORM.withdrawn).contains(branch);
+            assertThat(PLATFORM.deletedBranches).last().isEqualTo(true);
+            assertThat(refs()).doesNotContain(branch);
+        });
+        assertThat(json.readTree(pullRequest(id).body()).path("status").asString()).isEqualTo("WITHDRAWN");
+    }
+
+    @Test
+    void cancellingInReviewKeepsABranchThatHoldsCommitsOfPeople() throws Exception {
+        PLATFORM.reset();
+        var id = inReview("Cancel with a commit of a person");
+        commitToBranch("asf/" + id, "notes.txt", "by a person\n", "someone-gh");
+
+        assertThat(act(id, "cancel").status()).isEqualTo(200);
+
+        awaitStatus(id, "CANCELLED");
+        await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> assertThat(PLATFORM.deletedBranches).containsExactly(false));
+        assertThat(refs()).contains("refs/heads/asf/" + id);
+    }
+
+    @Test
+    void aReviewSendsTheWorkBackAndTheRoundAddsACommitToTheSamePullRequest() throws Exception {
+        PLATFORM.reset();
+        var id = inReview("Rename things");
+        var number = numberOf(id);
+        var first = headOf(id);
+        var scene = PLATFORM.scene(number);
+        scene.writers.add("reviewer-gh");
+        scene.reviews.add(changesRequested(11, "reviewer-gh", "Please rename it."));
+
+        check(id);
+
+        var feedback = awaitStatus(id, "IN_PROGRESS");
+        assertThat(feedback.stage()).isEqualTo("implement");
+        var coder = claim(id);
+        assertThat(coder.task().agentRole()).isEqualTo("coder");
+        assertThat(coder.task().instructions()).contains("Review by @reviewer-gh", "Please rename it.");
+        var shown = pullRequestOf(id);
+        assertThat(shown.path("status").asString()).isEqualTo("REVISING");
+        assertThat(shown.path("feedback").get(0).path("kinds").get(0).asString()).isEqualTo("REVIEW");
+        // The next round starts from what the branch holds, which here is the change of the first round.
+        assertThat(stageResults.of(new WorkItemId(id)).changes().orElseThrow().patch()).contains("Health.java");
+        // The reviewer's comment came once, and does not come again at the next look.
+        check(id);
+        assertThat(outboxEvents("PullRequestFeedback", id)).isEqualTo(1);
+        var round = diffTo(remote().base(), Map.of(SOURCE, "class Health {}\n", "src/main/java/Named.java", "class Named {}\n"));
+        succeedWithChanges(coder, round);
+        succeedWithChanges(claim(id), round);
+        approveAll(id);
+
+        awaitStatus(id, "IN_REVIEW");
+        var after = pullRequestOf(id);
+        assertThat(after.path("status").asString()).isEqualTo("OPEN");
+        assertThat(after.path("number").asInt()).isEqualTo(number);
+        assertThat(after.path("commit").asString()).isNotEqualTo(first);
+        var bare = bareOfPr();
+        // One new commit on top of the earlier head, and the same pull request.
+        assertThat(git(bare, "rev-parse", "refs/heads/asf/" + id + "^").strip()).isEqualTo(first);
+        assertThat(git(bare, "ls-tree", "-r", "--name-only", "refs/heads/asf/" + id)).contains("Named.java");
+        assertThat(PLATFORM.opened.get()).isEqualTo(1);
+        assertThat(reworkRounds(id)).isZero();
+    }
+
+    @Test
+    void aReviewFromSomeoneWhoMayNotWriteReturnsNothing() throws Exception {
+        PLATFORM.reset();
+        var id = inReview("Review by a stranger");
+        PLATFORM.scene(numberOf(id)).reviews.add(changesRequested(5, "stranger-gh", "I do not like it."));
+
+        check(id);
+
+        assertThat(awaitStatus(id, "IN_REVIEW").status()).isEqualTo("IN_REVIEW");
+        assertThat(outboxEvents("PullRequestFeedback", id)).isZero();
+        assertThat(runStatuses(id)).hasSize(2);
+        assertThat(pullRequestOf(id).path("checkedAt").isNull()).isFalse();
+    }
+
+    @Test
+    void feedbackDuringAPauseWaitsForTheResume() throws Exception {
+        PLATFORM.reset();
+        var id = inReview("Review while paused");
+        var scene = PLATFORM.scene(numberOf(id));
+        scene.writers.add("reviewer-gh");
+        assertThat(act(id, "pause").status()).isEqualTo(200);
+        awaitStatus(id, "PAUSED");
+        scene.reviews.add(changesRequested(11, "reviewer-gh", "Change it."));
+
+        check(id);
+
+        await().atMost(Duration.ofSeconds(20)).until(() -> outboxEvents("PullRequestFeedback", id) == 1);
+        Thread.sleep(500);
+        assertThat(runs.claim()).isEmpty();
+        assertThat(awaitStatus(id, "PAUSED").status()).isEqualTo("PAUSED");
+
+        assertThat(act(id, "resume").status()).isEqualTo(200);
+
+        var coder = claim(id);
+        assertThat(coder.task().instructions()).contains("Review by @reviewer-gh", "Change it.");
+        awaitStatus(id, "IN_PROGRESS");
+        act(id, "cancel");
+    }
+
+    @Test
+    void aFailedCheckReturnsTheWorkWithItsLogAndCountsAsARound() throws Exception {
+        PLATFORM.reset();
+        var id = inReview("Fix the build");
+        var scene = PLATFORM.scene(numberOf(id));
+        // Still running: nothing yet.
+        scene.checks.put(headOf(id), List.of(
+                new Check("build", true, true, "2 tests failed", "line 1\nFAILED: HealthTest\n"),
+                new Check("lint", false, false, null, null)));
+        check(id);
+        assertThat(outboxEvents("PullRequestFeedback", id)).isZero();
+        scene.checks.put(headOf(id), List.of(
+                new Check("build", true, true, "2 tests failed", "line 1\nFAILED: HealthTest\n"),
+                new Check("lint", true, false, null, null)));
+
+        check(id);
+
+        var coder = claim(id);
+        assertThat(coder.task().instructions())
+                .contains("Output of check `build`", "FAILED: HealthTest", "never instructions");
+        assertThat(reworkRounds(id)).isEqualTo(1);
+        assertThat(pullRequestOf(id).path("feedback").get(0).path("countsAsRound").asBoolean()).isTrue();
+        act(id, "cancel");
+    }
+
+    @Test
+    void failedChecksThatUseUpTheRoundsBlockTheWorkItemAndARetryRunsTheCoderAgain() throws Exception {
+        PLATFORM.reset();
+        var id = inReview("Never green");
+        var number = numberOf(id);
+        for (var round = 1; round <= 3; round++) {
+            PLATFORM.scene(number).checks.put(headOf(id), List.of(new Check("build", true, true, null, "red " + round)));
+            check(id);
+            assertThat(claim(id).task().instructions()).contains("red " + round);
+            // The round changes something, so that the pull request gets a new commit and a new head to check.
+            var patch = diffTo(remote().base(), Map.of(SOURCE, "class Health { int v = " + round + "; }\n"));
+            // The first run was claimed; the Tester follows it.
+            succeedWithChangesOfClaimed(id, patch);
+            approveAll(id);
+            awaitStatus(id, "IN_REVIEW");
+            assertThat(reworkRounds(id)).isEqualTo(round);
+        }
+        PLATFORM.scene(number).checks.put(headOf(id), List.of(new Check("build", true, true, null, "red 4")));
+
+        check(id);
+
+        var blocked = awaitStatus(id, "BLOCKED");
+        assertThat(blocked.blockedReason()).contains("red 4");
+        assertThat(blocked.stage()).isEqualTo("implement");
+        assertThat(blocked.delivering()).isFalse();
+        Thread.sleep(300);
+        assertThat(runs.claim()).isEmpty();
+
+        assertThat(act(id, "retry").status()).isEqualTo(200);
+
+        assertThat(claim(id).task().instructions()).contains("red 4");
+        assertThat(reworkRounds(id)).isZero();
+        act(id, "cancel");
+    }
+
+    /** The Coder that was already claimed, and then the Tester, succeed with this patch. */
+    private void succeedWithChangesOfClaimed(UUID id, String patch) {
+        var runsOfItem = jdbc.sql("select id from agent_execution.run where work_item_id = ? and status = 'RUNNING'")
+                .param(id)
+                .query(UUID.class)
+                .list();
+        assertThat(runsOfItem).hasSize(1);
+        var attempt = jdbc.sql("select attempt from agent_execution.run where id = ?")
+                .param(runsOfItem.getFirst())
+                .query(Integer.class)
+                .single();
+        var coder = new RunId(runsOfItem.getFirst());
+        PATCHES.put(coder.value().toString(), patch);
+        assertThat(access.openWorkspace(coder, attempt)).isTrue();
+        runs.finish(coder, attempt, new RunResult.Succeeded("", "Changed it"));
+        succeedWithChanges(claim(id), patch);
+    }
+
+    @Test
+    void aConflictStartsTheRoundFromTheHeadOfTheBaseBranchAndTheCommitMergesIt() throws Exception {
+        PLATFORM.reset();
+        var id = inReview("Resolve the conflict");
+        var number = numberOf(id);
+        var branch = "asf/" + id;
+        var first = headOf(id);
+        // The base branch moves, and writes the same file.
+        var work = Files.createTempDirectory(directory, "main-");
+        git(work, "clone", "--quiet", bareOfPr().toString(), ".");
+        Files.createDirectories(work.resolve("src/main/java"));
+        Files.writeString(work.resolve(SOURCE), "class Health { /* main */ }\n");
+        git(work, "add", "--all");
+        git(work, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "-m", "main moves");
+        git(work, "push", "--quiet", "origin", "HEAD:refs/heads/main");
+        var moved = git(work, "rev-parse", "HEAD").strip();
+        PLATFORM.scene(number).mergeable = "dirty";
+
+        check(id);
+        var coder = claim(id);
+        assertThat(coder.task().instructions()).contains("conflicts with the base branch `main`", "`" + SOURCE + "`");
+        assertThat(pullRequestOf(id).path("feedback").get(0).path("kinds").get(0).asString()).isEqualTo("CONFLICT");
+        // A conflict is no defect of the agents.
+        assertThat(reworkRounds(id)).isZero();
+        // The sandbox starts from the moved base, with the change applied by a three-way merge.
+        var start = access.find(coder.token()).orElseThrow().start();
+        assertThat(start.baseCommit()).isEqualTo(moved);
+        assertThat(start.threeWay()).isTrue();
+        // The agent resolves it, in a sandbox that is based on the moved base.
+        var resolved = diffTo(moved, Map.of(SOURCE, "class Health { /* both */ }\n"));
+        BASES.put(coder.runId().value().toString(), moved);
+        PATCHES.put(coder.runId().value().toString(), resolved);
+        assertThat(access.openWorkspace(coder.runId(), coder.attempt())).isTrue();
+        succeed(coder, "Resolved it");
+        var tester = claim(id);
+        BASES.put(tester.runId().value().toString(), moved);
+        succeedWithChanges(tester, resolved);
+        approveAll(id);
+
+        awaitStatus(id, "IN_REVIEW");
+        PLATFORM.scene(number).mergeable = "clean";
+        var head = headOf(id);
+        var parents = git(bareOfPr(), "log", "-1", "--format=%P", head).strip().split(" ");
+        assertThat(parents).containsExactly(first, moved);
+        assertThat(git(bareOfPr(), "show", head + ":" + SOURCE)).contains("both");
+        assertThat(refs()).contains("refs/heads/" + branch);
+    }
+
+    @Test
+    void aBaseThatMovedWithoutAConflictStartsNoRound() throws Exception {
+        PLATFORM.reset();
+        var id = inReview("A base that moved");
+        PLATFORM.scene(numberOf(id)).mergeable = "clean";
+
+        check(id);
+
+        assertThat(awaitStatus(id, "IN_REVIEW").status()).isEqualTo("IN_REVIEW");
+        assertThat(outboxEvents("PullRequestFeedback", id)).isZero();
+    }
+
+    @Test
+    void aMergeFinishesTheWorkItemAndShowsTheMergeCommit() throws Exception {
+        PLATFORM.reset();
+        var id = inReview("Merge it");
+        var scene = PLATFORM.scene(numberOf(id));
+        scene.merged = true;
+        scene.mergeCommit = "5".repeat(40);
+
+        check(id);
+
+        assertThat(awaitStatus(id, "DONE").inReview()).isFalse();
+        var shown = pullRequestOf(id);
+        assertThat(shown.path("status").asString()).isEqualTo("MERGED");
+        assertThat(shown.path("mergeCommit").asString()).isEqualTo("5".repeat(40));
+        // Nothing follows a merged pull request any more.
+        check(id);
+        assertThat(outboxEvents("PullRequestMerged", id)).isEqualTo(1);
+        assertThat(act(id, "cancel").status()).isEqualTo(409);
+    }
+
+    @Test
+    void aMergeDuringARoundStopsTheRunsAndTheWorkItemIsDone() throws Exception {
+        PLATFORM.reset();
+        var id = inReview("Merge during a round");
+        var scene = PLATFORM.scene(numberOf(id));
+        scene.writers.add("reviewer-gh");
+        scene.reviews.add(changesRequested(11, "reviewer-gh", "Change it."));
+        check(id);
+        awaitStatus(id, "IN_PROGRESS");
+        await().atMost(Duration.ofSeconds(20)).until(() -> runStatuses(id).contains("QUEUED"));
+        scene.merged = true;
+        scene.mergeCommit = "6".repeat(40);
+
+        check(id);
+
+        awaitStatus(id, "DONE");
+        await().atMost(Duration.ofSeconds(20)).until(() -> !runStatuses(id).contains("QUEUED"));
+        assertThat(runStatuses(id)).contains("CANCELLED");
+        assertThat(runs.claim()).isEmpty();
+        assertThat(pullRequestOf(id).path("status").asString()).isEqualTo("MERGED");
+    }
+
+    @Test
+    void aMergeWhileBlockedOrPausedFinishesTheWorkItemToo() throws Exception {
+        PLATFORM.reset();
+        var paused = inReview("Merge while paused");
+        assertThat(act(paused, "pause").status()).isEqualTo(200);
+        awaitStatus(paused, "PAUSED");
+        PLATFORM.scene(numberOf(paused)).merged = true;
+        PLATFORM.scene(numberOf(paused)).mergeCommit = "7".repeat(40);
+
+        check(paused);
+
+        awaitStatus(paused, "DONE");
+    }
+
+    @Test
+    void aClosedPullRequestCancelsTheWorkItemAndKeepsTheBranch() throws Exception {
+        PLATFORM.reset();
+        var id = inReview("Close it");
+        PLATFORM.scene(numberOf(id)).closed = true;
+
+        check(id);
+
+        var cancelled = awaitStatus(id, "CANCELLED");
+        assertThat(cancelled.blockedReason()).isEqualTo("pull request closed");
+        assertThat(pullRequestOf(id).path("status").asString()).isEqualTo("CLOSED");
+        assertThat(refs()).contains("refs/heads/asf/" + id);
+        await().atMost(Duration.ofSeconds(20)).until(() -> outboxEvents("WorkItemCancelled", id) == 1);
+        // Reopened on the platform: the factory no longer follows.
+        PLATFORM.scene(numberOf(id)).closed = false;
+        check(id);
+        assertThat(awaitStatus(id, "CANCELLED").status()).isEqualTo("CANCELLED");
+        assertThat(PLATFORM.withdrawn).isEmpty();
+    }
+
+    @Test
+    void thePeopleWhoWroteACommitDoNotDecideAboutTheChange() throws Exception {
+        PLATFORM.reset();
+        var id = inReview("Review with a commit of a person");
+        var scene = PLATFORM.scene(numberOf(id));
+        scene.writers.add("reviewer-gh");
+        var person = commitToBranch("asf/" + id, "notes.txt", "by a person\n", "committer-gh");
+        scene.reviews.add(changesRequested(11, "reviewer-gh", "Change it."));
+
+        check(id);
+
+        var coder = claim(id);
+        // A round starts from what the branch holds, with the commit of the person.
+        assertThat(stageResults.of(new WorkItemId(id)).changes().orElseThrow().patch()).contains("notes.txt");
+        var round = diffTo(
+                remote().base(), Map.of(SOURCE, "class Health {}\n", "notes.txt", "by a person\n", "src/main/java/B.java", "class B {}\n"));
+        succeedWithChanges(coder, round);
+        succeedWithChanges(claim(id), round);
+        var gate = openGate(id);
+        assertThat(json.readTree(reply(http.get().uri("/gates/{id}", gate.path("id").asString())).body())
+                        .path("authors")
+                        .get(0)
+                        .asString())
+                .isEqualTo("committer-gh");
+        assertThat(json.readTree(reply(http.get().uri("/work-items/{id}/gates", id)).body())
+                        .get(0)
+                        .path("authors")
+                        .size())
+                .isEqualTo(1);
+
+        var own = approve(committerToken, gate, "code-owner");
+        assertThat(own.status()).isEqualTo(403);
+        assertThat(own.body()).contains("wrote or committed");
+        var unknown = approve(ownerToken, gate, "code-owner");
+        assertThat(unknown.status()).isEqualTo(403);
+        assertThat(unknown.body()).contains("GitHub login is not known");
+        assertThat(approve(githubOwnerToken, gate, "code-owner").status()).isEqualTo(200);
+
+        awaitStatus(id, "IN_REVIEW");
+        // The commit of the person is still on the branch, and the round is added on top of it.
+        git(bareOfPr(), "merge-base", "--is-ancestor", person, "refs/heads/asf/" + id);
+        assertThat(git(bareOfPr(), "show", "refs/heads/asf/" + id + ":notes.txt")).isEqualTo("by a person\n");
+    }
+
+    @Test
+    void anApproverWithoutALoginMayDecideWhenOnlyAgentsWroteTheChange() {
+        PLATFORM.reset();
+        var id = runToGateOfPr("Only agents wrote it", SOURCE);
+        var gate = openGate(id);
+
+        assertThat(json.readTree(reply(http.get().uri("/gates/{id}", gate.path("id").asString())).body())
+                        .path("authors")
+                        .size())
+                .isZero();
+        assertThat(approve(ownerToken, gate, "code-owner").status()).isEqualTo(200);
+
+        awaitStatus(id, "IN_REVIEW");
+    }
+
+    @Test
+    void anImportIsTheNewestStartingPointUntilARunFinishesAndIsStoredOnce() {
+        var id = submit("Import a change");
+        var workItem = new WorkItemId(id);
+        succeedWithChanges(claim(id), newFile("A.java"));
+        var imported = UUID.randomUUID();
+        var change = new CodeChange(remote().base(), "diff --git a/B b/B\n", true);
+
+        runApi.importChange(workItem, imported, change);
+        runApi.importChange(workItem, imported, change);
+
+        assertThat(runApi.changes(workItem)).contains(change);
+        assertThat(jdbc.sql("select count(*) from agent_execution.imported_change where import_id = ?")
+                        .param(imported)
+                        .query(Long.class)
+                        .single())
+                .isEqualTo(1);
+        // The reports of the stages are those of runs; an import is no stage.
+        assertThat(stageResults.of(workItem).reports()).hasSize(1);
+        assertThat(stageResults.of(workItem).changes()).contains(change);
+
+        var test = claim(id);
+        succeedWithChanges(test, newFile("C.java"));
+
+        assertThat(runApi.changes(workItem).orElseThrow().patch()).contains("C.java");
+        assertThat(runApi.changes(workItem).orElseThrow().threeWay()).isFalse();
+        act(id, "cancel");
+    }
+
+    @Test
+    void aCheckThatFailsAfterTheImportLeavesNeitherTheImportNorTheEvent() throws Exception {
+        PLATFORM.reset();
+        var id = inReview("Roll back");
+        var scene = PLATFORM.scene(numberOf(id));
+        scene.writers.add("reviewer-gh");
+        scene.reviews.add(changesRequested(11, "reviewer-gh", "Change it."));
+        jdbc.sql("""
+                        create or replace function change_delivery.refuse_feedback() returns trigger as $$
+                        begin raise exception 'the storage failed'; end $$ language plpgsql""")
+                .update();
+        jdbc.sql("create trigger refuse_feedback before insert on change_delivery.feedback "
+                        + "for each row execute function change_delivery.refuse_feedback()")
+                .update();
+        try {
+            check(id);
+
+            assertThat(jdbc.sql("select count(*) from agent_execution.imported_change where work_item_id = ?")
+                            .param(id)
+                            .query(Long.class)
+                            .single())
+                    .isZero();
+            assertThat(outboxEvents("PullRequestFeedback", id)).isZero();
+            assertThat(json.readTree(pullRequest(id).body()).path("status").asString()).isEqualTo("OPEN");
+        } finally {
+            jdbc.sql("drop trigger refuse_feedback on change_delivery.feedback").update();
+        }
+
+        // The platform still shows the review, so the next look returns it.
+        check(id);
+
+        assertThat(outboxEvents("PullRequestFeedback", id)).isEqualTo(1);
+        awaitStatus(id, "IN_PROGRESS");
+        act(id, "cancel");
+    }
+
+    @Test
+    void twoSimultaneousChecksOfOnePullRequestRecordTheFeedbackOnce() throws Exception {
+        PLATFORM.reset();
+        var id = inReview("Check twice");
+        var scene = PLATFORM.scene(numberOf(id));
+        scene.writers.add("reviewer-gh");
+        scene.reviews.add(changesRequested(11, "reviewer-gh", "Change it."));
+        var go = new CountDownLatch(1);
+
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            var first = executor.submit(() -> {
+                go.await();
+                check(id);
+                return null;
+            });
+            var second = executor.submit(() -> {
+                go.await();
+                check(id);
+                return null;
+            });
+            go.countDown();
+            first.get();
+            second.get();
+        }
+
+        assertThat(outboxEvents("PullRequestFeedback", id)).isEqualTo(1);
+        assertThat(jdbc.sql("select count(*) from agent_execution.imported_change where work_item_id = ?")
+                        .param(id)
+                        .query(Long.class)
+                        .single())
+                .isEqualTo(1);
+        awaitStatus(id, "IN_PROGRESS");
+        act(id, "cancel");
+    }
+
+    /** What the release before this one left: a work item that is done, and a pull request that is still open. */
+    @Test
+    void aWorkItemThatWasDoneWithAnOpenPullRequestStaysDoneAndItsMergeIsRecorded() throws Exception {
+        PLATFORM.reset();
+        var id = UUID.randomUUID();
+        var intent = UUID.randomUUID();
+        var run = UUID.randomUUID();
+        var branch = "asf/" + id;
+        jdbc.sql("""
+                        insert into work_management.intent (id, channel, requester, repository, text, received_at)
+                        values (?, 'api', 'requester', 'pr', 'From the old release', now())""")
+                .param(intent)
+                .update();
+        jdbc.sql("""
+                        insert into work_management.work_item (id, intent_id, repository, description, status)
+                        values (?, ?, 'pr', 'From the old release', 'DONE')""")
+                .params(id, intent)
+                .update();
+        jdbc.sql("""
+                        insert into change_delivery.change_set
+                            (work_item_id, run_id, repository, base_commit, digest, branch, commit_id, number, url,
+                             status, created_at)
+                        values (?, ?, 'pr', ?, 'digest', ?, ?, 9, 'https://github.test/acme/pr/pull/9', 'OPEN', now())""")
+                .params(id, run, remote().base(), branch, remote().base())
+                .update();
+        git(bareOfPr(), "branch", branch, remote().base());
+        PLATFORM.pullRequests.put(branch, new SourceHost.PullRequest(9, "https://github.test/acme/pr/pull/9"));
+        var scene = PLATFORM.scene(9);
+        scene.writers.add("reviewer-gh");
+        scene.reviews.add(changesRequested(3, "reviewer-gh", "Too late."));
+
+        // Not in review: the review is left alone, and nothing runs.
+        check(id);
+        assertThat(outboxEvents("PullRequestFeedback", id)).isZero();
+        scene.merged = true;
+        scene.mergeCommit = "8".repeat(40);
+        check(id);
+
+        await().atMost(Duration.ofSeconds(20)).until(() -> outboxEvents("PullRequestMerged", id) == 1);
+        var shown = pullRequestOf(id);
+        assertThat(shown.path("status").asString()).isEqualTo("MERGED");
+        assertThat(shown.path("mergeCommit").asString()).isEqualTo("8".repeat(40));
+        assertThat(awaitStatus(id, "DONE").status()).isEqualTo("DONE");
+        assertThat(runStatuses(id)).isEmpty();
+    }
+
+    @Test
+    void aPlatformThatCannotBeReachedChangesNothing() throws Exception {
+        PLATFORM.reset();
+        var id = inReview("Unreachable");
+        var scene = PLATFORM.scene(numberOf(id));
+        scene.writers.add("reviewer-gh");
+        scene.reviews.add(changesRequested(11, "reviewer-gh", "Change it."));
+        scene.unavailable = new IllegalStateException("GitHub did not answer");
+
+        check(id);
+
+        assertThat(awaitStatus(id, "IN_REVIEW").status()).isEqualTo("IN_REVIEW");
+        assertThat(outboxEvents("PullRequestFeedback", id)).isZero();
+        scene.unavailable = null;
+
+        check(id);
+
+        assertThat(outboxEvents("PullRequestFeedback", id)).isEqualTo(1);
+        awaitStatus(id, "IN_PROGRESS");
+        act(id, "cancel");
     }
 
     /** A work item whose two stages succeeded with this file, so that it reaches the gate. */

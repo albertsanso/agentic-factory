@@ -1,12 +1,12 @@
 # asf-change-delivery
 
-Bounded context that takes an approved change out of the factory: it pushes it to a branch `asf/<work item id>` of the repository on GitHub and opens one pull request. Nothing merges. Runs inside the control plane; it is the only context that holds the credentials of the GitHub App.
+Bounded context that takes an approved change out of the factory: it pushes it to a branch `asf/<work item id>` of the repository on GitHub and opens one pull request, then follows that pull request until people merge or close it, and returns failed checks, requested changes and conflicts to the agents. Nothing merges. Runs inside the control plane; it is the only context that holds the credentials of the GitHub App.
 
 ## Submodules
 
 | Submodule | Responsibility |
 | --- | --- |
-| [asf-change-delivery-api](asf-change-delivery-api/AGENTS.md) | `ChangeDeliveryApi`, the view of a pull request and the events `PullRequestOpened` and `DeliveryFailed`. |
+| [asf-change-delivery-api](asf-change-delivery-api/AGENTS.md) | `ChangeDeliveryApi` (also the authors of the commits that people pushed), the view of a pull request and the events `PullRequestOpened`, `DeliveryFailed`, `PullRequestFeedback`, `PullRequestMerged` and `PullRequestClosed`. |
 | [asf-change-delivery-core](asf-change-delivery-core/AGENTS.md) | The `ChangeSet` aggregate, the delivery use cases, the ports, and the description of a pull request. |
 | [asf-change-delivery-persistence](asf-change-delivery-persistence/AGENTS.md) | JPA implementation of `ChangeSetRepository`, in the schema `change_delivery`. |
 | [asf-change-delivery-rest-api](asf-change-delivery-rest-api/AGENTS.md) | `GET /work-items/{id}/pull-request`. |
@@ -15,8 +15,10 @@ Bounded context that takes an approved change out of the factory: it pushes it t
 
 ## How it fits together
 
-When the last stage and its gate have passed, the workflow asks `ChangeDeliveryApi.delivers(repository)`. If the repository has `github` in `config/repositories.yaml`, work management sets the work item to `DELIVERING` and records `DeliveryRequested`. The control plane handles that event outside any workflow, because a push is slow: `DeliverChangeCommand` collects the approved change (from agent execution, and the gate record from governance), checks it against the digest that was approved, pushes it and opens the pull request. It records `PullRequestOpened`, or `DeliveryFailed` when repeating cannot help; two short workflows then complete or block the work item. Cancel withdraws the change set: the pull request is closed and the branch removed.
+When the last stage and its gate have passed, the workflow asks `ChangeDeliveryApi.delivers(repository)`. If the repository has `github` in `config/repositories.yaml`, work management sets the work item to `DELIVERING` and records `DeliveryRequested`. The control plane handles that event outside any workflow, because a push is slow: `DeliverChangeCommand` collects the approved change (from agent execution, and the gate record from governance), checks it against the digest that was approved, pushes it and opens the pull request. It records `PullRequestOpened`, or `DeliveryFailed` when repeating cannot help; two short workflows then complete or block the work item. Cancel withdraws the change set: the pull request is closed, and the branch removed unless people pushed to it.
 
-One `ChangeSet` exists per work item, and delivery repeats safely: the commit is deterministic, the push is forced only to `refs/heads/asf/<id>`, and an open pull request for the branch is found before one is created. A transaction-level advisory lock per work item keeps simultaneous requests from pushing twice.
+One `ChangeSet` exists per work item, and delivery repeats safely: the commit is deterministic, the first push is forced only to `refs/heads/asf/<id>`, and later ones are never forced, and an open pull request for the branch is found before one is created. A transaction-level advisory lock per work item keeps simultaneous requests from pushing twice.
 
 The installation token lives for one delivery, reaches Git only in environment variables, and is redacted from every message.
+
+After the pull request opens, a scheduler of the control plane pushes `CheckPullRequestCommand` for each followed change set (`OPEN`, `REVISING`, or `FAILED` with a pull request). A check records, in this order, a merge (`MERGED`), a closing (`CLOSED`) and, for an `OPEN` change set whose work item waits in review, the feedback that was not returned yet. Feedback imports the branch: its head `H` becomes the start of the next round through `RunApi.importChange`, in the same transaction as `PullRequestFeedback`, and the change set is `REVISING`. The next `DeliveryRequested` then adds a commit on top of `H` (`Workspace.update`), and the pull request is `OPEN` again.

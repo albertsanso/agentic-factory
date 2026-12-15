@@ -1,0 +1,246 @@
+package dev.asf.changedelivery.core.application.checkpullrequest;
+
+import dev.asf.agentexecution.api.CodeChange;
+import dev.asf.agentexecution.api.RunApi;
+import dev.asf.changedelivery.core.domain.model.FeedbackKind;
+import dev.asf.changedelivery.core.DeliveryTarget;
+import dev.asf.changedelivery.core.FeedbackText;
+import dev.asf.changedelivery.core.domain.model.ChangeSet;
+import dev.asf.changedelivery.core.domain.model.ChangeSetStatus;
+import dev.asf.changedelivery.core.domain.model.FeedbackRecord;
+import dev.asf.changedelivery.core.domain.port.ChangeSetRepository;
+import dev.asf.changedelivery.core.domain.port.Credential;
+import dev.asf.changedelivery.core.domain.port.DeliveryTargets;
+import dev.asf.changedelivery.core.domain.port.SourceHost;
+import dev.asf.changedelivery.core.domain.port.SourceHost.Check;
+import dev.asf.changedelivery.core.domain.port.SourceHost.Commit;
+import dev.asf.changedelivery.core.domain.port.SourceHost.PullRequestState;
+import dev.asf.changedelivery.core.domain.port.SourceHost.Review;
+import dev.asf.changedelivery.core.domain.port.Workspace;
+import dev.asf.platform.kernel.WorkItemId;
+import dev.asf.workmanagement.api.WorkItemApi;
+import java.lang.System.Logger.Level;
+import java.time.Clock;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import org.albertsanso.commons.command.DomainCommandHandler;
+import org.albertsanso.commons.command.DomainCommandResponse;
+
+/**
+ * Looks at one pull request, under the lock of its work item, in this order: merged, closed, then, if the work
+ * item waits in review, the feedback that was not returned yet. A merge and a closing are recorded in any status;
+ * feedback only for a pull request that is {@code OPEN}. Nothing the platform does or fails to do changes a work
+ * item: an unavailable platform skips the check.
+ */
+public class CheckPullRequestCommandHandler extends DomainCommandHandler<CheckPullRequestCommand> {
+
+    private static final System.Logger LOG = System.getLogger(CheckPullRequestCommandHandler.class.getName());
+
+    private final ChangeSetRepository changeSets;
+    private final DeliveryTargets targets;
+    private final WorkItemApi workItems;
+    private final RunApi runs;
+    private final SourceHost host;
+    private final Workspace workspace;
+    private final Clock clock;
+    private final int maxChars;
+
+    public CheckPullRequestCommandHandler(
+            ChangeSetRepository changeSets,
+            DeliveryTargets targets,
+            WorkItemApi workItems,
+            RunApi runs,
+            SourceHost host,
+            Workspace workspace,
+            Clock clock,
+            int maxChars) {
+        this.changeSets = changeSets;
+        this.targets = targets;
+        this.workItems = workItems;
+        this.runs = runs;
+        this.host = host;
+        this.workspace = workspace;
+        this.clock = clock;
+        this.maxChars = maxChars;
+    }
+
+    @Override
+    public DomainCommandResponse handle(CheckPullRequestCommand command) {
+        var id = command.workItemId();
+        changeSets.exclusively(id, () -> {
+            check(id);
+            return null;
+        });
+        return DomainCommandResponse.successResponse(id);
+    }
+
+    private void check(WorkItemId id) {
+        var changeSet = changeSets.find(id).orElse(null);
+        if (changeSet == null || !changeSet.isFollowed()) {
+            return;
+        }
+        var target = targets.find(changeSet.repository()).orElse(null);
+        if (target == null) {
+            return;
+        }
+        try {
+            look(id, changeSet, target);
+        } catch (RuntimeException e) {
+            // Whatever the platform did, no work item changes because of it: the next check tries again.
+            LOG.log(Level.WARNING, "Could not check the pull request of work item {0}: {1}", id, e.getMessage());
+        }
+    }
+
+    private void look(WorkItemId id, ChangeSet changeSet, DeliveryTarget target) {
+        var repository = target.github();
+        var credential = host.credential(repository);
+        var pullRequest = host.pullRequest(credential, repository, changeSet.number());
+        var now = clock.instant();
+        if (pullRequest.merged()) {
+            changeSets.update(id, current -> current.merged(pullRequest.mergeCommit(), now));
+            return;
+        }
+        if (!pullRequest.open()) {
+            changeSets.update(id, current -> current.closed(now));
+            return;
+        }
+        var workItem = workItems.find(id).orElse(null);
+        if (changeSet.status() != ChangeSetStatus.OPEN || workItem == null || !workItem.inReview()) {
+            // A round, or a pause that ended it: feedback stays on the platform until the next push.
+            changeSets.update(id, current -> current.checked(now));
+            return;
+        }
+        collect(id, changeSet, target, credential, pullRequest);
+    }
+
+    private void collect(
+            WorkItemId id,
+            ChangeSet changeSet,
+            DeliveryTarget target,
+            Credential credential,
+            PullRequestState pullRequest) {
+        var repository = target.github();
+        var number = changeSet.number();
+        var follow = changeSet.follow();
+        var now = clock.instant();
+
+        var reviews = reviews(credential, repository, number, follow.lastReviewId());
+        var failed = failedChecks(credential, target, pullRequest.head(), follow.lastChecksHead());
+        final boolean conflict = "dirty".equals(pullRequest.mergeableState());
+        var baseHead = conflict ? host.branchHead(credential, repository, pullRequest.baseBranch()) : null;
+        final boolean newConflict = conflict && !baseHead.equals(follow.lastConflictBase());
+        if (reviews.isEmpty() && failed.isEmpty() && !newConflict) {
+            changeSets.update(id, current -> current.checked(now));
+            return;
+        }
+
+        var head = pullRequest.head();
+        var commits = host.commits(credential, repository, number);
+        var people = people(commits, follow.factoryCommits());
+        var base = baseHead != null ? baseHead : host.branchHead(credential, repository, pullRequest.baseBranch());
+        var mergeBase = host.mergeBase(credential, repository, base, head);
+        var imported = workspace.importBranch(credential, repository, head, base, mergeBase, conflict);
+
+        var text = FeedbackText.compose(
+                reviews, failed, conflict ? imported.conflictFiles() : null, pullRequest.baseBranch(), maxChars);
+        var kinds = new ArrayList<FeedbackKind>();
+        if (!reviews.isEmpty()) {
+            kinds.add(FeedbackKind.REVIEW);
+        }
+        if (!failed.isEmpty()) {
+            kinds.add(FeedbackKind.CHECKS);
+        }
+        if (conflict) {
+            kinds.add(FeedbackKind.CONFLICT);
+        }
+        // A review is the word of a person, and a conflict is no defect of the agents.
+        var countsAsRound = !failed.isEmpty() && reviews.isEmpty();
+        var returned = new FeedbackRecord(UUID.randomUUID(), kinds, now, text, countsAsRound);
+        long reviewId = reviews.stream().mapToLong(Review::id).max().orElse(0);
+        var checksHead = failed.isEmpty() ? null : head;
+        var conflictBase = newConflict ? base : null;
+        var change = new CodeChange(imported.baseCommit(), imported.patch(), imported.threeWay());
+        changeSets.update(
+                id,
+                current -> {
+                    var applied = current.feedbackReturned(
+                            returned, head, imported.baseCommit(), conflict, people, reviewId, checksHead, conflictBase);
+                    if (applied) {
+                        current.checked(now);
+                    }
+                    return applied;
+                },
+                // One transaction: the starting point of the round and the event that starts it come together.
+                () -> runs.importChange(id, returned.id(), change));
+    }
+
+    /** Requests for changes that were not returned yet, by someone who may write, and not withdrawn since. */
+    private List<Review> reviews(Credential credential, String repository, int number, long lastReviewId) {
+        var all = host.reviews(credential, repository, number);
+        // A reviewer who approved, or whose review was dismissed, after requesting changes withdrew the request.
+        var withdrawn = new HashMap<String, Long>();
+        for (var review : all) {
+            if ("APPROVED".equals(review.state()) || "DISMISSED".equals(review.state())) {
+                withdrawn.merge(review.login(), review.id(), Math::max);
+            }
+        }
+        var permissions = new HashMap<String, Boolean>();
+        var requested = new ArrayList<Review>();
+        for (var review : all) {
+            if (!"CHANGES_REQUESTED".equals(review.state())
+                    || review.id() <= lastReviewId
+                    || review.login() == null
+                    || review.login().endsWith("[bot]")
+                    || withdrawn.getOrDefault(review.login(), 0L) > review.id()) {
+                continue;
+            }
+            if (permissions.computeIfAbsent(
+                    review.login(), login -> host.canWrite(credential, repository, login))) {
+                requested.add(review);
+            }
+        }
+        return requested;
+    }
+
+    /** All checks of the head have finished, at least one failed, and this head was not returned yet. */
+    private List<Check> failedChecks(Credential credential, DeliveryTarget target, String head, String lastChecksHead) {
+        if (head.equals(lastChecksHead)) {
+            return List.of();
+        }
+        var counted = host.checks(credential, target.github(), head).stream()
+                .filter(check -> target.checks().isEmpty() || target.checks().contains(check.name()))
+                .toList();
+        if (counted.isEmpty() || !counted.stream().allMatch(Check::completed)) {
+            return List.of();
+        }
+        return counted.stream().filter(Check::failed).toList();
+    }
+
+    /** Authors and committers of the commits that people pushed, by login or, without one, by name. */
+    private static Set<String> people(List<Commit> commits, Set<String> factoryCommits) {
+        var people = new LinkedHashSet<String>();
+        for (var commit : commits) {
+            if (factoryCommits.contains(commit.sha())) {
+                continue;
+            }
+            add(people, commit.authorLogin(), commit.authorName());
+            // The platform itself commits for people who edit on its web site.
+            if (!"web-flow".equals(commit.committerLogin())) {
+                add(people, commit.committerLogin(), commit.committerName());
+            }
+        }
+        return people;
+    }
+
+    private static void add(Set<String> people, String login, String name) {
+        if (login != null && !login.isBlank()) {
+            people.add(login);
+        } else if (name != null && !name.isBlank()) {
+            people.add(name);
+        }
+    }
+}

@@ -18,6 +18,12 @@ public sealed interface Trigger {
 
     record StageFailed(String stage, String reason) implements Trigger {}
 
+    /**
+     * The pull request of the work item sent feedback back: {@code text} from the platform. {@code countsAsRound}
+     * tells whether it counts as a rework round, and {@code roundsUsed} how many the work item already used.
+     */
+    record FeedbackReceived(boolean countsAsRound, int roundsUsed, String text) implements Trigger {}
+
     /** The stage found the work wrong; {@code roundsUsed} counts the returns that the work item already had. */
     record DefectsFound(String stage, String findings, int roundsUsed) implements Trigger {}
 }

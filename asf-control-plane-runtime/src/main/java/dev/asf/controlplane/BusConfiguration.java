@@ -10,18 +10,24 @@ import dev.asf.agentexecution.core.application.findtokengrant.FindTokenGrantQuer
 import dev.asf.agentexecution.core.application.findusage.FindUsageQueryHandler;
 import dev.asf.agentexecution.core.application.findworkitemcost.FindWorkItemCostQueryHandler;
 import dev.asf.agentexecution.core.application.finishrun.FinishRunCommandHandler;
+import dev.asf.agentexecution.core.application.importchange.ImportChangeCommandHandler;
 import dev.asf.agentexecution.core.application.openworkspace.OpenWorkspaceCommandHandler;
 import dev.asf.agentexecution.core.application.recordmodelcall.RecordModelCallCommandHandler;
 import dev.asf.agentexecution.core.application.renewlease.RenewLeaseCommandHandler;
 import dev.asf.agentexecution.core.application.requestrun.RequestRunCommandHandler;
 import dev.asf.agentexecution.core.domain.port.ModelCallRepository;
 import dev.asf.agentexecution.core.domain.port.RunRepository;
+import dev.asf.agentexecution.api.RunApi;
 import dev.asf.agentexecution.api.RunCosts;
 import dev.asf.execution.api.SandboxApi;
 import dev.asf.agentexecution.api.StageResults;
 import dev.asf.governance.core.RiskAssessor;
 import dev.asf.governance.core.application.approvegate.ApproveGateCommandHandler;
+import dev.asf.changedelivery.api.ChangeDeliveryApi;
+import dev.asf.changedelivery.core.application.checkpullrequest.CheckPullRequestCommandHandler;
 import dev.asf.changedelivery.core.application.deliverchange.DeliverChangeCommandHandler;
+import dev.asf.changedelivery.core.application.findauthors.FindAuthorsQueryHandler;
+import dev.asf.changedelivery.core.application.findfollowed.FindFollowedQueryHandler;
 import dev.asf.changedelivery.core.application.finddelivers.FindDeliversQueryHandler;
 import dev.asf.changedelivery.core.application.findpullrequest.FindPullRequestQueryHandler;
 import dev.asf.changedelivery.core.application.withdrawchangeset.WithdrawChangeSetCommandHandler;
@@ -61,7 +67,12 @@ import dev.asf.workmanagement.core.application.awaitapproval.AwaitApprovalComman
 import dev.asf.workmanagement.core.application.awaitdelivery.AwaitDeliveryCommandHandler;
 import dev.asf.workmanagement.core.application.blockworkitem.BlockWorkItemCommandHandler;
 import dev.asf.workmanagement.core.application.cancelworkitem.CancelWorkItemCommandHandler;
+import dev.asf.workmanagement.core.application.awaitreview.AwaitReviewCommandHandler;
+import dev.asf.workmanagement.core.application.blockinreview.BlockInReviewCommandHandler;
+import dev.asf.workmanagement.core.application.closeworkitem.CloseWorkItemCommandHandler;
 import dev.asf.workmanagement.core.application.completeworkitem.CompleteWorkItemCommandHandler;
+import dev.asf.workmanagement.core.application.mergeworkitem.MergeWorkItemCommandHandler;
+import dev.asf.workmanagement.core.application.revisework.ReviseWorkCommandHandler;
 import dev.asf.workmanagement.core.application.enterstage.EnterStageCommandHandler;
 import dev.asf.workmanagement.core.application.findrepositories.FindRepositoriesQueryHandler;
 import dev.asf.workmanagement.core.application.findworkitem.FindWorkItemQueryHandler;
@@ -124,6 +135,9 @@ class BusConfiguration {
             SourceHost sourceHost,
             Workspace workspace,
             @Lazy GateRecords gateRecords,
+            @Lazy ChangeDeliveryApi changeDelivery,
+            @Lazy RunApi runApi,
+            @Value("${asf.feedback.max-chars}") int feedbackMaxChars,
             @Value("${asf.public-url:}") String publicUrl,
             @Value("${asf.run-lease}") Duration lease,
             @Value("${asf.run-max-attempts}") int maxAttempts) {
@@ -137,6 +151,11 @@ class BusConfiguration {
                 new AwaitDeliveryCommandHandler(workItems),
                 new RequestChangesCommandHandler(workItems),
                 new CompleteWorkItemCommandHandler(workItems),
+                new AwaitReviewCommandHandler(workItems),
+                new ReviseWorkCommandHandler(workItems),
+                new BlockInReviewCommandHandler(workItems),
+                new MergeWorkItemCommandHandler(workItems),
+                new CloseWorkItemCommandHandler(workItems),
                 new BlockWorkItemCommandHandler(workItems),
                 new RetryWorkItemCommandHandler(workItems),
                 new AnswerWorkItemCommandHandler(workItems),
@@ -148,6 +167,7 @@ class BusConfiguration {
                 new ClaimRunCommandHandler(runs, cleaner, clock, lease, maxAttempts),
                 new RenewLeaseCommandHandler(runs, clock, lease),
                 new OpenWorkspaceCommandHandler(runs),
+                new ImportChangeCommandHandler(runs),
                 new RecordModelCallCommandHandler(runs, modelCalls),
                 new FinishRunCommandHandler(runs, sandboxes, cleaner),
                 new CheckBudgetCommandHandler(budgets, costs, defaultBudgets),
@@ -155,12 +175,15 @@ class BusConfiguration {
                 new AssessRiskCommandHandler(assessments, stageResults, riskAssessor, clock),
                 new OpenGateCommandHandler(gates, assessments, stageResults, workItemApi, clock),
                 new WithdrawGatesCommandHandler(gates),
-                new ApproveGateCommandHandler(gates, approvers, clock),
-                new RequestGateChangesCommandHandler(gates, approvers, clock),
+                new ApproveGateCommandHandler(gates, approvers, changeDelivery, clock),
+                new RequestGateChangesCommandHandler(gates, approvers, changeDelivery, clock),
                 new DeliverChangeCommandHandler(
                         changeSets, deliveryTargets, workItemApi, stageResults, gateRecords, sourceHost, workspace,
                         clock, publicUrl.isBlank() ? null : publicUrl),
-                new WithdrawChangeSetCommandHandler(changeSets, deliveryTargets, sourceHost)));
+                new WithdrawChangeSetCommandHandler(changeSets, deliveryTargets, sourceHost),
+                new CheckPullRequestCommandHandler(
+                        changeSets, deliveryTargets, workItemApi, runApi, sourceHost, workspace, clock,
+                        feedbackMaxChars)));
     }
 
     @Bean
@@ -180,7 +203,8 @@ class BusConfiguration {
             GateRepository gates,
             Approvers approvers,
             ChangeSetRepository changeSets,
-            DeliveryTargets deliveryTargets) {
+            DeliveryTargets deliveryTargets,
+            @Lazy ChangeDeliveryApi changeDelivery) {
         return new SynchronousQueryBus(List.of(
                 new FindWorkItemQueryHandler(workItems),
                 new FindRepositoriesQueryHandler(sandboxes),
@@ -196,11 +220,13 @@ class BusConfiguration {
                 new ComposeInstructionsQueryHandler(),
                 new FindBudgetQueryHandler(budgets, costs, workItemApi, defaultBudgets),
                 new FindRiskQueryHandler(assessments),
-                new FindGateQueryHandler(gates, workItemApi),
+                new FindGateQueryHandler(gates, workItemApi, changeDelivery),
                 new FindGateRecordQueryHandler(assessments, gates),
-                new FindWorkItemGatesQueryHandler(gates, workItemApi),
+                new FindWorkItemGatesQueryHandler(gates, workItemApi, changeDelivery),
                 new FindDecidableGatesQueryHandler(gates, approvers, workItemApi),
                 new FindDeliversQueryHandler(deliveryTargets),
-                new FindPullRequestQueryHandler(changeSets)));
+                new FindPullRequestQueryHandler(changeSets),
+                new FindAuthorsQueryHandler(changeSets),
+                new FindFollowedQueryHandler(changeSets)));
     }
 }

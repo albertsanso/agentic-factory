@@ -134,6 +134,36 @@ class ApiUsersTest {
     }
 
     @Test
+    void knowsTheGitHubLoginOfAUser() throws IOException {
+        var users = ApiUsers.read(file("users:\n"
+                + user("alice", "requester", HASH) + "    github: Alice-1\n"
+                + user("bob", "operator", OTHER)));
+
+        assertThat(users.loginOf("alice")).isEqualTo("Alice-1");
+        assertThat(users.loginOf("bob")).isNull();
+        assertThat(users.loginOf("nobody")).isNull();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"'github: -alice'", "'github: alice-'", "'github: a--b'", "'github: \"a b\"'", "'github: [alice]'",
+            "'github: a_b'", "'github: '", "'github: 1234567890123456789012345678901234567890x'"})
+    void refusesAMalformedGitHubLoginAndNamesTheUser(String setting) throws IOException {
+        var content = "users:\n" + user("alice", "operator", HASH) + "    " + setting + "\n";
+
+        assertThatThrownBy(() -> ApiUsers.read(file(content)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("user 'alice' (entry 1) needs github to be a login on GitHub");
+    }
+
+    @Test
+    void aUsersFileFromBeforeTheGitHubLoginStillLoads() throws IOException {
+        var users = ApiUsers.read(file("users:\n" + user("alice", "operator", HASH) + "    approves: [code-owner]\n"));
+
+        assertThat(users.rolesOf("alice")).containsExactly("code-owner");
+        assertThat(users.loginOf("alice")).isNull();
+    }
+
+    @Test
     void warnsAboutARoleOfAGateThatNobodyHas() {
         var gate = new CompiledWorkflow.Gate(
                 "implement", Map.of("code-owner", new RiskTier(2), "security", new RiskTier(3)));

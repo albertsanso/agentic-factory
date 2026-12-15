@@ -100,6 +100,41 @@ class IdentitiesScriptTest {
     }
 
     @Test
+    void storesTheGitHubLoginOfAUserNextToTheApproverRoles() throws Exception {
+        run("init");
+
+        var alice = run("add-user", "alice", "requester", "code-owner", "--github", "Alice-1");
+        var bob = run("add-user", "bob", "operator", "--github", "bob");
+
+        assertThat(directory.resolve(".asf/users.yaml")).hasContent("""
+                users:
+                  - name: "alice"
+                    role: requester
+                    token-sha256: %s
+                    approves: [code-owner]
+                    github: Alice-1
+                  - name: "bob"
+                    role: operator
+                    token-sha256: %s
+                    github: bob
+                """.formatted(sha256(alice.output()), sha256(bob.output())));
+    }
+
+    @Test
+    void refusesAMalformedGitHubLoginAndChangesNothing() throws Exception {
+        run("init");
+        run("add-user", "alice", "operator");
+        var before = contents();
+
+        for (var login : new String[] {"-bob", "bob-", "b--b", "b_b", "b b", "bob/x", "x".repeat(40)}) {
+            assertThat(run("add-user", "bob", "operator", "--github", login).exitCode()).as(login).isNotZero();
+        }
+        assertThat(run("add-user", "bob", "operator", "--github").exitCode()).isNotZero();
+
+        assertThat(contents()).isEqualTo(before);
+    }
+
+    @Test
     void refusesANameThatExistsAndAnUnknownRole() throws Exception {
         run("init");
         run("add-user", "alice", "operator");

@@ -13,11 +13,7 @@ import dev.asf.changedelivery.core.domain.event.DeliveryFailedEvent;
 import dev.asf.changedelivery.core.domain.event.PullRequestOpenedEvent;
 import dev.asf.changedelivery.core.domain.model.ChangeSet;
 import dev.asf.changedelivery.core.domain.model.ChangeSetStatus;
-import dev.asf.changedelivery.core.domain.port.ChangeSetRepository;
-import dev.asf.changedelivery.core.domain.port.Credential;
 import dev.asf.changedelivery.core.domain.port.DeliveryTargets;
-import dev.asf.changedelivery.core.domain.port.SourceHost;
-import dev.asf.changedelivery.core.domain.port.Workspace;
 import dev.asf.governance.api.GateRecord;
 import dev.asf.governance.api.GateRecords;
 import dev.asf.platform.kernel.RiskTier;
@@ -30,15 +26,11 @@ import dev.asf.workmanagement.api.WorkItemView;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
-import java.util.function.Consumer;
-import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -55,7 +47,7 @@ class DeliverChangeTest {
     private static final CodeChange CHANGE = new CodeChange("0123abc", "diff --git a/A b/A\n+x\n");
     private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-01-02T03:04:05Z"), ZoneOffset.UTC);
 
-    private final InMemoryChangeSets changeSets = new InMemoryChangeSets();
+    private final InMemoryChangeSets changeSets = new InMemoryChangeSets(ID);
     private final FakeHost host = new FakeHost();
     private final FakeWorkspace workspace = new FakeWorkspace();
     private WorkItemStatus status = WorkItemStatus.DELIVERING;
@@ -68,7 +60,7 @@ class DeliverChangeTest {
 
     @BeforeEach
     void handlers() {
-        WorkItemApi workItems = new WorkItems();
+        WorkItemApi workItems = new WorkItems(() -> status);
         StageResults results = _ -> new StageResults.Results(
                 change, List.of(new StageOutput("implement", "coder", "Changed it", false)), Optional.empty());
         GateRecords records = _ -> gates;
@@ -247,7 +239,7 @@ class DeliverChangeTest {
         var other = new FakeWorkspace();
         other.transientFailure = true;
         var again = new DeliverChangeCommandHandler(
-                new InMemoryChangeSets(), _ -> target, new WorkItems(), _ -> new StageResults.Results(
+                new InMemoryChangeSets(ID), _ -> target, new WorkItems(() -> status), _ -> new StageResults.Results(
                         change, List.of(), Optional.empty()), _ -> Optional.empty(), host, other, CLOCK, null);
         assertThrows(IllegalStateException.class, () -> again.handle(new DeliverChangeCommand(ID, RUN)));
     }
@@ -299,12 +291,18 @@ class DeliverChangeTest {
                                 "code-owner", "owner", true, null, digest, Instant.EPOCH)))));
     }
 
-    private class WorkItems implements WorkItemApi {
+    static class WorkItems implements WorkItemApi {
+
+        private final java.util.function.Supplier<WorkItemStatus> status;
+
+        WorkItems(java.util.function.Supplier<WorkItemStatus> status) {
+            this.status = status;
+        }
 
         @Override
         public Optional<WorkItemView> find(WorkItemId id) {
             return Optional.of(new WorkItemView(
-                    id, "demo", "Add an endpoint", status, "test", null, List.of(), 0,
+                    id, "demo", "Add an endpoint", status.get(), "test", null, List.of(), 0,
                     new WorkflowRef("simple", "1.1.0"), "requester", true));
         }
 
@@ -342,129 +340,43 @@ class DeliverChangeTest {
         public void block(WorkItemId id, RunId runId, String reason) {
             throw new UnsupportedOperationException();
         }
-    }
-
-    private static final class Token implements Credential {}
-
-    private static final class FakeHost implements SourceHost {
-
-        final List<String> calls = new ArrayList<>();
-        final List<String> withdrawn = new ArrayList<>();
-        int opened;
-        String refuseCredential;
-        Runnable beforeOpening = () -> {};
 
         @Override
-        public Credential credential(String repository) {
-            if (refuseCredential != null) {
-                throw new DeliveryRefused(refuseCredential);
-            }
-            return new Token();
+        public boolean inReview(WorkItemId id, RunId runId) {
+            throw new UnsupportedOperationException();
         }
 
         @Override
-        public String defaultBranch(Credential credential, String repository) {
-            return "trunk";
+        public boolean revise(
+                WorkItemId id,
+                String stage,
+                RunId runId,
+                RunId after,
+                WorkItemView.Clarification.Kind kind,
+                String text,
+                boolean countsAsRound) {
+            throw new UnsupportedOperationException();
         }
 
         @Override
-        public synchronized PullRequest openPullRequest(
-                Credential credential, String repository, String branch, String base, String title, String body) {
-            beforeOpening.run();
-            calls.add("open " + branch + " " + base);
-            opened++;
-            return new PullRequest(opened, "https://example.test/pull/" + opened);
+        public void blockInReview(
+                WorkItemId id,
+                RunId after,
+                String stage,
+                String reason,
+                WorkItemView.Clarification.Kind kind,
+                String text) {
+            throw new UnsupportedOperationException();
         }
 
         @Override
-        public void withdraw(Credential credential, String repository, String branch) {
-            withdrawn.add(branch);
-        }
-    }
-
-    private static final class FakeWorkspace implements Workspace {
-
-        final List<String> patches = new ArrayList<>();
-        final List<String> bases = new ArrayList<>();
-        final List<Instant> dates = new ArrayList<>();
-        String refuse;
-        boolean transientFailure;
-
-        @Override
-        public synchronized String push(
-                Credential credential,
-                String repository,
-                String baseCommit,
-                String patch,
-                String branch,
-                String message,
-                Instant date) {
-            if (refuse != null) {
-                throw new DeliveryRefused(refuse);
-            }
-            if (transientFailure) {
-                throw new IllegalStateException("The platform is unavailable");
-            }
-            patches.add(patch);
-            bases.add(baseCommit);
-            dates.add(date);
-            return "commit-" + patches.size();
-        }
-    }
-
-    /** The row, stored by work item; events of every write are kept as they would be published. */
-    private static final class InMemoryChangeSets implements ChangeSetRepository {
-
-        final ConcurrentHashMap<WorkItemId, ChangeSet> rows = new ConcurrentHashMap<>();
-        final List<org.albertsanso.commons.event.Event> published = new java.util.concurrent.CopyOnWriteArrayList<>();
-        private final java.util.concurrent.locks.ReentrantLock exclusive = new java.util.concurrent.locks.ReentrantLock();
-
-        @Override
-        public <T> T exclusively(WorkItemId workItemId, Supplier<T> work) {
-            exclusive.lock();
-            try {
-                return work.get();
-            } finally {
-                exclusive.unlock();
-            }
+        public void merged(WorkItemId id) {
+            throw new UnsupportedOperationException();
         }
 
         @Override
-        public Optional<ChangeSet> find(WorkItemId workItemId) {
-            return Optional.ofNullable(rows.get(workItemId)).map(InMemoryChangeSets::copy);
-        }
-
-        @Override
-        public ChangeSet insertIfAbsent(ChangeSet changeSet) {
-            return copy(rows.computeIfAbsent(changeSet.workItemId(), _ -> copy(changeSet)));
-        }
-
-        @Override
-        public synchronized boolean update(WorkItemId workItemId, Consumer<ChangeSet> change) {
-            var row = rows.get(workItemId);
-            if (row == null) {
-                return false;
-            }
-            var loaded = copy(row);
-            change.accept(loaded);
-            published.addAll(loaded.getEvents());
-            rows.put(workItemId, copy(loaded));
-            return true;
-        }
-
-        ChangeSet stored() {
-            return copy(rows.get(ID));
-        }
-
-        int count() {
-            return rows.size();
-        }
-
-        /** As loaded from storage: without events. */
-        static ChangeSet copy(ChangeSet c) {
-            return ChangeSet.createExisting(
-                    c.workItemId(), c.runId(), c.repository(), c.baseCommit(), c.digest(), c.branch(), c.commit(),
-                    c.number(), c.url(), c.status(), c.reason(), c.createdAt());
+        public void closed(WorkItemId id, String reason) {
+            throw new UnsupportedOperationException();
         }
     }
 }

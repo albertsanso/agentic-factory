@@ -1,0 +1,94 @@
+package dev.asf.controlplane;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import dev.asf.changedelivery.core.DeliveryTarget;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+import org.springframework.core.env.MapPropertySource;
+import org.springframework.core.env.StandardEnvironment;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.boot.env.YamlPropertySourceLoader;
+
+/** What {@code config/repositories.yaml} says about the checks that count, as the control plane reads it. */
+class DeliveryTargetsTest {
+
+    private static DeliveryTarget target(Map<String, Object> properties) {
+        var environment = new StandardEnvironment();
+        environment.getPropertySources().addFirst(new MapPropertySource("test", properties));
+        return targets(environment);
+    }
+
+    private static DeliveryTarget targets(StandardEnvironment environment) {
+        var binder = org.springframework.boot.context.properties.bind.Binder.get(environment);
+        return DeliveryConfiguration.targets(
+                        DeliveryConfiguration.RepositoryFile.read(environment),
+                        name -> binder.bind(
+                                        "asf.sandbox.repositories." + name + ".checks",
+                                        org.springframework.boot.context.properties.bind.Bindable.listOf(String.class))
+                                .orElse(List.of()))
+                .find("api")
+                .orElseThrow();
+    }
+
+    private static DeliveryTarget fromYaml(String yaml) throws Exception {
+        var environment = new StandardEnvironment();
+        new YamlPropertySourceLoader()
+                .load("repositories", new ByteArrayResource(yaml.getBytes()))
+                .forEach(environment.getPropertySources()::addFirst);
+        return targets(environment);
+    }
+
+    @Test
+    void withoutChecksAllOfThemCount() {
+        assertThat(target(Map.of("asf.sandbox.repositories.api.github", "acme/api")).checks()).isEmpty();
+    }
+
+    @Test
+    void readsAListOfChecksFromTheFile() throws Exception {
+        var target = fromYaml("""
+                asf:
+                  sandbox:
+                    repositories:
+                      api:
+                        github: acme/api
+                        checks: [build, "unit tests"]
+                """);
+
+        assertThat(target.checks()).containsExactly("build", "unit tests");
+    }
+
+    @Test
+    void readsMoreThanTenChecksInTheirOrder() {
+        var properties = new LinkedHashMap<String, Object>();
+        properties.put("asf.sandbox.repositories.api.github", "acme/api");
+        for (var i = 0; i < 12; i++) {
+            properties.put("asf.sandbox.repositories.api.checks[" + i + "]", "check-" + i);
+        }
+
+        assertThat(target(properties).checks())
+                .containsExactly("check-0", "check-1", "check-2", "check-3", "check-4", "check-5", "check-6",
+                        "check-7", "check-8", "check-9", "check-10", "check-11");
+    }
+
+    @Test
+    void readsOneSettingWithNamesSeparatedByCommas() {
+        var target = target(Map.of(
+                "asf.sandbox.repositories.api.github", "acme/api", "asf.sandbox.repositories.api.checks", "build, test"));
+
+        assertThat(target.checks()).isEqualTo(List.of("build", "test"));
+    }
+
+    @Test
+    void refusesANameThatIsBlankAndNamesTheSetting() {
+        assertThatThrownBy(() -> target(Map.of(
+                        "asf.sandbox.repositories.api.github", "acme/api",
+                        "asf.sandbox.repositories.api.checks[0]", "build",
+                        "asf.sandbox.repositories.api.checks[1]", " ")))
+                .hasMessageContaining("Repository 'api'")
+                .hasMessageContaining("asf.sandbox.repositories.api.checks must be a list of names of checks");
+    }
+}

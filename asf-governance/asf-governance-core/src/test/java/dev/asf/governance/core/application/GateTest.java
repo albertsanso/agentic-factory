@@ -3,6 +3,7 @@ package dev.asf.governance.core.application;
 import dev.asf.agentexecution.api.CodeChange;
 import dev.asf.agentexecution.api.StageOutput;
 import dev.asf.agentexecution.api.StageResults;
+import dev.asf.changedelivery.api.ChangeDeliveryApi;
 import dev.asf.governance.core.GateDetails;
 import dev.asf.governance.core.GateRejection;
 import dev.asf.governance.core.application.approvegate.ApproveGateCommand;
@@ -27,6 +28,7 @@ import dev.asf.governance.core.domain.model.GateStatus;
 import dev.asf.governance.core.domain.model.Risk;
 import dev.asf.governance.core.domain.model.RiskAssessment;
 import dev.asf.governance.core.domain.model.RiskReason;
+import dev.asf.governance.core.domain.port.Approvers;
 import dev.asf.governance.core.domain.port.GateRepository;
 import dev.asf.governance.core.domain.port.RiskAssessmentRepository;
 import dev.asf.platform.kernel.RiskTier;
@@ -111,6 +113,67 @@ class GateTest {
         assertEquals(Optional.of(GateRejection.REQUESTER), approve(id, "requester", "code-owner"));
         assertEquals(Optional.of(GateRejection.REQUESTER), requestChanges(id, "requester", "code-owner", "x"));
         assertTrue(gates.gate(id).decisions().isEmpty());
+    }
+
+    @Test
+    void refusesWhoAuthoredOrCommittedACommitOfTheChange() {
+        authors = List.of("alice-gh", "Carol Unlinked");
+        var id = open("code-owner");
+
+        assertEquals(Optional.of(GateRejection.OWN_COMMIT), approve(id, "alice", "code-owner"));
+        assertEquals(Optional.of(GateRejection.OWN_COMMIT), requestChanges(id, "alice", "code-owner", "no"));
+        assertTrue(gates.gate(id).decisions().isEmpty());
+        assertEquals(GateStatus.OPEN, gates.gate(id).status());
+    }
+
+    @Test
+    void theLoginIsComparedWithoutRegardToCase() {
+        authors = List.of("Alice-GH");
+        var id = open("code-owner");
+
+        assertEquals(Optional.of(GateRejection.OWN_COMMIT), approve(id, "alice", "code-owner"));
+    }
+
+    @Test
+    void anotherApproverMayDecideAboutAChangeWithCommitsOfPeople() {
+        authors = List.of("alice-gh");
+        var id = open("code-owner", "security");
+
+        assertEquals(Optional.of(GateRejection.UNKNOWN_LOGIN), approve(id, "carol", "code-owner"));
+        assertEquals(Optional.empty(), approve(id, "bob", "security"));
+    }
+
+    @Test
+    void refusesAnApproverWhoseLoginIsUnknownWhenPeopleCommitted() {
+        authors = List.of("alice-gh");
+        var id = open("code-owner");
+
+        // carol has the role but no login on the platform.
+        assertEquals(Optional.of(GateRejection.UNKNOWN_LOGIN), approve(id, "carol", "code-owner"));
+        assertEquals(Optional.of(GateRejection.UNKNOWN_LOGIN), requestChanges(id, "carol", "code-owner", "no"));
+        assertEquals(GateStatus.OPEN, gates.gate(id).status());
+    }
+
+    @Test
+    void acceptsAnApproverWithoutALoginWhenOnlyAgentsCommitted() {
+        authors = List.of();
+        var id = open("code-owner");
+
+        assertEquals(Optional.empty(), approve(id, "carol", "code-owner"));
+        assertEquals(GateStatus.APPROVED, gates.gate(id).status());
+    }
+
+    @Test
+    void showsTheAuthorsOnTheGateAndOnTheGatesOfTheWorkItem() {
+        authors = List.of("alice-gh", "Carol Unlinked");
+        var id = open("code-owner");
+
+        assertEquals(List.of("alice-gh", "Carol Unlinked"), find(id).authors());
+        var response = new FindWorkItemGatesQueryHandler(gates, workItems(), delivery())
+                .handle(new FindWorkItemGatesQuery(WORK_ITEM));
+        @SuppressWarnings("unchecked")
+        var shown = (List<GateDetails>) response.getResponse();
+        assertEquals(List.of("alice-gh", "Carol Unlinked"), shown.getFirst().authors());
     }
 
     @Test
@@ -274,7 +337,7 @@ class GateTest {
         var first = open("code-owner");
         var second = open("security");
 
-        var response = new FindWorkItemGatesQueryHandler(gates, workItems())
+        var response = new FindWorkItemGatesQueryHandler(gates, workItems(), delivery())
                 .handle(new FindWorkItemGatesQuery(WORK_ITEM));
 
         @SuppressWarnings("unchecked")
@@ -318,12 +381,12 @@ class GateTest {
     }
 
     private Optional<GateRejection> approve(UUID id, String user, String role, String change) {
-        return rejection(new ApproveGateCommandHandler(gates, this::rolesOf, clock)
+        return rejection(new ApproveGateCommandHandler(gates, approvers(), delivery(), clock)
                 .handle(new ApproveGateCommand(id, user, role, change)));
     }
 
     private Optional<GateRejection> requestChanges(UUID id, String user, String role, String comment) {
-        return rejection(new RequestGateChangesCommandHandler(gates, this::rolesOf, clock)
+        return rejection(new RequestGateChangesCommandHandler(gates, approvers(), delivery(), clock)
                 .handle(new RequestGateChangesCommand(id, user, role, CHANGE.digest(), comment)));
     }
 
@@ -331,12 +394,42 @@ class GateTest {
         return roles.getOrDefault(user, Set.of());
     }
 
+    /** The people who wrote commits to the change, and the logins of the users on the platform. */
+    private List<String> authors = List.of();
+    private final Map<String, String> logins = new LinkedHashMap<>(Map.of("alice", "alice-gh", "bob", "bob-gh"));
+
+    private Approvers approvers() {
+        return new Approvers() {
+            @Override
+            public Set<String> rolesOf(String user) {
+                return GateTest.this.rolesOf(user);
+            }
+
+            @Override
+            public String loginOf(String user) {
+                return logins.get(user);
+            }
+        };
+    }
+
+    private ChangeDeliveryApi delivery() {
+        return (ChangeDeliveryApi) java.lang.reflect.Proxy.newProxyInstance(
+                ChangeDeliveryApi.class.getClassLoader(),
+                new Class<?>[] {ChangeDeliveryApi.class},
+                (proxy, method, arguments) -> {
+                    if (method.getName().equals("authors")) {
+                        return authors;
+                    }
+                    throw new UnsupportedOperationException(method.getName());
+                });
+    }
+
     private static Optional<GateRejection> rejection(DomainCommandResponse response) {
         return response.isSuccess() ? Optional.empty() : Optional.of((GateRejection) response.getResponse());
     }
 
     private GateDetails find(UUID id) {
-        return (GateDetails) new FindGateQueryHandler(gates, workItems())
+        return (GateDetails) new FindGateQueryHandler(gates, workItems(), delivery())
                 .handle(new FindGateQuery(id))
                 .getResponse();
     }

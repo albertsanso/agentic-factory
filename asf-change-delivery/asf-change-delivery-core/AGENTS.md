@@ -4,19 +4,24 @@ The domain of delivery. Plain Java, no framework.
 
 ## Contents
 
-- `domain.model`: `ChangeSet` (one per work item) and `ChangeSetStatus`
-- `domain.event`: `PullRequestOpenedEvent`, `DeliveryFailedEvent`
-- `domain.port`: `ChangeSetRepository` (with `exclusively`, a lock per work item), `DeliveryTargets`, `SourceHost` (the host of the repository), `Workspace` (the push), `Credential`
+- `domain.model`: `ChangeSet` (one per work item), `ChangeSetStatus`, `Follow` (what is known of the pull request after it opened: the branch as last imported, its authors, the commits of the factory, what feedback was returned) and `FeedbackRecord`, `FeedbackKind`
+- `domain.event`: `PullRequestOpenedEvent`, `DeliveryFailedEvent`, `PullRequestFeedbackEvent`, `PullRequestMergedEvent`, `PullRequestClosedEvent`
+- `domain.port`: `ChangeSetRepository` (with `exclusively`, a lock per work item), `DeliveryTargets`, `SourceHost` (the host of the repository: pull requests, commits, reviews, checks), `Workspace` (the push, the import of a branch and the update of it), `Credential`
 - `application.deliverchange`: `DeliverChangeCommand` and its handler, the whole delivery
-- `application.withdrawchangeset`, `findpullrequest`, `finddelivers`
-- `PullRequestDescription`: title, commit message and body; `DeliveryRefused`: a failure that repeating cannot fix
+- `application.checkpullrequest`: `CheckPullRequestCommand` and its handler, the look at a pull request
+- `application.withdrawchangeset`, `findpullrequest`, `finddelivers`, `findauthors`, `findfollowed`
+- `FeedbackText`: the text of the feedback, with its fences and limits; `Withdrawal`: closes the pull request and keeps a branch that holds commits of people; `PullRequestDescription`: title, commit message and body; `DeliveryRefused`: a failure that repeating cannot fix
 
 ## Rules
 
 - `DeliveryRefused` is permanent and becomes `DeliveryFailed`; any other exception is transient and the outbox repeats the event.
 - Deliver only the change that was approved: refuse one whose digest differs from the stored one or from the approved one of the last gate.
 - Everything agents wrote goes into the description in code spans, so that mentions, issue numbers and closing keywords do nothing. The body is cut at 65,536 characters.
-- The commit is deterministic (author `asf[bot]`, date `createdAt`), so a repeated push changes nothing.
+- The commit is deterministic (author `asf[bot]`, date `createdAt`), so a repeated push changes nothing. So is the commit of a round: its date is `Follow.roundAt`, fixed when the round is first delivered, and its message names the run.
+- A check runs under the lock of its work item. It records a merge or a closing in every followed status, and feedback only for an `OPEN` change set whose work item is in review (`WorkItemView.inReview`): during a round, feedback stays on the platform until the next push. Each review returns once (`lastReviewId`), a head with failed checks once (`lastChecksHead`), a conflict once per head of the base branch (`lastConflictBase`). An error of the platform skips the check and changes nothing.
+- The import of the branch and `PullRequestFeedback` are stored in one transaction (`ChangeSetRepository.update` with `alongside`).
+- The commits of the factory are known by their IDs (`Follow.factoryCommits`), not by their author, which anybody can write. Authors are everyone else's logins, or names where the platform linked no account.
+- Text from the platform is data: reviews name the reviewer, logs are in fences that nothing inside can close, and all of it is cut at `ASF_FEEDBACK_MAX_CHARS`.
 - A cancel marks the set withdrawn first and then cleans up on the host; a delivery that finds it withdrawn cleans up after itself.
 - Never put a token in a message, a log or a command line.
 

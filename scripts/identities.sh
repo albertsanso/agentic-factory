@@ -4,7 +4,7 @@
 set -eu
 
 usage() {
-    echo "Usage: $0 init | add-user <name> <requester|operator> [<approver role>...]" >&2
+    echo "Usage: $0 init | add-user <name> <requester|operator> [<approver role>...] [--github <login>]" >&2
     exit 2
 }
 
@@ -48,7 +48,21 @@ add_user() {
     role=$2
     shift 2
     approves=
-    for approver in "$@"; do
+    github=
+    while [ $# -gt 0 ]; do
+        approver=$1
+        shift
+        if [ "$approver" = --github ]; then
+            [ $# -gt 0 ] || fail "--github needs a login on GitHub"
+            github=$1
+            shift
+            # Up to 39 letters, digits and single hyphens, which neither start nor end it.
+            case $github in
+                '' | -* | *- | *--* | *[!A-Za-z0-9-]*) fail "A GitHub login is letters, digits and single hyphens, not '$github'" ;;
+            esac
+            [ ${#github} -le 39 ] || fail "A GitHub login has at most 39 characters"
+            continue
+        fi
         case $approver in
             '' | [!a-z]* | *[!a-z0-9-]* | *- | *--*) fail "An approver role is lower-case words with hyphens, not '$approver'" ;;
         esac
@@ -77,8 +91,9 @@ add_user() {
     printf '%s- name: "%s"\n%s  role: %s\n%s  token-sha256: %s\n' \
         "$indent" "$name" "$indent" "$role" "$indent" "$hash" >> "$new"
     [ -z "$approves" ] || printf '%s  approves: [%s]\n' "$indent" "$approves" >> "$new"
+    [ -z "$github" ] || printf '%s  github: %s\n' "$indent" "$github" >> "$new"
     mv "$new" "$users"
-    echo "Added $name as $role${approves:+, who approves as $approves}. The token is shown only now:" >&2
+    echo "Added $name as $role${approves:+, who approves as $approves}${github:+, with the GitHub login $github}. The token is shown only now:" >&2
     echo "$token"
 }
 

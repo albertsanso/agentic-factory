@@ -218,11 +218,76 @@ class RecoveryIT {
 
                 var item = await().atMost(Duration.ofSeconds(90))
                         .until(() -> workItems(http, Map.of(id, "")).get(id), RecoveryIT::ended);
-                assertThat(item.path("status").asString()).isEqualTo("DONE");
+                assertThat(item.path("status").asString()).isEqualTo("IN_REVIEW");
                 assertThat(github.pullRequests("acme/pr")).hasSize(1);
                 assertThat(github.pullRequests("acme/pr").getFirst().head()).isEqualTo("asf/" + id);
                 assertThat(query(factory, "select status from change_delivery.change_set"))
                         .containsExactly("OPEN");
+            } finally {
+                removeNewSandboxes(factory, before);
+            }
+        }
+    }
+
+    @Test
+    void aKillBetweenThePushOfARoundAndItsEventGivesOneNewCommit() throws Exception {
+        var before = sandboxes(Factory.containerCli());
+
+        try (var claude = new FakeClaude();
+                var factory = factory(claude, "10s")) {
+            try {
+                factory.start();
+                var http = factory.api();
+                var github = factory.github();
+                var id = http.post()
+                        .uri("/intents")
+                        .body(Map.of("repository", "pr", "text", "Pull request intent: kill while a round pushes"))
+                        .retrieve()
+                        .body(JsonNode.class)
+                        .path("id")
+                        .asString();
+                approveAndAwaitEnd(factory, http, Map.of(id, ""));
+                var first = github.branch("acme/pr", "asf/" + id);
+                assertThat(query(factory, "select status from work_management.work_item")).contains("IN_REVIEW");
+                github.writer("acme/pr", "reviewer-gh");
+                github.holdPushReached = new java.util.concurrent.CountDownLatch(1);
+                github.holdPushRelease = new java.util.concurrent.CountDownLatch(1);
+                github.review("acme/pr", github.pullRequests("acme/pr").getFirst().number(), "reviewer-gh",
+                        "CHANGES_REQUESTED", "Change it.");
+
+                // The round runs and its gate is approved; its push reaches the branch, and its answer is held.
+                await().atMost(Duration.ofMinutes(3))
+                        .pollInterval(Duration.ofSeconds(1))
+                        .until(() -> {
+                            factory.approve(id);
+                            return github.holdPushReached.await(1, TimeUnit.SECONDS);
+                        });
+                var pushed = github.branch("acme/pr", "asf/" + id);
+                assertThat(pushed).isNotEqualTo(first);
+                assertThat(query(factory, "select status from change_delivery.change_set")).containsExactly("REVISING");
+
+                factory.kill(Service.CONTROL_PLANE);
+                var release = github.holdPushRelease;
+                github.holdPushRelease = null;
+                release.countDown();
+                factory.start(Service.CONTROL_PLANE);
+
+                await().atMost(Duration.ofSeconds(120))
+                        .until(() -> query(factory, "select status from work_management.work_item")
+                                .contains("IN_REVIEW")
+                                && query(factory, "select status from change_delivery.change_set")
+                                        .equals(List.of("OPEN")));
+                // The restarted control plane found the commit on the branch and adopted it: one new commit.
+                assertThat(github.branch("acme/pr", "asf/" + id)).isEqualTo(pushed);
+                var repository = github.repository("acme/pr");
+                assertThat(new String(new ProcessBuilder("git", "rev-list", "--count", "main..asf/" + id)
+                                        .directory(repository.toFile())
+                                        .start()
+                                        .getInputStream()
+                                        .readAllBytes())
+                                .strip())
+                        .isEqualTo("2");
+                assertThat(github.pullRequests("acme/pr")).hasSize(1);
             } finally {
                 removeNewSandboxes(factory, before);
             }
@@ -399,7 +464,8 @@ class RecoveryIT {
 
     private static boolean ended(JsonNode item) {
         var status = item.path("status").asString();
-        return status.equals("DONE") || status.equals("BLOCKED");
+        // In review, a work item waits for people, as one that is done does for nothing.
+        return status.equals("DONE") || status.equals("BLOCKED") || status.equals("IN_REVIEW");
     }
 
     private static String submit(RestClient http, String text) {

@@ -9,6 +9,7 @@ import dev.asf.platform.kernel.WorkItemId;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
@@ -42,6 +43,9 @@ public interface RunRepository {
     /** The highest risk claim of the finished runs of a work item, the earliest of those if several are. */
     Optional<RiskClaim> highestRiskClaim(WorkItemId workItemId);
 
-    /** The changes of the latest finished stage that had any. */
+    /** Stores {@code changes} as the newest starting point of the work item. Does nothing if {@code importId} is known. */
+    void importChange(WorkItemId workItemId, UUID importId, RunChanges changes);
+
+    /** The newest of the changes of the latest finished stage that had any, and the imported changes. */
     Optional<RunChanges> changes(WorkItemId workItemId);
 }

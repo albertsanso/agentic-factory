@@ -20,10 +20,24 @@ final class GitHubHttp {
         }
     }
 
+    private static final int MAX_CACHED = 1_000;
+
+    private record Cached(String etag, JsonNode body) {}
+
     private final String apiUrl;
     private final HttpClient client;
     private final JsonMapper json;
     private final Duration timeout;
+    /**
+     * The last answer of each URL that sends an ETag. An answer with 304 does not count against the rate limit of
+     * the installation. Kept in memory, with the newest at the end, and never more than {@value #MAX_CACHED}.
+     */
+    private final java.util.Map<String, Cached> cache = new java.util.LinkedHashMap<>(16, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(java.util.Map.Entry<String, Cached> eldest) {
+            return size() > MAX_CACHED;
+        }
+    };
 
     GitHubHttp(String apiUrl, HttpClient client, JsonMapper json, Duration timeout) {
         this.apiUrl = apiUrl.replaceAll("/+$", "");
@@ -40,6 +54,15 @@ final class GitHubHttp {
                 .header("Accept", "application/vnd.github+json")
                 .header("X-GitHub-Api-Version", "2022-11-28")
                 .header("User-Agent", "asf-change-delivery");
+        Cached cached = null;
+        if ("GET".equals(method)) {
+            synchronized (cache) {
+                cached = cache.get(path);
+            }
+            if (cached != null) {
+                builder.header("If-None-Match", cached.etag());
+            }
+        }
         if (body == null) {
             builder.method(method, HttpRequest.BodyPublishers.noBody());
         } else {
@@ -48,6 +71,9 @@ final class GitHubHttp {
         }
         try {
             var raw = client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+            if (raw.statusCode() == 304 && cached != null) {
+                return new Response(200, cached.body(), raw);
+            }
             var text = raw.body();
             JsonNode node = null;
             if (text != null && !text.isBlank()) {
@@ -55,6 +81,14 @@ final class GitHubHttp {
                     node = json.readTree(text);
                 } catch (RuntimeException _) {
                     node = null;
+                }
+            }
+            if ("GET".equals(method) && raw.statusCode() == 200 && node != null) {
+                var etag = raw.headers().firstValue("etag");
+                if (etag.isPresent()) {
+                    synchronized (cache) {
+                        cache.put(path, new Cached(etag.get(), node));
+                    }
                 }
             }
             return new Response(raw.statusCode(), node, raw);
@@ -89,7 +123,31 @@ final class GitHubHttp {
         });
     }
 
-    private static boolean rateLimited(Response response) {
+    /**
+     * The text behind {@code url}, which the platform answered with a redirect to a signed address of another
+     * host. The credential is not sent there.
+     */
+    String getText(String url) {
+        var request = HttpRequest.newBuilder(URI.create(url))
+                .timeout(timeout)
+                .header("User-Agent", "asf-change-delivery")
+                .GET()
+                .build();
+        try {
+            var response = client.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() != 200) {
+                return null;
+            }
+            return response.body();
+        } catch (IOException e) {
+            throw new TransientDeliveryException("The log of a check could not be read: " + e.getClass().getSimpleName(), e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted while waiting for GitHub", e);
+        }
+    }
+
+    static boolean rateLimited(Response response) {
         var headers = response.raw().headers();
         if (response.status() == 429) {
             return true;

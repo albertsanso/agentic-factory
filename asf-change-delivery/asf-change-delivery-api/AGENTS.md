@@ -4,14 +4,15 @@ Contracts of the delivery of a change as a pull request.
 
 ## Contents
 
-- `ChangeDeliveryApi`: `delivers(repository)` (whether a repository has pull requests), `withdraw(workItem)` and `find(workItem)`
-- `PullRequestView`, `DeliveryStatus`: what the HTTP answer and the callers see (`REQUESTED`, `OPEN`, `FAILED`, `WITHDRAWN`, `EMPTY`)
-- `PullRequestOpened`, `DeliveryFailed`: the events that the orchestrator subscribes to
+- `ChangeDeliveryApi`: `delivers(repository)` (whether a repository has pull requests), `withdraw(workItem)`, `find(workItem)` and `authors(workItem)` (who wrote the commits that people pushed to the branch)
+- `PullRequestView`, `DeliveryStatus`: what the HTTP answer and the callers see (`REQUESTED`, `OPEN`, `REVISING`, `FAILED`, `WITHDRAWN`, `EMPTY`, `MERGED`, `CLOSED`), with the head, the merge commit, the time of the last check and the feedback returned
+- `PullRequestOpened`, `DeliveryFailed`, `PullRequestFeedback` (with `FeedbackKind`), `PullRequestMerged`, `PullRequestClosed`: the events that the orchestrator subscribes to
 
 ## Rules
 
 - Events are matched by their simple class names, so renaming one strands pending ones.
-- `PullRequestOpened` has no number or url when the change was empty: the work item is done without a pull request.
+- `PullRequestOpened` has no number or url when the change was empty: the work item is done without a pull request. With them, it is recorded again after every round that updates the pull request.
+- `PullRequestFeedback` names the delivered run that the work item waits for, so that a late or repeated event changes nothing.
 
 ## Dependencies
 

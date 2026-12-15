@@ -7,6 +7,11 @@ import dev.asf.workmanagement.api.WorkItemStatus;
 import dev.asf.workmanagement.api.WorkItemView;
 import dev.asf.workmanagement.core.WorkItemDetails;
 import dev.asf.workmanagement.core.application.awaitapproval.AwaitApprovalCommand;
+import dev.asf.workmanagement.core.application.awaitreview.AwaitReviewCommand;
+import dev.asf.workmanagement.core.application.blockinreview.BlockInReviewCommand;
+import dev.asf.workmanagement.core.application.closeworkitem.CloseWorkItemCommand;
+import dev.asf.workmanagement.core.application.mergeworkitem.MergeWorkItemCommand;
+import dev.asf.workmanagement.core.application.revisework.ReviseWorkCommand;
 import dev.asf.workmanagement.core.application.awaitdelivery.AwaitDeliveryCommand;
 import dev.asf.workmanagement.core.application.blockworkitem.BlockWorkItemCommand;
 import dev.asf.workmanagement.core.application.completeworkitem.CompleteWorkItemCommand;
@@ -73,6 +78,43 @@ public class WorkItemApiAdapter implements WorkItemApi {
         push(new BlockWorkItemCommand(id, runId, reason));
     }
 
+    @Override
+    public boolean inReview(WorkItemId id, RunId runId) {
+        return (Boolean) push(new AwaitReviewCommand(id, runId));
+    }
+
+    @Override
+    public boolean revise(
+            WorkItemId id,
+            String stage,
+            RunId runId,
+            RunId after,
+            WorkItemView.Clarification.Kind kind,
+            String text,
+            boolean countsAsRound) {
+        return (Boolean) push(new ReviseWorkCommand(id, stage, runId, after, kindOf(kind), text, countsAsRound));
+    }
+
+    @Override
+    public void blockInReview(
+            WorkItemId id, RunId after, String stage, String reason, WorkItemView.Clarification.Kind kind, String text) {
+        push(new BlockInReviewCommand(id, after, stage, reason, kindOf(kind), text));
+    }
+
+    @Override
+    public void merged(WorkItemId id) {
+        push(new MergeWorkItemCommand(id));
+    }
+
+    @Override
+    public void closed(WorkItemId id, String reason) {
+        push(new CloseWorkItemCommand(id, reason));
+    }
+
+    private static Clarification.Kind kindOf(WorkItemView.Clarification.Kind kind) {
+        return Clarification.Kind.valueOf(kind.name());
+    }
+
     private Object push(DomainCommand command) {
         var response = commands.push(command);
         if (!response.isSuccess()) {
@@ -91,11 +133,15 @@ public class WorkItemApiAdapter implements WorkItemApi {
                 workItem.blockedReason(),
                 workItem.clarifications().stream()
                         .map(c -> new WorkItemView.Clarification(
-                                c.stage(), c.question(), c.answer(), c.kind() == Clarification.Kind.REQUESTED_CHANGE))
+                                c.stage(),
+                                c.question(),
+                                c.answer(),
+                                WorkItemView.Clarification.Kind.valueOf(c.kind().name())))
                         .toList(),
                 workItem.reworkRounds(),
                 workItem.workflow(),
                 workItem.requester(),
-                workItem.delivering());
+                workItem.delivering(),
+                workItem.inReview());
     }
 }
