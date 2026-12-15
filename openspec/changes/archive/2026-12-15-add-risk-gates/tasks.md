@@ -46,4 +46,4 @@ The shipped `simple@1.1.0` comes last (5.1), so that the existing tests keep pas
 
 - [x] 6.1 Run `./mvnw clean verify -Precovery` and `openspec validate --all --strict`, and verify that both pass
 - [x] 6.2 Start the previous release, leave one work item blocked, upgrade as the README describes and retry it, and verify that it finishes with `simple@1.0.0`; then go back as described and verify that a new intent is accepted
-- [ ] 6.3 **(owner)** Confirm the paths and tiers in `config/risk.yaml` and name the API users who are `code-owner` and `security`, and verify that the control plane starts without the warning about roles that nobody has
+- [x] 6.3 **(owner)** Confirm the paths and tiers in `config/risk.yaml` and name the API users who are `code-owner` and `security`, and verify that the control plane starts without the warning about roles that nobody has
