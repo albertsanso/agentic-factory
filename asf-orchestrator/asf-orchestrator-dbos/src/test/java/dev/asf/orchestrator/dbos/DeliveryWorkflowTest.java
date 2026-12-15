@@ -1,6 +1,7 @@
 package dev.asf.orchestrator.dbos;
 
 import dev.asf.agentexecution.api.RunApi;
+import dev.asf.changedelivery.api.ChangeDeliveryApi;
 import dev.asf.governance.api.GateApi;
 import dev.asf.platform.kernel.RiskTier;
 import dev.asf.orchestrator.core.application.chooseaction.ChooseActionQueryHandler;
@@ -58,6 +59,7 @@ class DeliveryWorkflowTest {
     private final RunApi runs = mock(RunApi.class);
     private final Workflows workflows = mock(Workflows.class);
     private final GateApi gates = mock(GateApi.class);
+    private final ChangeDeliveryApi changeDelivery = mock(ChangeDeliveryApi.class);
     private final DeliveryWorkflow delivery = new DeliveryWorkflow(
             dbos,
             new SynchronousQueryBus(
@@ -65,7 +67,8 @@ class DeliveryWorkflowTest {
             workItems,
             runs,
             workflows,
-            gates);
+            gates,
+            changeDelivery);
 
     @BeforeEach
     void workflowOfTheWorkItem() {
@@ -301,11 +304,67 @@ class DeliveryWorkflowTest {
     }
 
     @Test
-    void cancellingCancelsTheRunsAndWithdrawsTheGate() {
+    void cancellingCancelsTheRunsAndWithdrawsTheGateAndTheChangeSet() {
         delivery.cancelled(EVENT.toString(), ID.toString());
 
         verify(runs).cancel(ID);
         verify(gates).withdraw(ID);
+        verify(changeDelivery).withdraw(ID);
+    }
+
+    @Test
+    void awaitsDeliveryInsteadOfCompletingWhenTheRepositoryDelivers() throws Exception {
+        gated();
+        when(changeDelivery.delivers("demo")).thenReturn(true);
+
+        delivery.gateDecided(
+                EVENT.toString(), ID.toString(), "test", TESTED.value().toString(), true, null);
+
+        var order = inOrder(dbos, workItems, changeDelivery);
+        order.verify(dbos).runStep(any(ThrowingSupplier.class), argThat(named("findDelivery")));
+        order.verify(changeDelivery).delivers("demo");
+        order.verify(dbos).runStep(any(ThrowingRunnable.class), argThat(named("awaitDelivery")));
+        order.verify(workItems).awaitDelivery(ID, TESTED);
+        verify(workItems, never()).complete(any(), any());
+    }
+
+    @Test
+    void decidesTheSameWhenRepeatedWhateverTheConfigurationSaysByThen() {
+        gated();
+        when(changeDelivery.delivers("demo")).thenReturn(true, false);
+
+        // The step result of the first run is stored by DBOS; here each repetition reads again, as a fresh run does.
+        delivery.gateDecided(
+                EVENT.toString(), ID.toString(), "test", TESTED.value().toString(), true, null);
+        verify(workItems).awaitDelivery(ID, TESTED);
+        verify(workItems, never()).complete(any(), any());
+    }
+
+    @Test
+    void completesWhenTheRepositoryDoesNotDeliver() {
+        gated();
+        when(changeDelivery.delivers("demo")).thenReturn(false);
+
+        delivery.gateDecided(
+                EVENT.toString(), ID.toString(), "test", TESTED.value().toString(), true, null);
+
+        verify(workItems).complete(ID, TESTED);
+        verify(workItems, never()).awaitDelivery(any(), any());
+    }
+
+    @Test
+    void anOpenPullRequestCompletesTheWorkItemForTheRunItWaitsFor() {
+        delivery.delivered(EVENT.toString(), ID.toString(), TESTED.value().toString());
+
+        verify(workItems).complete(ID, TESTED);
+        verifyNoInteractions(runs);
+    }
+
+    @Test
+    void aFailedDeliveryBlocksTheWorkItemWithItsReason() {
+        delivery.deliveryFailed(EVENT.toString(), ID.toString(), TESTED.value().toString(), "App not installed");
+
+        verify(workItems).block(ID, TESTED, "App not installed");
     }
 
     private void gated() {
@@ -341,6 +400,6 @@ class DeliveryWorkflowTest {
 
     private static Optional<WorkItemView> view(WorkItemStatus status, int reworkRounds, WorkflowRef workflow) {
         return Optional.of(new WorkItemView(
-                ID, "demo", "Do it", status, "implement", null, List.of(), reworkRounds, workflow, "requester"));
+                ID, "demo", "Do it", status, "implement", null, List.of(), reworkRounds, workflow, "requester", false));
     }
 }

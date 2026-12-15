@@ -9,7 +9,7 @@ This document proposes a Maven multi-module structure on Java 25 for the factory
 1. **By function.** Each main project is one functional boundary: the seven bounded contexts of the domain model, plus the orchestrator, the agent worker, the two gateways, the execution plane and the channels.
 2. **By implementation role.** Inside each main project, submodules separate the contract (`api`), the business logic (`core`), the technical adapters (`rest-api`, `persistence`, `adapter-*`) and the deployable process (`runtime`).
 
-The complete structure has 16 top-level entries and 78 leaf modules, packaged into **six deployable processes**. Phase 1 of the roadmap needs 55 of those modules. A first slice of 48 modules is already implemented in this repository; see [First slice](#first-slice).
+The complete structure has 16 top-level entries and 78 leaf modules, packaged into **six deployable processes**. Phase 1 of the roadmap needs 55 of those modules. A first slice of 55 modules is already implemented in this repository; see [First slice](#first-slice).
 
 Three decisions shape everything else:
 
@@ -620,7 +620,7 @@ Some dependencies listed under [Dependencies between projects](#dependencies-bet
 
 ### First slice
 
-The first slice of phase 1 is implemented: 49 modules, packaged as five processes. An intent names a repository and goes through a Coder and a Tester agent, and through the approval of a person where the change is risky, to done. The agents read and change the code and run commands in a sandbox, and the result is a Git patch. They reach Claude only through the LLM gateway, and the sandbox only through the tool gateway.
+The first slice of phase 1 is implemented: 55 modules, packaged as five processes. An intent names a repository and goes through a Coder and a Tester agent, and through the approval of a person where the change is risky, to done. The agents read and change the code and run commands in a sandbox, and the result is a Git patch. For a repository on GitHub the approved change is also pushed to a branch and opened as a pull request. They reach Claude only through the LLM gateway, and the sandbox only through the tool gateway.
 
 | Project | Modules present |
 | --- | --- |
@@ -629,6 +629,7 @@ The first slice of phase 1 is implemented: 49 modules, packaged as five processe
 | `asf-work-management` | api, core, adapter-api, persistence, rest-api |
 | `asf-agent-execution` | api, core, adapter-api, persistence, rest-api, client |
 | `asf-governance` | api, core, adapter-api, persistence, rest-api, client; budgets, risk tiers and gates |
+| `asf-change-delivery` | api, core, adapter-api, persistence, rest-api, adapter-github; a pull request for an approved change |
 | `asf-orchestrator` | core, dbos |
 | `asf-llm-gateway` | api, core, rest-api, client, adapter-anthropic, runtime |
 | `asf-tool-gateway` | core, mcp-server, adapter-sandbox, runtime |
@@ -649,7 +650,8 @@ What is still simplified, to be replaced as phase 1 continues:
 - **Identities are keys and tokens in files.** Each process signs its calls with its own key and API users have a token with the role `requester` or `operator` and, to decide at gates, the approver roles `code-owner` and `security`; every receiver refuses what its rules do not allow. All agent workers share one identity, any API user sees all work, keys and users are read at startup, and there is no sign-in with an identity provider. TLS is left to configuration; the processes listen only on the local machine by default.
 - **Only the Tester sends work back.** Defects it finds return to the Coder for at most 3 rounds. A person can answer or retry blocked work, which runs the blocked stage again, and who did so is not stored; decisions at gates are stored, with who made them.
 - **Budgets are in US dollars**, per work item and per run. There are no budgets per role or project, no limits on tokens or time, and nothing reacts to `BudgetExceeded`.
-- **Risk tiers come from path rules in `config/risk.yaml`**, which agents can raise but not lower. A gate is part of a stage in a workflow definition and names the approver roles for each tier. There is no policy engine, no audit context, no notification of approvers and no screen for them. Until `deliver-pull-requests`, `DONE` is what says that a change is approved.
+- **Risk tiers come from path rules in `config/risk.yaml`**, which agents can raise but not lower. A gate is part of a stage in a workflow definition and names the approver roles for each tier. There is no policy engine, no audit context, no notification of approvers and no screen for them. `DONE` says that a change is approved, and for a repository with pull requests that its pull request is open.
+- **Change delivery opens a pull request and does no more.** It pushes one branch `asf/<work item>` with one commit and opens one pull request, with a GitHub App whose installation tokens last an hour at most and are held only by the control plane. It does not follow the pull request: merging, closing, review comments and checks are not read back, there are no webhooks and no CI, and only GitHub is supported. The work item is `DONE` once the pull request is open. `follow-pull-requests` is planned for what comes after.
 - **Workflow definitions are linear stages with a rework limit**, read from `config/workflows` when the control plane starts. There are no templates, inheritance, projects or publishing without a restart.
 - There is no tracing.
 

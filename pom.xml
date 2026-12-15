@@ -13,6 +13,7 @@
     <module>asf-work-management</module>
     <module>asf-agent-execution</module>
     <module>asf-governance</module>
+    <module>asf-change-delivery</module>
     <module>asf-orchestrator</module>
     <module>asf-llm-gateway</module>
     <module>asf-execution</module>
@@ -162,6 +163,36 @@
       <dependency>
         <groupId>dev.asf</groupId>
         <artifactId>asf-agent-execution-persistence</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.asf</groupId>
+        <artifactId>asf-change-delivery-api</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.asf</groupId>
+        <artifactId>asf-change-delivery-core</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.asf</groupId>
+        <artifactId>asf-change-delivery-persistence</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.asf</groupId>
+        <artifactId>asf-change-delivery-adapter-api</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.asf</groupId>
+        <artifactId>asf-change-delivery-rest-api</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.asf</groupId>
+        <artifactId>asf-change-delivery-adapter-github</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>

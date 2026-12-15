@@ -17,6 +17,7 @@ The `Budget` and `Gate` aggregates, the risk assessment and their use cases.
 - `GateRequestedEvent`, `GateDecidedEvent`: recorded by `Gate`; in package `domain.event`
 - `GateRepository`: outbound port; it also publishes the events a gate recorded; `Approvers`: the approver roles of a user, implemented by the runtime
 - `OpenGateCommand`, `WithdrawGatesCommand`, `ApproveGateCommand`, `RequestGateChangesCommand`, `FindGateQuery`, `FindWorkItemGatesQuery`, `FindDecidableGatesQuery`: the way in to gates
+- `FindGateRecordQuery` with `GateHistory`: the assessment and decided gates of a work item
 - `BudgetStatus`, `BudgetView`, `BudgetRejection`, `GateDetails`, `GateRejection`: values they answer with
 
 ## Rules

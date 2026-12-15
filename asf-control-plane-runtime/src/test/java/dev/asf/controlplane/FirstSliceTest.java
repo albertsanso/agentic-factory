@@ -10,7 +10,17 @@ import static org.awaitility.Awaitility.await;
 import dev.asf.agentexecution.api.ClaimedRun;
 import dev.asf.agentexecution.api.CodeChange;
 import dev.asf.execution.api.ChangeSet;
+import dev.asf.changedelivery.core.DeliveryRefused;
+import dev.asf.changedelivery.core.application.deliverchange.DeliverChangeCommand;
+import dev.asf.changedelivery.core.domain.port.Credential;
+import dev.asf.changedelivery.core.domain.port.SourceHost;
+import dev.asf.changedelivery.github.GitHubCredential;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.albertsanso.commons.command.CommandBus;
+import org.springframework.context.annotation.Primary;
 import dev.asf.governance.api.GateApi;
+import dev.asf.governance.api.GateRecords;
 import dev.asf.platform.kernel.RiskTier;
 import java.util.concurrent.ConcurrentHashMap;
 import dev.asf.agentexecution.api.DefectsFound;
@@ -99,7 +109,11 @@ import tools.jackson.databind.json.JsonMapper;
             "asf.run-max-attempts=2",
             "asf.workflows-dir=../config/workflows",
             "asf.agents-dir=../config/agents",
-            "asf.risk-file=../config/risk.yaml"
+            "asf.risk-file=../config/risk.yaml",
+            // The repository 'pr' ends with a pull request; 'demo' with the patch.
+            "asf.sandbox.repositories.pr.github=acme/pr",
+            "asf.sandbox.repositories.pr.base=main",
+            "asf.github.app-id=1234"
         })
 class FirstSliceTest {
 
@@ -136,13 +150,13 @@ class FirstSliceTest {
                     }
                     byte[] body;
                     if (path.equals("/repositories")) {
-                        body = "[\"demo\"]".getBytes(StandardCharsets.UTF_8);
+                        body = "[\"demo\",\"pr\"]".getBytes(StandardCharsets.UTF_8);
                     } else if (path.startsWith("/sandboxes/") && exchange.getRequestMethod().equals("DELETE")) {
                         exchange.sendResponseHeaders(204, -1);
                         return;
                     } else if (path.startsWith("/sandboxes/") && path.endsWith("/changes")) {
                         var patch = PATCHES.get(path.split("/")[2]);
-                        body = JsonMapper.shared().writeValueAsBytes(new ChangeSet("0123abc", patch));
+                        body = JsonMapper.shared().writeValueAsBytes(new ChangeSet(remote().base, patch));
                     } else {
                         exchange.sendResponseHeaders(503, -1);
                         return;
@@ -192,6 +206,128 @@ class FirstSliceTest {
         registry.add("asf.users-file", () -> identities().users().toString());
     }
 
+    /** The repository that GitHub holds in these tests: a bare one on disk, with one commit. */
+    record Remote(Path root, String base, Path keyFile) {}
+
+    private static Remote remote;
+
+    private static synchronized Remote remote() {
+        if (remote == null) {
+            try {
+                var root = Files.createDirectories(directory.resolve("github"));
+                var bare = Files.createDirectories(root.resolve("acme/pr.git"));
+                var work = Files.createDirectories(directory.resolve("pr-work"));
+                git(bare, "init", "--bare", "--quiet", "-b", "main");
+                git(work, "init", "--quiet", "-b", "main");
+                Files.writeString(work.resolve("README.md"), "hello\n");
+                git(work, "add", "--all");
+                git(work, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "-m", "base");
+                var base = git(work, "rev-parse", "HEAD").strip();
+                git(work, "push", "--quiet", bare.toString(), "main");
+                var generator = java.security.KeyPairGenerator.getInstance("RSA");
+                generator.initialize(2048);
+                var key = generator.generateKeyPair().getPrivate().getEncoded();
+                var pem = "-----BEGIN PRIVATE KEY-----\n"
+                        + java.util.Base64.getMimeEncoder(64, "\n".getBytes()).encodeToString(key)
+                        + "\n-----END PRIVATE KEY-----\n";
+                var keyFile = Files.writeString(directory.resolve("github-app.pem"), pem);
+                remote = new Remote(root, base, keyFile);
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        }
+        return remote;
+    }
+
+    private static String git(Path in, String... arguments) throws Exception {
+        var command = new java.util.ArrayList<String>(List.of("git"));
+        command.addAll(List.of(arguments));
+        var process = new ProcessBuilder(command).directory(in.toFile()).redirectErrorStream(true).start();
+        var output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        if (process.waitFor() != 0) {
+            throw new IllegalStateException(String.join(" ", command) + ": " + output);
+        }
+        return output;
+    }
+
+    @DynamicPropertySource
+    static void githubSettings(DynamicPropertyRegistry registry) {
+        registry.add("asf.github.app-key-file", () -> remote().keyFile().toString());
+        registry.add("asf.github.url", () -> "file://" + remote().root());
+    }
+
+    /** Stands in for GitHub: the credential and the pull requests. Git itself runs against the bare repository. */
+    static final class Platform implements SourceHost {
+
+        final AtomicInteger credentials = new AtomicInteger();
+        final AtomicInteger opened = new AtomicInteger();
+        final Map<String, PullRequest> pullRequests = new ConcurrentHashMap<>();
+        final List<String> withdrawn = new CopyOnWriteArrayList<>();
+        final List<String> titles = new CopyOnWriteArrayList<>();
+        final List<String> bodies = new CopyOnWriteArrayList<>();
+        volatile String refuse;
+        volatile CountDownLatch hold;
+        volatile CountDownLatch holding = new CountDownLatch(0);
+
+        void reset() {
+            refuse = null;
+            hold = null;
+            credentials.set(0);
+            opened.set(0);
+            pullRequests.clear();
+            withdrawn.clear();
+            titles.clear();
+            bodies.clear();
+        }
+
+        @Override
+        public Credential credential(String repository) {
+            credentials.incrementAndGet();
+            var latch = hold;
+            if (latch != null) {
+                holding.countDown();
+                awaitUninterruptibly(latch);
+            }
+            if (refuse != null) {
+                throw new DeliveryRefused(refuse);
+            }
+            return new GitHubCredential("ghs_fake", null);
+        }
+
+        @Override
+        public String defaultBranch(Credential credential, String repository) {
+            return "main";
+        }
+
+        @Override
+        public PullRequest openPullRequest(
+                Credential credential, String repository, String branch, String base, String title, String body) {
+            return pullRequests.computeIfAbsent(branch, _ -> {
+                var number = opened.incrementAndGet();
+                titles.add(title);
+                bodies.add(body);
+                return new PullRequest(number, "https://github.test/" + repository + "/pull/" + number);
+            });
+        }
+
+        @Override
+        public void withdraw(Credential credential, String repository, String branch) {
+            withdrawn.add(branch);
+        }
+    }
+
+    static final Platform PLATFORM = new Platform();
+
+    @TestConfiguration
+    static class Github {
+
+        @Bean
+        @Primary
+        SourceHost fakeGitHub() {
+            return PLATFORM;
+        }
+    }
+
     @DynamicPropertySource
     static void executionUrl(DynamicPropertyRegistry registry) {
         registry.add("asf.execution-url", () -> "http://localhost:" + EXECUTION.getAddress().getPort());
@@ -224,6 +360,12 @@ class FirstSliceTest {
 
     @Autowired
     GateApi gates;
+
+    @Autowired
+    GateRecords gateRecords;
+
+    @Autowired
+    CommandBus commands;
 
     private RestClient http;
     private RunQueue runs;
@@ -303,6 +445,7 @@ class FirstSliceTest {
                 Map.entry("POST /work-items/{id}/pause", users),
                 Map.entry("POST /work-items/{id}/resume", users),
                 Map.entry("GET /work-items/{id}/risk", users),
+                Map.entry("GET /work-items/{id}/pull-request", users),
                 Map.entry("GET /work-items/{id}/gates", users),
                 Map.entry("GET /gates", users),
                 Map.entry("GET /gates/{id}", users),
@@ -473,7 +616,7 @@ class FirstSliceTest {
 
     @Test
     void listsTheRepositories() {
-        assertThat(http.get().uri("/repositories").retrieve().body(String[].class)).containsExactly("demo");
+        assertThat(http.get().uri("/repositories").retrieve().body(String[].class)).containsExactly("demo", "pr");
     }
 
     @Test
@@ -1500,6 +1643,45 @@ class FirstSliceTest {
     }
 
     @Test
+    void gateRecordsReturnWhatTheRiskAndGateEndpointsReturn() {
+        var id = runToGate("Change some code", SOURCE);
+        var gate = openGate(id);
+        assertThat(approve(ownerToken, gate, "code-owner").status()).isEqualTo(200);
+        awaitStatus(id, "DONE");
+
+        var record = gateRecords.find(new WorkItemId(id)).orElseThrow();
+
+        var risk = json.readTree(reply(http.get().uri("/work-items/{id}/risk", id)).body());
+        assertThat(record.assessment().tier().level()).isEqualTo(risk.path("tier").asInt());
+        assertThat(record.assessment().reasons()).hasSize(risk.path("reasons").size());
+        assertThat(record.assessment().reasons().getFirst().rule())
+                .isEqualTo(risk.path("reasons").get(0).path("rule").asString());
+        var gates = json.readTree(reply(http.get().uri("/work-items/{id}/gates", id)).body());
+        assertThat(record.gates()).hasSize(1);
+        var decided = record.gates().getFirst();
+        assertThat(decided.stage()).isEqualTo(gates.get(0).path("stage").asString());
+        assertThat(decided.tier().level()).isEqualTo(gates.get(0).path("tier").asInt());
+        var decision = decided.decisions().getFirst();
+        var shown = gates.get(0).path("decisions").get(0);
+        assertThat(decision.approver()).isEqualTo(shown.path("approver").asString()).isEqualTo("owner");
+        assertThat(decision.role()).isEqualTo(shown.path("role").asString());
+        assertThat(decision.change()).isEqualTo(shown.path("change").asString()).isEqualTo(changeDigest(id));
+        assertThat(decision.approved()).isTrue();
+    }
+
+    @Test
+    void gateRecordsAreEmptyForWorkWithoutGates() {
+        var id = submit("Nothing yet");
+        var run = claim(id);
+
+        assertThat(gateRecords.find(new WorkItemId(id))).isEmpty();
+        // Leaves no run behind for the next test to claim.
+        runs.finish(run.runId(), run.attempt(), new RunResult.Failed("stop here"));
+        awaitStatus(id, "BLOCKED");
+        assertThat(gateRecords.find(new WorkItemId(UUID.randomUUID()))).isEmpty();
+    }
+
+    @Test
     void aGateOfTwoRolesNeedsTwoPeopleAndAnswersEachRefusal() {
         var id = runToGate("Change the build", CI);
         var gate = openGate(id);
@@ -1765,6 +1947,151 @@ class FirstSliceTest {
                 .sorted()
                 .map(name -> name + shape(node.get(name)))
                 .collect(Collectors.joining(",", "{", "}"));
+    }
+
+    /** The work item of the repository 'pr', with two stages that succeeded with this file. */
+    private UUID runToGateOfPr(String text, String file) {
+        var id = submitTo("pr", text);
+        succeedWithChanges(claim(id), newFile(file));
+        succeedWithChanges(claim(id), newFile(file));
+        return id;
+    }
+
+    private UUID submitTo(String repository, String text) {
+        return http.post()
+                .uri("/intents")
+                .body(new IntentRequest(repository, text))
+                .retrieve()
+                .body(WorkItemResponse.class)
+                .id();
+    }
+
+    private Reply pullRequest(UUID id) {
+        return reply(http.get().uri("/work-items/{id}/pull-request", id));
+    }
+
+    private String refs() throws Exception {
+        return git(remote().root().resolve("acme/pr.git"), "for-each-ref", "--format=%(refname) %(objectname)");
+    }
+
+    @Test
+    void anApprovedChangeBecomesOnePullRequestAndTheWorkItemIsDone() throws Exception {
+        PLATFORM.reset();
+        assertThat(pullRequest(UUID.randomUUID()).status()).isEqualTo(404);
+        var id = runToGateOfPr("Add a health check\nWith details", SOURCE);
+        assertThat(pullRequest(id).status()).isEqualTo(404);
+
+        assertThat(approve(ownerToken, openGate(id), "code-owner").status()).isEqualTo(200);
+
+        awaitStatus(id, "DONE");
+        var shown = json.readTree(pullRequest(id).body());
+        assertThat(shape(shown)).isEqualTo(shape(readme("GET /work-items/{id}/pull-request")));
+        assertThat(shown.path("status").asString()).isEqualTo("OPEN");
+        assertThat(shown.path("number").asInt()).isEqualTo(1);
+        assertThat(shown.path("url").asString()).isEqualTo("https://github.test/acme/pr/pull/1");
+        assertThat(shown.path("branch").asString()).isEqualTo("asf/" + id);
+        var commit = shown.path("commit").asString();
+        var bare = remote().root().resolve("acme/pr.git");
+        assertThat(git(bare, "rev-parse", "refs/heads/asf/" + id).strip()).isEqualTo(commit);
+        assertThat(git(bare, "rev-parse", commit + "^").strip()).isEqualTo(remote().base());
+        assertThat(git(bare, "ls-tree", "-r", "--name-only", commit)).contains(SOURCE);
+        assertThat(PLATFORM.titles).containsExactly("Add a health check");
+        assertThat(PLATFORM.bodies.getFirst())
+                .contains("Add a health check", "Tier 2", "`owner`", "_Written by an agent._", id.toString());
+        // The work item shows what it was, and the patch stays available.
+        assertThat(http.get().uri("/work-items/{id}", id).retrieve().body(WorkItemResponse.class).delivering())
+                .isFalse();
+        assertThat(changeDigest(id)).isNotBlank();
+        assertThat(refs()).doesNotContain("refs/heads/other");
+        assertThat(jdbc.sql("select count(*) from platform.outbox where type = 'PullRequestOpened' "
+                                + "and payload::text like ?")
+                        .param("%" + id + "%")
+                        .query(Long.class)
+                        .single())
+                .isEqualTo(1);
+    }
+
+    @Test
+    void aRepositoryWithoutGithubEndsDoneWithoutAPullRequest() {
+        var id = runToGate("Change some code", SOURCE);
+        approveAll(id);
+
+        awaitStatus(id, "DONE");
+
+        assertThat(pullRequest(id).status()).isEqualTo(404);
+    }
+
+    @Test
+    void aWorkItemInDeliveryCanBeCancelledButNotPausedOrAnswered() throws Exception {
+        PLATFORM.reset();
+        PLATFORM.hold = new CountDownLatch(1);
+        PLATFORM.holding = new CountDownLatch(1);
+        var id = runToGateOfPr("Cancel while delivering", SOURCE);
+        approveAll(id);
+        awaitStatus(id, "DELIVERING");
+        PLATFORM.holding.await();
+
+        refused(act(id, "pause"), 409, "DELIVERING");
+        refused(act(id, "answer", new AnswerRequest("Try")), 409, "DELIVERING");
+        refused(act(id, "retry"), 409, "DELIVERING");
+        assertThat(act(id, "cancel").status()).isEqualTo(200);
+        PLATFORM.hold.countDown();
+
+        awaitStatus(id, "CANCELLED");
+        await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> {
+            assertThat(json.readTree(pullRequest(id).body()).path("status").asString()).isEqualTo("WITHDRAWN");
+            assertThat(PLATFORM.withdrawn).contains("asf/" + id);
+        });
+    }
+
+    @Test
+    void aFailedDeliveryBlocksTheWorkItemAndARetryDeliversIt() {
+        PLATFORM.reset();
+        PLATFORM.refuse = "The GitHub App is not installed on acme/pr";
+        var id = runToGateOfPr("Deliver after a failure", SOURCE);
+        approveAll(id);
+
+        var blocked = awaitStatus(id, "BLOCKED");
+
+        assertThat(blocked.blockedReason()).contains("not installed");
+        assertThat(blocked.delivering()).isTrue();
+        assertThat(json.readTree(pullRequest(id).body()).path("status").asString()).isEqualTo("FAILED");
+        refused(act(id, "answer", new AnswerRequest("Try again")), 409, "BLOCKED");
+        PLATFORM.refuse = null;
+
+        assertThat(act(id, "retry").status()).isEqualTo(200);
+
+        awaitStatus(id, "DONE");
+        assertThat(json.readTree(pullRequest(id).body()).path("status").asString()).isEqualTo("OPEN");
+        // No agent ran for the retry.
+        assertThat(runStatuses(id)).containsOnly("SUCCEEDED").hasSize(2);
+    }
+
+    @Test
+    void twoSimultaneousRequestsForOneWorkItemPushOnce() throws Exception {
+        PLATFORM.reset();
+        PLATFORM.hold = new CountDownLatch(1);
+        PLATFORM.holding = new CountDownLatch(1);
+        var id = runToGateOfPr("Request twice", SOURCE);
+        approveAll(id);
+        PLATFORM.holding.await();
+        var run = jdbc.sql("select run_id from work_management.work_item where id = ?")
+                .param(id)
+                .query(UUID.class)
+                .single();
+
+        var second = CompletableFuture.runAsync(() -> commands.push(
+                new DeliverChangeCommand(new WorkItemId(id), new RunId(run))));
+        Thread.sleep(500);
+        // It waits for the first request instead of pushing too.
+        assertThat(second).isNotDone();
+        PLATFORM.hold.countDown();
+        second.get(20, java.util.concurrent.TimeUnit.SECONDS);
+
+        awaitStatus(id, "DONE");
+        assertThat(PLATFORM.credentials.get()).isEqualTo(1);
+        assertThat(PLATFORM.opened.get()).isEqualTo(1);
+        assertThat(refs().lines().filter(line -> line.contains("asf/" + id)).count()).isEqualTo(1);
     }
 
     /** A work item whose two stages succeeded with this file, so that it reaches the gate. */

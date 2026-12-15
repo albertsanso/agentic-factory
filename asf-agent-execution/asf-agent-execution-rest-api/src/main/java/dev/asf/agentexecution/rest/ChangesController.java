@@ -12,7 +12,10 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
 
-/** The result of the agents' work until change delivery can open pull requests: apply it with "git apply". */
+/**
+ * The change that the agents collected, as a patch to apply with "git apply". Work on a repository without pull
+ * requests ends with it; otherwise it is what the pull request holds.
+ */
 @RestController
 public class ChangesController {
 

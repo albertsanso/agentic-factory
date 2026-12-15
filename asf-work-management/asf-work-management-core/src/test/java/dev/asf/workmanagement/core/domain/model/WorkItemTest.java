@@ -4,6 +4,7 @@ import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.platform.kernel.WorkflowRef;
 import dev.asf.workmanagement.core.ActionNotAllowedException;
+import dev.asf.workmanagement.core.domain.event.DeliveryRequestedEvent;
 import dev.asf.workmanagement.core.domain.event.IntentReceivedEvent;
 import dev.asf.workmanagement.core.domain.event.StageRequestedEvent;
 import dev.asf.workmanagement.core.domain.event.WorkItemCancelledEvent;
@@ -530,6 +531,98 @@ class WorkItemTest {
                 IllegalArgumentException.class, () -> Intent.createNew("api", "requester", "demo", null, Instant.EPOCH));
     }
 
+    @Test
+    void deliveryIsRequestedOnceForTheRunTheWorkItemWaitsFor() {
+        var workItem = waiting("test", FIRST);
+
+        assertTrue(workItem.awaitDelivery(FIRST));
+
+        assertEquals(WorkItemStatus.DELIVERING, workItem.status());
+        assertTrue(workItem.delivering());
+        assertEquals(FIRST, workItem.runId());
+        var event = assertInstanceOf(DeliveryRequestedEvent.class, workItem.getEvents().getFirst());
+        assertEquals(FIRST, event.runId());
+        assertEquals(1, workItem.getEvents().size());
+    }
+
+    @Test
+    void deliveryRequestedAgainOrForAnotherRunOrAfterACancelChangesNothing() {
+        var again = waiting("test", FIRST);
+        again.awaitDelivery(FIRST);
+        assertFalse(again.awaitDelivery(FIRST));
+        assertEquals(1, again.getEvents().size());
+
+        var other = waiting("test", SECOND);
+        assertFalse(other.awaitDelivery(FIRST));
+        assertEquals(WorkItemStatus.IN_PROGRESS, other.status());
+        assertFalse(other.hasEvents());
+
+        var cancelled = waiting("test", FIRST);
+        cancelled.cancel();
+        var events = cancelled.getEvents().size();
+        assertFalse(cancelled.awaitDelivery(FIRST));
+        assertEquals(WorkItemStatus.CANCELLED, cancelled.status());
+        assertEquals(events, cancelled.getEvents().size());
+    }
+
+    @Test
+    void aWorkItemInDeliveryCanBeCancelledButNotPausedOrAnswered() {
+        var workItem = waiting("test", FIRST);
+        workItem.awaitDelivery(FIRST);
+
+        assertEquals(WorkItemStatus.DELIVERING, assertThrows(ActionNotAllowedException.class, workItem::pause).status());
+        assertThrows(ActionNotAllowedException.class, () -> workItem.answer("x"));
+        assertThrows(ActionNotAllowedException.class, workItem::retry);
+
+        workItem.cancel();
+        assertEquals(WorkItemStatus.CANCELLED, workItem.status());
+        assertFalse(workItem.delivering());
+    }
+
+    @Test
+    void theOutcomeOfDeliveryRespectsTheRun() {
+        var workItem = waiting("test", FIRST);
+        workItem.awaitDelivery(FIRST);
+
+        workItem.complete(SECOND);
+        workItem.block(SECOND, "late");
+        assertEquals(WorkItemStatus.DELIVERING, workItem.status());
+
+        workItem.complete(FIRST);
+        assertEquals(WorkItemStatus.DONE, workItem.status());
+        assertFalse(workItem.delivering());
+    }
+
+    @Test
+    void aFailedDeliveryIsRetriedWithTheSameRunAndNoAgent() {
+        var workItem = waiting("test", FIRST);
+        workItem.awaitDelivery(FIRST);
+        workItem.block(FIRST, "App not installed");
+        assertEquals(WorkItemStatus.BLOCKED, workItem.status());
+        assertTrue(workItem.delivering());
+        var before = workItem.getEvents().size();
+
+        workItem.retry();
+
+        assertEquals(WorkItemStatus.DELIVERING, workItem.status());
+        assertNull(workItem.blockedReason());
+        assertEquals(FIRST, workItem.runId());
+        assertEquals(before + 1, workItem.getEvents().size());
+        var event = assertInstanceOf(DeliveryRequestedEvent.class, workItem.getEvents().getLast());
+        assertEquals(FIRST, event.runId());
+    }
+
+    @Test
+    void aFailedDeliveryCannotBeAnswered() {
+        var workItem = waiting("test", FIRST);
+        workItem.awaitDelivery(FIRST);
+        workItem.block(FIRST, "App not installed");
+
+        assertThrows(ActionNotAllowedException.class, () -> workItem.answer("try again"));
+        assertEquals(WorkItemStatus.BLOCKED, workItem.status());
+        assertTrue(workItem.clarifications().isEmpty());
+    }
+
     private static WorkItem existing(WorkItemStatus status, String stage, String blockedReason) {
         return WorkItem.createExisting(
                 new WorkItemId(UUID.randomUUID()),
@@ -544,6 +637,7 @@ class WorkItemTest {
                 0,
                 List.of(),
                 WORKFLOW,
+                false,
                 false);
     }
 
@@ -561,6 +655,7 @@ class WorkItemTest {
                 0,
                 List.of(),
                 WORKFLOW,
+                false,
                 false);
     }
 

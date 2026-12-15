@@ -7,6 +7,7 @@ import dev.asf.workmanagement.api.WorkItemStatus;
 import dev.asf.workmanagement.api.WorkItemView;
 import dev.asf.workmanagement.core.WorkItemDetails;
 import dev.asf.workmanagement.core.application.awaitapproval.AwaitApprovalCommand;
+import dev.asf.workmanagement.core.application.awaitdelivery.AwaitDeliveryCommand;
 import dev.asf.workmanagement.core.application.blockworkitem.BlockWorkItemCommand;
 import dev.asf.workmanagement.core.application.completeworkitem.CompleteWorkItemCommand;
 import dev.asf.workmanagement.core.application.enterstage.EnterStageCommand;
@@ -53,6 +54,11 @@ public class WorkItemApiAdapter implements WorkItemApi {
     }
 
     @Override
+    public boolean awaitDelivery(WorkItemId id, RunId runId) {
+        return (Boolean) push(new AwaitDeliveryCommand(id, runId));
+    }
+
+    @Override
     public boolean requestChanges(WorkItemId id, String stage, RunId runId, RunId after, String comment) {
         return (Boolean) push(new RequestChangesCommand(id, stage, runId, after, comment));
     }
@@ -89,6 +95,7 @@ public class WorkItemApiAdapter implements WorkItemApi {
                         .toList(),
                 workItem.reworkRounds(),
                 workItem.workflow(),
-                workItem.requester());
+                workItem.requester(),
+                workItem.delivering());
     }
 }

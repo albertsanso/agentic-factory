@@ -30,6 +30,7 @@ class WorkItemJPAToWorkItemMapper implements Function<WorkItemJPA, WorkItem> {
                                 .map(c -> new Clarification(c.stage, c.question, c.answer, c.kind))
                                 .toList(),
                         new WorkflowRef(jpa.workflowName, jpa.workflowVersion),
-                        jpa.awaitingApproval);
+                        jpa.awaitingApproval,
+                        jpa.delivering);
     }
 }

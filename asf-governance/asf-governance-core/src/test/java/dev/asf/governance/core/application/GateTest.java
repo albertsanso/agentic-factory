@@ -359,7 +359,7 @@ class GateTest {
                 List.of(),
                 0,
                 new WorkflowRef("simple", "1.1.0"),
-                "requester");
+                "requester", false);
         return (WorkItemApi) java.lang.reflect.Proxy.newProxyInstance(
                 WorkItemApi.class.getClassLoader(),
                 new Class<?>[] {WorkItemApi.class},

@@ -11,7 +11,7 @@ Spring Boot process, port 8083.
 
 ## Rules
 
-- Repositories come from `config/repositories.yaml` (`ASF_REPOSITORIES_FILE`).
+- Repositories come from `config/repositories.yaml` (`ASF_REPOSITORIES_FILE`). It ignores their `github` and `base`, which only the control plane reads, and it never gets credentials of GitHub.
 - No database. It listens on the local machine by default.
 - It calls no other process, so it has no private key. It checks its callers with the public keys in `ASF_SERVICE_PUBLIC_KEYS_DIR` (`.asf/public-keys`, at least `control-plane.pub` and `tool-gateway.pub`) and does not start without them.
 - A new endpoint needs a rule in `SecurityConfiguration` and in the table of `SecurityConfigurationTest`.
@@ -23,4 +23,4 @@ Spring Boot process, port 8083.
 
 ## Tests
 
-`./mvnw test -pl asf-execution/asf-execution-runtime -am` (`LocaleCheckTest`; `SecurityConfigurationTest`: who may call it, without creating containers); the rest is covered by `DeliveryIT` (`asf-e2e-tests`).
+`./mvnw test -pl asf-execution/asf-execution-runtime -am` (`LocaleCheckTest`; `SandboxPropertiesTest`: it ignores `github` and `base`; `SecurityConfigurationTest`: who may call it, without creating containers); the rest is covered by `DeliveryIT` (`asf-e2e-tests`).

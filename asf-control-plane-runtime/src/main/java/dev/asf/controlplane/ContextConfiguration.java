@@ -6,10 +6,14 @@ import dev.asf.agentexecution.adapter.api.StageResultsAdapter;
 import dev.asf.agentexecution.api.RunApi;
 import dev.asf.agentexecution.api.RunCosts;
 import dev.asf.agentexecution.api.StageResults;
+import dev.asf.changedelivery.adapter.api.ChangeDeliveryApiAdapter;
+import dev.asf.changedelivery.api.ChangeDeliveryApi;
 import dev.asf.execution.api.SandboxApi;
 import dev.asf.execution.client.HttpSandboxClient;
 import dev.asf.governance.adapter.api.GateApiAdapter;
+import dev.asf.governance.adapter.api.GateRecordsAdapter;
 import dev.asf.governance.api.GateApi;
+import dev.asf.governance.api.GateRecords;
 import dev.asf.platform.security.BearerTokenInterceptor;
 import dev.asf.platform.security.ServiceName;
 import dev.asf.platform.security.TokenIssuer;
@@ -62,6 +66,16 @@ class ContextConfiguration {
     @Bean
     GateApi gateApi(CommandBus commands) {
         return new GateApiAdapter(commands);
+    }
+
+    @Bean
+    ChangeDeliveryApi changeDeliveryApi(CommandBus commands, QueryBus queries) {
+        return new ChangeDeliveryApiAdapter(commands, queries);
+    }
+
+    @Bean
+    GateRecords gateRecords(QueryBus queries) {
+        return new GateRecordsAdapter(queries);
     }
 
     @Bean

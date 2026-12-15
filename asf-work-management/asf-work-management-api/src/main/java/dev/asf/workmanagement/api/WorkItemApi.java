@@ -37,6 +37,13 @@ public interface WorkItemApi {
      */
     boolean requestChanges(WorkItemId id, String stage, RunId runId, RunId after, String comment);
 
+    /**
+     * The last stage, and its gate, passed with the run {@code runId}, and the change is to be delivered as a
+     * pull request. Sets the work item in delivery and records {@code DeliveryRequested}. Returns false, and
+     * records nothing, if the work item waits for another run, has ended, is blocked or is in delivery already.
+     */
+    boolean awaitDelivery(WorkItemId id, RunId runId);
+
     void complete(WorkItemId id, RunId runId);
 
     void block(WorkItemId id, RunId runId, String reason);

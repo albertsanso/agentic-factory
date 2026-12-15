@@ -1,6 +1,10 @@
 package dev.asf.controlplane;
 
 import dev.asf.agentexecution.api.DefectsFound;
+import dev.asf.changedelivery.api.ChangeDeliveryApi;
+import dev.asf.changedelivery.api.DeliveryFailed;
+import dev.asf.changedelivery.api.PullRequestOpened;
+import dev.asf.changedelivery.core.application.deliverchange.DeliverChangeCommand;
 import dev.asf.agentexecution.api.RunApi;
 import dev.asf.agentexecution.api.RunCompleted;
 import dev.asf.agentexecution.api.RunFailed;
@@ -10,11 +14,13 @@ import dev.asf.orchestrator.dbos.DeliveryWorkflow;
 import dev.asf.orchestrator.dbos.WorkflowStarter;
 import dev.asf.platform.messaging.Subscription;
 import dev.asf.projectworkflow.api.Workflows;
+import dev.asf.workmanagement.api.DeliveryRequested;
 import dev.asf.workmanagement.api.IntentReceived;
 import dev.asf.workmanagement.api.StageRequested;
 import dev.asf.workmanagement.api.WorkItemApi;
 import dev.asf.workmanagement.api.WorkItemCancelled;
 import dev.dbos.transact.DBOS;
+import org.albertsanso.commons.command.CommandBus;
 import org.albertsanso.commons.query.QueryBus;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -29,8 +35,9 @@ class OrchestratorConfiguration {
             WorkItemApi workItems,
             RunApi runs,
             Workflows workflows,
-            GateApi gates) {
-        return new DeliveryWorkflow(dbos, queries, workItems, runs, workflows, gates);
+            GateApi gates,
+            ChangeDeliveryApi changeDelivery) {
+        return new DeliveryWorkflow(dbos, queries, workItems, runs, workflows, gates, changeDelivery);
     }
 
     @Bean
@@ -71,5 +78,29 @@ class OrchestratorConfiguration {
     @Bean
     Subscription<WorkItemCancelled> onWorkItemCancelled(WorkflowStarter starter) {
         return new Subscription<>(WorkItemCancelled.class, starter::on);
+    }
+
+    @Bean
+    Subscription<PullRequestOpened> onPullRequestOpened(WorkflowStarter starter) {
+        return new Subscription<>(PullRequestOpened.class, starter::on);
+    }
+
+    @Bean
+    Subscription<DeliveryFailed> onDeliveryFailed(WorkflowStarter starter) {
+        return new Subscription<>(DeliveryFailed.class, starter::on);
+    }
+
+    /**
+     * Change delivery does the slow work of a delivery outside any workflow: a handler that throws is retried by
+     * the outbox with growing delays, which is what an unavailable platform needs.
+     */
+    @Bean
+    Subscription<DeliveryRequested> onDeliveryRequested(CommandBus commands) {
+        return new Subscription<>(DeliveryRequested.class, (_, event) -> {
+            var response = commands.push(new DeliverChangeCommand(event.workItemId(), event.runId()));
+            if (!response.isSuccess()) {
+                throw new IllegalStateException(String.valueOf(response.getResponse()));
+            }
+        });
     }
 }

@@ -4,6 +4,7 @@ import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.platform.kernel.WorkflowRef;
 import dev.asf.workmanagement.core.ActionNotAllowedException;
+import dev.asf.workmanagement.core.domain.event.DeliveryRequestedEvent;
 import dev.asf.workmanagement.core.domain.event.IntentReceivedEvent;
 import dev.asf.workmanagement.core.domain.event.StageRequestedEvent;
 import dev.asf.workmanagement.core.domain.event.WorkItemCancelledEvent;
@@ -30,6 +31,7 @@ public class WorkItem extends Entity {
     private int reworkRounds;
     private final List<Clarification> clarifications;
     private boolean awaitingApproval;
+    private boolean delivering;
 
     private WorkItem(
             WorkItemId id,
@@ -44,7 +46,8 @@ public class WorkItem extends Entity {
             int reworkRounds,
             List<Clarification> clarifications,
             WorkflowRef workflow,
-            boolean awaitingApproval) {
+            boolean awaitingApproval,
+            boolean delivering) {
         this.id = Objects.requireNonNull(id, "id must not be null");
         this.intentId = Objects.requireNonNull(intentId, "intentId must not be null");
         this.repository = Objects.requireNonNull(repository, "repository must not be null");
@@ -58,6 +61,7 @@ public class WorkItem extends Entity {
         this.clarifications = new ArrayList<>(clarifications);
         this.workflow = Objects.requireNonNull(workflow, "workflow must not be null");
         this.awaitingApproval = awaitingApproval;
+        this.delivering = delivering;
     }
 
     /** The work that a new intent asks for. It follows {@code workflow} from start to end. */
@@ -75,6 +79,7 @@ public class WorkItem extends Entity {
                 0,
                 List.of(),
                 workflow,
+                false,
                 false);
         workItem.publishEvent(IntentReceivedEvent.of(workItem.id));
         return workItem;
@@ -94,7 +99,8 @@ public class WorkItem extends Entity {
             int reworkRounds,
             List<Clarification> clarifications,
             WorkflowRef workflow,
-            boolean awaitingApproval) {
+            boolean awaitingApproval,
+            boolean delivering) {
         return new WorkItem(
                 id,
                 intentId,
@@ -108,7 +114,8 @@ public class WorkItem extends Entity {
                 reworkRounds,
                 clarifications,
                 workflow,
-                awaitingApproval);
+                awaitingApproval,
+                delivering);
     }
 
     /**
@@ -189,7 +196,28 @@ public class WorkItem extends Entity {
         return mayRequest;
     }
 
-    /** The last stage succeeded with the run {@code run}. */
+    /**
+     * The last stage, and its gate, passed with the run {@code run}, and the change is to become a pull request.
+     * Returns whether delivery may be requested: not if the work item waits for another run, has ended, is
+     * blocked or is in delivery already, so that a repeated call records nothing.
+     */
+    public boolean awaitDelivery(RunId run) {
+        if (status == WorkItemStatus.CANCELLED
+                || status == WorkItemStatus.DONE
+                || status == WorkItemStatus.BLOCKED
+                || status == WorkItemStatus.DELIVERING
+                || !awaits(run)) {
+            return false;
+        }
+        status = WorkItemStatus.DELIVERING;
+        delivering = true;
+        dueStage = null;
+        awaitingApproval = false;
+        publishEvent(DeliveryRequestedEvent.of(id, run));
+        return true;
+    }
+
+    /** The last stage succeeded with the run {@code run}, or its pull request is open. */
     public void complete(RunId run) {
         if (status == WorkItemStatus.CANCELLED || !awaits(run)) {
             return;
@@ -198,6 +226,7 @@ public class WorkItem extends Entity {
         blockedReason = null;
         dueStage = null;
         awaitingApproval = false;
+        delivering = false;
     }
 
     /** The run {@code run} failed. */
@@ -211,9 +240,18 @@ public class WorkItem extends Entity {
         awaitingApproval = false;
     }
 
-    /** Runs the blocked stage again, and allows the full number of rework rounds again. */
+    /**
+     * Runs the blocked stage again, and allows the full number of rework rounds again. A work item that was
+     * blocked in delivery requests delivery again, with the same run and no agent.
+     */
     public void retry() {
         requireStatus(WorkItemStatus.BLOCKED);
+        if (delivering) {
+            status = WorkItemStatus.DELIVERING;
+            blockedReason = null;
+            publishEvent(DeliveryRequestedEvent.of(id, runId));
+            return;
+        }
         status = WorkItemStatus.IN_PROGRESS;
         blockedReason = null;
         reworkRounds = 0;
@@ -223,6 +261,10 @@ public class WorkItem extends Entity {
     /** Keeps what a person says about the block, and runs the blocked stage again. */
     public void answer(String answer) {
         requireStatus(WorkItemStatus.BLOCKED);
+        if (delivering) {
+            // No agent would read it.
+            throw new ActionNotAllowedException(status);
+        }
         clarifications.add(new Clarification(stage, blockedReason, answer));
         retry();
     }
@@ -239,6 +281,7 @@ public class WorkItem extends Entity {
         blockedReason = null;
         dueStage = null;
         awaitingApproval = false;
+        delivering = false;
         publishEvent(WorkItemCancelledEvent.of(id));
     }
 
@@ -331,6 +374,11 @@ public class WorkItem extends Entity {
     /** The stage that waits for the pause to end, or null. */
     public String dueStage() {
         return dueStage;
+    }
+
+    /** True from the request for delivery until the work item is done; also while it is blocked in delivery. */
+    public boolean delivering() {
+        return delivering;
     }
 
     /** Also true while a work item that awaits approval is paused. */
