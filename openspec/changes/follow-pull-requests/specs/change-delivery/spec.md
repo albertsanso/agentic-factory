@@ -4,7 +4,7 @@
 
 ### Requirement: Finished work becomes a pull request
 
-The system SHALL deliver a work item whose last stage, and that stage's gate if it has one, has passed, if its repository is configured for pull requests. To deliver it the first time, the system SHALL push the collected change to a branch of its own and open one pull request against the base branch of the repository. Later deliveries of the same work item SHALL update that branch and pull request. Once the pull request is open, the work item SHALL be in review and SHALL show it; it SHALL be done only when the pull request is merged.
+The system SHALL deliver a work item whose last stage, and its gate if any, has passed, if its repository is configured for pull requests. The first delivery SHALL push the change to a branch of its own and open one pull request against the base branch; later deliveries SHALL update both. While the pull request is open the work item SHALL be in review, and it SHALL be done only when the pull request is merged.
 
 #### Scenario: Delivered
 
