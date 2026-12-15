@@ -16,7 +16,7 @@ Contract of runs, one interface per kind of caller.
 ## Rules
 
 - The risk of a `RunResult` is optional: workers of an older release do not send it.
-- `CodeChange.digest()` identifies a change. Approvals name it, so never change how it is computed. `threeWay` marks an imported change that a sandbox applies with a three-way merge, and is no part of the digest.
+- `CodeChange.digest()` identifies a change. Approvals name it, so never change how it is computed. `threeWay` marks an imported change that a sandbox applies with a three-way merge, and is no part of the digest. It is a `Boolean` that the record turns into `false` when it is missing, as older releases send no such field: Jackson refuses a missing primitive.
 - `attempt` identifies a claim: calls for an ended or replaced claim have no effect.
 - Requesting the same `RunId` twice must stay harmless, and so must reporting the same call ID.
 - `RunResult.DefectsFound` is not a failure: the agent did its job and the work it checked is wrong. A `StageOutput` says whether its run ended that way.
