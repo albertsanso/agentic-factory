@@ -8,12 +8,17 @@ Brings the agents' work into the team's normal review process as a pull request.
 
 ### Requirement: Finished work becomes a pull request
 
-The system SHALL deliver a work item whose last stage, and that stage's gate if it has one, has passed, if its repository is configured for pull requests. To deliver it, the system SHALL push the collected change to a branch of its own and open one pull request against the base branch of the repository. The work item SHALL be done only once the pull request is open, and SHALL show it.
+The system SHALL deliver a work item whose last stage, and its gate if any, has passed, if its repository is configured for pull requests. The first delivery SHALL push the change to a branch of its own and open one pull request against the base branch; later deliveries SHALL update both. While the pull request is open the work item SHALL be in review, and it SHALL be done only when the pull request is merged.
 
 #### Scenario: Delivered
 
 - **WHEN** the last stage of a work item succeeds, or its gate is approved, and the repository is configured for pull requests
-- **THEN** a branch for the work item holds one commit on the base commit with exactly the collected change, a pull request from it is open, and the work item is done
+- **THEN** a branch for the work item holds one commit on the base commit with exactly the collected change, a pull request from it is open, and the work item is in review
+
+#### Scenario: Delivered again after feedback
+
+- **WHEN** a work item in review returns to its stages because of feedback and its last stage and gate pass again
+- **THEN** the same branch gets a new commit with the new change on top of its previous head, the same pull request shows it, and the work item is in review again
 
 #### Scenario: Repository without pull requests
 
@@ -23,11 +28,11 @@ The system SHALL deliver a work item whose last stage, and that stage's gate if 
 #### Scenario: Retry after a crash
 
 - **WHEN** pushing or opening the pull request is repeated after a crash, or the same event is processed twice
-- **THEN** there is still exactly one branch and one pull request for the work item
+- **THEN** there is still exactly one branch and one pull request for the work item, and each round added at most one commit
 
 #### Scenario: Nothing changed
 
-- **WHEN** the collected change of a finished work item is empty
+- **WHEN** the collected change of a finished work item is empty and no pull request was opened for it
 - **THEN** no branch or pull request is created, and the work item is done and shows that nothing changed
 
 #### Scenario: Look up the pull request
@@ -74,16 +79,21 @@ The system SHALL block a work item, with the reason, when delivery fails in a wa
 
 ### Requirement: The system does not merge
 
-The system SHALL change no branch other than the branch of the work item, and SHALL NOT merge pull requests.
+The system SHALL change no branch other than the branch of the work item, and SHALL NOT merge pull requests. It SHALL force a push only before the pull request is open.
 
 #### Scenario: Push
 
 - **WHEN** a work item is delivered
 - **THEN** only the branch of the work item has changed in the repository
 
+#### Scenario: Update after the pull request opened
+
+- **WHEN** the branch of an open pull request gets a new commit from the factory
+- **THEN** the previous head of the branch is an ancestor of the new one
+
 ### Requirement: Credentials are short-lived
 
-The system SHALL use credentials that are limited to one repository and to pushing and pull requests, and that expire within an hour. It SHALL keep them out of sandboxes, prompts, logs, error messages, URLs and files.
+The system SHALL use credentials that are limited to one repository, to pushing and pull requests, and to reading checks, commit statuses and the logs of checks, and that expire within an hour. It SHALL keep them out of sandboxes, prompts, logs, error messages, URLs and files.
 
 #### Scenario: Push
 
@@ -104,3 +114,8 @@ The system SHALL use credentials that are limited to one repository and to pushi
 
 - **WHEN** a repository is configured for pull requests and the credentials of the App are missing or unreadable
 - **THEN** the control plane does not start, and names what is missing
+
+#### Scenario: Missing read permission
+
+- **WHEN** the App may not read the checks or logs of a repository
+- **THEN** the pull request is still followed for reviews, conflicts, merges and closings, and the control plane logs once which permission is missing

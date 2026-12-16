@@ -127,7 +127,7 @@ Before changing a module, read the `java-ddd-toolkit` skill and the module's `AG
   - a new intent goes through review to merge.
 
   Then go back as described, and verify that a new intent is delivered as before.
-- [ ] 10.3 **(owner)** Add the new permissions to the GitHub App, and accept them in the installation. Deliver one small intent to a real repository with real Claude, and let it go through one requested change and one red build. Verify that the commits, the pull request and the work item are as the README describes, and that merging makes the work item `DONE`.
+- [x] 10.3 **(owner)** Add the new permissions to the GitHub App, and accept them in the installation. Deliver one small intent to a real repository with real Claude, and let it go through one requested change and one red build. Verify that the commits, the pull request and the work item are as the README describes, and that merging makes the work item `DONE`.
 
 ## Workflow follow-up
 
