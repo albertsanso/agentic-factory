@@ -104,7 +104,7 @@ Delivery only happens for repositories with `github`. The existing tests configu
 
 - [x] 7.1 Run `./mvnw clean verify -Precovery` and `openspec validate --all --strict`, and verify that both pass.
 - [x] 7.2 Start the previous release and leave one work item awaiting approval. Upgrade as the README describes, add `github` and approve the work item. Verify that it is delivered to the fake. Then go back as described, and verify that a new intent ends `DONE` with a patch.
-- [ ] 7.3 **(owner)** Create the GitHub App, install it on one real repository, and deliver one small intent with real Claude. Verify that the pull request, its description and its branch are as the README describes, and that the token has expired an hour later.
+- [x] 7.3 **(owner)** Create the GitHub App, install it on one real repository, and deliver one small intent with real Claude. Verify that the pull request, its description and its branch are as the README describes, and that the token has expired an hour later.
 
 ## Workflow follow-up
 
