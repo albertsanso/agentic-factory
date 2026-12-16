@@ -122,7 +122,7 @@ Before changing a module, read the `java-ddd-toolkit` skill and the module's `AG
 ## 10. Final check
 
 - [x] 10.1 Run `./mvnw clean verify -Precovery` and `openspec validate --all --strict`, and verify that both pass.
-- [ ] 10.2 Start the previous release with one work item `DONE` and its pull request open in `FakeGitHub`. Upgrade as the README describes, and verify:
+- [x] 10.2 Start the previous release with one work item `DONE` and its pull request open in `FakeGitHub`. Upgrade as the README describes, and verify:
   - that work item stays `DONE`, and its merge is recorded on the change set;
   - a new intent goes through review to merge.
 

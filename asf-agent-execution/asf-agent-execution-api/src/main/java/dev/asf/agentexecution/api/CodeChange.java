@@ -8,9 +8,14 @@ import java.util.HexFormat;
 /**
  * All changes a work item has made to its repository so far, as a Git patch against {@code baseCommit}. With
  * {@code threeWay}, the patch may conflict with {@code baseCommit}: a sandbox applies it with a three-way merge and
- * leaves the conflicts in the files. It is no part of the digest, which only names what a run collected.
+ * leaves the conflicts in the files. It is no part of the digest, which only names what a run collected. A release
+ * before rework rounds sends no {@code threeWay}, which counts as {@code false}.
  */
-public record CodeChange(String baseCommit, String patch, boolean threeWay) {
+public record CodeChange(String baseCommit, String patch, Boolean threeWay) {
+
+    public CodeChange {
+        threeWay = Boolean.TRUE.equals(threeWay);
+    }
 
     public CodeChange(String baseCommit, String patch) {
         this(baseCommit, patch, false);
