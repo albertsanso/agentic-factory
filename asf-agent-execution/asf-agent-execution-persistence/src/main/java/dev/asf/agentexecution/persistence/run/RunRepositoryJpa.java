@@ -53,6 +53,7 @@ public class RunRepositoryJpa implements RunRepository {
                 task.workItemId().value(),
                 task.stage(),
                 task.agentRole(),
+                run.agentVersion().toString(),
                 task.repository(),
                 task.instructions(),
                 run.status().name());

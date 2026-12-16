@@ -8,7 +8,9 @@ Spring Boot process, port 8080: all authoritative state and the orchestrator.
 - `BusConfiguration`: registers every command and query handler
 - `ContextConfiguration`: the `api` implementations that contexts use, and the identity with which the process calls the execution process
 - `OrchestratorConfiguration`: the delivery workflow and event subscriptions
-- `WorkflowConfiguration`, `WorkflowFiles`: read `config/workflows` and the role names of `config/agents`, and publish new versions; warn about approver roles that no user has
+- `AgentConfiguration`, `AgentFiles`: read `config/agents` (`ASF_AGENTS_DIR`), one folder per role and version, into the `AgentCatalogue`
+- `PricedModelsFile`: the model names of the price list (`ASF_MODEL_PRICES_FILE`); an agent version that names another model stops the start
+- `WorkflowConfiguration`, `WorkflowFiles`: read `config/workflows`, whose roles must have an agent version, and publish new agent versions and then workflow versions; warn about approver roles that no user has
 - `RiskConfiguration`, `RiskFile`: read and check `config/risk.yaml` (`ASF_RISK_FILE`)
 - `SecurityConfiguration`: which service and which role of user may do what
 - `ApiUsers`: reads and checks `ASF_USERS_FILE` (also the optional `github` login of a user), knows the holder of an API token and implements `Approvers`
@@ -36,7 +38,7 @@ Spring Boot process, port 8080: all authoritative state and the orchestrator.
 - Keep `spring.jpa.open-in-view` off: repositories rely on loading fresh state after they lock a row.
 - A new event handler needs a `Subscription` bean.
 - Handlers that use another context take its `api` interface with `@Lazy`, as its adapter needs the buses.
-- Versions are published in a `SmartInitializingSingleton`, so before the web server, the outbox relay and DBOS start. With a wrong definition the process does not start.
+- Versions are published in a `SmartInitializingSingleton`, so before the web server, the outbox relay and DBOS start. With a wrong agent or workflow definition the process does not start.
 - An attempt limit, retry delay, retention or cleanup interval under `asf.outbox` that is not above zero also stops the start.
 - The cleanup runs at a fixed rate, so on a thread of its own: with a fixed delay it would hold up the relay.
 - `ASF_WORK_ITEM_BUDGET_USD` and `ASF_RUN_BUDGET_USD` set the default budgets; with one that is not above zero the process does not start.
@@ -48,4 +50,4 @@ Spring Boot process, port 8080: all authoritative state and the orchestrator.
 
 ## Tests
 
-`./mvnw test -pl asf-control-plane-runtime -am` (`FirstSliceTest`: the test plays the agent worker over HTTP; `WorkflowFilesTest`; `RiskFileTest`; `WorkflowPublicationTest`, `OutboxSettingsTest` and `IdentityTest`: starts that must fail; `ApiUsersTest`; `DeliverySettingsTest`: starts that must fail, and a start without the App; `DeliveryTargetsTest`: the checks of a repository; `OlderReleasesTest`: reading what processes of an older release send; all but the last with PostgreSQL in Testcontainers).
+`./mvnw test -pl asf-control-plane-runtime -am` (`FirstSliceTest`: the test plays the agent worker over HTTP; `WorkflowFilesTest`; `AgentFilesTest`, which also reads the example of the README and the price list; `AgentPinMigrationTest`; `RiskFileTest`; `WorkflowPublicationTest`, `AgentPublicationTest`, `OutboxSettingsTest` and `IdentityTest`: starts that must fail; `ApiUsersTest`; `DeliverySettingsTest`: starts that must fail, and a start without the App; `DeliveryTargetsTest`: the checks of a repository; `OlderReleasesTest`: reading what processes of an older release send; all but the last with PostgreSQL in Testcontainers).

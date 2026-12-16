@@ -1,6 +1,7 @@
 package dev.asf.toolgateway.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -11,6 +12,7 @@ import dev.asf.agentexecution.api.ToolCallAnswer;
 import dev.asf.agentexecution.api.ToolCallLedger;
 import dev.asf.agentexecution.api.ToolCallReport;
 import dev.asf.agentexecution.api.ToolCallRequest;
+import dev.asf.agentexecution.api.ToolRule;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.toolgateway.core.domain.model.ArgumentRule;
 import dev.asf.toolgateway.core.domain.model.GlobPattern;
@@ -41,22 +43,31 @@ class ToolGatewayTest {
     private ToolResult answer = ToolResult.ok("written");
     private RuntimeException broken;
 
-    private final Tool tool = new Tool() {
-        @Override
-        public ToolDefinition definition() {
-            return new ToolDefinition(
-                    "write_file", "", Map.of("properties", Map.of("path", Map.of(), "content", Map.of())));
-        }
+    private static final Map<String, Set<String>> CATALOGUE = Map.of("write_file", Set.of("path", "content"));
 
-        @Override
-        public ToolResult call(RunGrant grant, Map<String, Object> arguments) {
-            calls++;
-            if (broken != null) {
-                throw broken;
-            }
-            return answer;
+    private final Tool tool = tool("write_file", "path", "content");
+
+    private Tool tool(String name, String... arguments) {
+        var properties = new LinkedHashMap<String, Object>();
+        for (var argument : arguments) {
+            properties.put(argument, Map.of());
         }
-    };
+        return new Tool() {
+            @Override
+            public ToolDefinition definition() {
+                return new ToolDefinition(name, "", Map.of("properties", properties));
+            }
+
+            @Override
+            public ToolResult call(RunGrant grant, Map<String, Object> arguments) {
+                calls++;
+                if (broken != null) {
+                    throw broken;
+                }
+                return answer;
+            }
+        };
+    }
 
     @Test
     void callsAnAdmittedToolAndReportsItsResult() {
@@ -71,7 +82,7 @@ class ToolGatewayTest {
         assertEquals("id-1", request.callId());
         assertEquals("write_file", request.tool());
         assertNull(request.denialReason());
-        assertEquals(ToolPolicy.DEFAULT_CALL_LIMIT, request.limit());
+        assertEquals(500, request.limit());
         // {"content":"hi","path":"a.txt"}
         assertEquals(31, request.argumentsSize());
         assertEquals(64, request.argumentsSha256().length());
@@ -204,57 +215,61 @@ class ToolGatewayTest {
         ".GitHub//workflows/x.yml"
     })
     void deniesAPathThatARuleNamesInAnyForm(String path) {
-        var reason = rules().denial("coder", "write_file", Map.of("path", path)).orElseThrow();
+        var reason = rules().denial("write_file", Map.of("path", path)).orElseThrow();
 
         assertEquals("Denied by the rule on the argument 'path' of write_file: it must not match '.github/**'", reason);
     }
 
     @Test
     void allowsWhatNoRuleDenies() {
-        assertTrue(rules().denial("coder", "write_file", Map.of("path", "src/.github.md")).isEmpty());
-        assertTrue(rules().denial("coder", "write_file", Map.of()).isEmpty());
-        assertTrue(rules().denial("tester", "write_file", Map.of("path", ".github/x.yml")).isEmpty());
+        assertTrue(rules().denial("write_file", Map.of("path", "src/.github.md")).isEmpty());
+        assertTrue(rules().denial("write_file", Map.of()).isEmpty());
+        assertTrue(new ToolPolicy(Set.of("write_file"), 3, List.of()).denial("write_file", Map.of("path", ".github/x.yml")).isEmpty());
     }
 
     @Test
-    void sendsTheReasonOfARuleAndTheLimitOfTheRole() {
-        var gateway = new ToolGateway(List.of(tool), rules(), ledger);
+    void takesTheToolsTheLimitAndTheRulesFromTheGrant() {
+        var gateway = new ToolGateway(List.of(tool), CATALOGUE, ledger);
         ledger.answer = ToolCallAnswer.denied("no");
+        var older = grant(List.of("write_file"), 3, List.of(new ToolRule("write_file", "path", List.of(".github/**"))));
+        var newer = grant(List.of(), 500, List.of());
 
-        gateway.call(grant("coder"), "write_file", Map.of("path", ".github/x.yml"), "id-1");
+        gateway.call(older, "write_file", Map.of("path", ".github/x.yml"), "id-1");
+        gateway.call(newer, "write_file", Map.of("path", ".github/x.yml"), "id-1");
 
-        assertTrue(ledger.requests.getFirst().denialReason().contains(".github/**"));
-        assertEquals(3, ledger.requests.getFirst().limit());
+        assertTrue(ledger.requests.get(0).denialReason().contains(".github/**"));
+        assertEquals(3, ledger.requests.get(0).limit());
+        assertEquals("The tool 'write_file' is not available to you", ledger.requests.get(1).denialReason());
+        assertEquals(500, ledger.requests.get(1).limit());
+        assertTrue(gateway.allows(older, "write_file"));
+        assertFalse(gateway.allows(newer, "write_file"));
         assertEquals(0, calls);
     }
 
     @Test
-    void rejectsAPolicyWithAnUnknownTool() {
-        var policy = new ToolPolicy(Map.of("coder", Set.of("wrte_file")));
+    void doesNotStartWithToolsThatDifferFromTheCatalogue() {
+        var missing = List.<Tool>of();
+        var extra = List.of(tool, tool("deploy", "target"));
+        var renamed = List.of(tool("wrte_file", "path", "content"));
+        var lessArguments = List.of(tool("write_file", "path"));
+        var moreArguments = List.of(tool("write_file", "path", "content", "mode"));
+        var renamedArgument = List.of(tool("write_file", "path", "text"));
 
-        assertThrows(IllegalArgumentException.class, () -> new ToolGateway(List.of(tool), policy, ledger));
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"wrte_file path", "write_file pth"})
-    void rejectsARuleThatNamesAnUnknownToolOrArgument(String names) {
-        var rule = new ArgumentRule(names.split(" ")[0], names.split(" ")[1], List.of(new GlobPattern("x")));
-        var policy = new ToolPolicy(Map.of(), Map.of(), Map.of("coder", List.of(rule)));
-
-        assertThrows(IllegalArgumentException.class, () -> new ToolGateway(List.of(tool), policy, ledger));
+        for (var tools : List.of(missing, extra, renamed, lessArguments, moreArguments, renamedArgument)) {
+            assertThrows(IllegalStateException.class, () -> new ToolGateway(tools, CATALOGUE, ledger));
+        }
     }
 
     private static ToolPolicy rules() {
         var rule = new ArgumentRule("write_file", "path", List.of(new GlobPattern(".github/**")));
-        var tools = Set.of("write_file");
-        return new ToolPolicy(
-                Map.of("coder", tools, "tester", tools), Map.of("coder", 3), Map.of("coder", List.of(rule)));
+        return new ToolPolicy(Set.of("write_file"), 3, List.of(rule));
     }
 
+    /** A run whose version lists write_file only for the role "coder". */
     private ToolResult call(String role, String name, Map<String, Object> arguments) {
-        var policy = new ToolPolicy(Map.of("coder", Set.of("write_file")));
-        return new ToolGateway(List.of(tool), policy, ledger, Duration.ZERO)
-                .call(grant(role), name, arguments, "id-1");
+        var tools = role.equals("coder") ? List.of("write_file") : List.<String>of();
+        return new ToolGateway(List.of(tool), CATALOGUE, ledger, Duration.ZERO)
+                .call(grant(tools, 500, List.of()), name, arguments, "id-1");
     }
 
     /** The text inside the marker, which must be all of the answer. */
@@ -264,8 +279,8 @@ class ToolGatewayTest {
         return matcher.group(2);
     }
 
-    private static RunGrant grant(String role) {
-        return new RunGrant(new RunId(UUID.randomUUID()), 1, role, "demo", null, false);
+    private static RunGrant grant(List<String> tools, int limit, List<ToolRule> rules) {
+        return new RunGrant(new RunId(UUID.randomUUID()), 1, "coder", "demo", null, false, tools, limit, rules);
     }
 
     private static final class FakeLedger implements ToolCallLedger {

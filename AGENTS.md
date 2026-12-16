@@ -55,7 +55,7 @@ Processes are separated by trust level:
 | --- | --- |
 | `asf-control-plane-runtime` | holds state (database), the API users and the GitHub App key; hosts work management, run records, budgets, change delivery and the orchestrator |
 | `asf-llm-gateway-runtime` | has model credentials |
-| `asf-tool-gateway-runtime` | gives agents their tools (MCP), checked per role; keeps no state |
+| `asf-tool-gateway-runtime` | gives agents their tools (MCP), checked per run; keeps no state |
 | `asf-execution-runtime` | creates sandboxes |
 | `asf-agent-worker-runtime` | runs the agent loop; no database access, claims runs over HTTP |
 
@@ -68,12 +68,12 @@ Before you change a module, read its `AGENTS.md`, and its parent's. Claude Code 
 | [asf-platform](asf-platform/AGENTS.md) | Kernel types; outbox and event delivery; identities and access rules; observability |
 | [asf-project-workflow](asf-project-workflow/AGENTS.md) | Workflow definitions and their published versions |
 | [asf-work-management](asf-work-management/AGENTS.md) | Intents, work items and their lifecycle |
-| [asf-agent-execution](asf-agent-execution/AGENTS.md) | Runs: queue, leases, tokens, collected changes, model usage and cost, tool calls |
+| [asf-agent-execution](asf-agent-execution/AGENTS.md) | Agent versions and which work item uses which; runs: queue, leases, tokens, collected changes, model usage and cost, tool calls |
 | [asf-governance](asf-governance/AGENTS.md) | Cost budgets of work items and runs; risk tiers of changes; gates and their decisions |
 | [asf-change-delivery](asf-change-delivery/AGENTS.md) | Pushing an approved change to a branch and opening a pull request |
 | [asf-orchestrator](asf-orchestrator/AGENTS.md) | Stage transitions as durable workflows |
 | [asf-llm-gateway](asf-llm-gateway/AGENTS.md) | The only route to Claude |
-| [asf-tool-gateway](asf-tool-gateway/AGENTS.md) | Agent tools over MCP: checked per role, limited, recorded, output marked untrusted |
+| [asf-tool-gateway](asf-tool-gateway/AGENTS.md) | The catalogue of tools; agent tools over MCP: checked against the agent version of the run, limited, recorded, output marked untrusted |
 | [asf-execution](asf-execution/AGENTS.md) | Sandboxes |
 | [asf-agent-worker](asf-agent-worker/AGENTS.md) | The agent loop |
 | [asf-control-plane-runtime](asf-control-plane-runtime/AGENTS.md) | Process with all state and the orchestrator |
@@ -93,9 +93,9 @@ State changes append a `DomainEvent` to the outbox in the same transaction. `Out
 
 A worker claims a run and renews its lease; after three lost attempts the run fails. Each attempt gets its own run token and its own sandbox. When a run succeeds or reports defects, the control plane collects the diff from the sandbox itself, not from the agent's report, and the next stage starts from a fresh sandbox with that diff applied. Sandboxes have no network and no credentials, and remove themselves when their lifetime ends.
 
-The tool gateway runs a tool only after the control plane has admitted the call (`ToolCallLedger`), which counts it against the limit of the role, answers a repeated call ID from the first call and records it without content (`ToolInvoked`).
+The tool gateway runs a tool only after the control plane has admitted the call (`ToolCallLedger`), which counts it against the limit of the agent version, answers a repeated call ID from the first call and records it without content (`ToolInvoked`).
 
-Agent roles are configuration, not code: `config/agents/<role>/prompt.md` and `tools.yaml`. Repositories that intents may name are listed in `config/repositories.yaml`.
+Agents are configuration, not code, and versioned: `config/agents/<role>/<version>/` holds `agent.yaml` (model, effort, tools, limit, rules) and `prompt.md`. Only the control plane reads them; it publishes new versions at startup and hands the worker, the tool gateway and the LLM gateway their part of the version of each run. A published version never changes, new work uses the highest one on disk, and a work item keeps the version of each role that its first run of that role got. Repositories that intents may name are listed in `config/repositories.yaml`.
 
 Each context owns a database schema with its own Flyway history under `db/migration/<schema>`. A new schema must also be added to the list in `PlatformConfiguration`.
 

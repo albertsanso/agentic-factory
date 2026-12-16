@@ -11,7 +11,6 @@ import dev.asf.llmgateway.adapter.anthropic.AnthropicModelProvider;
 import dev.asf.llmgateway.core.RunAllowance;
 import dev.asf.llmgateway.core.UsageRecorder;
 import dev.asf.llmgateway.core.application.completeconversation.CompleteConversationCommandHandler;
-import dev.asf.llmgateway.core.domain.model.ModelRoute;
 import dev.asf.llmgateway.core.domain.model.PriceList;
 import dev.asf.platform.observability.Answers;
 import dev.asf.platform.observability.Spans;
@@ -59,19 +58,10 @@ public class LlmGatewayApplication {
         return new Answers(url);
     }
 
-    /** Without a price for the model it asks for, no cost would be known at all. */
     @Bean
-    PriceList priceList(
-            @Value("${asf.llm.prices-file}") String pricesFile, @Value("${asf.llm.model}") String model)
-            throws IOException {
+    PriceList priceList(@Value("${asf.llm.prices-file}") String pricesFile) throws IOException {
         // Not injected as a Path: Spring would read a relative one as a resource of the web application.
-        var file = Path.of(pricesFile);
-        var prices = ModelPriceFiles.read(file);
-        if (!prices.has(model)) {
-            throw new IllegalStateException(
-                    "No price for model '%s' in %s".formatted(model, file.toAbsolutePath()));
-        }
-        return prices;
+        return ModelPriceFiles.read(Path.of(pricesFile));
     }
 
     @Bean
@@ -106,11 +96,10 @@ public class LlmGatewayApplication {
             BudgetGuard budgets,
             PriceList prices,
             Spans spans,
-            @Value("${asf.llm.model}") String model,
-            @Value("${asf.llm.effort}") String effort,
             @Value("${asf.llm.max-output-tokens}") int maxOutputTokens) {
         return new SynchronousCommandBus(List.of(new CompleteConversationCommandHandler(
-                new TracedModelProvider(new AnthropicModelProvider(client), prices, spans), new ModelRoute(model, effort, maxOutputTokens),
+                new TracedModelProvider(new AnthropicModelProvider(client), prices, spans),
+                maxOutputTokens,
                 usage,
                 new RunAllowance(budgets, usage))));
     }

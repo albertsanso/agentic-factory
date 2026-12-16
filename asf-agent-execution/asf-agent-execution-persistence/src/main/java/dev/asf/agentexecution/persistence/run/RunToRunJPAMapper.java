@@ -19,6 +19,7 @@ class RunToRunJPAMapper implements Function<Run, RunJPA> {
         jpa.workItemId = run.task().workItemId().value();
         jpa.stage = run.task().stage();
         jpa.agentRole = run.task().agentRole();
+        jpa.agentVersion = run.agentVersion().toString();
         jpa.repository = run.task().repository();
         jpa.instructions = run.task().instructions();
         jpa.status = run.status();

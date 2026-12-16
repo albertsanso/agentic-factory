@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import dev.asf.e2e.Factory.Service;
+import java.io.IOException;
 import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -14,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.AfterAll;
@@ -107,15 +109,9 @@ class DeliveryIT {
 
     @Test
     void aRoleWithALowLimitGetsAnErrorAndRunsNothingMore() throws Exception {
-        var agents = repositories.resolve("limited-agents");
-        for (var role : List.of("coder", "tester")) {
-            var directory = Files.createDirectories(agents.resolve(role));
-            Files.copy(Path.of(System.getProperty("asf.root"), "config/agents", role, "tools.yaml"),
-                    directory.resolve("tools.yaml"));
-        }
-        var policy = agents.resolve("coder/tools.yaml");
-        Files.writeString(policy, Files.readString(policy).replace("calls: 500", "calls: 1"));
-        factory.restart(Service.TOOL_GATEWAY, Map.of("ASF_AGENTS_DIR", agents.toString()));
+        var agents = agentsWithCoder(
+                "1.0.1", settings -> settings.replace("calls: 500", "calls: 1"), prompt -> prompt);
+        factory.restart(Service.CONTROL_PLANE, Map.of("ASF_AGENTS_DIR", agents.toString()));
         try {
             var item = submit("Make one tool call only");
 
@@ -131,8 +127,134 @@ class DeliveryIT {
                             .map(call -> call.tool() + " " + call.decision()))
                     .containsExactly("write_file ALLOWED", "edit_file DENIED", "run_command DENIED");
         } finally {
-            factory.restart(Service.TOOL_GATEWAY, Map.of());
+            factory.restart(Service.CONTROL_PLANE, Map.of());
         }
+    }
+
+    /** Only the control plane is restarted: the other processes get the version of each run from it. */
+    @Test
+    void aReworkRoundKeepsTheVersionAndNewWorkGetsTheNewOne() throws Exception {
+        var work = "Rework intent: keep the version";
+        var held = new CompletableFuture<Void>();
+        claude.gate = request -> isTester(request) && request.path("messages").toString().contains(work)
+                ? held
+                : CompletableFuture.completedFuture(null);
+        var agents = agentsWithCoder(
+                "2.0.0",
+                settings -> settings.replace("claude-opus-5-5", "claude-opus-5").replace("  - edit_file\n", ""),
+                prompt -> prompt + "This is version two.\n");
+        try {
+            var old = submit(work);
+            await().atMost(Duration.ofSeconds(60))
+                    .until(() -> callsFor(work).stream().anyMatch(DeliveryIT::isTester));
+            factory.restart(Service.CONTROL_PLANE, Map.of("ASF_AGENTS_DIR", agents.toString()));
+            held.complete(null);
+            awaitDone(old, 120);
+
+            var coder = callsFor(work).stream().filter(call -> !isTester(call)).toList();
+            // The rework round, in which the Coder reads the findings.
+            assertThat(coder).anySatisfy(call -> assertThat(call.path("messages").toString())
+                    .contains("defects_found"));
+            assertThat(coder).allSatisfy(call -> {
+                assertThat(call.path("model").asString()).isEqualTo("claude-opus-5-5");
+                assertThat(call.path("system").asString()).doesNotContain("version two");
+                assertThat(tools(call)).contains("edit_file");
+            });
+            assertThat(versions(old)).containsExactly("coder@1.0.0", "tester@1.0.0");
+
+            var added = submit("Work for the second version");
+            awaitDone(added, 120);
+
+            var calls = callsFor("Work for the second version");
+            assertThat(calls.stream().filter(call -> !isTester(call))).isNotEmpty().allSatisfy(call -> {
+                assertThat(call.path("model").asString()).isEqualTo("claude-opus-5");
+                assertThat(call.path("system").asString()).contains("version two");
+                assertThat(tools(call)).contains("write_file").doesNotContain("edit_file");
+            });
+            assertThat(calls.stream().filter(DeliveryIT::isTester))
+                    .isNotEmpty()
+                    .allSatisfy(call -> assertThat(call.path("model").asString()).isEqualTo("claude-opus-5-5"));
+            assertThat(versions(added)).containsExactly("coder@2.0.0", "tester@1.0.0");
+        } finally {
+            held.complete(null);
+            claude.gate = _ -> CompletableFuture.completedFuture(null);
+            factory.restart(Service.CONTROL_PLANE, Map.of());
+        }
+    }
+
+    @Test
+    void aRemovedVersionIsLeftToTheWorkThatUsesIt() throws Exception {
+        var work = "Finish with a removed version";
+        var held = new CompletableFuture<Void>();
+        claude.gate = request -> request.path("messages").toString().contains(work)
+                ? held
+                : CompletableFuture.completedFuture(null);
+        var agents = agentsWithCoder(
+                "3.0.0",
+                settings -> settings.replace("claude-opus-5-5", "claude-opus-5"),
+                prompt -> prompt + "This is version three.\n");
+        try {
+            factory.restart(Service.CONTROL_PLANE, Map.of("ASF_AGENTS_DIR", agents.toString()));
+            var item = submit(work);
+            await().atMost(Duration.ofSeconds(60)).until(() -> !callsFor(work).isEmpty());
+
+            // Back to the folders that ship, without 3.0.0.
+            factory.restart(Service.CONTROL_PLANE, Map.of());
+            held.complete(null);
+            awaitDone(item, 120);
+            var after = submit("Work after the third version");
+            awaitDone(after, 120);
+
+            assertThat(callsFor(work).stream().filter(call -> !isTester(call))).isNotEmpty().allSatisfy(call -> {
+                assertThat(call.path("model").asString()).isEqualTo("claude-opus-5");
+                assertThat(call.path("system").asString()).contains("version three");
+            });
+            assertThat(versions(item)).containsExactly("coder@3.0.0", "tester@1.0.0");
+            assertThat(callsFor("Work after the third version")).isNotEmpty().allSatisfy(call -> {
+                assertThat(call.path("model").asString()).isEqualTo("claude-opus-5-5");
+                assertThat(call.path("system").asString()).doesNotContain("version three");
+            });
+            assertThat(versions(after)).containsExactly("coder@1.0.0", "tester@1.0.0");
+        } finally {
+            held.complete(null);
+            claude.gate = _ -> CompletableFuture.completedFuture(null);
+            factory.restart(Service.CONTROL_PLANE, Map.of());
+        }
+    }
+
+    /** The shipped agents, and one more version of the Coder made from the first. */
+    private static Path agentsWithCoder(String version, UnaryOperator<String> settings, UnaryOperator<String> prompt)
+            throws IOException {
+        var shipped = Path.of(System.getProperty("asf.root"), "config/agents");
+        var agents = Files.createTempDirectory(repositories, "agents-");
+        for (var role : List.of("coder", "tester")) {
+            var folder = Files.createDirectories(agents.resolve(role).resolve("1.0.0"));
+            for (var file : List.of("agent.yaml", "prompt.md")) {
+                Files.copy(shipped.resolve(role).resolve("1.0.0").resolve(file), folder.resolve(file));
+            }
+        }
+        var first = agents.resolve("coder/1.0.0");
+        var added = Files.createDirectories(agents.resolve("coder").resolve(version));
+        Files.writeString(added.resolve("agent.yaml"), settings.apply(Files.readString(first.resolve("agent.yaml"))));
+        Files.writeString(added.resolve("prompt.md"), prompt.apply(Files.readString(first.resolve("prompt.md"))));
+        return agents;
+    }
+
+    private static boolean isTester(JsonNode call) {
+        return call.path("system").asString().contains("You are the Tester agent");
+    }
+
+    private static List<String> tools(JsonNode call) {
+        return call.path("tools").valueStream().map(tool -> tool.path("name").asString()).toList();
+    }
+
+    /** The agent versions that the work item shows. */
+    private static List<String> versions(String item) {
+        return usage(item)
+                .path("agents")
+                .valueStream()
+                .map(agent -> agent.path("role").asString() + "@" + agent.path("version").asString())
+                .toList();
     }
 
     @Test
@@ -363,7 +485,7 @@ class DeliveryIT {
         awaitDone(item, 90);
 
         assertThat(attempts(List.of(item))).containsExactly(1, 1, 1, 1);
-        var calls = callsFor("Rework intent");
+        var calls = callsFor("Rework intent: print the answer");
         assertThat(calls).hasSize(9);
         // The second Coder reads the test of the Tester from its own sandbox.
         var secondCoder = calls.get(5);

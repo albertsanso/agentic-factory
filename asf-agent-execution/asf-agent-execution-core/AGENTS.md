@@ -1,10 +1,13 @@
 # asf-agent-execution-core
 
-The `Run`, `ModelCall` and `ToolCall` aggregates and their use cases: leases, attempts, tokens, collecting changes, usage and tool calls.
+The agent registry, and the `Run`, `ModelCall` and `ToolCall` aggregates with their use cases: leases, attempts, tokens, collecting changes, usage and tool calls.
 
 ## Contents
 
-- Package `domain.model`: `ContentDigest`, `ModelCall`, `ModelUsage`, `Run`, `RunChanges`, `RunOutcome`, `RunStatus`, `RunTask`, `StageReport`, `ToolCall`, `ToolCallDecision`, `ToolCallOutcome`, `UsageLine` (entities and value objects)
+- Package `domain.model`: `AgentPin`, `AgentRule`, `AgentVersion`, `AgentVersionNumber`, `ContentDigest`, `ModelCall`, `ModelUsage`, `Run`, `RunChanges`, `RunOutcome`, `RunStatus`, `RunTask`, `StageReport`, `ToolCall`, `ToolCallDecision`, `ToolCallOutcome`, `UsageLine` (entities and value objects)
+- `AgentCatalogue`: checks the definitions that the folders declare (`DeclaredAgent`) and says which version of a role is the highest; `InvalidAgentException` names the folder
+- `PublishAgentVersionsCommand`, `FindRunModelQuery`: further ways in, each in its own `application.<use case>` package
+- `AgentVersionRepository`, `AgentPinRepository`: outbound ports, in package `domain.port`
 - `Run`, `RunStatus`: aggregate root that owns the lifecycle of a run
 - `ModelCall`: aggregate root for one answered model call, with a `ModelUsage` per model that attempted it
 - `ModelUsageRecordedEvent`: recorded by `ModelCall`
@@ -23,10 +26,13 @@ The `Run`, `ModelCall` and `ToolCall` aggregates and their use cases: leases, at
 
 - Does not depend on `asf-agent-execution-api`; adapters translate.
 - A new handler must be registered in `BusConfiguration` (`asf-control-plane-runtime`).
+- A published version never changes: publishing a version whose content hash differs fails, and nothing of that publication is stored. One invalid definition publishes none.
+- Definitions are checked against `ToolCatalogue` of `asf-tool-gateway-api`, and their model against the priced models that the runtime passes in: a model without a price would count as free against every budget.
+- A work item keeps one version per role: the first `RequestRun` of the role pins the highest version of the catalogue, that is of the folders, in the transaction that creates the run; later runs take the pin, also when its folder is gone.
 - State changes go through `Run` methods. What a claim asks for is guarded by `Run.isHeldBy` (attempt and status `RUNNING`): keep that guard.
 - Only the hash of a token is stored.
 - Admitting a tool call counts every stored call of the attempt, denied ones too. A repeat of a call ID is answered from the first call and neither counted nor stored: `Replay` if it finished with a result, the same denial if it was denied, `Unknown` otherwise. A call without a call ID is never replayed.
-- The limit comes with the command: the domain knows no role files.
+- The limit comes with the command, from the grant that the tool gateway got.
 - A result is stored only while its attempt runs. The handlers that end an attempt (`finish`, `claim`, `cancel`) delete its results; `SweepToolCallsCommand` removes what is left and records calls without an outcome as `UNKNOWN`.
 - A run that succeeded or found defects may carry a `RiskClaim`; a failed one claims nothing. The highest claim of a work item counts, also one of an earlier run.
 - `ModelCall` is not part of `Run`: usage is accepted whatever the state of the run, without its lock.
@@ -39,9 +45,9 @@ The `Run`, `ModelCall` and `ToolCall` aggregates and their use cases: leases, at
 
 ## Dependencies
 
-- Uses: `asf-platform-kernel`, `asf-execution-api`, `commons-core`
+- Uses: `asf-platform-kernel`, `asf-execution-api`, `asf-tool-gateway-api`, `commons-core`
 - Used by: `asf-agent-execution-adapter-api`, `asf-agent-execution-persistence`, `asf-agent-execution-rest-api`
 
 ## Tests
 
-`./mvnw test -pl asf-agent-execution/asf-agent-execution-core -am` (`RunTest`, `FinishRunCommandHandlerTest`, `CancelRunsCommandHandlerTest`, `RecordModelCallCommandHandlerTest`, `AdmitToolCallCommandHandlerTest`, which also covers finishing, `SweepToolCallsCommandHandlerTest`).
+`./mvnw test -pl asf-agent-execution/asf-agent-execution-core -am` (`RunTest`, `FinishRunCommandHandlerTest`, `CancelRunsCommandHandlerTest`, `RecordModelCallCommandHandlerTest`, `AdmitToolCallCommandHandlerTest`, which also covers finishing, `SweepToolCallsCommandHandlerTest`, `PublishAgentVersionsCommandHandlerTest`, `RequestRunCommandHandlerTest`).

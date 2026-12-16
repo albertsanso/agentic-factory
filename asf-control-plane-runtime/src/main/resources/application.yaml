@@ -43,8 +43,10 @@ asf:
   # One file per version of a workflow definition. New work follows the highest version of the one named here.
   workflows-dir: ${ASF_WORKFLOWS_DIR:config/workflows}
   workflow: ${ASF_WORKFLOW:simple}
-  # Only the names of the roles are read here, to check the definitions.
+  # One folder per role and version, with agent.yaml and prompt.md. A role uses the highest version.
   agents-dir: ${ASF_AGENTS_DIR:config/agents}
+  # The price list of the LLM gateway. Only its names are read here: an agent version must use a listed model.
+  model-prices-file: ${ASF_MODEL_PRICES_FILE:config/model-prices.yaml}
   # The rules by which the risk tier of a change is computed.
   risk-file: ${ASF_RISK_FILE:config/risk.yaml}
   outbox:

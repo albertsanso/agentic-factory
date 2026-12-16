@@ -62,7 +62,9 @@ class RunAllowanceTest {
                         new BigDecimal(runBudget),
                         new BigDecimal(recordedCost),
                         new BigDecimal("40"),
-                        new BigDecimal(recordedCost)))
+                        new BigDecimal(recordedCost),
+                        "claude",
+                        "high"))
                 : Optional.empty();
     };
 

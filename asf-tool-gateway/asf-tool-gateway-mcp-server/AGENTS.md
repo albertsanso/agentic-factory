@@ -13,7 +13,7 @@ MCP over HTTP at `/mcp`; takes the place of a `rest-api` module.
 - An exception of a call becomes a JSON-RPC error, which the worker reads as the tools being down.
 - Reaches the domain only by pushing commands and queries.
 - Stateless: every request carries the run token and is checked, so an ended run loses its tools at once.
-- Arguments are validated against the tool schema, and a role sees only its own tools.
+- Arguments are validated against the tool schema, and a run sees only the tools of its grant.
 
 ## Dependencies
 

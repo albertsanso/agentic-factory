@@ -1,6 +1,12 @@
 package dev.asf.controlplane;
 
+import dev.asf.controlplane.AgentConfiguration.PricedModels;
+import dev.asf.agentexecution.core.AgentCatalogue;
 import dev.asf.agentexecution.core.SandboxCleaner;
+import dev.asf.agentexecution.core.application.findrunmodel.FindRunModelQueryHandler;
+import dev.asf.agentexecution.core.application.publishagentversions.PublishAgentVersionsCommandHandler;
+import dev.asf.agentexecution.core.domain.port.AgentPinRepository;
+import dev.asf.agentexecution.core.domain.port.AgentVersionRepository;
 import dev.asf.agentexecution.core.application.admittoolcall.AdmitToolCallCommandHandler;
 import dev.asf.agentexecution.core.application.finishtoolcall.FinishToolCallCommandHandler;
 import dev.asf.agentexecution.core.application.sweeptoolcalls.SweepToolCallsCommandHandler;
@@ -126,6 +132,10 @@ class BusConfiguration {
             RunTimeline timeline,
             ModelCallRepository modelCalls,
             ToolCallRepository toolCalls,
+            AgentVersionRepository agentVersions,
+            AgentPinRepository agentPins,
+            AgentCatalogue agents,
+            PricedModels pricedModels,
             SandboxApi sandboxes,
             Clock clock,
             BudgetRepository budgets,
@@ -172,8 +182,10 @@ class BusConfiguration {
                 new PauseWorkItemCommandHandler(workItems),
                 new ResumeWorkItemCommandHandler(workItems),
                 new CancelRunsCommandHandler(runs, toolCalls, cleaner, timeline, clock),
-                new RequestRunCommandHandler(runs),
-                new ClaimRunCommandHandler(runs, toolCalls, cleaner, clock, lease, maxAttempts, timeline),
+                new PublishAgentVersionsCommandHandler(agentVersions, pricedModels.names()),
+                new RequestRunCommandHandler(runs, agentPins, agents),
+                new ClaimRunCommandHandler(
+                        runs, agentVersions, toolCalls, cleaner, clock, lease, maxAttempts, timeline),
                 new RenewLeaseCommandHandler(runs, clock, lease),
                 new OpenWorkspaceCommandHandler(runs),
                 new ImportChangeCommandHandler(runs),
@@ -204,6 +216,8 @@ class BusConfiguration {
             WorkItemCounts workItemCounts,
             RunRepository runs,
             ModelCallRepository modelCalls,
+            AgentVersionRepository agentVersions,
+            AgentPinRepository agentPins,
             SandboxApi sandboxes,
             Clock clock,
             WorkflowCatalogue catalogue,
@@ -222,10 +236,11 @@ class BusConfiguration {
                 new FindWorkItemQueryHandler(workItems),
                 new CountWorkItemsQueryHandler(workItemCounts),
                 new FindRepositoriesQueryHandler(sandboxes),
-                new FindTokenGrantQueryHandler(runs, clock),
+                new FindTokenGrantQueryHandler(runs, agentVersions, clock),
+                new FindRunModelQueryHandler(runs, agentVersions),
                 new FindChangesQueryHandler(runs),
                 new FindStageResultsQueryHandler(runs),
-                new FindUsageQueryHandler(modelCalls),
+                new FindUsageQueryHandler(modelCalls, agentPins),
                 new FindRunCostQueryHandler(runs, modelCalls),
                 new FindWorkItemCostQueryHandler(modelCalls),
                 new FindCurrentWorkflowQueryHandler(catalogue, definitions),

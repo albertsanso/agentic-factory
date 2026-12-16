@@ -1,5 +1,6 @@
 package dev.asf.agentexecution.core.application.cancelruns;
 
+import dev.asf.agentexecution.core.domain.model.AgentVersionNumber;
 import dev.asf.agentexecution.core.FakeToolCalls;
 import dev.asf.agentexecution.core.SandboxCleaner;
 import dev.asf.agentexecution.core.domain.model.RiskClaim;
@@ -33,9 +34,9 @@ class CancelRunsCommandHandlerTest {
 
     private static final WorkItemId WORK_ITEM = new WorkItemId(new UUID(0, 9));
 
-    private final Run queued = Run.createNew(new RunId(new UUID(0, 1)), task());
+    private final Run queued = Run.createNew(new RunId(new UUID(0, 1)), task(), new AgentVersionNumber(1, 0, 0));
     private final Run running = Run.createExisting(
-            new RunId(new UUID(0, 2)), task(), RunStatus.RUNNING, 2, Instant.MAX, "hash", true, null, null);
+            new RunId(new UUID(0, 2)), task(), new AgentVersionNumber(1, 0, 0), RunStatus.RUNNING, 2, Instant.MAX, "hash", true, null, null);
     private final List<SandboxId> destroyed = new ArrayList<>();
     private final FakeToolCalls toolCalls = new FakeToolCalls();
     private boolean executionDown;

@@ -2,6 +2,7 @@ package dev.asf.agentexecution.core.application.findusage;
 
 import dev.asf.agentexecution.core.UsageReport;
 import dev.asf.agentexecution.core.domain.model.UsageLine;
+import dev.asf.agentexecution.core.domain.port.AgentPinRepository;
 import dev.asf.agentexecution.core.domain.port.ModelCallRepository;
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -17,7 +18,10 @@ public class FindUsageQueryHandler extends DomainQueryHandler<FindUsageQuery, Us
 
     private final ModelCallRepository calls;
 
-    public FindUsageQueryHandler(ModelCallRepository calls) {
+    private final AgentPinRepository pins;
+
+    public FindUsageQueryHandler(ModelCallRepository calls, AgentPinRepository pins) {
+        this.pins = pins;
         this.calls = calls;
     }
 
@@ -30,9 +34,15 @@ public class FindUsageQueryHandler extends DomainQueryHandler<FindUsageQuery, Us
         byRun.forEach((runId, ofRun) -> {
             var run = ofRun.getFirst();
             runs.add(new UsageReport.RunUsage(
-                    runId, run.stage(), run.agentRole(), run.status(), run.attempts(), figures(ofRun)));
+                    runId,
+                    run.stage(),
+                    run.agentRole(),
+                    run.agentVersion(),
+                    run.status(),
+                    run.attempts(),
+                    figures(ofRun)));
         });
-        return DomainQueryResponse.sucessResponse(new UsageReport(figures(lines), List.copyOf(runs)));
+        return DomainQueryResponse.sucessResponse(new UsageReport(figures(lines), pins.of(query.workItemId()), List.copyOf(runs)));
     }
 
     private static UsageReport.Figures figures(List<UsageLine> lines) {

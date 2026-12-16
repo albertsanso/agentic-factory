@@ -8,6 +8,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import dev.asf.agentexecution.api.ClaimedRun;
+import dev.asf.agentexecution.core.AgentCatalogue;
+import dev.asf.agentexecution.core.DeclaredAgent;
+import dev.asf.agentexecution.core.application.publishagentversions.PublishAgentVersionsCommand;
+import dev.asf.agentexecution.core.domain.model.AgentVersionNumber;
 import dev.asf.agentexecution.api.CodeChange;
 import dev.asf.execution.api.ChangeSet;
 import dev.asf.changedelivery.core.DeliveryRefused;
@@ -144,6 +148,36 @@ class FirstSliceTest {
             return new PostgreSQLContainer("postgres:17-alpine");
         }
     }
+
+    /** A test can make another version the highest one, as a restart with a new folder would. */
+    static class SwitchableAgents extends AgentCatalogue {
+
+        volatile AgentVersionNumber newest;
+
+        SwitchableAgents(List<DeclaredAgent> declared, Set<String> pricedModels) {
+            super(declared, pricedModels);
+        }
+
+        @Override
+        public Optional<AgentVersionNumber> highest(String role) {
+            var highest = newest;
+            return highest != null && role.equals("coder") ? Optional.of(highest) : super.highest(role);
+        }
+    }
+
+    @TestConfiguration
+    static class Agents {
+
+        @Bean
+        @Primary
+        SwitchableAgents switchableAgents(
+                AgentConfiguration.AgentDeclarations declarations, AgentConfiguration.PricedModels priced) {
+            return new SwitchableAgents(declarations.definitions(), priced.names());
+        }
+    }
+
+    @Autowired
+    private SwitchableAgents agents;
 
     /** Stands in for the execution process: it names the repositories and gives the changes of a sandbox. */
     static final HttpServer EXECUTION = execution();
@@ -976,7 +1010,9 @@ class FirstSliceTest {
         var id = submit("Use some tools");
         var first = claim(id);
         assertThat(access.find(first.token()).orElseThrow())
-                .isEqualTo(new RunGrant(first.runId(), 1, "coder", "demo", null, false));
+                .isEqualTo(new RunGrant(
+                        first.runId(), 1, "coder", "demo", null, false,
+                        List.of("read_file", "write_file", "edit_file", "run_command"), 500, List.of()));
 
         Thread.sleep(LEASE);
         assertThat(access.find(first.token())).isEmpty();
@@ -1371,11 +1407,16 @@ class FirstSliceTest {
                     "costComplete": true,
                     "models": ["claude-opus-5-5"]
                   },
+                  "agents": [
+                    {"role": "coder", "version": "1.0.0"},
+                    {"role": "tester", "version": "1.0.0"}
+                  ],
                   "runs": [
                     {
                       "runId": "5f0c6a7e-2b1d-4c53-9a0e-3d2f8b6c1a90",
                       "stage": "implement",
                       "agentRole": "coder",
+                      "agentVersion": "1.0.0",
                       "status": "SUCCEEDED",
                       "attempts": 1,
                       "calls": 1,
@@ -1391,6 +1432,7 @@ class FirstSliceTest {
                       "runId": "c7a4d1e2-8f63-4b0a-b5d9-1e6a2c4f7b38",
                       "stage": "test",
                       "agentRole": "tester",
+                      "agentVersion": "1.0.0",
                       "status": "RUNNING",
                       "attempts": 1,
                       "calls": 1,
@@ -1410,6 +1452,52 @@ class FirstSliceTest {
         assertThat(json.readTree(answer)).isEqualTo(json.readTree(example));
         runs.finish(tester.runId(), tester.attempt(), new RunResult.Succeeded("", ""));
         awaitStatus(id, "DONE");
+    }
+
+    @Test
+    void aWorkItemShowsTheVersionThatItUsedAfterANewOneIsPublished() {
+        var before = submit("Start before a new version");
+        var first = claim(before);
+        assertThat(first.task().prompt()).contains("You are the Coder agent");
+        var newer = new DeclaredAgent(
+                "agents/coder/1.1.0",
+                "coder",
+                "1.1.0",
+                Map.of("model", "claude-opus-5", "tools", List.of("read_file")),
+                "You code better.",
+                "1.1.0");
+        assertThat(commands.push(new PublishAgentVersionsCommand(List.of(newer))).isSuccess())
+                .isTrue();
+        agents.newest = new AgentVersionNumber(1, 1, 0);
+        try {
+            runs.finish(first.runId(), first.attempt(), new RunResult.Succeeded("", ""));
+            var tester = claim(before);
+            runs.finish(tester.runId(), tester.attempt(), new RunResult.DefectsFound("Wrong", "It is wrong"));
+            var again = claim(before);
+
+            assertThat(again.task().prompt()).contains("You are the Coder agent");
+            assertThat(usage(before).agents())
+                    .containsExactly(
+                            new UsageController.Agent("coder", "1.0.0"),
+                            new UsageController.Agent("tester", "1.0.0"));
+            assertThat(usage(before).runs())
+                    .extracting(UsageController.Run::agentVersion)
+                    .containsOnly("1.0.0");
+            assertThat(guard.check(again.runId()).orElseThrow().model()).isEqualTo("claude-opus-5-5");
+            runs.finish(again.runId(), again.attempt(), new RunResult.Failed("Enough"));
+            awaitStatus(before, "BLOCKED");
+
+            var after = submit("Start after a new version");
+            var claimed = claim(after);
+
+            assertThat(claimed.task().prompt()).isEqualTo("You code better.");
+            assertThat(usage(after).agents()).containsExactly(new UsageController.Agent("coder", "1.1.0"));
+            assertThat(guard.check(claimed.runId()).orElseThrow().model()).isEqualTo("claude-opus-5");
+            runs.finish(claimed.runId(), claimed.attempt(), new RunResult.Failed("Enough"));
+            awaitStatus(after, "BLOCKED");
+        } finally {
+            agents.newest = null;
+        }
     }
 
     @Test

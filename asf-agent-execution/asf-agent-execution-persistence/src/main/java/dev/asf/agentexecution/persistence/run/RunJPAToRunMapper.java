@@ -1,5 +1,6 @@
 package dev.asf.agentexecution.persistence.run;
 
+import dev.asf.agentexecution.core.domain.model.AgentVersionNumber;
 import dev.asf.agentexecution.core.domain.model.RiskClaim;
 import dev.asf.agentexecution.core.domain.model.Run;
 import dev.asf.agentexecution.core.domain.model.RunChanges;
@@ -26,6 +27,7 @@ class RunJPAToRunMapper implements Function<RunJPA, Run> {
                                 jpa.agentRole,
                                 jpa.repository,
                                 jpa.instructions),
+                        AgentVersionNumber.parse(jpa.agentVersion),
                         jpa.status,
                         jpa.attempt,
                         jpa.leaseUntil,

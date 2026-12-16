@@ -1,5 +1,6 @@
 package dev.asf.agentexecution.core.application.finishrun;
 
+import dev.asf.agentexecution.core.domain.model.AgentVersionNumber;
 import dev.asf.agentexecution.core.FakeToolCalls;
 import dev.asf.agentexecution.core.SandboxCleaner;
 import dev.asf.agentexecution.core.domain.model.RiskClaim;
@@ -111,7 +112,7 @@ class FinishRunCommandHandlerTest {
     void ignoresAReportFromAnEarlierAttempt() {
         var later = Instant.now().plusSeconds(60);
         repository.run = Run.createExisting(
-                RUN, repository.run.task(), RunStatus.RUNNING, 2, later, "hash", true, null, null);
+                RUN, repository.run.task(), new AgentVersionNumber(1, 0, 0), RunStatus.RUNNING, 2, later, "hash", true, null, null);
 
         handler.handle(new FinishRunCommand(RUN, 1, SUCCESS));
 
@@ -158,6 +159,7 @@ class FinishRunCommandHandlerTest {
         Run run = Run.createExisting(
                 RUN,
                 new RunTask(new WorkItemId(new UUID(0, 2)), "implement", "coder", "demo", "Do it"),
+                new AgentVersionNumber(1, 0, 0),
                 RunStatus.RUNNING,
                 1,
                 Instant.MAX,

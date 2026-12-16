@@ -1,12 +1,17 @@
 package dev.asf.agentexecution.core;
 
+import dev.asf.agentexecution.core.domain.model.AgentPin;
+import dev.asf.agentexecution.core.domain.model.AgentVersionNumber;
 import dev.asf.agentexecution.core.domain.model.RunStatus;
 import dev.asf.platform.kernel.RunId;
 import java.math.BigDecimal;
 import java.util.List;
 
-/** What the model calls of a work item used, in total and per run, oldest run first. */
-public record UsageReport(Figures total, List<RunUsage> runs) {
+/**
+ * What the model calls of a work item used, in total and per run, oldest run first, and the agent versions that
+ * the work item uses.
+ */
+public record UsageReport(Figures total, List<AgentPin> agents, List<RunUsage> runs) {
 
     /**
      * {@code costUsd} adds up the known costs; {@code costComplete} is false if an attempt had none.
@@ -23,5 +28,11 @@ public record UsageReport(Figures total, List<RunUsage> runs) {
             List<String> models) {}
 
     public record RunUsage(
-            RunId runId, String stage, String agentRole, RunStatus status, int attempts, Figures figures) {}
+            RunId runId,
+            String stage,
+            String agentRole,
+            AgentVersionNumber agentVersion,
+            RunStatus status,
+            int attempts,
+            Figures figures) {}
 }

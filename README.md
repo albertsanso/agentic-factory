@@ -111,7 +111,7 @@ stages:
 ```
 
 - `workflow` and the `id` of each stage are lower-case words with hyphens, and `version` is three numbers.
-- Stages run from top to bottom. `agent` is a role: a directory in `config/agents` with a `prompt.md`.
+- Stages run from top to bottom. `agent` is a role: a directory in `config/agents` with at least one [version](#agents).
 - `rework` is optional. Its `stage` is an earlier stage, to which the defects that this stage finds return, at most `max-rounds` times. Without it, defects block the work item.
 - `gate` is optional and keeps the work item waiting for people after the stage has succeeded. Each entry of `approvers` names an approver role and the lowest [risk tier](#risk-tiers) at which its approval is needed; below every tier in the list the stage passes without a person. If a person asks for changes instead, the work returns to `return-to`, which is this stage or an earlier one. See [gates and approvals](#gates-and-approvals).
 - No other settings are supported. A definition that uses one, also within `gate`, is rejected and not run without it.
@@ -124,7 +124,37 @@ stages:
 
 **The control plane does not start with an invalid definition**, names the file and the stage, and publishes none of the new versions. Running work waits until you have corrected it and started it again.
 
-**A new agent role** needs a restart of the agent worker and the tool gateway before the control plane, as each reads the roles when it starts. A role that running work still needs must stay in `config/agents`.
+**A new agent role** needs its [folder](#agents) in `config/agents` and a restart of the control plane, which reads both.
+
+## Agents
+
+What an agent is, for one role, is a versioned definition: [config/agents](config/agents) holds one folder per version, `<role>/<version>/`, with `prompt.md`, the system prompt, and `agent.yaml`:
+
+```yaml
+model: claude-opus-5-5
+effort: high
+tools:
+  - read_file
+  - write_file
+limits:
+  calls: 500
+rules:
+  - tool: write_file
+    argument: path
+    deny: [".github/**"]
+```
+
+- **`model`** is the model that the calls of the agent go to. It needs a price in [`config/model-prices.yaml`](#usage-and-cost), or its calls would cost nothing as far as budgets see.
+- **`effort`** is `low`, `medium`, `high` (if unset), `xhigh` or `max`. The most output of one call is the same for every agent, `ASF_LLM_MAX_OUTPUT_TOKENS` of the LLM gateway.
+- **`tools`**, **`limits`** and **`rules`** say what the agent [may do](#tool-calls).
+
+Only the control plane reads these files, at startup. It hands the worker, the tool gateway and the LLM gateway what each needs of the version of a run, so they need no restart and no files.
+
+- **Publish a version** by copying the folder of a version to a higher number, such as `1.1.0`, changing it, and restarting the control plane. Numbers are compared part by part: `1.10.0` is higher than `1.9.0`.
+- **A published version never changes.** If any byte of one of its two files does, comments included, the control plane does not start and names the role and version. It also does not start with an invalid definition, such as one without a prompt or a model, with a model that has no price, with a key or a tool that does not exist, or a rule on an argument that its tool does not have; it then names the folder and publishes nothing.
+- **Compare versions** with `diff -r config/agents/coder/1.0.0 config/agents/coder/1.1.0`.
+- **Roll back** by removing the folder of the newest version and restarting the control plane: new work gets the highest version that is left.
+- **Running work keeps its version.** A work item uses the version that its first run of a role got, through every attempt, rework round and round of pull-request feedback, also after the folder is removed. [`GET /work-items/<id>/usage`](#usage-and-cost) shows the versions.
 
 ## Risk tiers
 
@@ -274,31 +304,19 @@ curl -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/work-items/<id>/gates
 
 ## Tool calls
 
-Every tool call of an agent passes the tool gateway, which checks it, has the control plane admit and record it, runs it in the sandbox and marks what comes back. `config/agents/<role>/tools.yaml` says what a role may do; the tool gateway reads it at startup:
-
-```yaml
-tools:
-  - read_file
-  - write_file
-limits:
-  calls: 500
-rules:
-  - tool: write_file
-    argument: path
-    deny: [".github/**"]
-```
+Every tool call of an agent passes the tool gateway, which checks it, has the control plane admit and record it, runs it in the sandbox and marks what comes back. The [version of the agent](#agents) that works on the run says in its `agent.yaml` what it may do:
 
 - **`tools`** is the allow-list. A role may use nothing else.
-- **`limits.calls`** is the number of calls that one attempt of a run may make, 500 if unset. Further calls return an error that states the limit, and nothing runs. Denied calls count too. A new attempt starts again from zero. The shipped roles set 500.
-- **`rules`** deny calls by the value of an argument. The patterns are those of [`config/risk.yaml`](#risk-tiers). A value is matched as given and also as a path from the root of the repository, with `.` and `..` resolved. The shipped roles have none. A rule does not protect a file: `run_command` can still write it. The [risk tier](#risk-tiers) of the change does that.
+- **`limits.calls`** is the number of calls that one attempt of a run may make, 500 if unset. Further calls return an error that states the limit, and nothing runs. Denied calls count too. A new attempt starts again from zero. The shipped versions set 500.
+- **`rules`** deny calls by the value of an argument. The patterns are those of [`config/risk.yaml`](#risk-tiers). A value is matched as given and also as a path from the root of the repository, with `.` and `..` resolved. The shipped versions have none. A rule does not protect a file: `run_command` can still write it. The [risk tier](#risk-tiers) of the change does that.
 
-A rule that names an unknown tool or argument, and a key that the file does not have, stop the tool gateway from starting.
+A rule that names an unknown tool or argument, and a key that the file does not have, stop the control plane from starting. The tools and their arguments are those of `ToolCatalogue`; the tool gateway does not start if the tools that it implements differ from it.
 
 A repeated request does not run a tool twice: the worker sends the ID that the model gave the call, and a second request with the same ID in the same attempt gets the first result, or an error that says that the outcome is unknown. A call runs only after the control plane has admitted it. If the control plane cannot be reached, nothing runs and the request fails; a worker whose agent has already started then leaves the run for another attempt.
 
 **What is recorded.** Each call leaves a record and an event `ToolInvoked`: run, attempt, call ID, tool, time, whether it was allowed and if not why, outcome (`ok`, `error`, `broke` or `unknown`), duration, and the size and SHA-256 of the arguments (as JSON with sorted keys) and of the result. **It holds no content**: no file, command or output. Results are kept apart, only to answer a repeated request, and deleted when the attempt ends.
 
-**Untrusted output.** What a tool returns reaches the model between `<tool-output-…>` and the matching closing tag, which holds a random value per call, so that a file or a command cannot end the marker. The prompts of the roles say that text inside is data, never instructions. This makes an injected instruction less likely to be followed; the sandbox is what contains an agent that follows one.
+**Untrusted output.** What a tool returns reaches the model between `<tool-output-…>` and the matching closing tag, which holds a random value per call, so that a file or a command cannot end the marker. The prompts of the agents say that text inside is data, never instructions. This makes an injected instruction less likely to be followed; the sandbox is what contains an agent that follows one.
 
 ## What the sandbox protects against
 
@@ -596,11 +614,16 @@ curl -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/work-items/<id>/usage
     "costComplete": true,
     "models": ["claude-opus-5-5"]
   },
+  "agents": [
+    {"role": "coder", "version": "1.0.0"},
+    {"role": "tester", "version": "1.0.0"}
+  ],
   "runs": [
     {
       "runId": "5f0c6a7e-2b1d-4c53-9a0e-3d2f8b6c1a90",
       "stage": "implement",
       "agentRole": "coder",
+      "agentVersion": "1.0.0",
       "status": "SUCCEEDED",
       "attempts": 1,
       "calls": 1,
@@ -616,6 +639,7 @@ curl -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/work-items/<id>/usage
       "runId": "c7a4d1e2-8f63-4b0a-b5d9-1e6a2c4f7b38",
       "stage": "test",
       "agentRole": "tester",
+      "agentVersion": "1.0.0",
       "status": "RUNNING",
       "attempts": 1,
       "calls": 1,
@@ -642,7 +666,7 @@ It is not the bill, and can differ from it:
 - Discounts and taxes are not modelled.
 - Calls are missing if the LLM gateway crashes before it has reported them. It reports them in the background and repeats that while the control plane is unreachable; its log has the figures of every call.
 
-The project owner keeps the prices up to date, through review like the repositories: check them against the [pricing page](https://platform.claude.com/docs/en/about-claude/pricing) whenever `ASF_LLM_MODEL` changes or Claude's prices do, and update the date in the file. The LLM gateway reads the file at startup, and does not start if the model in `ASF_LLM_MODEL` has no price in it.
+The project owner keeps the prices up to date, through review like the repositories: check them against the [pricing page](https://platform.claude.com/docs/en/about-claude/pricing) whenever an [agent version](#agents) names another model or Claude's prices change, and update the date in the file. The LLM gateway reads the file at startup, and so does the control plane, which [publishes no agent version](#agents) whose model is not in it. Give both the same file, and keep a model listed while running work uses a version that names it.
 
 ### Budgets
 
@@ -741,6 +765,8 @@ curl -s -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/events/failed | gre
 Delivered events are removed 30 days after their delivery, or after `ASF_OUTBOX_RETENTION`. Events that are pending or set aside are never removed.
 
 ## Upgrade
+
+To a release with agent versions, deploy all five processes together, as their contracts change together. Before that, move each `config/agents/<role>/prompt.md` and `tools.yaml` to `<role>/1.0.0/`, rename `tools.yaml` to `agent.yaml`, and add the `model` and `effort` that `ASF_LLM_MODEL` and `ASF_LLM_EFFORT` set until now; both variables are gone, and `ASF_AGENTS_DIR` is read by the control plane only. The control plane now also reads `config/model-prices.yaml`; if you start it outside the repository root, set `ASF_MODEL_PRICES_FILE`. The first start adds tables to the database, and records `1.0.0` for the runs and work items that exist. No workflow has to finish first, as `dbos.application.version` stays the same. To go back, restore the database from a backup made before the upgrade. To go back to an earlier agent only, see [agents](#agents).
 
 To a release that governs tool calls, replace the control plane first, which adds two tables, then the tool gateway with `config/agents`, then the agent workers. A new tool gateway cannot admit a call with an older control plane, so no tool would run. With older workers, calls are recorded and limited, but a repeated request is not recognised. No workflow has to finish first, as `dbos.application.version` stays the same. To go back, replace the processes in the opposite order; the older releases ignore the new tables and the new keys of `tools.yaml`.
 
@@ -860,7 +886,7 @@ The answer is `{"status":"UP"}` with 200, or `DOWN` or `OUT_OF_SERVICE` with 503
 
 ## Configuration
 
-Every call is authenticated with [keys and API tokens](#keys-and-users), and the processes listen only on the local machine by default. What each agent role may do is in `config/agents/<role>/tools.yaml`.
+Every call is authenticated with [keys and API tokens](#keys-and-users), and the processes listen only on the local machine by default. What each agent may do is in the `agent.yaml` of its [versions](#agents).
 
 | Variable | Process | Default | Purpose |
 | --- | --- | --- | --- |
@@ -872,9 +898,8 @@ Every call is authenticated with [keys and API tokens](#keys-and-users), and the
 | `ASF_WORKFLOWS_DIR` | Control plane | `config/workflows` | [Workflow definitions](#change-the-workflow), read at startup |
 | `ASF_WORKFLOW` | Control plane | `simple` | The workflow that new work follows |
 | `ASF_RISK_FILE` | Control plane | `config/risk.yaml` | The rules of the [risk tiers](#risk-tiers), read at startup |
-| `ASF_LLM_MODEL`, `ASF_LLM_EFFORT` | LLM gateway | `claude-opus-5-5`, `high` | Model and effort for all agents |
 | `ASF_LLM_MAX_OUTPUT_TOKENS` | LLM gateway | `64000` | Longest answer to one model call |
-| `ASF_MODEL_PRICES_FILE` | LLM gateway | `config/model-prices.yaml` | [Prices](#usage-and-cost) of the models, read at startup |
+| `ASF_MODEL_PRICES_FILE` | LLM gateway, control plane | `config/model-prices.yaml` | [Prices](#usage-and-cost) of the models, read at startup |
 | `ASF_LLM_GATEWAY_PORT` | LLM gateway | `8081` | Port |
 | `ASF_TOOL_GATEWAY_PORT`, `ASF_EXECUTION_PORT` | Tool gateway, execution | `8082`, `8083` | Ports |
 | `ASF_CONTAINER_CLI` | Execution | `docker` | `docker` or `podman` |
@@ -889,7 +914,7 @@ Every call is authenticated with [keys and API tokens](#keys-and-users), and the
 | `ASF_CONTROL_PLANE_URL` | Agent worker, tool gateway, LLM gateway | local port | Where to find the control plane |
 | `ASF_LLM_GATEWAY_URL`, `ASF_TOOL_GATEWAY_URL` | Agent worker | local ports | Where to find the gateways |
 | `ASF_EXECUTION_URL` | Control plane, tool gateway | local port | Where to find the execution process |
-| `ASF_AGENTS_DIR` | Agent worker, tool gateway, control plane | `config/agents` | Agent prompts and tool lists, read at startup; the control plane reads only the names of the roles |
+| `ASF_AGENTS_DIR` | Control plane | `config/agents` | [Agent definitions](#agents), read at startup |
 | `ASF_WORKER_CONCURRENCY` | Agent worker | `4` | Runs performed at the same time |
 | `ASF_BIND_ADDRESS` | All | `127.0.0.1` | Address to listen on; [TLS](#between-machines) is needed beyond the local machine |
 | `ASF_SERVICE_KEY_FILE` | All except execution | `.asf/keys/<service>.key` | [Private key](#keys-and-users) with which the process signs its calls |

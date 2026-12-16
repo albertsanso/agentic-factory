@@ -2,6 +2,8 @@ package dev.asf.agentexecution.core.application.findtokengrant;
 
 import dev.asf.agentexecution.core.RunToken;
 import dev.asf.agentexecution.core.TokenGrant;
+import dev.asf.agentexecution.core.domain.model.Run;
+import dev.asf.agentexecution.core.domain.port.AgentVersionRepository;
 import dev.asf.agentexecution.core.domain.port.RunRepository;
 import java.time.Clock;
 import org.albertsanso.commons.query.DomainQueryHandler;
@@ -11,9 +13,11 @@ public class FindTokenGrantQueryHandler extends DomainQueryHandler<FindTokenGran
 
     private final RunRepository repository;
     private final Clock clock;
+    private final AgentVersionRepository agents;
 
-    public FindTokenGrantQueryHandler(RunRepository repository, Clock clock) {
+    public FindTokenGrantQueryHandler(RunRepository repository, AgentVersionRepository agents, Clock clock) {
         this.repository = repository;
+        this.agents = agents;
         this.clock = clock;
     }
 
@@ -22,14 +26,24 @@ public class FindTokenGrantQueryHandler extends DomainQueryHandler<FindTokenGran
         return repository
                 .findByTokenHash(RunToken.hash(query.token()))
                 .filter(run -> run.isActive(clock.instant()))
-                .map(run -> new TokenGrant(
-                        run.id(),
-                        run.attempt(),
-                        run.task().agentRole(),
-                        run.task().repository(),
-                        repository.changes(run.task().workItemId()).orElse(null),
-                        run.workspaceOpened()))
+                .map(this::grant)
                 .map(DomainQueryResponse::sucessResponse)
                 .orElseGet(() -> DomainQueryResponse.failResponse(null));
+    }
+
+    private TokenGrant grant(Run run) {
+        var agent = agents.find(run.task().agentRole(), run.agentVersion())
+                .orElseThrow(() -> new IllegalStateException("No published version %s of the agent role '%s'"
+                        .formatted(run.agentVersion(), run.task().agentRole())));
+        return new TokenGrant(
+                run.id(),
+                run.attempt(),
+                run.task().agentRole(),
+                run.task().repository(),
+                repository.changes(run.task().workItemId()).orElse(null),
+                run.workspaceOpened(),
+                agent.tools(),
+                agent.callLimit(),
+                agent.rules());
     }
 }

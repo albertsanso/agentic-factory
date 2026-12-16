@@ -101,7 +101,8 @@ class TracesTest {
                     respond(exchange, "text/event-stream", answer());
                 } else if (path.endsWith("/budget-checks")) {
                     respond(exchange, "application/json", """
-                            {"runBudgetUsd": 6, "runCostUsd": 0, "workItemBudgetUsd": 40, "workItemCostUsd": 0}""");
+                            {"runBudgetUsd": 6, "runCostUsd": 0, "workItemBudgetUsd": 40, "workItemCostUsd": 0,\
+                             "model": "claude-opus-5-5", "effort": "high"}""");
                 } else {
                     exchange.sendResponseHeaders(204, -1);
                     exchange.close();

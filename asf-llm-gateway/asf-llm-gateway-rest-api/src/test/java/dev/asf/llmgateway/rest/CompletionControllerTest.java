@@ -13,7 +13,6 @@ import dev.asf.llmgateway.client.HttpLlmClient;
 import dev.asf.llmgateway.core.RunAllowance;
 import dev.asf.llmgateway.core.UsageRecorder;
 import dev.asf.llmgateway.core.application.completeconversation.CompleteConversationCommandHandler;
-import dev.asf.llmgateway.core.domain.model.ModelRoute;
 import dev.asf.llmgateway.core.domain.model.PriceList;
 import dev.asf.platform.kernel.RunId;
 import java.math.BigDecimal;
@@ -59,13 +58,14 @@ class CompletionControllerTest {
                     throw new IllegalStateException("The control plane is down");
                 }
                 return Optional.of(new BudgetCheck(
-                        new BigDecimal("6"), new BigDecimal("6.12"), new BigDecimal("40"), new BigDecimal("6.12")));
+                        new BigDecimal("6"), new BigDecimal("6.12"), new BigDecimal("40"), new BigDecimal("6.12"),
+                        "claude", "high"));
             };
             return new SynchronousCommandBus(List.of(new CompleteConversationCommandHandler(
                     (_, _) -> {
                         throw new AssertionError("The provider must not be called");
                     },
-                    new ModelRoute("claude", "high", 10),
+                    10,
                     usage,
                     new RunAllowance(guard, usage))));
         }

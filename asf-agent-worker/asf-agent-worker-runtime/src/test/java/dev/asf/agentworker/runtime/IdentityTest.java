@@ -18,8 +18,7 @@ class IdentityTest {
 
         assertThatThrownBy(() -> new SpringApplicationBuilder(AgentWorkerApplication.class)
                 .run(
-                        "--asf.service-key-file=" + key,
-                        "--asf.worker.agents-dir=../../config/agents"))
+                        "--asf.service-key-file=" + key))
                 .hasStackTraceContaining("The key file " + key + " is missing");
     }
 }

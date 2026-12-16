@@ -1,5 +1,6 @@
 package dev.asf.governance.rest;
 
+import dev.asf.agentexecution.api.RunModels;
 import dev.asf.governance.api.BudgetCheck;
 import dev.asf.governance.core.BudgetRejection;
 import dev.asf.governance.core.BudgetStatus;
@@ -30,7 +31,10 @@ public class BudgetController {
     private final CommandBus commands;
     private final QueryBus queries;
 
-    public BudgetController(CommandBus commands, QueryBus queries) {
+    private final RunModels models;
+
+    public BudgetController(CommandBus commands, QueryBus queries, RunModels models) {
+        this.models = models;
         this.commands = commands;
         this.queries = queries;
     }
@@ -42,8 +46,15 @@ public class BudgetController {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
         var status = (BudgetStatus) response.getResponse();
+        // Answered with the budgets, so that the LLM gateway asks once for both.
+        var model = models.ofRun(new RunId(id)).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         return new BudgetCheck(
-                status.runBudgetUsd(), status.runCostUsd(), status.workItemBudgetUsd(), status.workItemCostUsd());
+                status.runBudgetUsd(),
+                status.runCostUsd(),
+                status.workItemBudgetUsd(),
+                status.workItemCostUsd(),
+                model.model(),
+                model.effort());
     }
 
     @GetMapping("/work-items/{id}/budget")

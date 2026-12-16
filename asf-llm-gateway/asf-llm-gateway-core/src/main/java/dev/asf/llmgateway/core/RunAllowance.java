@@ -15,7 +15,8 @@ import org.slf4j.LoggerFactory;
 /**
  * Decides before each model call whether a run may make it. The control plane decides that a budget is used up.
  * While it cannot say, because it is unreachable or has not yet taken the usage of the run, the gateway keeps
- * the run within what was left at the last answer, less what its calls cost since.
+ * the run within what was left at the last answer, less what its calls cost since. The same answer names the
+ * model of the run, which is kept with what is left: the agent version of a run never changes.
  */
 public class RunAllowance {
 
@@ -29,11 +30,16 @@ public class RunAllowance {
     private final BudgetGuard guard;
     private final UsageRecorder usage;
 
-    /** What is left to each of the runs used last. */
-    private final Map<RunId, BigDecimal> left = Collections.synchronizedMap(new LinkedHashMap<>(16, 0.75f, true) {
+    /** Where the calls of a run go. */
+    public record Route(String model, String effort) {}
+
+    private record Remembered(BigDecimal left, Route route) {}
+
+    /** What the last answer said about each of the runs used last. */
+    private final Map<RunId, Remembered> runs = Collections.synchronizedMap(new LinkedHashMap<>(16, 0.75f, true) {
 
         @Override
-        protected boolean removeEldestEntry(Map.Entry<RunId, BigDecimal> eldest) {
+        protected boolean removeEldestEntry(Map.Entry<RunId, Remembered> eldest) {
             return size() > REMEMBERED_RUNS;
         }
     });
@@ -44,11 +50,13 @@ public class RunAllowance {
     }
 
     /**
+     * Returns where the call of the run goes.
+     *
      * @throws BudgetUsedUp if the control plane says that nothing is left
      * @throws ModelFailure if the run is unknown, or, to be tried again, if the budget cannot be checked and
      *     nothing is known to be left
      */
-    public void require(RunId runId) {
+    public Route require(RunId runId) {
         // Asking while usage waits would miss its cost.
         if (!usage.waits(runId)) {
             Optional<BudgetCheck> check;
@@ -56,24 +64,24 @@ public class RunAllowance {
                 check = guard.check(runId);
             } catch (RuntimeException e) {
                 log.warn("Cannot check the budget of run {}: {}", runId, e.toString());
-                requireRemembered(runId, e);
-                return;
+                return requireRemembered(runId, e);
             }
-            decide(runId, check.orElseThrow(() -> new ModelFailure("Unknown run " + runId, false, null)));
-            return;
+            return decide(runId, check.orElseThrow(() -> new ModelFailure("Unknown run " + runId, false, null)));
         }
-        requireRemembered(runId, null);
+        return requireRemembered(runId, null);
     }
 
     /** Takes the cost of an answered call off what is left, until the control plane says it anew. */
     public void spent(RunId runId, BigDecimal costUsd) {
-        left.computeIfPresent(runId, (_, remaining) -> remaining.subtract(costUsd));
+        runs.computeIfPresent(
+                runId, (_, run) -> new Remembered(run.left().subtract(costUsd), run.route()));
     }
 
-    private void decide(RunId runId, BudgetCheck check) {
+    private Route decide(RunId runId, BudgetCheck check) {
         var ofRun = check.runBudgetUsd().subtract(check.runCostUsd());
         var ofWorkItem = check.workItemBudgetUsd().subtract(check.workItemCostUsd());
-        left.put(runId, ofRun.min(ofWorkItem));
+        var route = new Route(check.model(), check.effort());
+        runs.put(runId, new Remembered(ofRun.min(ofWorkItem), route));
         // The work item first: if both are used up, a retry alone does not help.
         if (ofWorkItem.signum() <= 0) {
             throw usedUp("the work item", check.workItemCostUsd(), check.workItemBudgetUsd());
@@ -81,13 +89,15 @@ public class RunAllowance {
         if (ofRun.signum() <= 0) {
             throw usedUp("this run", check.runCostUsd(), check.runBudgetUsd());
         }
+        return route;
     }
 
-    private void requireRemembered(RunId runId, RuntimeException cause) {
-        var remaining = left.get(runId);
-        if (remaining == null || remaining.signum() <= 0) {
+    private Route requireRemembered(RunId runId, RuntimeException cause) {
+        var run = runs.get(runId);
+        if (run == null || run.left().signum() <= 0) {
             throw new ModelFailure("The budget of this run cannot be checked at the moment", true, cause);
         }
+        return run.route();
     }
 
     private static BudgetUsedUp usedUp(String whose, BigDecimal costUsd, BigDecimal budgetUsd) {

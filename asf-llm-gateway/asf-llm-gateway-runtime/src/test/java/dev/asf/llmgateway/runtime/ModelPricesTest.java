@@ -4,7 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.asf.llmgateway.core.domain.model.PriceList;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -12,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.yaml.snakeyaml.Yaml;
 
 /** Starts the gateway with the price list of the repository. */
 class ModelPricesTest {
@@ -35,18 +40,21 @@ class ModelPricesTest {
         System.clearProperty("anthropic.apiKey");
     }
 
+    /** Which model a run asks for is up to its agent version; the shipped ones must have a price. */
     @Test
-    void startsWithAPriceForTheConfiguredModel() {
-        try (var gateway = start(PRICES)) {
-            assertThat(gateway.getBean(PriceList.class).has("claude-opus-5-5")).isTrue();
+    void hasAPriceForTheModelOfEveryShippedAgent() throws IOException {
+        List<Path> definitions;
+        try (var files = Files.walk(Path.of("../../config/agents"))) {
+            definitions = files.filter(file -> file.endsWith("agent.yaml")).toList();
         }
-    }
-
-    @Test
-    void refusesToStartWithoutAPriceForTheConfiguredModel() {
-        assertThatThrownBy(() -> start(PRICES, "--asf.llm.model=claude-without-a-price"))
-                .hasStackTraceContaining("No price for model 'claude-without-a-price'")
-                .hasStackTraceContaining("model-prices.yaml");
+        assertThat(definitions).isNotEmpty();
+        try (var gateway = start(PRICES)) {
+            var prices = gateway.getBean(PriceList.class);
+            for (var definition : definitions) {
+                Map<String, Object> settings = new Yaml().load(Files.readString(definition));
+                assertThat(prices.has((String) settings.get("model"))).as(definition.toString()).isTrue();
+            }
+        }
     }
 
     @Test

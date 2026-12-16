@@ -5,7 +5,7 @@ import java.time.ZonedDateTime;
 import java.util.UUID;
 import org.albertsanso.commons.query.DomainQuery;
 
-/** Answers with the {@link ToolDefinition} of every tool, whatever the role. */
+/** Answers with the {@link ToolDefinition} of every tool, whatever a run may use. */
 public class ListToolsQuery extends DomainQuery {
 
     public ListToolsQuery() {

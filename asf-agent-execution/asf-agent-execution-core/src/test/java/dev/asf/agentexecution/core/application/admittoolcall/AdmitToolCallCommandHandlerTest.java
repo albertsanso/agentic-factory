@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.asf.agentexecution.core.domain.model.AgentVersionNumber;
 import dev.asf.agentexecution.core.FakeToolCalls;
 import dev.asf.agentexecution.core.ToolCallAdmission;
 import dev.asf.agentexecution.core.application.finishtoolcall.FinishToolCallCommand;
@@ -40,6 +41,7 @@ class AdmitToolCallCommandHandlerTest {
     private final Run run = Run.createExisting(
             RUN,
             new RunTask(new WorkItemId(new UUID(0, 9)), "implement", "coder", "demo", "Do it"),
+            new AgentVersionNumber(1, 0, 0),
             RunStatus.RUNNING,
             2,
             Instant.MAX,

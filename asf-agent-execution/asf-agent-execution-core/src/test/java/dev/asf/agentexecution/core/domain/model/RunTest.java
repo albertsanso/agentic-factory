@@ -27,7 +27,7 @@ class RunTest {
     private static final RunTask TASK =
             new RunTask(new WorkItemId(new UUID(0, 2)), "implement", "coder", "demo", "Do it");
 
-    private final Run run = Run.createNew(new RunId(new UUID(0, 1)), TASK);
+    private final Run run = Run.createNew(new RunId(new UUID(0, 1)), TASK, new AgentVersionNumber(1, 0, 0));
 
     @Test
     void aNewRunWaitsInTheQueueWithoutEvents() {
@@ -41,7 +41,7 @@ class RunTest {
         var claim = new RiskClaim(new RiskTier(3), "It decides who may log in");
         for (var outcome : List.of(
                 new RunOutcome.Succeeded("s", "o", claim), new RunOutcome.DefectsFound("s", "f", claim))) {
-            var claimed = Run.createNew(new RunId(UUID.randomUUID()), TASK);
+            var claimed = Run.createNew(new RunId(UUID.randomUUID()), TASK, new AgentVersionNumber(1, 0, 0));
             claimed.claim(NOW, LEASE, MAX_ATTEMPTS, "hash");
 
             assertTrue(claimed.finish(1, outcome, null));

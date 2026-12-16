@@ -74,7 +74,6 @@ class TracesTest {
     @DynamicPropertySource
     static void settings(DynamicPropertyRegistry registry) {
         registry.add("asf.service-key-file", () -> key().toString());
-        registry.add("asf.agents-dir", () -> Path.of("../../config/agents").toAbsolutePath().normalize().toString());
         registry.add("asf.control-plane-url", () -> "http://127.0.0.1:" + OTHERS.getAddress().getPort());
         registry.add("asf.execution-url", () -> "http://127.0.0.1:" + OTHERS.getAddress().getPort());
     }
@@ -93,7 +92,8 @@ class TracesTest {
                 }
                 Object answer = new CommandResult(0, "secret-content", "", false, false);
                 if (path.equals("/run-grants")) {
-                    answer = new RunGrant(new RunId(UUID.randomUUID()), 1, "coder", "demo", null, true);
+                    answer = new RunGrant(new RunId(UUID.randomUUID()), 1, "coder", "demo", null, true,
+                                    List.of("read_file"), 500, List.of());
                 } else if (path.endsWith("/tool-calls")) {
                     answer = ToolCallAnswer.admitted(UUID.randomUUID());
                 }

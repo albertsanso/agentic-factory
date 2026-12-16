@@ -15,6 +15,7 @@ import java.nio.file.Path;
 import java.security.KeyPairGenerator;
 import java.security.spec.ECGenParameterSpec;
 import java.util.Base64;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import org.junit.jupiter.api.AfterAll;
@@ -48,7 +49,6 @@ class UnadmittedCallTest {
     @DynamicPropertySource
     static void settings(DynamicPropertyRegistry registry) {
         registry.add("asf.service-key-file", () -> key().toString());
-        registry.add("asf.agents-dir", () -> Path.of("../../config/agents").toAbsolutePath().normalize().toString());
         registry.add("asf.control-plane-url", () -> "http://127.0.0.1:" + OTHERS.getAddress().getPort());
         registry.add("asf.execution-url", () -> "http://127.0.0.1:" + OTHERS.getAddress().getPort());
     }
@@ -61,7 +61,8 @@ class UnadmittedCallTest {
                 CALLS.add(path);
                 if (path.equals("/run-grants")) {
                     var body = JSON.writeValueAsBytes(
-                            new RunGrant(new RunId(UUID.randomUUID()), 1, "coder", "demo", null, true));
+                            new RunGrant(new RunId(UUID.randomUUID()), 1, "coder", "demo", null, true,
+                                    List.of("read_file"), 500, List.of()));
                     exchange.getResponseHeaders().add("Content-Type", "application/json");
                     exchange.sendResponseHeaders(200, body.length);
                     exchange.getResponseBody().write(body);

@@ -79,7 +79,7 @@ class SandboxToolsTest {
                 return !opened;
             }
         };
-        var grant = new RunGrant(new RunId(new UUID(0, 1)), 1, "coder", "demo", null, opened);
+        var grant = new RunGrant(new RunId(new UUID(0, 1)), 1, "coder", "demo", null, opened, List.of(), 500, List.of());
         try {
             return new SandboxTools(new Workspace(runs, sandbox))
                     .all().stream()
