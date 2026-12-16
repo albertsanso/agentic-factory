@@ -6,8 +6,11 @@ import dev.asf.platform.kernel.WorkflowRef;
 import dev.asf.workmanagement.core.ActionNotAllowedException;
 import dev.asf.workmanagement.core.domain.event.DeliveryRequestedEvent;
 import dev.asf.workmanagement.core.domain.event.IntentReceivedEvent;
+import dev.asf.workmanagement.core.domain.event.ReworkRoundStartedEvent;
 import dev.asf.workmanagement.core.domain.event.StageRequestedEvent;
+import dev.asf.workmanagement.core.domain.event.WorkItemBlockedEvent;
 import dev.asf.workmanagement.core.domain.event.WorkItemCancelledEvent;
+import dev.asf.workmanagement.core.domain.event.WorkItemDoneEvent;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -735,7 +738,9 @@ class WorkItemTest {
 
         assertFalse(workItem.revise("implement", SECOND_RUN, FIRST, Clarification.Kind.REVIEW, "x", false));
         assertEquals(WorkItemStatus.PAUSED, workItem.status());
-        assertEquals(before, workItem.getEvents().size());
+        // The round has started, but no stage is requested yet.
+        assertEquals(before + 1, workItem.getEvents().size());
+        assertInstanceOf(ReworkRoundStartedEvent.class, workItem.getEvents().getLast());
 
         workItem.resume();
 
@@ -849,6 +854,103 @@ class WorkItemTest {
         var other = waiting("test", FIRST);
         other.blockInReview(FIRST, "implement", "x", Clarification.Kind.CHECKS, "red");
         assertEquals(WorkItemStatus.IN_PROGRESS, other.status());
+    }
+
+    @Test
+    void aWorkItemIsDoneOnceWhicheverWayItEnds() {
+        var completed = waiting("test", FIRST);
+        completed.complete(FIRST);
+        completed.complete(FIRST);
+        completed.merged();
+        var done = assertInstanceOf(WorkItemDoneEvent.class, only(completed, WorkItemDoneEvent.class));
+        assertEquals("demo", done.repository());
+        assertEquals(WORKFLOW, done.workflow());
+
+        var merged = inReview();
+        merged.merged();
+        merged.merged();
+        only(merged, WorkItemDoneEvent.class);
+
+        var other = waiting("test", SECOND);
+        other.complete(FIRST);
+        assertEquals(0, count(other, WorkItemDoneEvent.class));
+    }
+
+    @Test
+    void theDoneAndCancelledEventsSayWhenTheIntentArrived() {
+        var done = WorkItem.createNew(intent, WORKFLOW);
+        done.complete(FIRST);
+        var cancelled = WorkItem.createNew(intent, WORKFLOW);
+        cancelled.cancel();
+        cancelled.cancel();
+
+        assertEquals(
+                Instant.EPOCH,
+                ((WorkItemDoneEvent) only(done, WorkItemDoneEvent.class)).receivedAt());
+        var event = (WorkItemCancelledEvent) only(cancelled, WorkItemCancelledEvent.class);
+        assertEquals(Instant.EPOCH, event.receivedAt());
+        assertEquals("demo", event.repository());
+        assertEquals(WORKFLOW, event.workflow());
+    }
+
+    @Test
+    void aBlockIsRecordedOnceWithWhereItHappened() {
+        var failed = waiting("test", FIRST);
+        failed.block(FIRST, "red build");
+        failed.block(FIRST, "red build");
+        assertEquals(BlockCause.STAGE, ((WorkItemBlockedEvent) only(failed, WorkItemBlockedEvent.class)).cause());
+
+        var delivering = waiting("test", FIRST);
+        assertTrue(delivering.awaitDelivery(FIRST));
+        delivering.block(FIRST, "no key");
+        assertEquals(
+                BlockCause.DELIVERY, ((WorkItemBlockedEvent) only(delivering, WorkItemBlockedEvent.class)).cause());
+
+        var checks = inReview();
+        checks.blockInReview(FIRST, "implement", "Rounds used up", Clarification.Kind.CHECKS, "red");
+        checks.blockInReview(FIRST, "implement", "Rounds used up", Clarification.Kind.CHECKS, "red");
+        assertEquals(BlockCause.CHECKS, ((WorkItemBlockedEvent) only(checks, WorkItemBlockedEvent.class)).cause());
+
+        var other = waiting("test", SECOND);
+        other.block(FIRST, "late");
+        assertEquals(0, count(other, WorkItemBlockedEvent.class));
+    }
+
+    @Test
+    void aRoundIsRecordedOnceWithItsCause() {
+        var defects = waiting("test", FIRST);
+        defects.rework("implement", SECOND, FIRST);
+        defects.rework("implement", SECOND, FIRST);
+        defects.rework("implement", THIRD, FIRST);
+        assertEquals(ReworkCause.DEFECTS, cause(defects));
+
+        var requested = awaiting();
+        requested.requestChanges("implement", SECOND, FIRST, "Name it /health");
+        requested.requestChanges("implement", SECOND, FIRST, "Name it /health");
+        assertEquals(ReworkCause.REQUESTED_CHANGES, cause(requested));
+
+        for (var kind : List.of(
+                Clarification.Kind.REVIEW, Clarification.Kind.CHECKS, Clarification.Kind.CONFLICT)) {
+            var revised = inReview();
+            var counts = kind == Clarification.Kind.CHECKS;
+            revised.revise("implement", SECOND, FIRST, kind, "text", counts);
+            revised.revise("implement", SECOND, FIRST, kind, "text", counts);
+            revised.revise("implement", THIRD, FIRST, kind, "text", counts);
+            assertEquals(ReworkCause.valueOf(kind.name()), cause(revised));
+        }
+    }
+
+    private static ReworkCause cause(WorkItem workItem) {
+        return ((ReworkRoundStartedEvent) only(workItem, ReworkRoundStartedEvent.class)).cause();
+    }
+
+    private static long count(WorkItem workItem, Class<?> type) {
+        return workItem.getEvents().stream().filter(type::isInstance).count();
+    }
+
+    private static Object only(WorkItem workItem, Class<?> type) {
+        assertEquals(1, count(workItem, type), type.getSimpleName());
+        return workItem.getEvents().stream().filter(type::isInstance).findFirst().orElseThrow();
     }
 
     private static WorkItem existing(WorkItemStatus status, String stage, String blockedReason) {

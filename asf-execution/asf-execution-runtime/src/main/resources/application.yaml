@@ -24,3 +24,14 @@ asf:
     processes: 512
     workspace-size: 2g
     lifetime: 2h
+
+# Liveness and readiness, without a token and without details, on a port of their own.
+management:
+  server:
+    port: ${ASF_MANAGEMENT_PORT:9083}
+    address: ${ASF_BIND_ADDRESS:127.0.0.1}
+  endpoint:
+    health:
+      group:
+        readiness:
+          include: readinessState,containerTool

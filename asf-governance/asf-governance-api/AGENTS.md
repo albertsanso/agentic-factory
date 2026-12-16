@@ -13,6 +13,7 @@ Contracts of the budget check, the risk assessment and the gates.
 
 ## Rules
 
+- `GateDecided` says when its gate opened; null in an event of an older release.
 - A budget is used up when its cost has reached it.
 - `open` is idempotent for its gate ID, which the caller chooses.
 - Events are matched by their simple class names, so renaming one strands pending ones.

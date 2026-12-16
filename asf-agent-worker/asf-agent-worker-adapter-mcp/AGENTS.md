@@ -8,6 +8,7 @@ MCP client of the tool gateway.
 
 ## Rules
 
+- Sends the trace context of the calling thread with each request.
 - Uses plain MCP and must not depend on tool gateway modules.
 - An unknown tool is an error output for the agent; a gateway failure is a `ToolsUnavailableException`.
 
@@ -18,4 +19,4 @@ MCP client of the tool gateway.
 
 ## Tests
 
-No tests of its own. Covered by `DeliveryIT` (`asf-e2e-tests`).
+`McpToolboxTest` (the trace context). The rest is covered by `DeliveryIT` (`asf-e2e-tests`).

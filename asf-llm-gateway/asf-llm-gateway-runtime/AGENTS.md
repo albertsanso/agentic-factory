@@ -10,6 +10,8 @@ Spring Boot process, port 8081.
 
 ## Rules
 
+- `TracedModelProvider` adds the span of each call to Claude: model, tokens and cost, never prompt or answer.
+- Health is on `ASF_MANAGEMENT_PORT` (9081) without a token; ready with credentials (`Credentials`, which calls one internal method of the SDK) and a control plane that answers.
 - It signs its calls with the private key in `ASF_SERVICE_KEY_FILE` (`.asf/keys/llm-gateway.key`) and checks its callers with the public keys in `ASF_SERVICE_PUBLIC_KEYS_DIR` (`.asf/public-keys`, at least `agent-worker.pub`). Without them it does not start.
 - A new endpoint needs a rule in `SecurityConfiguration` and in the table of `SecurityConfigurationTest`.
 - Credentials come from the environment or an `ant auth login` profile. No other process may have them.

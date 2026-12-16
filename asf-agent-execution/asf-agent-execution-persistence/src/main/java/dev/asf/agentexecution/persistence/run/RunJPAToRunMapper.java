@@ -32,7 +32,9 @@ class RunJPAToRunMapper implements Function<RunJPA, Run> {
                         jpa.tokenHash,
                         jpa.workspaceOpened,
                         result(jpa),
-                        jpa.patch == null ? null : new RunChanges(jpa.baseCommit, jpa.patch));
+                        jpa.patch == null ? null : new RunChanges(jpa.baseCommit, jpa.patch),
+                        jpa.requestedAt,
+                        jpa.claimedAt);
     }
 
     private static RunOutcome result(RunJPA jpa) {

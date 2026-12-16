@@ -10,6 +10,7 @@ import dev.asf.execution.core.application.findrepositories.FindRepositoriesQuery
 import dev.asf.execution.core.application.findsandboxchanges.FindSandboxChangesQueryHandler;
 import dev.asf.execution.core.application.runprogram.RunProgramCommandHandler;
 import dev.asf.execution.core.domain.model.Repository;
+import dev.asf.platform.observability.Spans;
 import java.util.HashMap;
 import java.util.List;
 import org.albertsanso.commons.command.CommandBus;
@@ -19,6 +20,8 @@ import org.albertsanso.commons.query.SynchronousQueryBus;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.health.contributor.Health;
+import org.springframework.boot.health.contributor.HealthIndicator;
 import org.springframework.context.annotation.Bean;
 
 @SpringBootApplication(scanBasePackages = "dev.asf.execution")
@@ -46,7 +49,7 @@ public class ExecutionApplication {
     }
 
     @Bean
-    SandboxService sandboxService(SandboxProperties properties) {
+    SandboxService sandboxService(SandboxProperties properties, DockerRuntime containers, Spans spans) {
         var repositories = new HashMap<String, Repository>();
         properties.repositories().forEach((name, repository) -> repositories.put(
                 name,
@@ -56,13 +59,23 @@ public class ExecutionApplication {
         return new SandboxService(
                 repositories,
                 new GitSourceControl(),
-                new DockerRuntime(
-                        properties.containerCli(),
-                        new Limits(
-                                properties.memory(),
-                                properties.cpus(),
-                                properties.processes(),
-                                properties.workspaceSize(),
-                                properties.lifetime())));
+                new TracedContainerRuntime(containers, spans));
+    }
+
+    @Bean
+    DockerRuntime containers(SandboxProperties properties) {
+        return new DockerRuntime(
+                properties.containerCli(),
+                new Limits(
+                        properties.memory(),
+                        properties.cpus(),
+                        properties.processes(),
+                        properties.workspaceSize(),
+                        properties.lifetime()));
+    }
+
+    @Bean
+    HealthIndicator containerToolHealthIndicator(DockerRuntime containers) {
+        return () -> containers.answers() ? Health.up().build() : Health.down().build();
     }
 }

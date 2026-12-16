@@ -17,6 +17,7 @@ Domain model and use cases of work items.
 
 ## Rules
 
+- `WorkItemDone`, `WorkItemCancelled`, `WorkItemBlocked` and `ReworkRoundStarted` are recorded only on a change of state, for the metrics. A block names where it happened (`BlockCause`), not its reason. `WorkItemCounts` is the port of `CountWorkItemsQuery`.
 - Does not depend on `asf-work-management-api`; adapters translate.
 - A new handler must be registered in `BusConfiguration` (`asf-control-plane-runtime`).
 - An intent is accepted only if `SandboxApi` names its repository; if that cannot be asked, it is refused.

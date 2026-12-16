@@ -67,6 +67,9 @@ final class Factory implements AutoCloseable {
     private final String apiKey;
     private final Map<Service, Map<String, String>> settings;
     private int workers = 1;
+    private String collectorUrl;
+    /** Where each process answers health; a port for each, so that several workers can run. */
+    private final Map<Instance, Integer> managementPorts = new HashMap<>();
     private FakeGitHub github;
     private Path appKeyFile;
     private String operatorToken;
@@ -106,6 +109,17 @@ final class Factory implements AutoCloseable {
     Factory workers(int count) {
         workers = count;
         return this;
+    }
+
+    /** Lets every process send its traces and metrics to this collector; to be set before {@link #start()}. */
+    Factory observed(String url) {
+        collectorUrl = url;
+        return this;
+    }
+
+    /** The port on which this process answers liveness and readiness. */
+    int managementPort(Service service) {
+        return managementPorts.get(new Instance(service, 0));
     }
 
     /** Starts everything and returns when every port answers. */
@@ -429,6 +443,15 @@ final class Factory implements AutoCloseable {
                         Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-jar", jar.toString())
                 .redirectErrorStream(true)
                 .redirectOutput(ProcessBuilder.Redirect.appendTo(log));
+        builder.environment().put("ASF_MANAGEMENT_PORT", "" + managementPorts.get(instance));
+        // Set or removed here, so that no variable of the machine counts.
+        if (collectorUrl == null) {
+            builder.environment().remove("ASF_OTLP_ENDPOINT");
+        } else {
+            builder.environment().put("ASF_OTLP_ENDPOINT", collectorUrl);
+            // A test does not wait a minute for the metrics.
+            builder.environment().put("MANAGEMENT_OTLP_METRICS_EXPORT_STEP", "2s");
+        }
         builder.environment().putAll(environments.get(service));
         processes.put(instance, builder.start());
     }
@@ -459,7 +482,10 @@ final class Factory implements AutoCloseable {
                 .anyMatch(directory -> Files.isExecutable(Path.of(directory).resolve(program)));
     }
 
-    /** A free port for each service that listens. All are held open together, so that no two get the same. */
+    /**
+     * A free port for each service that listens, and one for the health of each process. All are held open
+     * together, so that no two get the same.
+     */
     private void choosePorts() throws IOException {
         var sockets = new ArrayList<ServerSocket>();
         try {
@@ -468,6 +494,11 @@ final class Factory implements AutoCloseable {
                     var socket = new ServerSocket(0);
                     sockets.add(socket);
                     ports.put(service, socket.getLocalPort());
+                }
+                for (int number = 0; number < (service == Service.WORKER ? workers : 1); number++) {
+                    var socket = new ServerSocket(0);
+                    sockets.add(socket);
+                    managementPorts.put(new Instance(service, number), socket.getLocalPort());
                 }
             }
         } finally {

@@ -12,6 +12,8 @@ import dev.asf.orchestrator.core.domain.model.Trigger;
 import dev.asf.platform.kernel.RiskTier;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
+import dev.asf.platform.observability.Spans;
+import dev.asf.platform.observability.Telemetry;
 import dev.asf.projectworkflow.api.CompiledWorkflow;
 import dev.asf.projectworkflow.api.Workflows;
 import dev.asf.workmanagement.api.WorkItemApi;
@@ -39,6 +41,7 @@ public class DeliveryWorkflow {
     private final Workflows workflows;
     private final GateApi gates;
     private final ChangeDeliveryApi changeDelivery;
+    private final Spans spans;
 
     public DeliveryWorkflow(
             DBOS dbos,
@@ -48,6 +51,19 @@ public class DeliveryWorkflow {
             Workflows workflows,
             GateApi gates,
             ChangeDeliveryApi changeDelivery) {
+        this(dbos, queries, workItems, runs, workflows, gates, changeDelivery, Spans.none());
+    }
+
+    public DeliveryWorkflow(
+            DBOS dbos,
+            QueryBus queries,
+            WorkItemApi workItems,
+            RunApi runs,
+            Workflows workflows,
+            GateApi gates,
+            ChangeDeliveryApi changeDelivery,
+            Spans spans) {
+        this.spans = spans;
         this.dbos = dbos;
         this.queries = queries;
         this.workItems = workItems;
@@ -60,7 +76,9 @@ public class DeliveryWorkflow {
     /** {@code eventId} also identifies the run this transition starts, so a repeated step cannot start two. */
     @Workflow(name = "started")
     public void started(String eventId, String workItemId) {
-        perform(new Trigger.Started(), runId(eventId), null, workItemId);
+        transition("started", workItemId, () -> {
+            perform(new Trigger.Started(), runId(eventId), null, workItemId);
+        });
     }
 
     /**
@@ -69,15 +87,19 @@ public class DeliveryWorkflow {
      */
     @Workflow(name = "stageSucceeded")
     public void stageSucceeded(String eventId, String workItemId, String stage, String runId) {
-        var id = WorkItemId.parse(workItemId);
-        var run = runId(runId);
-        RiskTier tier = dbos.runStep(() -> gates.assess(id, run), options("assessRisk"));
-        perform(new Trigger.StageSucceeded(stage, tier), runId(eventId), run, workItemId);
+        transition("stageSucceeded", workItemId, () -> {
+            var id = WorkItemId.parse(workItemId);
+            var run = runId(runId);
+            RiskTier tier = dbos.runStep(() -> gates.assess(id, run), options("assessRisk"));
+            perform(new Trigger.StageSucceeded(stage, tier), runId(eventId), run, workItemId);
+        });
     }
 
     @Workflow(name = "stageFailed")
     public void stageFailed(String eventId, String workItemId, String stage, String reason, String runId) {
-        perform(new Trigger.StageFailed(stage, reason), runId(eventId), runId(runId), workItemId);
+        transition("stageFailed", workItemId, () -> {
+            perform(new Trigger.StageFailed(stage, reason), runId(eventId), runId(runId), workItemId);
+        });
     }
 
     /**
@@ -86,16 +108,20 @@ public class DeliveryWorkflow {
      */
     @Workflow(name = "defectsFound")
     public void defectsFound(String eventId, String workItemId, String stage, String findings, String runId) {
-        var id = WorkItemId.parse(workItemId);
-        int roundsUsed = dbos.runStep(
-                () -> workItems.find(id).orElseThrow().reworkRounds(), options("countReworkRounds"));
-        perform(new Trigger.DefectsFound(stage, findings, roundsUsed), runId(eventId), runId(runId), workItemId);
+        transition("defectsFound", workItemId, () -> {
+            var id = WorkItemId.parse(workItemId);
+            int roundsUsed = dbos.runStep(
+                    () -> workItems.find(id).orElseThrow().reworkRounds(), options("countReworkRounds"));
+            perform(new Trigger.DefectsFound(stage, findings, roundsUsed), runId(eventId), runId(runId), workItemId);
+        });
     }
 
     /** The work item already waits for {@code runId}, which the event of the person's action names. */
     @Workflow(name = "stageRequested")
     public void stageRequested(String eventId, String workItemId, String stage, String runId) {
-        perform(new Trigger.StageRequested(stage), runId(runId), runId(runId), workItemId);
+        transition("stageRequested", workItemId, () -> {
+            perform(new Trigger.StageRequested(stage), runId(runId), runId(runId), workItemId);
+        });
     }
 
     /**
@@ -105,15 +131,19 @@ public class DeliveryWorkflow {
     @Workflow(name = "gateDecided")
     public void gateDecided(
             String eventId, String workItemId, String stage, String runId, boolean approved, String comment) {
-        perform(new Trigger.GateDecided(stage, approved), runId(eventId), runId(runId), workItemId, comment);
+        transition("gateDecided", workItemId, () -> {
+            perform(new Trigger.GateDecided(stage, approved), runId(eventId), runId(runId), workItemId, comment);
+        });
     }
 
     @Workflow(name = "cancelled")
     public void cancelled(String eventId, String workItemId) {
-        var id = WorkItemId.parse(workItemId);
-        step("cancelRuns", () -> runs.cancel(id));
-        step("withdrawGates", () -> gates.withdraw(id));
-        step("withdrawChangeSet", () -> changeDelivery.withdraw(id));
+        transition("cancelled", workItemId, () -> {
+            var id = WorkItemId.parse(workItemId);
+            step("cancelRuns", () -> runs.cancel(id));
+            step("withdrawGates", () -> gates.withdraw(id));
+            step("withdrawChangeSet", () -> changeDelivery.withdraw(id));
+        });
     }
 
     /**
@@ -122,13 +152,15 @@ public class DeliveryWorkflow {
      */
     @Workflow(name = "delivered")
     public void delivered(String eventId, String workItemId, String runId, boolean pullRequest) {
-        var id = WorkItemId.parse(workItemId);
-        if (pullRequest) {
-            // People review it from here on; the merge or the closing ends the work.
-            step("inReview", () -> workItems.inReview(id, runId(runId)));
-        } else {
-            step("complete", () -> workItems.complete(id, runId(runId)));
-        }
+        transition("delivered", workItemId, () -> {
+            var id = WorkItemId.parse(workItemId);
+            if (pullRequest) {
+                // People review it from here on; the merge or the closing ends the work.
+                step("inReview", () -> workItems.inReview(id, runId(runId)));
+            } else {
+                step("complete", () -> workItems.complete(id, runId(runId)));
+            }
+        });
     }
 
     /**
@@ -143,56 +175,77 @@ public class DeliveryWorkflow {
             String kind,
             String text,
             boolean countsAsRound) {
-        var id = WorkItemId.parse(workItemId);
-        var after = runId(runId);
-        var feedbackKind = WorkItemView.Clarification.Kind.valueOf(kind);
-        // As for defects: read in a step, so that a repeated workflow decides with the count from before.
-        int roundsUsed = dbos.runStep(
-                () -> workItems.find(id).orElseThrow().reworkRounds(), options("countReworkRounds"));
-        var workflow = findWorkflow(id);
-        DomainQueryResponse<Action> response =
-                queries.push(new ChooseActionQuery(workflow, new Trigger.FeedbackReceived(countsAsRound, roundsUsed, text)));
-        switch (response.getResponse()) {
-            case Action.Revise(var stage, var counts) -> {
-                boolean mayRequest = dbos.runStep(
-                        () -> workItems.revise(id, stage.id(), runId(eventId), after, feedbackKind, text, counts),
-                        options("revise"));
-                if (mayRequest) {
-                    step("requestRun", () -> requestRun(id, stage, runId(eventId)));
+        transition("feedbackReceived", workItemId, () -> {
+            var id = WorkItemId.parse(workItemId);
+            var after = runId(runId);
+            var feedbackKind = WorkItemView.Clarification.Kind.valueOf(kind);
+            // As for defects: read in a step, so that a repeated workflow decides with the count from before.
+            int roundsUsed = dbos.runStep(
+                    () -> workItems.find(id).orElseThrow().reworkRounds(), options("countReworkRounds"));
+            var workflow = findWorkflow(id);
+            DomainQueryResponse<Action> response =
+                    queries.push(new ChooseActionQuery(workflow, new Trigger.FeedbackReceived(countsAsRound, roundsUsed, text)));
+            switch (response.getResponse()) {
+                case Action.Revise(var stage, var counts) -> {
+                    boolean mayRequest = dbos.runStep(
+                            () -> workItems.revise(id, stage.id(), runId(eventId), after, feedbackKind, text, counts),
+                            options("revise"));
+                    if (mayRequest) {
+                        step("requestRun", () -> requestRun(id, stage, runId(eventId)));
+                    }
                 }
+                case Action.Block(var reason) -> step(
+                        "blockInReview",
+                        () -> workItems.blockInReview(
+                                id,
+                                after,
+                                workflow.stages().getFirst().id(),
+                                "The checks of the pull request still fail after the rework rounds:\n\n" + reason,
+                                feedbackKind,
+                                text));
+                default -> throw new IllegalStateException("Unexpected action " + response.getResponse());
             }
-            case Action.Block(var reason) -> step(
-                    "blockInReview",
-                    () -> workItems.blockInReview(
-                            id,
-                            after,
-                            workflow.stages().getFirst().id(),
-                            "The checks of the pull request still fail after the rework rounds:\n\n" + reason,
-                            feedbackKind,
-                            text));
-            default -> throw new IllegalStateException("Unexpected action " + response.getResponse());
-        }
+        });
     }
 
     /** People merged the pull request: the work is done, whatever it was doing. */
     @Workflow(name = "pullRequestMerged")
     public void pullRequestMerged(String eventId, String workItemId) {
-        var id = WorkItemId.parse(workItemId);
-        step("merged", () -> workItems.merged(id));
-        step("cancelRuns", () -> runs.cancel(id));
-        step("withdrawGates", () -> gates.withdraw(id));
+        transition("pullRequestMerged", workItemId, () -> {
+            var id = WorkItemId.parse(workItemId);
+            step("merged", () -> workItems.merged(id));
+            step("cancelRuns", () -> runs.cancel(id));
+            step("withdrawGates", () -> gates.withdraw(id));
+        });
     }
 
     /** People closed the pull request without merging it. The cancel that this records runs {@code cancelled}. */
     @Workflow(name = "pullRequestClosed")
     public void pullRequestClosed(String eventId, String workItemId) {
-        step("closed", () -> workItems.closed(WorkItemId.parse(workItemId), "pull request closed"));
+        transition("pullRequestClosed", workItemId, () -> {
+            step("closed", () -> workItems.closed(WorkItemId.parse(workItemId), "pull request closed"));
+        });
     }
 
     /** Delivery failed in a way that repeating it cannot fix. */
     @Workflow(name = "deliveryFailed")
     public void deliveryFailed(String eventId, String workItemId, String runId, String reason) {
-        step("block", () -> workItems.block(WorkItemId.parse(workItemId), runId(runId), reason));
+        transition("deliveryFailed", workItemId, () -> {
+            step("block", () -> workItems.block(WorkItemId.parse(workItemId), runId(runId), reason));
+        });
+    }
+
+    /** A short trace of its own: a transition is not part of the run that led to it. */
+    private void transition(String name, String workItemId, Runnable body) {
+        try (var span = spans.open(Telemetry.TRANSITION_SPAN + " " + name)) {
+            span.set(Telemetry.WORK_ITEM_ID, workItemId);
+            try {
+                body.run();
+            } catch (RuntimeException e) {
+                span.fail(e);
+                throw e;
+            }
+        }
     }
 
     /**

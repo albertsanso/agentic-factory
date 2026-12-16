@@ -2,6 +2,7 @@ package dev.asf.governance.core.domain.event;
 
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
+import java.time.Instant;
 import java.time.ZonedDateTime;
 import java.util.UUID;
 import org.albertsanso.commons.event.DomainEvent;
@@ -16,6 +17,7 @@ public class GateDecidedEvent extends DomainEvent {
     private final boolean approved;
     private final String approver;
     private final String comment;
+    private final Instant openedAt;
 
     private GateDecidedEvent(
             UUID gateId,
@@ -24,7 +26,8 @@ public class GateDecidedEvent extends DomainEvent {
             RunId runId,
             boolean approved,
             String approver,
-            String comment) {
+            String comment,
+            Instant openedAt) {
         super(ZonedDateTime.now(), UUID.randomUUID().toString());
         this.gateId = gateId;
         this.workItemId = workItemId;
@@ -33,6 +36,7 @@ public class GateDecidedEvent extends DomainEvent {
         this.approved = approved;
         this.approver = approver;
         this.comment = comment;
+        this.openedAt = openedAt;
     }
 
     public static GateDecidedEvent of(
@@ -42,8 +46,9 @@ public class GateDecidedEvent extends DomainEvent {
             RunId runId,
             boolean approved,
             String approver,
-            String comment) {
-        return new GateDecidedEvent(gateId, workItemId, stage, runId, approved, approver, comment);
+            String comment,
+            Instant openedAt) {
+        return new GateDecidedEvent(gateId, workItemId, stage, runId, approved, approver, comment, openedAt);
     }
 
     public UUID gateId() {
@@ -72,5 +77,10 @@ public class GateDecidedEvent extends DomainEvent {
 
     public String comment() {
         return comment;
+    }
+
+    /** When the gate that was decided opened. */
+    public Instant openedAt() {
+        return openedAt;
     }
 }

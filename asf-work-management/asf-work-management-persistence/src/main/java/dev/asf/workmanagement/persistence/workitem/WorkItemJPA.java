@@ -12,9 +12,11 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.OrderColumn;
 import jakarta.persistence.Table;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import org.hibernate.annotations.Formula;
 
 /** Row of {@code work_management.work_item}. */
 @Entity
@@ -66,6 +68,10 @@ class WorkItemJPA {
 
     @Column(name = "in_review", nullable = false)
     boolean inReview;
+
+    /** When the intent arrived: read from it, never written here. */
+    @Formula("(select i.received_at from work_management.intent i where i.id = intent_id)")
+    Instant receivedAt;
 
     /** Eager: {@code find} maps the row after the persistence context is gone. */
     @ElementCollection(fetch = FetchType.EAGER)

@@ -12,13 +12,16 @@ Spring Boot process, port 8080: all authoritative state and the orchestrator.
 - `RiskConfiguration`, `RiskFile`: read and check `config/risk.yaml` (`ASF_RISK_FILE`)
 - `SecurityConfiguration`: which service and which role of user may do what
 - `ApiUsers`: reads and checks `ASF_USERS_FILE` (also the optional `github` login of a user), knows the holder of an API token and implements `Approvers`
+- `RunSpans`: implements `RunTimeline`, writing the run and attempt spans and opening those of claim and report
 - `PullRequestPoller`: the scheduler that checks every followed pull request every `ASF_GITHUB_POLL_INTERVAL`, one command each, and goes on when one fails
 - `DeliveryConfiguration`: reads `github`, `base` and `checks` of `config/repositories.yaml` and the GitHub App settings, builds `SourceHost` and `Workspace`, or a refusing host when no repository has `github`
 - `PlatformConfiguration`: clock, outbox relay, failed events and cleanup with their schedules, JPA scanning, one Flyway history per schema
 
 ## Rules
 
+- `PlatformConfiguration` registers `FactoryMetrics`, which looks up costs on a thread of its own.
 - Wiring only, no logic, apart from reading the configuration files above.
+- Health is on `ASF_MANAGEMENT_PORT` (9080) without a token (`asf-platform-observability`); ready once started and while the database answers. Tests open no management port unless they set one (`src/test/resources/config/application.yaml`).
 - It signs its calls with the private key in `ASF_SERVICE_KEY_FILE` (`.asf/keys/control-plane.key`) and does not start without it.
 - It checks every caller: services by the public keys in `ASF_SERVICE_PUBLIC_KEYS_DIR` (`.asf/public-keys`: `agent-worker.pub`, `tool-gateway.pub`, `llm-gateway.pub`), users by `ASF_USERS_FILE` (`.asf/users.yaml`). It does not start with a missing or invalid one.
 - Gate endpoints are open to both roles of user; governance asks `Approvers` who may decide which gate.
@@ -39,7 +42,7 @@ Spring Boot process, port 8080: all authoritative state and the orchestrator.
 
 ## Dependencies
 
-- Uses: `asf-project-workflow-adapter-api`, `asf-project-workflow-persistence`, `asf-work-management-adapter-api`, `asf-agent-execution-adapter-api`, `asf-work-management-persistence`, `asf-work-management-rest-api`, `asf-agent-execution-persistence`, `asf-agent-execution-rest-api`, `asf-execution-client`, `asf-governance-persistence`, `asf-governance-rest-api`, `asf-governance-adapter-api`, `asf-change-delivery-persistence`, `asf-change-delivery-rest-api`, `asf-change-delivery-adapter-api`, `asf-change-delivery-adapter-github`, `asf-orchestrator-dbos`, `asf-platform-messaging-rest-api`, `asf-platform-security`, `asf-platform-web`, `asf-agent-execution-client` (test), `asf-governance-client` (test)
+- Uses: `asf-project-workflow-adapter-api`, `asf-project-workflow-persistence`, `asf-work-management-adapter-api`, `asf-agent-execution-adapter-api`, `asf-work-management-persistence`, `asf-work-management-rest-api`, `asf-agent-execution-persistence`, `asf-agent-execution-rest-api`, `asf-execution-client`, `asf-governance-persistence`, `asf-governance-rest-api`, `asf-governance-adapter-api`, `asf-change-delivery-persistence`, `asf-change-delivery-rest-api`, `asf-change-delivery-adapter-api`, `asf-change-delivery-adapter-github`, `asf-orchestrator-dbos`, `asf-platform-messaging-rest-api`, `asf-platform-security`, `asf-platform-web`, `asf-platform-observability`, `asf-agent-execution-client` (test), `asf-governance-client` (test)
 - Used by: `asf-e2e-tests` (test)
 
 ## Tests

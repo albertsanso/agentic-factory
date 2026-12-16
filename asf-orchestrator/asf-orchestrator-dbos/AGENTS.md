@@ -11,6 +11,7 @@ Durable workflows with DBOS, started by domain events.
 
 - Asks the interpreter through the query bus, and other contexts through their `api`.
 - Never wait inside a workflow; the next event starts the next one.
+- Each workflow runs in a short trace of its own that names the work item (`asf-platform-observability`). A span is not a step.
 - Side effects go inside steps, and steps can repeat: every call must be idempotent. The event ID is also the new run ID, except for `StageRequested`, which names it.
 - Read what a decision depends on in a step before the transition that changes it, so that a repeated workflow decides the same.
 - A gate opens in two steps, `awaitApproval` and then `open`, under the event ID; the work item is read again, and the gate withdrawn after a cancel in between.
@@ -19,9 +20,9 @@ Durable workflows with DBOS, started by domain events.
 
 ## Dependencies
 
-- Uses: `asf-orchestrator-core`, `asf-project-workflow-api`, `asf-work-management-api`, `asf-agent-execution-api`, `asf-governance-api`, `asf-change-delivery-api`, `commons-core`
+- Uses: `asf-orchestrator-core`, `asf-project-workflow-api`, `asf-work-management-api`, `asf-agent-execution-api`, `asf-governance-api`, `asf-change-delivery-api`, `asf-platform-observability`, `commons-core`
 - Used by: `asf-control-plane-runtime`
 
 ## Tests
 
-`./mvnw test -pl asf-orchestrator/asf-orchestrator-dbos -am` (`DeliveryWorkflowTest`, with a mocked `DBOS` that runs each step at once; `WorkflowSerializationTest`). Also covered by `FirstSliceTest` (`asf-control-plane-runtime`) and `DeliveryIT` (`asf-e2e-tests`).
+`./mvnw test -pl asf-orchestrator/asf-orchestrator-dbos -am` (`DeliveryWorkflowTest`, with a mocked `DBOS` that runs each step at once; `WorkflowSerializationTest`; `TransitionTracesTest`). Also covered by `FirstSliceTest` (`asf-control-plane-runtime`) and `DeliveryIT` (`asf-e2e-tests`).

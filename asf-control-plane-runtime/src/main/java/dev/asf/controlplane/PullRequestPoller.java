@@ -3,6 +3,8 @@ package dev.asf.controlplane;
 import dev.asf.changedelivery.core.application.checkpullrequest.CheckPullRequestCommand;
 import dev.asf.changedelivery.core.application.findfollowed.FindFollowedQuery;
 import dev.asf.platform.kernel.WorkItemId;
+import dev.asf.platform.observability.Spans;
+import dev.asf.platform.observability.Telemetry;
 import java.time.Duration;
 import java.util.List;
 import org.albertsanso.commons.command.CommandBus;
@@ -26,7 +28,14 @@ class PullRequestPoller {
     private final CommandBus commands;
     private final QueryBus queries;
 
+    private final Spans spans;
+
     PullRequestPoller(CommandBus commands, QueryBus queries, Duration interval) {
+        this(commands, queries, interval, Spans.none());
+    }
+
+    PullRequestPoller(CommandBus commands, QueryBus queries, Duration interval, Spans spans) {
+        this.spans = spans;
         if (interval.compareTo(MINIMUM) < 0) {
             throw new IllegalStateException(
                     "ASF_GITHUB_POLL_INTERVAL (asf.github.poll-interval) must be at least 30 seconds, not " + interval + ".");
@@ -42,8 +51,14 @@ class PullRequestPoller {
             return;
         }
         for (var id : followed.getResponse()) {
-            try {
-                commands.push(new CheckPullRequestCommand(id));
+            try (var span = spans.open(Telemetry.PULL_REQUEST_SPAN)) {
+                span.set(Telemetry.WORK_ITEM_ID, id.value().toString());
+                try {
+                    commands.push(new CheckPullRequestCommand(id));
+                } catch (RuntimeException e) {
+                    span.fail(e);
+                    throw e;
+                }
             } catch (RuntimeException e) {
                 LOG.warn("Could not check the pull request of work item {}: {}", id, e.toString());
             }

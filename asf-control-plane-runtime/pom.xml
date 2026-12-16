@@ -12,6 +12,10 @@
   <dependencies>
     <dependency>
       <groupId>dev.asf</groupId>
+      <artifactId>asf-platform-observability</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>dev.asf</groupId>
       <artifactId>asf-platform-web</artifactId>
     </dependency>
     <dependency>
@@ -124,6 +128,11 @@
     <dependency>
       <groupId>dev.asf</groupId>
       <artifactId>asf-governance-client</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>io.opentelemetry</groupId>
+      <artifactId>opentelemetry-sdk-testing</artifactId>
       <scope>test</scope>
     </dependency>
     <dependency>

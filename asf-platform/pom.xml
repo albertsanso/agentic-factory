@@ -16,5 +16,6 @@
     <module>asf-platform-messaging-rest-api</module>
     <module>asf-platform-security</module>
     <module>asf-platform-web</module>
+    <module>asf-platform-observability</module>
   </modules>
 </project>

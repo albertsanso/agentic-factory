@@ -2,13 +2,13 @@
 
 First slice of the factory described in [project structure and modules](docs/requirements/project-structure-and-modules.md). An intent goes through the outbox and durable DBOS workflows to two agents, a Coder and a Tester. They work on a Git repository inside a sandbox, and the result is a patch that you can review and apply. A change that is risky enough first waits for people to [approve it](#gates-and-approvals). For a repository on GitHub, the approved change also becomes a [pull request](#pull-requests).
 
-| Process | Port | Role |
-| --- | --- | --- |
-| Control plane | 8080 | Work items, workflows and the queue of agent runs |
-| LLM gateway | 8081 | The only process with Claude credentials |
-| Tool gateway | 8082 | Offers the agents their tools over MCP and checks what each role may use |
-| Execution | 8083 | The only process that creates sandboxes |
-| Agent worker | none | Claims runs from the control plane and performs them |
+| Process | Port | [Health](#health) | Role |
+| --- | --- | --- | --- |
+| Control plane | 8080 | 9080 | Work items, workflows and the queue of agent runs |
+| LLM gateway | 8081 | 9081 | The only process with Claude credentials |
+| Tool gateway | 8082 | 9082 | Offers the agents their tools over MCP and checks what each role may use |
+| Execution | 8083 | 9083 | The only process that creates sandboxes |
+| Agent worker | none | 9084 | Claims runs from the control plane and performs them |
 
 The factory never changes your repository: it works on a clone. Only for a repository that you connect to [GitHub](#pull-requests) it pushes one branch of its own, `asf/<work item>`, and opens a pull request; it never merges.
 
@@ -714,6 +714,8 @@ Delivered events are removed 30 days after their delivery, or after `ASF_OUTBOX_
 
 ## Upgrade
 
+To a release with observability, no order is needed and no workflow has to finish first, as `dbos.application.version` stays the same. Each process now also listens on a [health port](#health), 9080 to 9084: make sure these are free. More than one agent worker on a machine now needs an `ASF_MANAGEMENT_PORT` for each. The control plane adds one column to its database. Runs that are being worked on during the upgrade have no span for that attempt. To go back, replace the processes; the old release ignores the column and the new events.
+
 To a release with risk tiers and gates, let the old control plane [finish its open workflows](#open-workflows), as `dbos.application.version` changes. Then deploy `config/risk.yaml` and `config/workflows` with the control plane, [add approvers](#approvers) to the users file and replace the control plane. Replace the agent workers and `config/agents` after it: an older control plane would lose the risk that newer workers claim, while older workers work with a newer control plane and claim none. New work follows `simple@1.1.0` and its risky changes wait for people; to stay without gates, do not deploy `simple-1.1.0.yaml`. Work items from before the upgrade finish with `simple@1.0.0`, without gates.
 
 To go back, every unfinished work item must follow `simple@1.0.0`, because the old release passes every gate and does not know `AWAITING_APPROVAL`; let the others end or cancel them until the count below is 0. Then finish the open workflows, remove `config/workflows/simple-1.1.0.yaml` and the `approves` entries of the users file, which the old release refuses, and replace the agent workers with `config/agents`, then the control plane. The old release ignores what was added to the database.
@@ -752,6 +754,80 @@ A release that changes the steps of a workflow has a new `dbos.application.versi
 podman exec asf-db psql -U asf -d asf -c "select count(*) from dbos.workflow_status where status in ('PENDING', 'ENQUEUED')"
 ```
 
+## Observability
+
+Each process writes the trace and span ID into its log lines. Traces and metrics leave it only when `ASF_OTLP_ENDPOINT` names a collector that you run: the base URL of an OTLP receiver over HTTP, such as `http://localhost:4318`. Each process appends `/v1/traces` and `/v1/metrics` to it. Without the variable nothing is exported and no connection is made. Logs stay where they are. Set it for each process:
+
+```bash
+export ASF_OTLP_ENDPOINT=http://localhost:4318
+```
+
+### Traces
+
+Each run has one trace, with all its attempts, from every process that works on it. Its trace ID is the ID of the run without the hyphens. Every span names its work item (`asf.work_item.id`), run, stage and agent role, so searching for a work item finds all its runs.
+
+```
+run                      written by the control plane when the run ends
++-- attempt              written when the attempt ends: a result, a lost lease or a cancel
+    +-- claim run        control plane
+    +-- agent loop       agent worker
+    |   +-- model call   -> LLM gateway: chat <model>, with tokens and cost
+    |   +-- tool call    -> tool gateway -> execution: sandbox command
+    +-- report result    control plane, which collects the changes
+```
+
+While a run is going on, its trace has no root yet. Workflow transitions, delivery and the checks of pull requests have short traces of their own, which name the work item too. One trace does not cover the whole life of a work item: the time it waits is in the metrics.
+
+Spans hold names, IDs, sizes, durations, token counts and statuses, and never prompts, answers, file content, command output or tokens. Of a failure only the type of the exception is exported. No setting turns content on.
+
+### Metrics
+
+The control plane publishes these, counted as the changes happen. No label names a work item or run; for those, see [usage and cost](#usage-and-cost).
+
+| Metric | Type | Labels |
+| --- | --- | --- |
+| `asf.work_item.finished` | counter | `repository`, `workflow`, `outcome` (`done`, `cancelled`) |
+| `asf.work_item.lead_time` | histogram, from the intent to the end | `repository`, `workflow`, `outcome` |
+| `asf.work_item.cost` | histogram, USD | `repository`, `workflow`, `outcome` |
+| `asf.work_item.rework_rounds` | counter, each round as it starts | `repository`, `workflow`, `cause` (`defects`, `requested_changes`, `review`, `checks`, `conflict`) |
+| `asf.work_item.blocked` | counter | `repository`, `reason` (`stage`, `delivery`, `checks`) |
+| `asf.work_item.in_status` | gauge, read when exported | `status` |
+| `asf.run.finished` | counter | `role`, `status` (`succeeded`, `defects_found`, `failed`) |
+| `asf.run.attempts` | histogram | `role` |
+| `asf.model.cost` | counter, USD | `role`, `model` |
+| `asf.gate.wait` | histogram, from opening to decision | `stage`, `decision` (`approved`, `changes_requested`) |
+
+Your monitoring tool computes the two failure rates:
+
+- **Work items that ended cancelled:** `asf.work_item.finished` with `outcome="cancelled"`, over all `asf.work_item.finished`.
+- **Runs that failed after their last attempt:** `asf.run.finished` with `status="failed"`, over all `asf.run.finished`. Cancelled runs are in neither.
+
+A blocked work item is not counted as a failure: it is not over, and people often unblock it. The average of rework rounds is `asf.work_item.rework_rounds` over the finished work items. Work that finished before this release is not in the metrics. Counters count from the start of the control plane, as usual for OTLP, and each replica publishes what it saw itself, so add them up; the gauge is the same on each replica.
+
+### Health
+
+Each process reports whether it is alive and whether it is ready to work, on a port of its own, without authentication. It answers with the status only, never its parts, and serves nothing else there. On the API port, health needs a token like everything else and is refused.
+
+```bash
+curl localhost:9080/actuator/health/liveness
+```
+
+```bash
+curl localhost:9080/actuator/health/readiness
+```
+
+The answer is `{"status":"UP"}` with 200, or `DOWN` or `OUT_OF_SERVICE` with 503.
+
+| Process | Port | Ready when |
+| --- | --- | --- |
+| Control plane | 9080 | It has started, workflows included, and the database answers |
+| LLM gateway | 9081 | It found Claude credentials and the control plane answers. It does not call Claude, so it cannot tell whether Claude accepts them |
+| Tool gateway | 9082 | The control plane and the execution process answer |
+| Execution | 9083 | The container tool answers |
+| Agent worker | 9084 | The control plane answers |
+
+`ASF_MANAGEMENT_PORT` changes the port of a process, so set it for one process only. A second process of a kind on the same machine, such as another agent worker, needs a port of its own, or it does not start. The health port listens on `ASF_BIND_ADDRESS` like the API, without TLS unless you set `MANAGEMENT_SERVER_SSL_CERTIFICATE` and its key (the agent worker: `SERVER_SSL_CERTIFICATE`).
+
 ## Configuration
 
 Every call is authenticated with [keys and API tokens](#keys-and-users), and the processes listen only on the local machine by default. What each agent role may do is in `config/agents/<role>/tools.yaml`.
@@ -785,7 +861,9 @@ Every call is authenticated with [keys and API tokens](#keys-and-users), and the
 | `ASF_EXECUTION_URL` | Control plane, tool gateway | local port | Where to find the execution process |
 | `ASF_AGENTS_DIR` | Agent worker, tool gateway, control plane | `config/agents` | Agent prompts and tool lists, read at startup; the control plane reads only the names of the roles |
 | `ASF_WORKER_CONCURRENCY` | Agent worker | `4` | Runs performed at the same time |
-| `ASF_BIND_ADDRESS` | All except the agent worker | `127.0.0.1` | Address to listen on; [TLS](#between-machines) is needed beyond the local machine |
+| `ASF_BIND_ADDRESS` | All | `127.0.0.1` | Address to listen on; [TLS](#between-machines) is needed beyond the local machine |
 | `ASF_SERVICE_KEY_FILE` | All except execution | `.asf/keys/<service>.key` | [Private key](#keys-and-users) with which the process signs its calls |
 | `ASF_SERVICE_PUBLIC_KEYS_DIR` | Control plane, LLM gateway, execution | `.asf/public-keys` | Public keys of the callers, `<service>.pub` |
+| `ASF_MANAGEMENT_PORT` | All | `9080` to `9084` | [Health port](#health) of the process |
+| `ASF_OTLP_ENDPOINT` | All | none | Collector that receives traces and metrics ([observability](#observability)) |
 | `ASF_USERS_FILE` | Control plane | `.asf/users.yaml` | The users of the public API, their roles and [approver roles](#approvers) |

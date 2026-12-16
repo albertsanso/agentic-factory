@@ -12,17 +12,22 @@ public class DefectsFoundEvent extends DomainEvent {
     private final WorkItemId workItemId;
     private final String stage;
     private final String findings;
+    private final String agentRole;
+    private final int attempts;
 
-    private DefectsFoundEvent(RunId runId, WorkItemId workItemId, String stage, String findings) {
+    private DefectsFoundEvent(RunId runId, WorkItemId workItemId, String stage, String findings, String agentRole, int attempts) {
         super(ZonedDateTime.now(), runId.toString());
+        this.agentRole = agentRole;
+        this.attempts = attempts;
         this.runId = runId;
         this.workItemId = workItemId;
         this.stage = stage;
         this.findings = findings;
     }
 
-    public static DefectsFoundEvent of(RunId runId, WorkItemId workItemId, String stage, String findings) {
-        return new DefectsFoundEvent(runId, workItemId, stage, findings);
+    public static DefectsFoundEvent of(
+            RunId runId, WorkItemId workItemId, String stage, String findings, String agentRole, int attempts) {
+        return new DefectsFoundEvent(runId, workItemId, stage, findings, agentRole, attempts);
     }
 
     public RunId runId() {
@@ -39,5 +44,14 @@ public class DefectsFoundEvent extends DomainEvent {
 
     public String findings() {
         return findings;
+    }
+
+    public String agentRole() {
+        return agentRole;
+    }
+
+    /** How often the run was claimed. */
+    public int attempts() {
+        return attempts;
     }
 }

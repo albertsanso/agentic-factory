@@ -25,6 +25,8 @@ public class Run extends Entity {
     private boolean workspaceOpened;
     private RunOutcome result;
     private RunChanges changes;
+    private final Instant queuedAt;
+    private Instant claimedAt;
 
     private Run(
             RunId id,
@@ -35,7 +37,11 @@ public class Run extends Entity {
             String tokenHash,
             boolean workspaceOpened,
             RunOutcome result,
-            RunChanges changes) {
+            RunChanges changes,
+            Instant queuedAt,
+            Instant claimedAt) {
+        this.queuedAt = queuedAt;
+        this.claimedAt = claimedAt;
         this.id = Objects.requireNonNull(id, "id must not be null");
         this.task = Objects.requireNonNull(task, "task must not be null");
         this.status = Objects.requireNonNull(status, "status must not be null");
@@ -52,7 +58,22 @@ public class Run extends Entity {
 
     /** A run that waits for a worker. It announces itself only when one claims it. */
     public static Run createNew(RunId id, RunTask task) {
-        return new Run(id, task, RunStatus.QUEUED, 0, null, null, false, null, null);
+        return new Run(id, task, RunStatus.QUEUED, 0, null, null, false, null, null, null, null);
+    }
+
+    /** A run loaded from storage whose times are not needed or not known. */
+    public static Run createExisting(
+            RunId id,
+            RunTask task,
+            RunStatus status,
+            int attempt,
+            Instant leaseUntil,
+            String tokenHash,
+            boolean workspaceOpened,
+            RunOutcome result,
+            RunChanges changes) {
+        return createExisting(
+                id, task, status, attempt, leaseUntil, tokenHash, workspaceOpened, result, changes, null, null);
     }
 
     /** A run loaded from storage: no events. */
@@ -65,8 +86,12 @@ public class Run extends Entity {
             String tokenHash,
             boolean workspaceOpened,
             RunOutcome result,
-            RunChanges changes) {
-        return new Run(id, task, status, attempt, leaseUntil, tokenHash, workspaceOpened, result, changes);
+            RunChanges changes,
+            Instant queuedAt,
+            Instant claimedAt) {
+        return new Run(
+                id, task, status, attempt, leaseUntil, tokenHash, workspaceOpened, result, changes, queuedAt,
+                claimedAt);
     }
 
     /** Starts the next attempt. The token and workspace of the previous one no longer count. */
@@ -76,6 +101,7 @@ public class Run extends Entity {
         }
         status = RunStatus.RUNNING;
         attempt++;
+        claimedAt = now;
         this.leaseUntil = Objects.requireNonNull(leaseUntil, "leaseUntil must not be null");
         this.tokenHash = Objects.requireNonNull(tokenHash, "tokenHash must not be null");
         workspaceOpened = false;
@@ -154,15 +180,18 @@ public class Run extends Entity {
         switch (result) {
             case RunOutcome.Succeeded _ -> {
                 status = RunStatus.SUCCEEDED;
-                publishEvent(RunCompletedEvent.of(id, task.workItemId(), task.stage()));
+                publishEvent(RunCompletedEvent.of(
+                        id, task.workItemId(), task.stage(), task.agentRole(), attempt));
             }
             case RunOutcome.DefectsFound(_, var findings, _) -> {
                 status = RunStatus.DEFECTS_FOUND;
-                publishEvent(DefectsFoundEvent.of(id, task.workItemId(), task.stage(), findings));
+                publishEvent(DefectsFoundEvent.of(
+                        id, task.workItemId(), task.stage(), findings, task.agentRole(), attempt));
             }
             case RunOutcome.Failed(var reason) -> {
                 status = RunStatus.FAILED;
-                publishEvent(RunFailedEvent.of(id, task.workItemId(), task.stage(), reason));
+                publishEvent(RunFailedEvent.of(
+                        id, task.workItemId(), task.stage(), reason, task.agentRole(), attempt));
             }
         }
     }
@@ -196,6 +225,16 @@ public class Run extends Entity {
 
     public boolean workspaceOpened() {
         return workspaceOpened;
+    }
+
+    /** When it was queued. Set by storage, so null for a run that was not loaded from it. */
+    public Instant queuedAt() {
+        return queuedAt;
+    }
+
+    /** When the current claim was made; null before the first one. */
+    public Instant claimedAt() {
+        return claimedAt;
     }
 
     /** Null until the run ends, and if it was cancelled. */

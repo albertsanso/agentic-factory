@@ -16,6 +16,8 @@ import dev.asf.governance.api.GateDecided;
 import dev.asf.orchestrator.dbos.DeliveryWorkflow;
 import dev.asf.orchestrator.dbos.WorkflowStarter;
 import dev.asf.platform.messaging.Subscription;
+import dev.asf.platform.observability.Spans;
+import dev.asf.platform.observability.Telemetry;
 import dev.asf.projectworkflow.api.Workflows;
 import dev.asf.workmanagement.api.DeliveryRequested;
 import dev.asf.workmanagement.api.IntentReceived;
@@ -39,8 +41,9 @@ class OrchestratorConfiguration {
             RunApi runs,
             Workflows workflows,
             GateApi gates,
-            ChangeDeliveryApi changeDelivery) {
-        return new DeliveryWorkflow(dbos, queries, workItems, runs, workflows, gates, changeDelivery);
+            ChangeDeliveryApi changeDelivery,
+            Spans spans) {
+        return new DeliveryWorkflow(dbos, queries, workItems, runs, workflows, gates, changeDelivery, spans);
     }
 
     @Bean
@@ -113,11 +116,15 @@ class OrchestratorConfiguration {
      * the outbox with growing delays, which is what an unavailable platform needs.
      */
     @Bean
-    Subscription<DeliveryRequested> onDeliveryRequested(CommandBus commands) {
+    Subscription<DeliveryRequested> onDeliveryRequested(CommandBus commands, Spans spans) {
         return new Subscription<>(DeliveryRequested.class, (_, event) -> {
-            var response = commands.push(new DeliverChangeCommand(event.workItemId(), event.runId()));
-            if (!response.isSuccess()) {
-                throw new IllegalStateException(String.valueOf(response.getResponse()));
+            try (var span = spans.open(Telemetry.DELIVERY_SPAN)) {
+                span.set(Telemetry.WORK_ITEM_ID, event.workItemId().value().toString());
+                var response = commands.push(new DeliverChangeCommand(event.workItemId(), event.runId()));
+                if (!response.isSuccess()) {
+                    span.fail();
+                    throw new IllegalStateException(String.valueOf(response.getResponse()));
+                }
             }
         });
     }

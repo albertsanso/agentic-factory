@@ -3,11 +3,15 @@ package dev.asf.agentexecution.core.application.claimrun;
 import dev.asf.agentexecution.core.RunClaim;
 import dev.asf.agentexecution.core.RunToken;
 import dev.asf.agentexecution.core.SandboxCleaner;
+import dev.asf.agentexecution.core.domain.model.AttemptOutcome;
 import dev.asf.agentexecution.core.domain.model.Run;
 import dev.asf.agentexecution.core.domain.port.RunRepository;
+import dev.asf.agentexecution.core.domain.port.RunTimeline;
 import dev.asf.execution.api.SandboxId;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
 import org.albertsanso.commons.command.DomainCommandHandler;
 import org.albertsanso.commons.command.DomainCommandResponse;
 
@@ -19,7 +23,20 @@ public class ClaimRunCommandHandler extends DomainCommandHandler<ClaimRunCommand
     private final Duration lease;
     private final int maxAttempts;
 
+    private final RunTimeline timeline;
+
     public ClaimRunCommandHandler(RunRepository repository, SandboxCleaner sandboxes, Clock clock, Duration lease, int maxAttempts) {
+        this(repository, sandboxes, clock, lease, maxAttempts, RunTimeline.NONE);
+    }
+
+    public ClaimRunCommandHandler(
+            RunRepository repository,
+            SandboxCleaner sandboxes,
+            Clock clock,
+            Duration lease,
+            int maxAttempts,
+            RunTimeline timeline) {
+        this.timeline = timeline;
         this.repository = repository;
         this.sandboxes = sandboxes;
         this.clock = clock;
@@ -30,15 +47,31 @@ public class ClaimRunCommandHandler extends DomainCommandHandler<ClaimRunCommand
     @Override
     public DomainCommandResponse handle(ClaimRunCommand command) {
         var now = clock.instant();
-        repository.updateExhausted(now, maxAttempts, run -> run.giveUp(now, maxAttempts));
+        var givenUp = new ArrayList<Lost>();
+        repository.updateExhausted(now, maxAttempts, run -> {
+            givenUp.add(Lost.of(run));
+            run.giveUp(now, maxAttempts);
+        });
+        givenUp.forEach(lost -> {
+            report(lost);
+            timeline.runEnded(lost.run(), now);
+        });
         var token = RunToken.create();
-        return repository
-                .updateNextClaimable(
-                        now,
-                        maxAttempts,
-                        run -> run.claim(now, now.plus(lease), maxAttempts, RunToken.hash(token)))
-                .map(run -> DomainCommandResponse.successResponse(claim(run, token)))
+        var replaced = new ArrayList<Lost>();
+        var claimed = repository.updateNextClaimable(now, maxAttempts, run -> {
+            if (run.attempt() > 0) {
+                replaced.add(Lost.of(run));
+            }
+            run.claim(now, now.plus(lease), maxAttempts, RunToken.hash(token));
+        });
+        replaced.forEach(this::report);
+        return claimed.map(run -> DomainCommandResponse.successResponse(
+                        timeline.inAttempt(run, RunTimeline.Step.CLAIM, () -> claim(run, token))))
                 .orElseGet(() -> DomainCommandResponse.failResponse("No run is waiting"));
+    }
+
+    private void report(Lost lost) {
+        timeline.attemptEnded(lost.run(), lost.attempt(), lost.claimedAt(), lost.leaseUntil(), AttemptOutcome.LEASE_LOST);
     }
 
     private RunClaim claim(Run run, String token) {
@@ -47,5 +80,13 @@ public class ClaimRunCommandHandler extends DomainCommandHandler<ClaimRunCommand
         }
         return new RunClaim(
                 run.id(), run.attempt(), token, run.task(), repository.outputs(run.task().workItemId()), lease);
+    }
+
+    /** An attempt whose lease ran out, as it was before the run changed. */
+    private record Lost(Run run, int attempt, Instant claimedAt, Instant leaseUntil) {
+
+        static Lost of(Run run) {
+            return new Lost(run, run.attempt(), run.claimedAt(), run.leaseUntil());
+        }
     }
 }
