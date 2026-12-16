@@ -11,6 +11,8 @@ Spring Boot process, port 8083.
 
 ## Rules
 
+- `TracedContainerRuntime` adds the span of each sandbox command: exit code and output size, never command or output.
+- Health is on `ASF_MANAGEMENT_PORT` (9083) without a token; ready while the container tool answers.
 - Repositories come from `config/repositories.yaml` (`ASF_REPOSITORIES_FILE`). It ignores their `github` and `base`, which only the control plane reads, and it never gets credentials of GitHub.
 - No database. It listens on the local machine by default.
 - It calls no other process, so it has no private key. It checks its callers with the public keys in `ASF_SERVICE_PUBLIC_KEYS_DIR` (`.asf/public-keys`, at least `control-plane.pub` and `tool-gateway.pub`) and does not start without them.

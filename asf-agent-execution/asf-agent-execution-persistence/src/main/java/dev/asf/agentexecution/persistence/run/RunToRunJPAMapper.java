@@ -24,6 +24,7 @@ class RunToRunJPAMapper implements Function<Run, RunJPA> {
         jpa.status = run.status();
         jpa.attempt = run.attempt();
         jpa.leaseUntil = run.leaseUntil();
+        jpa.claimedAt = run.claimedAt();
         jpa.tokenHash = run.tokenHash();
         jpa.workspaceOpened = run.workspaceOpened();
         switch (run.result()) {

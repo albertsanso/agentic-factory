@@ -19,6 +19,7 @@ import java.util.Optional;
 import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.regex.Pattern;
+import dev.asf.platform.observability.Spans;
 import org.albertsanso.commons.command.CommandBus;
 import org.albertsanso.commons.query.QueryBus;
 import org.springframework.beans.factory.annotation.Value;
@@ -133,8 +134,9 @@ class DeliveryConfiguration {
 
     @Bean
     PullRequestPoller pullRequestPoller(
-            CommandBus commands, QueryBus queries, @Value("${asf.github.poll-interval}") Duration interval) {
-        return new PullRequestPoller(commands, queries, interval);
+            CommandBus commands, QueryBus queries, @Value("${asf.github.poll-interval}") Duration interval,
+            Spans spans) {
+        return new PullRequestPoller(commands, queries, interval, spans);
     }
 
     @Bean

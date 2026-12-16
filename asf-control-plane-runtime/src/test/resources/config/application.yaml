@@ -1,0 +1,5 @@
+# Tests open no management port, so that they do not meet a factory that runs on this machine. A test of health
+# sets one itself.
+management:
+  server:
+    port: -1

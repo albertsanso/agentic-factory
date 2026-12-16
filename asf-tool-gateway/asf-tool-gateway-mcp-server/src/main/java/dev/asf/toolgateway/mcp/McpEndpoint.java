@@ -60,6 +60,8 @@ public final class McpEndpoint {
                 .serverInfo("asf-tool-gateway", "1")
                 .capabilities(McpSchema.ServerCapabilities.builder().tools(false).build())
                 .validateToolInputs(true)
+                // On the thread of the request, which holds its trace.
+                .immediateExecution(true)
                 .tools(tools)
                 .addToolFilter((context, tool) -> mayUse(queries, grant(context), tool.name()))
                 .requestTimeout(Duration.ofMinutes(15))

@@ -6,6 +6,10 @@ import dev.asf.agentexecution.adapter.api.StageResultsAdapter;
 import dev.asf.agentexecution.api.RunApi;
 import dev.asf.agentexecution.api.RunCosts;
 import dev.asf.agentexecution.api.StageResults;
+import dev.asf.agentexecution.core.domain.port.RunTimeline;
+import dev.asf.platform.observability.FinishedSpans;
+import dev.asf.platform.observability.Spans;
+import io.micrometer.observation.ObservationRegistry;
 import dev.asf.changedelivery.adapter.api.ChangeDeliveryApiAdapter;
 import dev.asf.changedelivery.api.ChangeDeliveryApi;
 import dev.asf.execution.api.SandboxApi;
@@ -85,7 +89,16 @@ class ContextConfiguration {
     }
 
     @Bean
-    SandboxApi sandboxApi(@Value("${asf.execution-url}") URI url, TokenIssuer identity, Clock clock) {
+    RunTimeline runTimeline(Spans spans, FinishedSpans finished) {
+        return new RunSpans(spans, finished);
+    }
+
+    @Bean
+    SandboxApi sandboxApi(
+            @Value("${asf.execution-url}") URI url,
+            TokenIssuer identity,
+            Clock clock,
+            ObservationRegistry observations) {
         var factory = new JdkClientHttpRequestFactory(
                 HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build());
         factory.setReadTimeout(Duration.ofMinutes(5));
@@ -93,6 +106,8 @@ class ContextConfiguration {
                 RestClient.builder()
                 .baseUrl(url)
                 .requestFactory(factory)
+                // Also sends the trace context.
+                .observationRegistry(observations)
                 .requestInterceptor(new BearerTokenInterceptor(identity, ServiceName.EXECUTION, clock))
                 .build());
     }

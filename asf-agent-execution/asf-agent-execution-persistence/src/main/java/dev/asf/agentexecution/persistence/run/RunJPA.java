@@ -49,6 +49,9 @@ class RunJPA {
     @Column(name = "workspace_opened", nullable = false)
     boolean workspaceOpened;
 
+    @Column(name = "claimed_at")
+    Instant claimedAt;
+
     /** The summary of a run that succeeded, or why it failed. */
     @Column(name = "result")
     String result;
@@ -68,7 +71,7 @@ class RunJPA {
     @Column(name = "patch")
     String patch;
 
-    /** Only orders the queue, so the database sets it and the domain does not know it. */
+    /** Orders the queue. The database sets it, so the domain only reads it. */
     @Column(name = "requested_at", nullable = false, insertable = false, updatable = false)
     Instant requestedAt;
 }

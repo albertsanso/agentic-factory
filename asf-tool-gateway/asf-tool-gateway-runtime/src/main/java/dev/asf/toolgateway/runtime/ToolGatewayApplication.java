@@ -3,6 +3,8 @@ package dev.asf.toolgateway.runtime;
 import dev.asf.agentexecution.api.RunAccess;
 import dev.asf.agentexecution.client.HttpRunAccess;
 import dev.asf.execution.client.HttpSandboxClient;
+import dev.asf.platform.observability.Answers;
+import dev.asf.platform.observability.Spans;
 import dev.asf.platform.security.BearerTokenInterceptor;
 import dev.asf.platform.security.Exposure;
 import dev.asf.platform.security.ServiceName;
@@ -13,7 +15,9 @@ import dev.asf.toolgateway.core.ToolGateway;
 import dev.asf.toolgateway.core.application.calltool.CallToolCommandHandler;
 import dev.asf.toolgateway.core.application.listtools.ListToolsQueryHandler;
 import dev.asf.toolgateway.core.application.mayusetool.MayUseToolQueryHandler;
+import dev.asf.toolgateway.core.domain.port.Tool;
 import dev.asf.toolgateway.mcp.McpEndpoint;
+import io.micrometer.observation.ObservationRegistry;
 import jakarta.servlet.Filter;
 import jakarta.servlet.http.HttpServlet;
 import java.io.IOException;
@@ -31,6 +35,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.boot.health.contributor.HealthIndicator;
 import org.springframework.boot.web.server.Ssl;
 import org.springframework.boot.web.server.autoconfigure.ServerProperties;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
@@ -52,8 +57,10 @@ public class ToolGatewayApplication {
     }
 
     @Bean
-    RunAccess runAccess(@Value("${asf.control-plane-url}") URI url, TokenIssuer identity) {
-        return new HttpRunAccess(http(url, Duration.ofSeconds(30), identity, ServiceName.CONTROL_PLANE));
+    RunAccess runAccess(
+            @Value("${asf.control-plane-url}") URI url, TokenIssuer identity, ObservationRegistry observations) {
+        return new HttpRunAccess(
+                http(url, Duration.ofSeconds(30), identity, ServiceName.CONTROL_PLANE, observations));
     }
 
     @Bean
@@ -61,13 +68,18 @@ public class ToolGatewayApplication {
             RunAccess runs,
             TokenIssuer identity,
             @Value("${asf.execution-url}") URI url,
-            @Value("${asf.agents-dir}") Path agentsDir)
+            @Value("${asf.agents-dir}") Path agentsDir,
+            Spans spans,
+            ObservationRegistry observations)
             throws IOException {
         // Longer than the slowest command and the first download of a sandbox image.
         var sandboxes = new HttpSandboxClient(
-                http(url, Duration.ofMinutes(25), identity, ServiceName.EXECUTION));
+                http(url, Duration.ofMinutes(25), identity, ServiceName.EXECUTION, observations));
         return new ToolGateway(
-                new SandboxTools(new Workspace(runs, sandboxes)).all(), ToolPolicyFiles.read(agentsDir));
+                new SandboxTools(new Workspace(runs, sandboxes)).all().stream()
+                        .<Tool>map(tool -> new TracedTool(tool, spans))
+                        .toList(),
+                ToolPolicyFiles.read(agentsDir));
     }
 
     @Bean
@@ -92,17 +104,34 @@ public class ToolGatewayApplication {
     }
 
     @Bean
+    HealthIndicator controlPlaneHealthIndicator(@Value("${asf.control-plane-url}") URI url) {
+        return new Answers(url);
+    }
+
+    @Bean
+    HealthIndicator executionHealthIndicator(@Value("${asf.execution-url}") URI url) {
+        return new Answers(url);
+    }
+
+    @Bean
     ApplicationRunner warnIfExposed(ServerProperties server) {
         return _ -> Exposure.check(server.getAddress(), Ssl.isEnabled(server.getSsl()));
     }
 
-    private static RestClient http(URI baseUrl, Duration readTimeout, TokenIssuer identity, ServiceName receiver) {
+    private static RestClient http(
+            URI baseUrl,
+            Duration readTimeout,
+            TokenIssuer identity,
+            ServiceName receiver,
+            ObservationRegistry observations) {
         var factory = new JdkClientHttpRequestFactory(
                 HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build());
         factory.setReadTimeout(readTimeout);
         return RestClient.builder()
                 .baseUrl(baseUrl)
                 .requestFactory(factory)
+                // Also sends the trace context.
+                .observationRegistry(observations)
                 .requestInterceptor(new BearerTokenInterceptor(identity, receiver, Clock.systemUTC()))
                 .build();
     }

@@ -10,6 +10,7 @@
   <artifactId>asf-e2e-tests</artifactId>
 
   <properties>
+    <opentelemetry-proto.version>1.9.0-alpha</opentelemetry-proto.version>
     <!-- Tests that a plain build leaves out. Each profile below lets one of them in. -->
     <asf.exclude.recovery>**/RecoveryIT.java</asf.exclude.recovery>
     <asf.exclude.smoke>**/SmokeIT.java</asf.exclude.smoke>
@@ -63,6 +64,13 @@
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <!-- Reads what the processes export. -->
+    <dependency>
+      <groupId>io.opentelemetry.proto</groupId>
+      <artifactId>opentelemetry-proto</artifactId>
+      <version>${opentelemetry-proto.version}</version>
       <scope>test</scope>
     </dependency>
     <dependency>

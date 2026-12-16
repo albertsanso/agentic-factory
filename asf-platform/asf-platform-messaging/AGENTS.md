@@ -10,9 +10,11 @@ Transactional outbox and in-process event delivery.
 - `FailedEvents`: lists the events that were set aside, and replays one
 - `OutboxCleanup`: removes delivered events after the retention period
 - `Subscription`: binds an event type to a handler
+- `OutboxListener`: hears of each appended event after the commit
 
 ## Rules
 
+- `OutboxListener`s hear of an event once, after its transaction commits and never on a rollback; one that throws is logged. They are for telemetry, not for work that must happen: use a `Subscription` for that.
 - `Outbox.append` fails outside a transaction (`Propagation.MANDATORY`).
 - Events are stored and matched by simple class name: keep names unique and do not rename them while events are pending.
 - Each event is delivered in its own transaction. If a handler throws, all its handlers run again at the next attempt, so they must be idempotent.

@@ -35,6 +35,16 @@ public class DockerRuntime implements ContainerRuntime {
         this.limits = limits;
     }
 
+    /** Whether the container tool, and for Docker its daemon, answers. */
+    public boolean answers() {
+        try {
+            must(Duration.ofSeconds(5), "version");
+            return true;
+        } catch (SandboxFailure e) {
+            return false;
+        }
+    }
+
     @Override
     public void start(String name, String image, String baseCommit) {
         // Generous, because the first start may have to download the image.

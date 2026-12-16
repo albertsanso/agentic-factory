@@ -12,6 +12,7 @@ The `Run` and `ModelCall` aggregates and their use cases: leases, attempts, toke
 - `RequestRunCommand`, `ClaimRunCommand`, `RenewLeaseCommand`, `OpenWorkspaceCommand`, `FinishRunCommand`, `CancelRunsCommand`, `FindTokenGrantQuery`, `FindChangesQuery`, `ImportChangeCommand`, `RecordModelCallCommand`, `FindUsageQuery`, `FindRunCostQuery`, `FindWorkItemCostQuery`, `FindStageResultsQuery`: the way in, each with its handler; each pair in its own `application.<use case>` package
 - `RunTask`, `RunOutcome`, `RunChanges`, `StageReport`, `RunClaim`, `TokenGrant`, `UsageReport`, `Cost`, `RunCostReport`, `StageResultsReport`, `RiskClaim`: values they carry
 - `SandboxCleaner`: destroys sandboxes that no claim needs
+- `RunTimeline`: outbound port that hears when attempts and runs end, for traces; in package `domain.port`
 - `RunRepository`: outbound port; it also publishes the events that a run recorded; in package `domain.port`
 - `ModelCallRepository`: outbound port; stores a call once and publishes its event; in package `domain.port`
 - `RunToken`: creates and hashes run tokens
@@ -27,6 +28,7 @@ The `Run` and `ModelCall` aggregates and their use cases: leases, attempts, toke
 - A run ends `SUCCEEDED`, `FAILED` or `DEFECTS_FOUND`. A run that found defects keeps its report and changes like one that succeeded.
 - On success or found defects the changes are read from the sandbox, never taken from the agent. A `REJECTED` collection fails the run; other sandbox errors leave the run open so it can be reported or claimed again.
 - Claiming a later attempt destroys the sandbox of the previous one.
+- The handlers tell `RunTimeline` after the change is stored, once for each change: `claim` (a replaced or given-up attempt), `finish` and `cancel`. `Run` keeps `queuedAt` and `claimedAt` for it; both may be null.
 - `FindChangesQuery` answers with the newest of the changes of finished runs and the imported ones (`importChange`, once per import ID). The next run starts from it; the reports of the stages come from runs only.
 - Cancelling ends queued and running runs without an event and then destroys the sandbox of the current attempt. A `CANCELLED` run has no result.
 

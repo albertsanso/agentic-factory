@@ -96,6 +96,11 @@
         <version>${project.version}</version>
       </dependency>
       <dependency>
+        <groupId>dev.asf</groupId>
+        <artifactId>asf-platform-observability</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
         <groupId>com.nimbusds</groupId>
         <artifactId>nimbus-jose-jwt</artifactId>
         <version>${nimbus.version}</version>

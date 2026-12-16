@@ -17,6 +17,7 @@ import dev.asf.agentexecution.core.application.renewlease.RenewLeaseCommandHandl
 import dev.asf.agentexecution.core.application.requestrun.RequestRunCommandHandler;
 import dev.asf.agentexecution.core.domain.port.ModelCallRepository;
 import dev.asf.agentexecution.core.domain.port.RunRepository;
+import dev.asf.agentexecution.core.domain.port.RunTimeline;
 import dev.asf.agentexecution.api.RunApi;
 import dev.asf.agentexecution.api.RunCosts;
 import dev.asf.execution.api.SandboxApi;
@@ -71,6 +72,7 @@ import dev.asf.workmanagement.core.application.awaitreview.AwaitReviewCommandHan
 import dev.asf.workmanagement.core.application.blockinreview.BlockInReviewCommandHandler;
 import dev.asf.workmanagement.core.application.closeworkitem.CloseWorkItemCommandHandler;
 import dev.asf.workmanagement.core.application.completeworkitem.CompleteWorkItemCommandHandler;
+import dev.asf.workmanagement.core.application.countworkitems.CountWorkItemsQueryHandler;
 import dev.asf.workmanagement.core.application.mergeworkitem.MergeWorkItemCommandHandler;
 import dev.asf.workmanagement.core.application.revisework.ReviseWorkCommandHandler;
 import dev.asf.workmanagement.core.application.enterstage.EnterStageCommandHandler;
@@ -82,6 +84,7 @@ import dev.asf.workmanagement.core.application.retryworkitem.RetryWorkItemComman
 import dev.asf.workmanagement.core.application.requestchanges.RequestChangesCommandHandler;
 import dev.asf.workmanagement.core.application.rework.ReworkCommandHandler;
 import dev.asf.workmanagement.core.application.submitintent.SubmitIntentCommandHandler;
+import dev.asf.workmanagement.core.domain.port.WorkItemCounts;
 import dev.asf.workmanagement.core.domain.port.WorkItemRepository;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -116,6 +119,7 @@ class BusConfiguration {
     CommandBus commandBus(
             WorkItemRepository workItems,
             RunRepository runs,
+            RunTimeline timeline,
             ModelCallRepository modelCalls,
             SandboxApi sandboxes,
             Clock clock,
@@ -162,14 +166,14 @@ class BusConfiguration {
                 new CancelWorkItemCommandHandler(workItems),
                 new PauseWorkItemCommandHandler(workItems),
                 new ResumeWorkItemCommandHandler(workItems),
-                new CancelRunsCommandHandler(runs, cleaner),
+                new CancelRunsCommandHandler(runs, cleaner, timeline, clock),
                 new RequestRunCommandHandler(runs),
-                new ClaimRunCommandHandler(runs, cleaner, clock, lease, maxAttempts),
+                new ClaimRunCommandHandler(runs, cleaner, clock, lease, maxAttempts, timeline),
                 new RenewLeaseCommandHandler(runs, clock, lease),
                 new OpenWorkspaceCommandHandler(runs),
                 new ImportChangeCommandHandler(runs),
                 new RecordModelCallCommandHandler(runs, modelCalls),
-                new FinishRunCommandHandler(runs, sandboxes, cleaner),
+                new FinishRunCommandHandler(runs, sandboxes, cleaner, timeline, clock),
                 new CheckBudgetCommandHandler(budgets, costs, defaultBudgets),
                 new SetBudgetCommandHandler(budgets, workItemApi),
                 new AssessRiskCommandHandler(assessments, stageResults, riskAssessor, clock),
@@ -189,6 +193,7 @@ class BusConfiguration {
     @Bean
     QueryBus queryBus(
             WorkItemRepository workItems,
+            WorkItemCounts workItemCounts,
             RunRepository runs,
             ModelCallRepository modelCalls,
             SandboxApi sandboxes,
@@ -207,6 +212,7 @@ class BusConfiguration {
             @Lazy ChangeDeliveryApi changeDelivery) {
         return new SynchronousQueryBus(List.of(
                 new FindWorkItemQueryHandler(workItems),
+                new CountWorkItemsQueryHandler(workItemCounts),
                 new FindRepositoriesQueryHandler(sandboxes),
                 new FindTokenGrantQueryHandler(runs, clock),
                 new FindChangesQueryHandler(runs),

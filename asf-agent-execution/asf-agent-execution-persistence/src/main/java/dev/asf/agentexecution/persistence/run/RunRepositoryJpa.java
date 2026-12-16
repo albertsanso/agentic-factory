@@ -136,9 +136,12 @@ public class RunRepositoryJpa implements RunRepository {
     private static DomainEvent published(Event event) {
         return switch (event) {
             case RunStartedEvent e -> new RunStarted(e.runId(), e.workItemId(), e.stage(), e.attempt());
-            case RunCompletedEvent e -> new RunCompleted(e.runId(), e.workItemId(), e.stage());
-            case RunFailedEvent e -> new RunFailed(e.runId(), e.workItemId(), e.stage(), e.reason());
-            case DefectsFoundEvent e -> new DefectsFound(e.runId(), e.workItemId(), e.stage(), e.findings());
+            case RunCompletedEvent e -> new RunCompleted(
+                    e.runId(), e.workItemId(), e.stage(), e.agentRole(), e.attempts());
+            case RunFailedEvent e -> new RunFailed(
+                    e.runId(), e.workItemId(), e.stage(), e.reason(), e.agentRole(), e.attempts());
+            case DefectsFoundEvent e -> new DefectsFound(
+                    e.runId(), e.workItemId(), e.stage(), e.findings(), e.agentRole(), e.attempts());
             default -> throw new IllegalStateException("No published form of " + event.getClass());
         };
     }

@@ -6,8 +6,12 @@ import dev.asf.platform.kernel.WorkflowRef;
 import dev.asf.workmanagement.core.ActionNotAllowedException;
 import dev.asf.workmanagement.core.domain.event.DeliveryRequestedEvent;
 import dev.asf.workmanagement.core.domain.event.IntentReceivedEvent;
+import dev.asf.workmanagement.core.domain.event.ReworkRoundStartedEvent;
 import dev.asf.workmanagement.core.domain.event.StageRequestedEvent;
+import dev.asf.workmanagement.core.domain.event.WorkItemBlockedEvent;
 import dev.asf.workmanagement.core.domain.event.WorkItemCancelledEvent;
+import dev.asf.workmanagement.core.domain.event.WorkItemDoneEvent;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -33,6 +37,7 @@ public class WorkItem extends Entity {
     private boolean awaitingApproval;
     private boolean delivering;
     private boolean inReview;
+    private final Instant receivedAt;
 
     private WorkItem(
             WorkItemId id,
@@ -49,7 +54,9 @@ public class WorkItem extends Entity {
             WorkflowRef workflow,
             boolean awaitingApproval,
             boolean delivering,
-            boolean inReview) {
+            boolean inReview,
+            Instant receivedAt) {
+        this.receivedAt = receivedAt;
         this.id = Objects.requireNonNull(id, "id must not be null");
         this.intentId = Objects.requireNonNull(intentId, "intentId must not be null");
         this.repository = Objects.requireNonNull(repository, "repository must not be null");
@@ -84,12 +91,13 @@ public class WorkItem extends Entity {
                 workflow,
                 false,
                 false,
-                false);
+                false,
+                intent.receivedAt());
         workItem.publishEvent(IntentReceivedEvent.of(workItem.id));
         return workItem;
     }
 
-    /** A work item loaded from storage: no events. */
+    /** A work item loaded from storage whose time of arrival is not needed. */
     public static WorkItem createExisting(
             WorkItemId id,
             UUID intentId,
@@ -106,6 +114,43 @@ public class WorkItem extends Entity {
             boolean awaitingApproval,
             boolean delivering,
             boolean inReview) {
+        return createExisting(
+                id,
+                intentId,
+                repository,
+                description,
+                status,
+                stage,
+                blockedReason,
+                runId,
+                dueStage,
+                reworkRounds,
+                clarifications,
+                workflow,
+                awaitingApproval,
+                delivering,
+                inReview,
+                null);
+    }
+
+    /** A work item loaded from storage: no events. {@code receivedAt} is when its intent arrived. */
+    public static WorkItem createExisting(
+            WorkItemId id,
+            UUID intentId,
+            String repository,
+            String description,
+            WorkItemStatus status,
+            String stage,
+            String blockedReason,
+            RunId runId,
+            String dueStage,
+            int reworkRounds,
+            List<Clarification> clarifications,
+            WorkflowRef workflow,
+            boolean awaitingApproval,
+            boolean delivering,
+            boolean inReview,
+            Instant receivedAt) {
         return new WorkItem(
                 id,
                 intentId,
@@ -121,7 +166,8 @@ public class WorkItem extends Entity {
                 workflow,
                 awaitingApproval,
                 delivering,
-                inReview);
+                inReview,
+                receivedAt);
     }
 
     /**
@@ -162,6 +208,7 @@ public class WorkItem extends Entity {
         var mayRequest = enterStage(next, run, after);
         if (!Objects.equals(awaited, runId)) {
             reworkRounds++;
+            roundStarted(ReworkCause.DEFECTS);
         }
         return mayRequest;
     }
@@ -199,6 +246,7 @@ public class WorkItem extends Entity {
         if (!Objects.equals(awaited, runId)) {
             clarifications.add(Clarification.requestedChange(reviewed, comment));
             reworkRounds = 0;
+            roundStarted(ReworkCause.REQUESTED_CHANGES);
         }
         return mayRequest;
     }
@@ -230,6 +278,7 @@ public class WorkItem extends Entity {
         if (status == WorkItemStatus.CANCELLED || !awaits(run)) {
             return;
         }
+        done();
         status = WorkItemStatus.DONE;
         blockedReason = null;
         dueStage = null;
@@ -275,6 +324,7 @@ public class WorkItem extends Entity {
         } else if (countsAsRound) {
             reworkRounds++;
         }
+        roundStarted(cause(kind));
         return mayRequest;
     }
 
@@ -288,12 +338,39 @@ public class WorkItem extends Entity {
         }
         clarifications.add(Clarification.feedback(stage, kind, text));
         stage = firstStage;
+        blocked(BlockCause.CHECKS);
         status = WorkItemStatus.BLOCKED;
         blockedReason = reason;
         awaitingApproval = false;
         delivering = false;
         inReview = false;
         dueStage = null;
+    }
+
+    /** Before the change of the status: only a change records it. */
+    private void done() {
+        if (status != WorkItemStatus.DONE) {
+            publishEvent(WorkItemDoneEvent.of(id, repository, workflow, receivedAt));
+        }
+    }
+
+    private void blocked(BlockCause cause) {
+        if (status != WorkItemStatus.BLOCKED) {
+            publishEvent(WorkItemBlockedEvent.of(id, repository, cause));
+        }
+    }
+
+    private void roundStarted(ReworkCause cause) {
+        publishEvent(ReworkRoundStartedEvent.of(id, repository, workflow, cause));
+    }
+
+    private static ReworkCause cause(Clarification.Kind kind) {
+        return switch (kind) {
+            case REVIEW -> ReworkCause.REVIEW;
+            case CHECKS -> ReworkCause.CHECKS;
+            case CONFLICT -> ReworkCause.CONFLICT;
+            case ANSWER, REQUESTED_CHANGE -> throw new IllegalArgumentException("Not feedback: " + kind);
+        };
     }
 
     private boolean isInReview() {
@@ -308,6 +385,7 @@ public class WorkItem extends Entity {
         if (status == WorkItemStatus.CANCELLED || status == WorkItemStatus.DONE) {
             return;
         }
+        done();
         status = WorkItemStatus.DONE;
         blockedReason = null;
         dueStage = null;
@@ -334,6 +412,7 @@ public class WorkItem extends Entity {
             return;
         }
         requireOpen();
+        blocked(delivering ? BlockCause.DELIVERY : BlockCause.STAGE);
         status = WorkItemStatus.BLOCKED;
         blockedReason = reason;
         awaitingApproval = false;
@@ -382,7 +461,7 @@ public class WorkItem extends Entity {
         awaitingApproval = false;
         delivering = false;
         inReview = false;
-        publishEvent(WorkItemCancelledEvent.of(id));
+        publishEvent(WorkItemCancelledEvent.of(id, repository, workflow, receivedAt));
     }
 
     /** Holds back the next stage. A run that was already requested goes on. */

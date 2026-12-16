@@ -232,7 +232,7 @@ public class Gate extends Entity {
     private void close(GateStatus closed, String approver, String comment) {
         status = closed;
         publishEvent(GateDecidedEvent.of(
-                id, workItemId, stage, runId, closed == GateStatus.APPROVED, approver, comment));
+                id, workItemId, stage, runId, closed == GateStatus.APPROVED, approver, comment, openedAt));
     }
 
     public UUID id() {

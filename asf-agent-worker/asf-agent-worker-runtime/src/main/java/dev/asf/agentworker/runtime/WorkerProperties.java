@@ -1,7 +1,6 @@
 package dev.asf.agentworker.runtime;
 
 import java.net.URI;
-import java.nio.file.Path;
 import java.time.Duration;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
@@ -10,7 +9,8 @@ record WorkerProperties(
         URI controlPlaneUrl,
         URI llmGatewayUrl,
         URI toolGatewayUrl,
-        Path agentsDir,
+        // Not a Path: with a web server, Spring reads a relative one as a resource of the web application.
+        String agentsDir,
         int concurrency,
         Duration pollInterval,
         Duration modelTimeout,

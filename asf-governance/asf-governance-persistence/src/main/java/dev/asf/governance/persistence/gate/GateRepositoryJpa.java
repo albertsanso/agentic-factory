@@ -133,7 +133,14 @@ public class GateRepositoryJpa implements GateRepository {
         return switch (event) {
             case GateRequestedEvent e -> new GateRequested(e.gateId(), e.workItemId(), e.stage());
             case GateDecidedEvent e -> new GateDecided(
-                    e.gateId(), e.workItemId(), e.stage(), e.runId(), e.approved(), e.approver(), e.comment());
+                    e.gateId(),
+                    e.workItemId(),
+                    e.stage(),
+                    e.runId(),
+                    e.approved(),
+                    e.approver(),
+                    e.comment(),
+                    e.openedAt());
             default -> throw new IllegalStateException("No published form of " + event.getClass());
         };
     }
