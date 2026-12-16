@@ -27,6 +27,8 @@ import java.util.stream.Collectors;
 public class McpToolbox implements Toolbox {
 
     private static final String TRACE = "trace";
+    /** Tells the gateway which call of the model this is, so that a repeated request runs nothing again. */
+    private static final String CALL_ID = "asf/call-id";
 
     private final URI gateway;
     private final Duration timeout;
@@ -89,6 +91,7 @@ public class McpToolbox implements Toolbox {
             }
             var result = guard(() -> client.callTool(CallToolRequest.builder(call.name())
                     .arguments(call.arguments())
+                    .meta(Map.of(CALL_ID, call.id()))
                     .build()));
             var text = result.content().stream()
                     .filter(TextContent.class::isInstance)

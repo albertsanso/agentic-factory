@@ -1,20 +1,22 @@
 # asf-agent-execution-core
 
-The `Run` and `ModelCall` aggregates and their use cases: leases, attempts, tokens, collecting changes and usage.
+The `Run`, `ModelCall` and `ToolCall` aggregates and their use cases: leases, attempts, tokens, collecting changes, usage and tool calls.
 
 ## Contents
 
-- Package `domain.model`: `ModelCall`, `ModelUsage`, `Run`, `RunChanges`, `RunOutcome`, `RunStatus`, `RunTask`, `StageReport`, `UsageLine` (entities and value objects)
+- Package `domain.model`: `ContentDigest`, `ModelCall`, `ModelUsage`, `Run`, `RunChanges`, `RunOutcome`, `RunStatus`, `RunTask`, `StageReport`, `ToolCall`, `ToolCallDecision`, `ToolCallOutcome`, `UsageLine` (entities and value objects)
 - `Run`, `RunStatus`: aggregate root that owns the lifecycle of a run
 - `ModelCall`: aggregate root for one answered model call, with a `ModelUsage` per model that attempted it
 - `ModelUsageRecordedEvent`: recorded by `ModelCall`
+- `ToolCall`: aggregate root for one tool call of an attempt, without any content; records `ToolInvokedEvent` when it is denied or finishes
 - `RunStartedEvent`, `RunCompletedEvent`, `RunFailedEvent`, `DefectsFoundEvent`: recorded by `Run`; in package `domain.event`
-- `RequestRunCommand`, `ClaimRunCommand`, `RenewLeaseCommand`, `OpenWorkspaceCommand`, `FinishRunCommand`, `CancelRunsCommand`, `FindTokenGrantQuery`, `FindChangesQuery`, `ImportChangeCommand`, `RecordModelCallCommand`, `FindUsageQuery`, `FindRunCostQuery`, `FindWorkItemCostQuery`, `FindStageResultsQuery`: the way in, each with its handler; each pair in its own `application.<use case>` package
-- `RunTask`, `RunOutcome`, `RunChanges`, `StageReport`, `RunClaim`, `TokenGrant`, `UsageReport`, `Cost`, `RunCostReport`, `StageResultsReport`, `RiskClaim`: values they carry
+- `RequestRunCommand`, `ClaimRunCommand`, `RenewLeaseCommand`, `OpenWorkspaceCommand`, `FinishRunCommand`, `CancelRunsCommand`, `FindTokenGrantQuery`, `FindChangesQuery`, `ImportChangeCommand`, `RecordModelCallCommand`, `FindUsageQuery`, `FindRunCostQuery`, `FindWorkItemCostQuery`, `FindStageResultsQuery`, `AdmitToolCallCommand`, `FinishToolCallCommand`, `SweepToolCallsCommand`: the way in, each with its handler; each pair in its own `application.<use case>` package
+- `RunTask`, `RunOutcome`, `RunChanges`, `StageReport`, `RunClaim`, `TokenGrant`, `UsageReport`, `Cost`, `RunCostReport`, `StageResultsReport`, `RiskClaim`, `ToolCallAdmission`: values they carry
 - `SandboxCleaner`: destroys sandboxes that no claim needs
 - `RunTimeline`: outbound port that hears when attempts and runs end, for traces; in package `domain.port`
 - `RunRepository`: outbound port; it also publishes the events that a run recorded; in package `domain.port`
 - `ModelCallRepository`: outbound port; stores a call once and publishes its event; in package `domain.port`
+- `ToolCallRepository`: outbound port; stores tool calls and, apart from them, the results that a repeated call is answered with; `inAttempt` holds a lock on an attempt; in package `domain.port`
 - `RunToken`: creates and hashes run tokens
 
 ## Rules
@@ -23,6 +25,9 @@ The `Run` and `ModelCall` aggregates and their use cases: leases, attempts, toke
 - A new handler must be registered in `BusConfiguration` (`asf-control-plane-runtime`).
 - State changes go through `Run` methods. What a claim asks for is guarded by `Run.isHeldBy` (attempt and status `RUNNING`): keep that guard.
 - Only the hash of a token is stored.
+- Admitting a tool call counts every stored call of the attempt, denied ones too. A repeat of a call ID is answered from the first call and neither counted nor stored: `Replay` if it finished with a result, the same denial if it was denied, `Unknown` otherwise. A call without a call ID is never replayed.
+- The limit comes with the command: the domain knows no role files.
+- A result is stored only while its attempt runs. The handlers that end an attempt (`finish`, `claim`, `cancel`) delete its results; `SweepToolCallsCommand` removes what is left and records calls without an outcome as `UNKNOWN`.
 - A run that succeeded or found defects may carry a `RiskClaim`; a failed one claims nothing. The highest claim of a work item counts, also one of an earlier run.
 - `ModelCall` is not part of `Run`: usage is accepted whatever the state of the run, without its lock.
 - A run ends `SUCCEEDED`, `FAILED` or `DEFECTS_FOUND`. A run that found defects keeps its report and changes like one that succeeded.
@@ -39,4 +44,4 @@ The `Run` and `ModelCall` aggregates and their use cases: leases, attempts, toke
 
 ## Tests
 
-`./mvnw test -pl asf-agent-execution/asf-agent-execution-core -am` (`RunTest`, `FinishRunCommandHandlerTest`, `CancelRunsCommandHandlerTest`, `RecordModelCallCommandHandlerTest`).
+`./mvnw test -pl asf-agent-execution/asf-agent-execution-core -am` (`RunTest`, `FinishRunCommandHandlerTest`, `CancelRunsCommandHandlerTest`, `RecordModelCallCommandHandlerTest`, `AdmitToolCallCommandHandlerTest`, which also covers finishing, `SweepToolCallsCommandHandlerTest`).

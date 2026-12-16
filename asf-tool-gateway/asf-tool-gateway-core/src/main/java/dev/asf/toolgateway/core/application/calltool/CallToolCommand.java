@@ -7,18 +7,28 @@ import java.util.Map;
 import java.util.UUID;
 import org.albertsanso.commons.command.DomainCommand;
 
-/** Answers with {@link ToolResult}, also when the role may not use the tool. */
+/**
+ * Answers with {@link ToolResult}, also when the call is denied. {@code callId} is the ID that the model gave the
+ * call, or null.
+ */
 public class CallToolCommand extends DomainCommand {
 
     private final RunGrant grant;
     private final String tool;
     private final Map<String, Object> arguments;
 
-    public CallToolCommand(RunGrant grant, String tool, Map<String, Object> arguments) {
+    private final String callId;
+
+    public CallToolCommand(RunGrant grant, String tool, Map<String, Object> arguments, String callId) {
         super(ZonedDateTime.now(), UUID.randomUUID().toString());
         this.grant = grant;
         this.tool = tool;
         this.arguments = arguments;
+        this.callId = callId;
+    }
+
+    public String callId() {
+        return callId;
     }
 
     public RunGrant grant() {

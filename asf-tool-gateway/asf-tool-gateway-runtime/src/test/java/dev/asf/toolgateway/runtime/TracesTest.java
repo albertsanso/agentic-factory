@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.sun.net.httpserver.HttpServer;
 import dev.asf.agentexecution.api.RunGrant;
+import dev.asf.agentexecution.api.ToolCallAnswer;
 import dev.asf.execution.api.CommandResult;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.observability.Telemetry;
@@ -85,9 +86,17 @@ class TracesTest {
                 var path = exchange.getRequestURI().getPath();
                 CALLS.add(path + " " + exchange.getRequestHeaders().getFirst("traceparent") + " "
                         + exchange.getRequestHeaders().getFirst("baggage"));
-                var answer = path.equals("/run-grants")
-                        ? new RunGrant(new RunId(UUID.randomUUID()), 1, "coder", "demo", null, true)
-                        : new CommandResult(0, "secret-content", "", false, false);
+                if (path.endsWith("/outcome")) {
+                    exchange.sendResponseHeaders(204, -1);
+                    exchange.close();
+                    return;
+                }
+                Object answer = new CommandResult(0, "secret-content", "", false, false);
+                if (path.equals("/run-grants")) {
+                    answer = new RunGrant(new RunId(UUID.randomUUID()), 1, "coder", "demo", null, true);
+                } else if (path.endsWith("/tool-calls")) {
+                    answer = ToolCallAnswer.admitted(UUID.randomUUID());
+                }
                 var body = JSON.writeValueAsBytes(answer);
                 exchange.getResponseHeaders().add("Content-Type", "application/json");
                 exchange.sendResponseHeaders(200, body.length);

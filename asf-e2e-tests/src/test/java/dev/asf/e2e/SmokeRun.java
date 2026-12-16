@@ -64,7 +64,13 @@ final class SmokeRun {
                 var factory = new Factory(
                         proxy.url(),
                         directory,
-                        repository -> demo[0] = DemoRepository.createIn(repository),
+                        repository -> {
+                            var created = DemoRepository.createIn(repository);
+                            // The factory asks for "demo" first, then for a copy for "pr", whose commit can differ.
+                            if (demo[0] == null) {
+                                demo[0] = created;
+                            }
+                        },
                         apiKey,
                         Map.of(
                                 // The default lease, so that a slow answer does not start a second, billed attempt.

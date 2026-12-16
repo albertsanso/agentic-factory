@@ -7,6 +7,7 @@ import dev.asf.agentexecution.core.domain.model.RunChanges;
 import dev.asf.agentexecution.core.domain.model.RunOutcome;
 import dev.asf.agentexecution.core.domain.port.RunRepository;
 import dev.asf.agentexecution.core.domain.port.RunTimeline;
+import dev.asf.agentexecution.core.domain.port.ToolCallRepository;
 import dev.asf.execution.api.SandboxApi;
 import dev.asf.execution.api.SandboxException;
 import dev.asf.execution.api.SandboxException.Reason;
@@ -29,19 +30,23 @@ public class FinishRunCommandHandler extends DomainCommandHandler<FinishRunComma
     private final SandboxApi sandboxes;
     private final SandboxCleaner cleaner;
 
+    private final ToolCallRepository toolCalls;
     private final RunTimeline timeline;
     private final Clock clock;
 
-    public FinishRunCommandHandler(RunRepository repository, SandboxApi sandboxes, SandboxCleaner cleaner) {
-        this(repository, sandboxes, cleaner, RunTimeline.NONE, Clock.systemUTC());
+    public FinishRunCommandHandler(
+            RunRepository repository, ToolCallRepository toolCalls, SandboxApi sandboxes, SandboxCleaner cleaner) {
+        this(repository, toolCalls, sandboxes, cleaner, RunTimeline.NONE, Clock.systemUTC());
     }
 
     public FinishRunCommandHandler(
             RunRepository repository,
+            ToolCallRepository toolCalls,
             SandboxApi sandboxes,
             SandboxCleaner cleaner,
             RunTimeline timeline,
             Clock clock) {
+        this.toolCalls = toolCalls;
         this.timeline = timeline;
         this.clock = clock;
         this.repository = repository;
@@ -64,6 +69,7 @@ public class FinishRunCommandHandler extends DomainCommandHandler<FinishRunComma
                 held.get(), RunTimeline.Step.REPORT, () -> end(held.get(), attempt, outcome));
         // Empty if the claim ended since it was checked; then whoever ended it has told.
         ended.ifPresent(run -> {
+            toolCalls.deleteResults(run.id(), attempt);
             var now = clock.instant();
             timeline.attemptEnded(run, attempt, run.claimedAt(), now, outcome(run));
             timeline.runEnded(run, now);

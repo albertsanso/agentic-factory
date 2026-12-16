@@ -1,5 +1,6 @@
 package dev.asf.agentexecution.core.application.finishrun;
 
+import dev.asf.agentexecution.core.FakeToolCalls;
 import dev.asf.agentexecution.core.SandboxCleaner;
 import dev.asf.agentexecution.core.domain.model.RiskClaim;
 import dev.asf.agentexecution.core.domain.model.Run;
@@ -41,8 +42,9 @@ class FinishRunCommandHandlerTest {
 
     private final FakeRepository repository = new FakeRepository();
     private final FakeSandboxes sandboxes = new FakeSandboxes();
+    private final FakeToolCalls toolCalls = new FakeToolCalls();
     private final FinishRunCommandHandler handler =
-            new FinishRunCommandHandler(repository, sandboxes, new SandboxCleaner(sandboxes));
+            new FinishRunCommandHandler(repository, toolCalls, sandboxes, new SandboxCleaner(sandboxes));
 
     @Test
     void storesTheChangesAndDestroysTheSandbox() {
@@ -53,6 +55,7 @@ class FinishRunCommandHandlerTest {
         assertEquals(SUCCESS, repository.run.result());
         assertEquals(new RunChanges("abc", "diff"), repository.run.changes());
         assertTrue(sandboxes.destroyed);
+        assertEquals(List.of(RUN.value() + "/1"), toolCalls.deleted);
     }
 
     @Test
@@ -114,6 +117,7 @@ class FinishRunCommandHandlerTest {
 
         assertNull(repository.run.result());
         assertFalse(sandboxes.destroyed);
+        assertEquals(List.of(), toolCalls.deleted);
     }
 
     private static class FakeSandboxes implements SandboxApi {

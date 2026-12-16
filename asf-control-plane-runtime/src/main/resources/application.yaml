@@ -57,6 +57,9 @@ asf:
     # Delivered events are removed this long after their delivery. Others are never removed.
     retention: ${ASF_OUTBOX_RETENTION:30d}
     cleanup-interval: 1h
+  # Tool calls of attempts that ended are tidied this often: those without an outcome are recorded as unknown.
+  tool-calls:
+    sweep-interval: 1m
   # Pull requests: only for repositories with github in config/repositories.yaml.
   github:
     # The GitHub App of the factory, and its private key (PEM). Both are needed once a repository has github.

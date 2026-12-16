@@ -7,6 +7,7 @@ HTTP side of the run interfaces, plus the patch download and the usage report.
 - `RunController`: `/runs/claim`, lease, `succeeded`, `failed`, `defects-found`
 - `RunAccessController`: `POST /run-grants`, workspace
 - `ModelCallController`: `PUT /runs/{id}/model-calls/{callId}`
+- `ToolCallController`: `POST /runs/{id}/attempts/{attempt}/tool-calls`, `PUT .../tool-calls/{toolCallId}/outcome`
 - `UsageController`: `GET /work-items/{id}/usage`
 - `ChangesController`: `GET /work-items/{id}/changes` with `X-Base-Commit` and `X-Change-Digest`; change delivery pushes this same change
 - `Contract`: translates answers to the types in `api`
@@ -14,7 +15,7 @@ HTTP side of the run interfaces, plus the patch download and the usage report.
 ## Rules
 
 - Reaches the domain only by pushing commands and queries; translates its answers to the types in `api`.
-- A lost claim answers 409, nothing to do answers 204, usage of an unknown run 404.
+- A lost claim answers 409, nothing to do answers 204, usage or a tool call of an unknown run 404, as does the outcome of an unknown call.
 - Tokens travel in the request body, never in the URL.
 - Change these paths together with `asf-agent-execution-client`.
 

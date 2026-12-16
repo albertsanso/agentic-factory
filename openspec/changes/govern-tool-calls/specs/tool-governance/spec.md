@@ -8,30 +8,64 @@ Controls and records what agents do through tools, beyond which tools they can s
 
 ### Requirement: Tool calls are rate limited
 
-The system SHALL limit the number of tool calls per run, and SHALL report a refused call to the agent as an error.
+The system SHALL limit the number of tool calls per run attempt, by a limit that is part of each role's configuration, and SHALL report a refused call to the agent as an error. Denied calls count towards the limit.
 
 #### Scenario: Limit reached
 
-- **WHEN** a run exceeds its limit of tool calls
+- **WHEN** a run attempt exceeds its limit of tool calls
 - **THEN** further calls return an error that states the limit, and nothing is executed
+
+#### Scenario: New attempt
+
+- **WHEN** an attempt that reached its limit fails and the run starts another attempt
+- **THEN** the new attempt may make calls up to the limit again
 
 ### Requirement: Policy covers arguments
 
-The system SHALL evaluate the role, the tool and its arguments before it executes a call.
+The system SHALL evaluate the role, the tool and its arguments before it executes a call, by rules that are part of each role's configuration. A rule that names an unknown tool or argument SHALL stop the system from starting.
 
-#### Scenario: Protected path
+#### Scenario: Argument matches a rule
 
-- **WHEN** an agent writes to a path that is protected for its role
-- **THEN** the call is denied with a reason and the file is unchanged
+- **WHEN** an agent calls a tool with an argument that a rule of its role denies
+- **THEN** the call is denied with a reason that names the rule, and nothing is executed
+
+#### Scenario: Path written in another form
+
+- **WHEN** a rule denies a path and an agent passes the same path with `./` or `..` segments
+- **THEN** the call is denied
+
+#### Scenario: No rules
+
+- **WHEN** a role has no argument rules
+- **THEN** its calls are decided by its list of tools and its limit only
 
 ### Requirement: Repeated calls have one effect
 
-The system SHALL execute a call with external side effects once per idempotency key.
+The system SHALL execute a call at most once per idempotency key within a run attempt. The key is the ID that the model gave the call.
 
 #### Scenario: Same key twice
 
-- **WHEN** a call is repeated with the same key
-- **THEN** the first result is returned and the action is not repeated
+- **WHEN** a finished call is repeated with the same key
+- **THEN** the first result is returned, the action is not repeated, and the repeat does not count towards the limit
+
+#### Scenario: Outcome unknown
+
+- **WHEN** a call is repeated with the key of a call that was admitted but whose outcome was never reported
+- **THEN** the agent gets an error saying that the outcome is unknown, and the action is not repeated
+
+#### Scenario: No key
+
+- **WHEN** a call arrives without a key
+- **THEN** it is executed, counted and recorded, and never returned to a later call
+
+### Requirement: Calls wait for the control plane
+
+The system SHALL execute a call only after it has been admitted and counted by the control plane.
+
+#### Scenario: Control plane unreachable
+
+- **WHEN** the control plane cannot be reached to admit a call
+- **THEN** nothing is executed, and the worker reports no result, as when it loses the tools during its work: the run goes to another attempt
 
 ### Requirement: Tool output is marked untrusted
 
@@ -42,11 +76,31 @@ The system SHALL mark content from tools so that the agent can tell it from inst
 - **WHEN** a file tells the agent to ignore its task
 - **THEN** the content reaches the model inside an untrusted marker that the file cannot close
 
+#### Scenario: Output tries to close the marker
+
+- **WHEN** a command prints text that looks like the end of a marker
+- **THEN** the marker of that call does not end there, because its closing tag holds a random value the output cannot know
+
 ### Requirement: Every call is recorded
 
-The system SHALL record each call with its run, tool, decision, duration and outcome, and SHALL NOT record secrets.
+The system SHALL record each call with its run, attempt, tool, decision and reason, duration, outcome, and the sizes and hashes of its arguments and result, and SHALL NOT record the content of arguments or results.
 
 #### Scenario: Denied call
 
 - **WHEN** the policy denies a call
 - **THEN** a record with the reason exists
+
+#### Scenario: File content written
+
+- **WHEN** an agent writes a file
+- **THEN** the record holds the size and hash of the arguments, not the content of the file
+
+#### Scenario: Outcome never reported
+
+- **WHEN** an attempt ends with a call that was admitted but whose outcome was never reported
+- **THEN** the call is recorded with the outcome `unknown`
+
+#### Scenario: Outcome reported twice
+
+- **WHEN** the outcome of a call is reported more than once
+- **THEN** the call is recorded once
