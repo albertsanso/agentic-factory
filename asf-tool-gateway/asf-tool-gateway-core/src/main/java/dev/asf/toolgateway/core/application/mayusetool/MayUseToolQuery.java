@@ -5,7 +5,7 @@ import java.time.ZonedDateTime;
 import java.util.UUID;
 import org.albertsanso.commons.query.DomainQuery;
 
-/** Answers with whether the role of the run may use the tool. */
+/** Answers with whether the run may use the tool. */
 public class MayUseToolQuery extends DomainQuery {
 
     private final RunGrant grant;

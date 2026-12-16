@@ -1,0 +1,175 @@
+package dev.asf.agentexecution.core.application.publishagentversions;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.asf.agentexecution.core.AgentCatalogue;
+import dev.asf.agentexecution.core.DeclaredAgent;
+import dev.asf.agentexecution.core.domain.model.AgentRule;
+import dev.asf.agentexecution.core.domain.model.AgentVersion;
+import dev.asf.agentexecution.core.domain.model.AgentVersionNumber;
+import dev.asf.agentexecution.core.domain.port.AgentVersionRepository;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import org.junit.jupiter.api.Test;
+
+class PublishAgentVersionsCommandHandlerTest {
+
+    private static final Map<String, Object> SETTINGS = Map.of("model", "claude", "tools", List.of("write_file"));
+
+    private static final Set<String> PRICED = Set.of("claude");
+
+    private final List<AgentVersion> published = new ArrayList<>();
+
+    private final AgentVersionRepository repository = new AgentVersionRepository() {
+        @Override
+        public Optional<AgentVersion> find(String role, AgentVersionNumber number) {
+            return published.stream()
+                    .filter(version -> version.role().equals(role) && version.number().equals(number))
+                    .findFirst();
+        }
+
+        @Override
+        public void add(List<AgentVersion> versions) {
+            published.addAll(versions);
+        }
+    };
+
+    private final PublishAgentVersionsCommandHandler handler = new PublishAgentVersionsCommandHandler(repository, PRICED);
+
+    @Test
+    void publishesWithTheDefaultLimitAndEffort() {
+        assertTrue(publish(agent("coder", "1.0.0", SETTINGS)).isSuccess());
+
+        var version = published.getFirst();
+        assertEquals(500, version.callLimit());
+        assertEquals("high", version.effort());
+        assertEquals(List.of("write_file"), version.tools());
+        assertEquals("You code.", version.prompt());
+    }
+
+    @Test
+    void readsTheLimitAndTheRules() {
+        publish(agent("coder", "1.0.0", Map.of(
+                "model", "claude",
+                "effort", "low",
+                "tools", List.of("write_file"),
+                "limits", Map.of("calls", 3),
+                "rules", List.of(rule("write_file", "path", List.of(".github/**"))))));
+
+        var version = published.getFirst();
+        assertEquals("low", version.effort());
+        assertEquals(3, version.callLimit());
+        assertEquals(List.of(new AgentRule("write_file", "path", List.of(".github/**"))), version.rules());
+    }
+
+    @Test
+    void comparesVersionsByNumber() {
+        var catalogue = new AgentCatalogue(
+                List.of(agent("coder", "1.9.0", SETTINGS), agent("coder", "1.10.0", SETTINGS)), PRICED);
+
+        assertEquals(Optional.of(new AgentVersionNumber(1, 10, 0)), catalogue.highest("coder"));
+        assertEquals(Optional.empty(), catalogue.highest("tester"));
+    }
+
+    @Test
+    void publishesNothingOfInvalidDefinitions() {
+        var rules = List.of(
+                rule("write_file", "pth", List.of("a")),
+                rule("wrte_file", "path", List.of("a")),
+                rule("write_file", "path", List.of()),
+                rule("write_file", "path", List.of(" ")),
+                Map.of("tool", "write_file", "deny", List.of("a")),
+                Map.of("tool", "write_file", "argument", "path", "denny", List.of("a")));
+        var settings = new ArrayList<Object>(List.of(
+                Map.of("model", "claude", "tools", List.of("wrte_file")),
+                Map.of("tools", List.of("write_file")),
+                Map.of("model", " ", "tools", List.of()),
+                Map.of("model", "claude"),
+                Map.of("model", "claude", "tools", List.of(), "temperature", 1),
+                Map.of("model", "claude", "tools", List.of(), "effort", "huge"),
+                Map.of("model", "claude", "tools", List.of(), "limits", Map.of("calls", 0)),
+                Map.of("model", "claude", "tools", List.of(), "limits", Map.of("calls", "many")),
+                "model: claude"));
+        rules.forEach(rule -> settings.add(
+                Map.of("model", "claude", "tools", List.of("write_file"), "rules", List.of(rule))));
+        var invalid = new ArrayList<DeclaredAgent>();
+        settings.forEach(setting -> invalid.add(agent("tester", "1.0.0", setting)));
+        invalid.add(agent("tester", "1.0.0", null));
+        invalid.add(new DeclaredAgent("agents/tester/1.0.0", "tester", "1.0.0", SETTINGS, null, "hash"));
+        invalid.add(agent("tester", "1.0", SETTINGS));
+        invalid.add(agent("tester", "01.0.0", SETTINGS));
+        invalid.add(agent("Tester", "1.0.0", SETTINGS));
+
+        for (var definition : invalid) {
+            var response = publish(agent("coder", "1.0.0", SETTINGS), definition);
+
+            assertFalse(response.isSuccess(), definition.toString());
+            assertTrue(response.getResponse().toString().startsWith(definition.folder() + ": "),
+                    response.getResponse().toString());
+        }
+        assertEquals(List.of(), published);
+    }
+
+    @Test
+    void namesTheUnknownToolAndArgument() {
+        assertTrue(publish(agent("coder", "1.0.0", Map.of("model", "claude", "tools", List.of("deploy"))))
+                .getResponse().toString().contains("'deploy'"));
+        var response = publish(agent("coder", "1.0.0", Map.of(
+                "model", "claude",
+                "tools", List.of("write_file"),
+                "rules", List.of(rule("write_file", "pth", List.of("a"))))));
+        assertTrue(response.getResponse().toString().contains("'write_file' has no argument 'pth'"));
+    }
+
+    @Test
+    void refusesAModelWithoutAPrice() {
+        var response = publish(
+                agent("coder", "1.0.0", SETTINGS),
+                agent("tester", "1.0.0", Map.of("model", "claude-unpriced", "tools", List.of())));
+
+        assertFalse(response.isSuccess());
+        assertEquals(
+                "agents/tester/1.0.0: There is no price for the model 'claude-unpriced'", response.getResponse());
+        assertEquals(List.of(), published);
+    }
+
+    @Test
+    void refusesChangedContentOfAPublishedVersionAndPublishesAnUnchangedOneOnce() {
+        publish(agent("coder", "1.0.0", SETTINGS));
+
+        var unchanged = publish(agent("coder", "1.0.0", SETTINGS));
+
+        assertEquals(0, unchanged.getResponse());
+        var changed = publish(
+                new DeclaredAgent("agents/tester/1.0.0", "tester", "1.0.0", SETTINGS, "You test.", "hash"),
+                new DeclaredAgent("agents/coder/1.0.0", "coder", "1.0.0", SETTINGS, "You code well.", "other"));
+        assertFalse(changed.isSuccess());
+        assertEquals(
+                "coder@1.0.0 is published with other content. A change needs a new version.",
+                changed.getResponse());
+        assertEquals(1, published.size());
+    }
+
+    private org.albertsanso.commons.command.DomainCommandResponse publish(DeclaredAgent... definitions) {
+        return handler.handle(new PublishAgentVersionsCommand(List.of(definitions)));
+    }
+
+    private static DeclaredAgent agent(String role, String version, Object settings) {
+        return new DeclaredAgent(
+                "agents/" + role + "/" + version, role, version, settings, "You code.", "hash");
+    }
+
+    private static Map<String, Object> rule(String tool, String argument, List<String> deny) {
+        var rule = new LinkedHashMap<String, Object>();
+        rule.put("tool", tool);
+        rule.put("argument", argument);
+        rule.put("deny", deny);
+        return rule;
+    }
+}

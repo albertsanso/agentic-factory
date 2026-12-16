@@ -9,6 +9,7 @@ record UsageRow(
         UUID runId,
         String stage,
         String agentRole,
+        String agentVersion,
         RunStatus status,
         int attempt,
         UUID callId,

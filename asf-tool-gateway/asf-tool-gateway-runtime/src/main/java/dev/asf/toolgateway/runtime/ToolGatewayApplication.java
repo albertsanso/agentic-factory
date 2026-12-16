@@ -13,6 +13,7 @@ import dev.asf.platform.security.ServiceName;
 import dev.asf.platform.security.TokenIssuer;
 import dev.asf.toolgateway.adapter.sandbox.SandboxTools;
 import dev.asf.toolgateway.adapter.sandbox.Workspace;
+import dev.asf.toolgateway.api.ToolCatalogue;
 import dev.asf.toolgateway.core.ToolGateway;
 import dev.asf.toolgateway.core.application.calltool.CallToolCommandHandler;
 import dev.asf.toolgateway.core.application.listtools.ListToolsQueryHandler;
@@ -22,7 +23,6 @@ import dev.asf.toolgateway.mcp.McpEndpoint;
 import io.micrometer.observation.ObservationRegistry;
 import jakarta.servlet.Filter;
 import jakarta.servlet.http.HttpServlet;
-import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.nio.file.Path;
@@ -79,10 +79,8 @@ public class ToolGatewayApplication {
             ToolCallLedger ledger,
             TokenIssuer identity,
             @Value("${asf.execution-url}") URI url,
-            @Value("${asf.agents-dir}") Path agentsDir,
             Spans spans,
-            ObservationRegistry observations)
-            throws IOException {
+            ObservationRegistry observations) {
         // Longer than the slowest command and the first download of a sandbox image.
         var sandboxes = new HttpSandboxClient(
                 http(url, Duration.ofMinutes(25), identity, ServiceName.EXECUTION, observations));
@@ -90,7 +88,7 @@ public class ToolGatewayApplication {
                 new SandboxTools(new Workspace(runs, sandboxes)).all().stream()
                         .<Tool>map(tool -> new TracedTool(tool, spans))
                         .toList(),
-                ToolPolicyFiles.read(agentsDir),
+                ToolCatalogue.ARGUMENTS,
                 ledger);
     }
 

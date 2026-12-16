@@ -11,6 +11,7 @@
   <packaging>pom</packaging>
 
   <modules>
+    <module>asf-tool-gateway-api</module>
     <module>asf-tool-gateway-core</module>
     <module>asf-tool-gateway-mcp-server</module>
     <module>asf-tool-gateway-adapter-sandbox</module>

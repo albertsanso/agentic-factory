@@ -16,7 +16,6 @@ import dev.asf.platform.security.TokenIssuer;
 import io.micrometer.observation.ObservationRegistry;
 import io.opentelemetry.api.OpenTelemetry;
 import jakarta.servlet.Filter;
-import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.nio.file.Path;
@@ -65,8 +64,7 @@ public class AgentWorkerApplication {
             TokenIssuer identity,
             Spans spans,
             OpenTelemetry telemetry,
-            ObservationRegistry observations)
-            throws IOException {
+            ObservationRegistry observations) {
         var executor = Executors.newVirtualThreadPerTaskExecutor();
         var runs = new HttpRunQueue(
                 http(properties.controlPlaneUrl(), Duration.ofMinutes(5), identity, ServiceName.CONTROL_PLANE, observations));
@@ -80,7 +78,6 @@ public class AgentWorkerApplication {
                 spans);
         var agent = new Agent(
                 llm,
-                new PromptDirectory(Path.of(properties.agentsDir())),
                 new TracedToolbox(
                         new McpToolbox(
                                 properties.toolGatewayUrl(), properties.toolTimeout(), telemetry.getPropagators()),

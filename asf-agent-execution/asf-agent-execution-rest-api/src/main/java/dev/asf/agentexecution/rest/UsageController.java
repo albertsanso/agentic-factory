@@ -12,7 +12,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
 
-/** What the model calls of a work item used and cost. */
+/** What the model calls of a work item used and cost, and the agent versions that did its work. */
 @RestController
 public class UsageController {
 
@@ -37,6 +37,9 @@ public class UsageController {
                         total.costUsd(),
                         total.costComplete(),
                         total.models()),
+                report.agents().stream()
+                        .map(pin -> new Agent(pin.role(), pin.version().toString()))
+                        .toList(),
                 report.runs().stream().map(UsageController::run).toList());
     }
 
@@ -46,6 +49,7 @@ public class UsageController {
                 run.runId().value(),
                 run.stage(),
                 run.agentRole(),
+                run.agentVersion().toString(),
                 run.status().name(),
                 run.attempts(),
                 figures.calls(),
@@ -58,7 +62,10 @@ public class UsageController {
                 figures.models());
     }
 
-    public record UsageResponse(Total total, List<Run> runs) {}
+    public record UsageResponse(Total total, List<Agent> agents, List<Run> runs) {}
+
+    /** The version of a role that the work item uses. */
+    public record Agent(String role, String version) {}
 
     public record Total(
             int calls,
@@ -74,6 +81,7 @@ public class UsageController {
             UUID runId,
             String stage,
             String agentRole,
+            String agentVersion,
             String status,
             int attempts,
             int calls,

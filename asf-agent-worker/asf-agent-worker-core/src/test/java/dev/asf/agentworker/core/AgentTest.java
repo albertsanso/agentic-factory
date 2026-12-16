@@ -20,7 +20,6 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
@@ -40,7 +39,6 @@ class AgentTest {
                 requests.add(request);
                 return answers.remove();
             },
-            role -> role.equals("tester") ? Optional.of("You test.") : Optional.empty(),
             toolbox,
             new AgentLimits(4, 1, Duration.ofMillis(1)));
 
@@ -54,6 +52,16 @@ class AgentTest {
         var prompt = requests.getFirst().conversation().getFirst().user();
         assertTrue(prompt.contains("Add a health endpoint"));
         assertTrue(prompt.contains("class Health {}"));
+    }
+
+    @Test
+    void sendsThePromptOfTheClaimToTheModel() {
+        answers.add(completed("""
+                {"outcome": "done", "summary": "s", "output": "o"}"""));
+
+        perform(run("tester"));
+
+        assertTrue(requests.getFirst().system().startsWith("You test."));
     }
 
     @Test
@@ -170,7 +178,7 @@ class AgentTest {
     }
 
     @Test
-    void failsForAnUnknownRoleWithoutCallingTheModel() {
+    void failsWithoutAPromptAndWithoutCallingTheModel() {
         assertInstanceOf(RunResult.Failed.class, perform(run("architect")));
         assertTrue(requests.isEmpty());
     }
@@ -243,7 +251,8 @@ class AgentTest {
     }
 
     private static ClaimedRun run(String role, StageOutput... previous) {
-        var task = new AgentTask(new WorkItemId(UUID.randomUUID()), "test", role, "demo", "Add a health endpoint");
+        var task = new AgentTask(new WorkItemId(UUID.randomUUID()), "test", role, "demo", "Add a health endpoint",
+                role.equals("tester") ? "You test." : null);
         return new ClaimedRun(
                 new RunId(UUID.randomUUID()),
                 1,

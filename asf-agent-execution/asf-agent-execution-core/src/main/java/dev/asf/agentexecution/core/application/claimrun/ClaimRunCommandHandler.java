@@ -5,6 +5,7 @@ import dev.asf.agentexecution.core.RunToken;
 import dev.asf.agentexecution.core.SandboxCleaner;
 import dev.asf.agentexecution.core.domain.model.AttemptOutcome;
 import dev.asf.agentexecution.core.domain.model.Run;
+import dev.asf.agentexecution.core.domain.port.AgentVersionRepository;
 import dev.asf.agentexecution.core.domain.port.RunRepository;
 import dev.asf.agentexecution.core.domain.port.RunTimeline;
 import dev.asf.agentexecution.core.domain.port.ToolCallRepository;
@@ -24,27 +25,31 @@ public class ClaimRunCommandHandler extends DomainCommandHandler<ClaimRunCommand
     private final Duration lease;
     private final int maxAttempts;
 
+    private final AgentVersionRepository agents;
     private final ToolCallRepository toolCalls;
     private final RunTimeline timeline;
 
     public ClaimRunCommandHandler(
             RunRepository repository,
+            AgentVersionRepository agents,
             ToolCallRepository toolCalls,
             SandboxCleaner sandboxes,
             Clock clock,
             Duration lease,
             int maxAttempts) {
-        this(repository, toolCalls, sandboxes, clock, lease, maxAttempts, RunTimeline.NONE);
+        this(repository, agents, toolCalls, sandboxes, clock, lease, maxAttempts, RunTimeline.NONE);
     }
 
     public ClaimRunCommandHandler(
             RunRepository repository,
+            AgentVersionRepository agents,
             ToolCallRepository toolCalls,
             SandboxCleaner sandboxes,
             Clock clock,
             Duration lease,
             int maxAttempts,
             RunTimeline timeline) {
+        this.agents = agents;
         this.toolCalls = toolCalls;
         this.timeline = timeline;
         this.repository = repository;
@@ -90,8 +95,13 @@ public class ClaimRunCommandHandler extends DomainCommandHandler<ClaimRunCommand
         if (run.attempt() > 1) {
             sandboxes.destroy(new SandboxId(run.id(), run.attempt() - 1));
         }
+        var prompt = agents.find(run.task().agentRole(), run.agentVersion())
+                .orElseThrow(() -> new IllegalStateException("No published version %s of the agent role '%s'"
+                        .formatted(run.agentVersion(), run.task().agentRole())))
+                .prompt();
         return new RunClaim(
-                run.id(), run.attempt(), token, run.task(), repository.outputs(run.task().workItemId()), lease);
+                run.id(), run.attempt(), token, run.task(), prompt, repository.outputs(run.task().workItemId()),
+                lease);
     }
 
     /** An attempt whose lease ran out, as it was before the run changed. */

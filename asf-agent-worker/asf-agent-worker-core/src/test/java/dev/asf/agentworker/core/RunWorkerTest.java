@@ -139,7 +139,7 @@ class RunWorkerTest {
 
     /** Returns only when the agent's thread has ended too, as the executor waits for it. */
     private void work(LlmApi llm, Toolbox toolbox, Duration retryDelay) throws InterruptedException {
-        var agent = new Agent(llm, _ -> Optional.of("prompt"), toolbox, new AgentLimits(5, 1, retryDelay));
+        var agent = new Agent(llm, toolbox, new AgentLimits(5, 1, retryDelay));
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
             assertTrue(new RunWorker(queue, agent, executor).workOnce());
         }
@@ -161,7 +161,7 @@ class RunWorkerTest {
 
         @Override
         public Optional<ClaimedRun> claim() {
-            var task = new AgentTask(new WorkItemId(UUID.randomUUID()), "implement", "coder", "demo", "Do it");
+            var task = new AgentTask(new WorkItemId(UUID.randomUUID()), "implement", "coder", "demo", "Do it", "prompt");
             return Optional.of(
                     new ClaimedRun(new RunId(UUID.randomUUID()), 1, "token", task, List.of(), Duration.ofMillis(150)));
         }

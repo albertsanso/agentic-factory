@@ -3,3 +3,6 @@
 management:
   server:
     port: -1
+# Tests run in the directory of the module.
+asf:
+  model-prices-file: ../config/model-prices.yaml

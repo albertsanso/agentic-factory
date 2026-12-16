@@ -243,7 +243,7 @@ asf/
   asf-e2e-tests/
 
   config/                                       # not Maven: the factory's own configuration
-    agents/<role>/                              # agent.yaml, prompt/, tools.yaml, evals/
+    agents/<role>/<version>/                    # agent.yaml, prompt/, evals/
     workflows/                                  # simple, standard, regulated templates
     policies/                                   # Rego
   deploy/                                       # not Maven: Helm charts, IaC, environments
@@ -576,7 +576,7 @@ Every component of the overview has a home:
 | Intake and spec service | `asf-work-management-core` (`intake`); the Analyst agent drafts the spec |
 | Orchestrator | `asf-orchestrator-core`, `asf-orchestrator-dbos` |
 | Policy and gate engine | `asf-governance-core` (`policy`, `risk`, `gate`), `asf-governance-adapter-opa` |
-| Agent registry | `asf-agent-execution-core` (`registry`), `../../config/agents` |
+| Agent registry | `asf-agent-execution-core`, `../../config/agents` |
 | Budget and quota service | `asf-governance-core` (`budget`) |
 | Agent workers | `asf-agent-worker` |
 | LLM gateway | `asf-llm-gateway` |
@@ -601,7 +601,7 @@ Every component of the overview has a home:
 | --- | --- | --- |
 | One `domain/` for all entities | One `core` per context | A shared domain module would let any context use any entity, which removes the boundaries |
 | `control-plane/` split by component | Split by bounded context | Registry and runs, or policy and budgets, change together and share data |
-| `agents/<role>/` as code | `config/agents/<role>/` | Roles are data on top of one loop |
+| `agents/<role>/` as code | `config/agents/<role>/<version>/` | Roles are data on top of one loop |
 | `integrations/` with all vendors | Adapters inside the project that owns the port | A vendor change stays within one project |
 | `api/` with public REST and event schemas | `rest-api` and `api` per project, aggregated by the runtime | Contracts live next to their owner |
 
@@ -620,7 +620,7 @@ Some dependencies listed under [Dependencies between projects](#dependencies-bet
 
 ### First slice
 
-The first slice of phase 1 is implemented: 56 modules, packaged as five processes. An intent names a repository and goes through a Coder and a Tester agent, and through the approval of a person where the change is risky, to done. The agents read and change the code and run commands in a sandbox, and the result is a Git patch. For a repository on GitHub the approved change is also pushed to a branch and opened as a pull request, which the factory then follows until people merge or close it: failed checks, requested changes and conflicts go back to the agents. They reach Claude only through the LLM gateway, and the sandbox only through the tool gateway.
+The first slice of phase 1 is implemented: 57 modules, packaged as five processes. An intent names a repository and goes through a Coder and a Tester agent, and through the approval of a person where the change is risky, to done. The agents read and change the code and run commands in a sandbox, and the result is a Git patch. For a repository on GitHub the approved change is also pushed to a branch and opened as a pull request, which the factory then follows until people merge or close it: failed checks, requested changes and conflicts go back to the agents. They reach Claude only through the LLM gateway, and the sandbox only through the tool gateway.
 
 | Project | Modules present |
 | --- | --- |
@@ -632,7 +632,7 @@ The first slice of phase 1 is implemented: 56 modules, packaged as five processe
 | `asf-change-delivery` | api, core, adapter-api, persistence, rest-api, adapter-github; a pull request for an approved change |
 | `asf-orchestrator` | core, dbos |
 | `asf-llm-gateway` | api, core, rest-api, client, adapter-anthropic, runtime |
-| `asf-tool-gateway` | core, mcp-server, adapter-sandbox, runtime |
+| `asf-tool-gateway` | api, core, mcp-server, adapter-sandbox, runtime |
 | `asf-execution` | api, core, rest-api, client, adapter-docker, runtime |
 | `asf-agent-worker` | core, adapter-mcp, runtime |
 | `asf-control-plane-runtime` | Single module |
@@ -640,13 +640,13 @@ The first slice of phase 1 is implemented: 56 modules, packaged as five processe
 
 What is still simplified, to be replaced as phase 1 continues:
 
-- **The tool policy is small**, in `config/agents/<role>/tools.yaml`: an allow-list, a number of calls per run attempt and generic rules on arguments. Agent execution admits and records each call, without its content, and publishes `ToolInvoked`; there is no policy engine, no limit over time and no audit context that keeps what calls did.
+- **The tool policy is small**, part of each agent version in `config/agents`: an allow-list, a number of calls per run attempt and generic rules on arguments. Agent execution admits and records each call, without its content, and publishes `ToolInvoked`; there is no policy engine, no limit over time and no audit context that keeps what calls did.
 - **Containers share the kernel of the host.** They have no network, no privileges, a read-only system and fixed limits, but that is weaker than gVisor or Kata, which come with Kubernetes in phase 2.
 - **Sandboxes have no network at all.** The image of a repository must already hold its dependencies. An egress proxy with an allow-list can relax this later.
 - **Stages pass a report and a patch, both stored with the run.** The artifact store will replace this. A patch can be up to 5 MB and must be valid UTF-8, apart from binary files.
 - **Long conversations are not compacted.** A run ends after 100 model calls, or when the context window is full.
-- **The LLM gateway only forwards and meters.** It holds the credentials, sets the model and effort for all roles, and reports the usage and cost of each call, which agent execution stores with the run. Before each call it checks the budgets with governance. Redaction and caching are missing.
-- **Agent definitions are a prompt and a tool list**, in `config/agents/<role>/`. Model and versions per role come with the agent registry.
+- **The LLM gateway only forwards and meters.** It holds the credentials, sends each call to the model and effort of the agent version of its run, and reports the usage and cost of each call, which agent execution stores with the run. Before each call it checks the budgets with governance. Redaction and caching are missing.
+- **The agent registry is small.** Each version of a role is a folder `config/agents/<role>/<version>/` with a prompt and its model, effort, tools, limit and rules, which the control plane publishes at startup and hands to the other processes run by run. A work item keeps the versions it started with. New work always gets the highest version: there are no canaries, no evaluation before a promotion and no editing without a pull request.
 - **Identities are keys and tokens in files.** Each process signs its calls with its own key and API users have a token with the role `requester` or `operator` and, to decide at gates, the approver roles `code-owner` and `security`; every receiver refuses what its rules do not allow. All agent workers share one identity, any API user sees all work, keys and users are read at startup, and there is no sign-in with an identity provider. TLS is left to configuration; the processes listen only on the local machine by default.
 - **Only the Tester sends work back.** Defects it finds return to the Coder for at most 3 rounds. A person can answer or retry blocked work, which runs the blocked stage again, and who did so is not stored; decisions at gates are stored, with who made them.
 - **Budgets are in US dollars**, per work item and per run. There are no budgets per role or project, no limits on tokens or time, and nothing reacts to `BudgetExceeded`.

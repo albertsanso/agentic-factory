@@ -26,7 +26,6 @@ import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -80,14 +79,13 @@ class TracesTest {
         };
         var agent = new Agent(
                 new TracedLlmApi(_ -> answers.remove(), spans),
-                _ -> Optional.of("secret-system"),
                 new TracedToolbox(toolbox, spans),
                 new AgentLimits(4, 1, Duration.ofMillis(1)));
         var run = new ClaimedRun(
                 new RunId(UUID.randomUUID()),
                 2,
                 "secret-token",
-                new AgentTask(new WorkItemId(UUID.randomUUID()), "implement", "coder", "demo", "secret-prompt"),
+                new AgentTask(new WorkItemId(UUID.randomUUID()), "implement", "coder", "demo", "secret-prompt", "secret-system"),
                 List.of(),
                 Duration.ofMinutes(1));
 

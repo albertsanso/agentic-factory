@@ -34,7 +34,6 @@ class ReadinessTest {
     @DynamicPropertySource
     static void settings(DynamicPropertyRegistry registry) {
         registry.add("asf.service-key-file", () -> key().toString());
-        registry.add("asf.worker.agents-dir", () -> "../../config/agents");
         registry.add("asf.worker.control-plane-url", () -> url(CONTROL_PLANE));
     }
 

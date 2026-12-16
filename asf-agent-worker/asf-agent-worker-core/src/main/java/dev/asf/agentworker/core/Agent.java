@@ -5,7 +5,6 @@ import dev.asf.agentexecution.api.ClaimedRun;
 import dev.asf.agentexecution.api.RiskClaim;
 import dev.asf.agentexecution.api.RunResult;
 import dev.asf.agentworker.core.domain.model.AgentLimits;
-import dev.asf.agentworker.core.domain.port.AgentPrompts;
 import dev.asf.agentworker.core.domain.port.Toolbox;
 import dev.asf.llmgateway.api.Completion;
 import dev.asf.llmgateway.api.CompletionRequest;
@@ -64,14 +63,12 @@ public class Agent {
             """;
 
     private final LlmApi llm;
-    private final AgentPrompts prompts;
     private final Toolbox toolbox;
     private final AgentLimits limits;
     private final JsonMapper json = new JsonMapper();
 
-    public Agent(LlmApi llm, AgentPrompts prompts, Toolbox toolbox, AgentLimits limits) {
+    public Agent(LlmApi llm, Toolbox toolbox, AgentLimits limits) {
         this.llm = llm;
-        this.prompts = prompts;
         this.toolbox = toolbox;
         this.limits = limits;
     }
@@ -83,13 +80,14 @@ public class Agent {
      * @throws ToolsUnavailableException if the tools are lost after the agent started, and with them the work in\n     *     the sandbox
      */
     public RunResult perform(ClaimedRun run) throws InterruptedException {
-        var role = run.task().agentRole();
-        var system = prompts.forRole(role);
-        if (system.isEmpty()) {
-            return new RunResult.Failed("No prompt is configured for agent role '%s'".formatted(role));
+        // Of the agent version of the run; the worker has none of its own.
+        var system = run.task().prompt();
+        if (system == null || system.isBlank()) {
+            return new RunResult.Failed("The claim of the run holds no prompt for agent role '%s'"
+                    .formatted(run.task().agentRole()));
         }
         try (var tools = open(run)) {
-            return converse(run, system.get() + RULES, tools);
+            return converse(run, system + RULES, tools);
         } catch (LlmException e) {
             if (e.isRetryable()) {
                 throw e;

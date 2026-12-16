@@ -1,6 +1,6 @@
 # asf-tool-gateway-core
 
-Tool registry, role policy, and the way of each call through the ledger.
+Tool registry, the policy of a run, and the way of each call through the ledger.
 
 ## Contents
 
@@ -9,15 +9,16 @@ Tool registry, role policy, and the way of each call through the ledger.
 - `ToolGateway`: checks, has the call admitted, calls, reports and marks the output; used only by the handlers
 - `CanonicalJson`: arguments with sorted keys, for their digest
 - `Tool`: outbound port, in package `domain.port`
-- `ToolPolicy`: per role the allow-list of tools, the calls that an attempt may make (500 if unset) and the rules on arguments
+- `ToolPolicy`: of one run, as its `RunGrant` says: the allow-list of tools, the calls that an attempt may make and the rules on arguments
 
 ## Rules
 
 - A new handler must be registered in `ToolGatewayApplication`.
-- A role may use only listed tools; a policy that names an unknown tool, or a rule with an unknown tool or argument, fails at startup.
+- A run may use only the tools of its grant; the gateway has no agent settings of its own.
+- `ToolGateway` is given the catalogue (`ToolCatalogue`, by the runtime, as the core does not depend on its own `-api`) and does not start if its tools differ from it in a name or an argument. Definitions are checked against the same catalogue when the control plane publishes them.
 - No tool runs before `ToolCallLedger.admit` answered `ADMITTED`. If admit throws, the call throws. The gateway also asks for a call that it denies itself, so that it is recorded and counted.
 - Reporting the end of a call is tried three times and never fails the call: the tool has run.
-- What a tool says, errors and replayed results included, is wrapped in `<tool-output-{nonce}>` with 128 random bits per call. What the gateway says itself is not wrapped. The prompts of the roles say what the marker means.
+- What a tool says, errors and replayed results included, is wrapped in `<tool-output-{nonce}>` with 128 random bits per call. What the gateway says itself is not wrapped. The prompts of the agents say what the marker means.
 - A rule matches the value as given and as a path relative to `/workspace/repo`. It does not protect files from `run_command`; risk tiers do.
 - The reason of a denial names the rule, never the value: it is recorded.
 - Return `ToolResult.error` for mistakes the agent can correct. Throw only when the run cannot continue.
@@ -25,7 +26,7 @@ Tool registry, role policy, and the way of each call through the ledger.
 ## Dependencies
 
 - Uses: `asf-agent-execution-api`, `commons-core`
-- Used by: `asf-tool-gateway-adapter-sandbox`, `asf-tool-gateway-mcp-server`
+- Used by: `asf-tool-gateway-adapter-sandbox`, `asf-tool-gateway-mcp-server`, `asf-tool-gateway-runtime`
 
 ## Tests
 

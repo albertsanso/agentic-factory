@@ -1,6 +1,7 @@
-# Prices of the models, in US dollars per million tokens. The LLM gateway reads them at startup and computes
+# Prices of the models, in US dollars per million tokens. The control plane publishes no agent version whose
+# model is not listed here. The LLM gateway reads the prices at startup and computes
 # the cost of each call with them; a new price does not change the cost of earlier calls.
-# The model in ASF_LLM_MODEL must be listed. List also the models that the API may fall back to: the usage of
+# The model of every agent version must be listed. List also the models that the API may fall back to: the usage of
 # a model that is not listed is stored without a cost.
 # Source: https://platform.claude.com/docs/en/about-claude/pricing, checked on 2026-12-14.
 models:

@@ -9,22 +9,22 @@ import org.albertsanso.commons.command.DomainCommandHandler;
 import org.albertsanso.commons.command.DomainCommandResponse;
 
 /**
- * Refuses a call of a run without budget, chooses the model and records what the call used. All requests share one route until
- * routing by role is added.
+ * Refuses a call of a run without budget, sends it to the model of the run's agent version and records what the
+ * call used. The output limit is the same for every run: it protects the gateway.
  */
 public class CompleteConversationCommandHandler extends DomainCommandHandler<CompleteConversationCommand> {
 
     private final ModelProvider provider;
-    private final ModelRoute route;
+    private final int maxOutputTokens;
 
     private final UsageRecorder usage;
 
     private final RunAllowance allowance;
 
     public CompleteConversationCommandHandler(
-            ModelProvider provider, ModelRoute route, UsageRecorder usage, RunAllowance allowance) {
+            ModelProvider provider, int maxOutputTokens, UsageRecorder usage, RunAllowance allowance) {
         this.provider = provider;
-        this.route = route;
+        this.maxOutputTokens = maxOutputTokens;
         this.usage = usage;
         this.allowance = allowance;
     }
@@ -32,7 +32,8 @@ public class CompleteConversationCommandHandler extends DomainCommandHandler<Com
     @Override
     public DomainCommandResponse handle(CompleteConversationCommand command) {
         var runId = command.request().runId();
-        allowance.require(runId);
+        var chosen = allowance.require(runId);
+        var route = new ModelRoute(chosen.model(), chosen.effort(), maxOutputTokens);
         try {
             var answer = provider.complete(route, command.request());
             allowance.spent(runId, usage.record(runId, answer.usages()));

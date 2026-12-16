@@ -8,4 +8,11 @@ import java.util.UUID;
  * {@code callId} and {@code usage} are null.
  */
 public record UsageLine(
-        RunId runId, String stage, String agentRole, RunStatus status, int attempts, UUID callId, ModelUsage usage) {}
+        RunId runId,
+        String stage,
+        String agentRole,
+        AgentVersionNumber agentVersion,
+        RunStatus status,
+        int attempts,
+        UUID callId,
+        ModelUsage usage) {}

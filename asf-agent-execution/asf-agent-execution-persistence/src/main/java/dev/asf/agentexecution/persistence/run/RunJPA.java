@@ -27,6 +27,9 @@ class RunJPA {
     @Column(name = "agent_role", nullable = false)
     String agentRole;
 
+    @Column(name = "agent_version", nullable = false)
+    String agentVersion;
+
     @Column(name = "repository", nullable = false)
     String repository;
 

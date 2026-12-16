@@ -18,6 +18,7 @@ public class Run extends Entity {
 
     private final RunId id;
     private final RunTask task;
+    private final AgentVersionNumber agentVersion;
     private RunStatus status;
     private int attempt;
     private Instant leaseUntil;
@@ -31,6 +32,7 @@ public class Run extends Entity {
     private Run(
             RunId id,
             RunTask task,
+            AgentVersionNumber agentVersion,
             RunStatus status,
             int attempt,
             Instant leaseUntil,
@@ -44,6 +46,7 @@ public class Run extends Entity {
         this.claimedAt = claimedAt;
         this.id = Objects.requireNonNull(id, "id must not be null");
         this.task = Objects.requireNonNull(task, "task must not be null");
+        this.agentVersion = Objects.requireNonNull(agentVersion, "agentVersion must not be null");
         this.status = Objects.requireNonNull(status, "status must not be null");
         if (status == RunStatus.RUNNING) {
             Objects.requireNonNull(leaseUntil, "a running run needs a lease");
@@ -57,14 +60,15 @@ public class Run extends Entity {
     }
 
     /** A run that waits for a worker. It announces itself only when one claims it. */
-    public static Run createNew(RunId id, RunTask task) {
-        return new Run(id, task, RunStatus.QUEUED, 0, null, null, false, null, null, null, null);
+    public static Run createNew(RunId id, RunTask task, AgentVersionNumber agentVersion) {
+        return new Run(id, task, agentVersion, RunStatus.QUEUED, 0, null, null, false, null, null, null, null);
     }
 
     /** A run loaded from storage whose times are not needed or not known. */
     public static Run createExisting(
             RunId id,
             RunTask task,
+            AgentVersionNumber agentVersion,
             RunStatus status,
             int attempt,
             Instant leaseUntil,
@@ -73,13 +77,15 @@ public class Run extends Entity {
             RunOutcome result,
             RunChanges changes) {
         return createExisting(
-                id, task, status, attempt, leaseUntil, tokenHash, workspaceOpened, result, changes, null, null);
+                id, task, agentVersion, status, attempt, leaseUntil, tokenHash, workspaceOpened, result, changes, null,
+                null);
     }
 
     /** A run loaded from storage: no events. */
     public static Run createExisting(
             RunId id,
             RunTask task,
+            AgentVersionNumber agentVersion,
             RunStatus status,
             int attempt,
             Instant leaseUntil,
@@ -90,8 +96,8 @@ public class Run extends Entity {
             Instant queuedAt,
             Instant claimedAt) {
         return new Run(
-                id, task, status, attempt, leaseUntil, tokenHash, workspaceOpened, result, changes, queuedAt,
-                claimedAt);
+                id, task, agentVersion, status, attempt, leaseUntil, tokenHash, workspaceOpened, result, changes,
+                queuedAt, claimedAt);
     }
 
     /** Starts the next attempt. The token and workspace of the previous one no longer count. */
@@ -202,6 +208,11 @@ public class Run extends Entity {
 
     public RunTask task() {
         return task;
+    }
+
+    /** The version of the agent that does the work, in every attempt. */
+    public AgentVersionNumber agentVersion() {
+        return agentVersion;
     }
 
     public RunStatus status() {

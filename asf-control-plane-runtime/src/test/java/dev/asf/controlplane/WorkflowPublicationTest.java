@@ -113,7 +113,26 @@ class WorkflowPublicationTest {
         assertThat(published()).isEqualTo(before.isEmpty() ? List.of("simple@1.0.0") : before);
     }
 
+    @Test
+    void refusesARoleThatHasNoVersion() throws Exception {
+        write("simple-1.0.0.yaml", Files.readString(Path.of("../config/workflows/simple-1.0.0.yaml")));
+        var agents = Files.createDirectory(directory.resolve("agents"));
+        for (var file : List.of("agent.yaml", "prompt.md")) {
+            var coder = Files.createDirectories(agents.resolve("coder/1.0.0"));
+            Files.copy(Path.of("../config/agents/coder/1.0.0", file), coder.resolve(file));
+        }
+        // A folder of a role without a version.
+        Files.createDirectory(agents.resolve("tester"));
+
+        assertThatThrownBy(() -> start("--asf.agents-dir=" + agents))
+                .hasStackTraceContaining("simple-1.0.0.yaml: Stage 'test' names the unknown agent role 'tester'");
+    }
+
     private void start() {
+        start("--asf.agents-dir=../config/agents");
+    }
+
+    private void start(String agents) {
         ApplicationListener<WebServerInitializedEvent> listener = _ -> ports++;
         new SpringApplicationBuilder(ControlPlaneApplication.class)
                 .listeners(listener)
@@ -123,7 +142,7 @@ class WorkflowPublicationTest {
                         "--spring.datasource.username=" + POSTGRES.getUsername(),
                         "--spring.datasource.password=" + POSTGRES.getPassword(),
                         "--asf.workflows-dir=" + directory,
-                        "--asf.agents-dir=../config/agents",
+                        agents,
                         "--asf.risk-file=../config/risk.yaml"))
                 .close();
     }

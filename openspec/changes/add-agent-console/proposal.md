@@ -23,7 +23,7 @@ None.
 
 ## Impact
 
-- **Affected:** New endpoints in `asf-agent-execution-rest-api` and `asf-quality-rest-api`, the web portal. The agent worker and the tool gateway take published versions from the registry; today they read `config/agents/` at startup.
+- **Affected:** New endpoints in `asf-agent-execution-rest-api` and `asf-quality-rest-api`, the web portal. The other processes already take published versions from the registry, which the control plane fills from `config/agents/` at startup.
 - **Roadmap phase:** 3
 - **Depends on:** `add-web-portal`, `evaluate-agents`, `meter-model-usage`, `deliver-pull-requests`
 - **Decided:** Publishing takes effect directly, as in `edit-workflow-definitions`. It makes a version available; work still reaches it only through evaluation and canary. This replaces the pull request that starts SD-6 in the overview.

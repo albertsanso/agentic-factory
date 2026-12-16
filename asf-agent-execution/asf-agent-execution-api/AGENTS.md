@@ -8,16 +8,18 @@ Contract of runs, one interface per kind of caller.
 - `RunQueue`: for agent workers (claim, renew, finish)
 - `RunAccess`: for the tool gateway (who is behind a token)
 - `ToolCallLedger` with `ToolCallRequest`, `ToolCallAnswer`, `ToolCallReport`: for the tool gateway (may a call run, and how did it end)
+- `RunModels`: for governance (the model and effort of a run, which it answers the LLM gateway with)
 - `RunCosts`: for governance (what a run and a work item cost so far)
 - `StageResults`: for governance (the changes, the latest report of each stage and the highest `RiskClaim`)
 - `UsageLedger` with `ModelCallUsage`: for the LLM gateway (what a model call used and cost)
-- `ClaimedRun`, `RunGrant`, `AgentTask`, `StageOutput`, `CodeChange`, `RunResult`, `RiskClaim`
+- `ClaimedRun`, `RunGrant`, `ToolRule`, `AgentTask`, `StageOutput`, `CodeChange`, `RunResult`, `RiskClaim`
 - Events: `RunStarted`, `RunCompleted`, `RunFailed`, `DefectsFound`, `ModelUsageRecorded`, `ToolInvoked`
 
 ## Rules
 
 - `RunCompleted`, `RunFailed` and `DefectsFound` carry the agent role and the number of attempts; both are null in an event of an older release.
 - The risk of a `RunResult` is optional: workers of an older release do not send it.
+- `AgentTask.prompt` is set only in a claim; `RunGrant` holds the tools, limit and rules of the run's agent version.
 - `CodeChange.digest()` identifies a change. Approvals name it, so never change how it is computed. `threeWay` marks an imported change that a sandbox applies with a three-way merge, and is no part of the digest. It is a `Boolean` that the record turns into `false` when it is missing, as older releases send no such field: Jackson refuses a missing primitive.
 - `attempt` identifies a claim: calls for an ended or replaced claim have no effect.
 - `ToolInvoked` holds sizes and hashes, never the content of arguments or results. Keep it so.

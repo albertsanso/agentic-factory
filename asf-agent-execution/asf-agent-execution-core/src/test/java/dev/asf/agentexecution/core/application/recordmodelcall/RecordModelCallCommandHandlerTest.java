@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.asf.agentexecution.core.domain.model.AgentVersionNumber;
 import dev.asf.agentexecution.core.domain.event.ModelUsageRecordedEvent;
 import dev.asf.agentexecution.core.domain.model.Cost;
 import dev.asf.agentexecution.core.domain.model.ModelCall;
@@ -77,7 +78,7 @@ class RecordModelCallCommandHandlerTest {
 
     private static Run run(RunStatus status) {
         var task = new RunTask(WORK_ITEM, "implement", "coder", "demo", "Do it");
-        return Run.createExisting(RUN, task, status, 1, Instant.MAX, "hash", true, null, null);
+        return Run.createExisting(RUN, task, new AgentVersionNumber(1, 0, 0), status, 1, Instant.MAX, "hash", true, null, null);
     }
 
     private class Calls implements ModelCallRepository {

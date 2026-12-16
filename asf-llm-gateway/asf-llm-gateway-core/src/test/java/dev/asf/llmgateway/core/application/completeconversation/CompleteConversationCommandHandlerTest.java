@@ -24,6 +24,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
 
 class CompleteConversationCommandHandlerTest {
@@ -33,7 +34,8 @@ class CompleteConversationCommandHandlerTest {
 
     private final List<ModelCallUsage> recorded = new ArrayList<>();
     private BudgetCheck budget =
-            new BudgetCheck(new BigDecimal("6"), BigDecimal.ZERO, new BigDecimal("40"), BigDecimal.ZERO);
+            new BudgetCheck(
+            new BigDecimal("6"), BigDecimal.ZERO, new BigDecimal("40"), BigDecimal.ZERO, "claude", "high");
 
     @Test
     void recordsAnAnswerOnce() {
@@ -67,13 +69,66 @@ class CompleteConversationCommandHandlerTest {
     @Test
     void aRefusedCallDoesNotReachTheProviderAndRecordsNothing() {
         budget = new BudgetCheck(
-                new BigDecimal("6"), new BigDecimal("6"), new BigDecimal("40"), new BigDecimal("6"));
+                new BigDecimal("6"), new BigDecimal("6"), new BigDecimal("40"), new BigDecimal("6"), "claude", "high");
 
         assertThrows(BudgetUsedUp.class, () -> handle((route, request) -> {
             throw new AssertionError("The provider must not be called");
         }));
 
         assertEquals(List.of(), recorded);
+    }
+
+    @Test
+    void sendsTheCallsOfEachRunToItsOwnModelAlsoWithoutTheControlPlane() {
+        var other = new RunId(new UUID(0, 2));
+        var unreachable = new AtomicBoolean();
+        var routes = new ArrayList<ModelRoute>();
+        ModelProvider provider = (route, request) -> {
+            routes.add(route);
+            return new ModelAnswer("", List.of(), "{}", ModelAnswer.Outcome.REFUSED, route.model(), 1, 1,
+                    List.of(new TokenUsage(route.model(), 1, 0, 0, 0, 0)));
+        };
+        try (var usage = new UsageRecorder(
+                call -> {
+                    synchronized (recorded) {
+                        recorded.add(call);
+                    }
+                    return true;
+                },
+                new PriceList(Map.of()),
+                Clock.systemUTC())) {
+            var allowance = new RunAllowance(
+                    runId -> {
+                        if (unreachable.get()) {
+                            throw new IllegalStateException("down");
+                        }
+                        var older = runId.equals(RUN);
+                        return Optional.of(new BudgetCheck(
+                                new BigDecimal("6"), BigDecimal.ZERO, new BigDecimal("40"), BigDecimal.ZERO,
+                                older ? "claude-old" : "claude-new", older ? "high" : "low"));
+                    },
+                    usage);
+            var handler = new CompleteConversationCommandHandler(provider, 10, usage, allowance);
+            for (var run : List.of(RUN, other)) {
+                handler.handle(command(run));
+            }
+            unreachable.set(true);
+            handler.handle(command(RUN));
+        }
+
+        assertEquals(
+                List.of(
+                        new ModelRoute("claude-old", "high", 10),
+                        new ModelRoute("claude-new", "low", 10),
+                        new ModelRoute("claude-old", "high", 10)),
+                routes);
+        assertEquals(
+                List.of("claude-old", "claude-new", "claude-old"),
+                recorded.stream().map(call -> call.usages().getFirst().model()).toList());
+    }
+
+    private static CompleteConversationCommand command(RunId run) {
+        return new CompleteConversationCommand(new ModelRequest(run, "system", List.of(), List.of(), Map.of()));
     }
 
     private void handle(ModelProvider provider) {
@@ -87,7 +142,7 @@ class CompleteConversationCommandHandlerTest {
                 Clock.systemUTC())) {
             var request = new ModelRequest(RUN, "system", List.of(), List.of(), Map.of());
             var allowance = new RunAllowance(_ -> Optional.of(budget), usage);
-            new CompleteConversationCommandHandler(provider, new ModelRoute("claude", "high", 10), usage, allowance)
+            new CompleteConversationCommandHandler(provider, 10, usage, allowance)
                     .handle(new CompleteConversationCommand(request));
         }
     }

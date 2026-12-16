@@ -3,6 +3,7 @@ package dev.asf.agentexecution.persistence.modelcall;
 import dev.asf.agentexecution.api.ModelCallUsage;
 import dev.asf.agentexecution.api.ModelUsageRecorded;
 import dev.asf.agentexecution.core.domain.event.ModelUsageRecordedEvent;
+import dev.asf.agentexecution.core.domain.model.AgentVersionNumber;
 import dev.asf.agentexecution.core.domain.model.Cost;
 import dev.asf.agentexecution.core.domain.model.ModelCall;
 import dev.asf.agentexecution.core.domain.model.ModelUsage;
@@ -87,6 +88,7 @@ public class ModelCallRepositoryJpa implements ModelCallRepository {
                 new RunId(row.runId()),
                 row.stage(),
                 row.agentRole(),
+                AgentVersionNumber.parse(row.agentVersion()),
                 row.status(),
                 row.attempt(),
                 row.callId(),

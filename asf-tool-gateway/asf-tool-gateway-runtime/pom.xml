@@ -12,6 +12,10 @@
   <dependencies>
     <dependency>
       <groupId>dev.asf</groupId>
+      <artifactId>asf-tool-gateway-api</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>dev.asf</groupId>
       <artifactId>asf-platform-observability</artifactId>
     </dependency>
     <dependency>

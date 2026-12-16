@@ -312,7 +312,6 @@ final class Factory implements AutoCloseable {
     }
 
     private void configure() {
-        var agents = ROOT.resolve("config/agents").toString();
         environments.put(Service.CONTROL_PLANE, Map.ofEntries(
                 Map.entry("SERVER_PORT", "" + ports.get(Service.CONTROL_PLANE)),
                 Map.entry("ASF_DB_URL", postgres.getJdbcUrl()),
@@ -321,8 +320,9 @@ final class Factory implements AutoCloseable {
                 Map.entry("ASF_EXECUTION_URL", url(Service.EXECUTION)),
                 Map.entry("ASF_WORKFLOWS_DIR", ROOT.resolve("config/workflows").toString()),
                 Map.entry("ASF_WORKFLOW", "simple"),
-                Map.entry("ASF_AGENTS_DIR", agents),
+                Map.entry("ASF_AGENTS_DIR", ROOT.resolve("config/agents").toString()),
                 Map.entry("ASF_RISK_FILE", ROOT.resolve("config/risk.yaml").toString()),
+                Map.entry("ASF_MODEL_PRICES_FILE", ROOT.resolve("config/model-prices.yaml").toString()),
                 Map.entry("ASF_RUN_LEASE", "3s"),
                 Map.entry("ASF_REPOSITORIES_FILE", directory.resolve("repositories.yaml").toString()),
                 Map.entry("ASF_GITHUB_APP_ID", APP_ID),
@@ -352,13 +352,11 @@ final class Factory implements AutoCloseable {
         environments.put(Service.TOOL_GATEWAY, Map.of(
                 "ASF_TOOL_GATEWAY_PORT", "" + ports.get(Service.TOOL_GATEWAY),
                 "ASF_CONTROL_PLANE_URL", url(Service.CONTROL_PLANE),
-                "ASF_EXECUTION_URL", url(Service.EXECUTION),
-                "ASF_AGENTS_DIR", agents));
+                "ASF_EXECUTION_URL", url(Service.EXECUTION)));
         environments.put(Service.WORKER, Map.of(
                 "ASF_TOOL_GATEWAY_URL", url(Service.TOOL_GATEWAY),
                 "ASF_CONTROL_PLANE_URL", url(Service.CONTROL_PLANE),
                 "ASF_LLM_GATEWAY_URL", url(Service.LLM_GATEWAY),
-                "ASF_AGENTS_DIR", agents,
                 "ASF_WORKER_POLL_INTERVAL", "100ms"));
         var publicKeys = directory.resolve(".asf/public-keys").toString();
         for (var service : Service.values()) {

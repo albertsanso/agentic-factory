@@ -1,9 +1,11 @@
 # asf-agent-execution-persistence
 
-JPA implementation of `RunRepository`, `ModelCallRepository` and `ToolCallRepository`; the run queue is a table.
+JPA implementation of `RunRepository`, `ModelCallRepository`, `ToolCallRepository`, `AgentVersionRepository` and `AgentPinRepository`; the run queue is a table.
 
 ## Contents
 
+- Package `agentversion`: `AgentVersionRepositoryJpa`, `AgentVersionJPA`, mappers and helper; versions are only inserted; tools, limit and rules are one JSON column (`AgentSettings`)
+- Package `agentpin`: `AgentPinRepositoryJpa`, `AgentPinJPA`, mapper and helper; a pin is inserted only if there is none, in the transaction of the caller's action
 - Package `run`: all of the classes below
 - `RunRepositoryJpa`: implements the port; translates recorded events to the records in `api` and appends them to the outbox
 - `RunJPA`, `RunJPAToRunMapper`, `RunToRunJPAMapper`: the row and its mapping
@@ -14,6 +16,7 @@ JPA implementation of `RunRepository`, `ModelCallRepository` and `ToolCallReposi
 ## Rules
 
 - Owns the `agent_execution` schema. Add a new `V<n>__*.sql`; never edit an applied migration.
+- `V9__agent_registry.sql` pinned every work item that had runs to `1.0.0` of each role it ran, and gave those runs that version.
 - Claiming uses `for update skip locked`. Cancelling waits for the locks instead, so that it misses no run. Every other update locks the row before it loads the run, because `Run` decides on what it loaded.
 - `requested_at` orders the queue; the database sets it and the domain does not know it. `imported_change` (V6) holds what a branch held when feedback sent the work back; its `imported_at` is ordered against `requested_at` of the finished runs, in one native query.
 - `model_call` has no foreign key to `run`, so that an insert does not wait for the lock on the run.
@@ -28,4 +31,4 @@ JPA implementation of `RunRepository`, `ModelCallRepository` and `ToolCallReposi
 
 ## Tests
 
-No tests of its own. Covered by `FirstSliceTest` (`asf-control-plane-runtime`) and `DeliveryIT` (`asf-e2e-tests`).
+No tests of its own. Covered by `AgentPinMigrationTest`, `AgentPublicationTest` and `FirstSliceTest` (`asf-control-plane-runtime`) and `DeliveryIT` (`asf-e2e-tests`).

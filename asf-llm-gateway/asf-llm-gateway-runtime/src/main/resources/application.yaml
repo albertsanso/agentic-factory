@@ -16,8 +16,6 @@ asf:
   # The private key with which this process identifies itself to the others (scripts/identities.sh).
   service-key-file: ${ASF_SERVICE_KEY_FILE:.asf/keys/llm-gateway.key}
   llm:
-    model: ${ASF_LLM_MODEL:claude-opus-5-5}
-    effort: ${ASF_LLM_EFFORT:high}
     max-output-tokens: ${ASF_LLM_MAX_OUTPUT_TOKENS:64000}
     prices-file: ${ASF_MODEL_PRICES_FILE:config/model-prices.yaml}
   # Where budgets are checked and the usage of each model call is recorded.

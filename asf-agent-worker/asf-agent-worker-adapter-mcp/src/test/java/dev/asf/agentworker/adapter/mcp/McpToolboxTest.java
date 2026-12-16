@@ -90,7 +90,7 @@ class McpToolboxTest {
                 new RunId(UUID.randomUUID()),
                 1,
                 "token",
-                new AgentTask(new WorkItemId(UUID.randomUUID()), "implement", "coder", "demo", "Do it"),
+                new AgentTask(new WorkItemId(UUID.randomUUID()), "implement", "coder", "demo", "Do it", "prompt"),
                 List.of(),
                 Duration.ofMinutes(1));
     }

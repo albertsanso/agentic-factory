@@ -20,7 +20,6 @@ asf:
     control-plane-url: ${ASF_CONTROL_PLANE_URL:http://localhost:8080}
     llm-gateway-url: ${ASF_LLM_GATEWAY_URL:http://localhost:8081}
     tool-gateway-url: ${ASF_TOOL_GATEWAY_URL:http://localhost:8082}
-    agents-dir: ${ASF_AGENTS_DIR:config/agents}
     concurrency: ${ASF_WORKER_CONCURRENCY:4}
     poll-interval: ${ASF_WORKER_POLL_INTERVAL:1s}
     model-timeout: 30m

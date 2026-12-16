@@ -6,6 +6,7 @@ import dev.asf.agentexecution.api.CodeChange;
 import dev.asf.agentexecution.api.RiskClaim;
 import dev.asf.agentexecution.api.RunGrant;
 import dev.asf.agentexecution.api.StageOutput;
+import dev.asf.agentexecution.api.ToolRule;
 import dev.asf.agentexecution.core.RunClaim;
 import dev.asf.agentexecution.core.TokenGrant;
 
@@ -21,7 +22,12 @@ final class Contract {
                 claim.attempt(),
                 claim.token(),
                 new AgentTask(
-                        task.workItemId(), task.stage(), task.agentRole(), task.repository(), task.instructions()),
+                        task.workItemId(),
+                        task.stage(),
+                        task.agentRole(),
+                        task.repository(),
+                        task.instructions(),
+                        claim.prompt()),
                 claim.previous().stream()
                         .map(report -> new StageOutput(
                                 report.stage(), report.agentRole(), report.output(), report.defectsFound()))
@@ -44,6 +50,11 @@ final class Contract {
                 grant.agentRole(),
                 grant.repository(),
                 start == null ? null : new CodeChange(start.baseCommit(), start.patch(), start.threeWay()),
-                grant.workspaceOpened());
+                grant.workspaceOpened(),
+                grant.tools(),
+                grant.callLimit(),
+                grant.rules().stream()
+                        .map(rule -> new ToolRule(rule.tool(), rule.argument(), rule.deny()))
+                        .toList());
     }
 }
