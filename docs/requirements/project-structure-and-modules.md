@@ -9,7 +9,7 @@ This document proposes a Maven multi-module structure on Java 25 for the factory
 1. **By function.** Each main project is one functional boundary: the seven bounded contexts of the domain model, plus the orchestrator, the agent worker, the two gateways, the execution plane and the channels.
 2. **By implementation role.** Inside each main project, submodules separate the contract (`api`), the business logic (`core`), the technical adapters (`rest-api`, `persistence`, `adapter-*`) and the deployable process (`runtime`).
 
-The complete structure has 16 top-level entries and 78 leaf modules, packaged into **six deployable processes**. Phase 1 of the roadmap needs 55 of those modules. A first slice of 55 modules is already implemented in this repository; see [First slice](#first-slice).
+The complete structure has 16 top-level entries and 78 leaf modules, packaged into **six deployable processes**. Phase 1 of the roadmap needs 55 of those modules. A first slice of 56 modules is already implemented in this repository; see [First slice](#first-slice).
 
 Three decisions shape everything else:
 
@@ -620,11 +620,11 @@ Some dependencies listed under [Dependencies between projects](#dependencies-bet
 
 ### First slice
 
-The first slice of phase 1 is implemented: 55 modules, packaged as five processes. An intent names a repository and goes through a Coder and a Tester agent, and through the approval of a person where the change is risky, to done. The agents read and change the code and run commands in a sandbox, and the result is a Git patch. For a repository on GitHub the approved change is also pushed to a branch and opened as a pull request, which the factory then follows until people merge or close it: failed checks, requested changes and conflicts go back to the agents. They reach Claude only through the LLM gateway, and the sandbox only through the tool gateway.
+The first slice of phase 1 is implemented: 56 modules, packaged as five processes. An intent names a repository and goes through a Coder and a Tester agent, and through the approval of a person where the change is risky, to done. The agents read and change the code and run commands in a sandbox, and the result is a Git patch. For a repository on GitHub the approved change is also pushed to a branch and opened as a pull request, which the factory then follows until people merge or close it: failed checks, requested changes and conflicts go back to the agents. They reach Claude only through the LLM gateway, and the sandbox only through the tool gateway.
 
 | Project | Modules present |
 | --- | --- |
-| `asf-platform` | kernel, messaging, messaging-rest-api, security, web |
+| `asf-platform` | kernel, messaging, messaging-rest-api, security, web, observability |
 | `asf-project-workflow` | api, core, adapter-api, persistence; definitions only |
 | `asf-work-management` | api, core, adapter-api, persistence, rest-api |
 | `asf-agent-execution` | api, core, adapter-api, persistence, rest-api, client |
@@ -653,7 +653,7 @@ What is still simplified, to be replaced as phase 1 continues:
 - **Risk tiers come from path rules in `config/risk.yaml`**, which agents can raise but not lower. A gate is part of a stage in a workflow definition and names the approver roles for each tier. There is no policy engine, no audit context, no notification of approvers and no screen for them. `DONE` says that a change is approved, and for a repository with pull requests that people merged its pull request; while it is open the work item is `IN_REVIEW`.
 - **Change delivery opens and follows one pull request, and never merges.** It pushes one branch `asf/<work item>` and opens one pull request, with a GitHub App whose installation tokens last an hour at most and are held only by the control plane. The work item is `IN_REVIEW` while it is open, `DONE` when people merge it and `CANCELLED` when they close it. The control plane polls GitHub at an interval (default two minutes); there are no webhooks, so feedback arrives up to one interval late. Failed checks of the latest commit (with the end of their logs), reviews that request changes from someone who may write, and conflicts with the base branch send the work back to the first stage; a round starts from what the branch holds, people's commits included, and adds commits on top of it without forcing a push. Those who committed to the branch do not approve its gate. The factory does not answer review comments, re-request reviews or update a branch that lags its base without a conflict, it does not follow pull requests that people opened, and only GitHub is supported.
 - **Workflow definitions are linear stages with a rework limit**, read from `config/workflows` when the control plane starts. There are no templates, inheritance, projects or publishing without a restart.
-- There is no tracing.
+- **Telemetry goes to the operator's tools.** Each run has a trace across the five processes, without content; the control plane counts metrics of flow, quality and cost, and each process reports its health. Nothing is exported without a collector. Logs are not shipped, there are no dashboards or alerts, and the content of a run cannot be read back.
 
 When Claude's safety classifiers decline a request, the gateway lets the API retry it on another Claude model (the server-side `fallbacks` option, in beta). `Completion.model` tells which model answered.
 
