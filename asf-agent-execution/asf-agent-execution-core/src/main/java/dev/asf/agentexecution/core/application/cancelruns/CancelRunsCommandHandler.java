@@ -5,6 +5,7 @@ import dev.asf.agentexecution.core.domain.model.AttemptOutcome;
 import dev.asf.agentexecution.core.domain.model.Run;
 import dev.asf.agentexecution.core.domain.port.RunRepository;
 import dev.asf.agentexecution.core.domain.port.RunTimeline;
+import dev.asf.agentexecution.core.domain.port.ToolCallRepository;
 import dev.asf.execution.api.SandboxId;
 import java.time.Clock;
 import java.util.ArrayList;
@@ -16,15 +17,22 @@ public class CancelRunsCommandHandler extends DomainCommandHandler<CancelRunsCom
     private final RunRepository repository;
     private final SandboxCleaner cleaner;
 
+    private final ToolCallRepository toolCalls;
     private final RunTimeline timeline;
     private final Clock clock;
 
-    public CancelRunsCommandHandler(RunRepository repository, SandboxCleaner cleaner) {
-        this(repository, cleaner, RunTimeline.NONE, Clock.systemUTC());
+    public CancelRunsCommandHandler(
+            RunRepository repository, ToolCallRepository toolCalls, SandboxCleaner cleaner) {
+        this(repository, toolCalls, cleaner, RunTimeline.NONE, Clock.systemUTC());
     }
 
     public CancelRunsCommandHandler(
-            RunRepository repository, SandboxCleaner cleaner, RunTimeline timeline, Clock clock) {
+            RunRepository repository,
+            ToolCallRepository toolCalls,
+            SandboxCleaner cleaner,
+            RunTimeline timeline,
+            Clock clock) {
+        this.toolCalls = toolCalls;
         this.timeline = timeline;
         this.clock = clock;
         this.repository = repository;
@@ -43,6 +51,7 @@ public class CancelRunsCommandHandler extends DomainCommandHandler<CancelRunsCom
         // A cancelled run that was claimed had an attempt that was still running.
         cancelled.forEach(run -> {
             if (run.attempt() > 0) {
+                toolCalls.deleteResults(run.id(), run.attempt());
                 timeline.attemptEnded(run, run.attempt(), run.claimedAt(), now, AttemptOutcome.CANCELLED);
             }
             timeline.runEnded(run, now);

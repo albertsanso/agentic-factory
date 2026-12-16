@@ -38,6 +38,9 @@ public final class McpEndpoint {
 
     public static final String PATH = "/mcp";
 
+    /** Where a request carries the ID that the model gave the call, by which a repeat of it is known. */
+    private static final String CALL_ID = "asf/call-id";
+
     private static final String GRANT = RunGrant.class.getName();
     private static final String BEARER = "Bearer ";
 
@@ -76,7 +79,8 @@ public final class McpEndpoint {
 
     private static CallToolResult call(CommandBus commands, McpTransportContext context, CallToolRequest request) {
         var arguments = request.arguments() == null ? Map.<String, Object>of() : request.arguments();
-        var response = commands.push(new CallToolCommand(grant(context), request.name(), arguments));
+        var callId = request.meta() != null && request.meta().get(CALL_ID) instanceof String id ? id : null;
+        var response = commands.push(new CallToolCommand(grant(context), request.name(), arguments, callId));
         if (!response.isSuccess()) {
             throw new IllegalStateException(String.valueOf(response.getResponse()));
         }

@@ -66,6 +66,8 @@ final class Factory implements AutoCloseable {
     private final RepositoryContent content;
     private final String apiKey;
     private final Map<Service, Map<String, String>> settings;
+    /** Environment variables that a restart added for one test. */
+    private final Map<Service, Map<String, String>> overrides = new EnumMap<>(Service.class);
     private int workers = 1;
     private String collectorUrl;
     /** Where each process answers health; a port for each, so that several workers can run. */
@@ -179,6 +181,12 @@ final class Factory implements AutoCloseable {
     void restart(Service service) throws IOException, InterruptedException {
         kill(service);
         start(service);
+    }
+
+    /** Restarts with these further environment variables; an empty map takes those of an earlier call away. */
+    void restart(Service service, Map<String, String> variables) throws IOException, InterruptedException {
+        overrides.put(service, variables);
+        restart(service);
     }
 
     String url(Service service) {
@@ -453,6 +461,7 @@ final class Factory implements AutoCloseable {
             builder.environment().put("MANAGEMENT_OTLP_METRICS_EXPORT_STEP", "2s");
         }
         builder.environment().putAll(environments.get(service));
+        builder.environment().putAll(overrides.getOrDefault(service, Map.of()));
         processes.put(instance, builder.start());
     }
 

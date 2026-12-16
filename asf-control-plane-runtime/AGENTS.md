@@ -15,6 +15,7 @@ Spring Boot process, port 8080: all authoritative state and the orchestrator.
 - `RunSpans`: implements `RunTimeline`, writing the run and attempt spans and opening those of claim and report
 - `PullRequestPoller`: the scheduler that checks every followed pull request every `ASF_GITHUB_POLL_INTERVAL`, one command each, and goes on when one fails
 - `DeliveryConfiguration`: reads `github`, `base` and `checks` of `config/repositories.yaml` and the GitHub App settings, builds `SourceHost` and `Workspace`, or a refusing host when no repository has `github`
+- `ToolCallSweep`: pushes `SweepToolCallsCommand` every `asf.tool-calls.sweep-interval` (1m); zero or less stops the start
 - `PlatformConfiguration`: clock, outbox relay, failed events and cleanup with their schedules, JPA scanning, one Flyway history per schema
 
 ## Rules

@@ -8,7 +8,7 @@ See proposal.md for the motivation. These facts shape the approach:
 - `ToolGateway.call` checks the role's allow-list from `config/agents/<role>/tools.yaml`, calls the tool and writes a log line. `TracedTool` adds a span with the tool name and the sizes of arguments and result, never content.
 - The LLM gateway is in the same position for model calls: it reports each call to the control plane through `UsageLedger`, which records it once, however often it is reported (`ModelCall` aggregate, event `ModelUsageRecorded`).
 - The four tools act only inside the run's sandbox, which is thrown away. A new attempt gets a new sandbox.
-- The worker's `McpToolbox` turns a failing MCP request into `ToolsUnavailableException`, and the worker then keeps the run without losing an attempt (`keep-attempts-when-tools-are-down`). A tool result with `isError` is feedback for the agent instead.
+- The worker's `McpToolbox` turns a failing MCP request into `ToolsUnavailableException`, and what the worker does then depends on when it happens. While it opens the tools, it keeps the run and tries again (`keep-attempts-when-tools-are-down`). Once the agent has started, it leaves the run for another attempt, which starts over in a new sandbox. A tool result with `isError` is feedback for the agent instead.
 - The model gives each tool call an ID (`tool_use` id). It is unique within a conversation, and the worker resends the same call with the same ID when it repeats an HTTP request.
 - Risk tiering assesses the collected diff, whichever tool made it. It is the control that protects files; see proposal.md, "Decided".
 
@@ -61,7 +61,9 @@ Alternative: **one exchange after the call.** The limit and the replay must be d
 
 ### The control plane must answer admit
 
-If admit fails (timeout, 5xx), the gateway throws, so the MCP request fails. The worker treats that as tools being down and waits without losing an attempt. A call that ran without a record would leave a gap that nobody can see.
+If admit fails (timeout, 5xx), the gateway throws, so the MCP request fails. Calls are made only after the agent has started, so the worker treats that as tools lost during the work: it reports nothing, and the run takes another attempt. A call that ran without a record would leave a gap that nobody can see.
+
+Alternative: **the worker repeats the failed call until it is admitted.** The call ID would make the repeat safe, but it changes the agent loop and what `keep-attempts-when-tools-are-down` decided, and an outage of the control plane already costs an attempt, as the gateway cannot check the run token.
 
 Finish is retried by the gateway a few times with short delays. The control plane records a call once, however often finish arrives.
 
@@ -129,7 +131,7 @@ Alternative: **escape the closing tag in the output.** It is harder to get right
 ## Risks / Trade-offs
 
 - [Two calls to the control plane per tool call] → They are small compared with a sandbox command. Admit could later be folded into the token check that the gateway already makes for every request.
-- [The control plane becomes required for every tool call] → It already is, for the token. Failing requests make the worker wait instead of losing an attempt.
+- [The control plane becomes required for every tool call] → It already is, for the token. It already costs an attempt for a run whose agent has started, and a run that loses all its attempts to outages fails.
 - [Hashes of short arguments can be guessed] → They reveal nothing that is not in the collected diff or the sandbox. Records hold no content.
 - [Wrapping changes what the model sees] → Fake model tests that match on tool output must take the marker into account. The prompt explains it.
 - [A gateway crash between running and finish leaves a call `unknown`] → The sweep records it, and a repeat with the same key is not run again but reported as unknown.

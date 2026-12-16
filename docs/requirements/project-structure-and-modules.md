@@ -9,7 +9,7 @@ This document proposes a Maven multi-module structure on Java 25 for the factory
 1. **By function.** Each main project is one functional boundary: the seven bounded contexts of the domain model, plus the orchestrator, the agent worker, the two gateways, the execution plane and the channels.
 2. **By implementation role.** Inside each main project, submodules separate the contract (`api`), the business logic (`core`), the technical adapters (`rest-api`, `persistence`, `adapter-*`) and the deployable process (`runtime`).
 
-The complete structure has 16 top-level entries and 78 leaf modules, packaged into **six deployable processes**. Phase 1 of the roadmap needs 55 of those modules. A first slice of 56 modules is already implemented in this repository; see [First slice](#first-slice).
+The complete structure has 16 top-level entries and 76 leaf modules, packaged into **six deployable processes**. Phase 1 of the roadmap needs 53 of those modules. A first slice of 56 modules is already implemented in this repository; see [First slice](#first-slice).
 
 Three decisions shape everything else:
 
@@ -222,9 +222,7 @@ asf/
     asf-llm-gateway-adapter-openai/             # [3]
     asf-llm-gateway-runtime/                    # process
   asf-tool-gateway/
-    asf-tool-gateway-api/
-    asf-tool-gateway-core/                      # scopes, validation, rate limits, untrusted tagging
-    asf-tool-gateway-persistence/               # idempotency keys, audit outbox
+    asf-tool-gateway-core/                      # scopes, validation, rate limits, untrusted tagging; no state
     asf-tool-gateway-mcp-server/                # inbound MCP; takes the place of rest-api
     asf-tool-gateway-adapter-sandbox/           # file, shell and test tools
     asf-tool-gateway-adapter-mcp/               # [2] proxies external MCP servers
@@ -337,8 +335,11 @@ sequenceDiagram
     AW->>TG: Call tool (MCP, run token)
     TG->>AE: Which run is this?
     AE-->>TG: Role, repository, earlier changes
+    TG->>AE: Admit the call
+    AE-->>TG: Admitted, denied or already done
     TG->>EX: First call only: create sandbox
     TG->>EX: Run command in sandbox
+    TG->>AE: Report how it ended
     AW->>AE: Report success
     AE->>EX: Collect changes, destroy sandbox
 ```
@@ -410,11 +411,10 @@ Each event is a record in the `api` module of the project whose state it describ
 | Module | Events |
 | --- | --- |
 | `asf-work-management-api` | IntentReceived, PlanCreated, RequirementChanged, IterationPlanned, IterationStarted, IterationClosed |
-| `asf-agent-execution-api` | RunStarted, RunCompleted, RunFailed, DefectsFound, ModelUsageRecorded |
+| `asf-agent-execution-api` | RunStarted, RunCompleted, RunFailed, DefectsFound, ModelUsageRecorded, ToolInvoked |
 | `asf-governance-api` | SpecApproved, GateRequested, GateDecided, BudgetExceeded |
 | `asf-change-delivery-api` | ChangeSetProposed, PullRequestOpened, PullRequestMerged, DeploymentCompleted |
 | `asf-project-workflow-api` | WorkflowDefinitionPublished |
-| `asf-tool-gateway-api` | ToolInvoked |
 
 The overview names the orchestrator as the emitter of run, plan, change set and iteration events. Here the orchestrator asks the owning context to change state, and that context emits the event. The orchestrator has no database of its own, so it could not honour the transactional outbox pattern.
 
@@ -611,10 +611,10 @@ Phases follow the roadmap in the overview.
 
 | Phase | Modules added | Total | Outcome |
 | --- | --- | --- | --- |
-| 1. Foundations | Platform, orchestrator, agent worker, both gateways, execution with Docker, and the minimum of project-workflow, work-management, agent-execution, governance and knowledge | 55 | A scripted workflow runs end to end on a demo repository and ends in a diff artifact, with full traces |
-| 2. Assistive lane | Change delivery with GitHub, quality, the knowledge process, Kubernetes sandboxes, external MCP tools | 71 | Pull request review, test generation and build triage |
-| 3. Supervised delivery | Jira, intent classifier, OPA, Slack, second model provider, project setup API | 78 | Bug fixes and features with human gates; campaigns |
-| 4. Autonomous lanes | None planned; new workflows, policies and adapters where needed | 78 | Auto-merge, incidents, migrations |
+| 1. Foundations | Platform, orchestrator, agent worker, both gateways, execution with Docker, and the minimum of project-workflow, work-management, agent-execution, governance and knowledge | 53 | A scripted workflow runs end to end on a demo repository and ends in a diff artifact, with full traces |
+| 2. Assistive lane | Change delivery with GitHub, quality, the knowledge process, Kubernetes sandboxes, external MCP tools | 69 | Pull request review, test generation and build triage |
+| 3. Supervised delivery | Jira, intent classifier, OPA, Slack, second model provider, project setup API | 76 | Bug fixes and features with human gates; campaigns |
+| 4. Autonomous lanes | None planned; new workflows, policies and adapters where needed | 76 | Auto-merge, incidents, migrations |
 
 Some dependencies listed under [Dependencies between projects](#dependencies-between-projects) only appear when their target does. For example, `asf-agent-execution-core` gains its dependency on `asf-quality-api` in phase 2, together with eval-based promotion.
 
@@ -640,7 +640,7 @@ The first slice of phase 1 is implemented: 56 modules, packaged as five processe
 
 What is still simplified, to be replaced as phase 1 continues:
 
-- **The tool policy is an allow-list per role**, in `config/agents/<role>/tools.yaml`. Calls are logged, but there are no rate limits, idempotency keys or `ToolInvoked` audit events yet, so the api and persistence modules of the tool gateway are still missing.
+- **The tool policy is small**, in `config/agents/<role>/tools.yaml`: an allow-list, a number of calls per run attempt and generic rules on arguments. Agent execution admits and records each call, without its content, and publishes `ToolInvoked`; there is no policy engine, no limit over time and no audit context that keeps what calls did.
 - **Containers share the kernel of the host.** They have no network, no privileges, a read-only system and fixed limits, but that is weaker than gVisor or Kata, which come with Kubernetes in phase 2.
 - **Sandboxes have no network at all.** The image of a repository must already hold its dependencies. An egress proxy with an allow-list can relax this later.
 - **Stages pass a report and a patch, both stored with the run.** The artifact store will replace this. A patch can be up to 5 MB and must be valid UTF-8, apart from binary files.
@@ -661,7 +661,7 @@ See the [README](../../README.md) to build and run it.
 
 ### Cost of this structure
 
-Seventy-eight modules is a lot for a small team: more POMs, slower IDE imports and more places to look. Two measures keep it manageable:
+Seventy-six modules is a lot for a small team: more POMs, slower IDE imports and more places to look. Two measures keep it manageable:
 
 - **Create modules only when their phase needs them**, from a Maven archetype so that every module is identical.
 - **Merge before you split.** If phase 1 feels heavy, combine `rest-api` and `persistence` of a context into one `<project>-adapters` module. Keep `api` and `core` separate in all cases, because those carry the boundaries and are expensive to untangle later.

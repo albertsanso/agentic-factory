@@ -15,6 +15,6 @@ public class CallToolCommandHandler extends DomainCommandHandler<CallToolCommand
     @Override
     public DomainCommandResponse handle(CallToolCommand command) {
         return DomainCommandResponse.successResponse(
-                gateway.call(command.grant(), command.tool(), command.arguments()));
+                gateway.call(command.grant(), command.tool(), command.arguments(), command.callId()));
     }
 }

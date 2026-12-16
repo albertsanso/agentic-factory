@@ -1,7 +1,9 @@
 package dev.asf.toolgateway.runtime;
 
 import dev.asf.agentexecution.api.RunAccess;
+import dev.asf.agentexecution.api.ToolCallLedger;
 import dev.asf.agentexecution.client.HttpRunAccess;
+import dev.asf.agentexecution.client.HttpToolCallLedger;
 import dev.asf.execution.client.HttpSandboxClient;
 import dev.asf.platform.observability.Answers;
 import dev.asf.platform.observability.Spans;
@@ -63,9 +65,18 @@ public class ToolGatewayApplication {
                 http(url, Duration.ofSeconds(30), identity, ServiceName.CONTROL_PLANE, observations));
     }
 
+    /** Every tool call waits for it twice, so it gives up sooner than other calls do. */
+    @Bean
+    ToolCallLedger toolCallLedger(
+            @Value("${asf.control-plane-url}") URI url, TokenIssuer identity, ObservationRegistry observations) {
+        return new HttpToolCallLedger(
+                http(url, Duration.ofSeconds(10), identity, ServiceName.CONTROL_PLANE, observations));
+    }
+
     @Bean
     ToolGateway toolGateway(
             RunAccess runs,
+            ToolCallLedger ledger,
             TokenIssuer identity,
             @Value("${asf.execution-url}") URI url,
             @Value("${asf.agents-dir}") Path agentsDir,
@@ -79,7 +90,8 @@ public class ToolGatewayApplication {
                 new SandboxTools(new Workspace(runs, sandboxes)).all().stream()
                         .<Tool>map(tool -> new TracedTool(tool, spans))
                         .toList(),
-                ToolPolicyFiles.read(agentsDir));
+                ToolPolicyFiles.read(agentsDir),
+                ledger);
     }
 
     @Bean

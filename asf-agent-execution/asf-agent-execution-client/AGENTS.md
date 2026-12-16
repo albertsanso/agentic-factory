@@ -1,11 +1,12 @@
 # asf-agent-execution-client
 
-HTTP implementation of `RunQueue`, `RunAccess` and `UsageLedger` for other processes.
+HTTP implementation of `RunQueue`, `RunAccess`, `ToolCallLedger` and `UsageLedger` for other processes.
 
 ## Contents
 
 - `HttpRunQueue`: used by the agent worker
 - `HttpRunAccess`: used by the tool gateway
+- `HttpToolCallLedger`: used by the tool gateway; it throws whenever the call is not recorded
 - `HttpUsageLedger`: used by the LLM gateway
 
 ## Rules

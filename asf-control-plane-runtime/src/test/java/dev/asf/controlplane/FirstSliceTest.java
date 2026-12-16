@@ -38,7 +38,13 @@ import dev.asf.agentexecution.api.RunQueue;
 import dev.asf.agentexecution.api.RunResult;
 import dev.asf.agentexecution.api.StageOutput;
 import dev.asf.agentexecution.api.UsageLedger;
+import dev.asf.agentexecution.api.ToolCallAnswer;
+import dev.asf.agentexecution.api.ToolCallLedger;
+import dev.asf.agentexecution.api.ToolCallReport;
+import dev.asf.agentexecution.api.ToolCallRequest;
 import dev.asf.agentexecution.client.HttpRunAccess;
+import dev.asf.agentexecution.client.HttpToolCallLedger;
+import dev.asf.agentexecution.core.application.sweeptoolcalls.SweepToolCallsCommand;
 import dev.asf.agentexecution.client.HttpRunQueue;
 import dev.asf.agentexecution.client.HttpUsageLedger;
 import dev.asf.governance.api.BudgetCheck;
@@ -120,7 +126,9 @@ import tools.jackson.databind.json.JsonMapper;
             "asf.sandbox.repositories.pr.base=main",
             "asf.github.app-id=1234",
             // Checked by the tests themselves, which call the check at once.
-            "asf.github.poll-interval=PT10M"
+            "asf.github.poll-interval=PT10M",
+            // Pushed by the tests themselves, so that it does not hide what ending an attempt does.
+            "asf.tool-calls.sweep-interval=PT1H"
         })
 class FirstSliceTest {
 
@@ -524,6 +532,7 @@ class FirstSliceTest {
     private RunQueue runs;
     private RunAccess access;
     private UsageLedger ledger;
+    private ToolCallLedger toolCalls;
     private BudgetGuard guard;
 
     @BeforeEach
@@ -535,6 +544,7 @@ class FirstSliceTest {
         runs = new HttpRunQueue(as(ServiceName.AGENT_WORKER));
         access = new HttpRunAccess(as(ServiceName.TOOL_GATEWAY));
         ledger = new HttpUsageLedger(as(ServiceName.LLM_GATEWAY));
+        toolCalls = new HttpToolCallLedger(as(ServiceName.TOOL_GATEWAY));
         guard = new HttpBudgetGuard(as(ServiceName.LLM_GATEWAY));
     }
 
@@ -585,6 +595,8 @@ class FirstSliceTest {
                 Map.entry("POST /run-grants", tools),
                 Map.entry("PUT /runs/{id}/attempts/{attempt}/workspace", tools),
                 Map.entry("PUT /runs/{id}/model-calls/{callId}", model),
+                Map.entry("POST /runs/{id}/attempts/{attempt}/tool-calls", tools),
+                Map.entry("PUT /runs/{id}/attempts/{attempt}/tool-calls/{toolCallId}/outcome", tools),
                 Map.entry("POST /runs/{id}/budget-checks", model),
                 Map.entry("POST /intents", users),
                 Map.entry("GET /repositories", users),
@@ -1115,6 +1127,143 @@ class FirstSliceTest {
                             .single())
                     .isEqualTo(1);
         }
+    }
+
+    @Test
+    void admitsAndFinishesToolCallsAndRecordsEachOnceWithoutContent() {
+        var id = submit("Use tools");
+        var run = claim(id);
+
+        var admitted = toolCalls.admit(toolCall(run, "call-1", null, 2));
+        assertThat(admitted.decision()).isEqualTo(ToolCallAnswer.Decision.ADMITTED);
+        assertThat(toolCalls.admit(toolCall(run, "call-1", null, 2))).isEqualTo(ToolCallAnswer.unknown());
+        var report = report(run, admitted, "SECRET-RESULT\0");
+        toolCalls.finish(report);
+        toolCalls.finish(report);
+        assertThat(toolCalls.admit(toolCall(run, "call-1", null, 2)))
+                .isEqualTo(ToolCallAnswer.replay("SECRET-RESULT\0", false));
+        assertThat(toolCalls.admit(toolCall(run, "call-2", "Not yours", 2)))
+                .isEqualTo(ToolCallAnswer.denied("Not yours"));
+        var over = toolCalls.admit(toolCall(run, "call-3", null, 2));
+        assertThat(over.decision()).isEqualTo(ToolCallAnswer.Decision.DENIED);
+        assertThat(over.reason()).contains("limit of 2 tool calls");
+
+        assertThat(toolCallRows(run)).isEqualTo(3);
+        assertThat(toolInvoked(run)).hasSize(3);
+        assertThat(toolInvoked(run)).noneMatch(payload -> payload.contains("SECRET"));
+        assertThat(jdbc.sql("select row_to_json(c)::text from agent_execution.tool_call c where run_id = ?")
+                        .param(run.runId().value())
+                        .query(String.class)
+                        .list())
+                .noneMatch(row -> row.contains("SECRET"));
+        runs.finish(run.runId(), run.attempt(), new RunResult.Failed("stop here"));
+        awaitStatus(id, "BLOCKED");
+    }
+
+    @Test
+    void refusesAToolCallOfAnUnknownRun() {
+        var call = new ToolCallRequest(
+                new RunId(UUID.randomUUID()), 1, "call", "read_file", 2, "ab", null, 5);
+
+        assertThatThrownBy(() -> toolCalls.admit(call)).hasMessageContaining("404");
+    }
+
+    @Test
+    void dropsTheStoredResultsWhenAnAttemptEnds() throws Exception {
+        var finished = submit("Finish with a result");
+        var run = claim(finished);
+        useTool(run, "call");
+        assertThat(storedResults(run)).isEqualTo(1);
+        runs.finish(run.runId(), run.attempt(), new RunResult.Succeeded("", ""));
+        assertThat(storedResults(run)).isZero();
+        var test = claim(finished);
+        useTool(test, "call");
+        runs.finish(test.runId(), test.attempt(), new RunResult.Failed("stop here"));
+        assertThat(storedResults(test)).isZero();
+        awaitStatus(finished, "BLOCKED");
+
+        var cancelled = submit("Cancel with a result");
+        var running = claim(cancelled);
+        useTool(running, "call");
+        http.post().uri("/work-items/{id}/cancel", cancelled).retrieve().toBodilessEntity();
+        await().atMost(Duration.ofSeconds(20)).until(() -> storedResults(running) == 0);
+
+        var dying = submit("Lose the workers");
+        var first = claim(dying);
+        useTool(first, "call");
+        Thread.sleep(LEASE);
+        var second = claim(dying);
+        assertThat(storedResults(first)).isZero();
+        useTool(second, "call");
+        assertThat(storedResults(second)).isEqualTo(1);
+        Thread.sleep(LEASE);
+        assertThat(runs.claim()).isEmpty();
+        assertThat(storedResults(second)).isZero();
+        awaitStatus(dying, "BLOCKED");
+    }
+
+    @Test
+    void recordsACallThatWasNeverFinishedAsUnknownOnce() {
+        var id = submit("Lose a tool gateway");
+        var run = claim(id);
+        toolCalls.admit(toolCall(run, "call", null, 5));
+        commands.push(new SweepToolCallsCommand());
+        assertThat(toolInvoked(run)).as("the attempt still runs").isEmpty();
+
+        runs.finish(run.runId(), run.attempt(), new RunResult.Failed("stop here"));
+        commands.push(new SweepToolCallsCommand());
+        commands.push(new SweepToolCallsCommand());
+
+        assertThat(toolInvoked(run)).singleElement().asString().contains("UNKNOWN");
+        awaitStatus(id, "BLOCKED");
+    }
+
+    private static ToolCallRequest toolCall(ClaimedRun run, String callId, String denial, int limit) {
+        return new ToolCallRequest(run.runId(), run.attempt(), callId, "read_file", 17, "ab", denial, limit);
+    }
+
+    private static ToolCallReport report(ClaimedRun run, ToolCallAnswer admitted, String result) {
+        return new ToolCallReport(
+                admitted.toolCallId(),
+                run.runId(),
+                run.attempt(),
+                ToolCallReport.Outcome.OK,
+                3,
+                (long) result.length(),
+                "cd",
+                result);
+    }
+
+    private void useTool(ClaimedRun run, String callId) {
+        toolCalls.finish(report(run, toolCalls.admit(toolCall(run, callId, null, 50)), "output"));
+    }
+
+    private long toolCallRows(ClaimedRun run) {
+        return jdbc.sql("select count(*) from agent_execution.tool_call where run_id = ?")
+                .param(run.runId().value())
+                .query(Long.class)
+                .single();
+    }
+
+    /** Of the current attempt of {@code run}. */
+    private long storedResults(ClaimedRun run) {
+        return jdbc.sql("""
+                        select count(*) from agent_execution.tool_call_result r
+                        join agent_execution.tool_call c on c.id = r.tool_call_id
+                        where c.run_id = ? and c.attempt = ?""")
+                .param(run.runId().value())
+                .param(run.attempt())
+                .query(Long.class)
+                .single();
+    }
+
+    private List<String> toolInvoked(ClaimedRun run) {
+        return jdbc.sql("""
+                        select payload::text from platform.outbox
+                        where type = 'ToolInvoked' and payload -> 'runId' ->> 'value' = ?""")
+                .param(run.runId().value().toString())
+                .query(String.class)
+                .list();
     }
 
     @Test

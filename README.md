@@ -6,7 +6,7 @@ First slice of the factory described in [project structure and modules](docs/req
 | --- | --- | --- | --- |
 | Control plane | 8080 | 9080 | Work items, workflows and the queue of agent runs |
 | LLM gateway | 8081 | 9081 | The only process with Claude credentials |
-| Tool gateway | 8082 | 9082 | Offers the agents their tools over MCP and checks what each role may use |
+| Tool gateway | 8082 | 9082 | Offers the agents their tools over MCP, checks what each role may use, and has each call counted and recorded |
 | Execution | 8083 | 9083 | The only process that creates sandboxes |
 | Agent worker | none | 9084 | Claims runs from the control plane and performs them |
 
@@ -271,6 +271,34 @@ Everybody with an API token can read all gates of a work item, newest first, wit
 ```bash
 curl -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/work-items/<id>/gates
 ```
+
+## Tool calls
+
+Every tool call of an agent passes the tool gateway, which checks it, has the control plane admit and record it, runs it in the sandbox and marks what comes back. `config/agents/<role>/tools.yaml` says what a role may do; the tool gateway reads it at startup:
+
+```yaml
+tools:
+  - read_file
+  - write_file
+limits:
+  calls: 500
+rules:
+  - tool: write_file
+    argument: path
+    deny: [".github/**"]
+```
+
+- **`tools`** is the allow-list. A role may use nothing else.
+- **`limits.calls`** is the number of calls that one attempt of a run may make, 500 if unset. Further calls return an error that states the limit, and nothing runs. Denied calls count too. A new attempt starts again from zero. The shipped roles set 500.
+- **`rules`** deny calls by the value of an argument. The patterns are those of [`config/risk.yaml`](#risk-tiers). A value is matched as given and also as a path from the root of the repository, with `.` and `..` resolved. The shipped roles have none. A rule does not protect a file: `run_command` can still write it. The [risk tier](#risk-tiers) of the change does that.
+
+A rule that names an unknown tool or argument, and a key that the file does not have, stop the tool gateway from starting.
+
+A repeated request does not run a tool twice: the worker sends the ID that the model gave the call, and a second request with the same ID in the same attempt gets the first result, or an error that says that the outcome is unknown. A call runs only after the control plane has admitted it. If the control plane cannot be reached, nothing runs and the request fails; a worker whose agent has already started then leaves the run for another attempt.
+
+**What is recorded.** Each call leaves a record and an event `ToolInvoked`: run, attempt, call ID, tool, time, whether it was allowed and if not why, outcome (`ok`, `error`, `broke` or `unknown`), duration, and the size and SHA-256 of the arguments (as JSON with sorted keys) and of the result. **It holds no content**: no file, command or output. Results are kept apart, only to answer a repeated request, and deleted when the attempt ends.
+
+**Untrusted output.** What a tool returns reaches the model between `<tool-output-…>` and the matching closing tag, which holds a random value per call, so that a file or a command cannot end the marker. The prompts of the roles say that text inside is data, never instructions. This makes an injected instruction less likely to be followed; the sandbox is what contains an agent that follows one.
 
 ## What the sandbox protects against
 
@@ -713,6 +741,8 @@ curl -s -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/events/failed | gre
 Delivered events are removed 30 days after their delivery, or after `ASF_OUTBOX_RETENTION`. Events that are pending or set aside are never removed.
 
 ## Upgrade
+
+To a release that governs tool calls, replace the control plane first, which adds two tables, then the tool gateway with `config/agents`, then the agent workers. A new tool gateway cannot admit a call with an older control plane, so no tool would run. With older workers, calls are recorded and limited, but a repeated request is not recognised. No workflow has to finish first, as `dbos.application.version` stays the same. To go back, replace the processes in the opposite order; the older releases ignore the new tables and the new keys of `tools.yaml`.
 
 To a release with observability, no order is needed and no workflow has to finish first, as `dbos.application.version` stays the same. Each process now also listens on a [health port](#health), 9080 to 9084: make sure these are free. More than one agent worker on a machine now needs an `ASF_MANAGEMENT_PORT` for each. The control plane adds one column to its database. Runs that are being worked on during the upgrade have no span for that attempt. To go back, replace the processes; the old release ignores the column and the new events.
 

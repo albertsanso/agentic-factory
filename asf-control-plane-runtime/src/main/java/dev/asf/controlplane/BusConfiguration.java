@@ -1,6 +1,9 @@
 package dev.asf.controlplane;
 
 import dev.asf.agentexecution.core.SandboxCleaner;
+import dev.asf.agentexecution.core.application.admittoolcall.AdmitToolCallCommandHandler;
+import dev.asf.agentexecution.core.application.finishtoolcall.FinishToolCallCommandHandler;
+import dev.asf.agentexecution.core.application.sweeptoolcalls.SweepToolCallsCommandHandler;
 import dev.asf.agentexecution.core.application.cancelruns.CancelRunsCommandHandler;
 import dev.asf.agentexecution.core.application.claimrun.ClaimRunCommandHandler;
 import dev.asf.agentexecution.core.application.findchanges.FindChangesQueryHandler;
@@ -18,6 +21,7 @@ import dev.asf.agentexecution.core.application.requestrun.RequestRunCommandHandl
 import dev.asf.agentexecution.core.domain.port.ModelCallRepository;
 import dev.asf.agentexecution.core.domain.port.RunRepository;
 import dev.asf.agentexecution.core.domain.port.RunTimeline;
+import dev.asf.agentexecution.core.domain.port.ToolCallRepository;
 import dev.asf.agentexecution.api.RunApi;
 import dev.asf.agentexecution.api.RunCosts;
 import dev.asf.execution.api.SandboxApi;
@@ -121,6 +125,7 @@ class BusConfiguration {
             RunRepository runs,
             RunTimeline timeline,
             ModelCallRepository modelCalls,
+            ToolCallRepository toolCalls,
             SandboxApi sandboxes,
             Clock clock,
             BudgetRepository budgets,
@@ -166,14 +171,17 @@ class BusConfiguration {
                 new CancelWorkItemCommandHandler(workItems),
                 new PauseWorkItemCommandHandler(workItems),
                 new ResumeWorkItemCommandHandler(workItems),
-                new CancelRunsCommandHandler(runs, cleaner, timeline, clock),
+                new CancelRunsCommandHandler(runs, toolCalls, cleaner, timeline, clock),
                 new RequestRunCommandHandler(runs),
-                new ClaimRunCommandHandler(runs, cleaner, clock, lease, maxAttempts, timeline),
+                new ClaimRunCommandHandler(runs, toolCalls, cleaner, clock, lease, maxAttempts, timeline),
                 new RenewLeaseCommandHandler(runs, clock, lease),
                 new OpenWorkspaceCommandHandler(runs),
                 new ImportChangeCommandHandler(runs),
                 new RecordModelCallCommandHandler(runs, modelCalls),
-                new FinishRunCommandHandler(runs, sandboxes, cleaner, timeline, clock),
+                new FinishRunCommandHandler(runs, toolCalls, sandboxes, cleaner, timeline, clock),
+                new AdmitToolCallCommandHandler(runs, toolCalls, clock),
+                new FinishToolCallCommandHandler(runs, toolCalls),
+                new SweepToolCallsCommandHandler(toolCalls),
                 new CheckBudgetCommandHandler(budgets, costs, defaultBudgets),
                 new SetBudgetCommandHandler(budgets, workItemApi),
                 new AssessRiskCommandHandler(assessments, stageResults, riskAssessor, clock),

@@ -12,12 +12,16 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
+import java.util.regex.Pattern;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.http.MediaType;
 import org.springframework.web.client.RestClient;
 import tools.jackson.databind.JsonNode;
 
@@ -58,7 +62,7 @@ class DeliveryIT {
     }
 
     @Test
-    void agentsDeliverAnIntent() {
+    void agentsDeliverAnIntent() throws SQLException {
         var item = submit("Add a health endpoint");
 
         awaitDone(item, 60);
@@ -75,7 +79,7 @@ class DeliveryIT {
         assertThat(conversation.size()).isEqualTo(7);
         assertThat(conversation.path(1).path("content").path(0).path("signature").asString())
                 .isEqualTo(FakeClaude.SIGNATURE);
-        assertThat(conversation.path(2).toString()).contains("Done").contains("\"is_error\":false");
+        assertThat(conversation.path(2).toString()).contains("<tool-output-", "Done", "\"is_error\":false");
         assertThat(conversation.path(4).toString()).contains("old_text was not found").contains("\"is_error\":true");
         assertThat(conversation.path(6).toString()).contains("Exit code 0").contains("hello from 0").contains("A demo");
 
@@ -87,6 +91,177 @@ class DeliveryIT {
 
         var patch = http.get().uri("/work-items/{id}/changes", item).retrieve().body(String.class);
         assertThat(patch).contains("+++ b/greet.sh").contains("+echo 'hello from 0'");
+
+        // One record for each call of the two agents, with its outcome and without its content.
+        var invoked = toolInvocations(item);
+        assertThat(invoked.stream().map(call -> call.role() + " " + call.tool() + " " + call.outcome()))
+                .containsExactly(
+                        "coder write_file OK",
+                        "coder edit_file ERROR",
+                        "coder run_command OK",
+                        "tester run_command OK");
+        assertThat(invoked).allSatisfy(call -> assertThat(call.payload())
+                .contains("argumentsSha256", "resultSha256")
+                .doesNotContain("greet", "hello", "A demo", "goodbye"));
+    }
+
+    @Test
+    void aRoleWithALowLimitGetsAnErrorAndRunsNothingMore() throws Exception {
+        var agents = repositories.resolve("limited-agents");
+        for (var role : List.of("coder", "tester")) {
+            var directory = Files.createDirectories(agents.resolve(role));
+            Files.copy(Path.of(System.getProperty("asf.root"), "config/agents", role, "tools.yaml"),
+                    directory.resolve("tools.yaml"));
+        }
+        var policy = agents.resolve("coder/tools.yaml");
+        Files.writeString(policy, Files.readString(policy).replace("calls: 500", "calls: 1"));
+        factory.restart(Service.TOOL_GATEWAY, Map.of("ASF_AGENTS_DIR", agents.toString()));
+        try {
+            var item = submit("Make one tool call only");
+
+            awaitDone(item, 120);
+
+            var conversation = callsFor("Make one tool call only").get(3).path("messages");
+            assertThat(conversation.path(4).toString()).contains("limit of 1 tool calls", "\"is_error\":true");
+            assertThat(conversation.path(6).toString())
+                    .contains("limit of 1 tool calls", "\"is_error\":true")
+                    .doesNotContain("Exit code", "hello from");
+            assertThat(toolInvocations(item).stream()
+                            .filter(call -> call.role().equals("coder"))
+                            .map(call -> call.tool() + " " + call.decision()))
+                    .containsExactly("write_file ALLOWED", "edit_file DENIED", "run_command DENIED");
+        } finally {
+            factory.restart(Service.TOOL_GATEWAY, Map.of());
+        }
+    }
+
+    @Test
+    void noToolRunsWhileTheControlPlaneIsStopped() throws Exception {
+        var answer = new CompletableFuture<Void>();
+        claude.gate = request -> request.path("messages").toString().contains("Work through an outage")
+                ? answer
+                : CompletableFuture.completedFuture(null);
+        String item;
+        try {
+            item = submit("Work through an outage");
+            await().atMost(Duration.ofSeconds(20)).until(() -> callsFor("Work through an outage").size() == 1);
+
+            factory.kill(Service.CONTROL_PLANE);
+            try {
+                // The model now asks for a tool.
+                answer.complete(null);
+                Thread.sleep(Duration.ofSeconds(5));
+                assertThat(sandboxes()).isEqualTo(foreignSandboxes);
+                assertThat(toolInvocations(item)).isEmpty();
+            } finally {
+                factory.start(Service.CONTROL_PLANE);
+            }
+        } finally {
+            answer.complete(null);
+            claude.gate = _ -> CompletableFuture.completedFuture(null);
+        }
+
+        awaitDone(item, 120);
+        // The Coder had started, so losing the tools cost its run an attempt. The Tester needed one.
+        assertThat(attempts(List.of(item))).containsExactlyInAnyOrder(2, 1);
+    }
+
+    @Test
+    void aToolCallRepeatedWithTheSameIdRunsNothingAndGetsTheFirstResult() throws Exception {
+        // The test takes the place of the worker.
+        factory.kill(Service.WORKER);
+        try {
+            var item = submit("Repeat a tool call");
+            var asWorker = RestClient.builder()
+                    .baseUrl(factory.url(Service.CONTROL_PLANE))
+                    .requestInterceptor(factory.as(Service.WORKER, Service.CONTROL_PLANE))
+                    .build();
+            var run = await().atMost(Duration.ofSeconds(30))
+                    .until(
+                            () -> asWorker.post().uri("/runs/claim").retrieve().body(JsonNode.class),
+                            Objects::nonNull);
+            assertThat(run.path("task").path("workItemId").path("value").asString()).isEqualTo(item);
+            var runId = run.path("runId").path("value").asString();
+            var attempt = run.path("attempt").asInt();
+            Runnable renew = () -> asWorker.put()
+                    .uri("/runs/{id}/attempts/{attempt}/lease", runId, attempt)
+                    .retrieve()
+                    .toBodilessEntity();
+            var token = run.path("token").asString();
+            var append = "echo ran >> count.txt; wc -l < count.txt";
+
+            var first = runCommand(token, "toolu_repeated", append);
+            renew.run();
+            var repeated = runCommand(token, "toolu_repeated", append);
+            renew.run();
+            var lines = runCommand(token, "toolu_after", "wc -l < count.txt");
+
+            assertThat(unmarked(first)).isEqualTo("Exit code 0\n1\n");
+            assertThat(unmarked(repeated)).isEqualTo(unmarked(first));
+            assertThat(unmarked(lines)).isEqualTo("Exit code 0\n1\n");
+            assertThat(toolInvocations(item)).hasSize(2);
+            asWorker.post()
+                    .uri("/runs/{id}/attempts/{attempt}/failed", runId, attempt)
+                    .body(Map.of("reason", "The test is done"))
+                    .retrieve()
+                    .toBodilessEntity();
+            awaitStatus(item, "BLOCKED", 30);
+        } finally {
+            factory.start(Service.WORKER);
+        }
+    }
+
+    /** The text of the result of {@code run_command}, over MCP as the worker asks for it. */
+    private static String runCommand(String token, String callId, String command) {
+        var answer = RestClient.create(factory.url(Service.TOOL_GATEWAY))
+                .post()
+                .uri("/mcp")
+                .header("Authorization", "Bearer " + token)
+                .header("Accept", "application/json, text/event-stream")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(Map.of(
+                        "jsonrpc", "2.0",
+                        "id", 1,
+                        "method", "tools/call",
+                        "params", Map.of(
+                                "name", "run_command",
+                                "arguments", Map.of("command", command),
+                                "_meta", Map.of("asf/call-id", callId))))
+                .retrieve()
+                .body(JsonNode.class);
+        return answer.path("result").path("content").path(0).path("text").asString();
+    }
+
+    /** The text inside the marker of untrusted output; the marker differs between two answers. */
+    private static String unmarked(String text) {
+        var marked = Pattern.compile("<(tool-output-[0-9a-f]{32})>\n(.*)\n</\\1>", Pattern.DOTALL).matcher(text);
+        assertThat(marked.matches()).as(text).isTrue();
+        return marked.group(2);
+    }
+
+    private record Invocation(String role, String tool, String decision, String outcome, String payload) {}
+
+    /** The {@code ToolInvoked} events of a work item, in the order of the calls. */
+    private static List<Invocation> toolInvocations(String item) throws SQLException {
+        try (var connection = factory.database();
+                var statement = connection.prepareStatement("""
+                        select r.agent_role, o.payload ->> 'tool', o.payload ->> 'decision',
+                               o.payload ->> 'outcome', o.payload::text
+                        from platform.outbox o
+                        join agent_execution.run r on r.id::text = o.payload -> 'runId' ->> 'value'
+                        where o.type = 'ToolInvoked' and r.work_item_id = ?::uuid
+                        order by o.payload ->> 'admittedAt'""")) {
+            statement.setString(1, item);
+            try (var rows = statement.executeQuery()) {
+                var invocations = new ArrayList<Invocation>();
+                while (rows.next()) {
+                    invocations.add(new Invocation(
+                            rows.getString(1), rows.getString(2), rows.getString(3), rows.getString(4),
+                            rows.getString(5)));
+                }
+                return invocations;
+            }
+        }
     }
 
     @Test

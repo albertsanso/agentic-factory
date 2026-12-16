@@ -7,6 +7,7 @@ import dev.asf.agentexecution.core.domain.model.AttemptOutcome;
 import dev.asf.agentexecution.core.domain.model.Run;
 import dev.asf.agentexecution.core.domain.port.RunRepository;
 import dev.asf.agentexecution.core.domain.port.RunTimeline;
+import dev.asf.agentexecution.core.domain.port.ToolCallRepository;
 import dev.asf.execution.api.SandboxId;
 import java.time.Clock;
 import java.time.Duration;
@@ -23,19 +24,28 @@ public class ClaimRunCommandHandler extends DomainCommandHandler<ClaimRunCommand
     private final Duration lease;
     private final int maxAttempts;
 
+    private final ToolCallRepository toolCalls;
     private final RunTimeline timeline;
 
-    public ClaimRunCommandHandler(RunRepository repository, SandboxCleaner sandboxes, Clock clock, Duration lease, int maxAttempts) {
-        this(repository, sandboxes, clock, lease, maxAttempts, RunTimeline.NONE);
+    public ClaimRunCommandHandler(
+            RunRepository repository,
+            ToolCallRepository toolCalls,
+            SandboxCleaner sandboxes,
+            Clock clock,
+            Duration lease,
+            int maxAttempts) {
+        this(repository, toolCalls, sandboxes, clock, lease, maxAttempts, RunTimeline.NONE);
     }
 
     public ClaimRunCommandHandler(
             RunRepository repository,
+            ToolCallRepository toolCalls,
             SandboxCleaner sandboxes,
             Clock clock,
             Duration lease,
             int maxAttempts,
             RunTimeline timeline) {
+        this.toolCalls = toolCalls;
         this.timeline = timeline;
         this.repository = repository;
         this.sandboxes = sandboxes;
@@ -70,7 +80,9 @@ public class ClaimRunCommandHandler extends DomainCommandHandler<ClaimRunCommand
                 .orElseGet(() -> DomainCommandResponse.failResponse("No run is waiting"));
     }
 
+    /** The attempt is over, whether its run failed or another attempt follows. */
     private void report(Lost lost) {
+        toolCalls.deleteResults(lost.run().id(), lost.attempt());
         timeline.attemptEnded(lost.run(), lost.attempt(), lost.claimedAt(), lost.leaseUntil(), AttemptOutcome.LEASE_LOST);
     }
 

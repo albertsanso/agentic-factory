@@ -1,5 +1,6 @@
 package dev.asf.agentexecution.core.application.cancelruns;
 
+import dev.asf.agentexecution.core.FakeToolCalls;
 import dev.asf.agentexecution.core.SandboxCleaner;
 import dev.asf.agentexecution.core.domain.model.RiskClaim;
 import dev.asf.agentexecution.core.domain.model.Run;
@@ -36,6 +37,7 @@ class CancelRunsCommandHandlerTest {
     private final Run running = Run.createExisting(
             new RunId(new UUID(0, 2)), task(), RunStatus.RUNNING, 2, Instant.MAX, "hash", true, null, null);
     private final List<SandboxId> destroyed = new ArrayList<>();
+    private final FakeToolCalls toolCalls = new FakeToolCalls();
     private boolean executionDown;
 
     @Test
@@ -45,6 +47,7 @@ class CancelRunsCommandHandlerTest {
         assertEquals(RunStatus.CANCELLED, queued.status());
         assertEquals(RunStatus.CANCELLED, running.status());
         assertEquals(List.of(new SandboxId(running.id(), 2)), destroyed);
+        assertEquals(List.of(running.id().value() + "/2"), toolCalls.deleted);
     }
 
     @Test
@@ -57,7 +60,8 @@ class CancelRunsCommandHandlerTest {
     }
 
     private void handle() {
-        var response = new CancelRunsCommandHandler(new FakeRepository(), new SandboxCleaner(new FakeSandboxes()))
+        var response = new CancelRunsCommandHandler(
+                        new FakeRepository(), toolCalls, new SandboxCleaner(new FakeSandboxes()))
                 .handle(new CancelRunsCommand(WORK_ITEM));
         assertEquals(true, response.isSuccess());
     }

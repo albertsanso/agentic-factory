@@ -65,7 +65,7 @@ The system SHALL execute a call only after it has been admitted and counted by t
 #### Scenario: Control plane unreachable
 
 - **WHEN** the control plane cannot be reached to admit a call
-- **THEN** nothing is executed, and the worker keeps its run as it does when the tools are down
+- **THEN** nothing is executed, and the worker reports no result, as when it loses the tools during its work: the run goes to another attempt
 
 ### Requirement: Tool output is marked untrusted
 
