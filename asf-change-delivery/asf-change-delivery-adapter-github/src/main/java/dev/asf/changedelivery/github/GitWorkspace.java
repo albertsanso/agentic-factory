@@ -28,7 +28,7 @@ public class GitWorkspace implements Workspace {
     private static final Pattern BASE_MISSING = Pattern.compile(
             "(?i)not our ref|couldn't find remote ref|unadvertised object|bad object|reference is not a tree"
                     + "|not a valid object|invalid revision|fatal: remote error: upload-pack");
-    private static final int MAX_PATCH_CHARS = 5_000_000;
+    private static final int MAX_PATCH_BYTES = 5_000_000;
     private static final Pattern NOT_FAST_FORWARD = Pattern.compile(
             "(?i)non-fast-forward|fetch first|stale info|\\(fast-forward\\)|updates were rejected");
     private static final Pattern ACCESS = Pattern.compile(
@@ -118,7 +118,12 @@ public class GitWorkspace implements Workspace {
                     run.git(null, "diff", "--binary", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames",
                             "--src-prefix=a/", "--dst-prefix=b/", mergeBase, head),
                     "read the changes of the branch", token);
-            if (diff.stdout.length() > MAX_PATCH_CHARS) {
+            // Patches are carried as Strings, so bytes that are not UTF-8 would be replaced by U+FFFD on the way.
+            if (diff.stdout.indexOf('\uFFFD') >= 0) {
+                throw new DeliveryRefused("The branch of the pull request holds text that is not valid UTF-8"
+                        + nonUtf8Files(run, mergeBase, head, token) + ".");
+            }
+            if (diff.stdout.getBytes(StandardCharsets.UTF_8).length > MAX_PATCH_BYTES) {
                 throw new DeliveryRefused("The branch of the pull request differs from its base by more than 5 MB.");
             }
             if (!conflict) {
@@ -130,6 +135,26 @@ public class GitWorkspace implements Workspace {
         } finally {
             delete(directory);
         }
+    }
+
+    /** The names of the files whose added lines are not valid UTF-8, as " (in a, b)"; empty if they cannot be told. */
+    private static String nonUtf8Files(Run run, String mergeBase, String head, String token) {
+        var names = run.git(null, "diff", "--name-only", "-z", "--no-renames", mergeBase, head);
+        if (names.exit != 0) {
+            return "";
+        }
+        var bad = new ArrayList<String>();
+        for (var name : names.stdout.split("\0")) {
+            if (name.isEmpty() || name.indexOf('\uFFFD') >= 0) {
+                continue;
+            }
+            var content = run.git(null, "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames",
+                    mergeBase, head, "--", name);
+            if (content.exit == 0 && content.stdout.indexOf('\uFFFD') >= 0) {
+                bad.add(name);
+            }
+        }
+        return bad.isEmpty() ? "" : " (in " + String.join(", ", bad) + ")";
     }
 
     /** The files that the sandbox will find in conflict: those that applying the change with a three-way merge leaves. */

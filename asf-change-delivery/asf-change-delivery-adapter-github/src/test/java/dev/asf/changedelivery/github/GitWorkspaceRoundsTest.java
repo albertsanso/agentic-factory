@@ -145,6 +145,23 @@ class GitWorkspaceRoundsTest {
     }
 
     @Test
+    void aBranchWithATextFileThatIsNotUtf8IsRefused() throws Exception {
+        git(work, "fetch", "--quiet", bare.toString(), head);
+        git(work, "checkout", "--quiet", "--detach", head);
+        Files.write(work.resolve("latin.txt"), "caf\u00e9\n".getBytes(StandardCharsets.ISO_8859_1));
+        git(work, "add", "--all");
+        commit("A file in Latin-1");
+        var sha = rev("HEAD");
+        git(work, "push", "--quiet", bare.toString(), sha + ":refs/heads/asf/one");
+
+        var refused = assertThrows(
+                DeliveryRefused.class, () -> workspace.importBranch(TOKEN, "acme/demo", sha, base, base, false));
+
+        assertTrue(refused.getMessage().contains("not valid UTF-8"), refused.getMessage());
+        assertTrue(refused.getMessage().contains("latin.txt"), refused.getMessage());
+    }
+
+    @Test
     void importsAConflictAgainstTheHeadOfTheBaseBranch() throws Exception {
         var person = personPushes(head, "A.txt", "1\nby a person\n3\n");
         // The base branch moves, and edits the same line.
