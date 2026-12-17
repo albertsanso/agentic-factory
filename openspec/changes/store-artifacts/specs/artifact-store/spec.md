@@ -23,3 +23,17 @@ The system SHALL validate structured artifacts against the schema of their type 
 
 - **WHEN** an agent's report does not follow its schema
 - **THEN** the agent gets a limited number of attempts to repair it, and then the work item is blocked
+
+### Requirement: The content of a change set is fetched once per attempt
+
+The system SHALL give a run grant a reference to its starting change set, not its content, and SHALL serve the content only to the tool gateway, for the attempt the run token belongs to.
+
+#### Scenario: Later tool calls
+
+- **WHEN** an agent calls a tool after its sandbox is open
+- **THEN** the grant fetched for that call holds no change content
+
+#### Scenario: Other attempt
+
+- **WHEN** the tool gateway asks for the change set of an attempt other than the one its run token belongs to
+- **THEN** the request is refused
