@@ -42,6 +42,14 @@ jobs:
       - name: Build and test
         run: ./mvnw -B -ntp verify
 
+      # The processes of an end-to-end test that hung outlive the cancelled build. On SIGQUIT each writes the stack of
+      # its threads to its log, which shows where it is stuck.
+      - name: Dump threads
+        if: cancelled()
+        run: |
+          pkill -QUIT -f 'asf-[a-z-]+-runtime-.*\.jar' || true
+          sleep 2
+
       # A job that runs past its time limit is cancelled, not failed; its logs are what show where it hung.
       - name: Upload logs
         if: failure() || cancelled()
