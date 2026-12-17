@@ -26,8 +26,3 @@ None.
 - **Affected:** `CodeChange`, `StageOutput`, `StageResults`, `RunChanges`, `StageReport`; the readers of `StageResults` in governance (`Evidence`, `RiskAssessor`, `OpenGateCommandHandler`) and change delivery (`PullRequestDescription`, `DeliverChangeCommandHandler`, `CheckPullRequestCommandHandler`); `RunGrant`, `TokenGrant` and `FindTokenGrantQueryHandler`; the tool gateway's `Workspace` and `McpEndpoint`; a new control-plane endpoint for the content of a change set, with a rule in `SecurityConfiguration` for the tool gateway only; new `asf-knowledge` modules (artifact).
 - **Roadmap phase:** 1
 - **Depends on:** nothing
-
-## Open Questions
-
-- Object storage from the start, or PostgreSQL until phase 2?
-- When an agent cannot repair a report that breaks its schema, does the run fail or is the work item blocked?
