@@ -24,8 +24,9 @@ None.
 - **Affected:** `asf-governance-core` (audit), `asf-platform-messaging`.
 - **Roadmap phase:** 1
 - **Events:** delivered events are removed from the outbox after a retention period (`harden-event-delivery`), so the trail must copy them through a `Subscription` before they expire.
-- **Depends on:** `add-agent-registry`, `add-risk-gates`, `govern-tool-calls`, `meter-model-usage`
+- **Depends on:** `add-agent-registry`, `add-risk-gates`, `govern-tool-calls`, `meter-model-usage`, `keep-agent-transcripts`
+- **Content:** the trail keeps hashes and links, not conversations. The content lives in transcripts (`keep-agent-transcripts`), under their access and retention rules.
 
 ## Open Questions
 
-- How long must records be kept, and may they contain full conversations?
+- How long must records be kept?
