@@ -22,6 +22,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
+import org.awaitility.Awaitility;
+import org.awaitility.core.ConditionEvaluationListener;
+import org.awaitility.core.EvaluatedCondition;
+import org.awaitility.core.TimeoutEvent;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -124,8 +128,20 @@ final class Factory implements AutoCloseable {
         return managementPorts.get(new Instance(service, 0));
     }
 
-    /** Starts everything and returns when every port answers. */
+    /**
+     * Starts everything and returns when every port answers. From then on until {@link #close()}, every wait of
+     * Awaitility that times out, the test's own included, first has every process write its threads to its log.
+     */
     void start() throws Exception {
+        Awaitility.setDefaultConditionEvaluationListener(new ConditionEvaluationListener<>() {
+            @Override
+            public void conditionEvaluated(EvaluatedCondition<Object> condition) {}
+
+            @Override
+            public void onTimeout(TimeoutEvent timeout) {
+                dumpThreads();
+            }
+        });
         postgres.start();
         createRepository();
         createIdentities();
@@ -176,6 +192,24 @@ final class Factory implements AutoCloseable {
     private void signal(String signal, Service service, int number) throws IOException, InterruptedException {
         var pid = "" + processes.get(new Instance(service, number)).pid();
         assertThat(new ProcessBuilder("kill", signal, pid).inheritIO().start().waitFor()).isZero();
+    }
+
+    /**
+     * Has every running process write the stack of each of its threads to its log, as a JVM does on SIGQUIT, to show
+     * where a process that does not answer is stuck. A frozen process writes it when it is resumed.
+     */
+    void dumpThreads() {
+        processes.forEach((instance, process) -> {
+            if (process.isAlive()) {
+                try {
+                    new ProcessBuilder("kill", "-QUIT", "" + process.pid()).inheritIO().start().waitFor();
+                } catch (IOException e) {
+                    System.err.println("Could not dump the threads of " + instance + ": " + e);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        });
     }
 
     void restart(Service service) throws IOException, InterruptedException {
@@ -304,6 +338,7 @@ final class Factory implements AutoCloseable {
 
     @Override
     public void close() {
+        Awaitility.setDefaultConditionEvaluationListener(null);
         processes.values().forEach(Process::destroyForcibly);
         postgres.stop();
         if (github != null) {
