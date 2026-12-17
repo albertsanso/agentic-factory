@@ -42,8 +42,9 @@ jobs:
       - name: Build and test
         run: ./mvnw -B -ntp verify
 
+      # A job that runs past its time limit is cancelled, not failed; its logs are what show where it hung.
       - name: Upload logs
-        if: failure()
+        if: failure() || cancelled()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: logs
