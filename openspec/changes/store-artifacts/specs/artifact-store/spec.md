@@ -23,12 +23,3 @@ The system SHALL validate structured artifacts against the schema of their type 
 
 - **WHEN** an agent's report does not follow its schema
 - **THEN** the agent gets a limited number of attempts to repair it, and then the work item is blocked
-
-### Requirement: Changes of any encoding are kept
-
-The system SHALL store changes byte for byte, up to a configured size.
-
-#### Scenario: Legacy encoding
-
-- **WHEN** a change contains a file in ISO 8859-1
-- **THEN** the next stage receives exactly the same bytes
