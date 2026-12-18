@@ -142,11 +142,15 @@ rules:
   - tool: write_file
     argument: path
     deny: [".github/**"]
+produces:
+  type: report
+  version: 1.0.0
 ```
 
 - **`model`** is the model that the calls of the agent go to. It needs a price in [`config/model-prices.yaml`](#usage-and-cost), or its calls would cost nothing as far as budgets see.
 - **`effort`** is `low`, `medium`, `high` (if unset), `xhigh` or `max`. The most output of one call is the same for every agent, `ASF_LLM_MAX_OUTPUT_TOKENS` of the LLM gateway.
 - **`tools`**, **`limits`** and **`rules`** say what the agent [may do](#tool-calls).
+- **`produces`** is the [artifact type](#artifacts) that the report of the agent follows. A version without it produces `report` `1.0.0`, the shape that every agent answered in before types existed. The type and its version must be published, or the control plane does not start.
 
 Only the control plane reads these files, at startup. It hands the worker, the tool gateway and the LLM gateway what each needs of the version of a run, so they need no restart and no files.
 
@@ -155,6 +159,33 @@ Only the control plane reads these files, at startup. It hands the worker, the t
 - **Compare versions** with `diff -r config/agents/coder/1.0.0 config/agents/coder/1.1.0`.
 - **Roll back** by removing the folder of the newest version and restarting the control plane: new work gets the highest version that is left.
 - **Running work keeps its version.** A work item uses the version that its first run of a role got, through every attempt, rework round and round of pull-request feedback, also after the folder is removed. [`GET /work-items/<id>/usage`](#usage-and-cost) shows the versions.
+
+## Artifacts
+
+What a run produces is stored as an immutable, versioned artifact, in the `knowledge` schema of the database: the report of each run, and the change set (the patch) that its sandbox collected. A change that people's commits add to the branch of a [pull request](#pull-requests) is a change set too. A stage that runs again, in a rework round, adds version 2 and keeps version 1; the stages after it, governance and delivery read the latest of each.
+
+Each artifact has a type, and each version of a type is a [JSON Schema](https://json-schema.org/) in [config/artifact-types](config/artifact-types), one file per version, `<type>/<version>.json`:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "List of findings",
+  "type": "object",
+  "properties": {
+    "output": {"type": "string", "description": "The report, in Markdown."},
+    "defectsFound": {"type": "boolean"},
+    "findings": {"type": "array", "items": {"type": "string"}}
+  },
+  "required": ["output", "defectsFound"]
+}
+```
+
+The shipped types are `report` (the text of a report and whether the agent found defects), `change-set` (base commit, patch and whether it applies with a three-way merge) and `legacy-report`, which has no schema and holds the reports of runs from before types existed.
+
+- **Publish a type** by adding a file and restarting the control plane, which reads the folder (`ASF_ARTIFACT_TYPES_DIR`) before the agents, as agents name their type with [`produces`](#agents). To change a type, add a higher version and let an agent version produce it.
+- **A published version never changes.** If its file does, or if it is not a JSON Schema, the control plane does not start and names the file.
+- **The report is checked twice.** The agent worker gives the model the schema as the shape of its report and asks it to repair one that breaks it; after two answers that are unusable the run fails. The control plane checks the report again when the run ends, whatever the worker said, and a report that breaks its schema fails the run with the schema error as its reason. The work item is then `BLOCKED`, as for any failed run: [answer, retry or cancel it](#blocked-paused-and-unwanted-work).
+- **Change sets keep today's limits**: at most 5 MB and valid UTF-8.
 
 ## Risk tiers
 
@@ -615,15 +646,15 @@ curl -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/work-items/<id>/usage
     "models": ["claude-opus-5-5"]
   },
   "agents": [
-    {"role": "coder", "version": "1.0.0"},
-    {"role": "tester", "version": "1.0.0"}
+    {"role": "coder", "version": "1.1.0"},
+    {"role": "tester", "version": "1.1.0"}
   ],
   "runs": [
     {
       "runId": "5f0c6a7e-2b1d-4c53-9a0e-3d2f8b6c1a90",
       "stage": "implement",
       "agentRole": "coder",
-      "agentVersion": "1.0.0",
+      "agentVersion": "1.1.0",
       "status": "SUCCEEDED",
       "attempts": 1,
       "calls": 1,
@@ -639,7 +670,7 @@ curl -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/work-items/<id>/usage
       "runId": "c7a4d1e2-8f63-4b0a-b5d9-1e6a2c4f7b38",
       "stage": "test",
       "agentRole": "tester",
-      "agentVersion": "1.0.0",
+      "agentVersion": "1.1.0",
       "status": "RUNNING",
       "attempts": 1,
       "calls": 1,
@@ -765,6 +796,14 @@ curl -s -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/events/failed | gre
 Delivered events are removed 30 days after their delivery, or after `ASF_OUTBOX_RETENTION`. Events that are pending or set aside are never removed.
 
 ## Upgrade
+
+To a release with artifacts, deploy all five processes together, as their contracts change together: runs finish with a report that has a schema, and a tool call no longer carries the patch, which the tool gateway fetches once, when it opens the sandbox. Deploy `config/artifact-types` and the new `config/agents` versions (`coder` and `tester` `1.1.0`, which name `produces`) with the control plane. The first start adds the `knowledge` schema and copies the output and the patch of every run, and every imported change, into it as artifacts of the types `legacy-report` and `change-set`; work in progress goes on, and open workflows need not finish, as `dbos.application.version` stays the same. The control plane still writes `run.output`, `run.patch` and `imported_change.patch` too, so going back is a redeploy of the previous release; a run that finishes while the old release is back writes only those columns. After an upgrade that follows such a rollback, copy what is missing with [scripts/backfill-artifacts.sql](scripts/backfill-artifacts.sql), which skips what is copied already:
+
+```bash
+podman exec -i asf-db psql -U asf -d asf < scripts/backfill-artifacts.sql
+```
+
+The old columns are dropped in a later release.
 
 To a release with agent versions, deploy all five processes together, as their contracts change together. Before that, move each `config/agents/<role>/prompt.md` and `tools.yaml` to `<role>/1.0.0/`, rename `tools.yaml` to `agent.yaml`, and add the `model` and `effort` that `ASF_LLM_MODEL` and `ASF_LLM_EFFORT` set until now; both variables are gone, and `ASF_AGENTS_DIR` is read by the control plane only. The control plane now also reads `config/model-prices.yaml`; if you start it outside the repository root, set `ASF_MODEL_PRICES_FILE`. The first start adds tables to the database, and records `1.0.0` for the runs and work items that exist. No workflow has to finish first, as `dbos.application.version` stays the same. To go back, restore the database from a backup made before the upgrade. To go back to an earlier agent only, see [agents](#agents).
 
@@ -915,6 +954,7 @@ Every call is authenticated with [keys and API tokens](#keys-and-users), and the
 | `ASF_LLM_GATEWAY_URL`, `ASF_TOOL_GATEWAY_URL` | Agent worker | local ports | Where to find the gateways |
 | `ASF_EXECUTION_URL` | Control plane, tool gateway | local port | Where to find the execution process |
 | `ASF_AGENTS_DIR` | Control plane | `config/agents` | [Agent definitions](#agents), read at startup |
+| `ASF_ARTIFACT_TYPES_DIR` | Control plane | `config/artifact-types` | The schemas of the [artifact types](#artifacts), read at startup |
 | `ASF_WORKER_CONCURRENCY` | Agent worker | `4` | Runs performed at the same time |
 | `ASF_BIND_ADDRESS` | All | `127.0.0.1` | Address to listen on; [TLS](#between-machines) is needed beyond the local machine |
 | `ASF_SERVICE_KEY_FILE` | All except execution | `.asf/keys/<service>.key` | [Private key](#keys-and-users) with which the process signs its calls |

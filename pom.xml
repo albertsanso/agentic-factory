@@ -12,6 +12,7 @@
     <module>asf-project-workflow</module>
     <module>asf-work-management</module>
     <module>asf-agent-execution</module>
+    <module>asf-knowledge</module>
     <module>asf-governance</module>
     <module>asf-change-delivery</module>
     <module>asf-orchestrator</module>
@@ -33,6 +34,7 @@
     <mcp.version>2.2.1</mcp.version>
     <!-- The version that Spring Security of this Boot release is built with; Boot itself does not manage it. -->
     <nimbus.version>10.9.1</nimbus.version>
+    <json-schema-validator.version>3.0.8</json-schema-validator.version>
   </properties>
 
   <dependencyManagement>
@@ -199,6 +201,31 @@
         <groupId>dev.asf</groupId>
         <artifactId>asf-change-delivery-adapter-github</artifactId>
         <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.asf</groupId>
+        <artifactId>asf-knowledge-api</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.asf</groupId>
+        <artifactId>asf-knowledge-core</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.asf</groupId>
+        <artifactId>asf-knowledge-persistence</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.asf</groupId>
+        <artifactId>asf-knowledge-adapter-api</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.networknt</groupId>
+        <artifactId>json-schema-validator</artifactId>
+        <version>${json-schema-validator.version}</version>
       </dependency>
       <dependency>
         <groupId>dev.asf</groupId>

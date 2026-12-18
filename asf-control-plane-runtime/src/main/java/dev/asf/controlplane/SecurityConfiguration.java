@@ -64,6 +64,7 @@ class SecurityConfiguration {
                 .hasAuthority(agentWorker)
                 .requestMatchers(HttpMethod.POST, "/run-grants").hasAuthority(toolGateway)
                 .requestMatchers(HttpMethod.PUT, "/runs/*/attempts/*/workspace").hasAuthority(toolGateway)
+                .requestMatchers(HttpMethod.POST, "/runs/*/attempts/*/start").hasAuthority(toolGateway)
                 .requestMatchers(HttpMethod.POST, "/runs/*/attempts/*/tool-calls").hasAuthority(toolGateway)
                 .requestMatchers(HttpMethod.PUT, "/runs/*/attempts/*/tool-calls/*/outcome").hasAuthority(toolGateway)
                 .requestMatchers(HttpMethod.PUT, "/runs/*/model-calls/*").hasAuthority(llmGateway)

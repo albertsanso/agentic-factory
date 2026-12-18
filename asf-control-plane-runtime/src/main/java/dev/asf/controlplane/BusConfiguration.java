@@ -2,7 +2,9 @@ package dev.asf.controlplane;
 
 import dev.asf.controlplane.AgentConfiguration.PricedModels;
 import dev.asf.agentexecution.core.AgentCatalogue;
+import dev.asf.agentexecution.core.RunArtifacts;
 import dev.asf.agentexecution.core.SandboxCleaner;
+import dev.asf.agentexecution.core.StageReports;
 import dev.asf.agentexecution.core.application.findrunmodel.FindRunModelQueryHandler;
 import dev.asf.agentexecution.core.application.publishagentversions.PublishAgentVersionsCommandHandler;
 import dev.asf.agentexecution.core.domain.port.AgentPinRepository;
@@ -15,6 +17,7 @@ import dev.asf.agentexecution.core.application.claimrun.ClaimRunCommandHandler;
 import dev.asf.agentexecution.core.application.findchanges.FindChangesQueryHandler;
 import dev.asf.agentexecution.core.application.findruncost.FindRunCostQueryHandler;
 import dev.asf.agentexecution.core.application.findstageresults.FindStageResultsQueryHandler;
+import dev.asf.agentexecution.core.application.findstartingchange.FindStartingChangeQueryHandler;
 import dev.asf.agentexecution.core.application.findtokengrant.FindTokenGrantQueryHandler;
 import dev.asf.agentexecution.core.application.findusage.FindUsageQueryHandler;
 import dev.asf.agentexecution.core.application.findworkitemcost.FindWorkItemCostQueryHandler;
@@ -64,6 +67,19 @@ import dev.asf.governance.core.application.setbudget.SetBudgetCommandHandler;
 import dev.asf.governance.core.domain.model.BudgetAmounts;
 import dev.asf.governance.core.domain.port.BudgetRepository;
 import dev.asf.governance.core.domain.port.RiskAssessmentRepository;
+import dev.asf.knowledge.api.ArtifactStore;
+import dev.asf.knowledge.api.ArtifactTypes;
+import dev.asf.knowledge.core.application.findartifact.FindArtifactQueryHandler;
+import dev.asf.knowledge.core.application.findartifacttype.FindArtifactTypeQueryHandler;
+import dev.asf.knowledge.core.application.findartifactversions.FindArtifactVersionsQueryHandler;
+import dev.asf.knowledge.core.application.findlatestartifact.FindLatestArtifactQueryHandler;
+import dev.asf.knowledge.core.application.findstageartifacts.FindStageArtifactsQueryHandler;
+import dev.asf.knowledge.core.application.findworkitemartifacts.FindWorkItemArtifactsQueryHandler;
+import dev.asf.knowledge.core.application.publishartifacttypes.PublishArtifactTypesCommandHandler;
+import dev.asf.knowledge.core.application.storeartifact.StoreArtifactCommandHandler;
+import dev.asf.knowledge.core.domain.port.ArtifactContent;
+import dev.asf.knowledge.core.domain.port.ArtifactRepository;
+import dev.asf.knowledge.core.domain.port.ArtifactTypeRepository;
 import dev.asf.orchestrator.core.application.chooseaction.ChooseActionQueryHandler;
 import dev.asf.orchestrator.core.application.composeinstructions.ComposeInstructionsQueryHandler;
 import dev.asf.projectworkflow.api.Workflows;
@@ -128,6 +144,8 @@ class BusConfiguration {
     @Bean
     CommandBus commandBus(
             WorkItemRepository workItems,
+            ArtifactRepository artifacts,
+            ArtifactTypeRepository artifactTypes,
             RunRepository runs,
             RunTimeline timeline,
             ModelCallRepository modelCalls,
@@ -136,6 +154,8 @@ class BusConfiguration {
             AgentPinRepository agentPins,
             AgentCatalogue agents,
             PricedModels pricedModels,
+            @Lazy ArtifactTypes artifactTypeApi,
+            @Lazy ArtifactStore artifactStore,
             SandboxApi sandboxes,
             Clock clock,
             BudgetRepository budgets,
@@ -161,7 +181,11 @@ class BusConfiguration {
             @Value("${asf.run-lease}") Duration lease,
             @Value("${asf.run-max-attempts}") int maxAttempts) {
         var cleaner = new SandboxCleaner(sandboxes);
+        var stageReports = new StageReports(artifactStore);
+        var runArtifacts = new RunArtifacts(artifactStore);
         return new SynchronousCommandBus(List.of(
+                new PublishArtifactTypesCommandHandler(artifactTypes),
+                new StoreArtifactCommandHandler(artifacts, artifactTypes),
                 new PublishWorkflowsCommandHandler(definitions),
                 new SubmitIntentCommandHandler(workItems, sandboxes, workflows, clock),
                 new EnterStageCommandHandler(workItems),
@@ -182,15 +206,17 @@ class BusConfiguration {
                 new PauseWorkItemCommandHandler(workItems),
                 new ResumeWorkItemCommandHandler(workItems),
                 new CancelRunsCommandHandler(runs, toolCalls, cleaner, timeline, clock),
-                new PublishAgentVersionsCommandHandler(agentVersions, pricedModels.names()),
+                new PublishAgentVersionsCommandHandler(agentVersions, pricedModels.names(), artifactTypeApi),
                 new RequestRunCommandHandler(runs, agentPins, agents),
                 new ClaimRunCommandHandler(
-                        runs, agentVersions, toolCalls, cleaner, clock, lease, maxAttempts, timeline),
+                        runs, agentVersions, toolCalls, cleaner, stageReports, artifactTypeApi, clock, lease,
+                        maxAttempts, timeline),
                 new RenewLeaseCommandHandler(runs, clock, lease),
                 new OpenWorkspaceCommandHandler(runs),
-                new ImportChangeCommandHandler(runs),
+                new ImportChangeCommandHandler(runs, runArtifacts),
                 new RecordModelCallCommandHandler(runs, modelCalls),
-                new FinishRunCommandHandler(runs, toolCalls, sandboxes, cleaner, timeline, clock),
+                new FinishRunCommandHandler(
+                        runs, toolCalls, sandboxes, cleaner, agentVersions, runArtifacts, timeline, clock),
                 new AdmitToolCallCommandHandler(runs, toolCalls, clock),
                 new FinishToolCallCommandHandler(runs, toolCalls),
                 new SweepToolCallsCommandHandler(toolCalls),
@@ -214,6 +240,10 @@ class BusConfiguration {
     QueryBus queryBus(
             WorkItemRepository workItems,
             WorkItemCounts workItemCounts,
+            @Lazy ArtifactStore artifactStore,
+            ArtifactRepository artifacts,
+            ArtifactContent artifactContents,
+            ArtifactTypeRepository artifactTypes,
             RunRepository runs,
             ModelCallRepository modelCalls,
             AgentVersionRepository agentVersions,
@@ -232,14 +262,22 @@ class BusConfiguration {
             ChangeSetRepository changeSets,
             DeliveryTargets deliveryTargets,
             @Lazy ChangeDeliveryApi changeDelivery) {
+        var stageReports = new StageReports(artifactStore);
         return new SynchronousQueryBus(List.of(
                 new FindWorkItemQueryHandler(workItems),
                 new CountWorkItemsQueryHandler(workItemCounts),
+                new FindArtifactQueryHandler(artifacts, artifactContents),
+                new FindLatestArtifactQueryHandler(artifacts, artifactContents),
+                new FindStageArtifactsQueryHandler(artifacts, artifactContents),
+                new FindWorkItemArtifactsQueryHandler(artifacts, artifactContents),
+                new FindArtifactVersionsQueryHandler(artifacts),
+                new FindArtifactTypeQueryHandler(artifactTypes),
                 new FindRepositoriesQueryHandler(sandboxes),
-                new FindTokenGrantQueryHandler(runs, agentVersions, clock),
+                new FindTokenGrantQueryHandler(runs, agentVersions, stageReports, clock),
+                new FindStartingChangeQueryHandler(runs, stageReports, clock),
                 new FindRunModelQueryHandler(runs, agentVersions),
-                new FindChangesQueryHandler(runs),
-                new FindStageResultsQueryHandler(runs),
+                new FindChangesQueryHandler(stageReports),
+                new FindStageResultsQueryHandler(runs, stageReports),
                 new FindUsageQueryHandler(modelCalls, agentPins),
                 new FindRunCostQueryHandler(runs, modelCalls),
                 new FindWorkItemCostQueryHandler(modelCalls),

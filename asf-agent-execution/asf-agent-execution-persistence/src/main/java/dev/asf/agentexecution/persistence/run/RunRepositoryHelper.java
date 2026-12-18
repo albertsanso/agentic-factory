@@ -1,7 +1,6 @@
 package dev.asf.agentexecution.persistence.run;
 
 import dev.asf.agentexecution.core.domain.model.RunStatus;
-import dev.asf.agentexecution.core.domain.model.StageReport;
 import jakarta.persistence.LockModeType;
 import java.time.Instant;
 import java.util.Collection;
@@ -59,29 +58,8 @@ interface RunRepositoryHelper extends JpaRepository<RunJPA, UUID> {
             for update""")
     List<RunJPA> findUnfinishedForUpdate(UUID workItemId);
 
-    @Query("""
-            select new dev.asf.agentexecution.core.domain.model.StageReport(
-                r.stage, r.agentRole, r.output, case when r.status = DEFECTS_FOUND then true else false end)
-            from RunJPA r
-            where r.workItemId = :workItemId and r.status in (SUCCEEDED, DEFECTS_FOUND)
-            order by r.requestedAt""")
-    List<StageReport> findOutputs(UUID workItemId);
-
     Optional<RunJPA> findFirstByWorkItemIdAndStatusInAndRiskTierNotNullOrderByRiskTierDescRequestedAtAsc(
             UUID workItemId, Collection<RunStatus> statuses);
-
-    /** The newest of the changes of finished runs and the imported changes. */
-    @Query(nativeQuery = true, value = """
-            select base_commit as "baseCommit", patch as "patch", three_way as "threeWay" from (
-                select base_commit, patch, false as three_way, requested_at as at
-                from agent_execution.run
-                where work_item_id = :workItemId and status in ('SUCCEEDED', 'DEFECTS_FOUND') and patch is not null
-                union all
-                select base_commit, patch, three_way, imported_at as at
-                from agent_execution.imported_change
-                where work_item_id = :workItemId
-            ) c order by at desc limit 1""")
-    Optional<ChangesRow> findLatestChanges(UUID workItemId);
 
     @Modifying
     @Query(nativeQuery = true, value = """
@@ -89,13 +67,4 @@ interface RunRepositoryHelper extends JpaRepository<RunJPA, UUID> {
             values (:importId, :workItemId, :baseCommit, :patch, :threeWay)
             on conflict (import_id) do nothing""")
     void insertImport(UUID importId, UUID workItemId, String baseCommit, String patch, boolean threeWay);
-
-    interface ChangesRow {
-
-        String getBaseCommit();
-
-        String getPatch();
-
-        boolean getThreeWay();
-    }
 }

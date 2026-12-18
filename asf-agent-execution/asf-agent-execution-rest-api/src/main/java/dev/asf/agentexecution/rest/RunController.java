@@ -52,7 +52,8 @@ public class RunController {
         finish(
                 id,
                 attempt,
-                new RunOutcome.Succeeded(result.summary(), result.output(), Contract.riskClaim(result.risk())));
+                new RunOutcome.Succeeded(
+                        result.summary(), result.output(), Contract.riskClaim(result.risk()), result.report()));
     }
 
     @PostMapping("/{id}/attempts/{attempt}/failed")
@@ -68,7 +69,8 @@ public class RunController {
         finish(
                 id,
                 attempt,
-                new RunOutcome.DefectsFound(result.summary(), result.findings(), Contract.riskClaim(result.risk())));
+                new RunOutcome.DefectsFound(
+                        result.summary(), result.findings(), Contract.riskClaim(result.risk()), result.report()));
     }
 
     private void finish(UUID id, int attempt, RunOutcome outcome) {

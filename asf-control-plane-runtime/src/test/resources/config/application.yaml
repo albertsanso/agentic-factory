@@ -6,3 +6,4 @@ management:
 # Tests run in the directory of the module.
 asf:
   model-prices-file: ../config/model-prices.yaml
+  artifact-types-dir: ../config/artifact-types

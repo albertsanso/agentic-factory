@@ -3,6 +3,8 @@ package dev.asf.controlplane;
 import dev.asf.agentexecution.core.AgentCatalogue;
 import dev.asf.agentexecution.core.application.publishagentversions.PublishAgentVersionsCommand;
 import dev.asf.controlplane.AgentConfiguration.AgentDeclarations;
+import dev.asf.controlplane.ArtifactTypeConfiguration.ArtifactTypeDeclarations;
+import dev.asf.knowledge.core.application.publishartifacttypes.PublishArtifactTypesCommand;
 import dev.asf.projectworkflow.api.CompiledWorkflow;
 import dev.asf.projectworkflow.api.Workflows;
 import dev.asf.projectworkflow.core.WorkflowCatalogue;
@@ -47,13 +49,17 @@ class WorkflowConfiguration {
 
     /**
      * Publishes once all beans exist and before anything that starts with them: the web server, the outbox
-     * relay and DBOS. So no work item and no run can name a version that is not stored. Agents go first, as
-     * workflows name their roles.
+     * relay and DBOS. So no work item and no run can name a version that is not stored. Artifact types go first, as agents
+     * name them, and agents before workflows, as these name their roles.
      */
     @Bean
     SmartInitializingSingleton publishDefinitions(
-            CommandBus commands, AgentDeclarations agents, WorkflowCatalogue catalogue) {
+            CommandBus commands,
+            ArtifactTypeDeclarations types,
+            AgentDeclarations agents,
+            WorkflowCatalogue catalogue) {
         return () -> {
+            publish(commands, new PublishArtifactTypesCommand(types.definitions()));
             publish(commands, new PublishAgentVersionsCommand(agents.definitions()));
             publish(commands, new PublishWorkflowsCommand(catalogue.definitions()));
         };

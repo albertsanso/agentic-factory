@@ -1,0 +1,5 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Report from before artifact types",
+  "description": "The report of a run that finished before reports followed a schema. It has no schema of its own: it is never validated and no agent produces it."
+}

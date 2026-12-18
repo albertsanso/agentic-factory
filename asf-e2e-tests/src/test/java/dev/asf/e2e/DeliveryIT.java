@@ -160,7 +160,7 @@ class DeliveryIT {
                 assertThat(call.path("system").asString()).doesNotContain("version two");
                 assertThat(tools(call)).contains("edit_file");
             });
-            assertThat(versions(old)).containsExactly("coder@1.0.0", "tester@1.0.0");
+            assertThat(versions(old)).containsExactly("coder@1.1.0", "tester@1.1.0");
 
             var added = submit("Work for the second version");
             awaitDone(added, 120);
@@ -209,12 +209,12 @@ class DeliveryIT {
                 assertThat(call.path("model").asString()).isEqualTo("claude-opus-5");
                 assertThat(call.path("system").asString()).contains("version three");
             });
-            assertThat(versions(item)).containsExactly("coder@3.0.0", "tester@1.0.0");
+            assertThat(versions(item)).containsExactly("coder@3.0.0", "tester@1.1.0");
             assertThat(callsFor("Work after the third version")).isNotEmpty().allSatisfy(call -> {
                 assertThat(call.path("model").asString()).isEqualTo("claude-opus-5-5");
                 assertThat(call.path("system").asString()).doesNotContain("version three");
             });
-            assertThat(versions(after)).containsExactly("coder@1.0.0", "tester@1.0.0");
+            assertThat(versions(after)).containsExactly("coder@1.1.0", "tester@1.1.0");
         } finally {
             held.complete(null);
             claude.gate = _ -> CompletableFuture.completedFuture(null);
@@ -497,6 +497,49 @@ class DeliveryIT {
                 .contains("\"is_error\":false");
         var patch = http.get().uri("/work-items/{id}/changes", item).retrieve().body(String.class);
         assertThat(patch).contains("+echo 42").doesNotContain("+echo 41").contains("+++ b/check.sh");
+        // The round that found defects did not overwrite the first: the report and the change set of each stage have
+        // two versions.
+        assertThat(artifacts(item))
+                .containsExactly(
+                        "report implement v1",
+                        "change-set implement v1",
+                        "report test v1",
+                        "change-set test v1",
+                        "report implement v2",
+                        "change-set implement v2",
+                        "report test v2",
+                        "change-set test v2");
+    }
+
+    @Test
+    void aReportThatBreaksItsSchemaBlocksTheWorkItemWithTheSchemaError() throws Exception {
+        var item = submit("A broken report");
+
+        var reason = awaitStatus(item, "BLOCKED", 60).path("blockedReason").asString();
+
+        assertThat(reason)
+                .startsWith("Stage 'implement' failed: No usable answer after 2 attempts")
+                .contains("the report of type report@1.0.0 breaks its schema", "output", "defectsFound");
+        // The agent was asked to repair the report once, and then gave up.
+        assertThat(callsFor("A broken report")).hasSize(2);
+        assertThat(artifacts(item)).isEmpty();
+    }
+
+    /** What the store holds for a work item, in the order it was written. */
+    private static List<String> artifacts(String item) throws SQLException {
+        try (var connection = factory.database();
+                var statement = connection.prepareStatement("""
+                        select type || ' ' || stage || ' v' || version from knowledge.artifact
+                        where work_item_id = ?::uuid order by seq""")) {
+            statement.setString(1, item);
+            try (var rows = statement.executeQuery()) {
+                var artifacts = new ArrayList<String>();
+                while (rows.next()) {
+                    artifacts.add(rows.getString(1));
+                }
+                return artifacts;
+            }
+        }
     }
 
     @Test

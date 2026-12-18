@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Report",
+  "description": "What an agent reports at the end of its run, for the stages after it and for people.",
+  "type": "object",
+  "properties": {
+    "output": {
+      "type": "string",
+      "description": "The report, in Markdown: what was done, what was found, and what the next stage needs to know."
+    },
+    "defectsFound": {
+      "type": "boolean",
+      "description": "True if the agent found the work it checked wrong, and output says where."
+    }
+  },
+  "required": ["output", "defectsFound"],
+  "additionalProperties": false
+}

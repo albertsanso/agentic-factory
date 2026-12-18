@@ -1,8 +1,10 @@
 package dev.asf.agentexecution.core.application.claimrun;
 
+import dev.asf.agentexecution.core.ReportShape;
 import dev.asf.agentexecution.core.RunClaim;
 import dev.asf.agentexecution.core.RunToken;
 import dev.asf.agentexecution.core.SandboxCleaner;
+import dev.asf.agentexecution.core.StageReports;
 import dev.asf.agentexecution.core.domain.model.AttemptOutcome;
 import dev.asf.agentexecution.core.domain.model.Run;
 import dev.asf.agentexecution.core.domain.port.AgentVersionRepository;
@@ -10,6 +12,7 @@ import dev.asf.agentexecution.core.domain.port.RunRepository;
 import dev.asf.agentexecution.core.domain.port.RunTimeline;
 import dev.asf.agentexecution.core.domain.port.ToolCallRepository;
 import dev.asf.execution.api.SandboxId;
+import dev.asf.knowledge.api.ArtifactTypes;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -28,16 +31,21 @@ public class ClaimRunCommandHandler extends DomainCommandHandler<ClaimRunCommand
     private final AgentVersionRepository agents;
     private final ToolCallRepository toolCalls;
     private final RunTimeline timeline;
+    private final StageReports reports;
+    private final ArtifactTypes artifactTypes;
 
     public ClaimRunCommandHandler(
             RunRepository repository,
             AgentVersionRepository agents,
             ToolCallRepository toolCalls,
             SandboxCleaner sandboxes,
+            StageReports reports,
+            ArtifactTypes artifactTypes,
             Clock clock,
             Duration lease,
             int maxAttempts) {
-        this(repository, agents, toolCalls, sandboxes, clock, lease, maxAttempts, RunTimeline.NONE);
+        this(repository, agents, toolCalls, sandboxes, reports, artifactTypes, clock, lease, maxAttempts,
+                RunTimeline.NONE);
     }
 
     public ClaimRunCommandHandler(
@@ -45,10 +53,14 @@ public class ClaimRunCommandHandler extends DomainCommandHandler<ClaimRunCommand
             AgentVersionRepository agents,
             ToolCallRepository toolCalls,
             SandboxCleaner sandboxes,
+            StageReports reports,
+            ArtifactTypes artifactTypes,
             Clock clock,
             Duration lease,
             int maxAttempts,
             RunTimeline timeline) {
+        this.reports = reports;
+        this.artifactTypes = artifactTypes;
         this.agents = agents;
         this.toolCalls = toolCalls;
         this.timeline = timeline;
@@ -95,13 +107,22 @@ public class ClaimRunCommandHandler extends DomainCommandHandler<ClaimRunCommand
         if (run.attempt() > 1) {
             sandboxes.destroy(new SandboxId(run.id(), run.attempt() - 1));
         }
-        var prompt = agents.find(run.task().agentRole(), run.agentVersion())
+        var agent = agents.find(run.task().agentRole(), run.agentVersion())
                 .orElseThrow(() -> new IllegalStateException("No published version %s of the agent role '%s'"
-                        .formatted(run.agentVersion(), run.task().agentRole())))
-                .prompt();
+                        .formatted(run.agentVersion(), run.task().agentRole())));
+        var produces = agent.produces();
+        var type = artifactTypes.find(produces.type(), produces.version())
+                .orElseThrow(() -> new IllegalStateException(
+                        "The agent %s produces %s, which is not a published artifact type".formatted(agent, produces)));
         return new RunClaim(
-                run.id(), run.attempt(), token, run.task(), prompt, repository.outputs(run.task().workItemId()),
-                lease);
+                run.id(),
+                run.attempt(),
+                token,
+                run.task(),
+                agent.prompt(),
+                reports.history(run.task().workItemId()),
+                lease,
+                new ReportShape(type.type(), type.version(), type.schema()));
     }
 
     /** An attempt whose lease ran out, as it was before the run changed. */

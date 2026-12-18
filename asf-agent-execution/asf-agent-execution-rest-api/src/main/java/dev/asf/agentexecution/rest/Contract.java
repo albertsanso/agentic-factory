@@ -2,7 +2,8 @@ package dev.asf.agentexecution.rest;
 
 import dev.asf.agentexecution.api.AgentTask;
 import dev.asf.agentexecution.api.ClaimedRun;
-import dev.asf.agentexecution.api.CodeChange;
+import dev.asf.agentexecution.api.ChangeReference;
+import dev.asf.agentexecution.api.ReportType;
 import dev.asf.agentexecution.api.RiskClaim;
 import dev.asf.agentexecution.api.RunGrant;
 import dev.asf.agentexecution.api.StageOutput;
@@ -32,7 +33,8 @@ final class Contract {
                         .map(report -> new StageOutput(
                                 report.stage(), report.agentRole(), report.output(), report.defectsFound()))
                         .toList(),
-                claim.lease());
+                claim.lease(),
+                new ReportType(claim.report().type(), claim.report().version(), claim.report().schema()));
     }
 
     /** Null if the worker claimed nothing. */
@@ -49,7 +51,7 @@ final class Contract {
                 grant.attempt(),
                 grant.agentRole(),
                 grant.repository(),
-                start == null ? null : new CodeChange(start.baseCommit(), start.patch(), start.threeWay()),
+                start == null ? null : new ChangeReference(start.baseCommit(), start.sha256(), start.threeWay()),
                 grant.workspaceOpened(),
                 grant.tools(),
                 grant.callLimit(),

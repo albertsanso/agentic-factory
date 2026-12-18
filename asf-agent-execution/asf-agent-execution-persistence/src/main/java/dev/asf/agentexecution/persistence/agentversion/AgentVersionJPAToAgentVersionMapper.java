@@ -27,6 +27,7 @@ class AgentVersionJPAToAgentVersionMapper implements Function<AgentVersionJPA, A
                 settings.tools(),
                 settings.callLimit(),
                 settings.rules(),
-                row.contentHash);
+                row.contentHash,
+                settings.produces());
     }
 }

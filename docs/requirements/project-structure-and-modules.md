@@ -9,7 +9,7 @@ This document proposes a Maven multi-module structure on Java 25 for the factory
 1. **By function.** Each main project is one functional boundary: the seven bounded contexts of the domain model, plus the orchestrator, the agent worker, the two gateways, the execution plane and the channels.
 2. **By implementation role.** Inside each main project, submodules separate the contract (`api`), the business logic (`core`), the technical adapters (`rest-api`, `persistence`, `adapter-*`) and the deployable process (`runtime`).
 
-The complete structure has 16 top-level entries and 76 leaf modules, packaged into **six deployable processes**. Phase 1 of the roadmap needs 53 of those modules. A first slice of 56 modules is already implemented in this repository; see [First slice](#first-slice).
+The complete structure has 16 top-level entries and 76 leaf modules, packaged into **six deployable processes**. Phase 1 of the roadmap needs 53 of those modules. A first slice of 60 modules is already implemented in this repository; see [First slice](#first-slice).
 
 Three decisions shape everything else:
 
@@ -620,7 +620,7 @@ Some dependencies listed under [Dependencies between projects](#dependencies-bet
 
 ### First slice
 
-The first slice of phase 1 is implemented: 57 modules, packaged as five processes. An intent names a repository and goes through a Coder and a Tester agent, and through the approval of a person where the change is risky, to done. The agents read and change the code and run commands in a sandbox, and the result is a Git patch. For a repository on GitHub the approved change is also pushed to a branch and opened as a pull request, which the factory then follows until people merge or close it: failed checks, requested changes and conflicts go back to the agents. They reach Claude only through the LLM gateway, and the sandbox only through the tool gateway.
+The first slice of phase 1 is implemented: 61 modules, packaged as five processes. An intent names a repository and goes through a Coder and a Tester agent, and through the approval of a person where the change is risky, to done. The agents read and change the code and run commands in a sandbox, and the result is a Git patch. For a repository on GitHub the approved change is also pushed to a branch and opened as a pull request, which the factory then follows until people merge or close it: failed checks, requested changes and conflicts go back to the agents. They reach Claude only through the LLM gateway, and the sandbox only through the tool gateway.
 
 | Project | Modules present |
 | --- | --- |
@@ -628,6 +628,7 @@ The first slice of phase 1 is implemented: 57 modules, packaged as five processe
 | `asf-project-workflow` | api, core, adapter-api, persistence; definitions only |
 | `asf-work-management` | api, core, adapter-api, persistence, rest-api |
 | `asf-agent-execution` | api, core, adapter-api, persistence, rest-api, client |
+| `asf-knowledge` | api, core, adapter-api, persistence; the artifact store, with the types and schemas of artifacts, inside the control plane |
 | `asf-governance` | api, core, adapter-api, persistence, rest-api, client; budgets, risk tiers and gates |
 | `asf-change-delivery` | api, core, adapter-api, persistence, rest-api, adapter-github; a pull request for an approved change |
 | `asf-orchestrator` | core, dbos |
@@ -643,7 +644,7 @@ What is still simplified, to be replaced as phase 1 continues:
 - **The tool policy is small**, part of each agent version in `config/agents`: an allow-list, a number of calls per run attempt and generic rules on arguments. Agent execution admits and records each call, without its content, and publishes `ToolInvoked`; there is no policy engine, no limit over time and no audit context that keeps what calls did.
 - **Containers share the kernel of the host.** They have no network, no privileges, a read-only system and fixed limits, but that is weaker than gVisor or Kata, which come with Kubernetes in phase 2.
 - **Sandboxes have no network at all.** The image of a repository must already hold its dependencies. An egress proxy with an allow-list can relax this later.
-- **Stages pass a report and a patch, both stored with the run.** The artifact store will replace this. A patch can be up to 5 MB and must be valid UTF-8, apart from binary files.
+- **The artifact store is small.** Stages pass a report and a change set, stored as versioned, immutable artifacts in PostgreSQL, each validated against the schema of its type (`config/artifact-types`); a stage that runs again adds a version. There are no plans, specifications, context packs or transcripts yet, no object storage and no process of its own for knowledge. A change set can be up to 5 MB and must be valid UTF-8, apart from binary files. The run still keeps its output and patch for one more release.
 - **Long conversations are not compacted.** A run ends after 100 model calls, or when the context window is full.
 - **The LLM gateway only forwards and meters.** It holds the credentials, sends each call to the model and effort of the agent version of its run, and reports the usage and cost of each call, which agent execution stores with the run. Before each call it checks the budgets with governance. Redaction and caching are missing.
 - **The agent registry is small.** Each version of a role is a folder `config/agents/<role>/<version>/` with a prompt and its model, effort, tools, limit and rules, which the control plane publishes at startup and hands to the other processes run by run. A work item keeps the versions it started with. New work always gets the highest version: there are no canaries, no evaluation before a promotion and no editing without a pull request.

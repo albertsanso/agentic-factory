@@ -38,6 +38,7 @@ import dev.asf.agentexecution.api.RiskClaim;
 import dev.asf.agentexecution.api.RunAccess;
 import dev.asf.agentexecution.api.RunCosts;
 import dev.asf.agentexecution.api.RunGrant;
+import dev.asf.agentexecution.api.RunNotHeldException;
 import dev.asf.agentexecution.api.RunQueue;
 import dev.asf.agentexecution.api.RunResult;
 import dev.asf.agentexecution.api.StageOutput;
@@ -109,6 +110,7 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.JsonNode;
@@ -628,6 +630,7 @@ class FirstSliceTest {
                 Map.entry("POST /runs/{id}/attempts/{attempt}/defects-found", worker),
                 Map.entry("POST /run-grants", tools),
                 Map.entry("PUT /runs/{id}/attempts/{attempt}/workspace", tools),
+                Map.entry("POST /runs/{id}/attempts/{attempt}/start", tools),
                 Map.entry("PUT /runs/{id}/model-calls/{callId}", model),
                 Map.entry("POST /runs/{id}/attempts/{attempt}/tool-calls", tools),
                 Map.entry("PUT /runs/{id}/attempts/{attempt}/tool-calls/{toolCallId}/outcome", tools),
@@ -1006,13 +1009,70 @@ class FirstSliceTest {
     }
 
     @Test
+    void theGrantNamesTheStartingChangeAndOnlyTheToolGatewayFetchesItsContentForItsOwnAttempt() {
+        var id = submit("Start from the earlier change");
+        succeedWithChanges(claim(id), newFile("README.md"));
+        var tester = claim(id);
+
+        var grant = access.find(tester.token()).orElseThrow();
+
+        assertThat(grant.start().baseCommit()).isNotBlank();
+        assertThat(grant.start().sha256()).hasSize(64);
+        var raw = as(ServiceName.TOOL_GATEWAY)
+                .post()
+                .uri("/run-grants")
+                .body(Map.of("token", tester.token()))
+                .retrieve()
+                .body(String.class);
+        assertThat(raw).contains("\"sha256\"").doesNotContain("README.md", "diff --git", tester.token());
+        var change = access.startingChange(tester.token(), tester.runId(), tester.attempt()).orElseThrow();
+        assertThat(change.patch()).contains("README.md");
+        assertThat(change.baseCommit()).isEqualTo(grant.start().baseCommit());
+        // Another attempt, another run and another token are refused.
+        assertThatThrownBy(() -> access.startingChange(tester.token(), tester.runId(), tester.attempt() + 1))
+                .isInstanceOf(RunNotHeldException.class);
+        assertThatThrownBy(() -> access.startingChange(tester.token(), new RunId(UUID.randomUUID()), tester.attempt()))
+                .isInstanceOf(RunNotHeldException.class);
+        assertThatThrownBy(() -> access.startingChange("not-a-token", tester.runId(), tester.attempt()))
+                .isInstanceOf(RunNotHeldException.class);
+        // Nobody else may ask, not even with the right token.
+        var request = Map.of("token", tester.token());
+        for (var caller : List.of(ServiceName.AGENT_WORKER, ServiceName.LLM_GATEWAY)) {
+            assertThatThrownBy(() -> as(caller)
+                            .post()
+                            .uri("/runs/{id}/attempts/{attempt}/start", tester.runId(), tester.attempt())
+                            .body(request)
+                            .retrieve()
+                            .toBodilessEntity())
+                    .isInstanceOf(HttpClientErrorException.Forbidden.class);
+        }
+        assertThatThrownBy(() -> http.post()
+                        .uri("/runs/{id}/attempts/{attempt}/start", tester.runId(), tester.attempt())
+                        .body(request)
+                        .retrieve()
+                        .toBodilessEntity())
+                .isInstanceOf(HttpClientErrorException.class);
+        runs.finish(tester.runId(), tester.attempt(), new RunResult.Failed("enough"));
+    }
+
+    @Test
+    void aGrantOfARunThatStartsFromTheRepositoryHasNoStartAndNothingToFetch() {
+        var coder = claim(submit("Start from nothing"));
+
+        assertThat(access.find(coder.token()).orElseThrow().start()).isNull();
+        assertThat(access.startingChange(coder.token(), coder.runId(), coder.attempt())).isEmpty();
+        runs.finish(coder.runId(), coder.attempt(), new RunResult.Failed("enough"));
+    }
+
+    @Test
     void aTokenIsValidOnlyForTheCurrentAttempt() throws Exception {
         var id = submit("Use some tools");
         var first = claim(id);
         assertThat(access.find(first.token()).orElseThrow())
                 .isEqualTo(new RunGrant(
                         first.runId(), 1, "coder", "demo", null, false,
-                        List.of("read_file", "write_file", "edit_file", "run_command"), 500, List.of()));
+                        List.of("read_file", "write_file", "edit_file", "run_command"), 500, List.of())
+                        .withToken(first.token()));
 
         Thread.sleep(LEASE);
         assertThat(access.find(first.token())).isEmpty();
@@ -1040,6 +1100,63 @@ class FirstSliceTest {
         runs.finish(run.runId(), run.attempt(), new RunResult.Failed("Which service?"));
 
         assertThat(awaitStatus(id, "BLOCKED").blockedReason()).isEqualTo("Stage 'implement' failed: Which service?");
+    }
+
+    @Test
+    void blocksTheWorkItemWithTheSchemaErrorWhenAReportBreaksItsSchemaAndStoresNoArtifact() {
+        var id = submit("A report that breaks its schema");
+        var run = claim(id);
+        // Valid JSON, but "output" must be text and "defectsFound" is missing.
+        runs.finish(run.runId(), run.attempt(), new RunResult.Succeeded("s", "o", null, "{\"output\": 5}"));
+
+        var blocked = awaitStatus(id, "BLOCKED").blockedReason();
+
+        assertThat(blocked).startsWith("Stage 'implement' failed: The artifact of type report@1.0.0 breaks its schema");
+        assertThat(blocked).contains("output");
+        assertThat(jdbc.sql("select status from agent_execution.run where id = ?")
+                        .param(run.runId().value())
+                        .query(String.class)
+                        .single())
+                .isEqualTo("FAILED");
+        assertThat(jdbc.sql("select count(*) from knowledge.artifact where work_item_id = ?")
+                        .param(id)
+                        .query(Long.class)
+                        .single())
+                .isZero();
+    }
+
+    @Test
+    void keepsEveryRoundOfAStageAsAVersionOfItsReportAndItsChangeSet() {
+        var id = submit("Two rounds of the implement stage");
+        succeedWithChanges(claim(id), newFile("A.md"));
+        var test = claim(id);
+        findDefects(test, "defect 1");
+        var second = claim(id);
+        assertThat(second.task().stage()).isEqualTo("implement");
+        succeedWithChanges(second, newFile("A.md") + newFile("B.md"));
+        // Reporting again stores nothing again.
+        runs.finish(second.runId(), second.attempt(), new RunResult.Succeeded("", "Changed it"));
+        redeliverDefects(id, test.runId(), "defect 1");
+
+        assertThat(jdbc.sql("""
+                                select type || ' ' || stage || ' v' || version from knowledge.artifact
+                                where work_item_id = ? order by seq""")
+                        .param(id)
+                        .query(String.class)
+                        .list())
+                .containsExactly(
+                        "report implement v1",
+                        "change-set implement v1",
+                        "report test v1",
+                        "report implement v2",
+                        "change-set implement v2");
+        assertThat(http.get().uri("/work-items/{id}/changes", id).retrieve().body(String.class))
+                .contains("B.md");
+        var tester = claim(id);
+        assertThat(tester.previous())
+                .extracting(StageOutput::output)
+                .containsExactly("Changed it", "defect 1", "Changed it");
+        runs.finish(tester.runId(), tester.attempt(), new RunResult.Failed("enough"));
     }
 
     @Test
@@ -1408,15 +1525,15 @@ class FirstSliceTest {
                     "models": ["claude-opus-5-5"]
                   },
                   "agents": [
-                    {"role": "coder", "version": "1.0.0"},
-                    {"role": "tester", "version": "1.0.0"}
+                    {"role": "coder", "version": "1.1.0"},
+                    {"role": "tester", "version": "1.1.0"}
                   ],
                   "runs": [
                     {
                       "runId": "5f0c6a7e-2b1d-4c53-9a0e-3d2f8b6c1a90",
                       "stage": "implement",
                       "agentRole": "coder",
-                      "agentVersion": "1.0.0",
+                      "agentVersion": "1.1.0",
                       "status": "SUCCEEDED",
                       "attempts": 1,
                       "calls": 1,
@@ -1432,7 +1549,7 @@ class FirstSliceTest {
                       "runId": "c7a4d1e2-8f63-4b0a-b5d9-1e6a2c4f7b38",
                       "stage": "test",
                       "agentRole": "tester",
-                      "agentVersion": "1.0.0",
+                      "agentVersion": "1.1.0",
                       "status": "RUNNING",
                       "attempts": 1,
                       "calls": 1,
@@ -1460,15 +1577,15 @@ class FirstSliceTest {
         var first = claim(before);
         assertThat(first.task().prompt()).contains("You are the Coder agent");
         var newer = new DeclaredAgent(
-                "agents/coder/1.1.0",
+                "agents/coder/1.2.0",
                 "coder",
-                "1.1.0",
+                "1.2.0",
                 Map.of("model", "claude-opus-5", "tools", List.of("read_file")),
                 "You code better.",
-                "1.1.0");
+                "1.2.0");
         assertThat(commands.push(new PublishAgentVersionsCommand(List.of(newer))).isSuccess())
                 .isTrue();
-        agents.newest = new AgentVersionNumber(1, 1, 0);
+        agents.newest = new AgentVersionNumber(1, 2, 0);
         try {
             runs.finish(first.runId(), first.attempt(), new RunResult.Succeeded("", ""));
             var tester = claim(before);
@@ -1478,11 +1595,11 @@ class FirstSliceTest {
             assertThat(again.task().prompt()).contains("You are the Coder agent");
             assertThat(usage(before).agents())
                     .containsExactly(
-                            new UsageController.Agent("coder", "1.0.0"),
-                            new UsageController.Agent("tester", "1.0.0"));
+                            new UsageController.Agent("coder", "1.1.0"),
+                            new UsageController.Agent("tester", "1.1.0"));
             assertThat(usage(before).runs())
                     .extracting(UsageController.Run::agentVersion)
-                    .containsOnly("1.0.0");
+                    .containsOnly("1.1.0");
             assertThat(guard.check(again.runId()).orElseThrow().model()).isEqualTo("claude-opus-5-5");
             runs.finish(again.runId(), again.attempt(), new RunResult.Failed("Enough"));
             awaitStatus(before, "BLOCKED");
@@ -1491,7 +1608,7 @@ class FirstSliceTest {
             var claimed = claim(after);
 
             assertThat(claimed.task().prompt()).isEqualTo("You code better.");
-            assertThat(usage(after).agents()).containsExactly(new UsageController.Agent("coder", "1.1.0"));
+            assertThat(usage(after).agents()).containsExactly(new UsageController.Agent("coder", "1.2.0"));
             assertThat(guard.check(claimed.runId()).orElseThrow().model()).isEqualTo("claude-opus-5");
             runs.finish(claimed.runId(), claimed.attempt(), new RunResult.Failed("Enough"));
             awaitStatus(after, "BLOCKED");
