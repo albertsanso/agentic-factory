@@ -294,8 +294,7 @@ class DeliveryIT {
         factory.kill(Service.WORKER);
         try {
             var item = submit("Repeat a tool call");
-            var asWorker = RestClient.builder()
-                    .baseUrl(factory.url(Service.CONTROL_PLANE))
+            var asWorker = factory.client(Service.CONTROL_PLANE)
                     .requestInterceptor(factory.as(Service.WORKER, Service.CONTROL_PLANE))
                     .build();
             var run = await().atMost(Duration.ofSeconds(30))
@@ -335,7 +334,8 @@ class DeliveryIT {
 
     /** The text of the result of {@code run_command}, over MCP as the worker asks for it. */
     private static String runCommand(String token, String callId, String command) {
-        var answer = RestClient.create(factory.url(Service.TOOL_GATEWAY))
+        var answer = factory.client(Service.TOOL_GATEWAY)
+                .build()
                 .post()
                 .uri("/mcp")
                 .header("Authorization", "Bearer " + token)
@@ -619,8 +619,7 @@ class DeliveryIT {
     }
 
     private static RestClient.RequestHeadersSpec<?> completion(String runId) {
-        return RestClient.builder()
-                .baseUrl(factory.url(Service.LLM_GATEWAY))
+        return factory.client(Service.LLM_GATEWAY)
                 .requestInterceptor(factory.as(Service.WORKER, Service.LLM_GATEWAY))
                 .build()
                 .post()
@@ -645,7 +644,8 @@ class DeliveryIT {
 
     @Test
     void theToolGatewayRefusesCallersWithoutARun() {
-        var status = RestClient.create(factory.url(Service.TOOL_GATEWAY))
+        var status = factory.client(Service.TOOL_GATEWAY)
+                .build()
                 .post()
                 .uri("/mcp")
                 .header("Authorization", "Bearer guess")
