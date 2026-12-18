@@ -52,9 +52,13 @@ public final class Spans {
                 .put(Telemetry.AGENT_ROLE.getKey(), identity.agentRole())
                 .build();
         var context = Context.root().with(Span.wrap(parent)).with(baggage);
-        // Current while the span starts, so that it is tagged like those below it.
+        // Current while the span starts, so that it is tagged like those below it. Closed before the span becomes
+        // current: scopes closed out of order leave this context on the thread, where a pooled thread hands it to the
+        // next request.
+        Span span;
         try (var _ = context.makeCurrent()) {
-            return new OpenSpan(tracer.spanBuilder(name).setParent(context).startSpan(), context, observations);
+            span = tracer.spanBuilder(name).setParent(context).startSpan();
         }
+        return new OpenSpan(span, context, observations);
     }
 }

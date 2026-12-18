@@ -13,6 +13,7 @@ Traces, metrics and health, in the vocabulary that all processes share.
 - `WithoutMessages`: strips messages and stack traces of failures from every exported span
 - `HealthEndpointsOnly`, `ManagementPortConfiguration`, `ManagementPortSecurityAutoConfiguration`: what a management port serves, without a token
 - `Answers`: whether another process answers, for readiness
+- `PlatformRequestThreadsAutoConfiguration`: Tomcat serves requests on platform threads, also with `spring.threads.virtual.enabled`
 - `FactoryMetrics`: an `OutboxListener` that maps events to the metrics of the factory; only the control plane registers it
 
 ## Rules
@@ -23,6 +24,7 @@ Traces, metrics and health, in the vocabulary that all processes share.
 - `spring-boot-starter-webmvc` and `spring-boot-starter-security` are optional, so that the module adds no web server or security to a process.
 - Metrics are counted from appended events, so once per change. No label names a work item or run, and no label takes free text.
 - `asf-platform-messaging` and the `api` modules of work management, governance and agent execution are optional dependencies, for `FactoryMetrics` only.
+- Requests run on platform threads; scheduled and asynchronous tasks stay on virtual threads. A virtual thread that blocks while the JVM loads a class for it stays pinned to its carrier, and the first burst of requests once pinned every carrier and froze the control plane at startup.
 - Each process that has this module must say its management port and what its readiness includes in its own `application.yaml`, and bind it to the same address as its API.
 
 ## Dependencies
@@ -32,4 +34,4 @@ Traces, metrics and health, in the vocabulary that all processes share.
 
 ## Tests
 
-`./mvnw verify -pl asf-platform/asf-platform-observability -am` (`RunTraceTest`, `SpansTest`, `FinishedSpansTest`, `WithoutMessagesTest`; `ExportTest`: what is sent with and without a collector; `ManagementPortTest`; `FactoryMetricsTest`).
+`./mvnw verify -pl asf-platform/asf-platform-observability -am` (`RunTraceTest`, `SpansTest`, `FinishedSpansTest`, `WithoutMessagesTest`; `ExportTest`: what is sent with and without a collector; `ManagementPortTest`; `FactoryMetricsTest`; `PlatformRequestThreadsTest`).
