@@ -209,7 +209,9 @@ class ObservabilityIT {
     }
 
     private int status(String url) throws IOException, InterruptedException {
-        return http.send(HttpRequest.newBuilder(URI.create(url)).build(), HttpResponse.BodyHandlers.discarding())
+        return http.send(
+                        HttpRequest.newBuilder(URI.create(url)).timeout(Factory.HTTP_TIMEOUT).build(),
+                        HttpResponse.BodyHandlers.discarding())
                 .statusCode();
     }
 

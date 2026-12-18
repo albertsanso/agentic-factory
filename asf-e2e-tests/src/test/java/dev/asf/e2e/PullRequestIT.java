@@ -212,7 +212,8 @@ class PullRequestIT {
                         () -> http.get().uri("/work-items/{id}/gates", item).retrieve().body(JsonNode.class).get(0),
                         g -> g.path("status").asString().equals("OPEN"));
         assertThat(gate.path("authors").get(0).asString()).isEqualTo("committer-gh");
-        var refused = RestClient.create(factory.url(Factory.Service.CONTROL_PLANE))
+        var refused = factory.client(Factory.Service.CONTROL_PLANE)
+                .build()
                 .post()
                 .uri("/gates/{id}/approve", gate.path("id").asString())
                 .header("Authorization", "Bearer " + factory.committerToken())

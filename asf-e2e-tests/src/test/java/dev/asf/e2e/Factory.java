@@ -9,6 +9,8 @@ import dev.asf.platform.security.TokenIssuer;
 import java.io.File;
 import java.io.IOException;
 import java.net.ServerSocket;
+import java.net.http.HttpClient;
+import java.net.http.HttpTimeoutException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
@@ -27,6 +29,7 @@ import org.awaitility.core.ConditionEvaluationListener;
 import org.awaitility.core.EvaluatedCondition;
 import org.awaitility.core.TimeoutEvent;
 import org.springframework.web.client.ResourceAccessException;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.JsonNode;
@@ -57,6 +60,9 @@ final class Factory implements AutoCloseable {
     private record Instance(Service service, int number) {}
 
     private static final String APP_ID = "4242";
+
+    /** Above the slowest answer that a test waits for, a tool that runs in a sandbox. */
+    static final Duration HTTP_TIMEOUT = Duration.ofSeconds(60);
 
     private static final Path ROOT = Path.of(System.getProperty("asf.root")).toAbsolutePath().normalize();
 
@@ -227,6 +233,28 @@ final class Factory implements AutoCloseable {
         return "http://localhost:" + ports.get(service);
     }
 
+    /**
+     * A client of this process that gives up on an answer after {@link #HTTP_TIMEOUT}, and first has every process
+     * write its threads to its log. A process that froze answers nothing, and without a limit the test would wait
+     * until the build's own.
+     */
+    RestClient.Builder client(Service service) {
+        var requests = new JdkClientHttpRequestFactory(
+                HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build());
+        requests.setReadTimeout(HTTP_TIMEOUT);
+        return RestClient.builder()
+                .baseUrl(url(service))
+                .requestFactory(requests)
+                .requestInterceptor((request, body, execution) -> {
+                    try {
+                        return execution.execute(request, body);
+                    } catch (HttpTimeoutException e) {
+                        dumpThreads();
+                        throw e;
+                    }
+                });
+    }
+
     /** The private key of a service that calls others. */
     Path keyFile(Service service) {
         return directory.resolve(".asf/keys/" + identity(service).id() + ".key");
@@ -284,7 +312,8 @@ final class Factory implements AutoCloseable {
         body.put("role", role);
         body.put("change", gate.path("change").asString());
         body.put("comment", comment);
-        RestClient.create(url(Service.CONTROL_PLANE))
+        client(Service.CONTROL_PLANE)
+                .build()
                 .post()
                 .uri("/gates/{id}/{decision}", gate.path("id").asString(), decision)
                 .header("Authorization", "Bearer " + approverToken(role))
@@ -295,8 +324,7 @@ final class Factory implements AutoCloseable {
 
     /** The public API of the control plane, called by an operator. */
     RestClient api() {
-        return RestClient.builder()
-                .baseUrl(url(Service.CONTROL_PLANE))
+        return client(Service.CONTROL_PLANE)
                 .defaultHeaders(headers -> headers.setBearerAuth(operatorToken))
                 .build();
     }
@@ -501,7 +529,8 @@ final class Factory implements AutoCloseable {
     private void awaitReady(Service service) {
         await().atMost(Duration.ofSeconds(60))
                 .ignoreExceptionsInstanceOf(ResourceAccessException.class)
-                .until(() -> RestClient.create(url(service))
+                .until(() -> client(service)
+                        .build()
                         .get()
                         .uri("/")
                         .exchange((_, _) -> true));
