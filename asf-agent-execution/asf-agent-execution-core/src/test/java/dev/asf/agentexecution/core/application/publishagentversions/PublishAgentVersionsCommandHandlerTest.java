@@ -10,6 +10,9 @@ import dev.asf.agentexecution.core.domain.model.AgentRule;
 import dev.asf.agentexecution.core.domain.model.AgentVersion;
 import dev.asf.agentexecution.core.domain.model.AgentVersionNumber;
 import dev.asf.agentexecution.core.domain.port.AgentVersionRepository;
+import dev.asf.agentexecution.core.domain.model.ProducedType;
+import dev.asf.knowledge.api.ArtifactType;
+import dev.asf.knowledge.api.ArtifactTypes;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -40,7 +43,14 @@ class PublishAgentVersionsCommandHandlerTest {
         }
     };
 
-    private final PublishAgentVersionsCommandHandler handler = new PublishAgentVersionsCommandHandler(repository, PRICED);
+    /** The artifact types that are published. */
+    private final Set<String> publishedTypes = new java.util.HashSet<>(Set.of("report@1.0.0", "report@2.0.0"));
+
+    private final ArtifactTypes types = (type, version) -> publishedTypes.contains(type + "@" + version)
+            ? Optional.of(new ArtifactType(type, version, "{}"))
+            : Optional.empty();
+
+    private final PublishAgentVersionsCommandHandler handler = new PublishAgentVersionsCommandHandler(repository, PRICED, types);
 
     @Test
     void publishesWithTheDefaultLimitAndEffort() {
@@ -51,6 +61,51 @@ class PublishAgentVersionsCommandHandlerTest {
         assertEquals("high", version.effort());
         assertEquals(List.of("write_file"), version.tools());
         assertEquals("You code.", version.prompt());
+    }
+
+    @Test
+    void aVersionThatNamesNoTypeProducesTheReportOfBeforeTypesExisted() {
+        publish(agent("coder", "1.0.0", SETTINGS));
+
+        assertEquals(new ProducedType("report", "1.0.0"), published.getFirst().produces());
+    }
+
+    @Test
+    void readsTheTypeAVersionProduces() {
+        var settings = new LinkedHashMap<>(SETTINGS);
+        settings.put("produces", Map.of("type", "report", "version", "2.0.0"));
+
+        assertTrue(publish(agent("coder", "1.1.0", settings)).isSuccess());
+
+        assertEquals(new ProducedType("report", "2.0.0"), published.getFirst().produces());
+    }
+
+    @Test
+    void refusesATypeThatIsNotPublishedAndPublishesNothing() {
+        var settings = new LinkedHashMap<>(SETTINGS);
+        settings.put("produces", Map.of("type", "plan", "version", "1.0.0"));
+
+        var response = publish(agent("tester", "1.0.0", SETTINGS), agent("coder", "1.1.0", settings));
+
+        assertFalse(response.isSuccess());
+        assertTrue(String.valueOf(response.getResponse()).contains("coder@1.1.0 produces plan@1.0.0"));
+        assertTrue(published.isEmpty());
+    }
+
+    @Test
+    void refusesATypeVersionThatIsNotPublished() {
+        var settings = new LinkedHashMap<>(SETTINGS);
+        settings.put("produces", Map.of("type", "report", "version", "9.0.0"));
+
+        assertFalse(publish(agent("coder", "1.1.0", settings)).isSuccess());
+    }
+
+    @Test
+    void refusesAMalformedProduces() {
+        var settings = new LinkedHashMap<>(SETTINGS);
+        settings.put("produces", Map.of("type", "report"));
+
+        assertFalse(publish(agent("coder", "1.1.0", settings)).isSuccess());
     }
 
     @Test

@@ -14,7 +14,6 @@ import dev.asf.agentexecution.core.domain.model.Run;
 import dev.asf.agentexecution.core.domain.model.RunChanges;
 import dev.asf.agentexecution.core.domain.model.RunStatus;
 import dev.asf.agentexecution.core.domain.model.RunTask;
-import dev.asf.agentexecution.core.domain.model.StageReport;
 import dev.asf.agentexecution.core.domain.model.UsageLine;
 import dev.asf.agentexecution.core.domain.port.ModelCallRepository;
 import dev.asf.agentexecution.core.domain.port.RunRepository;
@@ -142,22 +141,12 @@ class RecordModelCallCommandHandlerTest {
         }
 
         @Override
-        public List<StageReport> outputs(WorkItemId workItemId) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
         public Optional<RiskClaim> highestRiskClaim(WorkItemId workItemId) {
             throw new UnsupportedOperationException();
         }
 
         @Override
         public void importChange(WorkItemId workItemId, java.util.UUID importId, RunChanges changes) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public Optional<RunChanges> changes(WorkItemId workItemId) {
             throw new UnsupportedOperationException();
         }
     }

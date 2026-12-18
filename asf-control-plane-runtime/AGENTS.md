@@ -8,6 +8,7 @@ Spring Boot process, port 8080: all authoritative state and the orchestrator.
 - `BusConfiguration`: registers every command and query handler
 - `ContextConfiguration`: the `api` implementations that contexts use, and the identity with which the process calls the execution process
 - `OrchestratorConfiguration`: the delivery workflow and event subscriptions
+- `ArtifactTypeConfiguration`, `ArtifactTypeFiles`: read `config/artifact-types` (`ASF_ARTIFACT_TYPES_DIR`), `<type>/<version>.json`, one JSON Schema per version of a type; published before the agents, which name them with `produces`
 - `AgentConfiguration`, `AgentFiles`: read `config/agents` (`ASF_AGENTS_DIR`), one folder per role and version, into the `AgentCatalogue`
 - `PricedModelsFile`: the model names of the price list (`ASF_MODEL_PRICES_FILE`); an agent version that names another model stops the start
 - `WorkflowConfiguration`, `WorkflowFiles`: read `config/workflows`, whose roles must have an agent version, and publish new agent versions and then workflow versions; warn about approver roles that no user has
@@ -38,16 +39,17 @@ Spring Boot process, port 8080: all authoritative state and the orchestrator.
 - Keep `spring.jpa.open-in-view` off: repositories rely on loading fresh state after they lock a row.
 - A new event handler needs a `Subscription` bean.
 - Handlers that use another context take its `api` interface with `@Lazy`, as its adapter needs the buses.
-- Versions are published in a `SmartInitializingSingleton`, so before the web server, the outbox relay and DBOS start. With a wrong agent or workflow definition the process does not start.
+- The `knowledge` schema is migrated after `agent_execution`, in that order in `PlatformConfiguration`: its `V2` copies what runs produced before artifacts into artifacts, and `scripts/backfill-artifacts.sql` is the same SQL, for an operator after a rollback (a test keeps them equal).
+- Artifact types, then agent versions, then workflows are published in a `SmartInitializingSingleton`, so before the web server, the outbox relay and DBOS start. With a wrong agent or workflow definition the process does not start.
 - An attempt limit, retry delay, retention or cleanup interval under `asf.outbox` that is not above zero also stops the start.
 - The cleanup runs at a fixed rate, so on a thread of its own: with a fixed delay it would hold up the relay.
 - `ASF_WORK_ITEM_BUDGET_USD` and `ASF_RUN_BUDGET_USD` set the default budgets; with one that is not above zero the process does not start.
 
 ## Dependencies
 
-- Uses: `asf-project-workflow-adapter-api`, `asf-project-workflow-persistence`, `asf-work-management-adapter-api`, `asf-agent-execution-adapter-api`, `asf-work-management-persistence`, `asf-work-management-rest-api`, `asf-agent-execution-persistence`, `asf-agent-execution-rest-api`, `asf-execution-client`, `asf-governance-persistence`, `asf-governance-rest-api`, `asf-governance-adapter-api`, `asf-change-delivery-persistence`, `asf-change-delivery-rest-api`, `asf-change-delivery-adapter-api`, `asf-change-delivery-adapter-github`, `asf-orchestrator-dbos`, `asf-platform-messaging-rest-api`, `asf-platform-security`, `asf-platform-web`, `asf-platform-observability`, `asf-agent-execution-client` (test), `asf-governance-client` (test)
+- Uses: `asf-project-workflow-adapter-api`, `asf-project-workflow-persistence`, `asf-work-management-adapter-api`, `asf-agent-execution-adapter-api`, `asf-work-management-persistence`, `asf-work-management-rest-api`, `asf-agent-execution-persistence`, `asf-agent-execution-rest-api`, `asf-execution-client`, `asf-knowledge-persistence`, `asf-knowledge-adapter-api`, `asf-governance-persistence`, `asf-governance-rest-api`, `asf-governance-adapter-api`, `asf-change-delivery-persistence`, `asf-change-delivery-rest-api`, `asf-change-delivery-adapter-api`, `asf-change-delivery-adapter-github`, `asf-orchestrator-dbos`, `asf-platform-messaging-rest-api`, `asf-platform-security`, `asf-platform-web`, `asf-platform-observability`, `asf-agent-execution-client` (test), `asf-governance-client` (test)
 - Used by: `asf-e2e-tests` (test)
 
 ## Tests
 
-`./mvnw test -pl asf-control-plane-runtime -am` (`FirstSliceTest`: the test plays the agent worker over HTTP; `WorkflowFilesTest`; `AgentFilesTest`, which also reads the example of the README and the price list; `AgentPinMigrationTest`; `RiskFileTest`; `WorkflowPublicationTest`, `AgentPublicationTest`, `OutboxSettingsTest` and `IdentityTest`: starts that must fail; `ApiUsersTest`; `DeliverySettingsTest`: starts that must fail, and a start without the App; `DeliveryTargetsTest`: the checks of a repository; `OlderReleasesTest`: reading what processes of an older release send; all but the last with PostgreSQL in Testcontainers).
+`./mvnw test -pl asf-control-plane-runtime -am` (`FirstSliceTest`: the test plays the agent worker over HTTP; `WorkflowFilesTest`; `AgentFilesTest`, which also reads the example of the README and the price list; `AgentPinMigrationTest`; `ArtifactTypePublicationTest`, `AgentProducesTest`, `ArtifactTypeFilesTest`, `ArtifactPersistenceTest` and `ArtifactMigrationTest`; `RiskFileTest`; `WorkflowPublicationTest`, `AgentPublicationTest`, `OutboxSettingsTest` and `IdentityTest`: starts that must fail; `ApiUsersTest`; `DeliverySettingsTest`: starts that must fail, and a start without the App; `DeliveryTargetsTest`: the checks of a repository; `OlderReleasesTest`: reading what processes of an older release send; all but the last with PostgreSQL in Testcontainers).

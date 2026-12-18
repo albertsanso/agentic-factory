@@ -5,7 +5,7 @@ HTTP side of the run interfaces, plus the patch download and the usage report.
 ## Contents
 
 - `RunController`: `/runs/claim`, lease, `succeeded`, `failed`, `defects-found`
-- `RunAccessController`: `POST /run-grants`, workspace
+- `RunAccessController`: `POST /run-grants`, workspace, `POST /runs/{id}/attempts/{attempt}/start` (the change set that the attempt starts from, for the tool gateway only; 409 if the token is not that attempt's)
 - `ModelCallController`: `PUT /runs/{id}/model-calls/{callId}`
 - `ToolCallController`: `POST /runs/{id}/attempts/{attempt}/tool-calls`, `PUT .../tool-calls/{toolCallId}/outcome`
 - `UsageController`: `GET /work-items/{id}/usage`, which also shows the agent versions of the work item and of each run

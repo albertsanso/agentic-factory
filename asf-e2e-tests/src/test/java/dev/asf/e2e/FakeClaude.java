@@ -131,6 +131,19 @@ class FakeClaude implements AutoCloseable {
         if (task.contains("IBAN check")) {
             return finishIbanCheck(model, coder, step);
         }
+        if (task.contains("broken report")) {
+            // Whatever the agent is told, the report breaks its schema: "output" is no text, "defectsFound" is missing.
+            return stream(
+                    model,
+                    "end_turn",
+                    Map.of("type", "text", "text", ""),
+                    Map.of("type", "text_delta", "text", json.writeValueAsString(Map.of(
+                            "outcome", "done",
+                            "summary", "Finished",
+                            "report", Map.of("output", 5),
+                            "risk_tier", "none",
+                            "risk_reason", ""))));
+        }
         if (task.contains("too vague")) {
             return finish(model, "blocked", "Which service?", "");
         }
@@ -271,7 +284,11 @@ class FakeClaude implements AutoCloseable {
 
     private String finish(String model, String outcome, String summary, String output) {
         var text = json.writeValueAsString(Map.of(
-                "outcome", outcome, "summary", summary, "output", output, "risk_tier", "none", "risk_reason", ""));
+                "outcome", outcome,
+                "summary", summary,
+                "report", Map.of("output", output, "defectsFound", outcome.equals("defects")),
+                "risk_tier", "none",
+                "risk_reason", ""));
         return stream(
                 model,
                 "end_turn",

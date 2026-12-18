@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Change set",
+  "description": "All changes a work item has made to its repository so far, as a Git patch against a commit.",
+  "type": "object",
+  "properties": {
+    "baseCommit": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The commit that the patch applies to."
+    },
+    "patch": {
+      "type": "string",
+      "description": "The Git patch, as UTF-8 text."
+    },
+    "threeWay": {
+      "type": "boolean",
+      "description": "True if the patch may conflict with baseCommit and a sandbox applies it with a three-way merge."
+    }
+  },
+  "required": ["baseCommit", "patch", "threeWay"],
+  "additionalProperties": false
+}

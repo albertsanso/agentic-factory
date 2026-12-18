@@ -43,6 +43,8 @@ asf:
   # One file per version of a workflow definition. New work follows the highest version of the one named here.
   workflows-dir: ${ASF_WORKFLOWS_DIR:config/workflows}
   workflow: ${ASF_WORKFLOW:simple}
+  # One folder per artifact type with a JSON Schema file per version, such as report/1.0.0.json. Published before the agents.
+  artifact-types-dir: ${ASF_ARTIFACT_TYPES_DIR:config/artifact-types}
   # One folder per role and version, with agent.yaml and prompt.md. A role uses the highest version.
   agents-dir: ${ASF_AGENTS_DIR:config/agents}
   # The price list of the LLM gateway. Only its names are read here: an agent version must use a listed model.

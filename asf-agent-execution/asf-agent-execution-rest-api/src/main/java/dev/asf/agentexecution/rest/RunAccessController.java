@@ -1,11 +1,15 @@
 package dev.asf.agentexecution.rest;
 
+import dev.asf.agentexecution.api.CodeChange;
 import dev.asf.agentexecution.api.RunAccess;
 import dev.asf.agentexecution.api.RunGrant;
 import dev.asf.agentexecution.core.TokenGrant;
 import dev.asf.agentexecution.core.application.findtokengrant.FindTokenGrantQuery;
+import dev.asf.agentexecution.core.application.findstartingchange.FindStartingChangeQuery;
 import dev.asf.agentexecution.core.application.openworkspace.OpenWorkspaceCommand;
+import dev.asf.agentexecution.core.domain.model.RunChanges;
 import dev.asf.platform.kernel.RunId;
+import java.util.Optional;
 import java.util.UUID;
 import org.albertsanso.commons.command.CommandBus;
 import org.albertsanso.commons.query.DomainQueryResponse;
@@ -43,6 +47,23 @@ public class RunAccessController {
     public ResponseEntity<Void> openWorkspace(@PathVariable UUID id, @PathVariable int attempt) {
         var opened = commands.push(new OpenWorkspaceCommand(new RunId(id), attempt)).isSuccess();
         return ResponseEntity.status(opened ? HttpStatus.NO_CONTENT : HttpStatus.CONFLICT).build();
+    }
+
+    /**
+     * The changes that the attempt starts from, for the tool gateway to open the sandbox with. The token must be the
+     * live one of this attempt of this run; another attempt's changes cannot be asked for.
+     */
+    @PostMapping("/runs/{id}/attempts/{attempt}/start")
+    public ResponseEntity<CodeChange> startingChange(
+            @PathVariable UUID id, @PathVariable int attempt, @RequestBody GrantRequest request) {
+        DomainQueryResponse<Optional<RunChanges>> response =
+                queries.push(new FindStartingChangeQuery(request.token(), new RunId(id), attempt));
+        if (!response.isSuccess()) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).build();
+        }
+        return response.getResponse()
+                .map(changes -> ResponseEntity.ok(new CodeChange(changes.baseCommit(), changes.patch(), changes.threeWay())))
+                .orElseGet(() -> ResponseEntity.noContent().build());
     }
 
     public record GrantRequest(String token) {}

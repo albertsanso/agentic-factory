@@ -18,7 +18,8 @@ JPA implementation of `RunRepository`, `ModelCallRepository`, `ToolCallRepositor
 - Owns the `agent_execution` schema. Add a new `V<n>__*.sql`; never edit an applied migration.
 - `V9__agent_registry.sql` pinned every work item that had runs to `1.0.0` of each role it ran, and gave those runs that version.
 - Claiming uses `for update skip locked`. Cancelling waits for the locks instead, so that it misses no run. Every other update locks the row before it loads the run, because `Run` decides on what it loaded.
-- `requested_at` orders the queue; the database sets it and the domain does not know it. `imported_change` (V6) holds what a branch held when feedback sent the work back; its `imported_at` is ordered against `requested_at` of the finished runs, in one native query.
+- `requested_at` orders the queue; the database sets it and the domain does not know it. `imported_change` (V6) holds what a branch held when feedback sent the work back. It and `run.output` and `run.patch` are still written but no longer read: the artifacts are the source (`asf-knowledge`).
+- The settings of an agent version hold `produces`; a version stored without it produces the default type.
 - `model_call` has no foreign key to `run`, so that an insert does not wait for the lock on the run.
 - `tool_call` holds no content of arguments or results. `tool_call_result` holds results, as bytes, only while their attempt runs.
 - `inAttempt` takes a transaction-scoped advisory lock on the run and attempt, so that counting and looking up a key cannot race. `tool_call` has no foreign key to `run`, for the same reason as `model_call`.

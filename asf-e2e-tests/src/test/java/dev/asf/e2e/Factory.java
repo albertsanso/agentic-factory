@@ -384,6 +384,7 @@ final class Factory implements AutoCloseable {
                 Map.entry("ASF_WORKFLOWS_DIR", ROOT.resolve("config/workflows").toString()),
                 Map.entry("ASF_WORKFLOW", "simple"),
                 Map.entry("ASF_AGENTS_DIR", ROOT.resolve("config/agents").toString()),
+                Map.entry("ASF_ARTIFACT_TYPES_DIR", ROOT.resolve("config/artifact-types").toString()),
                 Map.entry("ASF_RISK_FILE", ROOT.resolve("config/risk.yaml").toString()),
                 Map.entry("ASF_MODEL_PRICES_FILE", ROOT.resolve("config/model-prices.yaml").toString()),
                 Map.entry("ASF_RUN_LEASE", "3s"),

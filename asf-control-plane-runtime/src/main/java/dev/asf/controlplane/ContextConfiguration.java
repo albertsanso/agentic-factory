@@ -20,6 +20,10 @@ import dev.asf.governance.adapter.api.GateApiAdapter;
 import dev.asf.governance.adapter.api.GateRecordsAdapter;
 import dev.asf.governance.api.GateApi;
 import dev.asf.governance.api.GateRecords;
+import dev.asf.knowledge.adapter.api.ArtifactStoreAdapter;
+import dev.asf.knowledge.adapter.api.ArtifactTypesAdapter;
+import dev.asf.knowledge.api.ArtifactStore;
+import dev.asf.knowledge.api.ArtifactTypes;
 import dev.asf.platform.security.BearerTokenInterceptor;
 import dev.asf.platform.security.ServiceName;
 import dev.asf.platform.security.TokenIssuer;
@@ -72,6 +76,16 @@ class ContextConfiguration {
     @Bean
     StageResults stageResults(QueryBus queries) {
         return new StageResultsAdapter(queries);
+    }
+
+    @Bean
+    ArtifactStore artifactStore(CommandBus commands, QueryBus queries) {
+        return new ArtifactStoreAdapter(commands, queries);
+    }
+
+    @Bean
+    ArtifactTypes artifactTypes(QueryBus queries) {
+        return new ArtifactTypesAdapter(queries);
     }
 
     @Bean

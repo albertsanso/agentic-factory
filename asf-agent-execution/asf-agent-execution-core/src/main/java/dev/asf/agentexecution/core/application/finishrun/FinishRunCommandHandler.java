@@ -1,10 +1,13 @@
 package dev.asf.agentexecution.core.application.finishrun;
 
+import dev.asf.agentexecution.core.ArtifactContents;
+import dev.asf.agentexecution.core.RunArtifacts;
 import dev.asf.agentexecution.core.SandboxCleaner;
 import dev.asf.agentexecution.core.domain.model.AttemptOutcome;
 import dev.asf.agentexecution.core.domain.model.Run;
 import dev.asf.agentexecution.core.domain.model.RunChanges;
 import dev.asf.agentexecution.core.domain.model.RunOutcome;
+import dev.asf.agentexecution.core.domain.port.AgentVersionRepository;
 import dev.asf.agentexecution.core.domain.port.RunRepository;
 import dev.asf.agentexecution.core.domain.port.RunTimeline;
 import dev.asf.agentexecution.core.domain.port.ToolCallRepository;
@@ -12,6 +15,7 @@ import dev.asf.execution.api.SandboxApi;
 import dev.asf.execution.api.SandboxException;
 import dev.asf.execution.api.SandboxException.Reason;
 import dev.asf.execution.api.SandboxId;
+import dev.asf.knowledge.api.ArtifactRejectedException;
 import dev.asf.platform.kernel.RunId;
 import java.time.Clock;
 import java.util.Optional;
@@ -21,7 +25,8 @@ import org.albertsanso.commons.command.DomainCommandResponse;
 
 /**
  * Takes the changes from the sandbox itself, so that what is stored is what the tools did, not what the
- * agent says it did. If the sandbox cannot be read, this throws and the run stays open: the worker
+ * agent says it did. The report and the changes are stored as artifacts before the run ends; a repeat of the
+ * report stores none again. If the sandbox cannot be read, this throws and the run stays open: the worker
  * reports again, and when that does not help the lease expires and another attempt starts over.
  */
 public class FinishRunCommandHandler extends DomainCommandHandler<FinishRunCommand> {
@@ -31,12 +36,19 @@ public class FinishRunCommandHandler extends DomainCommandHandler<FinishRunComma
     private final SandboxCleaner cleaner;
 
     private final ToolCallRepository toolCalls;
+    private final AgentVersionRepository agents;
+    private final RunArtifacts artifacts;
     private final RunTimeline timeline;
     private final Clock clock;
 
     public FinishRunCommandHandler(
-            RunRepository repository, ToolCallRepository toolCalls, SandboxApi sandboxes, SandboxCleaner cleaner) {
-        this(repository, toolCalls, sandboxes, cleaner, RunTimeline.NONE, Clock.systemUTC());
+            RunRepository repository,
+            ToolCallRepository toolCalls,
+            SandboxApi sandboxes,
+            SandboxCleaner cleaner,
+            AgentVersionRepository agents,
+            RunArtifacts artifacts) {
+        this(repository, toolCalls, sandboxes, cleaner, agents, artifacts, RunTimeline.NONE, Clock.systemUTC());
     }
 
     public FinishRunCommandHandler(
@@ -44,8 +56,12 @@ public class FinishRunCommandHandler extends DomainCommandHandler<FinishRunComma
             ToolCallRepository toolCalls,
             SandboxApi sandboxes,
             SandboxCleaner cleaner,
+            AgentVersionRepository agents,
+            RunArtifacts artifacts,
             RunTimeline timeline,
             Clock clock) {
+        this.agents = agents;
+        this.artifacts = artifacts;
         this.toolCalls = toolCalls;
         this.timeline = timeline;
         this.clock = clock;
@@ -79,6 +95,7 @@ public class FinishRunCommandHandler extends DomainCommandHandler<FinishRunComma
     private Optional<Run> end(Run held, int attempt, RunOutcome outcome) {
         var runId = held.id();
         if (!held.workspaceOpened()) {
+            outcome = withStoredReport(held, attempt, outcome);
             return store(runId, attempt, outcome, null);
         }
         var sandbox = new SandboxId(runId, attempt);
@@ -97,9 +114,43 @@ public class FinishRunCommandHandler extends DomainCommandHandler<FinishRunComma
                 outcome = new RunOutcome.Failed(e.getMessage());
             }
         }
-        var ended = store(runId, attempt, outcome, changes);
+        var checked = withStoredReport(held, attempt, outcome);
+        if (checked instanceof RunOutcome.Failed) {
+            // A run that fails leaves no change behind.
+            changes = null;
+        }
+        if (changes != null) {
+            artifacts.storeChanges(held, attempt, changes);
+        }
+        var ended = store(runId, attempt, checked, changes);
         cleaner.destroy(sandbox);
         return ended;
+    }
+
+    /**
+     * Stores the report of a run that succeeded or found defects as an artifact of the type of its agent version,
+     * which validates it. A report that breaks its schema fails the run, whatever the worker said: the worker may be
+     * wrong or out of date.
+     */
+    private RunOutcome withStoredReport(Run run, int attempt, RunOutcome outcome) {
+        var report = switch (outcome) {
+            case RunOutcome.Succeeded s -> s.report() != null ? s.report() : ArtifactContents.report(s.output(), false);
+            case RunOutcome.DefectsFound d -> d.report() != null ? d.report() : ArtifactContents.report(d.findings(), true);
+            case RunOutcome.Failed _ -> null;
+        };
+        if (report == null) {
+            return outcome;
+        }
+        var produces = agents.find(run.task().agentRole(), run.agentVersion())
+                .orElseThrow(() -> new IllegalStateException("No published version %s of the agent role '%s'"
+                        .formatted(run.agentVersion(), run.task().agentRole())))
+                .produces();
+        try {
+            artifacts.storeReport(run, attempt, produces, report, outcome instanceof RunOutcome.DefectsFound);
+            return outcome;
+        } catch (ArtifactRejectedException e) {
+            return new RunOutcome.Failed(e.getMessage());
+        }
     }
 
     /** The claim may have ended since it was checked; then the run ignores this. */

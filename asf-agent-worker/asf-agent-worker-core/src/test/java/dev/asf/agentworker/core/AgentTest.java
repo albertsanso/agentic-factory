@@ -226,6 +226,107 @@ class AgentTest {
         assertTrue(toolbox.closed);
     }
 
+    private static final String REPORT_SCHEMA = """
+            {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object",
+             "properties": {"output": {"type": "string"}, "defectsFound": {"type": "boolean"}},
+             "required": ["output", "defectsFound"], "additionalProperties": false}""";
+
+    @Test
+    void givesTheModelTheSchemaOfTheReportInPlaceOfTheOutputField() {
+        answers.add(completed("""
+                {"outcome": "done", "summary": "s", "report": {"output": "# Tests", "defectsFound": false}}"""));
+
+        perform(typed());
+
+        @SuppressWarnings("unchecked")
+        var properties = (Map<String, Object>) requests.getFirst().outputSchema().get("properties");
+        assertTrue(properties.containsKey("report"));
+        assertTrue(!properties.containsKey("output"));
+        @SuppressWarnings("unchecked")
+        var report = (Map<String, Object>) properties.get("report");
+        assertTrue(!report.containsKey("$schema"));
+        assertEquals(List.of("output", "defectsFound"), report.get("required"));
+        assertTrue(requests.getFirst().system().contains("- report:"));
+    }
+
+    @Test
+    void returnsTheReportThatFollowsItsSchema() {
+        answers.add(completed("""
+                {"outcome": "done", "summary": "Tested", "report": {"output": "# Tests", "defectsFound": false},
+                 "risk_tier": "none"}"""));
+
+        assertEquals(
+                new RunResult.Succeeded("Tested", "# Tests", null, "{\"output\":\"# Tests\",\"defectsFound\":false}"),
+                perform(typed()));
+    }
+
+    @Test
+    void returnsTheDefectsOfAReportThatSaysSo() {
+        answers.add(completed("""
+                {"outcome": "defects", "summary": "Broken", "report": {"output": "NPE in Health", "defectsFound": true}}"""));
+
+        assertEquals(
+                new RunResult.DefectsFound("Broken", "NPE in Health", null, "{\"output\":\"NPE in Health\",\"defectsFound\":true}"),
+                perform(typed()));
+    }
+
+    @Test
+    void asksToRepairAReportThatBreaksItsSchemaAndThenAcceptsTheRepair() {
+        answers.add(completed("""
+                {"outcome": "done", "summary": "s", "report": {"output": 5}}"""));
+        answers.add(completed("""
+                {"outcome": "done", "summary": "s", "report": {"output": "fine", "defectsFound": false}}"""));
+
+        var result = perform(typed());
+
+        assertInstanceOf(RunResult.Succeeded.class, result);
+        assertEquals(2, requests.size());
+        var request = requests.getLast().conversation().getLast().user();
+        assertTrue(request.contains("Your report does not follow its schema"), request);
+        assertTrue(request.contains("output"), request);
+    }
+
+    @Test
+    void failsTheRunWhenTheRepairBreaksTheSchemaToo() {
+        answers.add(completed("""
+                {"outcome": "done", "summary": "s", "report": {"output": 5}}"""));
+        answers.add(completed("""
+                {"outcome": "done", "summary": "s", "report": {"defectsFound": false}}"""));
+        answers.add(completed("""
+                {"outcome": "done", "summary": "s", "report": {"output": "never asked", "defectsFound": false}}"""));
+
+        var failed = assertInstanceOf(RunResult.Failed.class, perform(typed()));
+        assertEquals(2, requests.size());
+        assertTrue(failed.reason().startsWith("No usable answer after 2 attempts: the report of type report@1.0.0 breaks its schema:"), failed.reason());
+        assertTrue(failed.reason().contains("output"), failed.reason());
+    }
+
+    @Test
+    void asksAgainWhenTheReportContradictsTheOutcome() {
+        answers.add(completed("""
+                {"outcome": "done", "summary": "s", "report": {"output": "x", "defectsFound": true}}"""));
+        answers.add(completed("""
+                {"outcome": "done", "summary": "s", "report": {"output": "x", "defectsFound": false}}"""));
+
+        assertInstanceOf(RunResult.Succeeded.class, perform(typed()));
+        assertTrue(requests.getLast().conversation().getLast().user().contains("defectsFound"));
+    }
+
+    @Test
+    void needsNoReportWhenBlocked() {
+        answers.add(completed("""
+                {"outcome": "blocked", "summary": "The task contradicts the code"}"""));
+
+        assertEquals(new RunResult.Failed("The task contradicts the code"), perform(typed()));
+    }
+
+    private static ClaimedRun typed() {
+        var claim = run("tester");
+        return new ClaimedRun(
+                claim.runId(), 1, "token", claim.task(), claim.previous(), claim.lease(),
+                new dev.asf.agentexecution.api.ReportType("report", "1.0.0", REPORT_SCHEMA));
+    }
+
     private static Completion toolCalls(String... ids) {
         var calls = Stream.of(ids)
                 .map(id -> new ToolCall(id, "read_file", Map.of()))

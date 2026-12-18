@@ -1,6 +1,8 @@
 package dev.asf.toolgateway.adapter.sandbox;
 
+import dev.asf.agentexecution.api.CodeChange;
 import dev.asf.agentexecution.api.RunAccess;
+import dev.asf.agentexecution.api.RunNotHeldException;
 import dev.asf.agentexecution.api.RunGrant;
 import dev.asf.execution.api.ChangeSet;
 import dev.asf.execution.api.Command;
@@ -10,6 +12,7 @@ import dev.asf.execution.api.SandboxException;
 import dev.asf.execution.api.SandboxException.Reason;
 import dev.asf.execution.api.SandboxId;
 import dev.asf.execution.api.SandboxSpec;
+import java.util.Optional;
 
 /** Runs commands in the sandbox of a run, and creates that sandbox when the run uses its first tool. */
 public class Workspace {
@@ -22,14 +25,26 @@ public class Workspace {
         this.sandboxes = sandboxes;
     }
 
+    private Optional<CodeChange> fetch(RunGrant grant) {
+        try {
+            return runs.startingChange(grant.token(), grant.runId(), grant.attempt());
+        } catch (RunNotHeldException e) {
+            throw new SandboxException(Reason.LOST, "The run has ended or moved to another worker");
+        }
+    }
+
     CommandResult run(RunGrant grant, Command command) {
         var id = new SandboxId(grant.runId(), grant.attempt());
         // Only the first call creates it. A sandbox that disappears later took the agent's work with it, so
         // a fresh one must not silently take its place.
         if (!grant.workspaceOpened()) {
-            var start = grant.start();
+            // Fetched here and only here: the grant of every other call holds no content.
+            var start = grant.start() == null ? Optional.<CodeChange>empty() : fetch(grant);
             sandboxes.create(new SandboxSpec(
-                    id, grant.repository(), start == null ? null : new ChangeSet(start.baseCommit(), start.patch(), start.threeWay())));
+                    id,
+                    grant.repository(),
+                    start.map(change -> new ChangeSet(change.baseCommit(), change.patch(), change.threeWay()))
+                            .orElse(null)));
             if (!runs.openWorkspace(grant.runId(), grant.attempt())) {
                 sandboxes.destroy(id);
                 throw new SandboxException(Reason.LOST, "The run has ended or moved to another worker");

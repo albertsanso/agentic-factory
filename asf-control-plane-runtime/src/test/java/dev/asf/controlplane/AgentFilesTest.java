@@ -51,7 +51,9 @@ class AgentFilesTest {
     void readsTheShippedRoles() throws IOException {
         var versions = read(Path.of("../config/agents"));
 
-        assertThat(versions).extracting(AgentVersion::toString).containsExactly("coder@1.0.0", "tester@1.0.0");
+        assertThat(versions).extracting(AgentVersion::toString).containsExactly("coder@1.0.0", "coder@1.1.0", "tester@1.0.0", "tester@1.1.0");
+        assertThat(versions).extracting(version -> version.produces().toString())
+                .containsOnly("report@1.0.0");
         assertThat(versions).allSatisfy(version -> {
             assertThat(version.model()).isEqualTo("claude-opus-5-5");
             assertThat(version.effort()).isEqualTo("high");

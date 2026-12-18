@@ -3,6 +3,7 @@ package dev.asf.agentexecution.core;
 import dev.asf.agentexecution.core.domain.model.AgentRule;
 import dev.asf.agentexecution.core.domain.model.AgentVersion;
 import dev.asf.agentexecution.core.domain.model.AgentVersionNumber;
+import dev.asf.agentexecution.core.domain.model.ProducedType;
 import dev.asf.toolgateway.api.ToolCatalogue;
 import java.util.ArrayList;
 import java.util.List;
@@ -73,7 +74,7 @@ public class AgentCatalogue {
             if (agent.settings() == null) {
                 throw new IllegalArgumentException("There are no settings, so no model");
             }
-            var settings = map(agent.settings(), "model", "effort", "tools", "limits", "rules");
+            var settings = map(agent.settings(), "model", "effort", "tools", "limits", "rules", "produces");
             if (!(settings.get("model") instanceof String model && !model.isBlank())) {
                 throw new IllegalArgumentException("There is no model");
             }
@@ -87,8 +88,10 @@ public class AgentCatalogue {
             var rules = settings.containsKey("rules")
                     ? list(settings.get("rules")).stream().map(AgentCatalogue::rule).toList()
                     : List.<AgentRule>of();
+            var produces = settings.containsKey("produces") ? produces(settings.get("produces")) : null;
             return new AgentVersion(
-                    agent.role(), number, model, level, agent.prompt(), tools, limit, rules, agent.contentHash());
+                    agent.role(), number, model, level, agent.prompt(), tools, limit, rules, agent.contentHash(),
+                    produces);
         } catch (IllegalArgumentException e) {
             throw new InvalidAgentException("%s: %s".formatted(agent.folder(), e.getMessage()));
         }
@@ -100,6 +103,15 @@ public class AgentCatalogue {
             throw new IllegalArgumentException("There is no tool '%s'".formatted(tool));
         }
         return arguments;
+    }
+
+    private static ProducedType produces(Object value) {
+        var produces = map(value, "type", "version");
+        if (!(produces.get("type") instanceof String type && !type.isBlank())
+                || !(produces.get("version") instanceof String version && !version.isBlank())) {
+            throw new IllegalArgumentException("produces needs a 'type' and a 'version', both texts");
+        }
+        return new ProducedType(type, version);
     }
 
     private static int calls(Object limits) {

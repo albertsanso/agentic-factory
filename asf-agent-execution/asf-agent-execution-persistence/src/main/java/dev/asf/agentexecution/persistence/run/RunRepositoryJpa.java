@@ -12,7 +12,6 @@ import dev.asf.agentexecution.core.domain.model.RiskClaim;
 import dev.asf.agentexecution.core.domain.model.Run;
 import dev.asf.agentexecution.core.domain.model.RunChanges;
 import dev.asf.agentexecution.core.domain.model.RunStatus;
-import dev.asf.agentexecution.core.domain.model.StageReport;
 import dev.asf.agentexecution.core.domain.port.RunRepository;
 import dev.asf.platform.kernel.DomainEvent;
 import dev.asf.platform.kernel.RunId;
@@ -105,21 +104,10 @@ public class RunRepositoryJpa implements RunRepository {
     }
 
     @Override
-    public List<StageReport> outputs(WorkItemId workItemId) {
-        return helper.findOutputs(workItemId.value());
-    }
-
-    @Override
     public Optional<RiskClaim> highestRiskClaim(WorkItemId workItemId) {
         return helper.findFirstByWorkItemIdAndStatusInAndRiskTierNotNullOrderByRiskTierDescRequestedAtAsc(
                         workItemId.value(), List.of(RunStatus.SUCCEEDED, RunStatus.DEFECTS_FOUND))
                 .map(RunJPAToRunMapper::claim);
-    }
-
-    @Override
-    public Optional<RunChanges> changes(WorkItemId workItemId) {
-        return helper.findLatestChanges(workItemId.value())
-                .map(row -> new RunChanges(row.getBaseCommit(), row.getPatch(), row.getThreeWay()));
     }
 
     @Override

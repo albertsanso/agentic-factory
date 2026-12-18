@@ -22,7 +22,7 @@ class AgentVersionToAgentVersionJPAMapper implements Function<AgentVersion, Agen
         row.effort = version.effort();
         row.prompt = version.prompt();
         row.settings = json.writeValueAsString(
-                new AgentSettings(version.tools(), version.callLimit(), version.rules()));
+                new AgentSettings(version.tools(), version.callLimit(), version.rules(), version.produces()));
         row.contentHash = version.contentHash();
         return row;
     }

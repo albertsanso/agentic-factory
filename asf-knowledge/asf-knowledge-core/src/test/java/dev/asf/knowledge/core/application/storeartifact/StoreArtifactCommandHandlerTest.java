@@ -1,0 +1,116 @@
+package dev.asf.knowledge.core.application.storeartifact;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.asf.knowledge.core.InvalidArtifactException;
+import dev.asf.knowledge.core.application.InMemoryKnowledge;
+import dev.asf.knowledge.core.domain.model.Artifact;
+import dev.asf.knowledge.core.domain.model.ArtifactType;
+import dev.asf.platform.kernel.RunId;
+import dev.asf.platform.kernel.WorkItemId;
+import java.nio.charset.StandardCharsets;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+
+class StoreArtifactCommandHandlerTest {
+
+    private static final WorkItemId WORK_ITEM = new WorkItemId(new UUID(0, 1));
+    private static final String REPORT_SCHEMA = """
+            {"type":"object","required":["output","defectsFound"],
+             "properties":{"output":{"type":"string"},"defectsFound":{"type":"boolean"}}}""";
+
+    private final InMemoryKnowledge knowledge = new InMemoryKnowledge();
+    private final StoreArtifactCommandHandler handler = new StoreArtifactCommandHandler(knowledge, knowledge);
+
+    StoreArtifactCommandHandlerTest() {
+        knowledge.insertIfAbsent(new ArtifactType("report", "1.0.0", REPORT_SCHEMA, "hash"));
+    }
+
+    @Test
+    void aSecondRoundStoresVersionTwoAndKeepsVersionOne() {
+        store(new UUID(1, 1), "implement", "{\"output\":\"first\",\"defectsFound\":false}");
+        var second = store(new UUID(1, 2), "implement", "{\"output\":\"second\",\"defectsFound\":false}");
+
+        assertEquals(2, second.version());
+        assertEquals(
+                java.util.List.of(1, 2),
+                knowledge.versions(WORK_ITEM, "implement", "report").stream()
+                        .map(Artifact::version)
+                        .toList());
+    }
+
+    @Test
+    void versionsCountPerStage() {
+        store(new UUID(1, 1), "implement", "{\"output\":\"a\",\"defectsFound\":false}");
+
+        assertEquals(1, store(new UUID(1, 2), "test", "{\"output\":\"b\",\"defectsFound\":false}").version());
+    }
+
+    @Test
+    void storingTheSameCommandTwiceStoresOneArtifact() {
+        var content = "{\"output\":\"a\",\"defectsFound\":false}";
+        var first = store(new UUID(1, 1), "implement", content);
+        var again = store(new UUID(1, 1), "implement", content);
+
+        assertEquals(first.id(), again.id());
+        assertEquals(1, knowledge.artifacts.size());
+        assertEquals(1, knowledge.events.size());
+    }
+
+    @Test
+    void equalContentOfTwoArtifactsIsStoredOnce() {
+        var content = "{\"output\":\"same\",\"defectsFound\":false}";
+        store(new UUID(1, 1), "implement", content);
+        store(new UUID(1, 2), "test", content);
+
+        assertEquals(2, knowledge.artifacts.size());
+        assertEquals(1, knowledge.contents.size());
+        assertEquals(knowledge.artifacts.get(0).sha256(), knowledge.artifacts.get(1).sha256());
+    }
+
+    @Test
+    void refusesContentThatBreaksTheSchemaAndStoresNothing() {
+        var e = assertThrows(
+                InvalidArtifactException.class,
+                () -> store(new UUID(1, 1), "implement", "{\"output\":1}"));
+
+        assertTrue(e.getMessage().contains("report@1.0.0"), e.getMessage());
+        assertTrue(knowledge.artifacts.isEmpty());
+        assertTrue(knowledge.contents.isEmpty());
+    }
+
+    @Test
+    void refusesContentThatIsNotJson() {
+        assertThrows(InvalidArtifactException.class, () -> store(new UUID(1, 1), "implement", "plain text"));
+        assertTrue(knowledge.artifacts.isEmpty());
+    }
+
+    @Test
+    void refusesAnUnpublishedTypeVersion() {
+        var e = assertThrows(
+                InvalidArtifactException.class,
+                () -> handler.handle(command(new UUID(1, 1), "implement", "report", "9.9.9", "{}")));
+
+        assertTrue(e.getMessage().contains("9.9.9"), e.getMessage());
+    }
+
+    private Artifact store(UUID id, String stage, String content) {
+        return (Artifact) handler.handle(command(id, stage, "report", "1.0.0", content)).getResponse();
+    }
+
+    private static StoreArtifactCommand command(UUID id, String stage, String type, String version, String content) {
+        return new StoreArtifactCommand(
+                id,
+                WORK_ITEM,
+                stage,
+                type,
+                version,
+                new RunId(UUID.randomUUID()),
+                1,
+                Map.of(),
+                content.getBytes(StandardCharsets.UTF_8));
+    }
+}
