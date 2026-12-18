@@ -36,6 +36,7 @@ public final class TokenIssuer {
         this.issuer = issuer;
         this.key = key;
         this.clock = clock;
+        NimbusWarmUp.ensure();
     }
 
     /** With the private key of the file, which must exist. */
