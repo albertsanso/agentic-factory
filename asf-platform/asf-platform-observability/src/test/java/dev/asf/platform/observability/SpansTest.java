@@ -3,6 +3,8 @@ package dev.asf.platform.observability;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.asf.platform.kernel.RunId;
+import io.opentelemetry.api.baggage.Baggage;
+import io.opentelemetry.context.Context;
 import io.opentelemetry.sdk.trace.data.SpanData;
 import java.util.UUID;
 import java.util.concurrent.Executors;
@@ -42,6 +44,22 @@ class SpansTest {
         assertThat(spans.stream().filter(span -> span.getName().equals("first child")))
                 .extracting(SpanData::getParentSpanId)
                 .containsExactly(named("first").getSpanId());
+    }
+
+    @Test
+    void aClosedSpanLeavesTheThreadAsItFoundIt() {
+        var before = Context.current();
+
+        try (var span = telemetry.spans.openInAttempt("attempt", run, 1, identity)) {
+            telemetry.spans.open("child").close();
+        }
+        assertThat(Context.current()).isSameAs(before);
+        assertThat(Baggage.current().isEmpty()).isTrue();
+
+        try (var span = telemetry.spans.open("other")) {
+            assertThat(span).isNotNull();
+        }
+        assertThat(Context.current()).isSameAs(before);
     }
 
     private SpanData named(String name) {
