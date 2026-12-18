@@ -17,6 +17,7 @@ Identities of the processes: keys, short-lived tokens, and sending one with ever
 
 - No web server and no Spring Security: the agent worker uses this module. Depends on Nimbus and `spring-web` only.
 - Messages and `toString` never contain a token or a key.
+- `TokenIssuer` and `TokenVerifier` initialize Nimbus in their constructors (`NimbusWarmUp`), on the thread that wires the process. Left to the first requests, several virtual threads initialize its classes at once, every carrier ends up pinned and the process freezes at startup.
 - The spec is `openspec/specs/service-authentication`.
 
 ## Dependencies

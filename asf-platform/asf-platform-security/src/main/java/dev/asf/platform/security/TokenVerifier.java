@@ -27,6 +27,7 @@ public final class TokenVerifier {
         this.keys = Map.copyOf(keys);
         this.audience = audience;
         this.clock = clock;
+        NimbusWarmUp.ensure();
     }
 
     /**
