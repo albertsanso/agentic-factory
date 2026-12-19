@@ -16,6 +16,6 @@ public class CancelWorkItemCommandHandler extends DomainCommandHandler<CancelWor
 
     @Override
     public DomainCommandResponse handle(CancelWorkItemCommand command) {
-        return WorkItemActions.apply(repository, command.workItemId(), WorkItem::cancel);
+        return WorkItemActions.apply(repository, command.workItemId(), workItem -> workItem.cancel(command.actor()));
     }
 }

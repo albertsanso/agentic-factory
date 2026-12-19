@@ -1,6 +1,5 @@
 package dev.asf.governance.core.application;
 
-import dev.asf.governance.core.domain.event.BudgetExceededEvent;
 import dev.asf.governance.core.domain.model.Budget;
 import dev.asf.governance.core.domain.port.BudgetRepository;
 import dev.asf.platform.kernel.WorkItemId;
@@ -15,7 +14,7 @@ import java.util.function.Consumer;
 public class InMemoryBudgets implements BudgetRepository {
 
     private final Map<WorkItemId, Budget> stored = new HashMap<>();
-    public final List<BudgetExceededEvent> published = new ArrayList<>();
+    public final List<org.albertsanso.commons.event.Event> published = new ArrayList<>();
 
     @Override
     public Optional<Budget> find(WorkItemId workItemId) {
@@ -33,7 +32,7 @@ public class InMemoryBudgets implements BudgetRepository {
         budget.ifPresent(loaded -> {
             change.accept(loaded);
             stored.put(workItemId, copy(loaded));
-            loaded.getEvents().forEach(event -> published.add((BudgetExceededEvent) event));
+            published.addAll(loaded.getEvents());
         });
         return budget.isPresent();
     }

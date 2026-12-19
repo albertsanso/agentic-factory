@@ -73,9 +73,9 @@ public class BudgetController {
     }
 
     @PutMapping("/work-items/{id}/budget")
-    public BudgetResponse set(@PathVariable UUID id, @RequestBody BudgetRequest request) {
+    public BudgetResponse set(@PathVariable UUID id, @RequestBody BudgetRequest request, java.security.Principal caller) {
         var response = commands.push(
-                new SetBudgetCommand(new WorkItemId(id), request.workItemBudgetUsd(), request.runBudgetUsd()));
+                new SetBudgetCommand(new WorkItemId(id), request.workItemBudgetUsd(), request.runBudgetUsd(), caller.getName()));
         if (!response.isSuccess()) {
             throw switch ((BudgetRejection) response.getResponse()) {
                 case BudgetRejection.UnknownWorkItem() -> new ResponseStatusException(HttpStatus.NOT_FOUND);

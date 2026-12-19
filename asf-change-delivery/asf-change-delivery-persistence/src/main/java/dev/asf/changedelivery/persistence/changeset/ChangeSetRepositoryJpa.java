@@ -62,6 +62,19 @@ public class ChangeSetRepositoryJpa implements ChangeSetRepository {
      * if the process dies.
      */
     @Override
+    @Transactional(readOnly = true)
+    public Optional<WorkItemId> findByCommit(String commit) {
+        return jdbc.sql("""
+                        select work_item_id from change_delivery.change_set where merge_commit = ?
+                        union
+                        select work_item_id from change_delivery.change_set_factory_commit where commit_id = ?
+                        limit 1""")
+                .params(commit, commit)
+                .query((rs, _) -> new WorkItemId(rs.getObject("work_item_id", java.util.UUID.class)))
+                .optional();
+    }
+
+    @Override
     public <T> T exclusively(WorkItemId workItemId, Supplier<T> work) {
         return transaction.execute(_ -> {
             jdbc.sql("select pg_advisory_xact_lock(hashtextextended(:key, 0))")
@@ -219,7 +232,7 @@ public class ChangeSetRepositoryJpa implements ChangeSetRepository {
                     e.kinds().stream().map(kind -> FeedbackKind.valueOf(kind.name())).toList(),
                     e.text(),
                     e.countsAsRound());
-            case PullRequestMergedEvent e -> new PullRequestMerged(e.workItemId(), e.mergeCommit());
+            case PullRequestMergedEvent e -> new PullRequestMerged(e.workItemId(), e.mergeCommit(), e.mergedBy());
             case PullRequestClosedEvent e -> new PullRequestClosed(e.workItemId());
             default -> throw new IllegalStateException("No published form of " + event.getClass());
         };

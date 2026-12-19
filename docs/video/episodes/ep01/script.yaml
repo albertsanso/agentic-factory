@@ -1,0 +1,278 @@
+# Sample episode. DRAFT: written by Claude from build/ep01/bundle.md; needs a person's review
+# before it is voiced with a paid provider (plan, step 3).
+#
+# Each segment has one visual; each turn is one line of one host.
+#   cites      files (with optional :lines), change:<id> or class:<Name>; checked by tools/check_citations.py
+#   show       diagram nodes or card items that appear from this turn on (none in a segment: all visible)
+#   focus      what this turn lights up; for a timeline, change ids
+#   highlight  line numbers of the code excerpt, as in the file
+
+episode: ep01
+title: What is an agentic software factory?
+subtitle: Concepts, the five processes, and how one change was born
+
+segments:
+  - id: open
+    visual: { type: title }
+    turns:
+      - speaker: B
+        text: I keep hearing about agents that write code. Mara, you built a whole factory for it. What does that actually mean?
+      - speaker: A
+        text: >-
+          It means the agents don't work in a chat window. Someone states what they want, and a pipeline of
+          agents turns it into a tested change, a patch, or for a repository on GitHub, a pull request. And the
+          factory keeps track of every step.
+        cites: [AGENTS.md]
+
+  - id: stance
+    title: The core idea
+    visual:
+      type: card
+      heading: Untrusted workers inside a deterministic shell
+      bullets:
+        - { id: untrusted, text: Agents are non-deterministic, untrusted workers }
+        - { id: controlPlane, text: "The control plane owns state, policy, budgets and gates" }
+        - { id: gateways, text: Agents reach the world only through gateways }
+        - { id: artifacts, text: Every output is a versioned artifact }
+    turns:
+      - speaker: B
+        text: Why a factory, though? Why not one smart agent with access to the repository?
+      - speaker: A
+        text: >-
+          Because an agent isn't deterministic, and you can't fully trust it. So the design puts the agents inside
+          a deterministic control plane, and the control plane owns the state, the policy, the budgets and the gates.
+        show: [untrusted, controlPlane]
+        focus: [controlPlane]
+        cites: [docs/requirements/initial/technical-overview.md]
+      - speaker: A
+        text: >-
+          The agents only reach the outside world through gateways: one for the model, one for tools. And what
+          they produce is stored as versioned artifacts, not left behind in a chat history.
+        show: [gateways, artifacts]
+        focus: [gateways, artifacts]
+        cites: [docs/requirements/initial/technical-overview.md, AGENTS.md]
+
+  - id: vocabulary
+    title: Vocabulary
+    visual:
+      type: card
+      heading: Six words to know
+      bullets:
+        - { id: intent, term: Intent, text: "A request: what to change, in which repository" }
+        - { id: workItem, term: Work item, text: The unit of delivery; it owns the lifecycle state }
+        - { id: stage, term: Stage, text: "A step of a versioned workflow: implement, then test" }
+        - { id: run, term: Run, text: "One agent on one stage, with attempts and a budget" }
+        - { id: sandbox, term: Sandbox, text: "A container per attempt: no network, no credentials" }
+        - { id: gate, term: Gate, text: A person approves a risky change before it moves on }
+    turns:
+      - speaker: B
+        text: Give me the vocabulary first. What goes in?
+      - speaker: A
+        text: >-
+          An intent: a request like, fix this bug in that repository. The factory turns it into a work item,
+          which owns the lifecycle. Where the work is, and whether it's blocked, in review, or done.
+        show: [intent, workItem]
+        focus: [intent, workItem]
+        cites: [docs/requirements/initial/technical-overview.md, AGENTS.md]
+      - speaker: A
+        text: >-
+          A work item goes through the stages of a workflow definition. In the shipped workflow that's implement,
+          done by the Coder, then test, done by the Tester. Each time an agent works on a stage, that's a run.
+        show: [stage, run]
+        focus: [stage, run]
+        cites: [config/workflows/simple-1.1.0.yaml, AGENTS.md]
+      - speaker: A
+        text: >-
+          Every attempt of a run gets its own sandbox: a container with no network and no credentials. And a gate
+          is where a person approves a risky change before it goes any further.
+        show: [sandbox, gate]
+        focus: [sandbox, gate]
+        cites: [AGENTS.md]
+
+  - id: processes
+    title: Five processes, split by trust
+    visual: { type: diagram, src: diagrams/overview.mmd }
+    turns:
+      - speaker: B
+        text: And where does all of that run?
+      - speaker: A
+        text: >-
+          In five processes, split by trust. The control plane is the only one with state: the database, the API
+          users, the GitHub key. It hosts the work items, the runs, the budgets and the orchestrator.
+        show: [people, controlPlane, db]
+        focus: [controlPlane, db]
+        cites: [AGENTS.md]
+      - speaker: A
+        text: >-
+          The agent worker runs the agent loop. It has no database access at all; it claims runs from the
+          control plane over HTTP.
+        show: [worker]
+        focus: [worker, controlPlane]
+        cites: [AGENTS.md, asf-agent-worker/AGENTS.md]
+      - speaker: A
+        text: >-
+          Only the LLM gateway holds the model credentials. Every call to Claude goes through it, so it can check
+          budgets, meter the cost, and redact secrets before anything leaves.
+        show: [llmGateway]
+        focus: [llmGateway]
+        cites: [AGENTS.md, docs/requirements/project-structure-and-modules.md]
+      - speaker: B
+        text: So the worker never even sees an API key.
+      - speaker: A
+        text: >-
+          Right, and it never touches a sandbox either. Its tools come from the tool gateway, over MCP, which checks
+          every call against the run. And only the execution process creates sandboxes.
+        show: [toolGateway, execution, sandbox]
+        focus: [toolGateway, execution, sandbox]
+        cites: [AGENTS.md]
+      - speaker: A
+        text: >-
+          Every call between processes is authenticated with short-lived tokens. And at the very end, only the
+          control plane talks to GitHub, to push a branch and open the pull request.
+        show: [github]
+        focus: [controlPlane, github]
+        cites: [AGENTS.md]
+
+  - id: path
+    title: One intent, start to finish
+    visual: { type: diagram, src: diagrams/flow.mmd }
+    turns:
+      - speaker: B
+        text: Walk me through one intent, start to finish.
+      - speaker: A
+        text: >-
+          The intent becomes a work item. That state change appends an event to an outbox, in the same
+          database transaction.
+        show: [intent, workItem, outbox]
+        focus: [intent, workItem, outbox]
+        cites: [AGENTS.md, class:OutboxRelay]
+      - speaker: A
+        text: >-
+          A relay delivers the event, and that starts a short, durable workflow. It makes exactly one transition,
+          here: queue a run for the Coder. Then it ends. Nothing ever waits inside a workflow.
+        show: [workflow]
+        focus: [outbox, workflow]
+        cites: [AGENTS.md, class:DeliveryWorkflow, class:WorkflowInterpreter]
+      - speaker: A
+        text: >-
+          A worker claims the run, and the Coder changes the code in its sandbox. Then the control plane collects
+          the diff from the sandbox itself, not from what the agent says it did.
+        show: [coderRun, diff]
+        focus: [coderRun, diff]
+        cites: [AGENTS.md]
+      - speaker: A
+        text: >-
+          The Tester starts from a fresh sandbox with that diff applied. If it finds defects, the work goes back to
+          the Coder, for at most three rounds.
+        show: [testerRun]
+        focus: [diff, testerRun]
+        cites: [config/workflows/simple-1.1.0.yaml, AGENTS.md]
+      - speaker: B
+        text: And where do people come in?
+      - speaker: A
+        text: >-
+          If the change is risky, from tier two, it waits at a gate for approval. Then the factory pushes a branch
+          and opens a pull request, and the work item is done only when people merge it.
+        show: [gate, pullRequest, done]
+        focus: [gate, pullRequest, done]
+        cites: [AGENTS.md, config/workflows/simple-1.1.0.yaml]
+
+  - id: history
+    title: How it was built
+    visual: { type: timeline }
+    turns:
+      - speaker: B
+        text: That's a lot of machinery. Was it all there from day one?
+      - speaker: A
+        text: >-
+          No. The first slice was the core loop: an intent, a Coder, a Tester, sandboxes, and a patch at the end.
+          No gates, no budgets, no pull requests.
+        focus: [first-slice]
+        cites: [docs/requirements/project-structure-and-modules.md]
+      - speaker: A
+        text: >-
+          Everything since then was planned as an OpenSpec change: a proposal, a design, tasks and spec deltas,
+          archived when it was done. Twenty-one of them in a week.
+        cites: [openspec/changes/archive]
+      - speaker: B
+        text: Pick one. Show me how a change starts.
+      - speaker: A
+        text: The very first one is a good example, because a test found the problem, not a plan.
+        focus: [keep-attempts-when-tools-are-down]
+        cites: [change:keep-attempts-when-tools-are-down]
+
+  - id: problem
+    title: "Change: keep attempts when tools are down"
+    visual: { type: diagram, src: diagrams/keep-attempts.mmd }
+    turns:
+      - speaker: A
+        text: A worker claims a run before it knows that it can reach the tool gateway.
+        show: [queue, worker]
+        focus: [queue, worker]
+        cites: [change:keep-attempts-when-tools-are-down]
+      - speaker: A
+        text: >-
+          When the tools didn't answer, the worker gave the run up at once. That cost the run an attempt, and
+          after three lost attempts a run fails. Then the worker claimed the next run, and did the same.
+        show: [toolGateway, attempt]
+        focus: [toolGateway, attempt]
+        cites: [openspec/changes/archive/2026-12-13-keep-attempts-when-tools-are-down/proposal.md, AGENTS.md]
+      - speaker: B
+        text: So a tool gateway that's down for a few seconds...
+        focus: [worker, queue]
+      - speaker: A
+        text: >-
+          ...works through the whole queue. A crash test with three hundred intents showed it. Workers gave runs
+          up nine hundred and thirteen times, and two hundred and thirty-eight work items ended blocked.
+        focus: [worker, queue]
+        cites: [openspec/changes/archive/2026-12-13-keep-attempts-when-tools-are-down/proposal.md]
+
+  - id: fix
+    title: "The fix: keep the run and wait"
+    visual:
+      type: code
+      file: asf-agent-worker/asf-agent-worker-core/src/main/java/dev/asf/agentworker/core/Agent.java
+      lines: "138-157"
+    turns:
+      - speaker: B
+        text: How did you fix it?
+      - speaker: A
+        text: >-
+          The worker keeps the run, and waits. The method open tries to open the tools again, until it succeeds.
+        highlight: [142, 144, 145, 146]
+        cites: [asf-agent-worker/asf-agent-worker-core/src/main/java/dev/asf/agentworker/core/Agent.java:142-157]
+      - speaker: A
+        text: >-
+          The delay doubles each time, up to thirty seconds. Meanwhile the lease is renewed, so nobody else takes
+          the run, and each worker slot holds only one run, so an outage can't drain the queue.
+        highlight: [150, 151, 152, 153]
+        cites:
+          - asf-agent-worker/asf-agent-worker-core/src/main/java/dev/asf/agentworker/core/Agent.java:33
+          - openspec/changes/archive/2026-12-13-keep-attempts-when-tools-are-down/design.md
+      - speaker: B
+        text: No limit on the wait? I thought everything in the agent was bounded.
+      - speaker: A
+        text: >-
+          On purpose. The limits are there to cap the cost of a run, and waiting makes no model calls. A lost
+          lease or a shutdown still interrupts it.
+        highlight: [139, 140]
+        cites: [openspec/changes/archive/2026-12-13-keep-attempts-when-tools-are-down/design.md]
+
+  - id: close
+    title: Next time
+    visual:
+      type: card
+      heading: The pattern of every change
+      bullets:
+        - { id: problem, text: "A real problem, with its evidence" }
+        - { id: decision, text: "A written decision, with the alternatives it rejected" }
+        - { id: change, text: "A small change, and a spec that says what is now true" }
+    turns:
+      - speaker: B
+        text: So the pattern is a real problem, a written decision with the alternatives, and then a small change.
+        show: [problem, decision, change]
+      - speaker: A
+        text: >-
+          That's the story of the whole project. Next time we open up the first slice: the modules, the command
+          and query buses, and how the outbox and durable workflows keep it all moving.
+        cites: [openspec/changes/archive, docs/requirements/project-structure-and-modules.md]

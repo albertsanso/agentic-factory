@@ -329,6 +329,7 @@ class FirstSliceTest {
         volatile boolean merged;
         volatile boolean closed;
         volatile String mergeCommit;
+        volatile String mergedBy = "merger-gh";
         volatile String mergeable = "clean";
         final List<Review> reviews = new CopyOnWriteArrayList<>();
         /** The checks that the platform shows for a commit. */
@@ -446,7 +447,8 @@ class FirstSliceTest {
             try {
                 var head = git(bare(), "rev-parse", "refs/heads/" + branchOf(number)).strip();
                 return new PullRequestState(
-                        !scene.merged && !scene.closed, scene.merged, scene.mergeCommit, head, "main", scene.mergeable);
+                        !scene.merged && !scene.closed, scene.merged, scene.mergeCommit, head, "main", scene.mergeable,
+                        scene.merged ? scene.mergedBy : null);
             } catch (Exception e) {
                 throw new IllegalStateException(e);
             }
@@ -664,6 +666,9 @@ class FirstSliceTest {
                 Map.entry("POST /gates/{id}/request-changes", users),
                 Map.entry("PUT /work-items/{id}/budget", operators),
                 Map.entry("GET /runs/{runId}/transcript", transcripts),
+                Map.entry("GET /work-items/{id}/provenance", transcripts),
+                Map.entry("GET /commits/{sha}/provenance", transcripts),
+                Map.entry("GET /audit-entries", transcripts),
                 Map.entry("GET /events/failed", operators),
                 Map.entry("POST /events/{eventId}/replay", operators));
     }
@@ -867,7 +872,7 @@ class FirstSliceTest {
         jdbc.sql("""
                         insert into platform.outbox (event_id, type, payload, attempts, last_error, failed_at)
                         values (?, 'IntentReceived', ?::jsonb, 20, 'broken', now())""")
-                .params(event, json.writeValueAsString(new IntentReceived(new WorkItemId(workItem))))
+                .params(event, json.writeValueAsString(new IntentReceived(new WorkItemId(workItem), "ann")))
                 .update();
 
         assertThat(http.get().uri("/events/failed").retrieve().body(String.class))
@@ -1451,6 +1456,238 @@ class FirstSliceTest {
         assertThat(transcript(operatorToken, openRun.runId()).get("attempts")).hasSize(1);
         runs.finish(openRun.runId(), openRun.attempt(), new RunResult.Failed("stop here"));
         awaitStatus(open, "BLOCKED");
+    }
+
+    @Test
+    void aRunWithTwoAttemptsLeavesTwoStartsWithItsAgentVersion() throws Exception {
+        var id = submit("Two attempts");
+        claim(id);
+        Thread.sleep(LEASE);
+        var second = claim(id);
+        assertThat(second.attempt()).isEqualTo(2);
+
+        var starts = entries(id, "RunStarted");
+
+        assertThat(starts).hasSize(2);
+        assertThat(starts).extracting(entry -> json.readTree((String) entry.get("detail")).path("attempt").asInt())
+                .containsExactly(1, 2);
+        for (var start : starts) {
+            var detail = json.readTree((String) start.get("detail"));
+            assertThat(detail.path("agentRole").asString()).isEqualTo("coder");
+            assertThat(detail.path("agentVersion").asString()).matches("\\d+\\.\\d+\\.\\d+");
+        }
+        runs.finish(second.runId(), second.attempt(), new RunResult.Succeeded("", ""));
+        var test = claim(id);
+        runs.finish(test.runId(), test.attempt(), new RunResult.Succeeded("", ""));
+        awaitStatus(id, "DONE");
+    }
+
+    @Test
+    void theHashOfTheContentOfAModelCallIsInTheJournalOnceAndSurvivesTheRetention() throws Exception {
+        var id = submit("Hash it");
+        var run = claim(id);
+        var body = "{\"turns\":[\"marker\"]}";
+        var withContent = withContent(run, UUID.randomUUID(), Instant.now(), 1, 0, null, body);
+        var omitted = withContent(run, UUID.randomUUID(), Instant.now(), 1, 1, "too large", null);
+        var without = call(run, attempt("claude-opus-5-5", 1, "0.1"));
+
+        // A repeated report leaves one entry.
+        assertThat(ledger.record(withContent)).isTrue();
+        assertThat(ledger.record(withContent)).isTrue();
+        assertThat(ledger.record(omitted)).isTrue();
+        assertThat(ledger.record(without)).isTrue();
+
+        var expected = java.util.HexFormat.of().formatHex(
+                java.security.MessageDigest.getInstance("SHA-256").digest(body.getBytes(StandardCharsets.UTF_8)));
+        assertThat(hashOf(id, withContent.callId())).isEqualTo(expected);
+        assertThat(hashOf(id, omitted.callId())).isNull();
+        assertThat(hashOf(id, without.callId())).isNull();
+        assertThat(entries(id, "ModelUsageRecorded")).hasSize(3);
+        assertThat(jdbc.sql("select sha256 from agent_execution.model_call_content where run_id = ?")
+                        .param(run.runId().value())
+                        .query(String.class)
+                        .list())
+                .contains(expected);
+
+        // The retention deletes the content, and the hash stays in the journal.
+        http.post().uri("/work-items/{id}/cancel", id).retrieve().toBodilessEntity();
+        await().atMost(Duration.ofSeconds(20)).until(() -> jdbc.sql(
+                                "select count(*) from agent_execution.ended_work_item where work_item_id = ?")
+                        .param(id)
+                        .query(Long.class)
+                        .single()
+                == 1);
+        setEnd(id, Duration.ofDays(91));
+        commands.push(new DeleteExpiredTranscriptsCommand());
+        assertThat(storedContent(run)).isZero();
+        assertThat(hashOf(id, withContent.callId())).isEqualTo(expected);
+    }
+
+    @Test
+    void readingATranscriptIsRecordedBeforeItIsReturnedAndOnlyWhenItIsAllowed() {
+        var id = submit("Read the transcript");
+        var run = claim(id);
+        ledger.record(withContent(run, UUID.randomUUID(), Instant.now(), 1, 0, null, "{\"turns\":[]}"));
+
+        var read = reply(asUser(auditorToken).get().uri("/runs/{id}/transcript", run.runId().value()));
+        var refused = reply(asUser(requesterToken).get().uri("/runs/{id}/transcript", run.runId().value()));
+        var unknown = reply(http.get().uri("/runs/{id}/transcript", UUID.randomUUID()));
+
+        assertThat(read.status()).isEqualTo(200);
+        assertThat(refused.status()).isEqualTo(403);
+        assertThat(unknown.status()).isEqualTo(404);
+        assertThat(entries(id, "TranscriptRead")).singleElement().satisfies(entry -> {
+            assertThat(entry.get("actor")).isEqualTo("auditor");
+            assertThat(entry.get("actor_source")).isEqualTo("API");
+            assertThat(entry.get("run_id")).isEqualTo(run.runId().value());
+        });
+        assertThat(jdbc.sql("select count(*) from governance.audit_entry where type = 'TranscriptRead'")
+                        .query(Long.class)
+                        .single())
+                .isGreaterThanOrEqualTo(1);
+
+        // The journal refuses: no content leaves.
+        jdbc.sql("""
+                create or replace function refuse_test_entry() returns trigger language plpgsql as $$
+                begin raise exception 'The journal is full'; end; $$""").update();
+        jdbc.sql("""
+                create trigger refuse_test_entry before insert on governance.audit_entry
+                for each row when (new.type = 'TranscriptRead') execute function refuse_test_entry()""")
+                .update();
+        try {
+            var failed = reply(http.get().uri("/runs/{id}/transcript", run.runId().value()));
+
+            assertThat(failed.status()).isGreaterThanOrEqualTo(500);
+            assertThat(failed.body()).doesNotContain("turns");
+        } finally {
+            jdbc.sql("drop trigger refuse_test_entry on governance.audit_entry").update();
+        }
+        assertThat(entries(id, "TranscriptRead")).hasSize(1);
+        runs.finish(run.runId(), run.attempt(), new RunResult.Failed("stop here"));
+        awaitStatus(id, "BLOCKED");
+    }
+
+    @Autowired
+    dev.asf.agentexecution.api.RunHistory history;
+
+    @Test
+    void theRunHistoryCoversRunsAttemptsDeniedCallsAndDeletedContentAndHoldsNoContent() throws Exception {
+        var id = submit("History of runs");
+        var first = claim(id);
+        Thread.sleep(LEASE);
+        var second = claim(id);
+        assertThat(second.attempt()).isEqualTo(2);
+        var body = "{\"turns\":[\"SECRET-WORDS\"]}";
+        var kept = withContent(second, UUID.randomUUID(), Instant.now(), 2, 0, null, body);
+        var omitted = withContent(second, UUID.randomUUID(), Instant.now(), 2, 1, "too large", null);
+        ledger.record(kept);
+        ledger.record(omitted);
+        var admitted = toolCalls.admit(toolCall(second, "call-1", null, 5));
+        toolCalls.finish(report(second, admitted, "SECRET-RESULT"));
+        toolCalls.admit(toolCall(second, "call-2", "Not yours", 5));
+        runs.finish(second.runId(), second.attempt(), new RunResult.Succeeded("Wrote it", "class A {}"));
+        var test = claim(id);
+        runs.finish(test.runId(), test.attempt(), new RunResult.Succeeded("", ""));
+        awaitStatus(id, "DONE");
+
+        var before = history.of(new WorkItemId(id));
+
+        assertThat(before).hasSize(2);
+        var implement = before.getFirst();
+        assertThat(implement.stage()).isEqualTo("implement");
+        assertThat(implement.agentRole()).isEqualTo("coder");
+        assertThat(implement.agentVersion()).matches("\\d+\\.\\d+\\.\\d+");
+        assertThat(implement.attempts()).isEqualTo(2);
+        assertThat(implement.status()).isEqualTo("SUCCEEDED");
+        assertThat(implement.modelCalls()).extracting(call -> call.callId()).containsExactlyInAnyOrder(
+                kept.callId(), omitted.callId());
+        assertThat(implement.modelCalls().stream().filter(call -> call.callId().equals(kept.callId())).findFirst()
+                        .orElseThrow().contentStored())
+                .isTrue();
+        assertThat(implement.modelCalls().stream().filter(call -> call.callId().equals(omitted.callId())).findFirst()
+                        .orElseThrow().contentStored())
+                .isFalse();
+        assertThat(implement.toolCalls()).extracting(call -> call.decision()).containsExactly("ALLOWED", "DENIED");
+        assertThat(implement.artifacts()).isNotEmpty();
+        assertThat(before.get(1).stage()).isEqualTo("test");
+        assertThat(first.runId()).isEqualTo(second.runId());
+
+        // Nothing it returns holds content, also while the content is stored.
+        assertThat(json.writeValueAsString(before)).doesNotContain("SECRET");
+
+        // After the retention deleted the content, the call says so.
+        await().atMost(Duration.ofSeconds(20)).until(() -> jdbc.sql(
+                                "select count(*) from agent_execution.ended_work_item where work_item_id = ?")
+                        .param(id)
+                        .query(Long.class)
+                        .single()
+                == 1);
+        setEnd(id, Duration.ofDays(91));
+        commands.push(new DeleteExpiredTranscriptsCommand());
+        var after = history.of(new WorkItemId(id)).getFirst();
+        assertThat(after.modelCalls()).noneMatch(call -> call.contentStored());
+        assertThat(after.modelCalls()).hasSize(2);
+        assertThat(history.of(new WorkItemId(UUID.randomUUID()))).isEmpty();
+    }
+
+    @Test
+    void operatorsAndAuditorsReadProvenanceAndTheJournalAndOthersDoNot() {
+        var id = submit("Read the trail");
+        act(id, "pause");
+        act(id, "resume");
+
+        for (var reader : List.of(operatorToken, auditorToken)) {
+            var provenance = json.readTree(
+                    asUser(reader).get().uri("/work-items/{id}/provenance", id).retrieve().body(String.class));
+            assertThat(provenance.path("intent").asString()).isEqualTo("Read the trail");
+            assertThat(provenance.path("requester").asString()).isEqualTo("requester");
+            // The IDs are plain values.
+            assertThat(provenance.path("workItemId").asString()).isEqualTo(id.toString());
+            assertThat(provenance.path("actions")).extracting(action -> action.path("type").asString())
+                    .contains("IntentReceived", "WorkItemActionTaken");
+            assertThat(provenance.path("missing")).isEmpty();
+        }
+        assertThat(reply(asUser(requesterToken).get().uri("/work-items/{id}/provenance", id)).status())
+                .isEqualTo(403);
+        assertThat(reply(asUser(requesterToken).get().uri("/audit-entries")).status()).isEqualTo(403);
+        assertThat(reply(http.get().uri("/work-items/{id}/provenance", UUID.randomUUID())).status()).isEqualTo(404);
+        assertThat(reply(http.get().uri("/commits/{sha}/provenance", "c".repeat(40))).status()).isEqualTo(404);
+
+        // The entries come oldest first, and `after` and `limit` page through them.
+        var all = json.readTree(http.get().uri("/audit-entries?workItemId={id}", id).retrieve().body(String.class))
+                .path("entries");
+        assertThat(all.size()).isGreaterThanOrEqualTo(3);
+        var seqs = new java.util.ArrayList<Long>();
+        all.forEach(entry -> seqs.add(entry.path("seq").asLong()));
+        assertThat(seqs).isSorted();
+        var paged = new java.util.ArrayList<Long>();
+        Long after = null;
+        while (true) {
+            var page = json.readTree(http.get()
+                    .uri("/audit-entries?workItemId={id}&limit=2" + (after == null ? "" : "&after=" + after), id)
+                    .retrieve()
+                    .body(String.class));
+            assertThat(page.path("entries").size()).isLessThanOrEqualTo(2);
+            if (page.path("entries").isEmpty()) {
+                break;
+            }
+            page.path("entries").forEach(entry -> paged.add(entry.path("seq").asLong()));
+            after = page.path("last").asLong();
+        }
+        assertThat(paged).isEqualTo(seqs);
+        // Leaves no queued run behind for the tests that claim the next one.
+        act(id, "cancel");
+    }
+
+    /** The {@code contentSha256} of the entry of a model call, or null. */
+    private String hashOf(UUID workItem, UUID callId) {
+        var found = entries(workItem, "ModelUsageRecorded").stream()
+                .map(entry -> json.readTree((String) entry.get("detail")))
+                .filter(detail -> callId.toString().equals(detail.path("callId").asString()))
+                .toList();
+        assertThat(found).hasSize(1);
+        var hash = found.getFirst().path("contentSha256");
+        return hash.isMissingNode() || hash.isNull() ? null : hash.asString();
     }
 
     private void setEnd(UUID workItem, Duration ago) {
@@ -2106,7 +2343,7 @@ class FirstSliceTest {
                 .query(UUID.class)
                 .single();
 
-        starter.on(eventId, new IntentReceived(new WorkItemId(id)));
+        starter.on(eventId, new IntentReceived(new WorkItemId(id), "ann"));
 
         assertThat(runs.claim()).isEmpty();
         assertThat(awaitStatus(id, "BLOCKED").blockedReason()).contains("stop here");
@@ -3215,6 +3452,107 @@ class FirstSliceTest {
     }
 
     @Test
+    void aMergeRecordsWhoMergedItAndAMergeWithoutAnAccountIsStillRecorded() throws Exception {
+        PLATFORM.reset();
+        var named = inReview("Merged by an account");
+        PLATFORM.scene(numberOf(named)).merged = true;
+        PLATFORM.scene(numberOf(named)).mergeCommit = "8".repeat(40);
+        check(named);
+        awaitStatus(named, "DONE");
+
+        var anonymous = inReview("Merged by nobody the platform names");
+        PLATFORM.scene(numberOf(anonymous)).merged = true;
+        PLATFORM.scene(numberOf(anonymous)).mergeCommit = "9".repeat(40);
+        PLATFORM.scene(numberOf(anonymous)).mergedBy = null;
+        check(anonymous);
+        awaitStatus(anonymous, "DONE");
+
+        assertThat(entries(named, "PullRequestMerged")).singleElement().satisfies(entry -> {
+            assertThat(entry.get("actor")).isEqualTo("merger-gh");
+            assertThat(entry.get("actor_source")).isEqualTo("GITHUB");
+            assertThat((String) entry.get("detail")).contains("8".repeat(40));
+        });
+        assertThat(entries(anonymous, "PullRequestMerged")).singleElement().satisfies(entry -> {
+            assertThat(entry.get("actor")).isNull();
+            assertThat(entry.get("actor_source")).isNull();
+        });
+    }
+
+    @Test
+    void aReplayLeavesAnEntryWithTheOperatorAndARefusedOneLeavesNone() {
+        var id = submit("Set aside and replayed");
+        var eventId = jdbc.sql("""
+                        select event_id from platform.outbox
+                        where type = 'IntentReceived' and payload -> 'workItemId' ->> 'value' = ?""")
+                .param(id.toString())
+                .query(UUID.class)
+                .single();
+        jdbc.sql("update platform.outbox set failed_at = now(), published_at = null where event_id = ?")
+                .param(eventId)
+                .update();
+
+        assertThat(reply(http.post().uri("/events/{id}/replay", eventId)).status()).isEqualTo(202);
+        assertThat(reply(http.post().uri("/events/{id}/replay", eventId)).status()).isEqualTo(409);
+        assertThat(reply(http.post().uri("/events/{id}/replay", UUID.randomUUID())).status()).isEqualTo(404);
+
+        assertThat(entries(id, "EventReplayed")).singleElement().satisfies(entry -> {
+            assertThat(entry.get("actor")).isEqualTo("requester");
+            assertThat((String) entry.get("detail")).contains(eventId.toString()).contains("IntentReceived");
+        });
+        // Leaves no queued run behind for the tests that claim the next one.
+        act(id, "cancel");
+    }
+
+    @Test
+    void aBudgetChangeRecordsBothAmountsAndTheOperatorAlsoTheFirstOne() {
+        var id = submit("Budget set by a person");
+
+        http.put().uri("/work-items/{id}/budget", id)
+                .body(Map.of("workItemBudgetUsd", "7.5", "runBudgetUsd", "2.5"))
+                .retrieve()
+                .toBodilessEntity();
+        http.put().uri("/work-items/{id}/budget", id)
+                .body(Map.of("workItemBudgetUsd", "9", "runBudgetUsd", "3"))
+                .retrieve()
+                .toBodilessEntity();
+
+        var changes = entries(id, "BudgetChanged");
+        assertThat(changes).hasSize(2);
+        assertThat(changes.getFirst().get("actor")).isEqualTo("requester");
+        assertThat((String) changes.getFirst().get("detail")).contains("7.5").contains("2.5");
+        assertThat((String) changes.getLast().get("detail")).contains("\"workItemBudgetUsd\":\"9\"");
+        // Leaves no queued run behind for the tests that claim the next one.
+        act(id, "cancel");
+    }
+
+    @Autowired
+    dev.asf.changedelivery.api.ChangeDeliveryApi delivery;
+
+    @Test
+    void theMergeCommitAndEachPushedCommitFindTheWorkItemAndAnotherCommitFindsNone() throws Exception {
+        PLATFORM.reset();
+        var id = inReview("Find by commit");
+        var pushed = jdbc.sql("select commit_id from change_delivery.change_set_factory_commit where work_item_id = ?")
+                .param(id)
+                .query(String.class)
+                .list();
+        assertThat(pushed).isNotEmpty();
+        var merge = "a".repeat(40);
+        PLATFORM.scene(numberOf(id)).merged = true;
+        PLATFORM.scene(numberOf(id)).mergeCommit = merge;
+        check(id);
+        awaitStatus(id, "DONE");
+
+        for (var commit : pushed) {
+            assertThat(delivery.findByCommit(commit)).contains(new WorkItemId(id));
+        }
+        assertThat(delivery.findByCommit(merge)).contains(new WorkItemId(id));
+        assertThat(delivery.findByCommit(merge.toUpperCase(java.util.Locale.ROOT))).contains(new WorkItemId(id));
+        assertThat(delivery.findByCommit("b".repeat(40))).isEmpty();
+        assertThat(delivery.findByCommit("")).isEmpty();
+    }
+
+    @Test
     void aMergeWhileBlockedOrPausedFinishesTheWorkItemToo() throws Exception {
         PLATFORM.reset();
         var paused = inReview("Merge while paused");
@@ -3241,6 +3579,9 @@ class FirstSliceTest {
         assertThat(pullRequestOf(id).path("status").asString()).isEqualTo("CLOSED");
         assertThat(refs()).contains("refs/heads/asf/" + id);
         await().atMost(Duration.ofSeconds(20)).until(() -> outboxEvents("WorkItemCancelled", id) == 1);
+        // The system ended the work, not a person.
+        assertThat(entries(id, "WorkItemActionTaken")).isEmpty();
+        assertThat(entries(id, "WorkItemCancelled")).hasSize(1);
         // Reopened on the platform: the factory no longer follows.
         PLATFORM.scene(numberOf(id)).closed = false;
         check(id);
@@ -3536,6 +3877,95 @@ class FirstSliceTest {
     private static void refused(Reply reply, int status, String detail) {
         assertThat(reply.body()).contains(detail);
         assertThat(reply.status()).isEqualTo(status);
+    }
+
+    @Test
+    void eachActionOfAPersonLeavesOneEntryWithTheirName() {
+        var id = submit("Act and be recorded");
+        var colleague = asUser(requesterToken);
+
+        colleague.post().uri("/work-items/{id}/pause", id).retrieve().toBodilessEntity();
+        colleague.post().uri("/work-items/{id}/resume", id).retrieve().toBodilessEntity();
+        colleague.post().uri("/work-items/{id}/cancel", id).retrieve().toBodilessEntity();
+
+        assertThat(entries(id, "WorkItemActionTaken"))
+                .extracting(entry -> entry.get("detail") + "/" + entry.get("actor") + "/" + entry.get("actor_source"))
+                .containsExactly(
+                        "{\"action\":\"PAUSE\"}/colleague/API",
+                        "{\"action\":\"RESUME\"}/colleague/API",
+                        "{\"action\":\"CANCEL\"}/colleague/API");
+        // Who submitted it, from the intent.
+        assertThat(entries(id, "IntentReceived")).extracting(entry -> entry.get("actor")).containsExactly("requester");
+    }
+
+    @Test
+    void aRefusedActionAndARepeatedCancelLeaveNoEntry() {
+        var id = submit("Refuse and repeat");
+
+        assertThat(act(id, "resume").status()).isEqualTo(409);
+        assertThat(act(id, "retry").status()).isEqualTo(409);
+        assertThat(entries(id, "WorkItemActionTaken")).isEmpty();
+
+        assertThat(act(id, "cancel").status()).isEqualTo(200);
+        assertThat(act(id, "cancel").status()).isEqualTo(200);
+
+        assertThat(entries(id, "WorkItemActionTaken")).hasSize(1);
+    }
+
+    @Test
+    void anActionWhoseEntryTheJournalRefusesDoesNotHappen() {
+        var id = submit("Journal refuses");
+        jdbc.sql("""
+                create or replace function refuse_test_entry() returns trigger language plpgsql as $$
+                begin raise exception 'The journal is full'; end; $$""").update();
+        jdbc.sql("""
+                create trigger refuse_test_entry before insert on governance.audit_entry
+                for each row when (new.type = 'WorkItemActionTaken') execute function refuse_test_entry()""")
+                .update();
+        try {
+            assertThat(act(id, "pause").status()).isGreaterThanOrEqualTo(500);
+
+            assertThat(http.get().uri("/work-items/{id}", id).retrieve().body(WorkItemResponse.class).status())
+                    .isNotEqualTo("PAUSED");
+            assertThat(entries(id, "WorkItemActionTaken")).isEmpty();
+        } finally {
+            jdbc.sql("drop trigger refuse_test_entry on governance.audit_entry").update();
+        }
+        assertThat(act(id, "pause").status()).isEqualTo(200);
+        assertThat(entries(id, "WorkItemActionTaken")).hasSize(1);
+        // Leaves no queued run behind for the tests that claim the next one.
+        act(id, "cancel");
+    }
+
+    @Test
+    void anIntentEventFromBeforeTheUpgradeStillStartsItsWorkflowAndLeavesAnEntryWithoutActor() throws Exception {
+        var id = submit("Stored before the requester was named");
+        var run = claim(id);
+        runs.finish(run.runId(), run.attempt(), new RunResult.Failed("stop here"));
+        awaitStatus(id, "BLOCKED");
+        var row = jdbc.sql("""
+                        select event_id, payload::text as payload from platform.outbox
+                        where type = 'IntentReceived' and payload -> 'workItemId' ->> 'value' = ?""")
+                .param(id.toString())
+                .query()
+                .singleRow();
+        var old = (tools.jackson.databind.node.ObjectNode) json.readTree((String) row.get("payload"));
+        old.remove("requester");
+
+        var event = json.treeToValue(old, IntentReceived.class);
+
+        assertThat(event.requester()).isNull();
+        starter.on((UUID) row.get("event_id"), event);
+        assertThat(AuditEvents.of(event).orElseThrow().actor()).isNull();
+        assertThat(awaitStatus(id, "BLOCKED").blockedReason()).contains("stop here");
+    }
+
+    /** The journal entries of a work item of one type, oldest first, as rows. */
+    private List<Map<String, Object>> entries(UUID workItemId, String type) {
+        return jdbc.sql("select * from governance.audit_entry where work_item_id = ? and type = ? order by seq")
+                .params(workItemId, type)
+                .query()
+                .listOfRows();
     }
 
     private String changeDigest(UUID workItemId) {

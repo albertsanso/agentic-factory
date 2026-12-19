@@ -17,7 +17,13 @@ class FailedEventsTest {
 
     private final OutboxDatabase database = new OutboxDatabase();
     private final JsonMapper json = JsonMapper.builder().build();
-    private final FailedEvents events = new FailedEvents(database.jdbc, json);
+    private final List<EventReplayed> noted = new ArrayList<>();
+    private final Outbox outbox = new Outbox(database.jdbc, json, List::of, () -> List.of((_, event) -> {
+        if (event instanceof EventReplayed replayed) {
+            noted.add(replayed);
+        }
+    }));
+    private final FailedEvents events = new FailedEvents(database.jdbc, json, outbox, database.tx);
     private final List<UUID> delivered = new ArrayList<>();
     private boolean broken;
 
@@ -67,7 +73,7 @@ class FailedEventsTest {
     void aReplayedEventIsDeliveredWithTheSameId() {
         var id = insert("now()");
 
-        assertThat(events.replay(id)).isEqualTo(FailedEvents.Replay.REPLAYED);
+        assertThat(events.replay(id, "ops")).isEqualTo(FailedEvents.Replay.REPLAYED);
         relay.deliverPending();
 
         assertThat(delivered).containsExactly(id);
@@ -78,7 +84,7 @@ class FailedEventsTest {
     void aReplayedEventThatFailsAgainIsSetAsideAfterAllItsAttempts() throws Exception {
         var id = insert("now()");
         broken = true;
-        events.replay(id);
+        events.replay(id, "ops");
 
         relay.deliverPending();
         assertThat(events.list()).isEmpty();
@@ -101,10 +107,62 @@ class FailedEventsTest {
                 .update();
         var before = rows();
 
-        assertThat(events.replay(pending)).isEqualTo(FailedEvents.Replay.NOT_SET_ASIDE);
-        assertThat(events.replay(done)).isEqualTo(FailedEvents.Replay.NOT_SET_ASIDE);
-        assertThat(events.replay(UUID.randomUUID())).isEqualTo(FailedEvents.Replay.UNKNOWN);
+        assertThat(events.replay(pending, "ops")).isEqualTo(FailedEvents.Replay.NOT_SET_ASIDE);
+        assertThat(events.replay(done, "ops")).isEqualTo(FailedEvents.Replay.NOT_SET_ASIDE);
+        assertThat(events.replay(UUID.randomUUID(), "ops")).isEqualTo(FailedEvents.Replay.UNKNOWN);
         assertThat(rows()).isEqualTo(before);
+    }
+
+    @Test
+    void aReplayNamesTheOperatorTheEventAndItsWorkItem() {
+        var id = UUID.randomUUID();
+        var workItem = UUID.randomUUID();
+        database.jdbc
+                .sql("insert into platform.outbox (event_id, type, payload, attempts, failed_at) "
+                        + "values (?, 'Happened', ?::jsonb, 2, now())")
+                .params(id, "{\"workItemId\": {\"value\": \"" + workItem + "\"}}")
+                .update();
+
+        events.replay(id, "ops");
+
+        assertThat(noted).singleElement().satisfies(replayed -> {
+            assertThat(replayed.replayedEventId()).isEqualTo(id);
+            assertThat(replayed.replayedType()).isEqualTo("Happened");
+            assertThat(replayed.actor()).isEqualTo("ops");
+            assertThat(replayed.workItemId().value()).isEqualTo(workItem);
+        });
+        assertThat(database.jdbc
+                        .sql("select count(*) from platform.outbox where type = 'EventReplayed'")
+                        .query(Long.class)
+                        .single())
+                .isOne();
+    }
+
+    @Test
+    void aReplayThatIsRefusedLeavesNoRecord() {
+        var pending = insert("null");
+
+        events.replay(pending, "ops");
+        events.replay(UUID.randomUUID(), "ops");
+
+        assertThat(noted).isEmpty();
+    }
+
+    @Test
+    void aReplayWhoseRecordFailsLeavesTheEventSetAside() {
+        var failing = new FailedEvents(
+                database.jdbc,
+                json,
+                new Outbox(database.jdbc, json, List::of, () -> List.of((_, _) -> {
+                    throw new IllegalStateException("The journal refuses the entry");
+                })),
+                database.tx);
+        var id = insert("now()");
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> failing.replay(id, "ops"))
+                .hasMessage("The journal refuses the entry");
+
+        assertThat(events.list()).extracting(FailedEvents.FailedEvent::eventId).containsExactly(id);
     }
 
     /** An event with two failed attempts, set aside at the given time. */

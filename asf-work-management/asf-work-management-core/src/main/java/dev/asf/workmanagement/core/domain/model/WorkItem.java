@@ -8,6 +8,7 @@ import dev.asf.workmanagement.core.domain.event.DeliveryRequestedEvent;
 import dev.asf.workmanagement.core.domain.event.IntentReceivedEvent;
 import dev.asf.workmanagement.core.domain.event.ReworkRoundStartedEvent;
 import dev.asf.workmanagement.core.domain.event.StageRequestedEvent;
+import dev.asf.workmanagement.core.domain.event.WorkItemActionTakenEvent;
 import dev.asf.workmanagement.core.domain.event.WorkItemBlockedEvent;
 import dev.asf.workmanagement.core.domain.event.WorkItemCancelledEvent;
 import dev.asf.workmanagement.core.domain.event.WorkItemDoneEvent;
@@ -93,7 +94,7 @@ public class WorkItem extends Entity {
                 false,
                 false,
                 intent.receivedAt());
-        workItem.publishEvent(IntentReceivedEvent.of(workItem.id));
+        workItem.publishEvent(IntentReceivedEvent.of(workItem.id, intent.requester()));
         return workItem;
     }
 
@@ -402,7 +403,7 @@ public class WorkItem extends Entity {
         if (status == WorkItemStatus.CANCELLED || status == WorkItemStatus.DONE) {
             return;
         }
-        cancel();
+        endCancelled();
         blockedReason = reason;
     }
 
@@ -422,8 +423,13 @@ public class WorkItem extends Entity {
      * Runs the blocked stage again, and allows the full number of rework rounds again. A work item that was
      * blocked in delivery requests delivery again, with the same run and no agent.
      */
-    public void retry() {
+    public void retry(String actor) {
         requireStatus(WorkItemStatus.BLOCKED);
+        acted(WorkItemAction.RETRY, actor);
+        runAgain();
+    }
+
+    private void runAgain() {
         if (delivering) {
             status = WorkItemStatus.DELIVERING;
             blockedReason = null;
@@ -437,18 +443,31 @@ public class WorkItem extends Entity {
     }
 
     /** Keeps what a person says about the block, and runs the blocked stage again. */
-    public void answer(String answer) {
+    public void answer(String answer, String actor) {
         requireStatus(WorkItemStatus.BLOCKED);
         if (delivering) {
             // No agent would read it.
             throw new ActionNotAllowedException(status);
         }
         clarifications.add(new Clarification(stage, blockedReason, answer));
-        retry();
+        acted(WorkItemAction.ANSWER, actor);
+        runAgain();
     }
 
     /** Ends the work for good. Repeating it has no effect. */
-    public void cancel() {
+    public void cancel(String actor) {
+        if (status == WorkItemStatus.CANCELLED) {
+            return;
+        }
+        if (status == WorkItemStatus.DONE) {
+            throw new ActionNotAllowedException(status);
+        }
+        acted(WorkItemAction.CANCEL, actor);
+        endCancelled();
+    }
+
+    /** The end that the system itself brings about, as when people close the pull request: no person acted. */
+    private void endCancelled() {
         if (status == WorkItemStatus.CANCELLED) {
             return;
         }
@@ -465,18 +484,20 @@ public class WorkItem extends Entity {
     }
 
     /** Holds back the next stage. A run that was already requested goes on. */
-    public void pause() {
+    public void pause(String actor) {
         requireStatus(
                 WorkItemStatus.RECEIVED,
                 WorkItemStatus.IN_PROGRESS,
                 WorkItemStatus.AWAITING_APPROVAL,
                 WorkItemStatus.IN_REVIEW);
+        acted(WorkItemAction.PAUSE, actor);
         status = WorkItemStatus.PAUSED;
     }
 
     /** Requests the stage that became due during the pause, if there is one. */
-    public void resume() {
+    public void resume(String actor) {
         requireStatus(WorkItemStatus.PAUSED);
+        acted(WorkItemAction.RESUME, actor);
         if (dueStage == null) {
             if (awaitingApproval) {
                 status = WorkItemStatus.AWAITING_APPROVAL;
@@ -493,6 +514,11 @@ public class WorkItem extends Entity {
         stage = dueStage;
         dueStage = null;
         requestStage(stage);
+    }
+
+    /** Records that a person acted, after the check that the action is allowed. */
+    private void acted(WorkItemAction action, String actor) {
+        publishEvent(WorkItemActionTakenEvent.of(id, action, actor));
     }
 
     /** A new run ID, so that what is still to come about earlier runs is ignored. */

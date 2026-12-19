@@ -7,6 +7,7 @@ import dev.asf.workmanagement.api.DeliveryRequested;
 import dev.asf.workmanagement.api.IntentReceived;
 import dev.asf.workmanagement.api.ReworkRoundStarted;
 import dev.asf.workmanagement.api.StageRequested;
+import dev.asf.workmanagement.api.WorkItemActionTaken;
 import dev.asf.workmanagement.api.WorkItemBlocked;
 import dev.asf.workmanagement.api.WorkItemCancelled;
 import dev.asf.workmanagement.api.WorkItemDone;
@@ -14,6 +15,7 @@ import dev.asf.workmanagement.core.domain.event.DeliveryRequestedEvent;
 import dev.asf.workmanagement.core.domain.event.IntentReceivedEvent;
 import dev.asf.workmanagement.core.domain.event.ReworkRoundStartedEvent;
 import dev.asf.workmanagement.core.domain.event.StageRequestedEvent;
+import dev.asf.workmanagement.core.domain.event.WorkItemActionTakenEvent;
 import dev.asf.workmanagement.core.domain.event.WorkItemBlockedEvent;
 import dev.asf.workmanagement.core.domain.event.WorkItemCancelledEvent;
 import dev.asf.workmanagement.core.domain.event.WorkItemDoneEvent;
@@ -92,7 +94,8 @@ public class WorkItemRepositoryJpa implements WorkItemRepository {
     /** What other contexts see. The outbox stores these records, so their shape and name must stay stable. */
     private static DomainEvent published(Event event) {
         return switch (event) {
-            case IntentReceivedEvent e -> new IntentReceived(e.workItemId());
+            case IntentReceivedEvent e -> new IntentReceived(e.workItemId(), e.requester());
+            case WorkItemActionTakenEvent e -> new WorkItemActionTaken(e.workItemId(), e.action().name(), e.actor());
             case StageRequestedEvent e -> new StageRequested(e.workItemId(), e.stage(), e.runId());
             case DeliveryRequestedEvent e -> new DeliveryRequested(e.workItemId(), e.runId());
             case WorkItemCancelledEvent e -> new WorkItemCancelled(

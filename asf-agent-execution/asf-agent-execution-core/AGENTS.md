@@ -14,6 +14,7 @@ The agent registry, and the `Run`, `ModelCall` and `ToolCall` aggregates with th
 - `Transcript`: read model of a run, attempts with their entries; `TranscriptRepository`: outbound port that reads it, notes when work items ended and deletes expired content; `FindTranscriptQuery`, `RecordWorkItemEndCommand`, `DeleteExpiredTranscriptsCommand`: its way in
 - `ModelUsageRecordedEvent`: recorded by `ModelCall`
 - `ToolCall`: aggregate root for one tool call of an attempt, without any content; records `ToolInvokedEvent` when it is denied or finishes
+- `TranscriptReadEvent`, `RecordTranscriptReadCommand`: `Run.transcriptRead` records who read a transcript; the controller pushes it before it answers
 - `RunStartedEvent`, `RunCompletedEvent`, `RunFailedEvent`, `DefectsFoundEvent`: recorded by `Run`; in package `domain.event`
 - `RequestRunCommand`, `ClaimRunCommand`, `RenewLeaseCommand`, `OpenWorkspaceCommand`, `FinishRunCommand`, `CancelRunsCommand`, `FindTokenGrantQuery`, `FindChangesQuery`, `ImportChangeCommand`, `RecordModelCallCommand`, `FindUsageQuery`, `FindRunCostQuery`, `FindWorkItemCostQuery`, `FindStageResultsQuery`, `AdmitToolCallCommand`, `FinishToolCallCommand`, `SweepToolCallsCommand`: the way in, each with its handler; each pair in its own `application.<use case>` package
 - `RunTask`, `RunOutcome`, `RunChanges`, `StageReport`, `RunClaim`, `TokenGrant`, `UsageReport`, `Cost`, `RunCostReport`, `StageResultsReport`, `RiskClaim`, `ToolCallAdmission`: values they carry

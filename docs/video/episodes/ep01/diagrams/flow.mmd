@@ -1,0 +1,29 @@
+%% One intent from start to finish with the shipped workflow simple@1.1.0.
+%% Left to right: Mermaid ignores a subgraph's own direction when its nodes link outside it.
+flowchart LR
+  subgraph controlPlaneRow["Control plane"]
+    intent["Intent"]
+    workItem["Work item"]
+    outbox["Outbox event<br/>same transaction"]
+    workflow["Workflow<br/>one transition"]
+  end
+  subgraph runsRow["Runs, each in its own sandbox"]
+    coderRun["Coder run"]
+    diff["Diff, collected<br/>from the sandbox"]
+    testerRun["Tester run<br/>fresh sandbox + diff"]
+  end
+  subgraph deliveryRow["People"]
+    gate["Gate<br/>from tier 2"]
+    pullRequest["Pull request"]
+    done["Done<br/>when merged"]
+  end
+  intent --> workItem
+  workItem --> outbox
+  outbox --> workflow
+  workflow --> coderRun
+  coderRun --> diff
+  diff --> testerRun
+  testerRun -. defects, up to 3 rounds .-> coderRun
+  testerRun --> gate
+  gate --> pullRequest
+  pullRequest --> done

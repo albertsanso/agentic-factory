@@ -22,7 +22,7 @@ final class FakeHost implements SourceHost {
     String refuseCredential;
     Runnable beforeOpening = () -> {};
 
-    PullRequestState state = new PullRequestState(true, false, null, "head-1", "main", "clean");
+    PullRequestState state = new PullRequestState(true, false, null, "head-1", "main", "clean", null);
     List<Commit> commits = new ArrayList<>();
     List<Review> reviews = new ArrayList<>();
     Set<String> writers = new HashSet<>();

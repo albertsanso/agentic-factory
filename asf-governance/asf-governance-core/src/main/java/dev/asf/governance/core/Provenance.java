@@ -1,0 +1,134 @@
+package dev.asf.governance.core;
+
+import dev.asf.platform.kernel.RunId;
+import dev.asf.platform.kernel.WorkItemId;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * Where the change of a work item came from: its intent and requester, the runs with their agent versions, models
+ * and calls, the risk, the approvals, what people did, and the pull request with the merge. It holds no content of
+ * conversations, tool calls, comments or findings. {@code missing} names each link that should exist and does not.
+ */
+public record Provenance(
+        WorkItemId workItemId,
+        String repository,
+        String intent,
+        String requester,
+        String status,
+        List<Run> runs,
+        Risk risk,
+        Approval approval,
+        List<Gate> gates,
+        List<Action> actions,
+        Delivery delivery,
+        List<Missing> missing) {
+
+    public Provenance {
+        runs = List.copyOf(runs);
+        gates = List.copyOf(gates);
+        actions = List.copyOf(actions);
+        missing = List.copyOf(missing);
+    }
+
+    public record Run(
+            RunId runId,
+            String stage,
+            String agentRole,
+            String agentVersion,
+            String status,
+            int attempts,
+            Instant requestedAt,
+            List<ModelCall> modelCalls,
+            List<ToolCall> toolCalls,
+            List<Artifact> artifacts) {
+
+        public Run {
+            modelCalls = List.copyOf(modelCalls);
+            toolCalls = List.copyOf(toolCalls);
+            artifacts = List.copyOf(artifacts);
+        }
+    }
+
+    /**
+     * {@code contentSha256} is that of the content as it was recorded, from the journal, null if there is none.
+     * {@code contentDeleted} says that the content was recorded and is gone after its retention.
+     */
+    public record ModelCall(
+            UUID callId,
+            Instant answeredAt,
+            List<String> models,
+            String contentSha256,
+            boolean contentStored,
+            boolean contentDeleted) {}
+
+    public record ToolCall(
+            int attempt,
+            String tool,
+            Instant admittedAt,
+            String decision,
+            String reason,
+            String outcome,
+            String argumentsSha256,
+            String resultSha256) {}
+
+    public record Artifact(UUID id, String type, int version, int attempt, String sha256, long size, Instant createdAt) {}
+
+    /** The tier of the latest assessment, which can be null before the first one. */
+    public record Risk(int tier, RunId runId, Instant assessedAt) {}
+
+    /**
+     * {@code NONE_YET} before the change was assessed, {@code NOT_NEEDED} when its tier opened no gate,
+     * {@code PENDING} while a gate is open, {@code APPROVED} or {@code CHANGES_REQUESTED} after the decision of the
+     * latest gate, and {@code WITHDRAWN} when it was withdrawn.
+     */
+    public record Approval(String state) {}
+
+    public record Gate(
+            UUID gateId,
+            String stage,
+            int tier,
+            List<String> requiredRoles,
+            String status,
+            Instant openedAt,
+            List<Decision> decisions) {
+
+        public Gate {
+            requiredRoles = List.copyOf(requiredRoles);
+            decisions = List.copyOf(decisions);
+        }
+    }
+
+    /** Without the comment. */
+    public record Decision(String role, String approver, boolean approved, Instant decidedAt) {}
+
+    /** What a person did, from the journal. {@code actorSource} is {@code API} or {@code GITHUB}. */
+    public record Action(
+            long seq,
+            Instant at,
+            String type,
+            String actor,
+            String actorSource,
+            RunId runId,
+            Map<String, String> detail) {
+
+        public Action {
+            detail = Map.copyOf(detail);
+        }
+    }
+
+    /** {@code mergedBy} and its source come from the journal, so they are null for work from before it. */
+    public record Delivery(
+            String status,
+            Integer number,
+            String url,
+            String branch,
+            String mergeCommit,
+            String mergedBy,
+            String mergedBySource) {}
+
+    /** {@code link} is one of JOURNAL, MODEL_CALLS, CONTENT_HASH, ARTIFACT and MERGED_BY. */
+    public record Missing(String link, String reason, RunId runId) {}
+}

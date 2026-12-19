@@ -8,14 +8,20 @@ import org.albertsanso.commons.event.DomainEvent;
 public class IntentReceivedEvent extends DomainEvent {
 
     private final WorkItemId workItemId;
+    private final String requester;
 
-    private IntentReceivedEvent(WorkItemId workItemId) {
+    private IntentReceivedEvent(WorkItemId workItemId, String requester) {
         super(ZonedDateTime.now(), workItemId.toString());
         this.workItemId = workItemId;
+        this.requester = requester;
     }
 
-    public static IntentReceivedEvent of(WorkItemId workItemId) {
-        return new IntentReceivedEvent(workItemId);
+    public static IntentReceivedEvent of(WorkItemId workItemId, String requester) {
+        return new IntentReceivedEvent(workItemId, requester);
+    }
+
+    public String requester() {
+        return requester;
     }
 
     public WorkItemId workItemId() {

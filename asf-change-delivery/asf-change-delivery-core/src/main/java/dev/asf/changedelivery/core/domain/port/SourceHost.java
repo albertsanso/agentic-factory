@@ -55,10 +55,17 @@ public interface SourceHost {
 
     /**
      * {@code mergeableState} is the platform's own word ({@code dirty} for a conflict with the base branch,
-     * {@code unknown} while it computes). {@code mergeCommit} is set only for a merged pull request.
+     * {@code unknown} while it computes). {@code mergeCommit} is set only for a merged pull request, and
+     * {@code mergedBy} is the login of the account that merged it, null if the platform names none.
      */
     record PullRequestState(
-            boolean open, boolean merged, String mergeCommit, String head, String baseBranch, String mergeableState) {}
+            boolean open,
+            boolean merged,
+            String mergeCommit,
+            String head,
+            String baseBranch,
+            String mergeableState,
+            String mergedBy) {}
 
     /** A login is null when the platform could not link the address of the commit to an account. */
     record Commit(String sha, String authorLogin, String authorName, String committerLogin, String committerName) {}

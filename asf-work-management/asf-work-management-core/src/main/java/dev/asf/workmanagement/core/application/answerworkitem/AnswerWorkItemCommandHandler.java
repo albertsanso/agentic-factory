@@ -15,6 +15,6 @@ public class AnswerWorkItemCommandHandler extends DomainCommandHandler<AnswerWor
 
     @Override
     public DomainCommandResponse handle(AnswerWorkItemCommand command) {
-        return WorkItemActions.apply(repository, command.workItemId(), workItem -> workItem.answer(command.answer()));
+        return WorkItemActions.apply(repository, command.workItemId(), workItem -> workItem.answer(command.answer(), command.actor()));
     }
 }

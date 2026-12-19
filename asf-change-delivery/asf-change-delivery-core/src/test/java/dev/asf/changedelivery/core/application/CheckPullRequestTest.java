@@ -92,7 +92,7 @@ class CheckPullRequestTest {
         for (var status : List.of(ChangeSetStatus.OPEN, ChangeSetStatus.REVISING, ChangeSetStatus.FAILED)) {
             changeSets.published.clear();
             changeSets.rows.put(ID, existing(status, Follow.NONE));
-            host.state = new PullRequestState(false, true, "merge-1", "head-1", "main", "clean");
+            host.state = new PullRequestState(false, true, "merge-1", "head-1", "main", "clean", null);
 
             checkNow();
 
@@ -100,6 +100,7 @@ class CheckPullRequestTest {
             assertEquals("merge-1", changeSets.stored().follow().mergeCommit());
             var merged = assertInstanceOf(PullRequestMergedEvent.class, changeSets.published.getFirst());
             assertEquals("merge-1", merged.mergeCommit());
+            assertNull(merged.mergedBy());
         }
     }
 
@@ -108,7 +109,7 @@ class CheckPullRequestTest {
         for (var status : List.of(ChangeSetStatus.OPEN, ChangeSetStatus.REVISING, ChangeSetStatus.FAILED)) {
             changeSets.published.clear();
             changeSets.rows.put(ID, existing(status, Follow.NONE));
-            host.state = new PullRequestState(false, false, null, "head-1", "main", "clean");
+            host.state = new PullRequestState(false, false, null, "head-1", "main", "clean", null);
 
             checkNow();
 
@@ -121,7 +122,7 @@ class CheckPullRequestTest {
     void nothingHappensAfterAMergeOrAClosing() {
         for (var status : List.of(ChangeSetStatus.MERGED, ChangeSetStatus.CLOSED)) {
             changeSets.rows.put(ID, existing(status, Follow.NONE));
-            host.state = new PullRequestState(true, false, null, "head-1", "main", "dirty");
+            host.state = new PullRequestState(true, false, null, "head-1", "main", "dirty", null);
             host.reviews = List.of(changes(5, "alice"));
 
             checkNow();
@@ -135,7 +136,7 @@ class CheckPullRequestTest {
     void anOpenPullRequestOfAnotherKindOfChangeSetIsNotLookedAt() {
         for (var status : List.of(ChangeSetStatus.REQUESTED, ChangeSetStatus.EMPTY, ChangeSetStatus.WITHDRAWN)) {
             changeSets.rows.put(ID, existing(status, Follow.NONE));
-            host.state = new PullRequestState(false, true, "merge-1", "head-1", "main", "clean");
+            host.state = new PullRequestState(false, true, "merge-1", "head-1", "main", "clean", null);
 
             checkNow();
 
@@ -148,7 +149,7 @@ class CheckPullRequestTest {
     void aMergeIsRecordedWhileTheWorkItemIsNotInReview() {
         inReview = false;
         status = WorkItemStatus.IN_PROGRESS;
-        host.state = new PullRequestState(false, true, "merge-1", "head-1", "main", "clean");
+        host.state = new PullRequestState(false, true, "merge-1", "head-1", "main", "clean", null);
 
         checkNow();
 
@@ -201,7 +202,7 @@ class CheckPullRequestTest {
 
     @Test
     void aConflictReturnsTheFilesAndCountsNoRound() {
-        host.state = new PullRequestState(true, false, null, "head-1", "main", "dirty");
+        host.state = new PullRequestState(true, false, null, "head-1", "main", "dirty", null);
         host.branchHeads.put("main", "base-2");
         workspace.imported = new ImportedChange("base-2", "diff", true, List.of("src/A.java", "pom.xml"));
 
@@ -220,7 +221,7 @@ class CheckPullRequestTest {
 
     @Test
     void allKindsTogetherAreOneRoundThatAReviewDoesNotCount() {
-        host.state = new PullRequestState(true, false, null, "head-1", "main", "dirty");
+        host.state = new PullRequestState(true, false, null, "head-1", "main", "dirty", null);
         host.reviews = List.of(changes(11, "alice"));
         host.checks = List.of(new Check("build", true, true, null, "boom"));
         workspace.imported = new ImportedChange("base-1", "diff", true, List.of("A.java"));
@@ -343,7 +344,7 @@ class CheckPullRequestTest {
         host.checks = List.of(new Check("build", true, true, null, "boom"));
         checkNow();
         changeSets.rows.put(ID, existing(ChangeSetStatus.OPEN, changeSets.stored().follow()));
-        host.state = new PullRequestState(true, false, null, "head-2", "main", "clean");
+        host.state = new PullRequestState(true, false, null, "head-2", "main", "clean", null);
 
         checkNow();
 
@@ -379,7 +380,7 @@ class CheckPullRequestTest {
 
     @Test
     void anUnknownMergeabilityDecidesNothingAboutConflicts() {
-        host.state = new PullRequestState(true, false, null, "head-1", "main", "unknown");
+        host.state = new PullRequestState(true, false, null, "head-1", "main", "unknown", null);
 
         checkNow();
 
@@ -389,7 +390,7 @@ class CheckPullRequestTest {
 
     @Test
     void aConflictThatWasReturnedForTheSameBaseIsNotReturnedAgain() {
-        host.state = new PullRequestState(true, false, null, "head-1", "main", "dirty");
+        host.state = new PullRequestState(true, false, null, "head-1", "main", "dirty", null);
         host.branchHeads.put("main", "base-2");
         checkNow();
         changeSets.rows.put(ID, existing(ChangeSetStatus.OPEN, changeSets.stored().follow()));

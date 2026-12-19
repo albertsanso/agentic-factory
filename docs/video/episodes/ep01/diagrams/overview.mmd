@@ -1,0 +1,22 @@
+%% The five processes, split by trust level (AGENTS.md, "Processes are separated by trust level").
+%% Node ids: letters and digits only, so that turns can show and focus them.
+flowchart LR
+  people["People and systems<br/>submit intents, approve"]
+  github["GitHub<br/>branches, pull requests"]
+  subgraph factory["The factory: five processes"]
+    controlPlane["Control plane<br/>state, workflows, budgets, gates"]
+    db[("PostgreSQL")]
+    worker["Agent worker<br/>the agent loop"]
+    llmGateway["LLM gateway<br/>the only route to Claude"]
+    toolGateway["Tool gateway<br/>agent tools over MCP"]
+    execution["Execution<br/>creates sandboxes"]
+    sandbox["Sandbox<br/>no network, no credentials"]
+  end
+  people --> controlPlane
+  controlPlane --> db
+  controlPlane --> github
+  worker -- claims runs --> controlPlane
+  worker --> llmGateway
+  worker -- MCP --> toolGateway
+  toolGateway --> execution
+  execution --> sandbox

@@ -210,14 +210,14 @@ public class ChangeSet extends Entity {
     }
 
     /** People merged the pull request. Returns whether this recorded it. */
-    public boolean merged(String mergeCommitId, Instant at) {
+    public boolean merged(String mergeCommitId, String mergedBy, Instant at) {
         if (!followed()) {
             return false;
         }
         status = ChangeSetStatus.MERGED;
         reason = null;
         follow = follow.withMergeCommit(mergeCommitId).withCheckedAt(at);
-        publishEvent(PullRequestMergedEvent.of(workItemId, mergeCommitId));
+        publishEvent(PullRequestMergedEvent.of(workItemId, mergeCommitId, mergedBy));
         return true;
     }
 

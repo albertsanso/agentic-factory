@@ -7,6 +7,7 @@ import dev.asf.changedelivery.api.PullRequestView;
 import dev.asf.changedelivery.core.PullRequestDetails;
 import dev.asf.changedelivery.core.application.finddelivers.FindDeliversQuery;
 import dev.asf.changedelivery.core.application.findauthors.FindAuthorsQuery;
+import dev.asf.changedelivery.core.application.findbycommit.FindByCommitQuery;
 import dev.asf.changedelivery.core.application.findpullrequest.FindPullRequestQuery;
 import dev.asf.changedelivery.core.application.withdrawchangeset.WithdrawChangeSetCommand;
 import dev.asf.platform.kernel.WorkItemId;
@@ -51,6 +52,12 @@ public class ChangeDeliveryApiAdapter implements ChangeDeliveryApi {
             throw new IllegalStateException(String.valueOf(response.getResponse()));
         }
         return response.getResponse();
+    }
+
+    @Override
+    public Optional<WorkItemId> findByCommit(String commit) {
+        DomainQueryResponse<WorkItemId> response = queries.push(new FindByCommitQuery(commit));
+        return response.isSuccess() ? Optional.of(response.getResponse()) : Optional.empty();
     }
 
     @Override

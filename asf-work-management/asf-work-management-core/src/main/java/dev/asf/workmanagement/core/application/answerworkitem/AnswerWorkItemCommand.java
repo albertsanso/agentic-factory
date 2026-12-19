@@ -10,11 +10,13 @@ public class AnswerWorkItemCommand extends DomainCommand {
 
     private final WorkItemId workItemId;
     private final String answer;
+    private final String actor;
 
-    public AnswerWorkItemCommand(WorkItemId workItemId, String answer) {
+    public AnswerWorkItemCommand(WorkItemId workItemId, String answer, String actor) {
         super(ZonedDateTime.now(), UUID.randomUUID().toString());
         this.workItemId = workItemId;
         this.answer = answer;
+        this.actor = java.util.Objects.requireNonNull(actor, "actor must not be null");
     }
 
     public WorkItemId workItemId() {
@@ -23,5 +25,10 @@ public class AnswerWorkItemCommand extends DomainCommand {
 
     public String answer() {
         return answer;
+    }
+
+    /** The authenticated person who answered. */
+    public String actor() {
+        return actor;
     }
 }

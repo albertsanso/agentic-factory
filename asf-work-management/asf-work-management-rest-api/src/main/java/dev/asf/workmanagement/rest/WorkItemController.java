@@ -90,31 +90,31 @@ public class WorkItemController {
     }
 
     @PostMapping("/work-items/{id}/answer")
-    public ResponseEntity<?> answer(@PathVariable UUID id, @RequestBody AnswerRequest request) {
+    public ResponseEntity<?> answer(@PathVariable UUID id, @RequestBody AnswerRequest request, Principal caller) {
         if (isBlank(request.answer())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "answer is required");
         }
-        return act(id, "answered", new AnswerWorkItemCommand(new WorkItemId(id), request.answer()));
+        return act(id, "answered", new AnswerWorkItemCommand(new WorkItemId(id), request.answer(), caller.getName()));
     }
 
     @PostMapping("/work-items/{id}/retry")
-    public ResponseEntity<?> retry(@PathVariable UUID id) {
-        return act(id, "retried", new RetryWorkItemCommand(new WorkItemId(id)));
+    public ResponseEntity<?> retry(@PathVariable UUID id, Principal caller) {
+        return act(id, "retried", new RetryWorkItemCommand(new WorkItemId(id), caller.getName()));
     }
 
     @PostMapping("/work-items/{id}/cancel")
-    public ResponseEntity<?> cancel(@PathVariable UUID id) {
-        return act(id, "cancelled", new CancelWorkItemCommand(new WorkItemId(id)));
+    public ResponseEntity<?> cancel(@PathVariable UUID id, Principal caller) {
+        return act(id, "cancelled", new CancelWorkItemCommand(new WorkItemId(id), caller.getName()));
     }
 
     @PostMapping("/work-items/{id}/pause")
-    public ResponseEntity<?> pause(@PathVariable UUID id) {
-        return act(id, "paused", new PauseWorkItemCommand(new WorkItemId(id)));
+    public ResponseEntity<?> pause(@PathVariable UUID id, Principal caller) {
+        return act(id, "paused", new PauseWorkItemCommand(new WorkItemId(id), caller.getName()));
     }
 
     @PostMapping("/work-items/{id}/resume")
-    public ResponseEntity<?> resume(@PathVariable UUID id) {
-        return act(id, "resumed", new ResumeWorkItemCommand(new WorkItemId(id)));
+    public ResponseEntity<?> resume(@PathVariable UUID id, Principal caller) {
+        return act(id, "resumed", new ResumeWorkItemCommand(new WorkItemId(id), caller.getName()));
     }
 
     private ResponseEntity<?> act(UUID id, String action, DomainCommand command) {

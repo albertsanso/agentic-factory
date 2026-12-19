@@ -87,6 +87,13 @@ class SecurityConfiguration {
                 .hasAnyAuthority(requester, operator, auditor)
                 // Content of conversations: operators and auditors only.
                 .requestMatchers(HttpMethod.GET, "/runs/*/transcript").hasAnyAuthority(operator, auditor)
+                // Where a change came from, and who did what: operators and auditors only.
+                .requestMatchers(
+                        HttpMethod.GET,
+                        "/work-items/*/provenance",
+                        "/commits/*/provenance",
+                        "/audit-entries")
+                .hasAnyAuthority(operator, auditor)
                 .requestMatchers(
                         HttpMethod.POST,
                         "/work-items/*/answer",

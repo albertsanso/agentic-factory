@@ -19,6 +19,7 @@ The `Budget` and `Gate` aggregates, the risk assessment and their use cases.
 - `OpenGateCommand`, `WithdrawGatesCommand`, `ApproveGateCommand`, `RequestGateChangesCommand`, `FindGateQuery`, `FindWorkItemGatesQuery`, `FindDecidableGatesQuery`: the way in to gates
 - `FindGateRecordQuery` with `GateHistory`: the assessment and decided gates of a work item
 - `GateDetails` also lists those authors.
+- `AuditEntry` (with `ActorSource` and `StoredAuditEntry`): one line of the journal, written once; `AuditEntryRepository`: outbound port that can only append and read; `RecordAuditEntryCommand`: the way in. It holds names and fixed fields, never content
 - `BudgetStatus`, `BudgetView`, `BudgetRejection`, `GateDetails`, `GateRejection`: values they answer with
 
 ## Rules
@@ -33,6 +34,7 @@ The `Budget` and `Gate` aggregates, the risk assessment and their use cases.
 - A decision must name the digest of the change of its gate. A closed gate takes no decision.
 - The evidence is copied when the gate opens. Later runs do not change it.
 - The handler of a decision asks `Approvers`; it never takes roles from the caller.
+- The journal is appended in the transaction of what it records (`OutboxRecorder` of the control plane); `append` is `MANDATORY` and repeating an event ID writes nothing.
 - A new handler must be registered in `BusConfiguration` (`asf-control-plane-runtime`).
 
 ## Dependencies

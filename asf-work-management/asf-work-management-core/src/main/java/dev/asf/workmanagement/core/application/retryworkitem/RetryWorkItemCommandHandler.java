@@ -16,6 +16,6 @@ public class RetryWorkItemCommandHandler extends DomainCommandHandler<RetryWorkI
 
     @Override
     public DomainCommandResponse handle(RetryWorkItemCommand command) {
-        return WorkItemActions.apply(repository, command.workItemId(), WorkItem::retry);
+        return WorkItemActions.apply(repository, command.workItemId(), workItem -> workItem.retry(command.actor()));
     }
 }
