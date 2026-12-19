@@ -103,5 +103,6 @@ Each context owns a database schema with its own Flyway history under `db/migrat
 ## Planning and documentation
 
 - Work is planned with OpenSpec: `openspec/specs/` is current behaviour, `openspec/changes/<name>/` a planned change (`openspec list`). Tasks marked **(owner)** need the project owner.
+- [openspec/ROADMAP.md](openspec/ROADMAP.md) orders the active changes by phase and dependency. It is generated: run `python3 openspec/roadmap.py` after you add or archive a change, or edit its **Roadmap phase** or **Depends on** line.
 - [docs/requirements/project-structure-and-modules.md](docs/requirements/project-structure-and-modules.md) describes the target structure, most of which does not exist yet. Its "First slice" section says what is implemented and what is still simplified.
 - [docs/requirements/initial/](docs/requirements/initial/technical-overview.md) holds the original technical overview and UI mockups.
