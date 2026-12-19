@@ -14,6 +14,23 @@ env:
   TESTCONTAINERS_RYUK_DISABLED: "true"
 
 jobs:
+  # openspec/ROADMAP.md is generated from the proposals; a change that edits them must regenerate it.
+  roadmap:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check that the roadmap is current
+        run: |
+          python3 -I openspec/roadmap.py
+          if ! git diff --exit-code -- openspec/ROADMAP.md; then
+            echo "::error file=openspec/ROADMAP.md::Out of date: run python3 openspec/roadmap.py and commit the result"
+            exit 1
+          fi
+
   verify:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
