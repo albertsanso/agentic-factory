@@ -8,8 +8,7 @@ Phases are those of the [technical overview](../docs/requirements/initial/techni
 
 | Change | Unblocks | Waits for |
 | --- | --- | --- |
-| [redact-model-traffic](changes/redact-model-traffic/proposal.md) | 5 | nothing |
-| [keep-agent-transcripts](changes/keep-agent-transcripts/proposal.md) | 4 | `redact-model-traffic` |
+| [keep-agent-transcripts](changes/keep-agent-transcripts/proposal.md) | 4 | nothing |
 | [record-audit-trail](changes/record-audit-trail/proposal.md) | 3 | `keep-agent-transcripts` |
 | [package-deployment](changes/package-deployment/proposal.md) | 2 | nothing |
 | [clean-up-abandoned-sandboxes](changes/clean-up-abandoned-sandboxes/proposal.md) | 0 | nothing |
