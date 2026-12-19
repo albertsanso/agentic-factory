@@ -16,12 +16,14 @@ import dev.asf.agentexecution.core.application.cancelruns.CancelRunsCommandHandl
 import dev.asf.agentexecution.core.application.claimrun.ClaimRunCommandHandler;
 import dev.asf.agentexecution.core.application.findchanges.FindChangesQueryHandler;
 import dev.asf.agentexecution.core.application.findruncost.FindRunCostQueryHandler;
+import dev.asf.agentexecution.core.application.findrunhistory.FindRunHistoryQueryHandler;
 import dev.asf.agentexecution.core.application.findstageresults.FindStageResultsQueryHandler;
 import dev.asf.agentexecution.core.application.findstartingchange.FindStartingChangeQueryHandler;
 import dev.asf.agentexecution.core.application.findtokengrant.FindTokenGrantQueryHandler;
 import dev.asf.agentexecution.core.application.deleteexpiredtranscripts.DeleteExpiredTranscriptsCommandHandler;
 import dev.asf.agentexecution.core.application.findtranscript.FindTranscriptQueryHandler;
 import dev.asf.agentexecution.core.application.findusage.FindUsageQueryHandler;
+import dev.asf.agentexecution.core.application.recordtranscriptread.RecordTranscriptReadCommandHandler;
 import dev.asf.agentexecution.core.application.recordworkitemend.RecordWorkItemEndCommandHandler;
 import dev.asf.agentexecution.core.domain.port.TranscriptRepository;
 import dev.asf.agentexecution.core.application.findworkitemcost.FindWorkItemCostQueryHandler;
@@ -32,12 +34,14 @@ import dev.asf.agentexecution.core.application.recordmodelcall.RecordModelCallCo
 import dev.asf.agentexecution.core.application.renewlease.RenewLeaseCommandHandler;
 import dev.asf.agentexecution.core.application.requestrun.RequestRunCommandHandler;
 import dev.asf.agentexecution.core.domain.port.ModelCallRepository;
+import dev.asf.agentexecution.core.domain.port.RunHistoryReader;
 import dev.asf.agentexecution.core.domain.port.RunRepository;
 import dev.asf.agentexecution.core.domain.port.RunTimeline;
 import dev.asf.agentexecution.core.domain.port.ToolCallRepository;
 import dev.asf.agentexecution.api.RunApi;
 import dev.asf.agentexecution.api.RunCosts;
 import dev.asf.execution.api.SandboxApi;
+import dev.asf.agentexecution.api.RunHistory;
 import dev.asf.agentexecution.api.StageResults;
 import dev.asf.governance.core.RiskAssessor;
 import dev.asf.governance.core.application.approvegate.ApproveGateCommandHandler;
@@ -45,6 +49,7 @@ import dev.asf.changedelivery.api.ChangeDeliveryApi;
 import dev.asf.changedelivery.core.application.checkpullrequest.CheckPullRequestCommandHandler;
 import dev.asf.changedelivery.core.application.deliverchange.DeliverChangeCommandHandler;
 import dev.asf.changedelivery.core.application.findauthors.FindAuthorsQueryHandler;
+import dev.asf.changedelivery.core.application.findbycommit.FindByCommitQueryHandler;
 import dev.asf.changedelivery.core.application.findfollowed.FindFollowedQueryHandler;
 import dev.asf.changedelivery.core.application.finddelivers.FindDeliversQueryHandler;
 import dev.asf.changedelivery.core.application.findpullrequest.FindPullRequestQueryHandler;
@@ -55,6 +60,9 @@ import dev.asf.changedelivery.core.domain.port.SourceHost;
 import dev.asf.changedelivery.core.domain.port.Workspace;
 import dev.asf.governance.api.GateRecords;
 import dev.asf.governance.core.application.finddecidablegates.FindDecidableGatesQueryHandler;
+import dev.asf.governance.core.application.findauditentries.FindAuditEntriesQueryHandler;
+import dev.asf.governance.core.application.findprovenance.FindProvenanceByCommitQueryHandler;
+import dev.asf.governance.core.application.findprovenance.FindProvenanceQueryHandler;
 import dev.asf.governance.core.application.findgate.FindGateQueryHandler;
 import dev.asf.governance.core.application.findgaterecord.FindGateRecordQueryHandler;
 import dev.asf.governance.core.application.findworkitemgates.FindWorkItemGatesQueryHandler;
@@ -62,6 +70,8 @@ import dev.asf.governance.core.application.opengate.OpenGateCommandHandler;
 import dev.asf.governance.core.application.requestgatechanges.RequestGateChangesCommandHandler;
 import dev.asf.governance.core.application.withdrawgates.WithdrawGatesCommandHandler;
 import dev.asf.governance.core.domain.port.Approvers;
+import dev.asf.governance.core.application.recordauditentry.RecordAuditEntryCommandHandler;
+import dev.asf.governance.core.domain.port.AuditEntryRepository;
 import dev.asf.governance.core.domain.port.GateRepository;
 import dev.asf.governance.core.application.assessrisk.AssessRiskCommandHandler;
 import dev.asf.governance.core.application.checkbudget.CheckBudgetCommandHandler;
@@ -174,6 +184,7 @@ class BusConfiguration {
             @Lazy StageResults stageResults,
             RiskAssessor riskAssessor,
             GateRepository gates,
+            AuditEntryRepository auditEntries,
             Approvers approvers,
             ChangeSetRepository changeSets,
             DeliveryTargets deliveryTargets,
@@ -221,6 +232,7 @@ class BusConfiguration {
                 new OpenWorkspaceCommandHandler(runs),
                 new ImportChangeCommandHandler(runs, runArtifacts),
                 new RecordModelCallCommandHandler(runs, modelCalls),
+                new RecordTranscriptReadCommandHandler(runs),
                 new RecordWorkItemEndCommandHandler(transcripts, clock),
                 new DeleteExpiredTranscriptsCommandHandler(transcripts, clock, retention.value()),
                 new FinishRunCommandHandler(
@@ -230,6 +242,7 @@ class BusConfiguration {
                 new SweepToolCallsCommandHandler(toolCalls),
                 new CheckBudgetCommandHandler(budgets, costs, defaultBudgets),
                 new SetBudgetCommandHandler(budgets, workItemApi),
+                new RecordAuditEntryCommandHandler(auditEntries),
                 new AssessRiskCommandHandler(assessments, stageResults, riskAssessor, clock),
                 new OpenGateCommandHandler(gates, assessments, stageResults, workItemApi, clock),
                 new WithdrawGatesCommandHandler(gates),
@@ -253,6 +266,7 @@ class BusConfiguration {
             ArtifactContent artifactContents,
             ArtifactTypeRepository artifactTypes,
             RunRepository runs,
+            RunHistoryReader runHistory,
             ModelCallRepository modelCalls,
             TranscriptRepository transcripts,
             TranscriptRetention retention,
@@ -271,8 +285,12 @@ class BusConfiguration {
             Approvers approvers,
             ChangeSetRepository changeSets,
             DeliveryTargets deliveryTargets,
-            @Lazy ChangeDeliveryApi changeDelivery) {
+            @Lazy ChangeDeliveryApi changeDelivery,
+            @Lazy RunHistory runHistoryApi,
+            AuditEntryRepository auditEntries) {
         var stageReports = new StageReports(artifactStore);
+        var provenance = new FindProvenanceQueryHandler(
+                workItemApi, runHistoryApi, changeDelivery, assessments, gates, auditEntries);
         return new SynchronousQueryBus(List.of(
                 new FindWorkItemQueryHandler(workItems),
                 new CountWorkItemsQueryHandler(workItemCounts),
@@ -288,6 +306,11 @@ class BusConfiguration {
                 new FindRunModelQueryHandler(runs, agentVersions),
                 new FindChangesQueryHandler(stageReports),
                 new FindStageResultsQueryHandler(runs, stageReports),
+                new FindRunHistoryQueryHandler(runHistory, artifactStore),
+                new FindByCommitQueryHandler(changeSets),
+                provenance,
+                new FindProvenanceByCommitQueryHandler(changeDelivery, provenance),
+                new FindAuditEntriesQueryHandler(auditEntries),
                 new FindUsageQueryHandler(modelCalls, agentPins),
                 new FindTranscriptQueryHandler(runs, transcripts, clock, retention.value()),
                 new FindRunCostQueryHandler(runs, modelCalls),

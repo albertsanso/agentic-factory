@@ -169,6 +169,29 @@ class BudgetOfAWorkItemTest {
     }
 
     @Test
+    void everyChangeRecordsBothAmountsAndWhoSetThem_alsoTheFirstOne() {
+        set(WORK_ITEM, new BigDecimal("4"), new BigDecimal("1"));
+        set(WORK_ITEM, new BigDecimal("8"), new BigDecimal("2"));
+
+        var changes = budgets.published.stream()
+                .map(dev.asf.governance.core.domain.event.BudgetChangedEvent.class::cast)
+                .toList();
+        assertEquals(2, changes.size());
+        assertEquals(new BigDecimal("4"), changes.getFirst().workItemUsd());
+        assertEquals(new BigDecimal("1"), changes.getFirst().runUsd());
+        assertEquals("ops", changes.getFirst().actor());
+        assertEquals(new BigDecimal("8"), changes.getLast().workItemUsd());
+    }
+
+    @Test
+    void anInvalidOrUnknownChangeRecordsNothing() {
+        set(UNKNOWN, BigDecimal.ONE, BigDecimal.ONE);
+        set(WORK_ITEM, BigDecimal.ZERO, BigDecimal.ONE);
+
+        assertTrue(budgets.published.isEmpty());
+    }
+
+    @Test
     void reportsAnUnknownWorkItem() {
         var response = set(UNKNOWN, BigDecimal.ONE, BigDecimal.ONE);
 
@@ -179,7 +202,7 @@ class BudgetOfAWorkItemTest {
 
     private DomainCommandResponse set(WorkItemId id, BigDecimal workItemBudget, BigDecimal runBudget) {
         return new SetBudgetCommandHandler(budgets, workItems)
-                .handle(new SetBudgetCommand(id, workItemBudget, runBudget));
+                .handle(new SetBudgetCommand(id, workItemBudget, runBudget, "ops"));
     }
 
     private BudgetView find(WorkItemId id) {

@@ -141,7 +141,8 @@ class FactoryMetricsTest {
                 List.of(
                         new ModelCallUsage.Attempt("priced", 1, 0, 0, 0, 1, new BigDecimal("0.5")),
                         new ModelCallUsage.Attempt("unpriced", 1, 0, 0, 0, 1, null)),
-                List.of()));
+                List.of(),
+                null));
 
         assertThat(meters.get("asf.model.cost").tags("role", "coder", "model", "priced").counter().count())
                 .isEqualTo(0.5);

@@ -30,7 +30,7 @@ public class SetBudgetCommandHandler extends DomainCommandHandler<SetBudgetComma
             return DomainCommandResponse.failResponse(new BudgetRejection.UnknownWorkItem());
         }
         budgets.insertIfAbsent(Budget.createNew(command.workItemId(), amounts));
-        budgets.update(command.workItemId(), budget -> budget.change(amounts));
+        budgets.update(command.workItemId(), budget -> budget.change(amounts, command.actor()));
         return DomainCommandResponse.successResponse(command.workItemId());
     }
 }

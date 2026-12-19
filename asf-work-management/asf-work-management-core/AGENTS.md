@@ -7,6 +7,7 @@ Domain model and use cases of work items.
 - Package `domain.model`: `Intent`, `WorkItem`, `WorkItemStatus`, `Clarification` (entities and value objects)
 - `WorkItem`: aggregate root that owns the lifecycle
 - `Intent`: entity, what a requester asked for; never changes
+- `WorkItemActionTakenEvent`, `WorkItemAction`: recorded by the methods that a person calls (`answer`, `retry`, `cancel`, `pause`, `resume`, each with the name of the caller) after the check that the action is allowed, and not for a repeated `cancel`; the system's own end (`closed`) records none
 - `IntentReceivedEvent`, `StageRequestedEvent`, `DeliveryRequestedEvent`, `WorkItemCancelledEvent`: recorded by `WorkItem`; in package `domain.event`
 - `AwaitReviewCommand`, `ReviseWorkCommand`, `BlockInReviewCommand`, `MergeWorkItemCommand`, `CloseWorkItemCommand`: the orchestrator's way in for work in review (`inReview`, `revise`, `blockInReview`, `merged`, `closed`)
 - `SubmitIntentCommand`, `EnterStageCommand`, `ReworkCommand`, `AwaitApprovalCommand`, `AwaitDeliveryCommand`, `RequestChangesCommand`, `CompleteWorkItemCommand`, `BlockWorkItemCommand` (the orchestrator), `RetryWorkItemCommand`, `AnswerWorkItemCommand`, `CancelWorkItemCommand`, `PauseWorkItemCommand`, `ResumeWorkItemCommand` (a person), `FindWorkItemQuery`, `FindRepositoriesQuery`: the way in, each with its handler; each pair in its own `application.<use case>` package

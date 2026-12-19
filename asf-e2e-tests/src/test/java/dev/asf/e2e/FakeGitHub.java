@@ -86,6 +86,9 @@ final class FakeGitHub implements AutoCloseable {
     private final Map<String, List<Review>> reviews = new ConcurrentHashMap<>();
     private final Map<String, List<Check>> checks = new ConcurrentHashMap<>();
     private final Map<String, java.util.Set<String>> writers = new ConcurrentHashMap<>();
+    /** The account that merges pull requests on this platform. */
+    static final String MERGER = "merger-gh";
+
     private final Map<String, String> merges = new ConcurrentHashMap<>();
     private final Map<Long, String> logs = new ConcurrentHashMap<>();
     private final AtomicInteger ids = new AtomicInteger(1000);
@@ -522,6 +525,8 @@ final class FakeGitHub implements AutoCloseable {
         view.put("state", pr.state());
         view.put("merged", merged != null);
         view.put("merge_commit_sha", merged);
+        // The account that merged, as the platform names it.
+        view.put("merged_by", merged == null ? null : Map.of("login", MERGER));
         view.put("head", Map.of("sha", String.valueOf(head), "ref", pr.head()));
         view.put("base", Map.of("ref", pr.base()));
         view.put("mergeable_state", merged != null || !pr.state().equals("open") ? "unknown" : mergeable(repository, pr));

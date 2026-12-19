@@ -58,7 +58,8 @@ public class ModelCall extends Entity {
                 task.agentRole(),
                 answeredAt,
                 call.usages,
-                call.redactions));
+                call.redactions,
+                content == null || content.body() == null ? null : content.sha256()));
         return call;
     }
 

@@ -383,6 +383,40 @@ The run IDs are in the [usage](#usage-and-cost) of the work item. The answer has
 
 **Upgrade.** Replace the control plane first: it adds the tables, takes reports without content, and from then on stores transcripts. Then the LLM gateway, then the agent workers: a transcript starts with the first run of a new worker, earlier runs have none. To go back, replace the processes in the opposite order, and remove users with the role `auditor` before the control plane: the old release refuses them. The tables can stay, but nothing deletes their content while the old release runs.
 
+## Audit trail
+
+The factory keeps an append-only journal of what people did and of the milestones of work, and answers "why was this line written" from it and from the records that already exist. Only **operators and auditors** may read it; requesters, also of their own work, and the processes are refused.
+
+**What the journal holds.** One entry for each event of work items, runs, gates and pull requests (it leaves out `ToolInvoked`, which `tool_call` keeps), written in the transaction of the event. Each entry has the time, the type, the work item and run, and the named fields of the event. For people it has their name: who submitted an intent, answered, retried, cancelled, paused or resumed a work item, changed a budget, decided a gate, replayed an event and read a transcript, taken from their token, and who merged the pull request, taken from the platform (the GitHub login, marked as such in `actorSource`). It also keeps the SHA-256 of the content of each model call, and the agent version of each attempt. It never holds content: no intent, answer, comment, finding, reason, prompt, tool argument or result. An action that did not take effect, such as a refused resume or a second cancel, leaves no entry. **An action whose entry cannot be written does not happen**, and a transcript is not returned unless its read is recorded.
+
+**Provenance.** The trail of one change, composed from the journal and from the records of each context (the runs with their agent versions, models and tool calls, the reports, the risk, the gates and who decided, and the pull request with who merged it). It holds no content. Ask by work item, or by the full SHA of a commit:
+
+```bash
+curl -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/work-items/<id>/provenance
+curl -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/commits/<full sha>/provenance
+```
+
+The answer is 404 for an unknown work item or commit. `missing` names each link that should be there and is not: `JOURNAL` (the work item started before the journal, so what people did to it and the hashes from before are unknown), `MODEL_CALLS`, `CONTENT_HASH`, `ARTIFACT` and `MERGED_BY` (the platform named nobody). Links that are not due yet are not missing, a change that needed no approval says `NOT_NEEDED`, and content that was deleted after its retention is marked `contentDeleted` and still has its hash.
+
+**The lookup by commit** finds the merge commit of a pull request, also after a squash, and each commit that the factory pushed for it. After a rebase merge GitHub makes new commits and names only the last, so look for the others by the `ASF-Work-Item` line of their message; commits that people pushed to the branch are not found. `git blame` leads from a line to its commit, and this from the commit on.
+
+**The journal itself**, oldest first, at most 500 entries a call (100 without `limit`); `after` is the `last` of the answer before:
+
+```bash
+curl -H "Authorization: Bearer $ASF_TOKEN" "localhost:8080/audit-entries?workItemId=<id>&limit=50"
+curl -H "Authorization: Bearer $ASF_TOKEN" "localhost:8080/audit-entries?after=<last>"
+```
+
+**To check a transcript** against its hash, take the bytes that were recorded while they exist, and hash them (the API renders the JSON anew, so its text can differ):
+
+```bash
+podman exec asf-db psql -U asf -d asf -At -c "select convert_from(content, 'UTF8') from agent_execution.model_call_content where call_id = '<call id>'" | head -c -1 | sha256sum
+```
+
+**What it protects against.** Stray statements and mistakes: triggers refuse `update`, `delete` and `truncate` on `governance.audit_entry`, and no code deletes entries. It does not protect against somebody who controls the control plane or administers the database: the owner of the table can drop the triggers, and the control plane uses one database user. A separate owner of the table, or a chain of hashes that is anchored elsewhere, would be a change of its own. A model call that the gateway had not yet reported when it was killed has no entry, and `seq` shows the order of writing, not of the events: a gap proves nothing. Entries hold names of people, and nothing removes them, so set a retention in your own backups if your rules ask for one.
+
+**Upgrade.** Replace the control plane only. The first start adds `governance.audit_entry` and two indexes of `change_delivery`; events that wait in the outbox are read with the new fields empty, and no workflow has to finish first, as `dbos.application.version` stays the same. Earlier work has no entries, and its provenance says so. To go back, replace the control plane with its release: it ignores the table, the new fields and the new events, so what happens meanwhile has no entries. Note the time of the rollback, because the journal does not show that gap for work that began before.
+
 ## What the sandbox protects against
 
 Agents run code that nobody has reviewed, and a file in a repository can tell them what to do. The factory assumes that they obey, so these limits are set on the sandbox and not left to the model. Each has a test that runs on every build, with Docker or Podman.
@@ -857,6 +891,8 @@ podman exec asf-db psql -U asf -d asf -c "select count(*) from work_management.w
 ```
 
 To a release with authentication, create the [keys and users](#keys-and-users) first; a process does not start without what it needs. Upgrade the callers before their receivers, as an old receiver ignores the tokens: agent workers, tool gateway, LLM gateway, control plane, execution. From the upgrade of the control plane on, people and systems need their API token, and `requester` in the body of an intent is ignored. No workflow has to finish first, as the database and `dbos.application.version` stay the same. To go back, replace the processes in the opposite order: the old releases ignore tokens, keys and users, but need `requester` in the body again.
+
+To a release with the audit trail, see [audit trail](#audit-trail): replace the control plane only.
 
 To a release that retries and removes events, **the first start deletes the events that were delivered more than 30 days ago**. To keep them longer, set `ASF_OUTBOX_RETENTION`, such as `365d`, before that start. No workflow has to finish first, as `dbos.application.version` stays the same, and events that are pending are delivered at once. Going back needs no preparation: the old release ignores what was added to the database. It retries the events that were set aside, for ever, as it did before. Deleted events do not come back.
 

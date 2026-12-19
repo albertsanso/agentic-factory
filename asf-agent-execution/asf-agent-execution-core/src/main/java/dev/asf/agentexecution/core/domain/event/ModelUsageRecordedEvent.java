@@ -21,6 +21,7 @@ public class ModelUsageRecordedEvent extends DomainEvent {
     private final Instant answeredAt;
     private final List<ModelUsage> usages;
     private final List<Redaction> redactions;
+    private final String contentSha256;
 
     private ModelUsageRecordedEvent(
             UUID callId,
@@ -30,7 +31,8 @@ public class ModelUsageRecordedEvent extends DomainEvent {
             String agentRole,
             Instant answeredAt,
             List<ModelUsage> usages,
-            List<Redaction> redactions) {
+            List<Redaction> redactions,
+            String contentSha256) {
         super(ZonedDateTime.now(), callId.toString());
         this.callId = callId;
         this.runId = runId;
@@ -40,6 +42,7 @@ public class ModelUsageRecordedEvent extends DomainEvent {
         this.answeredAt = answeredAt;
         this.usages = usages;
         this.redactions = redactions;
+        this.contentSha256 = contentSha256;
     }
 
     public static ModelUsageRecordedEvent of(
@@ -50,8 +53,10 @@ public class ModelUsageRecordedEvent extends DomainEvent {
             String agentRole,
             Instant answeredAt,
             List<ModelUsage> usages,
-            List<Redaction> redactions) {
-        return new ModelUsageRecordedEvent(callId, runId, workItemId, stage, agentRole, answeredAt, usages, redactions);
+            List<Redaction> redactions,
+            String contentSha256) {
+        return new ModelUsageRecordedEvent(
+                callId, runId, workItemId, stage, agentRole, answeredAt, usages, redactions, contentSha256);
     }
 
     public UUID callId() {
@@ -84,5 +89,10 @@ public class ModelUsageRecordedEvent extends DomainEvent {
 
     public List<Redaction> redactions() {
         return redactions;
+    }
+
+    /** The SHA-256 of the recorded content, null if the call has none or omitted it. */
+    public String contentSha256() {
+        return contentSha256;
     }
 }

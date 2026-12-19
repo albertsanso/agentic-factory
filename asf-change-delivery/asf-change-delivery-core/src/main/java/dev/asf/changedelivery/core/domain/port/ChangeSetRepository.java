@@ -33,6 +33,12 @@ public interface ChangeSetRepository {
      */
     boolean update(WorkItemId workItemId, Predicate<ChangeSet> change, Runnable alongside);
 
+    /**
+     * The work item whose pull request was merged with {@code commit}, or for which the factory pushed it. The full
+     * SHA, in lower case.
+     */
+    Optional<WorkItemId> findByCommit(String commit);
+
     /** The work items whose pull request is followed: open, being revised, or whose update failed. */
     List<WorkItemId> findFollowed();
 }

@@ -70,7 +70,7 @@ Before you change a module, read its `AGENTS.md`, and its parent's. Claude Code 
 | [asf-work-management](asf-work-management/AGENTS.md) | Intents, work items and their lifecycle |
 | [asf-agent-execution](asf-agent-execution/AGENTS.md) | Agent versions and which work item uses which; runs: queue, leases, tokens, collected changes, model usage and cost, tool calls, transcripts |
 | [asf-knowledge](asf-knowledge/AGENTS.md) | Artifacts: the versioned reports and change sets that runs produce, and the schemas of their types |
-| [asf-governance](asf-governance/AGENTS.md) | Cost budgets of work items and runs; risk tiers of changes; gates and their decisions |
+| [asf-governance](asf-governance/AGENTS.md) | Cost budgets of work items and runs; risk tiers of changes; gates and their decisions; the audit journal and the provenance of changes |
 | [asf-change-delivery](asf-change-delivery/AGENTS.md) | Pushing an approved change to a branch and opening a pull request |
 | [asf-orchestrator](asf-orchestrator/AGENTS.md) | Stage transitions as durable workflows |
 | [asf-llm-gateway](asf-llm-gateway/AGENTS.md) | The only route to Claude |

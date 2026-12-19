@@ -16,6 +16,6 @@ public class ResumeWorkItemCommandHandler extends DomainCommandHandler<ResumeWor
 
     @Override
     public DomainCommandResponse handle(ResumeWorkItemCommand command) {
-        return WorkItemActions.apply(repository, command.workItemId(), WorkItem::resume);
+        return WorkItemActions.apply(repository, command.workItemId(), workItem -> workItem.resume(command.actor()));
     }
 }

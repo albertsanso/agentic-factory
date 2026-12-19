@@ -101,7 +101,7 @@ public class CheckPullRequestCommandHandler extends DomainCommandHandler<CheckPu
         var pullRequest = host.pullRequest(credential, repository, changeSet.number());
         var now = clock.instant();
         if (pullRequest.merged()) {
-            changeSets.update(id, current -> current.merged(pullRequest.mergeCommit(), now));
+            changeSets.update(id, current -> current.merged(pullRequest.mergeCommit(), pullRequest.mergedBy(), now));
             return;
         }
         if (!pullRequest.open()) {

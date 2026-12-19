@@ -22,6 +22,12 @@ public interface ChangeDeliveryApi {
      */
     List<String> authors(WorkItemId workItemId);
 
+    /**
+     * The work item that a commit belongs to: its pull request was merged with it, or the factory pushed it for it.
+     * Takes the full SHA. Empty for any other commit, also one that people pushed to the branch.
+     */
+    Optional<WorkItemId> findByCommit(String commit);
+
     /** Empty before delivery was requested. */
     Optional<PullRequestView> find(WorkItemId workItemId);
 }

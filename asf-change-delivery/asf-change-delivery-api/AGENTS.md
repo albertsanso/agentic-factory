@@ -6,7 +6,7 @@ Contracts of the delivery of a change as a pull request.
 
 - `ChangeDeliveryApi`: `delivers(repository)` (whether a repository has pull requests), `withdraw(workItem)`, `find(workItem)` and `authors(workItem)` (who wrote the commits that people pushed to the branch)
 - `PullRequestView`, `DeliveryStatus`: what the HTTP answer and the callers see (`REQUESTED`, `OPEN`, `REVISING`, `FAILED`, `WITHDRAWN`, `EMPTY`, `MERGED`, `CLOSED`), with the head, the merge commit, the time of the last check and the feedback returned
-- `PullRequestOpened`, `DeliveryFailed`, `PullRequestFeedback` (with `FeedbackKind`), `PullRequestMerged`, `PullRequestClosed`: the events that the orchestrator subscribes to
+- `PullRequestOpened`, `DeliveryFailed`, `PullRequestFeedback` (with `FeedbackKind`), `PullRequestMerged` (with `mergedBy`, the login of the account that merged it, null when the platform names none), `PullRequestClosed`: the events that the orchestrator subscribes to
 
 ## Rules
 

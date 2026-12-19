@@ -68,7 +68,9 @@ class CheckBudgetCommandHandlerTest {
         check("40", "6");
 
         assertEquals(1, budgets.published.size());
-        assertEquals(BudgetScope.RUN, budgets.published.getFirst().scope());
+        assertEquals(
+                BudgetScope.RUN,
+                ((dev.asf.governance.core.domain.event.BudgetExceededEvent) budgets.published.getFirst()).scope());
     }
 
     @Test

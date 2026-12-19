@@ -4,6 +4,7 @@ import dev.asf.agentexecution.core.domain.event.DefectsFoundEvent;
 import dev.asf.agentexecution.core.domain.event.RunCompletedEvent;
 import dev.asf.agentexecution.core.domain.event.RunFailedEvent;
 import dev.asf.agentexecution.core.domain.event.RunStartedEvent;
+import dev.asf.agentexecution.core.domain.event.TranscriptReadEvent;
 import dev.asf.platform.kernel.RunId;
 import java.time.Instant;
 import java.util.Objects;
@@ -111,7 +112,8 @@ public class Run extends Entity {
         this.leaseUntil = Objects.requireNonNull(leaseUntil, "leaseUntil must not be null");
         this.tokenHash = Objects.requireNonNull(tokenHash, "tokenHash must not be null");
         workspaceOpened = false;
-        publishEvent(RunStartedEvent.of(id, task.workItemId(), task.stage(), attempt));
+        publishEvent(RunStartedEvent.of(
+                id, task.workItemId(), task.stage(), attempt, task.agentRole(), agentVersion.toString()));
     }
 
     /** Fails a run whose workers all disappeared. */
@@ -123,6 +125,12 @@ public class Run extends Entity {
                 new RunOutcome.Failed(
                         "The agent worker stopped responding on all %d attempts".formatted(maxAttempts)),
                 null);
+    }
+
+    /** Somebody read the transcript of this run. It changes nothing about the run, and is recorded. */
+    public boolean transcriptRead(String actor) {
+        publishEvent(TranscriptReadEvent.of(id, task.workItemId(), actor));
+        return true;
     }
 
     /** Returns false if the claim has ended. */

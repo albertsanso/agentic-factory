@@ -289,6 +289,43 @@ class PullRequestIT {
     }
 
     @Test
+    void theProvenanceOfTheMergeCommitLeadsFromTheIntentThroughARoundAndAnApprovalToTheMerger() throws Exception {
+        var item = inReview("Pull request intent: add a note, with a red build, and trace it");
+        var head = branch(item);
+        factory.github().checkRun(PLATFORM_REPOSITORY, head, "build", "failure", "1 test failed", "FAILED: NoteTest\n");
+        awaitFeedback(item, 1);
+        awaitReview(item);
+        factory.github().merge(PLATFORM_REPOSITORY, number(item));
+        awaitStatus(item, "DONE", 90);
+        var merge = pullRequest(item).path("mergeCommit").asString();
+
+        var provenance = http.get().uri("/commits/{sha}/provenance", merge).retrieve().body(JsonNode.class);
+
+        assertThat(provenance.path("workItemId").asString()).isEqualTo(item);
+        assertThat(provenance.path("intent").asString()).contains("trace it");
+        assertThat(provenance.path("requester").asString()).isNotBlank();
+        // The first round and the round after the failed check: both stages ran twice.
+        var stages = new java.util.ArrayList<String>();
+        provenance.path("runs").forEach(run -> stages.add(run.path("stage").asString()));
+        assertThat(stages).containsExactly("implement", "test", "implement", "test");
+        provenance.path("runs").forEach(run -> {
+            assertThat(run.path("agentVersion").asString()).isNotBlank();
+            assertThat(run.path("modelCalls")).isNotEmpty();
+            run.path("modelCalls").forEach(call -> assertThat(call.path("contentSha256").asString()).hasSize(64));
+            assertThat(run.path("artifacts")).isNotEmpty();
+        });
+        assertThat(provenance.path("approval").path("state").asString()).isEqualTo("APPROVED");
+        assertThat(provenance.path("gates")).isNotEmpty();
+        assertThat(provenance.path("delivery").path("status").asString()).isEqualTo("MERGED");
+        assertThat(provenance.path("delivery").path("mergedBy").asString()).isEqualTo(FakeGitHub.MERGER);
+        assertThat(provenance.path("delivery").path("mergedBySource").asString()).isEqualTo("GITHUB");
+        assertThat(provenance.path("missing")).isEmpty();
+        // A commit that the factory pushed for the work item leads to the same trail.
+        var pushed = http.get().uri("/commits/{sha}/provenance", head).retrieve().body(JsonNode.class);
+        assertThat(pushed.path("workItemId").asString()).isEqualTo(item);
+    }
+
+    @Test
     void aClosingCancelsTheWorkItemAndKeepsTheBranch() throws Exception {
         var item = inReview("Pull request intent: add a note, to close");
         var head = branch(item);

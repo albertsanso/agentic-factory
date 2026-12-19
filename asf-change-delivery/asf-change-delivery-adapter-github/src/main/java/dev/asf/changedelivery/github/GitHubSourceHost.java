@@ -128,7 +128,8 @@ public class GitHubSourceHost implements SourceHost {
                 merged ? node.path("merge_commit_sha").asString(null) : null,
                 node.path("head").path("sha").asString(),
                 node.path("base").path("ref").asString(),
-                node.path("mergeable_state").asString("unknown"));
+                node.path("mergeable_state").asString("unknown"),
+                merged ? login(node.path("merged_by")) : null);
     }
 
     @Override

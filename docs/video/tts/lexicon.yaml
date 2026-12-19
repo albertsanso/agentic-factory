@@ -1,0 +1,18 @@
+# How to say names that TTS voices get wrong. Applied to the spoken text only:
+# captions and subtitles keep the original. Whole words, case-sensitive, longest first.
+# Listen to the sample and add to this list.
+
+asf-: "A S F "
+ASF: A S F
+DBOS: D B O S
+MCP: M C P
+LLM: L L M
+LLMs: L L Ms
+OpenSpec: Open Spec
+PostgreSQL: Postgres
+JDK: J D K
+YAML: yaml
+CI: C I
+IDs: I Ds
+UTF-8: U T F 8
+gVisor: G visor
