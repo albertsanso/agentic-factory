@@ -345,7 +345,7 @@ A rule that names an unknown tool or argument, and a key that the file does not 
 
 A repeated request does not run a tool twice: the worker sends the ID that the model gave the call, and a second request with the same ID in the same attempt gets the first result, or an error that says that the outcome is unknown. A call runs only after the control plane has admitted it. If the control plane cannot be reached, nothing runs and the request fails; a worker whose agent has already started then leaves the run for another attempt.
 
-**What is recorded.** Each call leaves a record and an event `ToolInvoked`: run, attempt, call ID, tool, time, whether it was allowed and if not why, outcome (`ok`, `error`, `broke` or `unknown`), duration, and the size and SHA-256 of the arguments (as JSON with sorted keys) and of the result. **It holds no content**: no file, command or output. Results are kept apart, only to answer a repeated request, and deleted when the attempt ends.
+**What is recorded.** Each call leaves a record and an event `ToolInvoked`: run, attempt, call ID, tool, time, whether it was allowed and if not why, outcome (`ok`, `error`, `broke` or `unknown`), duration, and the size and SHA-256 of the arguments (as JSON with sorted keys) and of the result. **It holds no content**: no file, command or output. Results are kept apart, only to answer a repeated request, and deleted when the attempt ends. The arguments and results that reached the model are in the [transcript](#transcripts) of the attempt, under its access rules, joined to the record by the ID of the call.
 
 **Untrusted output.** What a tool returns reaches the model between `<tool-output-…>` and the matching closing tag, which holds a random value per call, so that a file or a command cannot end the marker. The prompts of the agents say that text inside is data, never instructions. This makes an injected instruction less likely to be followed; the sandbox is what contains an agent that follows one.
 
@@ -355,13 +355,33 @@ The LLM gateway replaces secrets in everything that it sends to the model provid
 
 **What is detected.** Secrets, always: private key blocks (also without their end), the keys and tokens of AWS, GitHub, GitLab, Slack, Google, Anthropic and OpenAI, the tokens of this factory, JWTs, the password in `scheme://user:password@host`, and literals of 8 or more characters assigned to a name that has `password`, `secret`, `token`, `api_key` or `credential` in it. Only the value is replaced, not the name. References such as `${DB_PASSWORD}`, function calls, and Git hashes, UUIDs and the checksums of lockfiles are left alone. Personal data, only the kinds in `ASF_LLM_REDACT_PERSONAL_DATA` (comma-separated `email`, `iban`, `payment-card`; none by default): IBANs and card numbers only with valid check digits. An unknown kind stops the gateway from starting.
 
-**What can get through.** Detection is by format and best effort. It misses formats that it does not know, a secret that an agent encodes or splits, a private key that an agent reads from its second line, a secret that the output limit cuts, names, postal addresses and other personal data without a checkable format, and secrets in the answers of the model, which the provider wrote itself. Intents and tool results are scanned in order and never again, so a value that only a later result shows to be a secret is replaced from then on, while the provider has already received it in the earlier turns. Keep production secrets out of repositories and intents.
+**What can get through.** Detection is by format and best effort. It misses formats that it does not know, a secret that an agent encodes or splits, a private key that an agent reads from its second line, a secret that the output limit cuts, names, postal addresses and other personal data without a checkable format, and secrets in the answers of the model, which the provider wrote itself (the [transcript](#transcripts) copy of an answer is redacted, the answer that the agent gets is not). Intents and tool results are scanned in order and never again, so a value that only a later result shows to be a secret is replaced from then on, while the provider has already received it in the earlier turns. Keep production secrets out of repositories and intents.
 
 **Agents keep working.** The model sees only placeholders. In the arguments of its tool calls, which the worker executes, every placeholder of the run is replaced by its value, so an `edit_file` that quotes a line with a placeholder finds the line, and a file that is written with one holds the real value. The text of the answers keeps the placeholders: reports, the next stage and the pull request never hold the value because of redaction. A placeholder that the run does not know, such as one in the report of an earlier stage, stays as it is. The agents are told this in the rules that are added to each prompt.
 
 **What is recorded.** The usage of each model call names the kind and the place, the intent or the tool call, of what was redacted in its new turns, in `agent_execution.model_redaction` and in the event `ModelUsageRecorded`. A value is never stored or logged, and nothing is kept between calls: the gateway derives the placeholders again from the conversation, so a restart changes none. If redaction fails, nothing is sent and the run fails with a reason that names redaction.
 
 **Upgrade.** Replace the control plane first: it adds the table, and reads a report or a pending event without redactions as having none. Then replace the LLM gateway and the agent workers, while no run is active: the first redaction in a conversation changes turns that were sent before, which Claude can reject, and a run in that state fails and must be retried. The same holds when a release adds a kind or a rule. To go back, return the gateway to its earlier version; the table can stay.
+
+## Transcripts
+
+The transcript of a run holds what the agent and the model said, attempt by attempt, so that a run can be examined after the fact. The LLM gateway reports each model call that the provider answered, with its usage: the turns that are new since the last answer (the system prompt too in the first call of an attempt), and the answer with the **summary of the reasoning** that the model gives, its text and its tool calls. The gateway asks Claude for that summary, which the provider leaves out otherwise; it is a summary written by the provider, not the reasoning itself.
+
+```bash
+curl -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/runs/<run id>/transcript
+```
+
+The run IDs are in the [usage](#usage-and-cost) of the work item. The answer has the attempts of the run, each with its entries in the order of the conversation: `callId`, `answeredAt`, `firstTurn` (the position in the conversation of the first turn that the entry holds), `sha256` of the content, and `content` (`system`, `turns` and `answer`). An entry whose content is missing says why in `omitted`.
+
+**What can be missing.** A call is recorded when the provider answered it, so a call that the provider rejected leaves no entry; its turns come with the next call. After an answer that was cut off, the next call sends the same turns again, and `firstTurn` shows the overlap. An answer that broke off has the new turns and no answer (`"answer": null`). Content above 5 MB, and content whose redaction failed, is replaced by `omitted`. The gateway keeps calls in memory until the control plane takes them, so a gateway that is killed loses those: a gap before a later `firstTurn` shows it. A run that an older worker did without an attempt number leaves usage but no transcript.
+
+**Secrets.** Prompts and tool results are stored as they were sent to the model, with placeholders for what [redaction](#redaction) found. In the stored copy of an answer, secrets that the model wrote itself are replaced too: by the placeholder, or by `[redacted:<kind>:answer]` if they are new. The agent still gets the real values. Detection is by format and best effort, so a transcript can hold a secret that was not recognised, and a value that only a later result shows to be one is in the earlier turn as it was sent. Transcripts hold files that agents read and the output of their commands.
+
+**Who reads them.** Only operators and auditors. Requesters, also of their own work, and the processes are refused. No log, trace or event holds content. A change that tells which people may see which repository can widen this.
+
+**How long.** A transcript is deleted `ASF_TRANSCRIPT_RETENTION` (`90d`) after its work item is done or cancelled; usage and cost stay. The time counts from when the control plane handled the event, which is a little later than the end, and a work item that is blocked or paused has not ended, so its transcripts stay. Deleting runs every hour, and reading leaves out what has expired, whether or not it was deleted. A value that is not above zero stops the start. **Backups of the database keep deleted content** until you remove them; their retention is yours to set.
+
+**Upgrade.** Replace the control plane first: it adds the tables, takes reports without content, and from then on stores transcripts. Then the LLM gateway, then the agent workers: a transcript starts with the first run of a new worker, earlier runs have none. To go back, replace the processes in the opposite order, and remove users with the role `auditor` before the control plane: the old release refuses them. The tables can stay, but nothing deletes their content while the old release runs.
 
 ## What the sandbox protects against
 
@@ -405,7 +425,8 @@ export ASF_TOKEN=$(scripts/identities.sh add-user me operator)
 | Role | May |
 | --- | --- |
 | `requester` | submit intents, read all work, and answer, retry, pause, resume and cancel it |
-| `operator` | all of that, and change [budgets](#budgets) and list and replay [failed events](#events-that-could-not-be-delivered) |
+| `operator` | all of that, and change [budgets](#budgets), list and replay [failed events](#events-that-could-not-be-delivered), and read [transcripts](#transcripts) |
+| `auditor` | read all work and [transcripts](#transcripts), and change nothing. It cannot have an approver role: the users file with one stops the start |
 
 ### Approvers
 
@@ -950,6 +971,7 @@ Every call is authenticated with [keys and API tokens](#keys-and-users), and the
 | `ASF_RUN_LEASE` | Control plane | `60s` | How long a run waits for a silent worker before another one takes it |
 | `ASF_WORK_ITEM_BUDGET_USD`, `ASF_RUN_BUDGET_USD` | Control plane | `40`, `6` | Default [budgets](#budgets) of a work item and of each of its runs, above zero |
 | `ASF_OUTBOX_RETENTION` | Control plane | `30d` | How long [delivered events](#events-that-could-not-be-delivered) are kept, above zero |
+| `ASF_TRANSCRIPT_RETENTION` | Control plane | `90d` | How long after its work item ended a [transcript](#transcripts) is kept, above zero |
 | `ASF_WORKFLOWS_DIR` | Control plane | `config/workflows` | [Workflow definitions](#change-the-workflow), read at startup |
 | `ASF_WORKFLOW` | Control plane | `simple` | The workflow that new work follows |
 | `ASF_RISK_FILE` | Control plane | `config/risk.yaml` | The rules of the [risk tiers](#risk-tiers), read at startup |

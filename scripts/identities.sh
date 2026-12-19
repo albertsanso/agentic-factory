@@ -4,7 +4,7 @@
 set -eu
 
 usage() {
-    echo "Usage: $0 init | add-user <name> <requester|operator> [<approver role>...] [--github <login>]" >&2
+    echo "Usage: $0 init | add-user <name> <requester|operator|auditor> [<approver role>...] [--github <login>]" >&2
     exit 2
 }
 
@@ -73,7 +73,8 @@ add_user() {
     esac
     case $role in
         requester | operator) ;;
-        *) fail "The role is requester or operator, not '$role'" ;;
+        auditor) [ -z "$approves" ] || fail "An auditor reads and decides nothing, so it cannot approve as $approves" ;;
+        *) fail "The role is requester, operator or auditor, not '$role'" ;;
     esac
     [ -f "$users" ] || fail "$users is missing. Run '$0 init' first."
     grep -q '^users:' "$users" || fail "$users has no line 'users:'"

@@ -55,6 +55,18 @@ class AgentTest {
     }
 
     @Test
+    void namesTheAttemptOfTheClaimInEveryRequest() {
+        answers.add(toolCalls("t1"));
+        answers.add(completed("""
+                {"outcome": "done", "summary": "s", "output": "o"}"""));
+
+        perform(run("tester"));
+
+        assertEquals(2, requests.size());
+        requests.forEach(request -> assertEquals(1, request.attempt()));
+    }
+
+    @Test
     void sendsThePromptOfTheClaimToTheModel() {
         answers.add(completed("""
                 {"outcome": "done", "summary": "s", "output": "o"}"""));

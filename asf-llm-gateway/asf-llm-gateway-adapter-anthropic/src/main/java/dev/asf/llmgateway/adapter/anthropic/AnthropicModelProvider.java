@@ -27,6 +27,8 @@ import com.anthropic.models.beta.messages.BetaOutputConfig;
 import com.anthropic.models.beta.messages.BetaRawMessageStreamEvent;
 import com.anthropic.models.beta.messages.BetaStopReason;
 import com.anthropic.models.beta.messages.BetaTextBlock;
+import com.anthropic.models.beta.messages.BetaThinkingBlock;
+import com.anthropic.models.beta.messages.BetaThinkingConfigAdaptive;
 import com.anthropic.models.beta.messages.BetaTool;
 import com.anthropic.models.beta.messages.BetaToolResultBlockParam;
 import com.anthropic.models.beta.messages.BetaToolUseBlock;
@@ -82,7 +84,18 @@ public class AnthropicModelProvider implements ModelProvider {
                 message.model().asString(),
                 inputTokens,
                 usage.outputTokens(),
-                reported.usages());
+                reported.usages(),
+                reasoning(replay));
+    }
+
+    /** The summary of the reasoning, in the blocks that count; null if there is none. */
+    private static String reasoning(List<BetaContentBlock> content) {
+        var summary = content.stream()
+                .flatMap(block -> block.thinking().stream())
+                .map(BetaThinkingBlock::thinking)
+                .filter(text -> !text.isBlank())
+                .collect(Collectors.joining("\n\n"));
+        return summary.isEmpty() ? null : summary;
     }
 
     /**
@@ -130,6 +143,11 @@ public class AnthropicModelProvider implements ModelProvider {
                 .outputConfig(BetaOutputConfig.builder()
                         .effort(BetaOutputConfig.Effort.of(route.effort()))
                         .format(BetaJsonOutputFormat.builder().schema(schema.build()).build())
+                        .build())
+                // The provider leaves the text of thinking empty unless asked; the summary is what transcripts hold.
+                // It changes neither the thinking nor its price. The blocks go back to the model as they came.
+                .thinking(BetaThinkingConfigAdaptive.builder()
+                        .display(BetaThinkingConfigAdaptive.Display.SUMMARIZED)
                         .build())
                 // If safety classifiers decline the request, the API retries it on another Claude model.
                 .fallbacksDefault()

@@ -1,6 +1,6 @@
 # asf-agent-execution
 
-Bounded context that owns the agent registry and runs: the published versions of agents and which work item uses which, queueing, claiming with a lease, run tokens, results, the collected code changes, the usage and cost of their model calls, and their tool calls. Runs inside the control plane.
+Bounded context that owns the agent registry and runs: the published versions of agents and which work item uses which, queueing, claiming with a lease, run tokens, results, the collected code changes, the usage and cost of their model calls, their tool calls, and their transcripts. Runs inside the control plane.
 
 ## Submodules
 
@@ -15,7 +15,7 @@ Bounded context that owns the agent registry and runs: the published versions of
 
 ## How it fits together
 
-The orchestrator requests and cancels runs (`RunApi`), a worker claims and finishes it (`RunQueue`), the tool gateway resolves its token (`RunAccess`) and has each tool call admitted and recorded (`ToolCallLedger`), and the LLM gateway reports what each model call used (`UsageLedger`), governance asks what runs cost (`RunCosts`), what they produced (`StageResults`) and which model a run uses (`RunModels`). Each is served by an adapter that pushes commands and queries: `RunApi`, `RunCosts`, `RunModels` and `StageResults` in process by `asf-agent-execution-adapter-api`, the others over HTTP.
+The orchestrator requests and cancels runs (`RunApi`), a worker claims and finishes it (`RunQueue`), the tool gateway resolves its token (`RunAccess`) and has each tool call admitted and recorded (`ToolCallLedger`), and the LLM gateway reports what each model call used and said (`UsageLedger`; what it said is the transcript, which only operators and auditors read and which is deleted after the work item ended), governance asks what runs cost (`RunCosts`), what they produced (`StageResults`) and which model a run uses (`RunModels`). Each is served by an adapter that pushes commands and queries: `RunApi`, `RunCosts`, `RunModels` and `StageResults` in process by `asf-agent-execution-adapter-api`, the others over HTTP.
 
 What a run produces is not kept on the run: its report and its changes are stored as artifacts in `asf-knowledge`, and `StageResults`, the patch download, the claim (the reports before it) and the grant read them from there. A grant names its starting change set (`ChangeReference`) and holds none of its content; the tool gateway fetches that once, when it opens the sandbox, with `RunAccess.startingChange`. The run still keeps `output`, `patch` and `imported_change.patch` for one more release.
 

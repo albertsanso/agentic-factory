@@ -244,6 +244,157 @@ class CompleteConversationCommandHandlerTest {
         assertEquals(List.of(), recorded);
     }
 
+    private static ModelRequest attempted(List<Message> conversation) {
+        return new ModelRequest(RUN, "the system prompt", conversation, List.of(), Map.of(), 2);
+    }
+
+    @Test
+    void reportsWhatTheFirstCallSaidWithTheSystemPromptAndAnswer() {
+        var provider = (ModelProvider) (route, request) -> new ModelAnswer(
+                "text",
+                List.of(new RequestedTool("t1", "read_file", Map.of("path", "a.txt"))),
+                "{}",
+                ModelAnswer.Outcome.TOOL_CALLS,
+                "claude",
+                1,
+                5,
+                USAGE,
+                "I should read the file");
+
+        run(provider, new Redactor(Set.of()), attempted(List.of(new Message("task", null, null))));
+
+        var content = recorded.getFirst().content();
+        assertEquals(2, content.attempt());
+        assertEquals(0, content.firstTurn());
+        assertEquals(null, content.omitted());
+        assertTrue(content.body().contains("\"system\":\"the system prompt\""));
+        assertTrue(content.body().contains("\"user\":\"task\""));
+        assertTrue(content.body().contains("\"reasoning\":\"I should read the file\""));
+        assertTrue(content.body().contains("\"name\":\"read_file\""));
+        assertTrue(content.body().contains("\"outcome\":\"TOOL_CALLS\""));
+    }
+
+    @Test
+    void aLaterCallHoldsOnlyTheTurnsAfterTheLastAnswerAndNoSystemPrompt() {
+        var request = attempted(List.of(
+                new Message("task", null, null),
+                new Message(null, "{}", null),
+                new Message(null, null, List.of(new ToolReply("t1", "file content", false)))));
+
+        run((route, sent) -> new ModelAnswer("", List.of(), "{}", ModelAnswer.Outcome.COMPLETED, "claude", 1, 5, USAGE),
+                new Redactor(Set.of()), request);
+
+        var content = recorded.getFirst().content();
+        assertEquals(2, content.firstTurn());
+        assertFalse(content.body().contains("system"));
+        assertFalse(content.body().contains("\"task\""));
+        assertTrue(content.body().contains("file content"));
+    }
+
+    @Test
+    void aCutOffAnswerIsRecordedWithItsOutcome() {
+        run((route, sent) -> new ModelAnswer("half", List.of(), "{}", ModelAnswer.Outcome.TRUNCATED, "claude", 1, 5, USAGE),
+                new Redactor(Set.of()), attempted(List.of(new Message("task", null, null))));
+
+        assertTrue(recorded.getFirst().content().body().contains("\"outcome\":\"TRUNCATED\""));
+        assertTrue(recorded.getFirst().content().body().contains("half"));
+    }
+
+    @Test
+    void anAnswerThatBreaksOffRecordsTheNewTurnsAndNoAnswer() {
+        assertThrows(ModelFailure.class, () -> run((route, sent) -> {
+            throw new ModelFailure("broke off", true, null, USAGE);
+        }, new Redactor(Set.of()), attempted(List.of(new Message("task", null, null)))));
+
+        var content = recorded.getFirst().content();
+        assertTrue(content.body().contains("\"answer\":null"));
+        assertTrue(content.body().contains("task"));
+    }
+
+    @Test
+    void aRequestWithoutAnAttemptIsAnsweredAndRecordedWithoutContent() {
+        var response = run((route, sent) -> new ModelAnswer("", List.of(), "{}", ModelAnswer.Outcome.COMPLETED, "claude", 1, 5, USAGE),
+                new Redactor(Set.of()), withSecret()).response;
+
+        assertTrue(response.isSuccess());
+        assertEquals(1, recorded.size());
+        assertEquals(null, recorded.getFirst().content());
+    }
+
+    @Test
+    void contentAboveTheLimitIsReplacedByTheReason() {
+        var big = "x".repeat(5 * 1024 * 1024 + 1);
+
+        run((route, sent) -> new ModelAnswer("", List.of(), "{}", ModelAnswer.Outcome.COMPLETED, "claude", 1, 5, USAGE),
+                new Redactor(Set.of()), attempted(List.of(new Message(big, null, null))));
+
+        var content = recorded.getFirst().content();
+        assertEquals(null, content.body());
+        assertTrue(content.omitted().contains("limit"));
+        assertEquals(1, recorded.size());
+    }
+
+    @Test
+    void aFailingRedactionOfTheAnswerDoesNotFailTheCallAndLeavesTheContentOut() {
+        var redactor = new Redactor(Set.of()) {
+            @Override
+            public AnswerCopy redactAnswer(
+                    Mapping mapping, String reasoning, String text, List<RequestedTool> toolCalls) {
+                throw new IllegalStateException("could not read " + KEY);
+            }
+        };
+
+        var response = run((route, sent) -> new ModelAnswer("text", List.of(), "{}", ModelAnswer.Outcome.COMPLETED, "claude", 1, 5, USAGE),
+                redactor, attempted(List.of(new Message("task", null, null)))).response;
+
+        assertTrue(response.isSuccess());
+        var content = recorded.getFirst().content();
+        assertEquals(null, content.body());
+        assertTrue(content.omitted().contains("IllegalStateException"));
+        assertFalse(content.omitted().contains(KEY));
+    }
+
+    @Test
+    void theTranscriptHoldsPlaceholdersNewSecretsOfTheAnswerAreNamedAndTheAgentGetsTheValues() {
+        var newKey = "AKIA" + "ABCDEFGHIJKLMNOP";
+        ModelProvider provider = (route, request) -> {
+            var sent = request.conversation().getLast().toolOutputs().getFirst().text();
+            var placeholder = sent.substring("key=".length());
+            return new ModelAnswer(
+                    "uses " + newKey,
+                    List.of(new RequestedTool("t1", "edit_file", Map.of("a", List.of(Map.of("b", placeholder + " " + newKey))))),
+                    "{}",
+                    ModelAnswer.Outcome.TOOL_CALLS,
+                    "claude",
+                    1,
+                    5,
+                    USAGE,
+                    "thinking about " + newKey);
+        };
+        var request = new ModelRequest(
+                RUN,
+                "system",
+                List.of(
+                        new Message("task", null, null),
+                        new Message(null, null, List.of(new ToolReply("c1", "key=" + KEY, false)))),
+                List.of(),
+                Map.of(),
+                1);
+
+        var answer = (ModelAnswer) run(provider, new Redactor(Set.of()), request).response.getResponse();
+
+        var body = recorded.getFirst().content().body();
+        assertFalse(body.contains(KEY));
+        assertFalse(body.contains(newKey));
+        assertTrue(body.contains("[redacted:aws-access-key:answer]"));
+        assertTrue(body.contains("[redacted:aws-access-key:"));
+        // What the agent gets is as before.
+        assertEquals(
+                List.of(Map.of("b", KEY + " " + newKey)),
+                answer.toolCalls().getFirst().arguments().get("a"));
+        assertTrue(answer.text().contains(newKey));
+    }
+
     private static CompleteConversationCommand command(RunId run) {
         return new CompleteConversationCommand(new ModelRequest(run, "system", List.of(), List.of(), Map.of()));
     }

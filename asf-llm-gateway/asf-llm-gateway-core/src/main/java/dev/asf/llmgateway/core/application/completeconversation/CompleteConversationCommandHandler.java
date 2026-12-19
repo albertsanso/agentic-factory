@@ -1,8 +1,10 @@
 package dev.asf.llmgateway.core.application.completeconversation;
 
+import dev.asf.agentexecution.api.ModelCallUsage;
 import dev.asf.llmgateway.core.ModelFailure;
 import dev.asf.llmgateway.core.Redactor;
 import dev.asf.llmgateway.core.RunAllowance;
+import dev.asf.llmgateway.core.TranscriptContent;
 import dev.asf.llmgateway.core.UsageRecorder;
 import dev.asf.llmgateway.core.domain.model.ModelAnswer;
 import dev.asf.llmgateway.core.domain.model.ModelRoute;
@@ -47,14 +49,32 @@ public class CompleteConversationCommandHandler extends DomainCommandHandler<Com
         var redacted = redact(command);
         try {
             var answer = provider.complete(route, redacted.request());
-            allowance.spent(runId, usage.record(runId, answer.usages(), redacted.redactions()));
+            var content = content(redacted, answer);
+            allowance.spent(runId, usage.record(runId, answer.usages(), redacted.redactions(), content));
             return DomainCommandResponse.successResponse(restored(answer, redacted.mapping()));
         } catch (ModelFailure e) {
             // An answer that broke off is billed for what it used.
             if (!e.usages().isEmpty()) {
-                allowance.spent(runId, usage.record(runId, e.usages(), redacted.redactions()));
+                allowance.spent(runId, usage.record(runId, e.usages(), redacted.redactions(), content(redacted, null)));
             }
             throw e;
+        }
+    }
+
+    /**
+     * What the call said, for the transcript: the new turns as they were sent, and a copy of the answer in which
+     * the secrets that the model wrote itself are replaced. Never fails the call: nothing has left the factory, so
+     * a failure here only leaves the content out, with the class of the exception as the reason.
+     */
+    private ModelCallUsage.Content content(Redactor.Redacted redacted, ModelAnswer answer) {
+        try {
+            var copy = answer == null
+                    ? null
+                    : redactor.redactAnswer(
+                            redacted.mapping(), answer.reasoning(), answer.text(), answer.toolCalls());
+            return TranscriptContent.of(redacted.request(), answer, copy);
+        } catch (RuntimeException | StackOverflowError e) {
+            return TranscriptContent.omitted(redacted.request(), "content not recorded (" + e.getClass().getName() + ")");
         }
     }
 
@@ -78,6 +98,7 @@ public class CompleteConversationCommandHandler extends DomainCommandHandler<Com
                 answer.model(),
                 answer.inputTokens(),
                 answer.outputTokens(),
-                answer.usages());
+                answer.usages(),
+                answer.reasoning());
     }
 }

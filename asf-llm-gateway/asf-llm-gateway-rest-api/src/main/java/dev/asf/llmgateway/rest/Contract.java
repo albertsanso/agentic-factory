@@ -23,7 +23,8 @@ final class Contract {
                 request.tools().stream()
                         .map(tool -> new OfferedTool(tool.name(), tool.description(), tool.inputSchema()))
                         .toList(),
-                request.outputSchema());
+                request.outputSchema(),
+                request.attempt());
     }
 
     static Completion completion(ModelAnswer answer) {

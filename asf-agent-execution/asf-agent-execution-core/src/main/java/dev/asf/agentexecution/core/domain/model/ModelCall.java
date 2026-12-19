@@ -20,14 +20,21 @@ public class ModelCall extends Entity {
     private final Instant answeredAt;
     private final List<ModelUsage> usages;
     private final List<Redaction> redactions;
+    private final ModelCallContent content;
 
     private ModelCall(
-            UUID id, RunId runId, Instant answeredAt, List<ModelUsage> usages, List<Redaction> redactions) {
+            UUID id,
+            RunId runId,
+            Instant answeredAt,
+            List<ModelUsage> usages,
+            List<Redaction> redactions,
+            ModelCallContent content) {
         this.id = Objects.requireNonNull(id, "id must not be null");
         this.runId = Objects.requireNonNull(runId, "runId must not be null");
         this.answeredAt = Objects.requireNonNull(answeredAt, "answeredAt must not be null");
         this.usages = List.copyOf(usages);
         this.redactions = redactions.stream().distinct().toList();
+        this.content = content;
         if (this.usages.isEmpty()) {
             throw new IllegalArgumentException("A model call needs the usage of at least one attempt");
         }
@@ -40,8 +47,9 @@ public class ModelCall extends Entity {
             RunTask task,
             Instant answeredAt,
             List<ModelUsage> usages,
-            List<Redaction> redactions) {
-        var call = new ModelCall(id, runId, answeredAt, usages, redactions);
+            List<Redaction> redactions,
+            ModelCallContent content) {
+        var call = new ModelCall(id, runId, answeredAt, usages, redactions, content);
         call.publishEvent(ModelUsageRecordedEvent.of(
                 id,
                 runId,
@@ -73,5 +81,10 @@ public class ModelCall extends Entity {
     /** What was redacted from the turns that are new in this call, once for each place and kind. */
     public List<Redaction> redactions() {
         return redactions;
+    }
+
+    /** What the call said, for transcripts; null if the report held none. The event never holds it. */
+    public ModelCallContent content() {
+        return content;
     }
 }

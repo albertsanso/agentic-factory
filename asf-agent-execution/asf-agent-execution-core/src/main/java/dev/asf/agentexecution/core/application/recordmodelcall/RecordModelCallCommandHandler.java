@@ -1,6 +1,7 @@
 package dev.asf.agentexecution.core.application.recordmodelcall;
 
 import dev.asf.agentexecution.core.domain.model.ModelCall;
+import dev.asf.agentexecution.core.domain.model.ModelCallContent;
 import dev.asf.agentexecution.core.domain.port.ModelCallRepository;
 import dev.asf.agentexecution.core.domain.port.RunRepository;
 import org.albertsanso.commons.command.DomainCommandHandler;
@@ -23,8 +24,23 @@ public class RecordModelCallCommandHandler extends DomainCommandHandler<RecordMo
         if (run.isEmpty()) {
             return DomainCommandResponse.failResponse("Unknown run " + command.runId());
         }
+        var task = run.get().task();
+        var content = command.content() == null
+                ? null
+                : new ModelCallContent(
+                        task.workItemId(),
+                        command.content().attempt(),
+                        command.content().firstTurn(),
+                        command.content().omitted(),
+                        command.content().body());
         calls.insertIfAbsent(ModelCall.createNew(
-                command.callId(), command.runId(), run.get().task(), command.answeredAt(), command.usages(), command.redactions()));
+                command.callId(),
+                command.runId(),
+                task,
+                command.answeredAt(),
+                command.usages(),
+                command.redactions(),
+                content));
         return DomainCommandResponse.successResponse(command.callId());
     }
 }

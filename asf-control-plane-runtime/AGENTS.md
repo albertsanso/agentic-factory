@@ -14,8 +14,9 @@ Spring Boot process, port 8080: all authoritative state and the orchestrator.
 - `WorkflowConfiguration`, `WorkflowFiles`: read `config/workflows`, whose roles must have an agent version, and publish new agent versions and then workflow versions; warn about approver roles that no user has
 - `RiskConfiguration`, `RiskFile`: read and check `config/risk.yaml` (`ASF_RISK_FILE`)
 - `SecurityConfiguration`: which service and which role of user may do what
-- `ApiUsers`: reads and checks `ASF_USERS_FILE` (also the optional `github` login of a user), knows the holder of an API token and implements `Approvers`
+- `ApiUsers` (roles `requester`, `operator`, `auditor`; an auditor reads what requesters read and transcripts, and with `approves` stops the start): reads and checks `ASF_USERS_FILE` (also the optional `github` login of a user), knows the holder of an API token and implements `Approvers`
 - `RunSpans`: implements `RunTimeline`, writing the run and attempt spans and opening those of claim and report
+- `TranscriptSweep`, `TranscriptRetention`: record when work items end (subscriptions to `WorkItemDone` and `WorkItemCancelled`, next to those of the orchestrator) and delete expired transcript content every `asf.transcripts.sweep-interval` (1h); `ASF_TRANSCRIPT_RETENTION` (`asf.transcripts.retention`, 90d) or the interval at zero or less stops the start
 - `PullRequestPoller`: the scheduler that checks every followed pull request every `ASF_GITHUB_POLL_INTERVAL`, one command each, and goes on when one fails
 - `DeliveryConfiguration`: reads `github`, `base` and `checks` of `config/repositories.yaml` and the GitHub App settings, builds `SourceHost` and `Workspace`, or a refusing host when no repository has `github`
 - `ToolCallSweep`: pushes `SweepToolCallsCommand` every `asf.tool-calls.sweep-interval` (1m); zero or less stops the start
@@ -28,7 +29,7 @@ Spring Boot process, port 8080: all authoritative state and the orchestrator.
 - Health is on `ASF_MANAGEMENT_PORT` (9080) without a token (`asf-platform-observability`); ready once started and while the database answers. Tests open no management port unless they set one (`src/test/resources/config/application.yaml`).
 - It signs its calls with the private key in `ASF_SERVICE_KEY_FILE` (`.asf/keys/control-plane.key`) and does not start without it.
 - It checks every caller: services by the public keys in `ASF_SERVICE_PUBLIC_KEYS_DIR` (`.asf/public-keys`: `agent-worker.pub`, `tool-gateway.pub`, `llm-gateway.pub`), users by `ASF_USERS_FILE` (`.asf/users.yaml`). It does not start with a missing or invalid one.
-- Gate endpoints are open to both roles of user; governance asks `Approvers` who may decide which gate.
+- Gate endpoints are open to requesters and operators, not to auditors; governance asks `Approvers` who may decide which gate.
 - A new endpoint needs a rule in `SecurityConfiguration` and in the table of `FirstSliceTest`; without one it answers 403.
 - A handler that is missing in `BusConfiguration` shows up as a `NullPointerException` when its message is pushed.
 - With `github` on a repository and no valid `ASF_GITHUB_APP_ID` and `ASF_GITHUB_APP_KEY_FILE`, it does not start; the message names the repository and the setting. The key file is read only here.

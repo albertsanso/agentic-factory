@@ -11,6 +11,7 @@ JPA implementation of `RunRepository`, `ModelCallRepository`, `ToolCallRepositor
 - `RunJPA`, `RunJPAToRunMapper`, `RunToRunJPAMapper`: the row and its mapping
 - `RunRepositoryHelper`: Spring Data and native queries, used only here
 - Package `modelcall` (also `model_redaction`, keyed by run, place and kind, so that a conversation sent again leaves one row): `ModelCallRepositoryJpa`, `ModelCallJPA`, `ModelUsageJPA` and their helper; the repository inserts a call only if its ID is new, reads the usage of a work item in one query, and adds up the cost of a run or work item in SQL
+- `model_call_content` (V11) holds the content with a hash, work item and attempt, and `ended_work_item` when work items ended; `TranscriptRepositoryJdbc` (plain JDBC, in package `modelcall`) reads, marks and deletes them
 - Package `toolcall`: `ToolCallRepositoryJpa`, `ToolCallJPA` and their helper; the results of calls are in a table of their own, without an entity
 
 ## Rules
@@ -20,6 +21,7 @@ JPA implementation of `RunRepository`, `ModelCallRepository`, `ToolCallRepositor
 - Claiming uses `for update skip locked`. Cancelling waits for the locks instead, so that it misses no run. Every other update locks the row before it loads the run, because `Run` decides on what it loaded.
 - `requested_at` orders the queue; the database sets it and the domain does not know it. `imported_change` (V6) holds what a branch held when feedback sent the work back. It and `run.output` and `run.patch` are still written but no longer read: the artifacts are the source (`asf-knowledge`).
 - The settings of an agent version hold `produces`; a version stored without it produces the default type.
+- `model_call_content.content` is `bytea`, because PostgreSQL stores neither `text` nor `jsonb` with a null character. It has no foreign key either; `ended_work_item` outlives the content so that late content is deleted by the next pass.
 - `model_call` has no foreign key to `run`, so that an insert does not wait for the lock on the run.
 - `tool_call` holds no content of arguments or results. `tool_call_result` holds results, as bytes, only while their attempt runs.
 - `inAttempt` takes a transaction-scoped advisory lock on the run and attempt, so that counting and looking up a key cannot race. `tool_call` has no foreign key to `run`, for the same reason as `model_call`.

@@ -11,13 +11,14 @@ Contract of runs, one interface per kind of caller.
 - `RunModels`: for governance (the model and effort of a run, which it answers the LLM gateway with)
 - `RunCosts`: for governance (what a run and a work item cost so far)
 - `StageResults`: for governance (the changes, the latest report of each stage and the highest `RiskClaim`)
-- `UsageLedger` with `ModelCallUsage`: for the LLM gateway (what a model call used and cost, and the kind and place of what it redacted, never the value); a report or event without the list of redactions reads as having none
+- `UsageLedger` with `ModelCallUsage`: for the LLM gateway (what a model call used and cost, and the kind and place of what it redacted, never the value); a report or event without the list of redactions reads as having none. A `ModelCallUsage` may also carry a `Content` (attempt, position of its first turn, JSON `body`, or `omitted` with the reason) for the transcript; a report without one reads as having none, and `ModelUsageRecorded` never holds it
 - `ReportType`: the type of the report that a claimed run must produce, with its schema; `ChangeReference`: names a change set (base commit, SHA-256, `threeWay`) without its content; `RunNotHeldException`: the token does not belong to the attempt that was named
 - `ClaimedRun`, `RunGrant`, `ToolRule`, `AgentTask`, `StageOutput`, `CodeChange`, `RunResult`, `RiskClaim`
 - Events: `RunStarted`, `RunCompleted`, `RunFailed`, `DefectsFound`, `ModelUsageRecorded`, `ToolInvoked`
 
 ## Rules
 
+- Content of model calls (`ModelCallUsage.Content`) is stored as bytes and never read or validated on the way: no event, log or trace may hold it.
 - `RunCompleted`, `RunFailed` and `DefectsFound` carry the agent role and the number of attempts; both are null in an event of an older release.
 - The risk of a `RunResult` is optional: workers of an older release do not send it.
 - `AgentTask.prompt` is set only in a claim; `RunGrant` holds the tools, limit and rules of the run's agent version.

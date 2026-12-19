@@ -97,6 +97,9 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.stream.IntStream;
+import java.util.stream.StreamSupport;
+import dev.asf.agentexecution.core.application.deleteexpiredtranscripts.DeleteExpiredTranscriptsCommand;
+import dev.asf.agentexecution.core.application.recordworkitemend.RecordWorkItemEndCommand;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -239,6 +242,7 @@ class FirstSliceTest {
     private static String securityToken;
     private static String leadToken;
     private static String opsToken;
+    private static String auditorToken;
     /** Approvers on GitHub: one who writes to the pull requests of the tests, and one who does not. */
     private static String committerToken;
 
@@ -254,6 +258,7 @@ class FirstSliceTest {
             securityToken = identities.addUser("guard", "operator", "security");
             leadToken = identities.addUser("lead", "requester", "code-owner", "security");
             opsToken = identities.addUser("ops", "operator");
+            auditorToken = identities.addUser("auditor", "auditor");
             // Who wrote commits to a pull request, and who did not.
             committerToken = identities.addUser("committer", "requester", "code-owner", "--github", "committer-gh");
             githubOwnerToken = identities.addUser("gh-owner", "requester", "code-owner", "--github", "gh-owner");
@@ -622,7 +627,10 @@ class FirstSliceTest {
         var tools = Set.of("tool-gateway");
         var model = Set.of("llm-gateway");
         var users = Set.of("requester", "operator");
+        // Auditors read what requesters read, and the content of conversations; they change nothing.
+        var readers = Set.of("requester", "operator", "auditor");
         var operators = Set.of("operator");
+        var transcripts = Set.of("operator", "auditor");
         return Map.ofEntries(
                 Map.entry("POST /runs/claim", worker),
                 Map.entry("PUT /runs/{id}/attempts/{attempt}/lease", worker),
@@ -637,24 +645,25 @@ class FirstSliceTest {
                 Map.entry("PUT /runs/{id}/attempts/{attempt}/tool-calls/{toolCallId}/outcome", tools),
                 Map.entry("POST /runs/{id}/budget-checks", model),
                 Map.entry("POST /intents", users),
-                Map.entry("GET /repositories", users),
-                Map.entry("GET /work-items/{id}", users),
-                Map.entry("GET /work-items/{id}/changes", users),
-                Map.entry("GET /work-items/{id}/usage", users),
-                Map.entry("GET /work-items/{id}/budget", users),
+                Map.entry("GET /repositories", readers),
+                Map.entry("GET /work-items/{id}", readers),
+                Map.entry("GET /work-items/{id}/changes", readers),
+                Map.entry("GET /work-items/{id}/usage", readers),
+                Map.entry("GET /work-items/{id}/budget", readers),
                 Map.entry("POST /work-items/{id}/answer", users),
                 Map.entry("POST /work-items/{id}/retry", users),
                 Map.entry("POST /work-items/{id}/cancel", users),
                 Map.entry("POST /work-items/{id}/pause", users),
                 Map.entry("POST /work-items/{id}/resume", users),
-                Map.entry("GET /work-items/{id}/risk", users),
-                Map.entry("GET /work-items/{id}/pull-request", users),
-                Map.entry("GET /work-items/{id}/gates", users),
-                Map.entry("GET /gates", users),
-                Map.entry("GET /gates/{id}", users),
+                Map.entry("GET /work-items/{id}/risk", readers),
+                Map.entry("GET /work-items/{id}/pull-request", readers),
+                Map.entry("GET /work-items/{id}/gates", readers),
+                Map.entry("GET /gates", readers),
+                Map.entry("GET /gates/{id}", readers),
                 Map.entry("POST /gates/{id}/approve", users),
                 Map.entry("POST /gates/{id}/request-changes", users),
                 Map.entry("PUT /work-items/{id}/budget", operators),
+                Map.entry("GET /runs/{runId}/transcript", transcripts),
                 Map.entry("GET /events/failed", operators),
                 Map.entry("POST /events/{eventId}/replay", operators));
     }
@@ -688,6 +697,7 @@ class FirstSliceTest {
         var callers = Map.of(
                 "requester", asUser(requesterToken),
                 "operator", asUser(operatorToken),
+                "auditor", asUser(auditorToken),
                 "agent-worker", as(ServiceName.AGENT_WORKER),
                 "tool-gateway", as(ServiceName.TOOL_GATEWAY),
                 "llm-gateway", as(ServiceName.LLM_GATEWAY));
@@ -1281,6 +1291,180 @@ class FirstSliceTest {
                             .single())
                     .isEqualTo(1);
         }
+    }
+
+    private static ModelCallUsage withContent(
+            ClaimedRun run, UUID callId, Instant at, int attempt, int firstTurn, String omitted, String body) {
+        return new ModelCallUsage(
+                callId,
+                run.runId(),
+                at,
+                List.of(attempt("claude-opus-5-5", 1, "0.1")),
+                List.of(),
+                new ModelCallUsage.Content(attempt, firstTurn, omitted, body));
+    }
+
+    private JsonNode transcript(String token, RunId run) {
+        return json.readTree(
+                reply(asUser(token).get().uri("/runs/{id}/transcript", run.value())).body());
+    }
+
+    @Test
+    void storesWhatEachCallSaidAndReadsItBackByAttemptInOrder() {
+        var id = submit("Transcribe");
+        var first = claim(id);
+        var start = Instant.now();
+        var c1 = UUID.randomUUID();
+        var c2 = UUID.randomUUID();
+        var c3 = UUID.randomUUID();
+        var c4 = UUID.randomUUID();
+        // A null character in a tool result, as JSON writes it.
+        var firstBody = "{\"system\":\"s\",\"turns\":[{\"user\":\"marker-turn\"}],\"answer\":null}";
+        var withNull = "{\"turns\":[{\"toolOutputs\":[{\"callId\":\"t1\",\"text\":\"a\\u0000b\"}]}]}";
+
+        assertThat(ledger.record(withContent(first, c1, start, 1, 0, null, firstBody))).isTrue();
+        // A repeated report leaves one entry.
+        assertThat(ledger.record(withContent(first, c1, start, 1, 0, null, firstBody))).isTrue();
+        assertThat(ledger.record(withContent(first, c2, start.plusSeconds(1), 1, 2, null, withNull)))
+                .isTrue();
+        // The answer was cut off, so the next call sends the same turns again.
+        assertThat(ledger.record(withContent(first, c3, start.plusSeconds(2), 1, 2, null, withNull)))
+                .isTrue();
+        assertThat(ledger.record(withContent(first, c4, start.plusSeconds(3), 1, 4, "content over the limit", null)))
+                .isTrue();
+        assertThat(jdbc.sql("select count(*) from agent_execution.model_call_content where run_id = ?")
+                        .param(first.runId().value())
+                        .query(Long.class)
+                        .single())
+                .isEqualTo(4);
+        assertThat(jdbc.sql("select content from agent_execution.model_call_content where call_id = ?")
+                        .param(c2)
+                        .query(byte[].class)
+                        .single())
+                .isEqualTo(withNull.getBytes(StandardCharsets.UTF_8));
+
+        awaitLeaseExpiry();
+        var second = claim(id);
+        assertThat(second.attempt()).isEqualTo(2);
+        var c5 = UUID.randomUUID();
+        var c6 = UUID.randomUUID();
+        assertThat(ledger.record(withContent(second, c6, start.plusSeconds(10), 2, 0, null, firstBody))).isTrue();
+        // The first attempt reports a call late, after the second has started.
+        assertThat(ledger.record(withContent(first, c5, start.plusSeconds(4), 1, 5, null, firstBody))).isTrue();
+
+        for (var token : List.of(operatorToken, auditorToken)) {
+            var read = transcript(token, first.runId());
+            assertThat(read.get("attempts")).hasSize(2);
+            var one = read.get("attempts").get(0);
+            var two = read.get("attempts").get(1);
+            assertThat(one.get("attempt").asInt()).isEqualTo(1);
+            assertThat(two.get("attempt").asInt()).isEqualTo(2);
+            assertThat(StreamSupport.stream(one.get("entries").spliterator(), false)
+                            .map(entry -> entry.get("callId").asString())
+                            .toList())
+                    .containsExactly(c1.toString(), c2.toString(), c3.toString(), c4.toString(), c5.toString());
+            assertThat(StreamSupport.stream(one.get("entries").spliterator(), false)
+                            .map(entry -> entry.get("firstTurn").asInt())
+                            .toList())
+                    .containsExactly(0, 2, 2, 4, 5);
+            assertThat(one.get("entries").get(1).get("content").get("turns").get(0).get("toolOutputs").get(0).get("text").asString())
+                    .isEqualTo("a\u0000b");
+            assertThat(one.get("entries").get(3).get("omitted").asString()).contains("limit");
+            assertThat(one.get("entries").get(3).get("content").isNull()).isTrue();
+            assertThat(one.get("entries").get(0).get("sha256").asString()).hasSize(64);
+            assertThat(two.get("entries")).hasSize(1);
+            assertThat(two.get("entries").get(0).get("callId").asString()).isEqualTo(c6.toString());
+        }
+        assertThat(reply(asUser(requesterToken).get().uri("/runs/{id}/transcript", first.runId().value()))
+                        .status())
+                .isEqualTo(403);
+        // Nothing about the content is in an event, nor in the usage.
+        assertThat(jdbc.sql("select count(*) from platform.outbox "
+                                + "where type = 'ModelUsageRecorded' and payload::text like '%marker-turn%'")
+                        .query(Long.class)
+                        .single())
+                .isZero();
+        assertThat(http.get().uri("/work-items/{id}/usage", id).retrieve().body(String.class))
+                .doesNotContain("marker-turn");
+        runs.finish(second.runId(), second.attempt(), new RunResult.Failed("stop here"));
+        awaitStatus(id, "BLOCKED");
+    }
+
+    @Test
+    void recordsAReportWithoutContentAsBefore() {
+        var id = submit("No content");
+        var run = claim(id);
+
+        assertThat(ledger.record(call(run, attempt("claude-opus-5-5", 1, "0.1")))).isTrue();
+
+        assertThat(transcript(operatorToken, run.runId()).get("attempts")).isEmpty();
+        assertThat(usage(id).total().calls()).isEqualTo(1);
+        runs.finish(run.runId(), run.attempt(), new RunResult.Failed("stop here"));
+        awaitStatus(id, "BLOCKED");
+    }
+
+    @Test
+    void deletesTranscriptsAfterTheRetentionAndKeepsUsageAndOpenWorkItems() {
+        var ended = submit("Ends");
+        var run = claim(ended);
+        var open = submit("Stays open");
+        var openRun = claim(open);
+        var body = "{\"turns\":[]}";
+        ledger.record(withContent(run, UUID.randomUUID(), Instant.now(), 1, 0, null, body));
+        ledger.record(withContent(openRun, UUID.randomUUID(), Instant.now(), 1, 0, null, body));
+        http.post().uri("/work-items/{id}/cancel", ended).retrieve().toBodilessEntity();
+        await().atMost(Duration.ofSeconds(20)).until(() -> jdbc.sql(
+                                "select count(*) from agent_execution.ended_work_item where work_item_id = ?")
+                        .param(ended)
+                        .query(Long.class)
+                        .single()
+                == 1);
+        var firstEnd = jdbc.sql("select ended_at from agent_execution.ended_work_item where work_item_id = ?")
+                .param(ended)
+                .query(java.sql.Timestamp.class)
+                .single();
+
+        // The event again: the first time stays.
+        commands.push(new RecordWorkItemEndCommand(new WorkItemId(ended)));
+        assertThat(jdbc.sql("select ended_at from agent_execution.ended_work_item where work_item_id = ?")
+                        .param(ended)
+                        .query(java.sql.Timestamp.class)
+                        .single())
+                .isEqualTo(firstEnd);
+
+        // Inside the retention.
+        setEnd(ended, Duration.ofDays(89));
+        commands.push(new DeleteExpiredTranscriptsCommand());
+        assertThat(transcript(operatorToken, run.runId()).get("attempts")).hasSize(1);
+
+        // Past it: unreadable at once, and deleted by the next pass.
+        setEnd(ended, Duration.ofDays(91));
+        assertThat(transcript(operatorToken, run.runId()).get("attempts")).isEmpty();
+        assertThat(storedContent(run)).isEqualTo(1);
+        // Content that arrives late, for a work item that ended long ago.
+        ledger.record(withContent(run, UUID.randomUUID(), Instant.now(), 1, 2, null, body));
+        commands.push(new DeleteExpiredTranscriptsCommand());
+        assertThat(storedContent(run)).isZero();
+
+        assertThat(usage(ended).total().calls()).isEqualTo(3 - 1);
+        assertThat(storedContent(openRun)).isEqualTo(1);
+        assertThat(transcript(operatorToken, openRun.runId()).get("attempts")).hasSize(1);
+        runs.finish(openRun.runId(), openRun.attempt(), new RunResult.Failed("stop here"));
+        awaitStatus(open, "BLOCKED");
+    }
+
+    private void setEnd(UUID workItem, Duration ago) {
+        jdbc.sql("update agent_execution.ended_work_item set ended_at = ? where work_item_id = ?")
+                .param(java.sql.Timestamp.from(Instant.now().minus(ago)))
+                .param(workItem)
+                .update();
+    }
+
+    private long storedContent(ClaimedRun run) {
+        return jdbc.sql("select count(*) from agent_execution.model_call_content where run_id = ?")
+                .param(run.runId().value())
+                .query(Long.class)
+                .single();
     }
 
     @Test

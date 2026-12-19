@@ -97,6 +97,33 @@ class RecordModelCallCommandHandlerTest {
         assertEquals(List.of(), ((ModelUsageRecordedEvent) stored.getFirst().getEvents().getFirst()).redactions());
     }
 
+    @Test
+    void keepsTheContentOnTheCallWithTheWorkItemOfTheRunAndOutOfTheEvent() {
+        run = run(RunStatus.RUNNING);
+        var content = new RecordModelCallCommand.Content(2, 3, null, "{\"turns\":[\"marker\"]}");
+
+        new RecordModelCallCommandHandler(new Runs(), new Calls())
+                .handle(new RecordModelCallCommand(
+                        UUID.randomUUID(), RUN, Instant.EPOCH, List.of(USAGE), List.of(), content));
+
+        var call = stored.getFirst();
+        assertEquals(WORK_ITEM, call.content().workItemId());
+        assertEquals(2, call.content().attempt());
+        assertEquals(3, call.content().firstTurn());
+        assertEquals("{\"turns\":[\"marker\"]}", call.content().body());
+        assertEquals(64, call.content().sha256().length());
+        assertFalse(call.getEvents().getFirst().toString().contains("marker"));
+    }
+
+    @Test
+    void aReportWithoutContentIsRecordedWithoutIt() {
+        run = run(RunStatus.RUNNING);
+
+        assertTrue(record(RUN));
+
+        assertEquals(null, stored.getFirst().content());
+    }
+
     private boolean record(RunId runId) {
         return new RecordModelCallCommandHandler(new Runs(), new Calls())
                 .handle(new RecordModelCallCommand(UUID.randomUUID(), runId, Instant.EPOCH, List.of(USAGE), List.of()))

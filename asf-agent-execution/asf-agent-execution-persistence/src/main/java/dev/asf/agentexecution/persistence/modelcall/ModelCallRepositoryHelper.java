@@ -35,6 +35,23 @@ interface ModelCallRepositoryHelper extends JpaRepository<ModelCallJPA, UUID> {
             long outputTokens,
             BigDecimal costUsd);
 
+    @Modifying
+    @Query(nativeQuery = true, value = """
+            insert into agent_execution.model_call_content (call_id, run_id, work_item_id, attempt, first_turn,
+                answered_at, sha256, content, omitted)
+            values (:callId, :runId, :workItemId, :attempt, :firstTurn, :answeredAt, :sha256, :content, :omitted)
+            on conflict (call_id) do nothing""")
+    void insertContent(
+            UUID callId,
+            UUID runId,
+            UUID workItemId,
+            int attempt,
+            int firstTurn,
+            Instant answeredAt,
+            String sha256,
+            byte[] content,
+            String omitted);
+
     /** A repeated redaction, from a conversation that was sent again, leaves one row. */
     @Modifying
     @Query(nativeQuery = true, value = """

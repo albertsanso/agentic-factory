@@ -52,6 +52,19 @@ public class ModelCallRepositoryJpa implements ModelCallRepository {
         for (var redaction : call.redactions()) {
             helper.insertRedaction(call.runId().value(), redaction.place(), redaction.kind());
         }
+        var content = call.content();
+        if (content != null) {
+            helper.insertContent(
+                    call.id(),
+                    call.runId().value(),
+                    content.workItemId().value(),
+                    content.attempt(),
+                    content.firstTurn(),
+                    call.answeredAt(),
+                    content.sha256(),
+                    content.bytes(),
+                    content.omitted());
+        }
         call.getEvents().stream().map(ModelCallRepositoryJpa::published).forEach(outbox::append);
     }
 

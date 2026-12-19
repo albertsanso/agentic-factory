@@ -72,11 +72,23 @@ public class UsageRecorder implements AutoCloseable {
 
     /** As above, and reports what was redacted from the new turns of the call. Never the values. */
     public BigDecimal record(RunId runId, List<TokenUsage> usages, List<ModelCallUsage.Redaction> redactions) {
+        return record(runId, usages, redactions, null);
+    }
+
+    /**
+     * As above, and queues what the call said, if the caller named an attempt ({@code content} is not null). The
+     * content is in the report and nowhere else: no log line holds it.
+     */
+    public BigDecimal record(
+            RunId runId,
+            List<TokenUsage> usages,
+            List<ModelCallUsage.Redaction> redactions,
+            ModelCallUsage.Content content) {
         var callId = UUID.randomUUID();
         var attempts = usages.stream().map(usage -> priced(runId, callId, usage)).toList();
         pending.incrementAndGet();
         waiting.merge(runId, 1, Integer::sum);
-        queue.add(Optional.of(new ModelCallUsage(callId, runId, clock.instant(), attempts, redactions)));
+        queue.add(Optional.of(new ModelCallUsage(callId, runId, clock.instant(), attempts, redactions, content)));
         return attempts.stream()
                 .map(ModelCallUsage.Attempt::costUsd)
                 .filter(Objects::nonNull)

@@ -17,15 +17,35 @@ public class RecordModelCallCommand extends DomainCommand {
     private final Instant answeredAt;
     private final List<ModelUsage> usages;
     private final List<Redaction> redactions;
+    private final Content content;
+
+    /** What the call said; {@code attempt} and {@code body} as in the report. */
+    public record Content(int attempt, int firstTurn, String omitted, String body) {}
 
     public RecordModelCallCommand(
-            UUID callId, RunId runId, Instant answeredAt, List<ModelUsage> usages, List<Redaction> redactions) {
+            UUID callId,
+            RunId runId,
+            Instant answeredAt,
+            List<ModelUsage> usages,
+            List<Redaction> redactions,
+            Content content) {
         super(ZonedDateTime.now(), UUID.randomUUID().toString());
         this.callId = callId;
         this.runId = runId;
         this.answeredAt = answeredAt;
         this.usages = usages;
         this.redactions = redactions;
+        this.content = content;
+    }
+
+    public RecordModelCallCommand(
+            UUID callId, RunId runId, Instant answeredAt, List<ModelUsage> usages, List<Redaction> redactions) {
+        this(callId, runId, answeredAt, usages, redactions, null);
+    }
+
+    /** Null if the report held no content. */
+    public Content content() {
+        return content;
     }
 
     public UUID callId() {

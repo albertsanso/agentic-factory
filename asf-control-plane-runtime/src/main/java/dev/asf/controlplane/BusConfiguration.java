@@ -19,7 +19,11 @@ import dev.asf.agentexecution.core.application.findruncost.FindRunCostQueryHandl
 import dev.asf.agentexecution.core.application.findstageresults.FindStageResultsQueryHandler;
 import dev.asf.agentexecution.core.application.findstartingchange.FindStartingChangeQueryHandler;
 import dev.asf.agentexecution.core.application.findtokengrant.FindTokenGrantQueryHandler;
+import dev.asf.agentexecution.core.application.deleteexpiredtranscripts.DeleteExpiredTranscriptsCommandHandler;
+import dev.asf.agentexecution.core.application.findtranscript.FindTranscriptQueryHandler;
 import dev.asf.agentexecution.core.application.findusage.FindUsageQueryHandler;
+import dev.asf.agentexecution.core.application.recordworkitemend.RecordWorkItemEndCommandHandler;
+import dev.asf.agentexecution.core.domain.port.TranscriptRepository;
 import dev.asf.agentexecution.core.application.findworkitemcost.FindWorkItemCostQueryHandler;
 import dev.asf.agentexecution.core.application.finishrun.FinishRunCommandHandler;
 import dev.asf.agentexecution.core.application.importchange.ImportChangeCommandHandler;
@@ -149,6 +153,8 @@ class BusConfiguration {
             RunRepository runs,
             RunTimeline timeline,
             ModelCallRepository modelCalls,
+            TranscriptRepository transcripts,
+            TranscriptRetention retention,
             ToolCallRepository toolCalls,
             AgentVersionRepository agentVersions,
             AgentPinRepository agentPins,
@@ -215,6 +221,8 @@ class BusConfiguration {
                 new OpenWorkspaceCommandHandler(runs),
                 new ImportChangeCommandHandler(runs, runArtifacts),
                 new RecordModelCallCommandHandler(runs, modelCalls),
+                new RecordWorkItemEndCommandHandler(transcripts, clock),
+                new DeleteExpiredTranscriptsCommandHandler(transcripts, clock, retention.value()),
                 new FinishRunCommandHandler(
                         runs, toolCalls, sandboxes, cleaner, agentVersions, runArtifacts, timeline, clock),
                 new AdmitToolCallCommandHandler(runs, toolCalls, clock),
@@ -246,6 +254,8 @@ class BusConfiguration {
             ArtifactTypeRepository artifactTypes,
             RunRepository runs,
             ModelCallRepository modelCalls,
+            TranscriptRepository transcripts,
+            TranscriptRetention retention,
             AgentVersionRepository agentVersions,
             AgentPinRepository agentPins,
             SandboxApi sandboxes,
@@ -279,6 +289,7 @@ class BusConfiguration {
                 new FindChangesQueryHandler(stageReports),
                 new FindStageResultsQueryHandler(runs, stageReports),
                 new FindUsageQueryHandler(modelCalls, agentPins),
+                new FindTranscriptQueryHandler(runs, transcripts, clock, retention.value()),
                 new FindRunCostQueryHandler(runs, modelCalls),
                 new FindWorkItemCostQueryHandler(modelCalls),
                 new FindCurrentWorkflowQueryHandler(catalogue, definitions),

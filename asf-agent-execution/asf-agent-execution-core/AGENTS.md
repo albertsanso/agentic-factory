@@ -10,6 +10,8 @@ The agent registry, and the `Run`, `ModelCall` and `ToolCall` aggregates with th
 - `AgentVersionRepository`, `AgentPinRepository`: outbound ports, in package `domain.port`
 - `Run`, `RunStatus`: aggregate root that owns the lifecycle of a run
 - `ModelCall`: aggregate root for one answered model call, with a `ModelUsage` per model that attempted it and the `Redaction`s (place and kind, once each) of its new turns
+- `ModelCallContent`: what a model call said (JSON bytes, attempt, position of its first turn, work item), or why it is missing; `ModelCall.content()` is null without one, and the event never holds it
+- `Transcript`: read model of a run, attempts with their entries; `TranscriptRepository`: outbound port that reads it, notes when work items ended and deletes expired content; `FindTranscriptQuery`, `RecordWorkItemEndCommand`, `DeleteExpiredTranscriptsCommand`: its way in
 - `ModelUsageRecordedEvent`: recorded by `ModelCall`
 - `ToolCall`: aggregate root for one tool call of an attempt, without any content; records `ToolInvokedEvent` when it is denied or finishes
 - `RunStartedEvent`, `RunCompletedEvent`, `RunFailedEvent`, `DefectsFoundEvent`: recorded by `Run`; in package `domain.event`
@@ -41,6 +43,7 @@ The agent registry, and the `Run`, `ModelCall` and `ToolCall` aggregates with th
 - The limit comes with the command, from the grant that the tool gateway got.
 - A result is stored only while its attempt runs. The handlers that end an attempt (`finish`, `claim`, `cancel`) delete its results; `SweepToolCallsCommand` removes what is left and records calls without an outcome as `UNKNOWN`.
 - A run that succeeded or found defects may carry a `RiskClaim`; a failed one claims nothing. The highest claim of a work item counts, also one of an earlier run.
+- Transcript content is written with its `ModelCall` in one transaction, so a repeated report leaves one entry. Reading leaves out content of work items that ended longer ago than the retention (the handlers get the retention and a clock), whether or not it was deleted; the first time a work item ended stays; blocked and paused work items have not ended, so their content stays.
 - `ModelCall` is not part of `Run`: usage is accepted whatever the state of the run, without its lock.
 - A run ends `SUCCEEDED`, `FAILED` or `DEFECTS_FOUND`. A run that found defects keeps its report and changes like one that succeeded.
 - On success or found defects the changes are read from the sandbox, never taken from the agent. A `REJECTED` collection fails the run; other sandbox errors leave the run open so it can be reported or claimed again.
