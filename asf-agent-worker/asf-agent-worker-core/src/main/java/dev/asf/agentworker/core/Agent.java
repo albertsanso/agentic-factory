@@ -166,7 +166,8 @@ public class Agent {
         String problem = null;
         for (int call = 0; call < limits.modelCalls(); call++) {
             var completion = complete(
-                    new CompletionRequest(run.runId(), system, List.copyOf(conversation), specs, outputSchema));
+                    new CompletionRequest(
+                            run.runId(), system, List.copyOf(conversation), specs, outputSchema, run.attempt()));
             switch (completion.outcome()) {
                 case REFUSED -> {
                     return new RunResult.Failed("The model declined the task");

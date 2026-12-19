@@ -8,11 +8,11 @@ Phases are those of the [technical overview](../docs/requirements/initial/techni
 
 | Change | Unblocks | Waits for |
 | --- | --- | --- |
-| [keep-agent-transcripts](changes/keep-agent-transcripts/proposal.md) | 4 | nothing |
+| [keep-agent-transcripts](changes/keep-agent-transcripts/proposal.md) | 5 | nothing |
 | [record-audit-trail](changes/record-audit-trail/proposal.md) | 3 | `keep-agent-transcripts` |
 | [package-deployment](changes/package-deployment/proposal.md) | 2 | nothing |
 | [clean-up-abandoned-sandboxes](changes/clean-up-abandoned-sandboxes/proposal.md) | 0 | nothing |
-| [compact-long-conversations](changes/compact-long-conversations/proposal.md) | 0 | nothing |
+| [compact-long-conversations](changes/compact-long-conversations/proposal.md) | 0 | `keep-agent-transcripts` |
 | [control-sandbox-egress](changes/control-sandbox-egress/proposal.md) | 0 | nothing |
 | [enforce-package-rules](changes/enforce-package-rules/proposal.md) | 0 | nothing |
 | [keep-changes-byte-exact](changes/keep-changes-byte-exact/proposal.md) | 0 | nothing |

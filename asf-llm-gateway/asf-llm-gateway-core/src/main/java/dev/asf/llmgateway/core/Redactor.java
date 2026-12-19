@@ -72,16 +72,92 @@ public class Redactor {
                 messages.add(message);
             }
         }
-        var redacted = new ModelRequest(request.runId(), system, messages, request.tools(), request.outputSchema());
+        var redacted = new ModelRequest(
+                request.runId(), system, messages, request.tools(), request.outputSchema(), request.attempt());
         return new Redacted(redacted, new Mapping(run.values), List.copyOf(redactions));
+    }
+
+    /** The text of an answer as the transcript holds it. */
+    public record AnswerCopy(String reasoning, String text, List<RequestedTool> toolCalls) {}
+
+    /**
+     * A copy of the answer for the transcript, with the secrets that the model wrote itself replaced: known values
+     * by their placeholder, new ones by {@code [redacted:<kind>:answer]}, in the reasoning, the text and every
+     * string of the arguments. Not the answer that the agent gets, which is left as it is.
+     */
+    public AnswerCopy redactAnswer(Mapping mapping, String reasoning, String text, List<RequestedTool> toolCalls) {
+        var known = new LinkedHashMap<>(mapping.valueToPlaceholder);
+        return new AnswerCopy(
+                answerString(reasoning, known),
+                answerString(text, known),
+                toolCalls.stream()
+                        .map(call -> {
+                            @SuppressWarnings("unchecked")
+                            var arguments = (Map<String, Object>) answerValue(call.arguments(), known);
+                            return new RequestedTool(call.id(), call.name(), arguments);
+                        })
+                        .toList());
+    }
+
+    private Object answerValue(Object value, Map<String, String> known) {
+        return switch (value) {
+            case String text -> answerString(text, known);
+            case Map<?, ?> map -> {
+                var copy = new LinkedHashMap<Object, Object>();
+                map.forEach((key, item) -> copy.put(key, answerValue(item, known)));
+                yield copy;
+            }
+            case List<?> list -> list.stream().map(item -> answerValue(item, known)).toList();
+            case null, default -> value;
+        };
+    }
+
+    private String answerString(String text, Map<String, String> known) {
+        if (text == null || text.isEmpty()) {
+            return text;
+        }
+        var out = new StringBuilder();
+        var matcher = RedactionRules.PLACEHOLDER.matcher(text);
+        int from = 0;
+        while (matcher.find()) {
+            out.append(answerSegment(text.substring(from, matcher.start()), known)).append(matcher.group());
+            from = matcher.end();
+        }
+        return out.append(answerSegment(text.substring(from), known)).toString();
+    }
+
+    private String answerSegment(String text, Map<String, String> known) {
+        if (text.isEmpty()) {
+            return text;
+        }
+        for (var match : rules.find(text)) {
+            var value = text.substring(match.start(), match.end());
+            known.putIfAbsent(value, "[redacted:" + match.kind() + ":answer]");
+        }
+        if (known.isEmpty()) {
+            return text;
+        }
+        var alternatives = known.keySet().stream()
+                .sorted(Comparator.comparingInt(String::length).reversed())
+                .map(Pattern::quote)
+                .toList();
+        var matcher = Pattern.compile(String.join("|", alternatives)).matcher(text);
+        var out = new StringBuilder();
+        while (matcher.find()) {
+            matcher.appendReplacement(out, Matcher.quoteReplacement(known.get(matcher.group())));
+        }
+        matcher.appendTail(out);
+        return out.toString();
     }
 
     /** The values behind the placeholders of one conversation. */
     public static final class Mapping {
 
         private final Map<String, String> byPlaceholder;
+        private final Map<String, String> valueToPlaceholder;
 
         private Mapping(Map<String, String> valueToPlaceholder) {
+            this.valueToPlaceholder = Map.copyOf(valueToPlaceholder);
             var reverse = new HashMap<String, String>();
             valueToPlaceholder.forEach((value, placeholder) -> reverse.put(placeholder, value));
             this.byPlaceholder = Map.copyOf(reverse);

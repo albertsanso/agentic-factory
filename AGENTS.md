@@ -68,7 +68,7 @@ Before you change a module, read its `AGENTS.md`, and its parent's. Claude Code 
 | [asf-platform](asf-platform/AGENTS.md) | Kernel types; outbox and event delivery; identities and access rules; observability |
 | [asf-project-workflow](asf-project-workflow/AGENTS.md) | Workflow definitions and their published versions |
 | [asf-work-management](asf-work-management/AGENTS.md) | Intents, work items and their lifecycle |
-| [asf-agent-execution](asf-agent-execution/AGENTS.md) | Agent versions and which work item uses which; runs: queue, leases, tokens, collected changes, model usage and cost, tool calls |
+| [asf-agent-execution](asf-agent-execution/AGENTS.md) | Agent versions and which work item uses which; runs: queue, leases, tokens, collected changes, model usage and cost, tool calls, transcripts |
 | [asf-knowledge](asf-knowledge/AGENTS.md) | Artifacts: the versioned reports and change sets that runs produce, and the schemas of their types |
 | [asf-governance](asf-governance/AGENTS.md) | Cost budgets of work items and runs; risk tiers of changes; gates and their decisions |
 | [asf-change-delivery](asf-change-delivery/AGENTS.md) | Pushing an approved change to a branch and opening a pull request |

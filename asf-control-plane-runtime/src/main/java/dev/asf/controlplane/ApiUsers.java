@@ -37,7 +37,8 @@ final class ApiUsers implements TokenAuthenticator, Approvers {
 
     enum Role {
         REQUESTER("requester"),
-        OPERATOR("operator");
+        OPERATOR("operator"),
+        AUDITOR("auditor");
 
         private final String id;
 
@@ -176,12 +177,16 @@ final class ApiUsers implements TokenAuthenticator, Approvers {
             }
         }
         if (role == null) {
-            throw invalid(where, named + " needs the role requester or operator");
+            throw invalid(where, named + " needs the role requester, operator or auditor");
         }
         if (!(entry.get("token-sha256") instanceof String hash) || !HASH.matcher(hash).matches()) {
             throw invalid(where, named + " needs a token-sha256 of 64 hexadecimal digits");
         }
-        return new User(name, role, HexFormat.of().parseHex(hash), approves(where, named, entry), github(where, named, entry));
+        var approves = approves(where, named, entry);
+        if (role == Role.AUDITOR && !approves.isEmpty()) {
+            throw invalid(where, named + " is an auditor, who reads and decides nothing, so it cannot have approves");
+        }
+        return new User(name, role, HexFormat.of().parseHex(hash), approves, github(where, named, entry));
     }
 
     private static String github(String where, String named, Map<?, ?> entry) {

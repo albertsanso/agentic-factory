@@ -193,4 +193,21 @@ class ApiUsersTest {
         assertThatThrownBy(() -> identities.addUser("dan", "requester", "Code Owner"))
                 .isInstanceOf(IllegalStateException.class);
     }
+
+    @Test
+    void readsTheRoleAuditorAndRefusesApprovesForIt() throws IOException {
+        var identities = Identities.in(directory);
+        var token = identities.addUser("erin", "auditor");
+        var users = ApiUsers.read(identities.users());
+
+        assertThat(users.authenticate(token).authorities()).containsExactly("ROLE_auditor");
+        assertThatThrownBy(() -> identities.addUser("gina", "auditor", "code-owner"))
+                .isInstanceOf(IllegalStateException.class);
+
+        var content = "users:\n" + user("heidi", "auditor", HASH) + "    approves: [code-owner]\n";
+        assertThatThrownBy(() -> ApiUsers.read(file(content)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("user 'heidi' (entry 1)")
+                .hasMessageContaining("auditor");
+    }
 }

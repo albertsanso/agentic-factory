@@ -6,11 +6,18 @@ The conversation of a run is gone when the run ends. Nobody can see why an agent
 
 ## What Changes
 
-- The LLM gateway records each model call after redaction: the turns that are new since the previous call, and the answer. It sends them with the usage it already reports per model call, and each call is stored as one immutable artifact. The transcript of an attempt is the ordered series of these.
-- A compaction of the conversation is recorded as its own entry, naming the earlier turns it replaced.
-- People who may see the work item's repository, and auditors, may read its transcripts. Nobody else may.
-- Transcripts are deleted a configured time after their work item ends.
+- The LLM gateway reports the content of each answered model call, after redaction, with the usage it already reports: the turns that are new since the last answer, and the answer. The transcript of an attempt is the ordered series of these.
+- The worker names the attempt with each model call, which the gateway does not know today.
+- The gateway asks the model for a summary of its reasoning, which the provider leaves out by default, and the transcript holds it.
+- Secrets that the model writes itself are replaced in the transcript, but not in the conversation.
+- Operators, and users with the new role `auditor`, may read transcripts. Nobody else may. An auditor reads all work and changes nothing.
+- Transcripts are deleted 90 days after their work item is done or cancelled; the time is configurable.
 - Tool-call records still hold no content; the content of tool calls is stored only in transcripts, under their access rules.
+
+Not in this change:
+
+- Access for people who may see the repository of a work item. The factory does not know yet who may see which repository, and requesters read all work. The change that introduces this can widen the access.
+- Entries for shortened conversations. `compact-long-conversations` adds them together with the shortening.
 
 ## Capabilities
 
@@ -21,15 +28,12 @@ The conversation of a run is gone when the run ends. Nobody can see why an agent
 ### Modified Capabilities
 
 - `tool-governance`: the content of tool calls reaches storage inside transcripts, under their access rules
+- `service-authentication`: API users can have the role auditor
 
 ## Impact
 
-- **Affected:** `CompleteConversationCommandHandler` and `UsageRecorder` in the LLM gateway; the control plane's model-call endpoint and its read rules in `SecurityConfiguration`; `asf-knowledge` (artifact).
+- **Affected:** `Agent` in the worker and `CompletionRequest` (attempt); `AnthropicModelProvider`, `Redactor`, `CompleteConversationCommandHandler` and `UsageRecorder` in the LLM gateway; `ModelCallUsage` and the storage of model calls in `asf-agent-execution`, with a new endpoint to read transcripts; `ApiUsers`, `SecurityConfiguration` and a scheduled deletion in the control plane; `scripts/identities.sh`. `asf-knowledge` is not affected: transcripts are not artifacts (see the design).
+- **Upgrade:** the control plane first, then the LLM gateway, then the workers.
 - **Roadmap phase:** 1
 - **Depends on:** `store-artifacts`, `redact-model-traffic`
 - **Depended on by:** `record-audit-trail`, `trace-agent-runs`
-
-## Open Questions
-
-- What is the default retention period after a work item ends?
-- What does a compaction entry hold, once `compact-long-conversations` is designed?

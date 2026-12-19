@@ -41,8 +41,15 @@ public class ModelCallController {
         var redactions = call.redactions().stream()
                 .map(redaction -> new Redaction(redaction.place(), redaction.kind()))
                 .toList();
-        var known = commands.push(
-                        new RecordModelCallCommand(callId, new RunId(id), call.answeredAt(), usages, redactions))
+        var content = call.content() == null
+                ? null
+                : new RecordModelCallCommand.Content(
+                        call.content().attempt(),
+                        call.content().firstTurn(),
+                        call.content().omitted(),
+                        call.content().body());
+        var known = commands.push(new RecordModelCallCommand(
+                                callId, new RunId(id), call.answeredAt(), usages, redactions, content))
                 .isSuccess();
         return ResponseEntity.status(known ? HttpStatus.NO_CONTENT : HttpStatus.NOT_FOUND).build();
     }

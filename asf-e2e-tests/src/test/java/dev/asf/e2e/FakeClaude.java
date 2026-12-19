@@ -61,10 +61,16 @@ class FakeClaude implements AutoCloseable {
         return "http://127.0.0.1:" + server.getAddress().getPort();
     }
 
+    /** Whether the request that is answered asks for summaries of the thinking, as the provider leaves them out otherwise. */
+    private static final ThreadLocal<Boolean> SUMMARIZED = ThreadLocal.withInitial(() -> false);
+
+    static final String REASONING = "I look at the task and decide what to do next";
+
     private void handle(HttpExchange exchange) throws IOException {
         try (exchange) {
             var request = json.readTree(exchange.getRequestBody());
             requests.add(request);
+            SUMMARIZED.set("summarized".equals(request.path("thinking").path("display").asString()));
             if (overloaded) {
                 respond(exchange, 529, "application/json", """
                         {"type": "error", "error": {"type": "overloaded_error", "message": "Overloaded"}}""");
@@ -336,6 +342,10 @@ class FakeClaude implements AutoCloseable {
                         "usage", Map.of("input_tokens", 10, "output_tokens", 1))))
                 + event("content_block_start", Map.of(
                         "index", 0, "content_block", Map.of("type", "thinking", "thinking", "", "signature", "")))
+                + (SUMMARIZED.get()
+                        ? event("content_block_delta", Map.of(
+                                "index", 0, "delta", Map.of("type", "thinking_delta", "thinking", REASONING)))
+                        : "")
                 + event("content_block_delta", Map.of(
                         "index", 0, "delta", Map.of("type", "signature_delta", "signature", SIGNATURE)))
                 + event("content_block_stop", Map.of("index", 0))

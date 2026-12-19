@@ -137,6 +137,67 @@ class DeliveryIT {
         assertThat(report).contains("[redacted:aws-access-key:").doesNotContain(INVENTED_KEY);
         // The redaction is stored with the tool call whose result held the key, and not its value.
         assertThat(redactions(item)).containsExactly("run_command aws-access-key");
+
+        // The transcripts of both agents: no key, the prompts, the reasoning, the tool calls and the final answer.
+        assertThat(coder.getFirst().path("thinking").path("display").asString()).isEqualTo("summarized");
+        var runs = runsOf(item);
+        assertThat(runs.keySet()).containsExactly("coder", "tester");
+        for (var run : runs.entrySet()) {
+            var transcript = awaitTranscript(run.getValue());
+            assertThat(transcript).doesNotContain(INVENTED_KEY).contains(FakeClaude.REASONING);
+            assertThat(transcript).contains("Redaction intent").contains("You are the " + (run.getKey().equals("coder") ? "Coder" : "Tester"));
+            assertThat(transcript).contains("\"outcome\":\"COMPLETED\"");
+        }
+        var coderTranscript = awaitTranscript(runs.get("coder"));
+        assertThat(coderTranscript).contains("run_command", "\"outcome\":\"TOOL_CALLS\"", "[redacted:aws-access-key:");
+        // Each tool call that the ledger recorded is in the transcript under its ID, with its result.
+        var ledger = toolCallIds(runs.get("coder"));
+        assertThat(ledger).isNotEmpty();
+        assertThat(ledger).allSatisfy(id -> assertThat(coderTranscript).contains("\"id\":\"" + id + "\"", "\"callId\":\"" + id + "\""));
+    }
+
+    /** The run of each agent role of the work item. */
+    private static Map<String, String> runsOf(String item) throws SQLException {
+        try (var connection = factory.database();
+                var statement = connection.prepareStatement("""
+                        select agent_role, id::text from agent_execution.run
+                        where work_item_id = ?::uuid order by requested_at""")) {
+            statement.setString(1, item);
+            try (var rows = statement.executeQuery()) {
+                var runs = new java.util.LinkedHashMap<String, String>();
+                while (rows.next()) {
+                    runs.put(rows.getString(1), rows.getString(2));
+                }
+                return runs;
+            }
+        }
+    }
+
+    /** The IDs of the calls that the tool gateway had recorded for a run. */
+    private static List<String> toolCallIds(String run) throws SQLException {
+        try (var connection = factory.database();
+                var statement = connection.prepareStatement(
+                        "select call_id from agent_execution.tool_call where run_id = ?::uuid and call_id is not null")) {
+            statement.setString(1, run);
+            try (var rows = statement.executeQuery()) {
+                var ids = new ArrayList<String>();
+                while (rows.next()) {
+                    ids.add(rows.getString(1));
+                }
+                return ids;
+            }
+        }
+    }
+
+    /** The transcript as an operator reads it, once the gateway has reported the last call of the run. */
+    private static String awaitTranscript(String run) {
+        var found = new java.util.concurrent.atomic.AtomicReference<String>();
+        await().atMost(Duration.ofSeconds(30)).untilAsserted(() -> {
+            var body = factory.api().get().uri("/runs/{id}/transcript", run).retrieve().body(String.class);
+            assertThat(body).contains("\"outcome\":\"COMPLETED\"");
+            found.set(body);
+        });
+        return found.get();
     }
 
     private static String coderReport(String item) throws SQLException {

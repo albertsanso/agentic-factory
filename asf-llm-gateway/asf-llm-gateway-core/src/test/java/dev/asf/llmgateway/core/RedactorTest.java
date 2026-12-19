@@ -244,4 +244,37 @@ class RedactorTest {
 
         assertTrue((System.nanoTime() - started) / 1_000_000 < 5_000);
     }
+
+    private static final String NEW_KEY = "AKIA" + "ABCDEFGHIJKLMNOP";
+
+    @Test
+    void redactsTheCopyOfAnAnswerKnownValuesByTheirPlaceholderAndNewOnesByTheAnswerPlaceholder() {
+        var out = redactor.redact(request(RUN, "sys", user("task"), tool("c1", "key=" + KEY)));
+        var placeholder = text(out.request().conversation().getLast()).substring("key=".length());
+        var original = List.of(new RequestedTool(
+                "t1", "edit", Map.of("old", KEY, "nested", List.of(Map.of("deep", "x " + NEW_KEY + " " + KEY)))));
+
+        var copy = redactor.redactAnswer(out.mapping(), "thinks " + KEY, "says " + NEW_KEY, original);
+
+        assertEquals("thinks " + placeholder, copy.reasoning());
+        assertEquals("says [redacted:aws-access-key:answer]", copy.text());
+        var arguments = copy.toolCalls().getFirst().arguments();
+        assertEquals(placeholder, arguments.get("old"));
+        assertEquals(
+                List.of(Map.of("deep", "x [redacted:aws-access-key:answer] " + placeholder)),
+                arguments.get("nested"));
+        // The answer that the agent gets is not touched.
+        assertEquals(KEY, original.getFirst().arguments().get("old"));
+        assertEquals(NEW_KEY, out.mapping().restore("[redacted:aws-access-key:answer]".replace("[redacted:aws-access-key:answer]", NEW_KEY)));
+    }
+
+    @Test
+    void redactingAnAnswerLeavesPlaceholdersAndNullsAlone() {
+        var out = redactor.redact(request(RUN, "sys", user("task")));
+
+        var copy = redactor.redactAnswer(out.mapping(), null, "see [redacted:email:abcd1234-1]", List.of());
+
+        assertEquals(null, copy.reasoning());
+        assertEquals("see [redacted:email:abcd1234-1]", copy.text());
+    }
 }

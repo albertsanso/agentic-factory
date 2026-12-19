@@ -1,6 +1,7 @@
 package dev.asf.llmgateway.adapter.anthropic;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -36,13 +37,15 @@ class AnthropicModelProviderTest {
     private volatile String body = "";
     /** Whether the connection closes before the announced length of the answer is reached. */
     private volatile boolean cut;
+    /** What the last request held. */
+    private volatile String sent = "";
 
     @BeforeEach
     void start() throws IOException {
         server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         server.createContext("/", exchange -> {
             try (exchange) {
-                exchange.getRequestBody().readAllBytes();
+                sent = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
                 var bytes = body.getBytes(StandardCharsets.UTF_8);
                 exchange.getResponseHeaders().set("Content-Type", status == 200 ? "text/event-stream" : "application/json");
                 exchange.sendResponseHeaders(status, bytes.length + (cut ? 100 : 0));
@@ -122,6 +125,57 @@ class AnthropicModelProviderTest {
                         new TokenUsage(REQUESTED, 10, 0, 0, 7, 3),
                         new TokenUsage("claude-opus-5", 12, 0, 9, 0, 20)),
                 complete().usages());
+    }
+
+    private static String thinking(int index, String summary) {
+        return event("content_block_start", ("\"index\": %d, \"content_block\": {\"type\": \"thinking\", \"thinking\": \"\","
+                        + " \"signature\": \"\"}").formatted(index))
+                + event("content_block_delta", "\"index\": %d, \"delta\": {\"type\": \"thinking_delta\", \"thinking\": \"%s\"}"
+                        .formatted(index, summary))
+                + event("content_block_delta", "\"index\": %d, \"delta\": {\"type\": \"signature_delta\", \"signature\": \"sig-%d\"}"
+                        .formatted(index, index))
+                + event("content_block_stop", "\"index\": %d".formatted(index));
+    }
+
+    @Test
+    void asksForSummarizedThinkingAndReturnsTheSummary() {
+        body = start("\"input_tokens\": 10, \"output_tokens\": 1")
+                + thinking(0, "I check the file first")
+                + block(1, "{\"type\": \"text\", \"text\": \"{}\"}")
+                + end("end_turn", "\"output_tokens\": 20");
+
+        var answer = complete();
+
+        assertTrue(sent.contains("\"thinking\""), sent);
+        assertTrue(sent.replace(" ", "").contains("\"display\":\"summarized\""), sent);
+        assertTrue(sent.replace(" ", "").contains("\"type\":\"adaptive\""), sent);
+        assertEquals("I check the file first", answer.reasoning());
+        // The block goes back to the model as it came, signature included.
+        assertTrue(answer.turn().contains("I check the file first"));
+        assertTrue(answer.turn().contains("sig-0"));
+    }
+
+    @Test
+    void anAnswerWithoutThinkingHasNoSummary() {
+        body = start("\"input_tokens\": 10, \"output_tokens\": 1") + text() + end("end_turn", "\"output_tokens\": 20");
+
+        assertEquals(null, complete().reasoning());
+    }
+
+    @Test
+    void leavesOutThinkingBeforeAFallback() {
+        body = start("\"input_tokens\": 10, \"output_tokens\": 1")
+                + thinking(0, "void thoughts")
+                + block(1, "{\"type\": \"fallback\", \"from\": {\"model\": \"claude-opus-5-5\"},"
+                        + " \"to\": {\"model\": \"claude-opus-5\"}}")
+                + thinking(2, "real thoughts")
+                + block(3, "{\"type\": \"text\", \"text\": \"{}\"}")
+                + end("end_turn", "\"output_tokens\": 20");
+
+        var answer = complete();
+
+        assertEquals("real thoughts", answer.reasoning());
+        assertFalse(answer.turn().contains("void thoughts"));
     }
 
     @Test

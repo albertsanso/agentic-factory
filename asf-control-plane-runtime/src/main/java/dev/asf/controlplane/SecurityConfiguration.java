@@ -52,6 +52,7 @@ class SecurityConfiguration {
         var llmGateway = ServiceCallers.authority(ServiceName.LLM_GATEWAY);
         var requester = ApiUsers.Role.REQUESTER.authority();
         var operator = ApiUsers.Role.OPERATOR.authority();
+        var auditor = ApiUsers.Role.AUDITOR.authority();
         return requests -> requests
                 // The processes of the factory.
                 .requestMatchers(HttpMethod.POST, "/runs/claim").hasAuthority(agentWorker)
@@ -83,7 +84,9 @@ class SecurityConfiguration {
                         "/work-items/*/gates",
                         "/gates",
                         "/gates/*")
-                .hasAnyAuthority(requester, operator)
+                .hasAnyAuthority(requester, operator, auditor)
+                // Content of conversations: operators and auditors only.
+                .requestMatchers(HttpMethod.GET, "/runs/*/transcript").hasAnyAuthority(operator, auditor)
                 .requestMatchers(
                         HttpMethod.POST,
                         "/work-items/*/answer",

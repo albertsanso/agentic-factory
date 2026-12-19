@@ -146,6 +146,26 @@ class RecoveryIT {
                 assertThat(item.path("status").asString()).isEqualTo("DONE");
                 var patch = http.get().uri("/work-items/{id}/changes", id).retrieve().body(String.class);
                 assertThat(patch).as("4: the change of intent-000").contains("+intent-000");
+
+                // The calls that were answered before the worker froze are in the transcript of the first
+                // attempt, those of the replacing attempt in its own.
+                var mapper = new tools.jackson.databind.json.JsonMapper();
+                var attempts = new java.util.concurrent.atomic.AtomicReference<JsonNode>();
+                await().atMost(Duration.ofSeconds(30)).untilAsserted(() -> {
+                    var transcript = mapper.readTree(
+                            http.get().uri("/runs/{id}/transcript", runId).retrieve().body(String.class));
+                    assertThat(transcript.path("attempts").size()).isGreaterThanOrEqualTo(2);
+                    attempts.set(transcript.path("attempts"));
+                });
+                var first = attempts.get().get(0);
+                var second = attempts.get().get(1);
+                assertThat(first.path("attempt").asInt()).isEqualTo(1);
+                assertThat(second.path("attempt").asInt()).isEqualTo(2);
+                assertThat(first.path("entries").size()).isGreaterThanOrEqualTo(2);
+                assertThat(first.path("entries").get(0).path("firstTurn").asInt()).isZero();
+                assertThat(second.path("entries").get(0).path("firstTurn").asInt()).isZero();
+                assertThat(second.path("entries").get(0).path("content").path("system").asString())
+                        .contains("You are the Coder agent");
             } finally {
                 lastAnswer.complete(null);
                 replacement.complete(null);
