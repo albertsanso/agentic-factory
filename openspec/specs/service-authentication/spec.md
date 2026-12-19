@@ -79,7 +79,7 @@ The system SHALL accept calls to the public API only with the token of a configu
 
 ### Requirement: API users have the rights of their role
 
-The system SHALL let requesters submit intents, read all work and answer, retry, pause, resume and cancel it. It SHALL let only operators also change budgets and list or replay failed events.
+The system SHALL let requesters submit intents, read all work and answer, retry, pause, resume and cancel it. It SHALL let only operators also change budgets and list or replay failed events. It SHALL let auditors read all work, and SHALL refuse them everything that changes it.
 
 #### Scenario: Requester raises a budget
 
@@ -95,6 +95,16 @@ The system SHALL let requesters submit intents, read all work and answer, retry,
 
 - **WHEN** a requester answers a blocked work item that another user submitted
 - **THEN** the answer is accepted
+
+#### Scenario: Auditor reads work
+
+- **WHEN** an auditor reads a work item, its changes or its cost
+- **THEN** they get it
+
+#### Scenario: Auditor acts on work
+
+- **WHEN** an auditor submits an intent, cancels a work item or changes a budget
+- **THEN** the request is refused and has no effect
 
 ### Requirement: Requesters are authenticated
 
@@ -135,7 +145,7 @@ The system SHALL NOT store API tokens in readable form, and SHALL NOT write toke
 
 ### Requirement: API users can have approver roles
 
-The system SHALL let the user configuration give any API user approver roles, in addition to the role requester or operator. Neither of these two SHALL include the right to decide a gate.
+The system SHALL let the user configuration give requesters and operators approver roles, in addition to their role. It SHALL NOT let an auditor have any. Neither of the roles requester and operator SHALL include the right to decide a gate.
 
 #### Scenario: Operator without an approver role
 
@@ -160,4 +170,9 @@ The system SHALL let the user configuration give any API user approver roles, in
 #### Scenario: Malformed approver role
 
 - **WHEN** the user configuration has an empty or malformed approver role
+- **THEN** the control plane stops with a message that names the entry
+
+#### Scenario: Auditor with an approver role
+
+- **WHEN** the user configuration gives an auditor an approver role
 - **THEN** the control plane stops with a message that names the entry
