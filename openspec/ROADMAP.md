@@ -8,67 +8,53 @@ Phases are those of the [technical overview](../docs/requirements/initial/techni
 
 | Change | Unblocks | Waits for |
 | --- | --- | --- |
-| [resume-blocked-work-items](changes/resume-blocked-work-items/proposal.md) | 24 | nothing |
-| [configure-workflows](changes/configure-workflows/proposal.md) | 22 | nothing |
-| [add-risk-gates](changes/add-risk-gates/proposal.md) | 21 | `configure-workflows`, `resume-blocked-work-items` |
-| [authenticate-services](changes/authenticate-services/proposal.md) | 20 | nothing |
-| [add-agent-registry](changes/add-agent-registry/proposal.md) | 14 | nothing |
-| [meter-model-usage](changes/meter-model-usage/proposal.md) | 13 | nothing |
-| [store-artifacts](changes/store-artifacts/proposal.md) | 11 | nothing |
-| [add-run-budgets](changes/add-run-budgets/proposal.md) | 7 | `meter-model-usage` |
-| [route-models-by-role](changes/route-models-by-role/proposal.md) | 7 | `add-agent-registry` |
-| [govern-tool-calls](changes/govern-tool-calls/proposal.md) | 6 | `authenticate-services` |
-| [loop-back-failed-verification](changes/loop-back-failed-verification/proposal.md) | 4 | `resume-blocked-work-items` |
-| [add-observability](changes/add-observability/proposal.md) | 3 | nothing |
-| [record-audit-trail](changes/record-audit-trail/proposal.md) | 3 | `add-agent-registry`, `add-risk-gates`, `govern-tool-calls`, `meter-model-usage` |
-| [package-deployment](changes/package-deployment/proposal.md) | 2 | `authenticate-services`, `add-observability` |
+| [redact-model-traffic](changes/redact-model-traffic/proposal.md) | 5 | nothing |
+| [keep-agent-transcripts](changes/keep-agent-transcripts/proposal.md) | 4 | `redact-model-traffic` |
+| [record-audit-trail](changes/record-audit-trail/proposal.md) | 3 | `keep-agent-transcripts` |
+| [package-deployment](changes/package-deployment/proposal.md) | 2 | nothing |
 | [clean-up-abandoned-sandboxes](changes/clean-up-abandoned-sandboxes/proposal.md) | 0 | nothing |
 | [compact-long-conversations](changes/compact-long-conversations/proposal.md) | 0 | nothing |
 | [control-sandbox-egress](changes/control-sandbox-egress/proposal.md) | 0 | nothing |
 | [enforce-package-rules](changes/enforce-package-rules/proposal.md) | 0 | nothing |
-| [harden-event-delivery](changes/harden-event-delivery/proposal.md) | 0 | nothing |
-| [keep-attempts-when-tools-are-down](changes/keep-attempts-when-tools-are-down/proposal.md) | 0 | nothing |
-| [redact-model-traffic](changes/redact-model-traffic/proposal.md) | 0 | nothing |
+| [keep-changes-byte-exact](changes/keep-changes-byte-exact/proposal.md) | 0 | nothing |
 | [retry-failed-sandbox-removal](changes/retry-failed-sandbox-removal/proposal.md) | 0 | nothing |
 | [stream-model-responses](changes/stream-model-responses/proposal.md) | 0 | nothing |
-| [validate-repository-on-intake](changes/validate-repository-on-intake/proposal.md) | 0 | nothing |
 
 ## Phase 2: Assistive lane
 
 | Change | Unblocks | Waits for |
 | --- | --- | --- |
-| [deliver-pull-requests](changes/deliver-pull-requests/proposal.md) | 9 | `add-risk-gates`, `authenticate-services` |
-| [add-review-agents](changes/add-review-agents/proposal.md) | 3 | `loop-back-failed-verification`, `store-artifacts` |
-| [evaluate-agents](changes/evaluate-agents/proposal.md) | 3 | `add-agent-registry`, `meter-model-usage` |
-| [connect-external-mcp-tools](changes/connect-external-mcp-tools/proposal.md) | 1 | `govern-tool-calls` |
+| [add-review-agents](changes/add-review-agents/proposal.md) | 3 | nothing |
+| [evaluate-agents](changes/evaluate-agents/proposal.md) | 3 | nothing |
+| [connect-external-mcp-tools](changes/connect-external-mcp-tools/proposal.md) | 1 | nothing |
 | [isolate-sandboxes-with-microvms](changes/isolate-sandboxes-with-microvms/proposal.md) | 1 | `package-deployment` |
-| [assist-on-pull-requests](changes/assist-on-pull-requests/proposal.md) | 0 | `deliver-pull-requests`, `add-review-agents` |
-| [build-context-packs](changes/build-context-packs/proposal.md) | 0 | `store-artifacts` |
-| [provide-preview-environments](changes/provide-preview-environments/proposal.md) | 0 | `deliver-pull-requests`, `isolate-sandboxes-with-microvms` |
+| [assist-on-pull-requests](changes/assist-on-pull-requests/proposal.md) | 0 | `add-review-agents` |
+| [build-context-packs](changes/build-context-packs/proposal.md) | 0 | nothing |
+| [provide-preview-environments](changes/provide-preview-environments/proposal.md) | 0 | `isolate-sandboxes-with-microvms` |
 
 ## Phase 3: Supervised delivery
 
 | Change | Unblocks | Waits for |
 | --- | --- | --- |
-| [add-web-portal](changes/add-web-portal/proposal.md) | 8 | `authenticate-services`, `add-risk-gates`, `resume-blocked-work-items`, `meter-model-usage` |
-| [manage-policies-as-code](changes/manage-policies-as-code/proposal.md) | 6 | `add-risk-gates` |
-| [specify-intents](changes/specify-intents/proposal.md) | 6 | `add-risk-gates`, `store-artifacts`, `route-models-by-role` |
-| [set-up-projects](changes/set-up-projects/proposal.md) | 5 | `configure-workflows`, `manage-policies-as-code`, `add-run-budgets`, `add-web-portal` |
-| [run-tasks-in-parallel](changes/run-tasks-in-parallel/proposal.md) | 4 | `specify-intents`, `configure-workflows` |
+| [add-web-portal](changes/add-web-portal/proposal.md) | 8 | nothing |
+| [manage-policies-as-code](changes/manage-policies-as-code/proposal.md) | 6 | nothing |
+| [specify-intents](changes/specify-intents/proposal.md) | 6 | nothing |
+| [set-up-projects](changes/set-up-projects/proposal.md) | 5 | `manage-policies-as-code`, `add-web-portal` |
+| [run-tasks-in-parallel](changes/run-tasks-in-parallel/proposal.md) | 4 | `specify-intents` |
 | [plan-iterations](changes/plan-iterations/proposal.md) | 2 | `set-up-projects`, `specify-intents`, `run-tasks-in-parallel`, `add-web-portal` |
-| [add-chat-notifications](changes/add-chat-notifications/proposal.md) | 1 | `add-risk-gates` |
-| [add-agent-console](changes/add-agent-console/proposal.md) | 0 | `add-web-portal`, `evaluate-agents`, `meter-model-usage`, `deliver-pull-requests` |
-| [add-factory-dashboard](changes/add-factory-dashboard/proposal.md) | 0 | `add-web-portal`, `set-up-projects`, `deliver-pull-requests`, `meter-model-usage`, `plan-iterations` |
+| [add-chat-notifications](changes/add-chat-notifications/proposal.md) | 1 | nothing |
+| [add-agent-console](changes/add-agent-console/proposal.md) | 0 | `add-web-portal`, `evaluate-agents` |
+| [add-factory-dashboard](changes/add-factory-dashboard/proposal.md) | 0 | `add-web-portal`, `set-up-projects`, `plan-iterations` |
 | [edit-workflow-definitions](changes/edit-workflow-definitions/proposal.md) | 0 | `set-up-projects`, `evaluate-agents`, `add-web-portal` |
-| [run-maintenance-campaigns](changes/run-maintenance-campaigns/proposal.md) | 0 | `deliver-pull-requests`, `set-up-projects`, `add-run-budgets` |
-| [sign-off-releases](changes/sign-off-releases/proposal.md) | 0 | `deliver-pull-requests`, `add-risk-gates`, `plan-iterations`, `record-audit-trail`, `add-web-portal` |
+| [run-maintenance-campaigns](changes/run-maintenance-campaigns/proposal.md) | 0 | `set-up-projects` |
+| [sign-off-releases](changes/sign-off-releases/proposal.md) | 0 | `plan-iterations`, `record-audit-trail`, `add-web-portal` |
 | [sync-issue-trackers](changes/sync-issue-trackers/proposal.md) | 0 | `specify-intents` |
-| [trace-agent-runs](changes/trace-agent-runs/proposal.md) | 0 | `add-web-portal`, `record-audit-trail`, `add-run-budgets` |
+| [trace-agent-runs](changes/trace-agent-runs/proposal.md) | 0 | `add-web-portal`, `record-audit-trail`, `keep-agent-transcripts` |
 
 ## Phase 4: Autonomous lanes and incidents
 
 | Change | Unblocks | Waits for |
 | --- | --- | --- |
-| [merge-low-risk-changes](changes/merge-low-risk-changes/proposal.md) | 0 | `deliver-pull-requests`, `evaluate-agents`, `add-review-agents`, `record-audit-trail` |
-| [modernise-legacy-code](changes/modernise-legacy-code/proposal.md) | 0 | `run-tasks-in-parallel`, `add-review-agents`, `deliver-pull-requests` |
-| [respond-to-incidents](changes/respond-to-incidents/proposal.md) | 0 | `deliver-pull-requests`, `connect-external-mcp-tools`, `add-chat-notifications` |
+| [merge-low-risk-changes](changes/merge-low-risk-changes/proposal.md) | 0 | `evaluate-agents`, `add-review-agents`, `record-audit-trail` |
+| [modernise-legacy-code](changes/modernise-legacy-code/proposal.md) | 0 | `run-tasks-in-parallel`, `add-review-agents` |
+| [respond-to-incidents](changes/respond-to-incidents/proposal.md) | 0 | `connect-external-mcp-tools`, `add-chat-notifications` |
