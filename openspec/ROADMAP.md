@@ -8,11 +8,10 @@ Phases are those of the [technical overview](../docs/requirements/initial/techni
 
 | Change | Unblocks | Waits for |
 | --- | --- | --- |
-| [keep-agent-transcripts](changes/keep-agent-transcripts/proposal.md) | 5 | nothing |
-| [record-audit-trail](changes/record-audit-trail/proposal.md) | 3 | `keep-agent-transcripts` |
+| [record-audit-trail](changes/record-audit-trail/proposal.md) | 3 | nothing |
 | [package-deployment](changes/package-deployment/proposal.md) | 2 | nothing |
 | [clean-up-abandoned-sandboxes](changes/clean-up-abandoned-sandboxes/proposal.md) | 0 | nothing |
-| [compact-long-conversations](changes/compact-long-conversations/proposal.md) | 0 | `keep-agent-transcripts` |
+| [compact-long-conversations](changes/compact-long-conversations/proposal.md) | 0 | nothing |
 | [control-sandbox-egress](changes/control-sandbox-egress/proposal.md) | 0 | nothing |
 | [enforce-package-rules](changes/enforce-package-rules/proposal.md) | 0 | nothing |
 | [keep-changes-byte-exact](changes/keep-changes-byte-exact/proposal.md) | 0 | nothing |
@@ -48,7 +47,7 @@ Phases are those of the [technical overview](../docs/requirements/initial/techni
 | [run-maintenance-campaigns](changes/run-maintenance-campaigns/proposal.md) | 0 | `set-up-projects` |
 | [sign-off-releases](changes/sign-off-releases/proposal.md) | 0 | `plan-iterations`, `record-audit-trail`, `add-web-portal` |
 | [sync-issue-trackers](changes/sync-issue-trackers/proposal.md) | 0 | `specify-intents` |
-| [trace-agent-runs](changes/trace-agent-runs/proposal.md) | 0 | `add-web-portal`, `record-audit-trail`, `keep-agent-transcripts` |
+| [trace-agent-runs](changes/trace-agent-runs/proposal.md) | 0 | `add-web-portal`, `record-audit-trail` |
 
 ## Phase 4: Autonomous lanes and incidents
 
