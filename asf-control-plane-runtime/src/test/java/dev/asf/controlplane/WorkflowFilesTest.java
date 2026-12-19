@@ -1,0 +1,171 @@
+package dev.asf.controlplane;
+
+import dev.asf.platform.kernel.RiskTier;
+import dev.asf.platform.kernel.WorkflowRef;
+import dev.asf.projectworkflow.core.DeclaredWorkflow;
+import dev.asf.projectworkflow.core.InvalidWorkflowException;
+import dev.asf.projectworkflow.core.domain.model.Gate;
+import dev.asf.projectworkflow.core.domain.model.Rework;
+import dev.asf.projectworkflow.core.domain.model.Stage;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.DriverManager;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+class WorkflowFilesTest {
+
+    private static final Path SHIPPED = Path.of("../config/workflows");
+
+    private static final String VALID = """
+            workflow: simple
+            version: 1.0.0
+            stages:
+              - id: implement
+                agent: coder
+              - id: test
+                agent: tester
+                rework:
+                  stage: implement
+                  max-rounds: 3
+            """;
+
+    @TempDir
+    Path directory;
+
+    /** So that the file and what work from before the upgrade follows are the same. */
+    @Test
+    void theShippedFileEqualsWhatTheSchemaStartsWith() throws Exception {
+        var shipped = WorkflowFiles.read(SHIPPED);
+
+        try (var postgres = new PostgreSQLContainer("postgres:17-alpine")) {
+            postgres.start();
+            Flyway.configure()
+                    .dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())
+                    .schemas("project_workflow")
+                    .locations("classpath:db/migration/project_workflow")
+                    .load()
+                    .migrate();
+            var stored = new ArrayList<Stage>();
+            try (var connection = DriverManager.getConnection(
+                            postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+                    var statement = connection.createStatement();
+                    var rows = statement.executeQuery("""
+                            select stage_id, agent_role, rework_stage, rework_max_rounds
+                            from project_workflow.workflow_stage
+                            where workflow_name = 'simple' and workflow_version = '1.0.0' order by position""")) {
+                while (rows.next()) {
+                    var target = rows.getString(3);
+                    stored.add(new Stage(
+                            rows.getString(1),
+                            rows.getString(2),
+                            target == null ? null : new Rework(target, rows.getInt(4))));
+                }
+            }
+
+            // Later versions are files of their own; the one that the schema starts with never changes.
+            assertThat(shipped)
+                    .contains(new DeclaredWorkflow("simple-1.0.0.yaml", "simple", "1.0.0", stored))
+                    .extracting(DeclaredWorkflow::version)
+                    .containsExactly("1.0.0", "1.1.0");
+        }
+    }
+
+    @Test
+    void readsOnlyYamlFiles() throws IOException {
+        Files.writeString(directory.resolve("a.yaml"), VALID);
+        Files.writeString(directory.resolve("notes.txt"), "not a workflow");
+
+        assertThat(WorkflowFiles.read(directory))
+                .extracting(DeclaredWorkflow::file, d -> new WorkflowRef(d.name(), d.version()))
+                .containsExactly(org.assertj.core.api.Assertions.tuple("a.yaml", new WorkflowRef("simple", "1.0.0")));
+    }
+
+    @Test
+    void refusesAnUnknownKey() {
+        assertRefused(VALID + "extends: base\n", "a.yaml: unknown setting 'extends'");
+        assertRefused(
+                VALID.replace("max-rounds: 3", "max-rounds: 3\n      from: implement"),
+                "a.yaml: Stage 'test': 'rework': unknown setting 'from'");
+    }
+
+    private static final String GATED = VALID + """
+                gate:
+                  return-to: implement
+                  approvers:
+                    code-owner: 2
+                    security: 3
+            """;
+
+    @Test
+    void readsAGate() throws IOException {
+        Files.writeString(directory.resolve("a.yaml"), GATED);
+
+        assertThat(WorkflowFiles.read(directory).getFirst().stages().getLast().gate())
+                .isEqualTo(new Gate("implement", Map.of("code-owner", new RiskTier(2), "security", new RiskTier(3))));
+    }
+
+    @Test
+    void refusesAMalformedGate() {
+        assertRefused(
+                VALID.replace("agent: coder", "agent: coder\n    gate: human"),
+                "a.yaml: Stage 'implement': 'gate' must be a list of keys and values");
+        assertRefused(
+                GATED.replace("return-to: implement", "return-to: implement\n      separate-duties: false"),
+                "a.yaml: Stage 'test': 'gate': unknown setting 'separate-duties'");
+        assertRefused(GATED.replace("      return-to: implement\n", ""), "'return-to' is missing");
+        assertRefused(GATED.replace("security: 3", "security: 4"), "'security' needs a tier from 0 to 3");
+        assertRefused(GATED.replace("security: 3", "security: high"), "'security' needs a tier from 0 to 3");
+        assertRefused(
+                GATED.replace("approvers:\n        code-owner: 2\n        security: 3", "approvers: [code-owner]"),
+                "'approvers' must be a list of keys and values");
+    }
+
+    @Test
+    void refusesAMissingKey() {
+        assertRefused(VALID.replace("version: 1.0.0\n", ""), "a.yaml: 'version' is missing");
+        assertRefused(VALID.replace("    agent: coder\n", ""), "a.yaml: Stage 'implement': 'agent' is missing");
+        assertRefused(VALID.replace("- id: implement\n    agent", "- agent"), "a.yaml: Stage 1: 'id' is missing");
+        assertRefused(
+                VALID.replace("      max-rounds: 3\n", ""),
+                "a.yaml: Stage 'test': 'rework': 'max-rounds' is missing");
+    }
+
+    @Test
+    void refusesAWrongType() {
+        assertRefused(VALID.replace("version: 1.0.0", "version: 1.0"), "a.yaml: 'version' must be a text");
+        assertRefused(
+                VALID.replace("max-rounds: 3", "max-rounds: three"),
+                "a.yaml: Stage 'test': 'max-rounds' must be a whole number");
+        assertRefused(VALID.replace("agent: coder", "agent: [coder]"), "Stage 'implement': 'agent' must be a text");
+        assertRefused("workflow: simple\nversion: 1.0.0\nstages: none\n", "a.yaml: 'stages' must be a list");
+        assertRefused(
+                "workflow: simple\nversion: 1.0.0\nstages:\n  - implement\n",
+                "a.yaml: Stage 1: the stage must be a list of keys and values");
+    }
+
+    @Test
+    void refusesAnEmptyOrBrokenFile() {
+        assertRefused("", "a.yaml: the file must be a list of keys and values");
+        assertRefused("# nothing\n", "a.yaml: the file must be a list of keys and values");
+        assertRefused("workflow: [", "a.yaml: ");
+        assertRefused(VALID + "version: 2.0.0\n", "a.yaml: ");
+    }
+
+    private void assertRefused(String content, String message) {
+        assertThatThrownBy(() -> {
+                    Files.writeString(directory.resolve("a.yaml"), content);
+                    WorkflowFiles.read(directory);
+                })
+                .isInstanceOf(InvalidWorkflowException.class)
+                .hasMessageContaining(message);
+    }
+}

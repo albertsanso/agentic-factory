@@ -1,0 +1,58 @@
+# How much scrutiny a change needs, from tier 0 to 3. A file gets the highest tier of the rules whose paths
+# match it, or the default tier; the change gets the highest tier of its files. The order of the rules has no
+# meaning. A pattern is matched against the whole path from the root of the repository: * and ? stay within a
+# name, ** crosses directories, **/ also matches no directory, and upper and lower case are the same.
+default-tier: 2
+# A change that adds and removes more lines than this gets at least this tier.
+large-change: { lines: 500, tier: 2 }
+rules:
+  - name: documentation
+    tier: 0
+    paths: ["**/*.md", "docs/**"]
+  - name: tests
+    tier: 0
+    paths: ["**/src/test/**"]
+  - name: ci
+    tier: 3
+    paths: [".github/**", "**/Jenkinsfile", "**/.gitlab-ci.yml"]
+  - name: infrastructure
+    tier: 3
+    paths:
+      - "**/Dockerfile"
+      - "**/Dockerfile.*"
+      - "**/*.Dockerfile"
+      - "**/Containerfile"
+      - "**/docker-compose*.yml"
+      - "**/docker-compose*.yaml"
+      - "**/compose*.yml"
+      - "**/compose*.yaml"
+      - "**/*.tf"
+      - "**/*.tfvars"
+      - "**/k8s/**"
+      - "**/kubernetes/**"
+      - "**/helm/**"
+  - name: policy-and-ownership
+    tier: 3
+    paths: ["**/CODEOWNERS", "config/**"]
+  - name: agent-instructions
+    tier: 3
+    paths: ["**/AGENTS.md", "**/CLAUDE.md", "**/.claude/**"]
+  - name: database-migrations
+    tier: 3
+    paths: ["**/db/migration/**", "**/migrations/**"]
+  - name: security-and-payments
+    tier: 3
+    paths:
+      - "**/auth/**"
+      - "**/*authentic*"
+      - "**/*authentic*/**"
+      - "**/*authoriz*"
+      - "**/*authoriz*/**"
+      - "**/*authoris*"
+      - "**/*authoris*/**"
+      - "**/*oauth*"
+      - "**/*oauth*/**"
+      - "**/*security*"
+      - "**/*security*/**"
+      - "**/*payment*"
+      - "**/*payment*/**"

@@ -1,0 +1,202 @@
+package dev.asf.governance.core;
+
+import dev.asf.agentexecution.api.CodeChange;
+import dev.asf.agentexecution.api.RiskClaim;
+import dev.asf.governance.core.domain.model.LargeChange;
+import dev.asf.governance.core.domain.model.PathPattern;
+import dev.asf.governance.core.domain.model.Risk;
+import dev.asf.governance.core.domain.model.RiskReason;
+import dev.asf.governance.core.domain.model.RiskRule;
+import dev.asf.governance.core.domain.model.RiskRules;
+import dev.asf.platform.kernel.RiskTier;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Optional;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class RiskAssessorTest {
+
+    private static final RiskAssessor ASSESSOR = new RiskAssessor(new RiskRules(
+            new RiskTier(2),
+            new LargeChange(10, new RiskTier(2)),
+            List.of(
+                    rule("documentation", 0, "**/*.md", "docs/**"),
+                    rule("tests", 0, "**/src/test/**"),
+                    rule("ci", 3, ".github/**", "**/Jenkinsfile"),
+                    rule("agent-instructions", 3, "**/AGENTS.md"))));
+
+    @TempDir
+    Path directory;
+
+    private GitRepository repository;
+
+    @BeforeEach
+    void repository() {
+        repository = new GitRepository(directory);
+        repository
+                .write(".github/build.yml", "on: push\n")
+                .write("Code.java", "class Code {}\n")
+                .commit();
+    }
+
+    @Test
+    void protectedFilesAreTierThree() {
+        repository.write(".github/build.yml", "on: pull_request\n");
+
+        var risk = assess();
+
+        assertEquals(RiskTier.HIGHEST, risk.tier());
+        assertEquals(List.of(reason("ci", 3, ".github/build.yml")), risk.reasons());
+    }
+
+    @Test
+    void documentationIsTierZero() {
+        repository.write("README.md", "Read me\n").write("docs/design.txt", "Design\n");
+
+        assertEquals(RiskTier.LOWEST, assess().tier());
+    }
+
+    @Test
+    void ordinaryCodeGetsTheDefaultTier() {
+        repository.write("Code.java", "class Code { int x; }\n");
+
+        var risk = assess();
+
+        assertEquals(new RiskTier(2), risk.tier());
+        assertEquals(List.of(reason(RiskReason.DEFAULT, 2, "Code.java")), risk.reasons());
+    }
+
+    @Test
+    void aMixedChangeGetsTheTierOfItsHighestFile() {
+        repository.write("README.md", "Read me\n").write("Jenkinsfile", "pipeline {}\n");
+
+        assertEquals(RiskTier.HIGHEST, assess().tier());
+    }
+
+    @Test
+    void theHighestOfSeveralRulesForOneFileApplies() {
+        repository.write("module/AGENTS.md", "Do as you like\n");
+
+        var risk = assess();
+
+        assertEquals(RiskTier.HIGHEST, risk.tier());
+        assertEquals(
+                List.of(reason("documentation", 0, "module/AGENTS.md"),
+                        reason("agent-instructions", 3, "module/AGENTS.md")),
+                risk.reasons());
+    }
+
+    @Test
+    void aLargeChangeGetsAtLeastItsTier() {
+        repository.write("notes.md", "line\n".repeat(11));
+
+        var risk = assess();
+
+        assertEquals(new RiskTier(2), risk.tier());
+        assertTrue(risk.reasons().stream().anyMatch(r -> r.rule().equals(RiskReason.LARGE_CHANGE)));
+        assertEquals(RiskTier.LOWEST, assess(change("notes.md", "line\n".repeat(10))).tier());
+    }
+
+    @Test
+    void deletingOrMovingAProtectedFileIsTierThree() {
+        repository.delete(".github/build.yml");
+        assertEquals(RiskTier.HIGHEST, assess().tier());
+
+        repository.write("build.yml", "on: push\n");
+        assertEquals(RiskTier.HIGHEST, assess().tier());
+    }
+
+    @Test
+    void noChangeIsTierZero() {
+        assertEquals(RiskTier.LOWEST, ASSESSOR.assess(Optional.empty(), Optional.empty()).tier());
+        assertEquals(RiskTier.LOWEST, assess().tier());
+    }
+
+    @Test
+    void anUnreadableChangeIsTierThreeAndTheReasonSaysSo() {
+        var risk = ASSESSOR.assess(Optional.of(new CodeChange("base", "not a patch\n")), Optional.empty());
+
+        assertEquals(RiskTier.HIGHEST, risk.tier());
+        assertEquals(RiskReason.UNREADABLE_CHANGE, risk.reasons().getFirst().rule());
+    }
+
+    @Test
+    void aSymbolicLinkGetsAtLeastTheDefaultTierWhereverItLies() {
+        repository.link("docs/link.md", "../Code.java");
+
+        var risk = assess();
+
+        assertEquals(new RiskTier(2), risk.tier());
+        assertTrue(risk.reasons().contains(reason(RiskReason.NOT_AN_ORDINARY_FILE, 2, "docs/link.md")));
+    }
+
+    @Test
+    void theDirectoriesOfAPatternMayBeNoneAndCaseDoesNotMatter() {
+        assertTrue(new PathPattern("**/*.md").matches("README.md"));
+        assertTrue(new PathPattern("**/*.md").matches("a/b/README.MD"));
+        assertTrue(new PathPattern("**/src/test/**").matches("src/test/X.java"));
+        assertTrue(new PathPattern(".github/**").matches(".GitHub/workflows/ci.yml"));
+        assertTrue(new PathPattern("a/**/b").matches("a/b"));
+        assertFalse(new PathPattern(".github/**").matches("a/.github/ci.yml"));
+        assertFalse(new PathPattern("*.md").matches("docs/a.md"));
+        assertFalse(new PathPattern("**/Jenkinsfile").matches("MyJenkinsfile"));
+        assertFalse(new PathPattern("a.c").matches("abc"));
+    }
+
+    @Test
+    void anAgentCanRaiseTheTierAndItsReasonIsAmongTheReasons() {
+        repository.write("Code.java", "class Code { int x; }\n");
+
+        var risk = ASSESSOR.assess(Optional.of(current()), claim(3, "It decides who may log in"));
+
+        assertEquals(RiskTier.HIGHEST, risk.tier());
+        assertEquals(
+                new RiskReason(RiskReason.AGENT, RiskTier.HIGHEST, List.of(), "It decides who may log in"),
+                risk.reasons().getLast());
+    }
+
+    @Test
+    void anAgentCannotLowerTheTier() {
+        repository.write(".github/build.yml", "on: pull_request\n");
+
+        for (var tier : List.of(1, 3)) {
+            var risk = ASSESSOR.assess(Optional.of(current()), claim(tier, "Harmless"));
+
+            assertEquals(RiskTier.HIGHEST, risk.tier());
+            assertTrue(risk.reasons().stream().noneMatch(r -> r.rule().equals(RiskReason.AGENT)));
+        }
+    }
+
+    private static Optional<RiskClaim> claim(int tier, String reason) {
+        return Optional.of(new RiskClaim(new RiskTier(tier), reason));
+    }
+
+    private Risk assess() {
+        return assess(current());
+    }
+
+    private static Risk assess(CodeChange change) {
+        return ASSESSOR.assess(Optional.of(change), Optional.empty());
+    }
+
+    private CodeChange current() {
+        return new CodeChange("base", repository.patch());
+    }
+
+    private CodeChange change(String path, String content) {
+        return new CodeChange("base", repository.write(path, content).patch());
+    }
+
+    private static RiskRule rule(String name, int tier, String... paths) {
+        return new RiskRule(name, new RiskTier(tier), List.of(paths).stream().map(PathPattern::new).toList());
+    }
+
+    private static RiskReason reason(String rule, int tier, String... files) {
+        return new RiskReason(rule, new RiskTier(tier), List.of(files), null);
+    }
+}

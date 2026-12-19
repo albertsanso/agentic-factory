@@ -1,6 +1,0 @@
-# Enforced by the tool gateway. A tool that is not listed does not exist for this agent.
-tools:
-  - read_file
-  - write_file
-  - edit_file
-  - run_command

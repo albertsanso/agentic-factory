@@ -6,23 +6,50 @@ Spring Boot process, port 8080: all authoritative state and the orchestrator.
 
 - `ControlPlaneApplication`
 - `BusConfiguration`: registers every command and query handler
-- `ContextConfiguration`: the `api` implementations that contexts use
-- `OrchestratorConfiguration`: the workflow definition and event subscriptions
-- `PlatformConfiguration`: clock, outbox relay, JPA scanning, one Flyway history per schema
+- `ContextConfiguration`: the `api` implementations that contexts use, and the identity with which the process calls the execution process
+- `OrchestratorConfiguration`: the delivery workflow and event subscriptions
+- `ArtifactTypeConfiguration`, `ArtifactTypeFiles`: read `config/artifact-types` (`ASF_ARTIFACT_TYPES_DIR`), `<type>/<version>.json`, one JSON Schema per version of a type; published before the agents, which name them with `produces`
+- `AgentConfiguration`, `AgentFiles`: read `config/agents` (`ASF_AGENTS_DIR`), one folder per role and version, into the `AgentCatalogue`
+- `PricedModelsFile`: the model names of the price list (`ASF_MODEL_PRICES_FILE`); an agent version that names another model stops the start
+- `WorkflowConfiguration`, `WorkflowFiles`: read `config/workflows`, whose roles must have an agent version, and publish new agent versions and then workflow versions; warn about approver roles that no user has
+- `RiskConfiguration`, `RiskFile`: read and check `config/risk.yaml` (`ASF_RISK_FILE`)
+- `SecurityConfiguration`: which service and which role of user may do what
+- `ApiUsers`: reads and checks `ASF_USERS_FILE` (also the optional `github` login of a user), knows the holder of an API token and implements `Approvers`
+- `RunSpans`: implements `RunTimeline`, writing the run and attempt spans and opening those of claim and report
+- `PullRequestPoller`: the scheduler that checks every followed pull request every `ASF_GITHUB_POLL_INTERVAL`, one command each, and goes on when one fails
+- `DeliveryConfiguration`: reads `github`, `base` and `checks` of `config/repositories.yaml` and the GitHub App settings, builds `SourceHost` and `Workspace`, or a refusing host when no repository has `github`
+- `ToolCallSweep`: pushes `SweepToolCallsCommand` every `asf.tool-calls.sweep-interval` (1m); zero or less stops the start
+- `PlatformConfiguration`: clock, outbox relay, failed events and cleanup with their schedules, JPA scanning, one Flyway history per schema
 
 ## Rules
 
-- Wiring only, no logic.
+- `PlatformConfiguration` registers `FactoryMetrics`, which looks up costs on a thread of its own.
+- Wiring only, no logic, apart from reading the configuration files above.
+- Health is on `ASF_MANAGEMENT_PORT` (9080) without a token (`asf-platform-observability`); ready once started and while the database answers. Tests open no management port unless they set one (`src/test/resources/config/application.yaml`).
+- It signs its calls with the private key in `ASF_SERVICE_KEY_FILE` (`.asf/keys/control-plane.key`) and does not start without it.
+- It checks every caller: services by the public keys in `ASF_SERVICE_PUBLIC_KEYS_DIR` (`.asf/public-keys`: `agent-worker.pub`, `tool-gateway.pub`, `llm-gateway.pub`), users by `ASF_USERS_FILE` (`.asf/users.yaml`). It does not start with a missing or invalid one.
+- Gate endpoints are open to both roles of user; governance asks `Approvers` who may decide which gate.
+- A new endpoint needs a rule in `SecurityConfiguration` and in the table of `FirstSliceTest`; without one it answers 403.
 - A handler that is missing in `BusConfiguration` shows up as a `NullPointerException` when its message is pushed.
+- With `github` on a repository and no valid `ASF_GITHUB_APP_ID` and `ASF_GITHUB_APP_KEY_FILE`, it does not start; the message names the repository and the setting. The key file is read only here.
+- A `DeliveryRequestedEvent` is handled by a subscription that pushes `DeliverChangeCommand` and throws on failure, so that the outbox repeats it.
+- `ASF_GITHUB_POLL_INTERVAL` under 30 seconds, and a `checks` that is not a list of names, stop the start and name the setting. `ASF_FEEDBACK_MAX_CHARS` limits one round of feedback.
 - A new database schema must be added to the list in `PlatformConfiguration`.
+- With a missing or invalid risk file it does not start, and the message names the file and the rule.
 - Keep `spring.jpa.open-in-view` off: repositories rely on loading fresh state after they lock a row.
 - A new event handler needs a `Subscription` bean.
+- Handlers that use another context take its `api` interface with `@Lazy`, as its adapter needs the buses.
+- The `knowledge` schema is migrated after `agent_execution`, in that order in `PlatformConfiguration`: its `V2` copies what runs produced before artifacts into artifacts, and `scripts/backfill-artifacts.sql` is the same SQL, for an operator after a rollback (a test keeps them equal).
+- Artifact types, then agent versions, then workflows are published in a `SmartInitializingSingleton`, so before the web server, the outbox relay and DBOS start. With a wrong agent or workflow definition the process does not start.
+- An attempt limit, retry delay, retention or cleanup interval under `asf.outbox` that is not above zero also stops the start.
+- The cleanup runs at a fixed rate, so on a thread of its own: with a fixed delay it would hold up the relay.
+- `ASF_WORK_ITEM_BUDGET_USD` and `ASF_RUN_BUDGET_USD` set the default budgets; with one that is not above zero the process does not start.
 
 ## Dependencies
 
-- Uses: `asf-work-management-adapter-api`, `asf-agent-execution-adapter-api`, `asf-work-management-persistence`, `asf-work-management-rest-api`, `asf-agent-execution-persistence`, `asf-agent-execution-rest-api`, `asf-execution-client`, `asf-orchestrator-dbos`, `asf-agent-execution-client` (test)
+- Uses: `asf-project-workflow-adapter-api`, `asf-project-workflow-persistence`, `asf-work-management-adapter-api`, `asf-agent-execution-adapter-api`, `asf-work-management-persistence`, `asf-work-management-rest-api`, `asf-agent-execution-persistence`, `asf-agent-execution-rest-api`, `asf-execution-client`, `asf-knowledge-persistence`, `asf-knowledge-adapter-api`, `asf-governance-persistence`, `asf-governance-rest-api`, `asf-governance-adapter-api`, `asf-change-delivery-persistence`, `asf-change-delivery-rest-api`, `asf-change-delivery-adapter-api`, `asf-change-delivery-adapter-github`, `asf-orchestrator-dbos`, `asf-platform-messaging-rest-api`, `asf-platform-security`, `asf-platform-web`, `asf-platform-observability`, `asf-agent-execution-client` (test), `asf-governance-client` (test)
 - Used by: `asf-e2e-tests` (test)
 
 ## Tests
 
-`./mvnw test -pl asf-control-plane-runtime -am` (`FirstSliceTest`: the test plays the agent worker over HTTP, with PostgreSQL in Testcontainers).
+`./mvnw test -pl asf-control-plane-runtime -am` (`FirstSliceTest`: the test plays the agent worker over HTTP; `WorkflowFilesTest`; `AgentFilesTest`, which also reads the example of the README and the price list; `AgentPinMigrationTest`; `ArtifactTypePublicationTest`, `AgentProducesTest`, `ArtifactTypeFilesTest`, `ArtifactPersistenceTest` and `ArtifactMigrationTest`; `RiskFileTest`; `WorkflowPublicationTest`, `AgentPublicationTest`, `OutboxSettingsTest` and `IdentityTest`: starts that must fail; `ApiUsersTest`; `DeliverySettingsTest`: starts that must fail, and a start without the App; `DeliveryTargetsTest`: the checks of a repository; `OlderReleasesTest`: reading what processes of an older release send; all but the last with PostgreSQL in Testcontainers).

@@ -5,6 +5,7 @@ HTTP side of `SandboxApi`.
 ## Contents
 
 - `SandboxController`: `/sandboxes`
+- `RepositoryController`: `GET /repositories`, names only
 
 ## Rules
 

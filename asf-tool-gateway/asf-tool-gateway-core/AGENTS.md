@@ -1,27 +1,33 @@
 # asf-tool-gateway-core
 
-Tool registry, role policy and call logging.
+Tool registry, the policy of a run, and the way of each call through the ledger.
 
 ## Contents
 
-- Package `domain.model`: `ToolDefinition`, `ToolPolicy`, `ToolResult` (entities and value objects)
+- Package `domain.model`: `ArgumentRule`, `GlobPattern`, `ToolDefinition`, `ToolPolicy`, `ToolResult` (entities and value objects)
 - `CallToolCommand`, `ListToolsQuery`, `MayUseToolQuery`: the way in, each with its handler; each pair in its own `application.<use case>` package
-- `ToolGateway`: checks, calls and logs; used only by the handlers
+- `ToolGateway`: checks, has the call admitted, calls, reports and marks the output; used only by the handlers
+- `CanonicalJson`: arguments with sorted keys, for their digest
 - `Tool`: outbound port, in package `domain.port`
-- `ToolDefinition`, `ToolResult`
-- `ToolPolicy`: allow-list of tools per role
+- `ToolPolicy`: of one run, as its `RunGrant` says: the allow-list of tools, the calls that an attempt may make and the rules on arguments
 
 ## Rules
 
 - A new handler must be registered in `ToolGatewayApplication`.
-- A role may use only listed tools; a policy that names an unknown tool fails at startup.
+- A run may use only the tools of its grant; the gateway has no agent settings of its own.
+- `ToolGateway` is given the catalogue (`ToolCatalogue`, by the runtime, as the core does not depend on its own `-api`) and does not start if its tools differ from it in a name or an argument. Definitions are checked against the same catalogue when the control plane publishes them.
+- No tool runs before `ToolCallLedger.admit` answered `ADMITTED`. If admit throws, the call throws. The gateway also asks for a call that it denies itself, so that it is recorded and counted.
+- Reporting the end of a call is tried three times and never fails the call: the tool has run.
+- What a tool says, errors and replayed results included, is wrapped in `<tool-output-{nonce}>` with 128 random bits per call. What the gateway says itself is not wrapped. The prompts of the agents say what the marker means.
+- A rule matches the value as given and as a path relative to `/workspace/repo`. It does not protect files from `run_command`; risk tiers do.
+- The reason of a denial names the rule, never the value: it is recorded.
 - Return `ToolResult.error` for mistakes the agent can correct. Throw only when the run cannot continue.
 
 ## Dependencies
 
 - Uses: `asf-agent-execution-api`, `commons-core`
-- Used by: `asf-tool-gateway-adapter-sandbox`, `asf-tool-gateway-mcp-server`
+- Used by: `asf-tool-gateway-adapter-sandbox`, `asf-tool-gateway-mcp-server`, `asf-tool-gateway-runtime`
 
 ## Tests
 
-`./mvnw test -pl asf-tool-gateway/asf-tool-gateway-core -am` (`ToolGatewayTest`).
+`./mvnw test -pl asf-tool-gateway/asf-tool-gateway-core -am` (`ToolGatewayTest`, with a fake ledger).

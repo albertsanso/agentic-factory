@@ -24,4 +24,4 @@ None.
 
 - **Affected:** `asf-work-management-core` (intake), `asf-work-management-adapter-classifier`, `config/agents/`.
 - **Roadmap phase:** 3
-- **Depends on:** `add-risk-gates`, `store-artifacts`, `route-models-by-role`
+- **Depends on:** `add-risk-gates`, `store-artifacts`, `add-agent-registry`

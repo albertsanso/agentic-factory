@@ -27,6 +27,9 @@ class RunJPA {
     @Column(name = "agent_role", nullable = false)
     String agentRole;
 
+    @Column(name = "agent_version", nullable = false)
+    String agentVersion;
+
     @Column(name = "repository", nullable = false)
     String repository;
 
@@ -49,6 +52,9 @@ class RunJPA {
     @Column(name = "workspace_opened", nullable = false)
     boolean workspaceOpened;
 
+    @Column(name = "claimed_at")
+    Instant claimedAt;
+
     /** The summary of a run that succeeded, or why it failed. */
     @Column(name = "result")
     String result;
@@ -56,13 +62,19 @@ class RunJPA {
     @Column(name = "output")
     String output;
 
+    @Column(name = "risk_tier")
+    Integer riskTier;
+
+    @Column(name = "risk_reason")
+    String riskReason;
+
     @Column(name = "base_commit")
     String baseCommit;
 
     @Column(name = "patch")
     String patch;
 
-    /** Only orders the queue, so the database sets it and the domain does not know it. */
+    /** Orders the queue. The database sets it, so the domain only reads it. */
     @Column(name = "requested_at", nullable = false, insertable = false, updatable = false)
     Instant requestedAt;
 }

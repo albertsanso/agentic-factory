@@ -24,11 +24,35 @@ jobs:
 
       - uses: ./.github/actions/prepare-tests
 
+      # A change that adds dependencies downloads them from Maven Central, which limits downloads: the cache of
+      # its branch is not visible to its pull request. Each attempt keeps what the earlier ones downloaded, and
+      # no test runs before everything is there.
+      - name: Download dependencies
+        shell: bash
+        run: |
+          for attempt in 1 2 3 4 5; do
+            ./mvnw -B -ntp -U verify -Dmaven.test.skip.exec=true && break
+            if [ "$attempt" = 5 ]; then
+              echo "::error::Could not download the dependencies"
+              exit 1
+            fi
+            sleep $((attempt * 60))
+          done
+
       - name: Build and test
         run: ./mvnw -B -ntp verify
 
+      # The processes of an end-to-end test that hung outlive the cancelled build. On SIGQUIT each writes the stack of
+      # its threads to its log, which shows where it is stuck.
+      - name: Dump threads
+        if: cancelled()
+        run: |
+          pkill -QUIT -f 'asf-[a-z-]+-runtime-.*\.jar' || true
+          sleep 2
+
+      # A job that runs past its time limit is cancelled, not failed; its logs are what show where it hung.
       - name: Upload logs
-        if: failure()
+        if: failure() || cancelled()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: logs

@@ -1,0 +1,69 @@
+# Spec Delta
+
+## Purpose
+
+Lets agents correct each other's defects without human help, within a fixed limit.
+
+## ADDED Requirements
+
+### Requirement: Failed verification returns to implementation
+
+The system SHALL start the implementation stage again with the findings when verification finds defects in the change, and SHALL verify the result again. It SHALL keep the changes of the verification, so that tests which show a defect reach the next runs.
+
+#### Scenario: Defect found
+
+- **WHEN** the Tester reports a defect in the change
+- **THEN** the Coder runs again with the findings and the current changes, including the tests that the Tester added
+
+#### Scenario: Defect corrected
+
+- **WHEN** the Coder finishes a rework round
+- **THEN** the Tester runs again with its earlier findings and the new changes, and the work item is done if it finds no defect
+
+#### Scenario: Tester cannot work
+
+- **WHEN** the Tester reports that it cannot do its job
+- **THEN** the work item is blocked and the Coder does not run
+
+#### Scenario: Defects without findings
+
+- **WHEN** an agent reports defects but names none
+- **THEN** its answer is not accepted, and it is asked again as for any other unusable answer
+
+#### Scenario: Stage that has nothing to return to
+
+- **WHEN** an agent reports defects in a stage for which the workflow definition names no stage to return to
+- **THEN** the work item is blocked with the findings
+
+### Requirement: Rework rounds are limited
+
+The system SHALL limit the number of rework rounds to the maximum in the workflow definition. One round is one return to implementation. Rounds SHALL be counted from the start of the work item, or from the last time a person answered or retried it.
+
+#### Scenario: Rounds used up
+
+- **WHEN** verification still finds defects after the last allowed round
+- **THEN** the work item is blocked with the open findings
+
+#### Scenario: Person continues
+
+- **WHEN** a person answers or retries a work item whose rounds are used up
+- **THEN** verification runs again, and if it still finds defects, the Coder runs again with the findings and the answer, for up to the full number of rounds
+
+#### Scenario: Repeated event
+
+- **WHEN** the same report of defects is processed more than once
+- **THEN** the Coder runs once for it, and it counts as one round
+
+### Requirement: People can intervene in the loop
+
+The system SHALL apply pausing and cancelling to rework rounds as to any other stage.
+
+#### Scenario: Defect found during a pause
+
+- **WHEN** the Tester reports a defect while the work item is paused
+- **THEN** the Coder does not run until a person resumes the work item, and then runs with the findings
+
+#### Scenario: Defect found after a cancel
+
+- **WHEN** a work item is cancelled before the report of a defect is processed
+- **THEN** the Coder does not run and the work item stays cancelled

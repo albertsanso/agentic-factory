@@ -4,8 +4,8 @@ Contract of the sandboxes.
 
 ## Contents
 
-- `SandboxApi`: create, run, changes, destroy
-- `SandboxSpec`, `SandboxId`, `Command`, `CommandResult`, `ChangeSet`
+- `SandboxApi`: create, run, changes, destroy, repositories
+- `SandboxSpec`, `SandboxId`, `Command`, `CommandResult`, `ChangeSet` (with `threeWay` when it is a starting point that may conflict; missing, as from an older release, it is `false`)
 - `SandboxException`: `REJECTED`, `LOST`, `UNAVAILABLE`
 
 ## Rules
@@ -16,7 +16,7 @@ Contract of the sandboxes.
 ## Dependencies
 
 - Uses: `asf-platform-kernel`
-- Used by: `asf-agent-execution-core`, `asf-execution-client`, `asf-execution-rest-api`, `asf-tool-gateway-adapter-sandbox`
+- Used by: `asf-agent-execution-core`, `asf-work-management-core`, `asf-execution-client`, `asf-execution-rest-api`, `asf-tool-gateway-adapter-sandbox`
 
 ## Tests
 

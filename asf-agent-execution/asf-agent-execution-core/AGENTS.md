@@ -1,32 +1,59 @@
 # asf-agent-execution-core
 
-The `Run` aggregate and its use cases: leases, attempts, tokens and collecting changes.
+The agent registry, and the `Run`, `ModelCall` and `ToolCall` aggregates with their use cases: leases, attempts, tokens, collecting changes, usage and tool calls.
 
 ## Contents
 
-- Package `domain.model`: `Run`, `RunChanges`, `RunOutcome`, `RunStatus`, `RunTask`, `StageReport` (entities and value objects)
+- Package `domain.model`: `AgentPin`, `AgentRule`, `AgentVersion`, `AgentVersionNumber`, `ContentDigest`, `ModelCall`, `ModelUsage`, `Run`, `RunChanges`, `RunOutcome`, `RunStatus`, `RunTask`, `StageReport`, `ToolCall`, `ToolCallDecision`, `ToolCallOutcome`, `UsageLine` (entities and value objects)
+- `AgentCatalogue`: checks the definitions that the folders declare (`DeclaredAgent`) and says which version of a role is the highest; `InvalidAgentException` names the folder
+- `PublishAgentVersionsCommand`, `FindRunModelQuery`: further ways in, each in its own `application.<use case>` package
+- `AgentVersionRepository`, `AgentPinRepository`: outbound ports, in package `domain.port`
 - `Run`, `RunStatus`: aggregate root that owns the lifecycle of a run
-- `RunStartedEvent`, `RunCompletedEvent`, `RunFailedEvent`: recorded by `Run`; in package `domain.event`
-- `RequestRunCommand`, `ClaimRunCommand`, `RenewLeaseCommand`, `OpenWorkspaceCommand`, `FinishRunCommand`, `FindTokenGrantQuery`, `FindChangesQuery`: the way in, each with its handler; each pair in its own `application.<use case>` package
-- `RunTask`, `RunOutcome`, `RunChanges`, `StageReport`, `RunClaim`, `TokenGrant`: values they carry
+- `ModelCall`: aggregate root for one answered model call, with a `ModelUsage` per model that attempted it
+- `ModelUsageRecordedEvent`: recorded by `ModelCall`
+- `ToolCall`: aggregate root for one tool call of an attempt, without any content; records `ToolInvokedEvent` when it is denied or finishes
+- `RunStartedEvent`, `RunCompletedEvent`, `RunFailedEvent`, `DefectsFoundEvent`: recorded by `Run`; in package `domain.event`
+- `RequestRunCommand`, `ClaimRunCommand`, `RenewLeaseCommand`, `OpenWorkspaceCommand`, `FinishRunCommand`, `CancelRunsCommand`, `FindTokenGrantQuery`, `FindChangesQuery`, `ImportChangeCommand`, `RecordModelCallCommand`, `FindUsageQuery`, `FindRunCostQuery`, `FindWorkItemCostQuery`, `FindStageResultsQuery`, `AdmitToolCallCommand`, `FinishToolCallCommand`, `SweepToolCallsCommand`: the way in, each with its handler; each pair in its own `application.<use case>` package
+- `RunTask`, `RunOutcome`, `RunChanges`, `StageReport`, `RunClaim`, `TokenGrant`, `UsageReport`, `Cost`, `RunCostReport`, `StageResultsReport`, `RiskClaim`, `ToolCallAdmission`: values they carry
 - `SandboxCleaner`: destroys sandboxes that no claim needs
+- `RunTimeline`: outbound port that hears when attempts and runs end, for traces; in package `domain.port`
 - `RunRepository`: outbound port; it also publishes the events that a run recorded; in package `domain.port`
+- `ModelCallRepository`: outbound port; stores a call once and publishes its event; in package `domain.port`
+- `ToolCallRepository`: outbound port; stores tool calls and, apart from them, the results that a repeated call is answered with; `inAttempt` holds a lock on an attempt; in package `domain.port`
 - `RunToken`: creates and hashes run tokens
+- `ProducedType`, `ReportShape`, `ChangeRef`: the type that an agent version produces (default `report@1.0.0`), the type of a claim with its schema, and a reference to a change set
+- `StageReports`, `RunArtifacts`, `ArtifactContents`, `ArtifactNames`: read and write the artifacts of runs and their JSON
 
 ## Rules
 
-- Does not depend on `asf-agent-execution-api`; adapters translate.
+- Does not depend on `asf-agent-execution-api`; adapters translate. It uses `asf-knowledge-api` (`ArtifactStore`, `ArtifactTypes`) for what runs produce.
+- A report and a change set are artifacts: `FinishRunCommandHandler` stores them (`RunArtifacts`) before it ends the run, with an ID that follows from run, attempt and type, so a repeated report stores nothing twice. A report that the store rejects fails the run with the schema error as its reason and stores no change set. `ImportChangeCommandHandler` stores an imported change as a change set of the stage `delivery`, without a run.
+- `StageReports` is the one reader of artifacts: `FindStageResultsQuery` (the latest report of each stage), `FindChangesQuery` and `FindTokenGrantQuery` (only the reference) use it, and `ClaimRunCommandHandler` hands the run every report of earlier rounds (`history`) with the schema of the type its agent version produces. Nothing here reads `run.output` or `run.patch`.
+- `FindStartingChangeQuery` serves a change set only to the holder of the live token of that attempt of that run.
+- A version that names no `produces` produces `report@1.0.0`; `PublishAgentVersionsCommandHandler` refuses a version whose type is not published.
 - A new handler must be registered in `BusConfiguration` (`asf-control-plane-runtime`).
+- A published version never changes: publishing a version whose content hash differs fails, and nothing of that publication is stored. One invalid definition publishes none.
+- Definitions are checked against `ToolCatalogue` of `asf-tool-gateway-api`, and their model against the priced models that the runtime passes in: a model without a price would count as free against every budget.
+- A work item keeps one version per role: the first `RequestRun` of the role pins the highest version of the catalogue, that is of the folders, in the transaction that creates the run; later runs take the pin, also when its folder is gone.
 - State changes go through `Run` methods. What a claim asks for is guarded by `Run.isHeldBy` (attempt and status `RUNNING`): keep that guard.
 - Only the hash of a token is stored.
-- On success the changes are read from the sandbox, never taken from the agent. A `REJECTED` collection fails the run; other sandbox errors leave the run open so it can be reported or claimed again.
+- Admitting a tool call counts every stored call of the attempt, denied ones too. A repeat of a call ID is answered from the first call and neither counted nor stored: `Replay` if it finished with a result, the same denial if it was denied, `Unknown` otherwise. A call without a call ID is never replayed.
+- The limit comes with the command, from the grant that the tool gateway got.
+- A result is stored only while its attempt runs. The handlers that end an attempt (`finish`, `claim`, `cancel`) delete its results; `SweepToolCallsCommand` removes what is left and records calls without an outcome as `UNKNOWN`.
+- A run that succeeded or found defects may carry a `RiskClaim`; a failed one claims nothing. The highest claim of a work item counts, also one of an earlier run.
+- `ModelCall` is not part of `Run`: usage is accepted whatever the state of the run, without its lock.
+- A run ends `SUCCEEDED`, `FAILED` or `DEFECTS_FOUND`. A run that found defects keeps its report and changes like one that succeeded.
+- On success or found defects the changes are read from the sandbox, never taken from the agent. A `REJECTED` collection fails the run; other sandbox errors leave the run open so it can be reported or claimed again.
 - Claiming a later attempt destroys the sandbox of the previous one.
+- The handlers tell `RunTimeline` after the change is stored, once for each change: `claim` (a replaced or given-up attempt), `finish` and `cancel`. `Run` keeps `queuedAt` and `claimedAt` for it; both may be null.
+- `FindChangesQuery` answers with the newest change set across the stages, produced by a run or imported (`importChange`, once per import ID). The next run starts from it.
+- Cancelling ends queued and running runs without an event and then destroys the sandbox of the current attempt. A `CANCELLED` run has no result.
 
 ## Dependencies
 
-- Uses: `asf-platform-kernel`, `asf-execution-api`, `commons-core`
+- Uses: `asf-platform-kernel`, `asf-knowledge-api`, `asf-execution-api`, `asf-tool-gateway-api`, `commons-core`, `jackson-databind`
 - Used by: `asf-agent-execution-adapter-api`, `asf-agent-execution-persistence`, `asf-agent-execution-rest-api`
 
 ## Tests
 
-`./mvnw test -pl asf-agent-execution/asf-agent-execution-core -am` (`RunTest`, `FinishRunCommandHandlerTest`).
+`./mvnw test -pl asf-agent-execution/asf-agent-execution-core -am` (`RunTest`, `FinishRunCommandHandlerTest`, `CancelRunsCommandHandlerTest`, `RecordModelCallCommandHandlerTest`, `AdmitToolCallCommandHandlerTest`, which also covers finishing, `SweepToolCallsCommandHandlerTest`, `PublishAgentVersionsCommandHandlerTest`, `RequestRunCommandHandlerTest`, `FindTokenGrantQueryHandlerTest`, `FindStartingChangeQueryHandlerTest`, `ImportChangeCommandHandlerTest`).

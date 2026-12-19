@@ -1,0 +1,516 @@
+package dev.asf.governance.core.application;
+
+import dev.asf.agentexecution.api.CodeChange;
+import dev.asf.agentexecution.api.StageOutput;
+import dev.asf.agentexecution.api.StageResults;
+import dev.asf.changedelivery.api.ChangeDeliveryApi;
+import dev.asf.governance.core.GateDetails;
+import dev.asf.governance.core.GateRejection;
+import dev.asf.governance.core.application.approvegate.ApproveGateCommand;
+import dev.asf.governance.core.application.approvegate.ApproveGateCommandHandler;
+import dev.asf.governance.core.application.finddecidablegates.FindDecidableGatesQuery;
+import dev.asf.governance.core.application.finddecidablegates.FindDecidableGatesQueryHandler;
+import dev.asf.governance.core.application.findgate.FindGateQuery;
+import dev.asf.governance.core.application.findgate.FindGateQueryHandler;
+import dev.asf.governance.core.application.findworkitemgates.FindWorkItemGatesQuery;
+import dev.asf.governance.core.application.findworkitemgates.FindWorkItemGatesQueryHandler;
+import dev.asf.governance.core.application.opengate.OpenGateCommand;
+import dev.asf.governance.core.application.opengate.OpenGateCommandHandler;
+import dev.asf.governance.core.application.requestgatechanges.RequestGateChangesCommand;
+import dev.asf.governance.core.application.requestgatechanges.RequestGateChangesCommandHandler;
+import dev.asf.governance.core.application.withdrawgates.WithdrawGatesCommand;
+import dev.asf.governance.core.application.withdrawgates.WithdrawGatesCommandHandler;
+import dev.asf.governance.core.domain.event.GateDecidedEvent;
+import dev.asf.governance.core.domain.model.ChangedFile;
+import dev.asf.governance.core.domain.model.Evidence;
+import dev.asf.governance.core.domain.model.Gate;
+import dev.asf.governance.core.domain.model.GateStatus;
+import dev.asf.governance.core.domain.model.Risk;
+import dev.asf.governance.core.domain.model.RiskAssessment;
+import dev.asf.governance.core.domain.model.RiskReason;
+import dev.asf.governance.core.domain.port.Approvers;
+import dev.asf.governance.core.domain.port.GateRepository;
+import dev.asf.governance.core.domain.port.RiskAssessmentRepository;
+import dev.asf.platform.kernel.RiskTier;
+import dev.asf.platform.kernel.RunId;
+import dev.asf.platform.kernel.WorkItemId;
+import dev.asf.platform.kernel.WorkflowRef;
+import dev.asf.workmanagement.api.WorkItemApi;
+import dev.asf.workmanagement.api.WorkItemStatus;
+import dev.asf.workmanagement.api.WorkItemView;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.function.Consumer;
+import org.albertsanso.commons.command.DomainCommandResponse;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** Every scenario of the decisions of the spec {@code human-gates}, without storage. */
+class GateTest {
+
+    private static final WorkItemId WORK_ITEM = new WorkItemId(new UUID(1, 1));
+    private static final RunId RUN = new RunId(new UUID(2, 1));
+    private static final CodeChange CHANGE = new CodeChange("0123abc", "diff");
+
+    private final Gates gates = new Gates();
+    private final Map<String, Set<String>> roles = new LinkedHashMap<>(Map.of(
+            "alice", Set.of("code-owner"),
+            "bob", Set.of("security"),
+            "carol", Set.of("code-owner", "security"),
+            "requester", Set.of("code-owner", "security")));
+    private final Clock clock = Clock.fixed(Instant.parse("2026-01-02T03:04:05Z"), ZoneOffset.UTC);
+    private Risk risk = new Risk(new RiskTier(2), List.of(), List.of());
+    private List<StageOutput> reports = List.of(
+            new StageOutput("implement", "coder", "done", false), new StageOutput("test", "tester", "green", false));
+
+    @Test
+    void passesWhenEveryRoleHasApprovedEachThroughAnotherPerson() {
+        var id = open("code-owner", "security");
+
+        assertEquals(Optional.empty(), approve(id, "alice", "code-owner"));
+        assertEquals(GateStatus.OPEN, gates.gate(id).status());
+        assertEquals(List.of("security"), find(id).missingRoles());
+        assertTrue(gates.decided.isEmpty());
+        assertEquals(Optional.empty(), approve(id, "bob", "security"));
+
+        assertEquals(GateStatus.APPROVED, gates.gate(id).status());
+        var event = gates.decided.getFirst();
+        assertEquals(1, gates.decided.size());
+        assertTrue(event.approved());
+        assertEquals(RUN, event.runId());
+        assertEquals("bob", event.approver());
+        var decision = find(id).decisions().getFirst();
+        assertEquals("alice", decision.approver());
+        assertEquals("code-owner", decision.role());
+        assertEquals(CHANGE.digest(), decision.changeDigest());
+        assertEquals(clock.instant(), decision.decidedAt());
+    }
+
+    @Test
+    void refusesTheSecondRoleOfOnePerson() {
+        var id = open("code-owner", "security");
+        approve(id, "carol", "code-owner");
+
+        assertEquals(Optional.of(GateRejection.ALREADY_APPROVED), approve(id, "carol", "security"));
+        assertEquals(
+                Optional.of(GateRejection.ALREADY_APPROVED), requestChanges(id, "carol", "security", "no"));
+        assertEquals(GateStatus.OPEN, gates.gate(id).status());
+    }
+
+    @Test
+    void refusesTheRequesterAlsoWithTheApproverRole() {
+        var id = open("code-owner");
+
+        assertEquals(Optional.of(GateRejection.REQUESTER), approve(id, "requester", "code-owner"));
+        assertEquals(Optional.of(GateRejection.REQUESTER), requestChanges(id, "requester", "code-owner", "x"));
+        assertTrue(gates.gate(id).decisions().isEmpty());
+    }
+
+    @Test
+    void refusesWhoAuthoredOrCommittedACommitOfTheChange() {
+        authors = List.of("alice-gh", "Carol Unlinked");
+        var id = open("code-owner");
+
+        assertEquals(Optional.of(GateRejection.OWN_COMMIT), approve(id, "alice", "code-owner"));
+        assertEquals(Optional.of(GateRejection.OWN_COMMIT), requestChanges(id, "alice", "code-owner", "no"));
+        assertTrue(gates.gate(id).decisions().isEmpty());
+        assertEquals(GateStatus.OPEN, gates.gate(id).status());
+    }
+
+    @Test
+    void theLoginIsComparedWithoutRegardToCase() {
+        authors = List.of("Alice-GH");
+        var id = open("code-owner");
+
+        assertEquals(Optional.of(GateRejection.OWN_COMMIT), approve(id, "alice", "code-owner"));
+    }
+
+    @Test
+    void anotherApproverMayDecideAboutAChangeWithCommitsOfPeople() {
+        authors = List.of("alice-gh");
+        var id = open("code-owner", "security");
+
+        assertEquals(Optional.of(GateRejection.UNKNOWN_LOGIN), approve(id, "carol", "code-owner"));
+        assertEquals(Optional.empty(), approve(id, "bob", "security"));
+    }
+
+    @Test
+    void refusesAnApproverWhoseLoginIsUnknownWhenPeopleCommitted() {
+        authors = List.of("alice-gh");
+        var id = open("code-owner");
+
+        // carol has the role but no login on the platform.
+        assertEquals(Optional.of(GateRejection.UNKNOWN_LOGIN), approve(id, "carol", "code-owner"));
+        assertEquals(Optional.of(GateRejection.UNKNOWN_LOGIN), requestChanges(id, "carol", "code-owner", "no"));
+        assertEquals(GateStatus.OPEN, gates.gate(id).status());
+    }
+
+    @Test
+    void acceptsAnApproverWithoutALoginWhenOnlyAgentsCommitted() {
+        authors = List.of();
+        var id = open("code-owner");
+
+        assertEquals(Optional.empty(), approve(id, "carol", "code-owner"));
+        assertEquals(GateStatus.APPROVED, gates.gate(id).status());
+    }
+
+    @Test
+    void showsTheAuthorsOnTheGateAndOnTheGatesOfTheWorkItem() {
+        authors = List.of("alice-gh", "Carol Unlinked");
+        var id = open("code-owner");
+
+        assertEquals(List.of("alice-gh", "Carol Unlinked"), find(id).authors());
+        var response = new FindWorkItemGatesQueryHandler(gates, workItems(), delivery())
+                .handle(new FindWorkItemGatesQuery(WORK_ITEM));
+        @SuppressWarnings("unchecked")
+        var shown = (List<GateDetails>) response.getResponse();
+        assertEquals(List.of("alice-gh", "Carol Unlinked"), shown.getFirst().authors());
+    }
+
+    @Test
+    void refusesSomebodyWithoutTheApproverRole() {
+        var id = open("code-owner");
+
+        assertEquals(Optional.of(GateRejection.NOT_AN_APPROVER), approve(id, "bob", "code-owner"));
+        assertEquals(Optional.of(GateRejection.NOT_AN_APPROVER), requestChanges(id, "operator", "code-owner", "x"));
+        assertEquals(GateStatus.OPEN, gates.gate(id).status());
+    }
+
+    @Test
+    void refusesARoleThatTheGateDoesNotWaitFor() {
+        var id = open("code-owner", "security");
+        approve(id, "alice", "code-owner");
+
+        assertEquals(Optional.of(GateRejection.ROLE_NOT_MISSING), approve(id, "carol", "code-owner"));
+    }
+
+    @Test
+    void refusesADecisionAboutAnotherChange() {
+        var id = open("code-owner");
+
+        var refused = approve(id, "alice", "code-owner", new CodeChange("0123abc", "other").digest());
+
+        assertEquals(Optional.of(GateRejection.OTHER_CHANGE), refused);
+        assertEquals(GateStatus.OPEN, gates.gate(id).status());
+    }
+
+    @Test
+    void closesWithTheFirstRequestForChangesAlsoAfterAnApproval() {
+        var id = open("code-owner", "security");
+        approve(id, "alice", "code-owner");
+
+        assertEquals(Optional.empty(), requestChanges(id, "bob", "security", "Check the token"));
+
+        assertEquals(GateStatus.CHANGES_REQUESTED, gates.gate(id).status());
+        var event = gates.decided.getFirst();
+        assertEquals("Check the token", event.comment());
+        assertTrue(!event.approved());
+        assertEquals(Optional.of(GateRejection.CLOSED), approve(id, "carol", "security"));
+        assertEquals(1, gates.decided.size());
+    }
+
+    @Test
+    void refusesARequestForChangesWithoutAComment() {
+        var id = open("code-owner");
+
+        assertEquals(Optional.of(GateRejection.NO_COMMENT), requestChanges(id, "alice", "code-owner", " "));
+        assertEquals(GateStatus.OPEN, gates.gate(id).status());
+    }
+
+    @Test
+    void refusesADecisionAboutAnUnknownGate() {
+        assertEquals(Optional.of(GateRejection.NOT_FOUND), approve(UUID.randomUUID(), "alice", "code-owner"));
+    }
+
+    @Test
+    void opensOneGateHoweverOftenItIsAsked() {
+        var id = open("code-owner");
+        var first = gates.gate(id);
+
+        openWithId(id, "code-owner");
+
+        assertEquals(List.of(first), List.copyOf(gates.stored.values()));
+    }
+
+    @Test
+    void theApprovalsOfAnEarlierGateDoNotCountForANewOne() {
+        var first = open("code-owner", "security");
+        approve(first, "alice", "code-owner");
+        requestChanges(first, "bob", "security", "again");
+
+        var second = open("code-owner", "security");
+
+        assertEquals(List.of("code-owner", "security"), find(second).missingRoles());
+    }
+
+    @Test
+    void aWithdrawnGateCannotBeDecidedAndADecidedOneStaysDecided() {
+        var decided = open("code-owner");
+        approve(decided, "alice", "code-owner");
+        var open = open("code-owner");
+
+        new WithdrawGatesCommandHandler(gates).handle(new WithdrawGatesCommand(WORK_ITEM));
+
+        assertEquals(GateStatus.APPROVED, gates.gate(decided).status());
+        assertEquals(GateStatus.WITHDRAWN, gates.gate(open).status());
+        assertEquals(Optional.of(GateRejection.CLOSED), approve(open, "carol", "code-owner"));
+        assertTrue(decidable("alice").isEmpty());
+    }
+
+    @Test
+    void keepsTheRecordOfAnApproverWhoIsRemoved() {
+        var id = open("code-owner");
+        approve(id, "alice", "code-owner");
+
+        roles.remove("alice");
+
+        assertEquals("alice", find(id).decisions().getFirst().approver());
+    }
+
+    @Test
+    void showsTheReportsAndTheTierAsPassed() {
+        var id = open("code-owner");
+
+        assertEquals(
+                List.of(
+                        new Evidence.Item(Evidence.Check.TIER, Evidence.Mark.PASSED, null, null, null),
+                        new Evidence.Item(Evidence.Check.REPORT, Evidence.Mark.PASSED, "implement", "coder", "done"),
+                        new Evidence.Item(Evidence.Check.REPORT, Evidence.Mark.PASSED, "test", "tester", "green")),
+                find(id).evidence().items());
+    }
+
+    @Test
+    void namesEveryOpenPointAsNeedingAttention() {
+        risk = new Risk(
+                RiskTier.HIGHEST,
+                List.of(new RiskReason(RiskReason.AGENT, RiskTier.HIGHEST, List.of(), "touches logins")),
+                List.of(
+                        new ChangedFile("gone.txt", true, false, true, 0, 3),
+                        new ChangedFile("logo.png", false, true, true, 0, 0),
+                        new ChangedFile("kept.txt", false, false, true, 1, 0)));
+        reports = List.of(new StageOutput("test", "tester", "it breaks", true));
+
+        var evidence = find(open("code-owner")).evidence();
+
+        assertEquals(RiskTier.HIGHEST, evidence.tier());
+        assertEquals(1, evidence.reasons().size());
+        assertEquals(
+                List.of(
+                        "TIER null null",
+                        "AGENT_RAISED_TIER null touches logins",
+                        "DELETED_FILE gone.txt null",
+                        "BINARY_FILE logo.png null",
+                        "REPORT test it breaks"),
+                evidence.items().stream()
+                        .filter(item -> item.mark() == Evidence.Mark.ATTENTION)
+                        .map(item -> item.check() + " " + item.subject() + " " + item.detail())
+                        .toList());
+        assertEquals(5, evidence.items().size());
+    }
+
+    @Test
+    void listsOnlyWhatTheCallerCanDecideNow() {
+        var both = open("code-owner", "security");
+        var security = open("security");
+
+        assertEquals(List.of(both), decidable("alice"));
+        assertEquals(List.of(both, security), decidable("bob"));
+        assertTrue(decidable("requester").isEmpty());
+        assertTrue(decidable("operator").isEmpty());
+        approve(both, "carol", "code-owner");
+        assertEquals(List.of(security), decidable("carol"));
+        assertTrue(decidable("alice").isEmpty());
+        assertEquals(List.of(both, security), decidable("bob"));
+    }
+
+    @Test
+    void showsAllGatesOfAWorkItemNewestFirstToAnybody() {
+        var first = open("code-owner");
+        var second = open("security");
+
+        var response = new FindWorkItemGatesQueryHandler(gates, workItems(), delivery())
+                .handle(new FindWorkItemGatesQuery(WORK_ITEM));
+
+        @SuppressWarnings("unchecked")
+        var shown = (List<GateDetails>) response.getResponse();
+        assertEquals(List.of(second, first), shown.stream().map(GateDetails::id).toList());
+        assertEquals("demo", shown.getFirst().repository());
+        assertEquals("Do it", shown.getFirst().description());
+    }
+
+    private UUID open(String... required) {
+        var id = UUID.randomUUID();
+        openWithId(id, required);
+        return id;
+    }
+
+    private void openWithId(UUID id, String... required) {
+        var assessments = new RiskAssessmentRepository() {
+            @Override
+            public Optional<RiskAssessment> find(RunId runId) {
+                return Optional.of(new RiskAssessment(RUN, WORK_ITEM, risk, clock.instant()));
+            }
+
+            @Override
+            public RiskAssessment insertIfAbsent(RiskAssessment assessment) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public Optional<RiskAssessment> latest(WorkItemId workItemId) {
+                throw new UnsupportedOperationException();
+            }
+        };
+        StageResults results =
+                workItem -> new StageResults.Results(Optional.of(CHANGE), reports, Optional.empty());
+        new OpenGateCommandHandler(gates, assessments, results, workItems(), clock)
+                .handle(new OpenGateCommand(id, WORK_ITEM, "test", RUN, List.of(required)));
+    }
+
+    private Optional<GateRejection> approve(UUID id, String user, String role) {
+        return approve(id, user, role, CHANGE.digest());
+    }
+
+    private Optional<GateRejection> approve(UUID id, String user, String role, String change) {
+        return rejection(new ApproveGateCommandHandler(gates, approvers(), delivery(), clock)
+                .handle(new ApproveGateCommand(id, user, role, change)));
+    }
+
+    private Optional<GateRejection> requestChanges(UUID id, String user, String role, String comment) {
+        return rejection(new RequestGateChangesCommandHandler(gates, approvers(), delivery(), clock)
+                .handle(new RequestGateChangesCommand(id, user, role, CHANGE.digest(), comment)));
+    }
+
+    private Set<String> rolesOf(String user) {
+        return roles.getOrDefault(user, Set.of());
+    }
+
+    /** The people who wrote commits to the change, and the logins of the users on the platform. */
+    private List<String> authors = List.of();
+    private final Map<String, String> logins = new LinkedHashMap<>(Map.of("alice", "alice-gh", "bob", "bob-gh"));
+
+    private Approvers approvers() {
+        return new Approvers() {
+            @Override
+            public Set<String> rolesOf(String user) {
+                return GateTest.this.rolesOf(user);
+            }
+
+            @Override
+            public String loginOf(String user) {
+                return logins.get(user);
+            }
+        };
+    }
+
+    private ChangeDeliveryApi delivery() {
+        return (ChangeDeliveryApi) java.lang.reflect.Proxy.newProxyInstance(
+                ChangeDeliveryApi.class.getClassLoader(),
+                new Class<?>[] {ChangeDeliveryApi.class},
+                (proxy, method, arguments) -> {
+                    if (method.getName().equals("authors")) {
+                        return authors;
+                    }
+                    throw new UnsupportedOperationException(method.getName());
+                });
+    }
+
+    private static Optional<GateRejection> rejection(DomainCommandResponse response) {
+        return response.isSuccess() ? Optional.empty() : Optional.of((GateRejection) response.getResponse());
+    }
+
+    private GateDetails find(UUID id) {
+        return (GateDetails) new FindGateQueryHandler(gates, workItems(), delivery())
+                .handle(new FindGateQuery(id))
+                .getResponse();
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<UUID> decidable(String user) {
+        var response = new FindDecidableGatesQueryHandler(gates, this::rolesOf, workItems())
+                .handle(new FindDecidableGatesQuery(user));
+        return ((List<GateDetails>) response.getResponse()).stream().map(GateDetails::id).toList();
+    }
+
+    private static WorkItemApi workItems() {
+        var view = new WorkItemView(
+                WORK_ITEM,
+                "demo",
+                "Do it",
+                WorkItemStatus.AWAITING_APPROVAL,
+                "test",
+                null,
+                List.of(),
+                0,
+                new WorkflowRef("simple", "1.1.0"),
+                "requester", false);
+        return (WorkItemApi) java.lang.reflect.Proxy.newProxyInstance(
+                WorkItemApi.class.getClassLoader(),
+                new Class<?>[] {WorkItemApi.class},
+                (proxy, method, arguments) -> {
+                    if (method.getName().equals("find")) {
+                        return Optional.of(view);
+                    }
+                    throw new UnsupportedOperationException(method.getName());
+                });
+    }
+
+    /** Keeps the gates in the order of opening, and the decisions that they announced. */
+    private static class Gates implements GateRepository {
+
+        final Map<UUID, Gate> stored = new LinkedHashMap<>();
+        final List<GateDecidedEvent> decided = new ArrayList<>();
+
+        Gate gate(UUID id) {
+            return stored.get(id);
+        }
+
+        @Override
+        public void insertIfAbsent(Gate gate) {
+            stored.putIfAbsent(gate.id(), gate);
+        }
+
+        @Override
+        public Optional<Gate> find(UUID id) {
+            return Optional.ofNullable(stored.get(id));
+        }
+
+        @Override
+        public List<Gate> findOpen() {
+            return stored.values().stream()
+                    .filter(gate -> gate.status() == GateStatus.OPEN)
+                    .toList();
+        }
+
+        @Override
+        public List<Gate> findByWorkItem(WorkItemId workItemId) {
+            return new ArrayList<>(stored.values()).reversed();
+        }
+
+        /** As the database does, it keeps nothing of a change that fails: the gate rejects before it changes. */
+        @Override
+        public boolean update(UUID id, Consumer<Gate> change) {
+            var gate = stored.get(id);
+            if (gate == null) {
+                return false;
+            }
+            var before = gate.getEvents().size();
+            change.accept(gate);
+            gate.getEvents().stream()
+                    .skip(before)
+                    .filter(GateDecidedEvent.class::isInstance)
+                    .map(GateDecidedEvent.class::cast)
+                    .forEach(decided::add);
+            return true;
+        }
+    }
+}

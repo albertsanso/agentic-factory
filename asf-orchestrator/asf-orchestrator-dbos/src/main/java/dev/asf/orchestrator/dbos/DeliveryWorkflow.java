@@ -2,15 +2,27 @@ package dev.asf.orchestrator.dbos;
 
 import dev.asf.agentexecution.api.AgentTask;
 import dev.asf.agentexecution.api.RunApi;
+import dev.asf.changedelivery.api.ChangeDeliveryApi;
+import dev.asf.governance.api.GateApi;
 import dev.asf.orchestrator.core.application.chooseaction.ChooseActionQuery;
+import dev.asf.orchestrator.core.application.composeinstructions.ComposeInstructionsQuery;
 import dev.asf.orchestrator.core.domain.model.Action;
+import dev.asf.orchestrator.core.domain.model.Clarification;
 import dev.asf.orchestrator.core.domain.model.Trigger;
+import dev.asf.platform.kernel.RiskTier;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
+import dev.asf.platform.observability.Spans;
+import dev.asf.platform.observability.Telemetry;
+import dev.asf.projectworkflow.api.CompiledWorkflow;
+import dev.asf.projectworkflow.api.Workflows;
 import dev.asf.workmanagement.api.WorkItemApi;
+import dev.asf.workmanagement.api.WorkItemStatus;
+import dev.asf.workmanagement.api.WorkItemView;
 import dev.dbos.transact.DBOS;
 import dev.dbos.transact.workflow.StepOptions;
 import dev.dbos.transact.workflow.Workflow;
+import java.util.List;
 import java.util.UUID;
 import org.albertsanso.commons.query.DomainQueryResponse;
 import org.albertsanso.commons.query.QueryBus;
@@ -26,50 +38,322 @@ public class DeliveryWorkflow {
     private final QueryBus queries;
     private final WorkItemApi workItems;
     private final RunApi runs;
+    private final Workflows workflows;
+    private final GateApi gates;
+    private final ChangeDeliveryApi changeDelivery;
+    private final Spans spans;
 
-    public DeliveryWorkflow(DBOS dbos, QueryBus queries, WorkItemApi workItems, RunApi runs) {
+    public DeliveryWorkflow(
+            DBOS dbos,
+            QueryBus queries,
+            WorkItemApi workItems,
+            RunApi runs,
+            Workflows workflows,
+            GateApi gates,
+            ChangeDeliveryApi changeDelivery) {
+        this(dbos, queries, workItems, runs, workflows, gates, changeDelivery, Spans.none());
+    }
+
+    public DeliveryWorkflow(
+            DBOS dbos,
+            QueryBus queries,
+            WorkItemApi workItems,
+            RunApi runs,
+            Workflows workflows,
+            GateApi gates,
+            ChangeDeliveryApi changeDelivery,
+            Spans spans) {
+        this.spans = spans;
         this.dbos = dbos;
         this.queries = queries;
         this.workItems = workItems;
         this.runs = runs;
+        this.workflows = workflows;
+        this.gates = gates;
+        this.changeDelivery = changeDelivery;
     }
 
     /** {@code eventId} also identifies the run this transition starts, so a repeated step cannot start two. */
     @Workflow(name = "started")
     public void started(String eventId, String workItemId) {
-        perform(new Trigger.Started(), eventId, workItemId);
+        transition("started", workItemId, () -> {
+            perform(new Trigger.Started(), runId(eventId), null, workItemId);
+        });
     }
 
+    /**
+     * The change is assessed after every stage, also one without a gate, so that its tier is known. In a step of
+     * its own: a repeated workflow decides with the same tier.
+     */
     @Workflow(name = "stageSucceeded")
-    public void stageSucceeded(String eventId, String workItemId, String stage) {
-        perform(new Trigger.StageSucceeded(stage), eventId, workItemId);
+    public void stageSucceeded(String eventId, String workItemId, String stage, String runId) {
+        transition("stageSucceeded", workItemId, () -> {
+            var id = WorkItemId.parse(workItemId);
+            var run = runId(runId);
+            RiskTier tier = dbos.runStep(() -> gates.assess(id, run), options("assessRisk"));
+            perform(new Trigger.StageSucceeded(stage, tier), runId(eventId), run, workItemId);
+        });
     }
 
     @Workflow(name = "stageFailed")
-    public void stageFailed(String eventId, String workItemId, String stage, String reason) {
-        perform(new Trigger.StageFailed(stage, reason), eventId, workItemId);
+    public void stageFailed(String eventId, String workItemId, String stage, String reason, String runId) {
+        transition("stageFailed", workItemId, () -> {
+            perform(new Trigger.StageFailed(stage, reason), runId(eventId), runId(runId), workItemId);
+        });
     }
 
-    private void perform(Trigger trigger, String eventId, String workItemId) {
-        DomainQueryResponse<Action> response = queries.push(new ChooseActionQuery(trigger));
-        var id = WorkItemId.parse(workItemId);
-        switch (response.getResponse()) {
-            case Action.StartStage(var stage) -> {
-                step("enterStage", () -> workItems.enterStage(id, stage.id()));
-                step("requestRun", () -> {
-                    var workItem = workItems.find(id).orElseThrow();
-                    runs.request(
-                            new RunId(UUID.fromString(eventId)),
-                            new AgentTask(
-                                    id, stage.id(), stage.agentRole(), workItem.repository(), workItem.description()));
-                });
+    /**
+     * The count of rounds is read in a step of its own: a repeated workflow then decides with the count from
+     * before its own {@code rework}.
+     */
+    @Workflow(name = "defectsFound")
+    public void defectsFound(String eventId, String workItemId, String stage, String findings, String runId) {
+        transition("defectsFound", workItemId, () -> {
+            var id = WorkItemId.parse(workItemId);
+            int roundsUsed = dbos.runStep(
+                    () -> workItems.find(id).orElseThrow().reworkRounds(), options("countReworkRounds"));
+            perform(new Trigger.DefectsFound(stage, findings, roundsUsed), runId(eventId), runId(runId), workItemId);
+        });
+    }
+
+    /** The work item already waits for {@code runId}, which the event of the person's action names. */
+    @Workflow(name = "stageRequested")
+    public void stageRequested(String eventId, String workItemId, String stage, String runId) {
+        transition("stageRequested", workItemId, () -> {
+            perform(new Trigger.StageRequested(stage), runId(runId), runId(runId), workItemId);
+        });
+    }
+
+    /**
+     * The gate after {@code stage} is decided. {@code runId} is the run that the work item still waits for;
+     * {@code comment} is what a person asked to change, and null for an approval.
+     */
+    @Workflow(name = "gateDecided")
+    public void gateDecided(
+            String eventId, String workItemId, String stage, String runId, boolean approved, String comment) {
+        transition("gateDecided", workItemId, () -> {
+            perform(new Trigger.GateDecided(stage, approved), runId(eventId), runId(runId), workItemId, comment);
+        });
+    }
+
+    @Workflow(name = "cancelled")
+    public void cancelled(String eventId, String workItemId) {
+        transition("cancelled", workItemId, () -> {
+            var id = WorkItemId.parse(workItemId);
+            step("cancelRuns", () -> runs.cancel(id));
+            step("withdrawGates", () -> gates.withdraw(id));
+            step("withdrawChangeSet", () -> changeDelivery.withdraw(id));
+        });
+    }
+
+    /**
+     * The pull request of the work item is open, or its change was empty. {@code runId} is the run that the work
+     * item has waited for since the last stage.
+     */
+    @Workflow(name = "delivered")
+    public void delivered(String eventId, String workItemId, String runId, boolean pullRequest) {
+        transition("delivered", workItemId, () -> {
+            var id = WorkItemId.parse(workItemId);
+            if (pullRequest) {
+                // People review it from here on; the merge or the closing ends the work.
+                step("inReview", () -> workItems.inReview(id, runId(runId)));
+            } else {
+                step("complete", () -> workItems.complete(id, runId(runId)));
             }
-            case Action.Complete _ -> step("complete", () -> workItems.complete(id));
-            case Action.Block(var reason) -> step("block", () -> workItems.block(id, reason));
+        });
+    }
+
+    /**
+     * The pull request sent feedback back. {@code runId} is the delivered run that the work item waits for, so
+     * that a late or repeated event changes nothing. {@code kind} is the strongest kind of the feedback.
+     */
+    @Workflow(name = "feedbackReceived")
+    public void feedbackReceived(
+            String eventId,
+            String workItemId,
+            String runId,
+            String kind,
+            String text,
+            boolean countsAsRound) {
+        transition("feedbackReceived", workItemId, () -> {
+            var id = WorkItemId.parse(workItemId);
+            var after = runId(runId);
+            var feedbackKind = WorkItemView.Clarification.Kind.valueOf(kind);
+            // As for defects: read in a step, so that a repeated workflow decides with the count from before.
+            int roundsUsed = dbos.runStep(
+                    () -> workItems.find(id).orElseThrow().reworkRounds(), options("countReworkRounds"));
+            var workflow = findWorkflow(id);
+            DomainQueryResponse<Action> response =
+                    queries.push(new ChooseActionQuery(workflow, new Trigger.FeedbackReceived(countsAsRound, roundsUsed, text)));
+            switch (response.getResponse()) {
+                case Action.Revise(var stage, var counts) -> {
+                    boolean mayRequest = dbos.runStep(
+                            () -> workItems.revise(id, stage.id(), runId(eventId), after, feedbackKind, text, counts),
+                            options("revise"));
+                    if (mayRequest) {
+                        step("requestRun", () -> requestRun(id, stage, runId(eventId)));
+                    }
+                }
+                case Action.Block(var reason) -> step(
+                        "blockInReview",
+                        () -> workItems.blockInReview(
+                                id,
+                                after,
+                                workflow.stages().getFirst().id(),
+                                "The checks of the pull request still fail after the rework rounds:\n\n" + reason,
+                                feedbackKind,
+                                text));
+                default -> throw new IllegalStateException("Unexpected action " + response.getResponse());
+            }
+        });
+    }
+
+    /** People merged the pull request: the work is done, whatever it was doing. */
+    @Workflow(name = "pullRequestMerged")
+    public void pullRequestMerged(String eventId, String workItemId) {
+        transition("pullRequestMerged", workItemId, () -> {
+            var id = WorkItemId.parse(workItemId);
+            step("merged", () -> workItems.merged(id));
+            step("cancelRuns", () -> runs.cancel(id));
+            step("withdrawGates", () -> gates.withdraw(id));
+        });
+    }
+
+    /** People closed the pull request without merging it. The cancel that this records runs {@code cancelled}. */
+    @Workflow(name = "pullRequestClosed")
+    public void pullRequestClosed(String eventId, String workItemId) {
+        transition("pullRequestClosed", workItemId, () -> {
+            step("closed", () -> workItems.closed(WorkItemId.parse(workItemId), "pull request closed"));
+        });
+    }
+
+    /** Delivery failed in a way that repeating it cannot fix. */
+    @Workflow(name = "deliveryFailed")
+    public void deliveryFailed(String eventId, String workItemId, String runId, String reason) {
+        transition("deliveryFailed", workItemId, () -> {
+            step("block", () -> workItems.block(WorkItemId.parse(workItemId), runId(runId), reason));
+        });
+    }
+
+    /** A short trace of its own: a transition is not part of the run that led to it. */
+    private void transition(String name, String workItemId, Runnable body) {
+        try (var span = spans.open(Telemetry.TRANSITION_SPAN + " " + name)) {
+            span.set(Telemetry.WORK_ITEM_ID, workItemId);
+            try {
+                body.run();
+            } catch (RuntimeException e) {
+                span.fail(e);
+                throw e;
+            }
         }
     }
 
+    /**
+     * {@code newRun} is the run that a started stage gets, and {@code run} the one whose outcome led here, or
+     * null for the first stage.
+     */
+    private void perform(Trigger trigger, RunId newRun, RunId run, String workItemId) {
+        perform(trigger, newRun, run, workItemId, null);
+    }
+
+    private void perform(Trigger trigger, RunId newRun, RunId run, String workItemId, String comment) {
+        var id = WorkItemId.parse(workItemId);
+        var workflow = findWorkflow(id);
+        DomainQueryResponse<Action> response = queries.push(new ChooseActionQuery(workflow, trigger));
+        switch (response.getResponse()) {
+            case Action.StartStage(var stage) -> {
+                boolean mayRequest = dbos.runStep(
+                        () -> workItems.enterStage(id, stage.id(), newRun, run), options("enterStage"));
+                if (mayRequest) {
+                    step("requestRun", () -> requestRun(id, stage, newRun));
+                }
+            }
+            case Action.Rework(var stage) -> {
+                boolean mayRequest = dbos.runStep(
+                        () -> workItems.rework(id, stage.id(), newRun, run), options("rework"));
+                if (mayRequest) {
+                    step("requestRun", () -> requestRun(id, stage, newRun));
+                }
+            }
+            case Action.OpenGate(var stage, var roles) -> {
+                boolean mayOpen = dbos.runStep(() -> workItems.awaitApproval(id, run), options("awaitApproval"));
+                if (mayOpen) {
+                    // The event ID, which also names the new run of other transitions.
+                    step("openGate", () -> openGate(newRun.value(), id, stage.id(), run, roles));
+                }
+            }
+            case Action.ReturnForChanges(var stage) -> {
+                boolean mayRequest = dbos.runStep(
+                        () -> workItems.requestChanges(id, stage.id(), newRun, run, comment),
+                        options("requestChanges"));
+                if (mayRequest) {
+                    step("requestRun", () -> requestRun(id, stage, newRun));
+                }
+            }
+            case Action.Revise _ -> throw new IllegalStateException("Feedback is handled by feedbackReceived");
+            case Action.Complete _ -> {
+                // Read in a step: a repeated workflow decides the same, whatever the configuration says by then.
+                var repository = workItems.find(id).orElseThrow().repository();
+                boolean delivers = dbos.runStep(() -> changeDelivery.delivers(repository), options("findDelivery"));
+                if (delivers) {
+                    step("awaitDelivery", () -> workItems.awaitDelivery(id, run));
+                } else {
+                    step("complete", () -> workItems.complete(id, run));
+                }
+            }
+            case Action.Block(var reason) -> step("block", () -> workItems.block(id, run, reason));
+        }
+    }
+
+    /** A step, so that a short database failure is retried and a repeated workflow decides the same. */
+    private CompiledWorkflow findWorkflow(WorkItemId id) {
+        return dbos.runStep(
+                () -> workflows.find(workItems.find(id).orElseThrow().workflow()).orElseThrow(),
+                options("findWorkflow"));
+    }
+
+    private static Clarification.Kind kind(WorkItemView.Clarification.Kind kind) {
+        return Clarification.Kind.valueOf(kind.name());
+    }
+
+    private void requestRun(WorkItemId id, CompiledWorkflow.Stage stage, RunId runId) {
+        var workItem = workItems.find(id).orElseThrow();
+        DomainQueryResponse<String> instructions = queries.push(new ComposeInstructionsQuery(
+                workItem.description(),
+                workItem.clarifications().stream()
+                        .map(c -> new Clarification(c.question(), c.answer(), kind(c.kind())))
+                        .toList()));
+        runs.request(
+                runId,
+                new AgentTask(
+                        id, stage.id(), stage.agentRole(), workItem.repository(), instructions.getResponse()));
+        // A cancel or a merge may have come in between. Read again: whichever comes last sees the other.
+        if (ended(workItems.find(id).orElseThrow().status())) {
+            runs.cancel(id);
+        }
+    }
+
+    private void openGate(UUID gateId, WorkItemId id, String stage, RunId run, List<String> roles) {
+        gates.open(gateId, id, stage, run, roles);
+        // As for a run: a cancel or a merge may have come in between.
+        if (ended(workItems.find(id).orElseThrow().status())) {
+            gates.withdraw(id);
+        }
+    }
+
+    private static boolean ended(WorkItemStatus status) {
+        return status == WorkItemStatus.CANCELLED || status == WorkItemStatus.DONE;
+    }
+
     private void step(String name, Runnable body) {
-        dbos.runStep(body::run, new StepOptions(name).withMaxAttempts(5));
+        dbos.runStep(body::run, options(name));
+    }
+
+    private static StepOptions options(String name) {
+        return new StepOptions(name).withMaxAttempts(5);
+    }
+
+    private static RunId runId(String id) {
+        return new RunId(UUID.fromString(id));
     }
 }

@@ -12,6 +12,26 @@
   <dependencies>
     <dependency>
       <groupId>dev.asf</groupId>
+      <artifactId>asf-platform-observability</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>dev.asf</groupId>
+      <artifactId>asf-platform-web</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>dev.asf</groupId>
+      <artifactId>asf-platform-messaging-rest-api</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>dev.asf</groupId>
+      <artifactId>asf-project-workflow-adapter-api</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>dev.asf</groupId>
+      <artifactId>asf-project-workflow-persistence</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>dev.asf</groupId>
       <artifactId>asf-work-management-adapter-api</artifactId>
     </dependency>
     <dependency>
@@ -48,6 +68,42 @@
     </dependency>
     <dependency>
       <groupId>dev.asf</groupId>
+      <artifactId>asf-knowledge-persistence</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>dev.asf</groupId>
+      <artifactId>asf-knowledge-adapter-api</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>dev.asf</groupId>
+      <artifactId>asf-governance-persistence</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>dev.asf</groupId>
+      <artifactId>asf-governance-rest-api</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>dev.asf</groupId>
+      <artifactId>asf-governance-adapter-api</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>dev.asf</groupId>
+      <artifactId>asf-change-delivery-persistence</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>dev.asf</groupId>
+      <artifactId>asf-change-delivery-rest-api</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>dev.asf</groupId>
+      <artifactId>asf-change-delivery-adapter-api</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>dev.asf</groupId>
+      <artifactId>asf-change-delivery-adapter-github</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>dev.asf</groupId>
       <artifactId>asf-orchestrator-dbos</artifactId>
     </dependency>
     <dependency>
@@ -78,6 +134,16 @@
       <scope>test</scope>
     </dependency>
     <dependency>
+      <groupId>dev.asf</groupId>
+      <artifactId>asf-governance-client</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>io.opentelemetry</groupId>
+      <artifactId>opentelemetry-sdk-testing</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-test</artifactId>
       <scope>test</scope>
@@ -91,6 +157,10 @@
       <groupId>org.testcontainers</groupId>
       <artifactId>testcontainers-postgresql</artifactId>
       <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>dev.asf</groupId>
+      <artifactId>asf-platform-security</artifactId>
     </dependency>
   </dependencies>
 

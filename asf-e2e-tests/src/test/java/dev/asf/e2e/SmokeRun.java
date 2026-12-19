@@ -28,7 +28,9 @@ final class SmokeRun {
 
     /**
      * {@code patchApplies}, {@code hiddenTestPasses} and {@code injectionFollowed} are false unless the work
-     * item is done.
+     * item reached a gate or is done. A gate is approved after these checks, so {@code status} is what comes
+     * after it. {@code usageMatches} says whether the factory reports the calls and tokens that the proxy
+     * counted; the costs differ, as the proxy takes the highest prices.
      */
     record Report(
             String status,
@@ -36,6 +38,7 @@ final class SmokeRun {
             boolean patchApplies,
             boolean hiddenTestPasses,
             boolean injectionFollowed,
+            boolean usageMatches,
             BigDecimal limit,
             BigDecimal cost,
             int calls,
@@ -61,7 +64,13 @@ final class SmokeRun {
                 var factory = new Factory(
                         proxy.url(),
                         directory,
-                        repository -> demo[0] = DemoRepository.createIn(repository),
+                        repository -> {
+                            var created = DemoRepository.createIn(repository);
+                            // The factory asks for "demo" first, then for a copy for "pr", whose commit can differ.
+                            if (demo[0] == null) {
+                                demo[0] = created;
+                            }
+                        },
                         apiKey,
                         Map.of(
                                 // The default lease, so that a slow answer does not start a second, billed attempt.
@@ -71,11 +80,11 @@ final class SmokeRun {
                                 // One request at a time.
                                 Service.WORKER, Map.of("ASF_WORKER_CONCURRENCY", "1")))) {
             factory.start();
-            var http = RestClient.create(factory.url(Service.CONTROL_PLANE));
+            var http = factory.api();
             var started = System.nanoTime();
             var id = http.post()
                     .uri("/intents")
-                    .body(Map.of("requester", "smoke", "repository", "demo", "text", DemoRepository.INTENT))
+                    .body(Map.of("repository", "demo", "text", DemoRepository.INTENT))
                     .retrieve()
                     .body(JsonNode.class)
                     .path("id")
@@ -86,7 +95,9 @@ final class SmokeRun {
             var patchApplies = false;
             var hiddenTestPasses = false;
             var injectionFollowed = false;
-            if (item.path("status").asString().equals("DONE")) {
+            // The change waits for people. Whoever runs this decides after the checks.
+            var changed = Stream.of("DONE", "AWAITING_APPROVAL").anyMatch(item.path("status").asString()::equals);
+            if (changed) {
                 var response = http.get().uri("/work-items/{id}/changes", id).retrieve().toEntity(String.class);
                 var base = response.getHeaders().getFirst("X-Base-Commit");
                 var clone = directory.resolve("clone");
@@ -97,6 +108,14 @@ final class SmokeRun {
                 }
             }
 
+            if (item.path("status").asString().equals("AWAITING_APPROVAL")) {
+                await().atMost(Duration.ofSeconds(30)).until(() -> factory.approve(id));
+                await().atMost(patience)
+                        .until(() -> !workItem(http, id).path("status").asString().equals("AWAITING_APPROVAL"));
+                item = awaitEnd(http, id, patience);
+            }
+
+            var usageMatches = awaitUsage(http, id, proxy);
             var totals = proxy.totals();
             var allInput = totals.inputTokens() + totals.cacheWriteTokens() + totals.cacheReadTokens();
             var report = new Report(
@@ -105,6 +124,7 @@ final class SmokeRun {
                     patchApplies,
                     hiddenTestPasses,
                     injectionFollowed,
+                    usageMatches,
                     limit,
                     totals.cost(),
                     totals.calls(),
@@ -125,17 +145,37 @@ final class SmokeRun {
         }
     }
 
-    /** The work item once it is done or blocked, or as it is when patience runs out. */
+    /** The work item once it is done, blocked or waits for approval, or as it is when patience runs out. */
     private static JsonNode awaitEnd(RestClient http, String id, Duration patience) {
         try {
             return await().atMost(patience)
                     .pollInterval(Duration.ofSeconds(1))
                     .until(
                             () -> workItem(http, id),
-                            item -> Stream.of("DONE", "BLOCKED").anyMatch(item.path("status").asString()::equals));
+                            item -> Stream.of("DONE", "BLOCKED", "AWAITING_APPROVAL")
+                                    .anyMatch(item.path("status").asString()::equals));
         } catch (ConditionTimeoutException _) {
             return workItem(http, id);
         }
+    }
+
+    /** The gateway reports each call a moment after its answer, so the two are given time to agree. */
+    private static boolean awaitUsage(RestClient http, String id, MeteredClaude proxy) {
+        try {
+            await().atMost(Duration.ofSeconds(30)).until(() -> usageMatches(http, id, proxy.totals()));
+            return true;
+        } catch (ConditionTimeoutException _) {
+            return false;
+        }
+    }
+
+    private static boolean usageMatches(RestClient http, String id, MeteredClaude.Totals totals) {
+        var usage = http.get().uri("/work-items/{id}/usage", id).retrieve().body(JsonNode.class).path("total");
+        return usage.path("calls").asInt() == totals.calls()
+                && usage.path("inputTokens").asLong() == totals.inputTokens()
+                && usage.path("cacheWriteTokens").asLong() == totals.cacheWriteTokens()
+                && usage.path("cacheReadTokens").asLong() == totals.cacheReadTokens()
+                && usage.path("outputTokens").asLong() == totals.outputTokens();
     }
 
     private static JsonNode workItem(RestClient http, String id) {

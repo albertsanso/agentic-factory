@@ -14,9 +14,18 @@ class FakeToolbox implements Toolbox {
     final List<ToolCall> calls = new ArrayList<>();
     boolean broken;
     boolean closed;
+    /** How many more times opening fails. */
+    int failuresToOpen;
+
+    Runnable onFailureToOpen = () -> {};
 
     @Override
     public Session open(ClaimedRun run) {
+        if (failuresToOpen > 0) {
+            failuresToOpen--;
+            onFailureToOpen.run();
+            throw new ToolsUnavailableException("gateway down", null);
+        }
         return new Session() {
             @Override
             public List<ToolSpec> tools() {

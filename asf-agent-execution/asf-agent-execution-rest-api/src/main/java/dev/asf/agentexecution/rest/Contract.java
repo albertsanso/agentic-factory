@@ -2,9 +2,12 @@ package dev.asf.agentexecution.rest;
 
 import dev.asf.agentexecution.api.AgentTask;
 import dev.asf.agentexecution.api.ClaimedRun;
-import dev.asf.agentexecution.api.CodeChange;
+import dev.asf.agentexecution.api.ChangeReference;
+import dev.asf.agentexecution.api.ReportType;
+import dev.asf.agentexecution.api.RiskClaim;
 import dev.asf.agentexecution.api.RunGrant;
 import dev.asf.agentexecution.api.StageOutput;
+import dev.asf.agentexecution.api.ToolRule;
 import dev.asf.agentexecution.core.RunClaim;
 import dev.asf.agentexecution.core.TokenGrant;
 
@@ -20,11 +23,25 @@ final class Contract {
                 claim.attempt(),
                 claim.token(),
                 new AgentTask(
-                        task.workItemId(), task.stage(), task.agentRole(), task.repository(), task.instructions()),
+                        task.workItemId(),
+                        task.stage(),
+                        task.agentRole(),
+                        task.repository(),
+                        task.instructions(),
+                        claim.prompt()),
                 claim.previous().stream()
-                        .map(report -> new StageOutput(report.stage(), report.agentRole(), report.output()))
+                        .map(report -> new StageOutput(
+                                report.stage(), report.agentRole(), report.output(), report.defectsFound()))
                         .toList(),
-                claim.lease());
+                claim.lease(),
+                new ReportType(claim.report().type(), claim.report().version(), claim.report().schema()));
+    }
+
+    /** Null if the worker claimed nothing. */
+    static dev.asf.agentexecution.core.domain.model.RiskClaim riskClaim(RiskClaim claim) {
+        return claim == null
+                ? null
+                : new dev.asf.agentexecution.core.domain.model.RiskClaim(claim.tier(), claim.reason());
     }
 
     static RunGrant runGrant(TokenGrant grant) {
@@ -34,7 +51,12 @@ final class Contract {
                 grant.attempt(),
                 grant.agentRole(),
                 grant.repository(),
-                start == null ? null : new CodeChange(start.baseCommit(), start.patch()),
-                grant.workspaceOpened());
+                start == null ? null : new ChangeReference(start.baseCommit(), start.sha256(), start.threeWay()),
+                grant.workspaceOpened(),
+                grant.tools(),
+                grant.callLimit(),
+                grant.rules().stream()
+                        .map(rule -> new ToolRule(rule.tool(), rule.argument(), rule.deny()))
+                        .toList());
     }
 }

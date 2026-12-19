@@ -14,7 +14,7 @@ public class BlockWorkItemCommandHandler extends DomainCommandHandler<BlockWorkI
 
     @Override
     public DomainCommandResponse handle(BlockWorkItemCommand command) {
-        return repository.update(command.workItemId(), workItem -> workItem.block(command.reason()))
+        return repository.update(command.workItemId(), workItem -> workItem.block(command.runId(), command.reason()))
                 ? DomainCommandResponse.successResponse(command.workItemId())
                 : DomainCommandResponse.failResponse("Work item not found: " + command.workItemId());
     }

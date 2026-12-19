@@ -24,10 +24,10 @@ None.
 
 - **Affected:** `asf-agent-execution` (steps of a run, new endpoints), `asf-agent-worker-core` (reports its steps), the web portal.
 - **Roadmap phase:** 3
-- **Depends on:** `add-web-portal`, `record-audit-trail`, `add-run-budgets`
+- **Depends on:** `add-web-portal`, `record-audit-trail`, `add-run-budgets`, `keep-agent-transcripts`
+- **Content:** prompts, answers and tool content come from transcripts (`keep-agent-transcripts`): only people who may see the work item's repository, and auditors, may read them, and they expire a configured time after the work item ends.
 - **Boundary:** `add-observability` shows operators where time goes, without content. This change shows reviewers the content of one run.
 
 ## Open Questions
 
 - Does "Replay run" call the model again, or only play back the recorded answers? The spec assumes new model calls, which cost money.
-- Who may read prompts and file content? The retention question of `record-audit-trail` applies here too.

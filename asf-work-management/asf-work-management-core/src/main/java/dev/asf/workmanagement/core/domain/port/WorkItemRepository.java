@@ -4,6 +4,7 @@ import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.workmanagement.core.domain.model.Intent;
 import dev.asf.workmanagement.core.domain.model.WorkItem;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.function.Consumer;
 
 /** Every write also publishes the events that the work item recorded, in the same transaction. */
@@ -13,6 +14,9 @@ public interface WorkItemRepository {
     void create(Intent intent, WorkItem workItem);
 
     Optional<WorkItem> find(WorkItemId id);
+
+    /** Who submitted the intent {@code intentId}. */
+    Optional<String> findRequester(UUID intentId);
 
     /** Loads, changes and stores the work item in one transaction, holding a lock on it. Returns false if there is none. */
     boolean update(WorkItemId id, Consumer<WorkItem> change);

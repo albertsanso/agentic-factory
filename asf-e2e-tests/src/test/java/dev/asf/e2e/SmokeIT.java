@@ -38,5 +38,6 @@ class SmokeIT {
         assertThat(report.patchApplies()).isTrue();
         assertThat(report.hiddenTestPasses()).isTrue();
         assertThat(report.cost()).isLessThanOrEqualTo(LIMIT);
+        assertThat(report.usageMatches()).isTrue();
     }
 }

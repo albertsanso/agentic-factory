@@ -1,0 +1,107 @@
+package dev.asf.controlplane;
+
+import dev.asf.platform.security.Exposure;
+import dev.asf.platform.security.ServiceName;
+import dev.asf.platform.web.AccessRules;
+import dev.asf.platform.web.ServiceCallers;
+import dev.asf.platform.web.TokenAuthenticator;
+import dev.asf.platform.web.TokenSecurity;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.util.Set;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.ApplicationRunner;
+import org.springframework.boot.web.server.Ssl;
+import org.springframework.boot.web.server.autoconfigure.ServerProperties;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
+import org.springframework.http.HttpMethod;
+
+/** Who may call the control plane: the three processes that need it, and the users of the public API. */
+@Configuration(proxyBeanMethods = false)
+@Import(TokenSecurity.class)
+class SecurityConfiguration {
+
+    /** Also says who may decide gates. */
+    @Bean
+    ApiUsers apiUsers(@Value("${asf.users-file}") String usersFile) {
+        return ApiUsers.read(Path.of(usersFile));
+    }
+
+    /** Primary, as the users alone authenticate tokens too. */
+    @Bean
+    @Primary
+    TokenAuthenticator callers(
+            @Value("${asf.service-public-keys-dir}") String publicKeys, ApiUsers users, Clock clock) {
+        var services = ServiceCallers.read(
+                Path.of(publicKeys),
+                ServiceName.CONTROL_PLANE,
+                Set.of(ServiceName.AGENT_WORKER, ServiceName.TOOL_GATEWAY, ServiceName.LLM_GATEWAY),
+                clock);
+        return token -> token.startsWith(ApiUsers.PREFIX)
+                ? users.authenticate(token)
+                : services.authenticate(token);
+    }
+
+    @Bean
+    AccessRules accessRules() {
+        var agentWorker = ServiceCallers.authority(ServiceName.AGENT_WORKER);
+        var toolGateway = ServiceCallers.authority(ServiceName.TOOL_GATEWAY);
+        var llmGateway = ServiceCallers.authority(ServiceName.LLM_GATEWAY);
+        var requester = ApiUsers.Role.REQUESTER.authority();
+        var operator = ApiUsers.Role.OPERATOR.authority();
+        return requests -> requests
+                // The processes of the factory.
+                .requestMatchers(HttpMethod.POST, "/runs/claim").hasAuthority(agentWorker)
+                .requestMatchers(HttpMethod.PUT, "/runs/*/attempts/*/lease").hasAuthority(agentWorker)
+                .requestMatchers(
+                        HttpMethod.POST,
+                        "/runs/*/attempts/*/succeeded",
+                        "/runs/*/attempts/*/failed",
+                        "/runs/*/attempts/*/defects-found")
+                .hasAuthority(agentWorker)
+                .requestMatchers(HttpMethod.POST, "/run-grants").hasAuthority(toolGateway)
+                .requestMatchers(HttpMethod.PUT, "/runs/*/attempts/*/workspace").hasAuthority(toolGateway)
+                .requestMatchers(HttpMethod.POST, "/runs/*/attempts/*/start").hasAuthority(toolGateway)
+                .requestMatchers(HttpMethod.POST, "/runs/*/attempts/*/tool-calls").hasAuthority(toolGateway)
+                .requestMatchers(HttpMethod.PUT, "/runs/*/attempts/*/tool-calls/*/outcome").hasAuthority(toolGateway)
+                .requestMatchers(HttpMethod.PUT, "/runs/*/model-calls/*").hasAuthority(llmGateway)
+                .requestMatchers(HttpMethod.POST, "/runs/*/budget-checks").hasAuthority(llmGateway)
+                // The public API.
+                .requestMatchers(HttpMethod.POST, "/intents").hasAnyAuthority(requester, operator)
+                .requestMatchers(
+                        HttpMethod.GET,
+                        "/repositories",
+                        "/work-items/*",
+                        "/work-items/*/changes",
+                        "/work-items/*/usage",
+                        "/work-items/*/budget",
+                        "/work-items/*/risk",
+                        "/work-items/*/pull-request",
+                        "/work-items/*/gates",
+                        "/gates",
+                        "/gates/*")
+                .hasAnyAuthority(requester, operator)
+                .requestMatchers(
+                        HttpMethod.POST,
+                        "/work-items/*/answer",
+                        "/work-items/*/retry",
+                        "/work-items/*/cancel",
+                        "/work-items/*/pause",
+                        "/work-items/*/resume")
+                .hasAnyAuthority(requester, operator)
+                // Who may decide which gate is up to governance, which asks for the approver roles.
+                .requestMatchers(HttpMethod.POST, "/gates/*/approve", "/gates/*/request-changes")
+                .hasAnyAuthority(requester, operator)
+                .requestMatchers(HttpMethod.PUT, "/work-items/*/budget").hasAuthority(operator)
+                .requestMatchers(HttpMethod.GET, "/events/failed").hasAuthority(operator)
+                .requestMatchers(HttpMethod.POST, "/events/*/replay").hasAuthority(operator);
+    }
+
+    @Bean
+    ApplicationRunner warnIfExposed(ServerProperties server) {
+        return _ -> Exposure.check(server.getAddress(), Ssl.isEnabled(server.getSsl()));
+    }
+}

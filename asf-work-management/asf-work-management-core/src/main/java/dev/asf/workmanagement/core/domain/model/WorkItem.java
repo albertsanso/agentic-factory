@@ -1,7 +1,20 @@
 package dev.asf.workmanagement.core.domain.model;
 
+import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
+import dev.asf.platform.kernel.WorkflowRef;
+import dev.asf.workmanagement.core.ActionNotAllowedException;
+import dev.asf.workmanagement.core.domain.event.DeliveryRequestedEvent;
 import dev.asf.workmanagement.core.domain.event.IntentReceivedEvent;
+import dev.asf.workmanagement.core.domain.event.ReworkRoundStartedEvent;
+import dev.asf.workmanagement.core.domain.event.StageRequestedEvent;
+import dev.asf.workmanagement.core.domain.event.WorkItemBlockedEvent;
+import dev.asf.workmanagement.core.domain.event.WorkItemCancelledEvent;
+import dev.asf.workmanagement.core.domain.event.WorkItemDoneEvent;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import org.albertsanso.commons.model.Entity;
@@ -13,9 +26,18 @@ public class WorkItem extends Entity {
     private final UUID intentId;
     private final String repository;
     private final String description;
+    private final WorkflowRef workflow;
     private WorkItemStatus status;
     private String stage;
     private String blockedReason;
+    private RunId runId;
+    private String dueStage;
+    private int reworkRounds;
+    private final List<Clarification> clarifications;
+    private boolean awaitingApproval;
+    private boolean delivering;
+    private boolean inReview;
+    private final Instant receivedAt;
 
     private WorkItem(
             WorkItemId id,
@@ -24,7 +46,17 @@ public class WorkItem extends Entity {
             String description,
             WorkItemStatus status,
             String stage,
-            String blockedReason) {
+            String blockedReason,
+            RunId runId,
+            String dueStage,
+            int reworkRounds,
+            List<Clarification> clarifications,
+            WorkflowRef workflow,
+            boolean awaitingApproval,
+            boolean delivering,
+            boolean inReview,
+            Instant receivedAt) {
+        this.receivedAt = receivedAt;
         this.id = Objects.requireNonNull(id, "id must not be null");
         this.intentId = Objects.requireNonNull(intentId, "intentId must not be null");
         this.repository = Objects.requireNonNull(repository, "repository must not be null");
@@ -32,10 +64,18 @@ public class WorkItem extends Entity {
         this.status = Objects.requireNonNull(status, "status must not be null");
         this.stage = stage;
         this.blockedReason = blockedReason;
+        this.runId = runId;
+        this.dueStage = dueStage;
+        this.reworkRounds = reworkRounds;
+        this.clarifications = new ArrayList<>(clarifications);
+        this.workflow = Objects.requireNonNull(workflow, "workflow must not be null");
+        this.awaitingApproval = awaitingApproval;
+        this.delivering = delivering;
+        this.inReview = inReview;
     }
 
-    /** The work that a new intent asks for. */
-    public static WorkItem createNew(Intent intent) {
+    /** The work that a new intent asks for. It follows {@code workflow} from start to end. */
+    public static WorkItem createNew(Intent intent, WorkflowRef workflow) {
         var workItem = new WorkItem(
                 new WorkItemId(UUID.randomUUID()),
                 intent.id(),
@@ -43,12 +83,21 @@ public class WorkItem extends Entity {
                 intent.text(),
                 WorkItemStatus.RECEIVED,
                 null,
-                null);
+                null,
+                null,
+                null,
+                0,
+                List.of(),
+                workflow,
+                false,
+                false,
+                false,
+                intent.receivedAt());
         workItem.publishEvent(IntentReceivedEvent.of(workItem.id));
         return workItem;
     }
 
-    /** A work item loaded from storage: no events. */
+    /** A work item loaded from storage whose time of arrival is not needed. */
     public static WorkItem createExisting(
             WorkItemId id,
             UUID intentId,
@@ -56,26 +105,411 @@ public class WorkItem extends Entity {
             String description,
             WorkItemStatus status,
             String stage,
-            String blockedReason) {
-        return new WorkItem(id, intentId, repository, description, status, stage, blockedReason);
+            String blockedReason,
+            RunId runId,
+            String dueStage,
+            int reworkRounds,
+            List<Clarification> clarifications,
+            WorkflowRef workflow,
+            boolean awaitingApproval,
+            boolean delivering,
+            boolean inReview) {
+        return createExisting(
+                id,
+                intentId,
+                repository,
+                description,
+                status,
+                stage,
+                blockedReason,
+                runId,
+                dueStage,
+                reworkRounds,
+                clarifications,
+                workflow,
+                awaitingApproval,
+                delivering,
+                inReview,
+                null);
     }
 
-    public void enterStage(String next) {
+    /** A work item loaded from storage: no events. {@code receivedAt} is when its intent arrived. */
+    public static WorkItem createExisting(
+            WorkItemId id,
+            UUID intentId,
+            String repository,
+            String description,
+            WorkItemStatus status,
+            String stage,
+            String blockedReason,
+            RunId runId,
+            String dueStage,
+            int reworkRounds,
+            List<Clarification> clarifications,
+            WorkflowRef workflow,
+            boolean awaitingApproval,
+            boolean delivering,
+            boolean inReview,
+            Instant receivedAt) {
+        return new WorkItem(
+                id,
+                intentId,
+                repository,
+                description,
+                status,
+                stage,
+                blockedReason,
+                runId,
+                dueStage,
+                reworkRounds,
+                clarifications,
+                workflow,
+                awaitingApproval,
+                delivering,
+                inReview,
+                receivedAt);
+    }
+
+    /**
+     * The orchestrator starts {@code next} with the run {@code run}, because of the outcome of the run
+     * {@code after}, which is null for the first stage. Returns whether that run may be requested: not if the
+     * work item waits for another one, is cancelled, or is paused, which keeps the stage for later.
+     */
+    public boolean enterStage(String next, RunId run, RunId after) {
+        if (status == WorkItemStatus.CANCELLED) {
+            return false;
+        }
+        if (run.equals(runId)) {
+            return dueStage == null;
+        }
+        if (!awaits(after)) {
+            return false;
+        }
         requireOpen();
+        runId = run;
+        blockedReason = null;
+        awaitingApproval = false;
+        inReview = false;
+        if (status == WorkItemStatus.PAUSED) {
+            dueStage = next;
+            return false;
+        }
         status = WorkItemStatus.IN_PROGRESS;
         stage = next;
-        blockedReason = null;
+        return true;
     }
 
-    public void complete() {
+    /**
+     * As {@link #enterStage}, for the return to {@code next} because the run {@code after} found defects. The
+     * round counts when the work item takes on the new run, so once however often this is repeated.
+     */
+    public boolean rework(String next, RunId run, RunId after) {
+        var awaited = runId;
+        var mayRequest = enterStage(next, run, after);
+        if (!Objects.equals(awaited, runId)) {
+            reworkRounds++;
+            roundStarted(ReworkCause.DEFECTS);
+        }
+        return mayRequest;
+    }
+
+    /**
+     * The stage that succeeded with the run {@code run} waits for people. Returns whether its gate may open: not
+     * if the work item waits for another run, has ended or is blocked. A paused one stays paused and remembers it.
+     */
+    public boolean awaitApproval(RunId run) {
+        if (status == WorkItemStatus.CANCELLED
+                || status == WorkItemStatus.DONE
+                || status == WorkItemStatus.BLOCKED
+                || !awaits(run)) {
+            return false;
+        }
+        awaitingApproval = true;
+        if (status != WorkItemStatus.PAUSED) {
+            status = WorkItemStatus.AWAITING_APPROVAL;
+        }
+        return true;
+    }
+
+    /**
+     * As {@link #enterStage}, for the return to {@code next} because a person asked for changes to what the run
+     * {@code after} produced. When the work item takes on the new run, it keeps the comment and allows the full
+     * number of rework rounds again, so once however often this is repeated.
+     */
+    public boolean requestChanges(String next, RunId run, RunId after, String comment) {
+        if (status == WorkItemStatus.DONE) {
+            return false;
+        }
+        var awaited = runId;
+        var reviewed = stage;
+        var mayRequest = enterStage(next, run, after);
+        if (!Objects.equals(awaited, runId)) {
+            clarifications.add(Clarification.requestedChange(reviewed, comment));
+            reworkRounds = 0;
+            roundStarted(ReworkCause.REQUESTED_CHANGES);
+        }
+        return mayRequest;
+    }
+
+    /**
+     * The last stage, and its gate, passed with the run {@code run}, and the change is to become a pull request.
+     * Returns whether delivery may be requested: not if the work item waits for another run, has ended, is
+     * blocked or is in delivery already, so that a repeated call records nothing.
+     */
+    public boolean awaitDelivery(RunId run) {
+        if (status == WorkItemStatus.CANCELLED
+                || status == WorkItemStatus.DONE
+                || status == WorkItemStatus.BLOCKED
+                || status == WorkItemStatus.DELIVERING
+                || !awaits(run)) {
+            return false;
+        }
+        status = WorkItemStatus.DELIVERING;
+        delivering = true;
+        inReview = false;
+        dueStage = null;
+        awaitingApproval = false;
+        publishEvent(DeliveryRequestedEvent.of(id, run));
+        return true;
+    }
+
+    /** The last stage succeeded with the run {@code run}, or its pull request is open. */
+    public void complete(RunId run) {
+        if (status == WorkItemStatus.CANCELLED || !awaits(run)) {
+            return;
+        }
+        done();
         status = WorkItemStatus.DONE;
         blockedReason = null;
+        dueStage = null;
+        awaitingApproval = false;
+        delivering = false;
+        inReview = false;
     }
 
-    public void block(String reason) {
-        requireOpen();
+    /**
+     * The pull request that delivery opened for the run {@code run} is open. The work item waits for people, and
+     * feedback names {@code run} as the run it follows. Repeating it changes nothing.
+     */
+    public boolean inReview(RunId run) {
+        if (status != WorkItemStatus.DELIVERING || !awaits(run)) {
+            return false;
+        }
+        status = WorkItemStatus.IN_REVIEW;
+        delivering = false;
+        inReview = true;
+        return true;
+    }
+
+    /**
+     * As {@link #enterStage}, for the return to {@code next} because feedback of the type {@code kind} came in on
+     * the pull request of the run {@code after}. Applies only in review, also when paused from there. When the
+     * work item takes on the new run, it keeps {@code text} for every later run, and either counts one rework
+     * round ({@code countsAsRound}) or, for a review, allows the full number of rounds again. Repeating it, or
+     * for any other run, changes nothing.
+     */
+    public boolean revise(
+            String next, RunId run, RunId after, Clarification.Kind kind, String text, boolean countsAsRound) {
+        if (run.equals(runId)) {
+            return status != WorkItemStatus.CANCELLED && dueStage == null;
+        }
+        if (!isInReview() || !awaits(after)) {
+            return false;
+        }
+        var reviewed = stage;
+        var mayRequest = enterStage(next, run, after);
+        clarifications.add(Clarification.feedback(reviewed, kind, text));
+        if (kind == Clarification.Kind.REVIEW) {
+            reworkRounds = 0;
+        } else if (countsAsRound) {
+            reworkRounds++;
+        }
+        roundStarted(cause(kind));
+        return mayRequest;
+    }
+
+    /**
+     * Feedback came in on the pull request of the run {@code after}, but the rounds are used up. The work item
+     * is blocked at {@code firstStage}, so that a retry or an answer runs it with the feedback. Only in review.
+     */
+    public void blockInReview(RunId after, String firstStage, String reason, Clarification.Kind kind, String text) {
+        if (!isInReview() || !awaits(after)) {
+            return;
+        }
+        clarifications.add(Clarification.feedback(stage, kind, text));
+        stage = firstStage;
+        blocked(BlockCause.CHECKS);
         status = WorkItemStatus.BLOCKED;
         blockedReason = reason;
+        awaitingApproval = false;
+        delivering = false;
+        inReview = false;
+        dueStage = null;
+    }
+
+    /** Before the change of the status: only a change records it. */
+    private void done() {
+        if (status != WorkItemStatus.DONE) {
+            publishEvent(WorkItemDoneEvent.of(id, repository, workflow, receivedAt));
+        }
+    }
+
+    private void blocked(BlockCause cause) {
+        if (status != WorkItemStatus.BLOCKED) {
+            publishEvent(WorkItemBlockedEvent.of(id, repository, cause));
+        }
+    }
+
+    private void roundStarted(ReworkCause cause) {
+        publishEvent(ReworkRoundStartedEvent.of(id, repository, workflow, cause));
+    }
+
+    private static ReworkCause cause(Clarification.Kind kind) {
+        return switch (kind) {
+            case REVIEW -> ReworkCause.REVIEW;
+            case CHECKS -> ReworkCause.CHECKS;
+            case CONFLICT -> ReworkCause.CONFLICT;
+            case ANSWER, REQUESTED_CHANGE -> throw new IllegalArgumentException("Not feedback: " + kind);
+        };
+    }
+
+    private boolean isInReview() {
+        return status == WorkItemStatus.IN_REVIEW || (status == WorkItemStatus.PAUSED && inReview);
+    }
+
+    /**
+     * People merged the pull request: the work is done in every status but {@code CANCELLED}, whatever it was
+     * doing. Repeating it changes nothing.
+     */
+    public void merged() {
+        if (status == WorkItemStatus.CANCELLED || status == WorkItemStatus.DONE) {
+            return;
+        }
+        done();
+        status = WorkItemStatus.DONE;
+        blockedReason = null;
+        dueStage = null;
+        awaitingApproval = false;
+        delivering = false;
+        inReview = false;
+    }
+
+    /**
+     * People closed the pull request without merging it. Ends the work for good with {@code reason}, which stays
+     * visible as the reason. Nothing happens to a work item that has ended.
+     */
+    public void closed(String reason) {
+        if (status == WorkItemStatus.CANCELLED || status == WorkItemStatus.DONE) {
+            return;
+        }
+        cancel();
+        blockedReason = reason;
+    }
+
+    /** The run {@code run} failed. */
+    public void block(RunId run, String reason) {
+        if (status == WorkItemStatus.CANCELLED || !awaits(run)) {
+            return;
+        }
+        requireOpen();
+        blocked(delivering ? BlockCause.DELIVERY : BlockCause.STAGE);
+        status = WorkItemStatus.BLOCKED;
+        blockedReason = reason;
+        awaitingApproval = false;
+    }
+
+    /**
+     * Runs the blocked stage again, and allows the full number of rework rounds again. A work item that was
+     * blocked in delivery requests delivery again, with the same run and no agent.
+     */
+    public void retry() {
+        requireStatus(WorkItemStatus.BLOCKED);
+        if (delivering) {
+            status = WorkItemStatus.DELIVERING;
+            blockedReason = null;
+            publishEvent(DeliveryRequestedEvent.of(id, runId));
+            return;
+        }
+        status = WorkItemStatus.IN_PROGRESS;
+        blockedReason = null;
+        reworkRounds = 0;
+        requestStage(stage);
+    }
+
+    /** Keeps what a person says about the block, and runs the blocked stage again. */
+    public void answer(String answer) {
+        requireStatus(WorkItemStatus.BLOCKED);
+        if (delivering) {
+            // No agent would read it.
+            throw new ActionNotAllowedException(status);
+        }
+        clarifications.add(new Clarification(stage, blockedReason, answer));
+        retry();
+    }
+
+    /** Ends the work for good. Repeating it has no effect. */
+    public void cancel() {
+        if (status == WorkItemStatus.CANCELLED) {
+            return;
+        }
+        if (status == WorkItemStatus.DONE) {
+            throw new ActionNotAllowedException(status);
+        }
+        status = WorkItemStatus.CANCELLED;
+        blockedReason = null;
+        dueStage = null;
+        awaitingApproval = false;
+        delivering = false;
+        inReview = false;
+        publishEvent(WorkItemCancelledEvent.of(id, repository, workflow, receivedAt));
+    }
+
+    /** Holds back the next stage. A run that was already requested goes on. */
+    public void pause() {
+        requireStatus(
+                WorkItemStatus.RECEIVED,
+                WorkItemStatus.IN_PROGRESS,
+                WorkItemStatus.AWAITING_APPROVAL,
+                WorkItemStatus.IN_REVIEW);
+        status = WorkItemStatus.PAUSED;
+    }
+
+    /** Requests the stage that became due during the pause, if there is one. */
+    public void resume() {
+        requireStatus(WorkItemStatus.PAUSED);
+        if (dueStage == null) {
+            if (awaitingApproval) {
+                status = WorkItemStatus.AWAITING_APPROVAL;
+                return;
+            }
+            if (inReview) {
+                status = WorkItemStatus.IN_REVIEW;
+                return;
+            }
+            status = stage == null ? WorkItemStatus.RECEIVED : WorkItemStatus.IN_PROGRESS;
+            return;
+        }
+        status = WorkItemStatus.IN_PROGRESS;
+        stage = dueStage;
+        dueStage = null;
+        requestStage(stage);
+    }
+
+    /** A new run ID, so that what is still to come about earlier runs is ignored. */
+    private void requestStage(String requested) {
+        runId = new RunId(UUID.randomUUID());
+        publishEvent(StageRequestedEvent.of(id, requested, runId));
+    }
+
+    /** Work items from before the run ID was stored have none; they accept the outcome of any run. */
+    private boolean awaits(RunId run) {
+        return runId == null || runId.equals(run);
+    }
+
+    private void requireStatus(WorkItemStatus... allowed) {
+        if (!Arrays.asList(allowed).contains(status)) {
+            throw new ActionNotAllowedException(status);
+        }
     }
 
     private void requireOpen() {
@@ -100,6 +534,11 @@ public class WorkItem extends Entity {
         return description;
     }
 
+    /** The version of the workflow that was current when the intent was accepted. It never changes. */
+    public WorkflowRef workflow() {
+        return workflow;
+    }
+
     public WorkItemStatus status() {
         return status;
     }
@@ -112,5 +551,43 @@ public class WorkItem extends Entity {
     /** Set only while the work item is blocked. */
     public String blockedReason() {
         return blockedReason;
+    }
+
+    /** The run whose outcome the work item waits for. Null before the first stage. */
+    public RunId runId() {
+        return runId;
+    }
+
+    /** The stage that waits for the pause to end, or null. */
+    public String dueStage() {
+        return dueStage;
+    }
+
+    /** True from the request for delivery until the work item is done; also while it is blocked in delivery. */
+    public boolean delivering() {
+        return delivering;
+    }
+
+    /** True from the opening of the pull request until feedback returns the work to the stages; kept in a pause. */
+    public boolean inReview() {
+        return inReview;
+    }
+
+    /** Also true while a work item that awaits approval is paused. */
+    public boolean awaitingApproval() {
+        return awaitingApproval;
+    }
+
+    /**
+     * The returns to an earlier stage since the start, or since a person last retried, answered or asked for
+     * changes.
+     */
+    public int reworkRounds() {
+        return reworkRounds;
+    }
+
+    /** Oldest first. */
+    public List<Clarification> clarifications() {
+        return List.copyOf(clarifications);
     }
 }

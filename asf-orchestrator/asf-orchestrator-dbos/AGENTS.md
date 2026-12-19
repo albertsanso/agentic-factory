@@ -5,20 +5,24 @@ Durable workflows with DBOS, started by domain events.
 ## Contents
 
 - `WorkflowStarter`: one workflow per event; the event ID is the workflow ID
-- `DeliveryWorkflow`: performs one transition, then ends
+- `DeliveryWorkflow`: performs one transition (after reading the workflow of the work item in a step, for a success also the risk tier that `GateApi` assesses, and for defects the rework rounds), or cancels the runs and withdraws the gate and the change set of a cancelled work item, then ends. `gateDecided` moves on after an approval or returns with the comment. `delivered` puts the work item in review when a pull request is open (`inReview`), and completes it for an empty change. `feedbackReceived` revises or blocks it, `pullRequestMerged` finishes it and cancels its runs and gates, `pullRequestClosed` cancels it with the reason. After the last stage, `findDelivery` and then `awaitDelivery` or `complete`; `delivered` and `deliveryFailed` complete or block the work item once change delivery has answered. Delivery itself never runs here
 
 ## Rules
 
 - Asks the interpreter through the query bus, and other contexts through their `api`.
 - Never wait inside a workflow; the next event starts the next one.
-- Side effects go inside steps, and steps can repeat: every call must be idempotent. The event ID is also the new run ID.
+- Each workflow runs in a short trace of its own that names the work item (`asf-platform-observability`). A span is not a step.
+- Side effects go inside steps, and steps can repeat: every call must be idempotent. The event ID is also the new run ID, except for `StageRequested`, which names it.
+- Read what a decision depends on in a step before the transition that changes it, so that a repeated workflow decides the same.
+- A gate opens in two steps, `awaitApproval` and then `open`, under the event ID; the work item is read again, and the gate withdrawn after a cancel in between.
+- Request a run only if `enterStage`, `rework` or `requestChanges` allows it, and read the work item again afterwards: a cancel in between must still stop the run.
 - When the steps of a workflow change, change `dbos.application.version` in `asf-control-plane-runtime`.
 
 ## Dependencies
 
-- Uses: `asf-orchestrator-core`, `asf-work-management-api`, `asf-agent-execution-api`, `commons-core`
+- Uses: `asf-orchestrator-core`, `asf-project-workflow-api`, `asf-work-management-api`, `asf-agent-execution-api`, `asf-governance-api`, `asf-change-delivery-api`, `asf-platform-observability`, `commons-core`
 - Used by: `asf-control-plane-runtime`
 
 ## Tests
 
-No tests of its own. Covered by `FirstSliceTest` (`asf-control-plane-runtime`) and `DeliveryIT` (`asf-e2e-tests`).
+`./mvnw test -pl asf-orchestrator/asf-orchestrator-dbos -am` (`DeliveryWorkflowTest`, with a mocked `DBOS` that runs each step at once; `WorkflowSerializationTest`; `TransitionTracesTest`). Also covered by `FirstSliceTest` (`asf-control-plane-runtime`) and `DeliveryIT` (`asf-e2e-tests`).

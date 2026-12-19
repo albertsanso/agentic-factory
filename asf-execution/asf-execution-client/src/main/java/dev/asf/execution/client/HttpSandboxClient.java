@@ -8,6 +8,7 @@ import dev.asf.execution.api.SandboxException;
 import dev.asf.execution.api.SandboxException.Reason;
 import dev.asf.execution.api.SandboxId;
 import dev.asf.execution.api.SandboxSpec;
+import java.util.List;
 import java.util.Optional;
 import java.util.function.Supplier;
 import org.springframework.http.ProblemDetail;
@@ -51,6 +52,11 @@ public class HttpSandboxClient implements SandboxApi {
                 .uri("/sandboxes/{runId}/{attempt}", id.runId(), id.attempt())
                 .retrieve()
                 .toBodilessEntity());
+    }
+
+    @Override
+    public List<String> repositories() {
+        return List.of(call(() -> http.get().uri("/repositories").retrieve().body(String[].class)));
     }
 
     private static <T> T call(Supplier<T> request) {

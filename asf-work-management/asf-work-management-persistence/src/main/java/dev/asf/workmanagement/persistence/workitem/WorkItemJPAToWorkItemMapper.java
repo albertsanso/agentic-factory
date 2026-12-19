@@ -1,6 +1,9 @@
 package dev.asf.workmanagement.persistence.workitem;
 
+import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
+import dev.asf.platform.kernel.WorkflowRef;
+import dev.asf.workmanagement.core.domain.model.Clarification;
 import dev.asf.workmanagement.core.domain.model.WorkItem;
 import java.util.function.Function;
 import org.springframework.stereotype.Component;
@@ -19,6 +22,17 @@ class WorkItemJPAToWorkItemMapper implements Function<WorkItemJPA, WorkItem> {
                         jpa.description,
                         jpa.status,
                         jpa.stage,
-                        jpa.blockedReason);
+                        jpa.blockedReason,
+                        jpa.runId == null ? null : new RunId(jpa.runId),
+                        jpa.dueStage,
+                        jpa.reworkRounds,
+                        jpa.clarifications.stream()
+                                .map(c -> new Clarification(c.stage, c.question, c.answer, c.kind))
+                                .toList(),
+                        new WorkflowRef(jpa.workflowName, jpa.workflowVersion),
+                        jpa.awaitingApproval,
+                        jpa.delivering,
+                        jpa.inReview,
+                        jpa.receivedAt);
     }
 }

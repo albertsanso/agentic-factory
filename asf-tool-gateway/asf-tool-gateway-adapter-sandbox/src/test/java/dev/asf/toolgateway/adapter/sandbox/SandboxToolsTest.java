@@ -1,6 +1,9 @@
 package dev.asf.toolgateway.adapter.sandbox;
 
+import dev.asf.agentexecution.api.ChangeReference;
+import dev.asf.agentexecution.api.CodeChange;
 import dev.asf.agentexecution.api.RunAccess;
+import dev.asf.agentexecution.api.RunNotHeldException;
 import dev.asf.agentexecution.api.RunGrant;
 import dev.asf.execution.api.ChangeSet;
 import dev.asf.execution.api.Command;
@@ -11,6 +14,7 @@ import dev.asf.execution.api.SandboxId;
 import dev.asf.execution.api.SandboxSpec;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.toolgateway.core.domain.model.ToolResult;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -24,6 +28,10 @@ class SandboxToolsTest {
 
     private final FakeSandbox sandbox = new FakeSandbox();
     private boolean opened;
+    /** How often the gateway asked for the content of the starting change set. */
+    private int fetches;
+    private ChangeReference start;
+    private boolean refused;
 
     @Test
     void createsTheSandboxOnlyOnTheFirstCall() {
@@ -31,6 +39,38 @@ class SandboxToolsTest {
         call("run_command", Map.of("command", "ls"));
 
         assertEquals(1, sandbox.created);
+    }
+
+    @Test
+    void fetchesTheStartingChangeSetOnceAndOpensTheSandboxWithIt() {
+        start = new ChangeReference("abc", "f".repeat(64), true);
+
+        call("run_command", Map.of("command", "ls"));
+        call("run_command", Map.of("command", "ls"));
+        call("run_command", Map.of("command", "ls"));
+
+        assertEquals(1, fetches);
+        assertEquals(1, sandbox.created);
+        assertEquals(new ChangeSet("abc", "diff", true), sandbox.created().start());
+    }
+
+    @Test
+    void fetchesNothingForARunThatStartsFromTheRepository() {
+        call("run_command", Map.of("command", "ls"));
+
+        assertEquals(0, fetches);
+        assertEquals(1, sandbox.created);
+        assertEquals(null, sandbox.created().start());
+    }
+
+    @Test
+    void treatsARefusedTokenAsALostRun() {
+        start = new ChangeReference("abc", "f".repeat(64), false);
+        refused = true;
+
+        assertThrows(SandboxException.class, () -> call("run_command", Map.of("command", "ls")));
+
+        assertEquals(0, sandbox.created);
     }
 
     @Test
@@ -77,8 +117,18 @@ class SandboxToolsTest {
             public boolean openWorkspace(RunId runId, int attempt) {
                 return !opened;
             }
+
+            @Override
+            public Optional<CodeChange> startingChange(String token, RunId runId, int attempt) {
+                fetches++;
+                if (refused) {
+                    throw new RunNotHeldException("not held");
+                }
+                return Optional.of(new CodeChange("abc", "diff", start.threeWay()));
+            }
         };
-        var grant = new RunGrant(new RunId(new UUID(0, 1)), 1, "coder", "demo", null, opened);
+        var grant = new RunGrant(
+                new RunId(new UUID(0, 1)), 1, "coder", "demo", start, opened, List.of(), 500, List.of(), "token");
         try {
             return new SandboxTools(new Workspace(runs, sandbox))
                     .all().stream()
@@ -94,12 +144,18 @@ class SandboxToolsTest {
     private static class FakeSandbox implements SandboxApi {
 
         int created;
+        private SandboxSpec spec;
         String file = "";
         SandboxException failure;
+
+        SandboxSpec created() {
+            return spec;
+        }
 
         @Override
         public void create(SandboxSpec spec) {
             created++;
+            this.spec = spec;
         }
 
         @Override
@@ -116,6 +172,11 @@ class SandboxToolsTest {
         @Override
         public Optional<ChangeSet> changes(SandboxId id) {
             return Optional.empty();
+        }
+
+        @Override
+        public List<String> repositories() {
+            throw new UnsupportedOperationException();
         }
 
         @Override

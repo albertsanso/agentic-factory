@@ -1,19 +1,28 @@
 # asf-agent-execution-persistence
 
-JPA implementation of `RunRepository`; the run queue is a table.
+JPA implementation of `RunRepository`, `ModelCallRepository`, `ToolCallRepository`, `AgentVersionRepository` and `AgentPinRepository`; the run queue is a table.
 
 ## Contents
 
+- Package `agentversion`: `AgentVersionRepositoryJpa`, `AgentVersionJPA`, mappers and helper; versions are only inserted; tools, limit and rules are one JSON column (`AgentSettings`)
+- Package `agentpin`: `AgentPinRepositoryJpa`, `AgentPinJPA`, mapper and helper; a pin is inserted only if there is none, in the transaction of the caller's action
 - Package `run`: all of the classes below
 - `RunRepositoryJpa`: implements the port; translates recorded events to the records in `api` and appends them to the outbox
 - `RunJPA`, `RunJPAToRunMapper`, `RunToRunJPAMapper`: the row and its mapping
 - `RunRepositoryHelper`: Spring Data and native queries, used only here
+- Package `modelcall`: `ModelCallRepositoryJpa`, `ModelCallJPA`, `ModelUsageJPA` and their helper; the repository inserts a call only if its ID is new, reads the usage of a work item in one query, and adds up the cost of a run or work item in SQL
+- Package `toolcall`: `ToolCallRepositoryJpa`, `ToolCallJPA` and their helper; the results of calls are in a table of their own, without an entity
 
 ## Rules
 
 - Owns the `agent_execution` schema. Add a new `V<n>__*.sql`; never edit an applied migration.
-- Claiming uses `for update skip locked`. Every other update locks the row before it loads the run, because `Run` decides on what it loaded.
-- `requested_at` orders the queue; the database sets it and the domain does not know it.
+- `V9__agent_registry.sql` pinned every work item that had runs to `1.0.0` of each role it ran, and gave those runs that version.
+- Claiming uses `for update skip locked`. Cancelling waits for the locks instead, so that it misses no run. Every other update locks the row before it loads the run, because `Run` decides on what it loaded.
+- `requested_at` orders the queue; the database sets it and the domain does not know it. `imported_change` (V6) holds what a branch held when feedback sent the work back. It and `run.output` and `run.patch` are still written but no longer read: the artifacts are the source (`asf-knowledge`).
+- The settings of an agent version hold `produces`; a version stored without it produces the default type.
+- `model_call` has no foreign key to `run`, so that an insert does not wait for the lock on the run.
+- `tool_call` holds no content of arguments or results. `tool_call_result` holds results, as bytes, only while their attempt runs.
+- `inAttempt` takes a transaction-scoped advisory lock on the run and attempt, so that counting and looking up a key cannot race. `tool_call` has no foreign key to `run`, for the same reason as `model_call`.
 - Events are appended in the same transaction as the state change. An event the translation does not know fails the write.
 
 ## Dependencies
@@ -23,4 +32,4 @@ JPA implementation of `RunRepository`; the run queue is a table.
 
 ## Tests
 
-No tests of its own. Covered by `FirstSliceTest` (`asf-control-plane-runtime`) and `DeliveryIT` (`asf-e2e-tests`).
+No tests of its own. Covered by `AgentPinMigrationTest`, `AgentPublicationTest` and `FirstSliceTest` (`asf-control-plane-runtime`) and `DeliveryIT` (`asf-e2e-tests`).

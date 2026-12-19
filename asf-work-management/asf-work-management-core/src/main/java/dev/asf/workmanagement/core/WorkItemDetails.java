@@ -1,8 +1,11 @@
 package dev.asf.workmanagement.core;
 
 import dev.asf.platform.kernel.WorkItemId;
+import dev.asf.platform.kernel.WorkflowRef;
+import dev.asf.workmanagement.core.domain.model.Clarification;
 import dev.asf.workmanagement.core.domain.model.WorkItem;
 import dev.asf.workmanagement.core.domain.model.WorkItemStatus;
+import java.util.List;
 
 /** {@code stage} is null until the first stage starts; {@code blockedReason} is set only when blocked. */
 public record WorkItemDetails(
@@ -11,15 +14,27 @@ public record WorkItemDetails(
         String description,
         WorkItemStatus status,
         String stage,
-        String blockedReason) {
+        String blockedReason,
+        List<Clarification> clarifications,
+        int reworkRounds,
+        WorkflowRef workflow,
+        String requester,
+        boolean delivering,
+        boolean inReview) {
 
-    public static WorkItemDetails from(WorkItem workItem) {
+    public static WorkItemDetails from(WorkItem workItem, String requester) {
         return new WorkItemDetails(
                 workItem.id(),
                 workItem.repository(),
                 workItem.description(),
                 workItem.status(),
                 workItem.stage(),
-                workItem.blockedReason());
+                workItem.blockedReason(),
+                workItem.clarifications(),
+                workItem.reworkRounds(),
+                workItem.workflow(),
+                requester,
+                workItem.delivering(),
+                workItem.inReview());
     }
 }

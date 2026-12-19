@@ -1,0 +1,7 @@
+package dev.asf.agentexecution.core.domain.model;
+
+/**
+ * Names a change set without holding it: its base commit, the SHA-256 of its stored content and whether it applies
+ * with a three-way merge. The content is fetched from the knowledge store.
+ */
+public record ChangeRef(String baseCommit, String sha256, boolean threeWay) {}

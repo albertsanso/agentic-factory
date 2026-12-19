@@ -2,6 +2,8 @@ package dev.asf.agentworker.core;
 
 import dev.asf.agentexecution.api.AgentTask;
 import dev.asf.agentexecution.api.ClaimedRun;
+import dev.asf.agentexecution.api.RiskClaim;
+import dev.asf.platform.kernel.RiskTier;
 import dev.asf.agentexecution.api.RunResult;
 import dev.asf.agentexecution.api.StageOutput;
 import dev.asf.agentworker.core.domain.model.AgentLimits;
@@ -18,7 +20,6 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
@@ -38,7 +39,6 @@ class AgentTest {
                 requests.add(request);
                 return answers.remove();
             },
-            role -> role.equals("tester") ? Optional.of("You test.") : Optional.empty(),
             toolbox,
             new AgentLimits(4, 1, Duration.ofMillis(1)));
 
@@ -55,11 +55,100 @@ class AgentTest {
     }
 
     @Test
+    void sendsThePromptOfTheClaimToTheModel() {
+        answers.add(completed("""
+                {"outcome": "done", "summary": "s", "output": "o"}"""));
+
+        perform(run("tester"));
+
+        assertTrue(requests.getFirst().system().startsWith("You test."));
+    }
+
+    @Test
+    void reportsTheRiskThatTheAgentRaises() {
+        answers.add(completed("""
+                {"outcome": "done", "summary": "s", "output": "o", "risk_tier": 3,
+                 "risk_reason": "It decides who may log in"}"""));
+        answers.add(completed("""
+                {"outcome": "defects", "summary": "s", "output": "o", "risk_tier": 2, "risk_reason": "Loses data"}"""));
+
+        assertEquals(
+                new RunResult.Succeeded("s", "o", new RiskClaim(new RiskTier(3), "It decides who may log in")),
+                perform(run("tester")));
+        assertEquals(
+                new RunResult.DefectsFound("s", "o", new RiskClaim(new RiskTier(2), "Loses data")),
+                perform(run("tester")));
+        var rules = requests.getFirst().system();
+        assertTrue(rules.contains("risk_tier"));
+    }
+
+    @Test
+    void claimsNothingWhenTheAgentSaysNone() {
+        answers.add(completed("""
+                {"outcome": "done", "summary": "s", "output": "o", "risk_tier": "none", "risk_reason": ""}"""));
+
+        assertEquals(new RunResult.Succeeded("s", "o"), perform(run("tester")));
+    }
+
+    @Test
+    void asksAgainForAClaimWithoutAReasonOrWithAnUnknownTier() {
+        answers.add(completed("""
+                {"outcome": "done", "summary": "s", "output": "o", "risk_tier": 3, "risk_reason": " "}"""));
+        answers.add(completed("""
+                {"outcome": "done", "summary": "s", "output": "o", "risk_tier": 3, "risk_reason": "Payments"}"""));
+
+        assertEquals(
+                new RunResult.Succeeded("s", "o", new RiskClaim(new RiskTier(3), "Payments")), perform(run("tester")));
+        assertTrue(requests.getLast().conversation().getLast().user().contains("required format"));
+
+        answers.add(completed("""
+                {"outcome": "done", "summary": "s", "output": "o", "risk_tier": 4, "risk_reason": "Very"}"""));
+        answers.add(completed("""
+                {"outcome": "done", "summary": "s", "output": "o", "risk_tier": "high", "risk_reason": "Very"}"""));
+        assertInstanceOf(RunResult.Failed.class, perform(run("tester")));
+    }
+
+    @Test
     void failsWhenTheAgentIsBlocked() {
         answers.add(completed("""
                 {"outcome": "blocked", "summary": "Which port?", "output": ""}"""));
 
         assertEquals(new RunResult.Failed("Which port?"), perform(run("tester")));
+    }
+
+    @Test
+    void reportsDefectsWithTheirFindings() {
+        answers.add(completed("""
+                {"outcome": "defects", "summary": "Wrong status", "output": "Health.java returns 500"}"""));
+
+        assertEquals(
+                new RunResult.DefectsFound("Wrong status", "Health.java returns 500"), perform(run("tester")));
+    }
+
+    @Test
+    void asksAgainForDefectsWithoutFindings() {
+        answers.add(completed("""
+                {"outcome": "defects", "summary": "Wrong", "output": "  "}"""));
+        answers.add(completed("""
+                {"outcome": "defects", "summary": "Wrong", "output": "Health.java returns 500"}"""));
+
+        assertEquals(new RunResult.DefectsFound("Wrong", "Health.java returns 500"), perform(run("tester")));
+        assertTrue(requests.getLast().conversation().getLast().user().contains("required format"));
+    }
+
+    @Test
+    void marksTheEarlierReportThatFoundDefects() {
+        answers.add(completed("""
+                {"outcome": "done", "summary": "s", "output": "o"}"""));
+
+        perform(run(
+                "tester",
+                new StageOutput("implement", "coder", "class Health {}", false),
+                new StageOutput("test", "tester", "It returns 500", true)));
+
+        var prompt = requests.getFirst().conversation().getFirst().user();
+        assertTrue(prompt.contains("<previous_stage name=\"implement\" agent=\"coder\">"));
+        assertTrue(prompt.contains("<previous_stage name=\"test\" agent=\"tester\" defects_found=\"true\">"));
     }
 
     @Test
@@ -89,7 +178,7 @@ class AgentTest {
     }
 
     @Test
-    void failsForAnUnknownRoleWithoutCallingTheModel() {
+    void failsWithoutAPromptAndWithoutCallingTheModel() {
         assertInstanceOf(RunResult.Failed.class, perform(run("architect")));
         assertTrue(requests.isEmpty());
     }
@@ -137,6 +226,107 @@ class AgentTest {
         assertTrue(toolbox.closed);
     }
 
+    private static final String REPORT_SCHEMA = """
+            {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object",
+             "properties": {"output": {"type": "string"}, "defectsFound": {"type": "boolean"}},
+             "required": ["output", "defectsFound"], "additionalProperties": false}""";
+
+    @Test
+    void givesTheModelTheSchemaOfTheReportInPlaceOfTheOutputField() {
+        answers.add(completed("""
+                {"outcome": "done", "summary": "s", "report": {"output": "# Tests", "defectsFound": false}}"""));
+
+        perform(typed());
+
+        @SuppressWarnings("unchecked")
+        var properties = (Map<String, Object>) requests.getFirst().outputSchema().get("properties");
+        assertTrue(properties.containsKey("report"));
+        assertTrue(!properties.containsKey("output"));
+        @SuppressWarnings("unchecked")
+        var report = (Map<String, Object>) properties.get("report");
+        assertTrue(!report.containsKey("$schema"));
+        assertEquals(List.of("output", "defectsFound"), report.get("required"));
+        assertTrue(requests.getFirst().system().contains("- report:"));
+    }
+
+    @Test
+    void returnsTheReportThatFollowsItsSchema() {
+        answers.add(completed("""
+                {"outcome": "done", "summary": "Tested", "report": {"output": "# Tests", "defectsFound": false},
+                 "risk_tier": "none"}"""));
+
+        assertEquals(
+                new RunResult.Succeeded("Tested", "# Tests", null, "{\"output\":\"# Tests\",\"defectsFound\":false}"),
+                perform(typed()));
+    }
+
+    @Test
+    void returnsTheDefectsOfAReportThatSaysSo() {
+        answers.add(completed("""
+                {"outcome": "defects", "summary": "Broken", "report": {"output": "NPE in Health", "defectsFound": true}}"""));
+
+        assertEquals(
+                new RunResult.DefectsFound("Broken", "NPE in Health", null, "{\"output\":\"NPE in Health\",\"defectsFound\":true}"),
+                perform(typed()));
+    }
+
+    @Test
+    void asksToRepairAReportThatBreaksItsSchemaAndThenAcceptsTheRepair() {
+        answers.add(completed("""
+                {"outcome": "done", "summary": "s", "report": {"output": 5}}"""));
+        answers.add(completed("""
+                {"outcome": "done", "summary": "s", "report": {"output": "fine", "defectsFound": false}}"""));
+
+        var result = perform(typed());
+
+        assertInstanceOf(RunResult.Succeeded.class, result);
+        assertEquals(2, requests.size());
+        var request = requests.getLast().conversation().getLast().user();
+        assertTrue(request.contains("Your report does not follow its schema"), request);
+        assertTrue(request.contains("output"), request);
+    }
+
+    @Test
+    void failsTheRunWhenTheRepairBreaksTheSchemaToo() {
+        answers.add(completed("""
+                {"outcome": "done", "summary": "s", "report": {"output": 5}}"""));
+        answers.add(completed("""
+                {"outcome": "done", "summary": "s", "report": {"defectsFound": false}}"""));
+        answers.add(completed("""
+                {"outcome": "done", "summary": "s", "report": {"output": "never asked", "defectsFound": false}}"""));
+
+        var failed = assertInstanceOf(RunResult.Failed.class, perform(typed()));
+        assertEquals(2, requests.size());
+        assertTrue(failed.reason().startsWith("No usable answer after 2 attempts: the report of type report@1.0.0 breaks its schema:"), failed.reason());
+        assertTrue(failed.reason().contains("output"), failed.reason());
+    }
+
+    @Test
+    void asksAgainWhenTheReportContradictsTheOutcome() {
+        answers.add(completed("""
+                {"outcome": "done", "summary": "s", "report": {"output": "x", "defectsFound": true}}"""));
+        answers.add(completed("""
+                {"outcome": "done", "summary": "s", "report": {"output": "x", "defectsFound": false}}"""));
+
+        assertInstanceOf(RunResult.Succeeded.class, perform(typed()));
+        assertTrue(requests.getLast().conversation().getLast().user().contains("defectsFound"));
+    }
+
+    @Test
+    void needsNoReportWhenBlocked() {
+        answers.add(completed("""
+                {"outcome": "blocked", "summary": "The task contradicts the code"}"""));
+
+        assertEquals(new RunResult.Failed("The task contradicts the code"), perform(typed()));
+    }
+
+    private static ClaimedRun typed() {
+        var claim = run("tester");
+        return new ClaimedRun(
+                claim.runId(), 1, "token", claim.task(), claim.previous(), claim.lease(),
+                new dev.asf.agentexecution.api.ReportType("report", "1.0.0", REPORT_SCHEMA));
+    }
+
     private static Completion toolCalls(String... ids) {
         var calls = Stream.of(ids)
                 .map(id -> new ToolCall(id, "read_file", Map.of()))
@@ -158,13 +348,18 @@ class AgentTest {
     }
 
     private static ClaimedRun run(String role) {
-        var task = new AgentTask(new WorkItemId(UUID.randomUUID()), "test", role, "demo", "Add a health endpoint");
+        return run(role, new StageOutput("implement", "coder", "class Health {}", false));
+    }
+
+    private static ClaimedRun run(String role, StageOutput... previous) {
+        var task = new AgentTask(new WorkItemId(UUID.randomUUID()), "test", role, "demo", "Add a health endpoint",
+                role.equals("tester") ? "You test." : null);
         return new ClaimedRun(
                 new RunId(UUID.randomUUID()),
                 1,
                 "token",
                 task,
-                List.of(new StageOutput("implement", "coder", "class Health {}")),
+                List.of(previous),
                 Duration.ofSeconds(60));
     }
 }

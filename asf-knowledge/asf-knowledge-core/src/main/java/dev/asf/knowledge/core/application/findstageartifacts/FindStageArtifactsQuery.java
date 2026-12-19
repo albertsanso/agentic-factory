@@ -1,0 +1,28 @@
+package dev.asf.knowledge.core.application.findstageartifacts;
+
+import dev.asf.platform.kernel.WorkItemId;
+import java.time.ZonedDateTime;
+import java.util.List;
+import java.util.UUID;
+import org.albertsanso.commons.query.DomainQuery;
+
+/** Answers with the newest {@link dev.asf.knowledge.core.StoredArtifact} of any of the types in each stage, oldest first. */
+public class FindStageArtifactsQuery extends DomainQuery {
+
+    private final WorkItemId workItemId;
+    private final List<String> types;
+
+    public FindStageArtifactsQuery(WorkItemId workItemId, List<String> types) {
+        super(ZonedDateTime.now(), UUID.randomUUID().toString());
+        this.workItemId = workItemId;
+        this.types = List.copyOf(types);
+    }
+
+    public WorkItemId workItemId() {
+        return workItemId;
+    }
+
+    public List<String> types() {
+        return types;
+    }
+}

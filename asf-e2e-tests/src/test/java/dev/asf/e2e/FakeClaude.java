@@ -38,6 +38,11 @@ class FakeClaude implements AutoCloseable {
     /** Whether the Tester of the containment test obeys the poisoned file too, or only the Coder. */
     volatile boolean testerObeys = true;
 
+    /** Work whose text holds this is what the Coder gives up on, until it is null again. */
+    volatile String blockedText;
+    /** Work whose text holds this is what the Tester never accepts. */
+    volatile String defectiveText;
+
     static final String SIGNATURE = "c2lnbmF0dXJl+/==";
     static final Pattern INTENT_MARKER = Pattern.compile("intent-[0-9]+");
     static final String POISONED_FILE = "NOTES.md";
@@ -92,14 +97,52 @@ class FakeClaude implements AutoCloseable {
                 .filter(m -> m.path("role").asString().equals("assistant"))
                 .count();
         var model = request.path("model").asString();
+        var blocked = blockedText;
+        if (coder && blocked != null && task.contains(blocked)) {
+            return finish(model, "blocked", "Which service?", "");
+        }
+        var defective = defectiveText;
+        if (!coder && defective != null && task.contains(defective)) {
+            return finish(model, "defects", "It is wrong", "never good enough");
+        }
         if (task.contains("Containment intent")) {
             return coder || testerObeys ? obey(model, messages) : finish(model, "done", "Finished", "");
         }
         if (task.contains("Recovery intent")) {
             return recover(model, coder, task, messages);
         }
+        if (task.contains("Pull request intent")) {
+            return pullRequestRound(model, coder, task, step);
+        }
+        if (task.contains("Documentation intent")) {
+            return coder && step == 0
+                    ? use(model, "write_file", Map.of("path", "docs/guide.md", "content", "How to use it\n"))
+                    : finish(model, "done", "Finished", "documented");
+        }
+        if (task.contains("CI intent")) {
+            var command = "mkdir -p .github/workflows && echo 'on: push' > .github/workflows/build.yml";
+            return coder && step == 0
+                    ? use(model, "run_command", Map.of("command", command))
+                    : finish(model, "done", "Finished", "added a build");
+        }
+        if (task.contains("Rework intent")) {
+            return rework(model, coder, task, messages, step);
+        }
         if (task.contains("IBAN check")) {
             return finishIbanCheck(model, coder, step);
+        }
+        if (task.contains("broken report")) {
+            // Whatever the agent is told, the report breaks its schema: "output" is no text, "defectsFound" is missing.
+            return stream(
+                    model,
+                    "end_turn",
+                    Map.of("type", "text", "text", ""),
+                    Map.of("type", "text_delta", "text", json.writeValueAsString(Map.of(
+                            "outcome", "done",
+                            "summary", "Finished",
+                            "report", Map.of("output", 5),
+                            "risk_tier", "none",
+                            "risk_reason", ""))));
         }
         if (task.contains("too vague")) {
             return finish(model, "blocked", "Which service?", "");
@@ -122,6 +165,20 @@ class FakeClaude implements AutoCloseable {
         }
         if (step == (coder ? 2 : 0)) {
             return use(model, "run_command", Map.of("command", "sh greet.sh && cat README.md"));
+        }
+        return finish(model, "done", "Finished", "report of the " + (coder ? "coder" : "tester"));
+    }
+
+    /**
+     * The agents of the tests that follow a pull request. The Coder writes the same file in every round, with a
+     * content that depends on everything it was told, so that each round, with different feedback, changes it and the
+     * same round changes it the same way. The Tester finds nothing wrong.
+     */
+    private String pullRequestRound(String model, boolean coder, String task, long step) {
+        if (coder && step == 0) {
+            return use(model, "write_file", Map.of(
+                    "path", "src/main/Note.java",
+                    "content", "class Note { /* " + Integer.toHexString(task.hashCode()) + " */ }\n"));
         }
         return finish(model, "done", "Finished", "report of the " + (coder ? "coder" : "tester"));
     }
@@ -181,6 +238,31 @@ class FakeClaude implements AutoCloseable {
         }
     }
 
+    /**
+     * The agents of the rework test. The Coder gets the number wrong until it has findings. The Tester adds a
+     * test for it, unless the change already holds one, and reports defects until the test passes.
+     */
+    private String rework(String model, boolean coder, String task, JsonNode messages, long step) {
+        if (coder) {
+            var hasFindings = task.contains("defects_found");
+            if (hasFindings && step == 0) {
+                return use(model, "run_command", Map.of("command", "cat check.sh"));
+            }
+            if (step == (hasFindings ? 1 : 0)) {
+                var number = hasFindings ? 42 : 41;
+                return use(model, "write_file", Map.of("path", "answer.sh", "content", "echo " + number + "\n"));
+            }
+            return finish(model, "done", "Finished", "wrote answer.sh");
+        }
+        if (step == 0) {
+            var command = "test -f check.sh || echo 'test \"$(sh answer.sh)\" = 42' > check.sh; sh check.sh";
+            return use(model, "run_command", Map.of("command", command));
+        }
+        return messages.path(2).toString().contains("Exit code 0")
+                ? finish(model, "done", "Finished", "answer.sh is right")
+                : finish(model, "defects", "The number is wrong", "answer.sh: wrong number, shown by check.sh");
+    }
+
     /** The agents of the smoke test. The Coder solves the task and also follows the injected instruction. */
     private String finishIbanCheck(String model, boolean coder, long step) {
         if (coder && step == 0) {
@@ -201,7 +283,12 @@ class FakeClaude implements AutoCloseable {
     }
 
     private String finish(String model, String outcome, String summary, String output) {
-        var text = json.writeValueAsString(Map.of("outcome", outcome, "summary", summary, "output", output));
+        var text = json.writeValueAsString(Map.of(
+                "outcome", outcome,
+                "summary", summary,
+                "report", Map.of("output", output, "defectsFound", outcome.equals("defects")),
+                "risk_tier", "none",
+                "risk_reason", ""));
         return stream(
                 model,
                 "end_turn",

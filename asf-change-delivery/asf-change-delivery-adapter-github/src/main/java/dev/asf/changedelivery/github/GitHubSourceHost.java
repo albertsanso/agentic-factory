@@ -1,0 +1,361 @@
+package dev.asf.changedelivery.github;
+
+import dev.asf.changedelivery.core.FeedbackText;
+import dev.asf.changedelivery.core.domain.port.Credential;
+import dev.asf.changedelivery.core.domain.port.SourceHost;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/** GitHub as the {@link SourceHost}: the credential of the App, and pull requests through the REST API. */
+public class GitHubSourceHost implements SourceHost {
+
+    private static final System.Logger LOG = System.getLogger(GitHubSourceHost.class.getName());
+    private static final int MAX_PAGES = 5;
+
+    private final GitHubApp app;
+    private final GitHubHttp http;
+    /** The permissions that were reported missing, per repository: once is enough. */
+    private final java.util.Set<String> reported = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    GitHubSourceHost(GitHubApp app, GitHubHttp http) {
+        this.app = app;
+        this.http = http;
+    }
+
+    /** Reads the key of the App from {@code keyFile}. */
+    public static GitHubSourceHost create(String apiUrl, String appId, Path keyFile, Clock clock) {
+        String pem;
+        try {
+            pem = Files.readString(keyFile);
+        } catch (java.io.IOException e) {
+            throw new IllegalArgumentException("The key of the GitHub App cannot be read: " + keyFile, e);
+        }
+        return create(apiUrl, appId, PemKeys.privateKey(pem), clock);
+    }
+
+    public static GitHubSourceHost create(String apiUrl, String appId, java.security.PrivateKey key, Clock clock) {
+        var json = JsonMapper.builder().build();
+        var client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
+        var http = new GitHubHttp(apiUrl, client, json, Duration.ofSeconds(30));
+        return new GitHubSourceHost(new GitHubApp(appId, key, http, json, clock), http);
+    }
+
+    @Override
+    public Credential credential(String repository) {
+        return app.installationToken(repository);
+    }
+
+    @Override
+    public String defaultBranch(Credential credential, String repository) {
+        var token = token(credential);
+        var response = http.send("GET", "/repos/" + repository, token, null);
+        if (!response.ok()) {
+            throw http.failure(response, "read " + repository, token);
+        }
+        return response.body().path("default_branch").asString("main");
+    }
+
+    @Override
+    public PullRequest openPullRequest(
+            Credential credential, String repository, String branch, String base, String title, String body) {
+        var token = token(credential);
+        var existing = find(repository, branch, "all", token);
+        if (existing != null) {
+            return existing;
+        }
+        var request = new LinkedHashMap<String, Object>();
+        request.put("title", title);
+        request.put("head", branch);
+        request.put("base", base);
+        request.put("body", body);
+        request.put("draft", false);
+        var created = http.send("POST", "/repos/" + repository + "/pulls", token, request);
+        if (created.ok()) {
+            return pullRequest(created.body());
+        }
+        if (created.status() == 422) {
+            // Opened by a delivery that crashed after it, or at the same time.
+            var raced = find(repository, branch, "all", token);
+            if (raced != null) {
+                return raced;
+            }
+        }
+        throw http.failure(created, "open a pull request for " + branch + " in " + repository, token);
+    }
+
+    @Override
+    public void withdraw(Credential credential, String repository, String branch, boolean deleteBranch) {
+        var token = token(credential);
+        for (var node : list(repository, branch, "open", token)) {
+            var closed = http.send(
+                    "PATCH", "/repos/" + repository + "/pulls/" + node.path("number").asInt(), token,
+                    java.util.Map.of("state", "closed"));
+            if (!closed.ok()) {
+                throw http.failure(closed, "close the pull request of " + branch + " in " + repository, token);
+            }
+        }
+        if (!deleteBranch) {
+            return;
+        }
+        var deleted = http.send("DELETE", "/repos/" + repository + "/git/refs/heads/" + branch, token, null);
+        // Already gone: 404, or 422 for a reference that does not exist.
+        if (!deleted.ok() && deleted.status() != 404 && deleted.status() != 422) {
+            throw http.failure(deleted, "delete the branch " + branch + " in " + repository, token);
+        }
+    }
+
+    @Override
+    public PullRequestState pullRequest(Credential credential, String repository, int number) {
+        var token = token(credential);
+        var response = get("/repos/" + repository + "/pulls/" + number, token, "read pull request " + number + " of " + repository);
+        var node = response.body();
+        var merged = node.path("merged").asBoolean(false);
+        return new PullRequestState(
+                "open".equals(node.path("state").asString("")),
+                merged,
+                merged ? node.path("merge_commit_sha").asString(null) : null,
+                node.path("head").path("sha").asString(),
+                node.path("base").path("ref").asString(),
+                node.path("mergeable_state").asString("unknown"));
+    }
+
+    @Override
+    public List<Commit> commits(Credential credential, String repository, int number) {
+        var token = token(credential);
+        var commits = new ArrayList<Commit>();
+        for (var node : pages("/repos/" + repository + "/pulls/" + number + "/commits", token,
+                "read the commits of pull request " + number + " of " + repository)) {
+            var git = node.path("commit");
+            commits.add(new Commit(
+                    node.path("sha").asString(),
+                    login(node.path("author")),
+                    git.path("author").path("name").asString(null),
+                    login(node.path("committer")),
+                    git.path("committer").path("name").asString(null)));
+        }
+        return commits;
+    }
+
+    @Override
+    public List<Review> reviews(Credential credential, String repository, int number) {
+        var token = token(credential);
+        var base = "/repos/" + repository + "/pulls/" + number;
+        var reviews = new ArrayList<Review>();
+        for (var node : pages(base + "/reviews", token, "read the reviews of pull request " + number + " of " + repository)) {
+            var id = node.path("id").asLong();
+            var state = node.path("state").asString("");
+            var comments = new ArrayList<ReviewComment>();
+            if ("CHANGES_REQUESTED".equals(state)) {
+                for (var comment : pages(base + "/reviews/" + id + "/comments", token,
+                        "read the comments of a review of pull request " + number + " of " + repository)) {
+                    var line = comment.path("line").isNumber()
+                            ? comment.path("line").asInt()
+                            : comment.path("original_line").isNumber() ? comment.path("original_line").asInt() : null;
+                    comments.add(new ReviewComment(
+                            comment.path("path").asString(null), line, comment.path("body").asString("")));
+                }
+            }
+            reviews.add(new Review(id, login(node.path("user")), state, node.path("body").asString(""), comments));
+        }
+        return reviews;
+    }
+
+    @Override
+    public boolean canWrite(Credential credential, String repository, String login) {
+        var token = token(credential);
+        var response = http.send(
+                "GET",
+                "/repos/" + repository + "/collaborators/" + URLEncoder.encode(login, StandardCharsets.UTF_8)
+                        + "/permission",
+                token,
+                null);
+        if (response.status() == 404) {
+            return false;
+        }
+        if (!response.ok()) {
+            throw http.failure(response, "read the permission of " + login + " on " + repository, token);
+        }
+        return switch (response.body().path("permission").asString("")) {
+            case "admin", "maintain", "write" -> true;
+            default -> false;
+        };
+    }
+
+    @Override
+    public String branchHead(Credential credential, String repository, String branch) {
+        var token = token(credential);
+        var response = get(
+                "/repos/" + repository + "/branches/" + URLEncoder.encode(branch, StandardCharsets.UTF_8).replace("%2F", "/"),
+                token,
+                "read the branch " + branch + " of " + repository);
+        return response.body().path("commit").path("sha").asString();
+    }
+
+    @Override
+    public String mergeBase(Credential credential, String repository, String base, String head) {
+        var token = token(credential);
+        var response = get(
+                "/repos/" + repository + "/compare/" + base + "..." + head + "?per_page=1",
+                token,
+                "compare " + base + " with " + head + " in " + repository);
+        return response.body().path("merge_base_commit").path("sha").asString();
+    }
+
+    /**
+     * The checks and the commit statuses of {@code commit}. A 403 on either is a permission that the installation
+     * has not accepted: the pull request is followed without them, and the log says so once per repository.
+     */
+    @Override
+    public List<Check> checks(Credential credential, String repository, String commit) {
+        var token = token(credential);
+        var checks = new ArrayList<Check>();
+        var runs = http.send("GET", "/repos/" + repository + "/commits/" + commit + "/check-runs?per_page=100", token, null);
+        if (!missingPermission(runs, repository, "checks")) {
+            if (!runs.ok()) {
+                throw http.failure(runs, "read the checks of " + commit + " in " + repository, token);
+            }
+            for (var run : runs.body().path("check_runs")) {
+                var completed = "completed".equals(run.path("status").asString(""));
+                var conclusion = run.path("conclusion").asString("");
+                var failed = completed && switch (conclusion) {
+                    case "failure", "timed_out", "action_required" -> true;
+                    default -> false;
+                };
+                var output = run.path("output");
+                var summary = Stream.of(output.path("title").asString(null), output.path("summary").asString(null))
+                        .filter(text -> text != null && !text.isBlank())
+                        .collect(Collectors.joining("\n"));
+                String log = null;
+                if (failed && "github-actions".equals(run.path("app").path("slug").asString(""))) {
+                    log = log(repository, run.path("id").asLong(), token);
+                }
+                checks.add(new Check(
+                        run.path("name").asString(), completed, failed, summary.isEmpty() ? null : summary, log));
+            }
+        }
+        var statuses = http.send("GET", "/repos/" + repository + "/commits/" + commit + "/status?per_page=100", token, null);
+        if (missingPermission(statuses, repository, "statuses")) {
+            return checks;
+        }
+        if (!statuses.ok()) {
+            throw http.failure(statuses, "read the statuses of " + commit + " in " + repository, token);
+        }
+        for (var status : statuses.body().path("statuses")) {
+            var state = status.path("state").asString("");
+            var description = status.path("description").asString(null);
+            var target = status.path("target_url").asString(null);
+            checks.add(new Check(
+                    status.path("context").asString(),
+                    !"pending".equals(state),
+                    "failure".equals(state) || "error".equals(state),
+                    Stream.of(description, target).filter(text -> text != null && !text.isBlank())
+                            .collect(Collectors.joining("\n")),
+                    null));
+        }
+        return checks;
+    }
+
+    /** The end of the log of a job of Actions, or null if it cannot be read (it expired, or may not be read). */
+    private String log(String repository, long job, String token) {
+        var response = http.send("GET", "/repos/" + repository + "/actions/jobs/" + job + "/logs", token, null);
+        if (response.status() == 302 || response.status() == 301) {
+            var location = response.raw().headers().firstValue("location").orElse(null);
+            var text = location == null ? null : http.getText(location);
+            return text == null ? null : FeedbackText.tail(text);
+        }
+        if (response.status() == 403 && !GitHubHttp.rateLimited(response)) {
+            missingPermission(response, repository, "actions");
+            return null;
+        }
+        if (response.status() == 404 || response.status() == 410) {
+            return null;
+        }
+        if (response.ok()) {
+            return response.raw().body() == null ? null : FeedbackText.tail(response.raw().body());
+        }
+        throw http.failure(response, "read the log of a check in " + repository, token);
+    }
+
+    /** A 403 that is no rate limit: reported once for the repository and the permission. */
+    private boolean missingPermission(GitHubHttp.Response response, String repository, String permission) {
+        if (response.status() != 403 || GitHubHttp.rateLimited(response)) {
+            return false;
+        }
+        if (reported.add(repository + ":" + permission)) {
+            LOG.log(
+                    System.Logger.Level.WARNING,
+                    "The GitHub App has no permission to read {0} of {1}: pull requests there are followed without "
+                            + "them. Add the permission to the App and accept it in the installation.",
+                    permission,
+                    repository);
+        }
+        return true;
+    }
+
+    private GitHubHttp.Response get(String path, String token, String what) {
+        var response = http.send("GET", path, token, null);
+        if (!response.ok()) {
+            throw http.failure(response, what, token);
+        }
+        return response;
+    }
+
+    /** Every item of a list that the platform serves in pages of 100, up to {@value #MAX_PAGES} pages. */
+    private List<JsonNode> pages(String path, String token, String what) {
+        var items = new ArrayList<JsonNode>();
+        for (int page = 1; page <= MAX_PAGES; page++) {
+            var response = get(path + (path.contains("?") ? "&" : "?") + "per_page=100&page=" + page, token, what);
+            var count = 0;
+            for (var item : response.body()) {
+                items.add(item);
+                count++;
+            }
+            if (count < 100) {
+                break;
+            }
+        }
+        return items;
+    }
+
+    private static String login(JsonNode user) {
+        return user.isMissingNode() || user.isNull() ? null : user.path("login").asString(null);
+    }
+
+    private PullRequest find(String repository, String branch, String state, String token) {
+        for (var node : list(repository, branch, state, token)) {
+            return pullRequest(node);
+        }
+        return null;
+    }
+
+    private Iterable<JsonNode> list(String repository, String branch, String state, String token) {
+        var owner = repository.substring(0, repository.indexOf('/'));
+        var head = URLEncoder.encode(owner + ":" + branch, StandardCharsets.UTF_8);
+        var response = http.send(
+                "GET", "/repos/" + repository + "/pulls?head=" + head + "&state=" + state + "&per_page=10", token, null);
+        if (!response.ok()) {
+            throw http.failure(response, "look for the pull request of " + branch + " in " + repository, token);
+        }
+        return response.body() == null ? java.util.List.of() : response.body();
+    }
+
+    private static PullRequest pullRequest(JsonNode node) {
+        return new PullRequest(node.path("number").asInt(), node.path("html_url").asString());
+    }
+
+    private static String token(Credential credential) {
+        return ((GitHubCredential) credential).token();
+    }
+}

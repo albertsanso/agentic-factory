@@ -1,0 +1,41 @@
+package dev.asf.governance.api;
+
+import dev.asf.platform.kernel.RiskTier;
+import java.time.Instant;
+import java.util.List;
+
+/**
+ * The latest risk assessment of a work item, which is null if it has none, and its gates that were decided,
+ * oldest first.
+ */
+public record GateRecord(Assessment assessment, List<DecidedGate> gates) {
+
+    public GateRecord {
+        gates = List.copyOf(gates);
+    }
+
+    public record Assessment(RiskTier tier, List<Reason> reasons) {
+
+        public Assessment {
+            reasons = List.copyOf(reasons);
+        }
+    }
+
+    public record Reason(String rule, RiskTier tier, List<String> files, String detail) {
+
+        public Reason {
+            files = List.copyOf(files);
+        }
+    }
+
+    public record DecidedGate(String stage, RiskTier tier, List<Decision> decisions) {
+
+        public DecidedGate {
+            decisions = List.copyOf(decisions);
+        }
+    }
+
+    /** {@code change} is the digest of the change that was decided; {@code comment} is null for an approval. */
+    public record Decision(
+            String role, String approver, boolean approved, String comment, String change, Instant decidedAt) {}
+}

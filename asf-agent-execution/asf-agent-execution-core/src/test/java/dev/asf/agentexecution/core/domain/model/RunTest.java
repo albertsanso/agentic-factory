@@ -1,11 +1,14 @@
 package dev.asf.agentexecution.core.domain.model;
 
+import dev.asf.agentexecution.core.domain.event.DefectsFoundEvent;
 import dev.asf.agentexecution.core.domain.event.RunCompletedEvent;
 import dev.asf.agentexecution.core.domain.event.RunFailedEvent;
 import dev.asf.agentexecution.core.domain.event.RunStartedEvent;
+import dev.asf.platform.kernel.RiskTier;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -24,13 +27,39 @@ class RunTest {
     private static final RunTask TASK =
             new RunTask(new WorkItemId(new UUID(0, 2)), "implement", "coder", "demo", "Do it");
 
-    private final Run run = Run.createNew(new RunId(new UUID(0, 1)), TASK);
+    private final Run run = Run.createNew(new RunId(new UUID(0, 1)), TASK, new AgentVersionNumber(1, 0, 0));
 
     @Test
     void aNewRunWaitsInTheQueueWithoutEvents() {
         assertEquals(RunStatus.QUEUED, run.status());
         assertEquals(0, run.attempt());
         assertFalse(run.hasEvents());
+    }
+
+    @Test
+    void keepsTheRiskClaimOfARunThatSucceededOrFoundDefects() {
+        var claim = new RiskClaim(new RiskTier(3), "It decides who may log in");
+        for (var outcome : List.of(
+                new RunOutcome.Succeeded("s", "o", claim), new RunOutcome.DefectsFound("s", "f", claim))) {
+            var claimed = Run.createNew(new RunId(UUID.randomUUID()), TASK, new AgentVersionNumber(1, 0, 0));
+            claimed.claim(NOW, LEASE, MAX_ATTEMPTS, "hash");
+
+            assertTrue(claimed.finish(1, outcome, null));
+
+            assertEquals(outcome, claimed.result());
+        }
+    }
+
+    @Test
+    void aReportWithoutARiskClaimsNothingAsOneOfAnOlderWorkerOrAFailedRun() {
+        assertNull(new RunOutcome.Succeeded("s", "o").risk());
+        assertNull(new RunOutcome.DefectsFound("s", "f").risk());
+        claim(NOW);
+
+        assertTrue(run.finish(1, new RunOutcome.Failed("broken"), null));
+
+        assertEquals(new RunOutcome.Failed("broken"), run.result());
+        assertThrows(IllegalArgumentException.class, () -> new RiskClaim(new RiskTier(1), " "));
     }
 
     @Test
@@ -115,6 +144,65 @@ class RunTest {
         assertEquals(RunStatus.FAILED, run.status());
         var event = assertInstanceOf(RunFailedEvent.class, run.getEvents().getLast());
         assertEquals("Which service?", event.reason());
+    }
+
+    @Test
+    void defectsEndTheRunAndKeepTheFindingsAndTheChanges() {
+        claim(NOW);
+        var outcome = new RunOutcome.DefectsFound("Wrong", "findings");
+        var changes = new RunChanges("abc", "diff");
+
+        assertTrue(run.finish(1, outcome, changes));
+
+        assertEquals(RunStatus.DEFECTS_FOUND, run.status());
+        assertEquals(outcome, run.result());
+        assertEquals(changes, run.changes());
+        assertNull(run.leaseUntil());
+        var event = assertInstanceOf(DefectsFoundEvent.class, run.getEvents().getLast());
+        assertEquals(run.id(), event.runId());
+        assertEquals("implement", event.stage());
+        assertEquals("findings", event.findings());
+        assertEquals(2, run.getEvents().size());
+
+        assertFalse(run.finish(1, new RunOutcome.Succeeded("late", "stale"), null));
+        assertFalse(run.cancel());
+        assertEquals(outcome, run.result());
+        assertEquals(2, run.getEvents().size());
+    }
+
+    @Test
+    void cancellingEndsAQueuedRunWithoutAnEvent() {
+        assertTrue(run.cancel());
+
+        assertEquals(RunStatus.CANCELLED, run.status());
+        assertFalse(run.hasEvents());
+        assertThrows(IllegalStateException.class, () -> claim(NOW));
+    }
+
+    @Test
+    void cancellingStopsARunningRunAndItsLateResultIsIgnored() {
+        claim(NOW);
+
+        assertTrue(run.cancel());
+
+        assertEquals(RunStatus.CANCELLED, run.status());
+        assertNull(run.leaseUntil());
+        assertFalse(run.isActive(NOW));
+        assertFalse(run.renew(1, LEASE));
+        assertFalse(run.openWorkspace(1));
+        assertFalse(run.finish(1, new RunOutcome.Succeeded("late", "stale"), null));
+        assertNull(run.result());
+        assertEquals(1, run.getEvents().size());
+    }
+
+    @Test
+    void anEndedRunCannotBeCancelled() {
+        claim(NOW);
+        run.finish(1, new RunOutcome.Succeeded("s", "o"), null);
+
+        assertFalse(run.cancel());
+
+        assertEquals(RunStatus.SUCCEEDED, run.status());
     }
 
     private void claim(Instant now) {

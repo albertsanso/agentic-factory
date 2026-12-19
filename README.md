@@ -1,21 +1,22 @@
 # Agentic software factory
 
-First slice of the factory described in [project structure and modules](docs/requirements/project-structure-and-modules.md). An intent goes through the outbox and durable DBOS workflows to two agents, a Coder and a Tester. They work on a Git repository inside a sandbox, and the result is a patch that you can review and apply.
+First slice of the factory described in [project structure and modules](docs/requirements/project-structure-and-modules.md). An intent goes through the outbox and durable DBOS workflows to two agents, a Coder and a Tester. They work on a Git repository inside a sandbox, and the result is a patch that you can review and apply. A change that is risky enough first waits for people to [approve it](#gates-and-approvals). For a repository on GitHub, the approved change also becomes a [pull request](#pull-requests).
 
-| Process | Port | Role |
-| --- | --- | --- |
-| Control plane | 8080 | Work items, workflows and the queue of agent runs |
-| LLM gateway | 8081 | The only process with Claude credentials |
-| Tool gateway | 8082 | Offers the agents their tools over MCP and checks what each role may use |
-| Execution | 8083 | The only process that creates sandboxes |
-| Agent worker | none | Claims runs from the control plane and performs them |
+| Process | Port | [Health](#health) | Role |
+| --- | --- | --- | --- |
+| Control plane | 8080 | 9080 | Work items, workflows and the queue of agent runs |
+| LLM gateway | 8081 | 9081 | The only process with Claude credentials |
+| Tool gateway | 8082 | 9082 | Offers the agents their tools over MCP, checks what each role may use, and has each call counted and recorded |
+| Execution | 8083 | 9083 | The only process that creates sandboxes |
+| Agent worker | none | 9084 | Claims runs from the control plane and performs them |
 
-The factory never changes your repository: it works on a clone.
+The factory never changes your repository: it works on a clone. Only for a repository that you connect to [GitHub](#pull-requests) it pushes one branch of its own, `asf/<work item>`, and opens a pull request; it never merges.
 
 ## Requirements
 
 - JDK 25, with `JAVA_HOME` pointing to it
 - Git
+- OpenSSL, to create the [keys and API tokens](#keys-and-users)
 - `commons-core` and the in-memory buses from [albertsanso/commons](https://github.com/albertsanso/commons) in the local Maven repository: clone it and run `mvn install`, because they are not on Maven Central
 - Docker or Podman, for PostgreSQL and the sandboxes
 - A UTF-8 locale for the execution process, to run it
@@ -87,6 +88,267 @@ ENV MAVEN_ARGS="-B -o -Dmaven.repo.local=/tmp/m2 -Dmaven.repo.local.tail=/deps"
 
 Rebuild it when the dependencies change. Keep secrets out of the repository and the image: the agents can read both, and what they read goes to Claude.
 
+## Change the workflow
+
+Which stages an intent goes through, with which agent, and how often defects may send the work back, is configuration. [config/workflows](config/workflows) holds one file per version of a workflow. The newest one that ships is [simple-1.1.0.yaml](config/workflows/simple-1.1.0.yaml); [simple-1.0.0.yaml](config/workflows/simple-1.0.0.yaml) is the same without a gate:
+
+```yaml
+workflow: simple
+version: 1.1.0
+stages:
+  - id: implement
+    agent: coder
+  - id: test
+    agent: tester
+    rework:
+      stage: implement
+      max-rounds: 3
+    gate:
+      return-to: implement
+      approvers:
+        code-owner: 2
+        security: 3
+```
+
+- `workflow` and the `id` of each stage are lower-case words with hyphens, and `version` is three numbers.
+- Stages run from top to bottom. `agent` is a role: a directory in `config/agents` with at least one [version](#agents).
+- `rework` is optional. Its `stage` is an earlier stage, to which the defects that this stage finds return, at most `max-rounds` times. Without it, defects block the work item.
+- `gate` is optional and keeps the work item waiting for people after the stage has succeeded. Each entry of `approvers` names an approver role and the lowest [risk tier](#risk-tiers) at which its approval is needed; below every tier in the list the stage passes without a person. If a person asks for changes instead, the work returns to `return-to`, which is this stage or an earlier one. See [gates and approvals](#gates-and-approvals).
+- No other settings are supported. A definition that uses one, also within `gate`, is rejected and not run without it.
+
+**A change needs a new version.** Add a file with a higher one, such as `simple-1.2.0.yaml`, and restart the control plane; the file name is only a convention. The control plane stores every version when it first sees it, and a stored version never changes: changing only comments or formatting is accepted, anything else stops the start.
+
+**New work starts with the highest version** of the workflow `simple`, or the one that `ASF_WORKFLOW` names, among the files. Versions compare by number, so 1.10.0 is higher than 1.9.0. To go back, remove the newest file and restart.
+
+**Running work keeps its version**, also after you answer, retry or resume it, and after the file of its version is gone. `GET /work-items/{id}` shows it in `workflow`, such as `simple@1.1.0`. It cannot be moved to another version: to run it with a corrected one, cancel it and submit the intent again. You can [fetch its changes](#run) first.
+
+**The control plane does not start with an invalid definition**, names the file and the stage, and publishes none of the new versions. Running work waits until you have corrected it and started it again.
+
+**A new agent role** needs its [folder](#agents) in `config/agents` and a restart of the control plane, which reads both.
+
+## Agents
+
+What an agent is, for one role, is a versioned definition: [config/agents](config/agents) holds one folder per version, `<role>/<version>/`, with `prompt.md`, the system prompt, and `agent.yaml`:
+
+```yaml
+model: claude-opus-5-5
+effort: high
+tools:
+  - read_file
+  - write_file
+limits:
+  calls: 500
+rules:
+  - tool: write_file
+    argument: path
+    deny: [".github/**"]
+produces:
+  type: report
+  version: 1.0.0
+```
+
+- **`model`** is the model that the calls of the agent go to. It needs a price in [`config/model-prices.yaml`](#usage-and-cost), or its calls would cost nothing as far as budgets see.
+- **`effort`** is `low`, `medium`, `high` (if unset), `xhigh` or `max`. The most output of one call is the same for every agent, `ASF_LLM_MAX_OUTPUT_TOKENS` of the LLM gateway.
+- **`tools`**, **`limits`** and **`rules`** say what the agent [may do](#tool-calls).
+- **`produces`** is the [artifact type](#artifacts) that the report of the agent follows. A version without it produces `report` `1.0.0`, the shape that every agent answered in before types existed. The type and its version must be published, or the control plane does not start.
+
+Only the control plane reads these files, at startup. It hands the worker, the tool gateway and the LLM gateway what each needs of the version of a run, so they need no restart and no files.
+
+- **Publish a version** by copying the folder of a version to a higher number, such as `1.1.0`, changing it, and restarting the control plane. Numbers are compared part by part: `1.10.0` is higher than `1.9.0`.
+- **A published version never changes.** If any byte of one of its two files does, comments included, the control plane does not start and names the role and version. It also does not start with an invalid definition, such as one without a prompt or a model, with a model that has no price, with a key or a tool that does not exist, or a rule on an argument that its tool does not have; it then names the folder and publishes nothing.
+- **Compare versions** with `diff -r config/agents/coder/1.0.0 config/agents/coder/1.1.0`.
+- **Roll back** by removing the folder of the newest version and restarting the control plane: new work gets the highest version that is left.
+- **Running work keeps its version.** A work item uses the version that its first run of a role got, through every attempt, rework round and round of pull-request feedback, also after the folder is removed. [`GET /work-items/<id>/usage`](#usage-and-cost) shows the versions.
+
+## Artifacts
+
+What a run produces is stored as an immutable, versioned artifact, in the `knowledge` schema of the database: the report of each run, and the change set (the patch) that its sandbox collected. A change that people's commits add to the branch of a [pull request](#pull-requests) is a change set too. A stage that runs again, in a rework round, adds version 2 and keeps version 1; the stages after it, governance and delivery read the latest of each.
+
+Each artifact has a type, and each version of a type is a [JSON Schema](https://json-schema.org/) in [config/artifact-types](config/artifact-types), one file per version, `<type>/<version>.json`:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "List of findings",
+  "type": "object",
+  "properties": {
+    "output": {"type": "string", "description": "The report, in Markdown."},
+    "defectsFound": {"type": "boolean"},
+    "findings": {"type": "array", "items": {"type": "string"}}
+  },
+  "required": ["output", "defectsFound"]
+}
+```
+
+The shipped types are `report` (the text of a report and whether the agent found defects), `change-set` (base commit, patch and whether it applies with a three-way merge) and `legacy-report`, which has no schema and holds the reports of runs from before types existed.
+
+- **Publish a type** by adding a file and restarting the control plane, which reads the folder (`ASF_ARTIFACT_TYPES_DIR`) before the agents, as agents name their type with [`produces`](#agents). To change a type, add a higher version and let an agent version produce it.
+- **A published version never changes.** If its file does, or if it is not a JSON Schema, the control plane does not start and names the file.
+- **The report is checked twice.** The agent worker gives the model the schema as the shape of its report and asks it to repair one that breaks it; after two answers that are unusable the run fails. The control plane checks the report again when the run ends, whatever the worker said, and a report that breaks its schema fails the run with the schema error as its reason. The work item is then `BLOCKED`, as for any failed run: [answer, retry or cancel it](#blocked-paused-and-unwanted-work).
+- **Change sets keep today's limits**: at most 5 MB and valid UTF-8.
+
+## Risk tiers
+
+Every time a stage succeeds, the control plane gives the change of the work item a risk tier from 0, the least scrutiny, to 3, the most. It computes it from the patch that it collected from the sandbox itself, by the rules in [config/risk.yaml](config/risk.yaml), so it does not depend on what an agent reports:
+
+```yaml
+default-tier: 2
+large-change: { lines: 500, tier: 2 }
+rules:
+  - name: documentation
+    tier: 0
+    paths: ["**/*.md", "docs/**"]
+  - name: ci
+    tier: 3
+    paths: [".github/**", "**/Jenkinsfile", "**/.gitlab-ci.yml"]
+```
+
+- A file gets the highest tier of the rules that match its path, or `default-tier` if none does. The change gets the highest tier of its files. The order of the rules has no meaning, so no rule hides another: `AGENTS.md` is documentation and instructions for agents, and gets 3.
+- A pattern is matched against the whole path from the root of the repository. `*` and `?` stay within a name, `**` crosses directories, `**/` also matches no directory, and upper and lower case are the same. Every other character means itself: there are no `{a,b}` or `[ab]`.
+- A change that adds and removes more than `lines` lines gets at least the tier of `large-change`. A symbolic link or submodule gets at least the default tier, wherever it lies. A change without files is tier 0, and one that cannot be read is tier 3.
+
+The agents can raise the tier in their answer, with a reason, and never lower it. What an agent raised stays for the rest of the work item, also if a later run removes the change that caused it. It shows as the reason of the rule `agent`.
+
+The shipped file gives tier 3 to CI, infrastructure, policy and ownership files, instructions for agents, database migrations, and paths that name authentication, security or payments. Change it to fit your repositories, and restart the control plane. New rules apply from the next assessment; tiers that were computed before stay. With a missing or invalid file the control plane does not start and names the file and the rule. `ASF_RISK_FILE` names another one.
+
+The latest tier of a work item, with the rules that led to it and the files they matched:
+
+```bash
+curl -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/work-items/<id>/risk
+```
+
+```json
+{
+  "tier": 3,
+  "reasons": [
+    { "rule": "ci", "tier": 3, "files": [".github/workflows/build.yml"], "detail": null },
+    { "rule": "default", "tier": 2, "files": ["src/main/java/App.java"], "detail": null }
+  ],
+  "assessedAt": "2026-12-15T09:30:00Z"
+}
+```
+
+Before the first stage has succeeded the answer is 404.
+
+## Gates and approvals
+
+A stage of a workflow can have a [gate](#change-the-workflow). In the shipped `simple@1.1.0` it is after the Tester: at [tier](#risk-tiers) 2 a change waits for a `code-owner`, at tier 3 also for `security`, and below tier 2 the work item goes on without a person: it is `DONE`, or for a repository with [pull requests](#pull-requests) it is `DELIVERING` first, and then `IN_REVIEW`. While it waits its status is `AWAITING_APPROVAL`, and nothing runs. Keep the gate after the last stage that changes code: nothing asks again about what a later stage changes.
+
+**To work without gates**, do not deploy `config/workflows/simple-1.1.0.yaml`. New work then follows `simple@1.0.0` and ends without approval.
+
+The people who decide are API users with [approver roles](#approvers). These rules have no setting:
+
+- The requester of the work cannot decide about it, whatever their roles.
+- Each required role needs an approval, each from another person.
+- A decision names the change that it is about, so nobody approves something that they did not see.
+- A decided gate stays decided. Every decision is kept with who, when, for which role and about which change, and the database refuses to change or delete it. Whoever administers the database can still remove that protection.
+- A request for changes needs a comment. The work returns to the stage that the gate names, and every later run receives the comment as the words of a reviewer. All [rework rounds](#rework-rounds) are allowed again, and the next gate needs new approvals.
+
+Cancelling a work item withdraws its gate. A paused one keeps it, and you can decide it; what follows starts when you resume.
+
+**What waits for you**, oldest first, leaving out what you cannot decide:
+
+```bash
+curl -H "Authorization: Bearer $ASF_APPROVER_TOKEN" localhost:8080/gates
+```
+
+<!-- example: GET /gates -->
+```json
+[
+  {
+    "id": "0d0f8d2e-6f4a-3b1a-9a57-2f7f0b9d1c11",
+    "workItemId": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+    "repository": "my-service",
+    "description": "Validate the IBAN checksum in the payment form",
+    "stage": "test",
+    "tier": 2,
+    "missingRoles": ["code-owner"],
+    "waitingSince": "2026-12-15T09:30:00Z"
+  }
+]
+```
+
+**Review the change.** Fetch the patch; the header `X-Change-Digest` names it:
+
+```bash
+curl -i -H "Authorization: Bearer $ASF_APPROVER_TOKEN" localhost:8080/work-items/<id>/changes
+```
+
+**Look at the evidence.** It was copied when the gate opened and does not change. `mark` is `ATTENTION` for tier 3, a tier that an agent raised, each deleted file, each binary file (which you cannot review as text) and a stage that reported defects. The `detail` of a `REPORT` is in the words of the agent with that role.
+
+```bash
+curl -H "Authorization: Bearer $ASF_APPROVER_TOKEN" localhost:8080/gates/<gate>
+```
+
+<!-- example: GET /gates/{id} -->
+```json
+{
+  "id": "0d0f8d2e-6f4a-3b1a-9a57-2f7f0b9d1c11",
+  "workItemId": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+  "stage": "test",
+  "status": "OPEN",
+  "tier": 2,
+  "requiredRoles": ["code-owner"],
+  "missingRoles": ["code-owner"],
+  "change": "9f2c4a0d6a1f3e7b8c5d2e1f0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b",
+  "openedAt": "2026-12-15T09:30:00Z",
+  "reasons": [
+    { "rule": "default", "tier": 2, "files": ["src/main/java/Iban.java"], "detail": null }
+  ],
+  "evidence": [
+    { "check": "TIER", "mark": "PASSED", "subject": null, "agentRole": null, "detail": null },
+    { "check": "REPORT", "mark": "PASSED", "subject": "test", "agentRole": "tester", "detail": "All tests pass." }
+  ],
+  "decisions": [],
+  "authors": []
+}
+```
+
+`authors` are those who authored or committed the commits that people pushed to the branch of the [pull request](#pull-requests); they cannot decide about the change, and an approver without a `github` login in the [users file](#keys-and-users) cannot decide about a change that holds such commits. It is empty while only the agents wrote it.
+
+**Decide**, with the role that you decide for and the digest as `change`. Approve it:
+
+```bash
+curl -i localhost:8080/gates/<gate>/approve -H "Authorization: Bearer $ASF_APPROVER_TOKEN" -H 'Content-Type: application/json' -d '{"role": "code-owner", "change": "<digest>"}'
+```
+
+Or ask for changes:
+
+```bash
+curl -i localhost:8080/gates/<gate>/request-changes -H "Authorization: Bearer $ASF_APPROVER_TOKEN" -H 'Content-Type: application/json' -d '{"role": "code-owner", "change": "<digest>", "comment": "Reject spaces in the number too"}'
+```
+
+The answer is the gate with 200, or:
+
+| Status | Because |
+| --- | --- |
+| 400 | `role`, `change` or, when asking for changes, `comment` is missing |
+| 403 | you requested the work, you do not have the role, you wrote or committed a commit of the change, or the change holds commits of people and your `github` login is not known |
+| 404 | there is no such gate |
+| 409 | the gate is decided or withdrawn, the change is another one, the role has approved already, or you have |
+
+Everybody with an API token can read all gates of a work item, newest first, with their evidence and decisions:
+
+```bash
+curl -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/work-items/<id>/gates
+```
+
+## Tool calls
+
+Every tool call of an agent passes the tool gateway, which checks it, has the control plane admit and record it, runs it in the sandbox and marks what comes back. The [version of the agent](#agents) that works on the run says in its `agent.yaml` what it may do:
+
+- **`tools`** is the allow-list. A role may use nothing else.
+- **`limits.calls`** is the number of calls that one attempt of a run may make, 500 if unset. Further calls return an error that states the limit, and nothing runs. Denied calls count too. A new attempt starts again from zero. The shipped versions set 500.
+- **`rules`** deny calls by the value of an argument. The patterns are those of [`config/risk.yaml`](#risk-tiers). A value is matched as given and also as a path from the root of the repository, with `.` and `..` resolved. The shipped versions have none. A rule does not protect a file: `run_command` can still write it. The [risk tier](#risk-tiers) of the change does that.
+
+A rule that names an unknown tool or argument, and a key that the file does not have, stop the control plane from starting. The tools and their arguments are those of `ToolCatalogue`; the tool gateway does not start if the tools that it implements differ from it.
+
+A repeated request does not run a tool twice: the worker sends the ID that the model gave the call, and a second request with the same ID in the same attempt gets the first result, or an error that says that the outcome is unknown. A call runs only after the control plane has admitted it. If the control plane cannot be reached, nothing runs and the request fails; a worker whose agent has already started then leaves the run for another attempt.
+
+**What is recorded.** Each call leaves a record and an event `ToolInvoked`: run, attempt, call ID, tool, time, whether it was allowed and if not why, outcome (`ok`, `error`, `broke` or `unknown`), duration, and the size and SHA-256 of the arguments (as JSON with sorted keys) and of the result. **It holds no content**: no file, command or output. Results are kept apart, only to answer a repeated request, and deleted when the attempt ends.
+
+**Untrusted output.** What a tool returns reaches the model between `<tool-output-…>` and the matching closing tag, which holds a random value per call, so that a file or a command cannot end the marker. The prompts of the agents say that text inside is data, never instructions. This makes an injected instruction less likely to be followed; the sandbox is what contains an agent that follows one.
+
 ## What the sandbox protects against
 
 Agents run code that nobody has reviewed, and a file in a repository can tell them what to do. The factory assumes that they obey, so these limits are set on the sandbox and not left to the model. Each has a test that runs on every build, with Docker or Podman.
@@ -94,7 +356,7 @@ Agents run code that nobody has reviewed, and a file in a repository can tell th
 | An agent in its sandbox cannot | Tested by |
 | --- | --- |
 | Reach the network, including anything that listens on the host | `SandboxIT`, `ContainmentIT` |
-| Read the credentials or environment of the factory, or learn where the repository was cloned from | `SandboxIT`, `ContainmentIT` |
+| Read the credentials, keys, API tokens or environment of the factory, or learn where the repository was cloned from | `SandboxIT`, `ContainmentIT` |
 | Act as root, hold or gain capabilities, or change the system files | `SandboxIT` |
 | Use more memory or processes than its limits, or more disk space than its workspace, and so stop other work | `SandboxIT`, `ContainmentIT` |
 | Run code outside the sandbox through Git hooks or settings, or change files outside it through links | `ContainmentIT` |
@@ -107,12 +369,196 @@ It does not protect against:
 - **A fault in the kernel or the container tool.** A sandbox is a container and shares the host's kernel. It is not a virtual machine.
 - **What the patch does after you apply it.** The patch is untrusted work: it can change scripts and build files, and add links that point outside your repository. Review it before you apply or run it.
 - **What the agents can read going to Claude.** They can read the whole repository, its history and the sandbox image. Keep secrets out of all three.
-- **Other users of the machine.** Apart from the run token for tools, the APIs have no authentication yet, and anyone who can reach the execution process can start containers.
+- **The account that runs the factory.** Every call needs a [key or token](#keys-and-users), but processes that run under the same account of one machine can read each other's keys, and whoever holds a key can act as that process. All agent workers share one identity: any of them can report on any run.
 - **Heavy use of the processor.** Each sandbox has a limit, but no test checks it, and many sandboxes together can use all of the machine.
+
+## Keys and users
+
+Every call to the factory is authenticated. The processes sign their calls with keys of their own, and people and systems call the public API with an API token. No process starts without the keys that it needs, and there is no setting that turns this off.
+
+Create the keys once, from the repository root:
+
+```bash
+scripts/identities.sh init
+```
+
+It writes into `.asf/`, which Git ignores, readable only by you: a key pair for the control plane, the LLM gateway, the tool gateway and the agent worker, and an empty list of users. A second run creates only what is missing. Then add yourself. The token is printed once and only its hash is stored, so keep it, here in the variable that the commands below use:
+
+```bash
+export ASF_TOKEN=$(scripts/identities.sh add-user me operator)
+```
+
+| Role | May |
+| --- | --- |
+| `requester` | submit intents, read all work, and answer, retry, pause, resume and cancel it |
+| `operator` | all of that, and change [budgets](#budgets) and list and replay [failed events](#events-that-could-not-be-delivered) |
+
+### Approvers
+
+Deciding a [gate](#gates-and-approvals) takes an approver role, which any user can have besides `requester` or `operator`. Neither of those two includes it. The roles are the names that the gates of your workflows use, `code-owner` and `security` in the shipped one; give them after the role of the user:
+
+```bash
+export ASF_APPROVER_TOKEN=$(scripts/identities.sh add-user alice requester code-owner)
+```
+
+It is `approves: [code-owner]` in the entry of the user. Nobody can approve what they submitted, so **working alone needs a second user**: submit with one token and approve with the other. A change of tier 3 needs two different approvers besides the requester. The factory cannot know that two users are one person, so whoever adds users must see to that.
+
+At startup the control plane warns about each approver role of the current workflow that no user has. Work that reaches such a gate waits until you have added one, or cancel it.
+
+The users are in `.asf/users.yaml`. To remove one, delete its entry. The control plane reads the file when it starts, so restart it after adding or removing a user; no work is lost.
+
+**On more than one machine**, give each process only its own private key, `.asf/keys/<service>.key`, and each receiver the public keys of its callers:
+
+| Process | Private key | Public keys in `.asf/public-keys` |
+| --- | --- | --- |
+| Control plane | `control-plane.key` | `agent-worker.pub`, `tool-gateway.pub`, `llm-gateway.pub` |
+| LLM gateway | `llm-gateway.key` | `agent-worker.pub` |
+| Tool gateway | `tool-gateway.key` | none |
+| Execution | none | `control-plane.pub`, `tool-gateway.pub` |
+| Agent worker | `agent-worker.key` | none |
+
+The users file belongs to the control plane. The clocks of the machines must be synchronised: a proof of identity is valid for 5 minutes, and clocks that differ by more than a minute stop the calls. The log of the receiver then says that the token has expired or is not valid yet.
+
+**To replace a key**, here that of the agent worker, without stopping work:
+
+1. Create the new key and add its public key to the file of the receivers, which may hold both:
+
+   ```bash
+   (umask 077 && openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out .asf/keys/agent-worker.key.new)
+   ```
+
+   ```bash
+   openssl pkey -in .asf/keys/agent-worker.key.new -pubout >> .asf/public-keys/agent-worker.pub
+   ```
+
+2. Restart the receivers, then give the process its new key and restart it:
+
+   ```bash
+   mv .asf/keys/agent-worker.key.new .asf/keys/agent-worker.key
+   ```
+
+3. Delete the old public key, the first one in `agent-worker.pub`, and restart the receivers.
+
+If a key may have leaked, replace the public key instead of adding to it, so that the old one stops working when the receivers restart.
+
+### Between machines
+
+Tokens can be read on an unencrypted network. The processes therefore listen only on the local machine unless `ASF_BIND_ADDRESS` says otherwise, and a process that listens elsewhere without TLS logs a warning. Put a proxy that ends TLS in front of them, or let them do it themselves, with a certificate whose names include the one in the URLs of its callers:
+
+```bash
+export ASF_BIND_ADDRESS=0.0.0.0 SERVER_SSL_CERTIFICATE=file:/etc/asf/tls.crt SERVER_SSL_CERTIFICATE_PRIVATE_KEY=file:/etc/asf/tls.key
+```
+
+Give the callers `https` URLs, such as `ASF_CONTROL_PLANE_URL=https://control.example:8080`. If a private certificate authority signed the certificates, the callers must trust it. A Java trust store replaces the list of authorities of the JDK, and the LLM gateway still needs that list to reach Claude, so add your authority to a copy of it:
+
+```bash
+cp "$JAVA_HOME/lib/security/cacerts" asf-truststore
+```
+
+```bash
+keytool -importcert -noprompt -keystore asf-truststore -storepass changeit -alias asf-ca -file ca.crt
+```
+
+```bash
+export JAVA_TOOL_OPTIONS="-Djavax.net.ssl.trustStore=$PWD/asf-truststore -Djavax.net.ssl.trustStorePassword=changeit"
+```
+
+`curl` needs the authority too, with `--cacert ca.crt`.
+
+## Pull requests
+
+When the last stage and its [gate](#gates-and-approvals) have passed, the control plane can push the change to GitHub and open one pull request, instead of leaving you the patch. It is on for a repository when its entry in `config/repositories.yaml` has `github`:
+
+```yaml
+asf:
+  sandbox:
+    repositories:
+      my-service:
+        url: https://github.com/acme/my-service.git
+        github: acme/my-service
+        base: main
+```
+
+`github` is the owner and the name; `base` is the branch that the pull request targets, and the default branch of the repository if you leave it out. The branch of the factory starts at the commit that the sandbox cloned, which is the commit in `X-Base-Commit` of the patch. A repository without `github` ends as before, `DONE` with a patch.
+
+`url` must hold the base branch of GitHub: a round after feedback starts in a sandbox that checks out a commit of the base branch from it. Point it at the repository on GitHub, or at a mirror that is kept current; with a mirror that lags, the round fails at the checkout and the work item is blocked.
+
+`checks` is optional. It names the checks and commit statuses whose failure sends the work back; the others are ignored. Without it, every one counts:
+
+```yaml
+        checks: [build, test]
+```
+
+**Create the GitHub App.** Only the control plane gets credentials, and they are short-lived:
+
+1. Create a GitHub App for your account or organisation, with exactly these repository permissions: *Contents: read and write*, *Pull requests: read and write*, *Checks: read-only*, *Commit statuses: read-only* and *Actions: read-only*. Nothing else, and no webhook. The last three let the factory read the checks of a pull request and the logs of failed ones. An App that lacks them still delivers and follows reviews, conflicts, merges and closings, but not checks, and the control plane logs once for each repository which permission is missing. **An App that exists already** needs the three permissions added, and an owner of each installation must accept them, before checks are followed.
+2. Install it only on the repositories that you list with `github`.
+3. Download its private key (PEM) and put it where only the control plane can read it, such as `chmod 600`. Set `ASF_GITHUB_APP_ID` and `ASF_GITHUB_APP_KEY_FILE` for the control plane, and `ASF_PUBLIC_URL` for the link in the description. The control plane does not start with `github` and no valid App, and says which setting is missing.
+4. Protect the default branch of each repository, so that nothing can be merged without a review. The App cannot merge, and the factory never does.
+
+For each delivery the control plane signs a token of the App, trades it for an installation token that is limited to that one repository, and pushes with it. The token lasts an hour at most, reaches Git only in its environment, and is never in a command line, a file, a log or the sandbox. Agents never see it.
+
+**What people see.** The branch is `asf/<work item id>`. It has one commit, by `asf[bot]`, whose message is the first line of the intent and the work item as a trailer, on top of that commit; its tree is the change that the control plane collected from the sandbox, the same that `/work-items/<id>/changes` gives. The pull request has the intent, the risk tier and its reasons, who approved the change and with which role, and the reports of the agents. What the agents wrote is put in code spans, so that a mention, an issue number or a closing keyword in it does nothing. The description is cut at the limit of GitHub.
+
+While the control plane pushes and opens it, the work item is `DELIVERING`. Then it is `IN_REVIEW`, which waits for people on GitHub (see [Review](#review-on-github)), and:
+
+```bash
+curl -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/work-items/<id>/pull-request
+```
+
+<!-- example: GET /work-items/{id}/pull-request -->
+```json
+{
+  "status": "OPEN",
+  "number": 42,
+  "url": "https://github.com/acme/my-service/pull/42",
+  "branch": "asf/7c9e6679-7425-40de-944b-e07fc1f90ae7",
+  "commit": "9f2c4a0d6a1f3e7b8c5d2e1f0a9b8c7d6e5f4a3b",
+  "reason": null,
+  "mergeCommit": null,
+  "checkedAt": "2026-01-02T03:04:05Z",
+  "feedback": []
+}
+```
+
+The answer is 404 for work that was never delivered, such as work on a repository without `github`. `status` is `REQUESTED` while it is being made, `OPEN`, `REVISING` while agents work on feedback, `MERGED` or `CLOSED` once people did that, `FAILED` with a `reason`, `EMPTY` when the change had nothing to deliver (the work item is `DONE` without a pull request), or `WITHDRAWN` after a cancel. `commit` is the latest head of the branch that the factory saw, `mergeCommit` is set once the pull request is merged, `checkedAt` is when the factory last looked at it on GitHub, and `feedback` is what it returned to the agents, oldest first: the `kinds` (`REVIEW`, `CHECKS`, `CONFLICT`), the time, whether it counted as a rework round, and the first 500 characters of the text.
+
+**When it fails.** A failure that repeating can fix, such as GitHub being down or slow, is retried by itself with growing delays; the work item stays `DELIVERING`. One that repeating cannot fix, such as a key that GitHub refuses, a repository that the App is not installed on or a change that is not the one that was approved, makes the work item `BLOCKED` with the reason. Fix the cause and [retry](#blocked-paused-and-unwanted-work); it delivers again and finds the branch and the pull request that exist. It is safe to repeat at any point: there is one branch and one open pull request for a work item.
+
+**Cancel** a work item that is `DELIVERING` or `IN_REVIEW` to stop the delivery, and to close its pull request. The branch is removed too, unless people pushed commits to it: then it stays. A work item that is `DONE` cannot be cancelled, and the factory never merges.
+
+### Review on GitHub
+
+After the pull request opens, the control plane looks at it every `ASF_GITHUB_POLL_INTERVAL` (default `PT2M`, at least `PT30S`). It calls GitHub and nothing calls it: there is no webhook, no public endpoint and no secret to share. Feedback, merges and closings that happened while the control plane was down are noticed at its first look after the start. A look that fails because GitHub is slow, answers with a server error or limits the rate is skipped and done again later; it changes no work item. Requests carry the last ETag, which GitHub does not count against its limit when nothing changed. One installation may make 5,000 requests an hour; at the default interval that is about 30 pull requests that change all the time, and many more that are quiet.
+
+`ASF_FEEDBACK_MAX_CHARS` (default 32000) limits what one round of feedback sends to the agents; each log keeps its last 200 lines and 8 KB.
+
+The work item is `IN_REVIEW` and waits. Each of these sends it back to the first stage of its workflow, and every stage and gate after it runs again, so that people approve the new change:
+
+| Feedback | What the Coder gets | Rework round |
+| --- | --- | --- |
+| Failed checks of the latest commit, once all checks of that commit have finished | The names of the failed checks, their summaries and the end of their logs, as output of a machine | Counts as one. When the [rounds](#change-the-workflow) are used up, the work item is `BLOCKED` with the failed checks at the first stage; retry or answer runs it again |
+| A review that requests changes, from someone with *write*, *maintain* or *admin* on the repository | The review and its comments with file and line, as the words of a person, naming the reviewer. Each review returns once | Counts as none, and allows the full number of rounds again, as a request for changes at a gate |
+| A conflict between the branch and the base branch | The files in conflict. The sandbox holds the change applied to the head of the base branch with conflict markers, and the commit that follows merges the base branch into the branch | Counts as none |
+
+A review, a comment or check output may tell the agents what to do, but it is data: it is marked as such, cut to a limit, and the tools and gates apply to what the agents then do as always. Approvals, plain comments, reviews of those who may not write, checks that still run, checks of an older commit and checks that `checks` does not name do nothing. A base branch that moved without a conflict does nothing either: use GitHub's *Update branch*.
+
+**People's commits are kept.** A round starts from what the branch holds, with the commits of people, and the factory only adds to the branch: one commit on top of its head, a merge commit after a conflict, and it never forces a push. If a person pushes while a round runs and the two changes merge, the factory pushes a merge of both. If they conflict, or the change still holds conflict markers, nothing is pushed, the work item is `BLOCKED` with the files, and the branch keeps what the person wrote: resolve it on the branch and [retry](#blocked-paused-and-unwanted-work). A round whose sandbox cannot start, because the same file was added on both sides or because `url` lacks the base branch, blocks the work item with the reason: it must be solved on GitHub, and a retry then starts from the same earlier state, so cancel it and submit the work again if it keeps failing.
+
+**Who may approve.** Those who authored or committed a commit that people pushed to the branch cannot decide about the change at its gate, and `GET /work-items/<id>/gates` lists them as `authors`. For that, an approver names their GitHub login in the [users file](#keys-and-users), with `scripts/identities.sh add-user <name> <role> <approver role> --github <login>`; an approver without one cannot decide a change that holds commits of people, and can decide one that only agents wrote.
+
+**Merged and closed.** When people merge the pull request, whatever the work item is doing, it is `DONE`, shows the merge commit, its runs stop and its open gates are withdrawn. When they close it without merging, the work item is `CANCELLED` with the reason `pull request closed`; the branch stays, and the factory does not follow a pull request that people reopen. A work item can be paused in review: feedback that arrives meanwhile waits for the resume, and resuming without feedback goes back to review.
+
+**Upgrade and going back.** To a release that follows pull requests, first add the permissions *Checks*, *Commit statuses* and *Actions* (read-only) to the GitHub App and accept them in each installation; until then pull requests are followed without checks. Let the old control plane [finish its open workflows](#open-workflows), as `dbos.application.version` changes, and then replace it. The first start adds the new tables. Add `github` to the users file for the approvers who also commit. Then replace the execution runtime and the tool gateway: with older ones the factory works, but a round cannot start from a conflict. Work items that were `DONE` with an open pull request stay `DONE`; their merges and closings are only recorded in `GET /work-items/<id>/pull-request`. To go back, no work item may be `DELIVERING` or `IN_REVIEW`, nor in a round that came from review: the old release does not know these. Wait for the pull requests to be merged or closed, or cancel the work, and check that this counts 0. Then finish the open workflows again and replace the control plane; the execution runtime and the tool gateway may stay. The old release ignores the new tables, and the branches and pull requests that exist stay on GitHub. It cannot read what only the new release writes, though: it answers 500 for a work item that got feedback from its pull request, and for the pull request of a change that people merged or closed. This history comes back with the next upgrade.
+
+```bash
+podman exec asf-db psql -U asf -d asf -c "select count(*) from work_management.work_item where status in ('DELIVERING', 'IN_REVIEW') or in_review"
+podman exec asf-db psql -U asf -d asf -c "select count(*) from change_delivery.change_set where status in ('REVISING')"
+```
 
 ## Run
 
-Run these from the repository root, each process in its own terminal.
+Create the [keys and a user](#keys-and-users) first. Run these from the repository root, each process in its own terminal.
 
 1. Database:
 
@@ -126,7 +572,7 @@ Run these from the repository root, each process in its own terminal.
    java -jar asf-control-plane-runtime/target/asf-control-plane-runtime-0.1.0-SNAPSHOT.jar
    ```
 
-3. LLM gateway. Sign in first with `ant auth login`, or set `ANTHROPIC_API_KEY` in this terminal:
+3. LLM gateway. Sign in first with `ant auth login`, or set `ANTHROPIC_API_KEY` in this terminal. It reads the prices of the models from `config/model-prices.yaml` and reports the [usage](#usage-and-cost) of each call to the control plane:
 
    ```bash
    java -jar asf-llm-gateway/asf-llm-gateway-runtime/target/asf-llm-gateway-runtime-0.1.0-SNAPSHOT.jar
@@ -157,44 +603,362 @@ Run these from the repository root, each process in its own terminal.
    java -jar asf-agent-worker/asf-agent-worker-runtime/target/asf-agent-worker-runtime-0.1.0-SNAPSHOT.jar
    ```
 
-Submit an intent, then follow the `Location` header until the status is `DONE` or `BLOCKED`. Each intent makes many billed calls to Claude: one for every step an agent takes, up to 100 per run.
+An intent must name one of the configured repositories. `curl -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/repositories` lists their names. An unknown name is rejected with 400, and while the execution process is unreachable, intents are refused with 503.
+
+Submit an intent, then follow the `Location` header until the status is `DONE`, `AWAITING_APPROVAL` when [people must decide](#gates-and-approvals), or `BLOCKED` when it [needs you](#blocked-paused-and-unwanted-work). Each intent makes many billed calls to Claude: one for every step an agent takes, up to 100 per run and within its [budgets](#budgets).
 
 ```bash
-curl -i localhost:8080/intents -H 'Content-Type: application/json' -d '{"requester": "me", "repository": "my-service", "text": "Validate the IBAN checksum in the payment form"}'
+curl -i localhost:8080/intents -H "Authorization: Bearer $ASF_TOKEN" -H 'Content-Type: application/json' -d '{"repository": "my-service", "text": "Validate the IBAN checksum in the payment form"}'
 ```
+
+The requester of the intent is the user of the token. The commands below need it too, in the shell where `ASF_TOKEN` is set.
 
 Get the result as a patch, with the commit it applies to in the `X-Base-Commit` header:
 
 ```bash
-curl -i localhost:8080/work-items/<id>/changes
+curl -i -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/work-items/<id>/changes
 ```
 
-Review it before you apply it with `git apply`: an agent wrote it, and no person has looked at it. The agents' reports are in the database:
+Review it before you apply it with `git apply`: an agent wrote it. Unless the work item passed a gate and is `DONE`, no person has approved it. For a repository with [pull requests](#pull-requests), the work item is `IN_REVIEW` while the pull request is open, and `DONE` once people merged it. The agents' reports are in the database:
 
 ```bash
 podman exec asf-db psql -U asf -d asf -c "select stage, status, result, output from agent_execution.run order by requested_at"
 ```
 
+### Usage and cost
+
+What the model calls of a work item used and cost, in total and for each of its runs:
+
+```bash
+curl -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/work-items/<id>/usage
+```
+
+```json
+{
+  "total": {
+    "calls": 2,
+    "inputTokens": 2100,
+    "cacheWriteTokens": 27000,
+    "cacheReadTokens": 54000,
+    "outputTokens": 3900,
+    "costUsd": 0.2322,
+    "costComplete": true,
+    "models": ["claude-opus-5-5"]
+  },
+  "agents": [
+    {"role": "coder", "version": "1.1.0"},
+    {"role": "tester", "version": "1.1.0"}
+  ],
+  "runs": [
+    {
+      "runId": "5f0c6a7e-2b1d-4c53-9a0e-3d2f8b6c1a90",
+      "stage": "implement",
+      "agentRole": "coder",
+      "agentVersion": "1.1.0",
+      "status": "SUCCEEDED",
+      "attempts": 1,
+      "calls": 1,
+      "inputTokens": 1200,
+      "cacheWriteTokens": 18000,
+      "cacheReadTokens": 42000,
+      "outputTokens": 3100,
+      "costUsd": 0.1652,
+      "costComplete": true,
+      "models": ["claude-opus-5-5"]
+    },
+    {
+      "runId": "c7a4d1e2-8f63-4b0a-b5d9-1e6a2c4f7b38",
+      "stage": "test",
+      "agentRole": "tester",
+      "agentVersion": "1.1.0",
+      "status": "RUNNING",
+      "attempts": 1,
+      "calls": 1,
+      "inputTokens": 900,
+      "cacheWriteTokens": 9000,
+      "cacheReadTokens": 12000,
+      "outputTokens": 800,
+      "costUsd": 0.067,
+      "costComplete": true,
+      "models": ["claude-opus-5-5"]
+    }
+  ]
+}
+```
+
+`calls` counts the model calls that Claude answered, of every attempt of a run, also when the answer could not be used. `inputTokens` are those that no cache served or took, and `models` are the ones that attempted a call. The report includes what was recorded so far, a few moments after each answer. A run without calls shows zeros, and an unknown work item gets an empty report.
+
+The cost is in US dollars. It is computed when the call ends, from the prices in [config/model-prices.yaml](config/model-prices.yaml): uncached input, cache writes that last five minutes and an hour, cache reads and output each have their own price. A later price change does not alter it. When Claude declines a request and another model takes over, both attempts are included. `costComplete` is `false` if a model without a price answered; `costUsd` then adds up only the known costs.
+
+It is not the bill, and can differ from it:
+
+- It can be too high: an attempt that Claude declined before it wrote anything is not always billed, but counts in full here, and credits for a fallback are not modelled.
+- It can be too low: of an answer that broke off, only the tokens reported until then are known, and Claude reports the final number of output tokens at the end.
+- Discounts and taxes are not modelled.
+- Calls are missing if the LLM gateway crashes before it has reported them. It reports them in the background and repeats that while the control plane is unreachable; its log has the figures of every call.
+
+The project owner keeps the prices up to date, through review like the repositories: check them against the [pricing page](https://platform.claude.com/docs/en/about-claude/pricing) whenever an [agent version](#agents) names another model or Claude's prices change, and update the date in the file. The LLM gateway reads the file at startup, and so does the control plane, which [publishes no agent version](#agents) whose model is not in it. Give both the same file, and keep a model listed while running work uses a version that names it.
+
+### Budgets
+
+Every work item has a budget in US dollars, and every run of it another. The LLM gateway checks both before each model call. Unless a person sets others, they are $40 for a work item and $6 for a run. Show them, with what the work item cost so far and what is left of its budget:
+
+```bash
+curl -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/work-items/<id>/budget
+```
+
+```json
+{
+  "workItemBudgetUsd": 40,
+  "runBudgetUsd": 6,
+  "costUsd": 0.2322,
+  "costComplete": true,
+  "leftUsd": 39.7678
+}
+```
+
+An operator sets both, also while agents work. The new amounts apply from the next model call:
+
+```bash
+curl -i -X PUT localhost:8080/work-items/<id>/budget -H "Authorization: Bearer $ASF_TOKEN" -H 'Content-Type: application/json' -d '{"workItemBudgetUsd": 60, "runBudgetUsd": 10}'
+```
+
+Both amounts are required and above zero, otherwise the answer is 400. An unknown work item gets 404. To give a new intent its own budgets, set them right after you submit it.
+
+**What counts** is the [recorded cost](#usage-and-cost): every attempt of a run counts towards the budget of the run, and every run of a work item, also for a later stage, a rework round or a retry, towards that of the work item. A call to a model without a price counts as free; `costComplete` then shows `false`, and the limit of 100 calls per run still applies. A work item gets the default budgets that apply at its first model call, and keeps them when the defaults change later.
+
+**A budget can be exceeded by one call.** A call is allowed as long as anything is left, and is not cut off. With the default model and output limit, that is at most $1.28 for the output, plus the input.
+
+**When a budget is used up**, the call is refused without reaching Claude, the run fails and the work item is `BLOCKED`. `blockedReason` says which budget it is, how large it is and what was spent, for example `Stage 'implement' failed: The budget of this run is used up: $6.12 of $6.00 spent`. `BudgetExceeded` is recorded in the outbox; nothing sends a message yet. As for any failed run, the unfinished work of the stage is lost. Raise the budget and then [retry](#blocked-paused-and-unwanted-work). A retry has the full budget of a run again. A retry without raising the budget of a work item that used it up is blocked again, without a model call.
+
+**While the control plane is unreachable**, agents keep working only within what was left when the gateway last checked their run, less what their calls cost since. After that, and for a run that the gateway never checked, a call is answered with 503 and the worker tries again, so the recorded cost decides once the control plane is back. If the outage outlasts the retries of the worker, the attempt is lost.
+
+### Rework rounds
+
+When the Tester finds a defect in the change, the work goes back to the Coder, who gets the findings and the tests that show them. The Tester then checks the result again. One return is a rework round, and the workflow that ships allows 3 of them, so with it an intent whose defects are never solved takes up to 8 runs, each billed, before a person is asked, unless its [budget](#budgets) ends it sooner. After the last round the work item is `BLOCKED` with the open findings. Answer it to say that a finding is wrong or how to solve it, or retry it: either runs the Tester again and allows the full number of rounds again, as does a request for changes at a [gate](#gates-and-approvals), which itself counts as no round. If the Tester still finds defects, the Coder gets the findings and your answer.
+
+### Blocked, paused and unwanted work
+
+A work item is also `BLOCKED` when a run failed, for example because an agent asked a question or could not finish; `blockedReason` says why. Retry the blocked stage, or answer and run it again:
+
+```bash
+curl -i -X POST -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/work-items/<id>/retry
+```
+
+```bash
+curl -i localhost:8080/work-items/<id>/answer -H "Authorization: Bearer $ASF_TOKEN" -H 'Content-Type: application/json' -d '{"answer": "Use the payment service"}'
+```
+
+Either way the stage starts in a fresh sandbox that holds the changes of the earlier stages and nothing from the failed run. The reason and your answer become part of the instructions of this run and of every later one. Both run the blocked stage again; the Coder follows a blocked Tester only if the Tester then finds defects. Each run is billed, and counts towards the [budget](#budgets) of the work item.
+
+Pause a work item that is `RECEIVED`, `IN_PROGRESS`, `AWAITING_APPROVAL` or `IN_REVIEW`, and resume it later. A run that was already requested still finishes, and its result is kept; the next stage waits until you resume. If that run fails, the item is `BLOCKED`; if it was the last one and no [gate](#gates-and-approvals) asks for approval, the item is `DONE`.
+
+```bash
+curl -i -X POST -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/work-items/<id>/pause
+```
+
+```bash
+curl -i -X POST -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/work-items/<id>/resume
+```
+
+Cancel a work item that is not `DONE`; one that is `DELIVERING` can be cancelled too, but not paused or answered, and one that is `IN_REVIEW` can be paused and cancelled but not answered or retried. It cannot be undone:
+
+```bash
+curl -i -X POST -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/work-items/<id>/cancel
+```
+
+The item is `CANCELLED` at once, and its pull request, if there is one, is closed and its branch removed. Its run follows within a second: the agent's tools stop working, its result is ignored and its sandbox is removed. The worker notices only when it next renews its lease, up to 20 seconds later with the default `ASF_RUN_LEASE`, and may make a few more billed model calls until then. If the execution process is down, the sandbox stays until its lifetime ends.
+
+Each of these answers 200 with the work item, 404 for an unknown one, and 409 with its status if that does not allow the action.
+
+### Events that could not be delivered
+
+What happens to a work item next is triggered by an event that the control plane records and then delivers. A delivery that fails is retried after 1 second, then after twice as long each time, up to 5 minutes. After 20 failed attempts, about an hour, the event is set aside: the log has an `ERROR` with its ID, and its work item stays where it is, such as `RECEIVED` or `IN_PROGRESS`, until you act. A failure while the database is down uses up no attempt.
+
+An operator can list the events that were set aside, the longest first and at most 100, each with its content (which names the work item or run) and its last error:
+
+```bash
+curl -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/events/failed
+```
+
+Once you have removed the cause, replay one. It is delivered again with all its attempts:
+
+```bash
+curl -i -X POST -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/events/<eventId>/replay
+```
+
+The answer is 202, 404 for an unknown event and 409 for one that is not set aside. To replay everything in the list (run it again if there were more than 100):
+
+```bash
+curl -s -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/events/failed | grep -o '{"eventId":"[^"]*","type"' | cut -d'"' -f4 | while read -r id; do curl -si -X POST -H "Authorization: Bearer $ASF_TOKEN" "localhost:8080/events/$id/replay"; done
+```
+
+Delivered events are removed 30 days after their delivery, or after `ASF_OUTBOX_RETENTION`. Events that are pending or set aside are never removed.
+
+## Upgrade
+
+To a release with artifacts, deploy all five processes together, as their contracts change together: runs finish with a report that has a schema, and a tool call no longer carries the patch, which the tool gateway fetches once, when it opens the sandbox. Deploy `config/artifact-types` and the new `config/agents` versions (`coder` and `tester` `1.1.0`, which name `produces`) with the control plane. The first start adds the `knowledge` schema and copies the output and the patch of every run, and every imported change, into it as artifacts of the types `legacy-report` and `change-set`; work in progress goes on, and open workflows need not finish, as `dbos.application.version` stays the same. The control plane still writes `run.output`, `run.patch` and `imported_change.patch` too, so going back is a redeploy of the previous release; a run that finishes while the old release is back writes only those columns. After an upgrade that follows such a rollback, copy what is missing with [scripts/backfill-artifacts.sql](scripts/backfill-artifacts.sql), which skips what is copied already:
+
+```bash
+podman exec -i asf-db psql -U asf -d asf < scripts/backfill-artifacts.sql
+```
+
+The old columns are dropped in a later release.
+
+To a release with agent versions, deploy all five processes together, as their contracts change together. Before that, move each `config/agents/<role>/prompt.md` and `tools.yaml` to `<role>/1.0.0/`, rename `tools.yaml` to `agent.yaml`, and add the `model` and `effort` that `ASF_LLM_MODEL` and `ASF_LLM_EFFORT` set until now; both variables are gone, and `ASF_AGENTS_DIR` is read by the control plane only. The control plane now also reads `config/model-prices.yaml`; if you start it outside the repository root, set `ASF_MODEL_PRICES_FILE`. The first start adds tables to the database, and records `1.0.0` for the runs and work items that exist. No workflow has to finish first, as `dbos.application.version` stays the same. To go back, restore the database from a backup made before the upgrade. To go back to an earlier agent only, see [agents](#agents).
+
+To a release that governs tool calls, replace the control plane first, which adds two tables, then the tool gateway with `config/agents`, then the agent workers. A new tool gateway cannot admit a call with an older control plane, so no tool would run. With older workers, calls are recorded and limited, but a repeated request is not recognised. No workflow has to finish first, as `dbos.application.version` stays the same. To go back, replace the processes in the opposite order; the older releases ignore the new tables and the new keys of `tools.yaml`.
+
+To a release with observability, no order is needed and no workflow has to finish first, as `dbos.application.version` stays the same. Each process now also listens on a [health port](#health), 9080 to 9084: make sure these are free. More than one agent worker on a machine now needs an `ASF_MANAGEMENT_PORT` for each. The control plane adds one column to its database. Runs that are being worked on during the upgrade have no span for that attempt. To go back, replace the processes; the old release ignores the column and the new events.
+
+To a release with risk tiers and gates, let the old control plane [finish its open workflows](#open-workflows), as `dbos.application.version` changes. Then deploy `config/risk.yaml` and `config/workflows` with the control plane, [add approvers](#approvers) to the users file and replace the control plane. Replace the agent workers and `config/agents` after it: an older control plane would lose the risk that newer workers claim, while older workers work with a newer control plane and claim none. New work follows `simple@1.1.0` and its risky changes wait for people; to stay without gates, do not deploy `simple-1.1.0.yaml`. Work items from before the upgrade finish with `simple@1.0.0`, without gates.
+
+To go back, every unfinished work item must follow `simple@1.0.0`, because the old release passes every gate and does not know `AWAITING_APPROVAL`; let the others end or cancel them until the count below is 0. Then finish the open workflows, remove `config/workflows/simple-1.1.0.yaml` and the `approves` entries of the users file, which the old release refuses, and replace the agent workers with `config/agents`, then the control plane. The old release ignores what was added to the database.
+
+```bash
+podman exec asf-db psql -U asf -d asf -c "select count(*) from work_management.work_item where status not in ('DONE', 'CANCELLED') and (workflow_name, workflow_version) <> ('simple', '1.0.0')"
+```
+
+To a release with authentication, create the [keys and users](#keys-and-users) first; a process does not start without what it needs. Upgrade the callers before their receivers, as an old receiver ignores the tokens: agent workers, tool gateway, LLM gateway, control plane, execution. From the upgrade of the control plane on, people and systems need their API token, and `requester` in the body of an intent is ignored. No workflow has to finish first, as the database and `dbos.application.version` stay the same. To go back, replace the processes in the opposite order: the old releases ignore tokens, keys and users, but need `requester` in the body again.
+
+To a release that retries and removes events, **the first start deletes the events that were delivered more than 30 days ago**. To keep them longer, set `ASF_OUTBOX_RETENTION`, such as `365d`, before that start. No workflow has to finish first, as `dbos.application.version` stays the same, and events that are pending are delivered at once. Going back needs no preparation: the old release ignores what was added to the database. It retries the events that were set aside, for ever, as it did before. Deleted events do not come back.
+
+To a release with workflows from configuration, deploy `config/workflows` with the control plane. It also reads the names of the roles from `config/agents` now; if you start it outside the repository root, set `ASF_WORKFLOWS_DIR` and `ASF_AGENTS_DIR`. The steps of a workflow change, so let the old control plane [finish its open workflows](#open-workflows) before you replace it. Agent workers and gateways stay. Work items from before the upgrade follow `simple@1.0.0`, which does what was built in before.
+
+To go back, finish the open workflows again. It works only while every unfinished work item follows `simple@1.0.0`, because the old release runs its built-in workflow for all of them; this must count 0:
+
+```bash
+podman exec asf-db psql -U asf -d asf -c "select count(*) from work_management.work_item where status not in ('DONE', 'CANCELLED') and (workflow_name, workflow_version) <> ('simple', '1.0.0')"
+```
+
+To a release with budgets, upgrade the control plane before the LLM gateway: an older control plane answers 404 to a budget check, and the gateway would refuse every call as that of an unknown run. An older gateway works with the new control plane, without budgets. No workflow has to finish first, as `dbos.application.version` stays the same. Work items from before the upgrade get the default budgets at their next model call, and what they cost before counts; one that already cost more than the default is blocked until its budget is raised. To go back, replace the LLM gateway first and then the control plane; the old release ignores the budgets.
+
+To a release that meters model usage, upgrade the control plane before the LLM gateway: an older control plane answers 404 to a report of usage, and the gateway drops it as that of an unknown run. An older gateway works with a newer control plane, without metering. The new gateway needs `config/model-prices.yaml` before it starts, with a price for its model, and `ASF_CONTROL_PLANE_URL` if the control plane is not on the default port. No workflow has to finish first, and going back needs no preparation. Runs from before the upgrade show no calls.
+
+To a release with rework rounds, upgrade the control plane before the agent workers: an older control plane answers 404 to a report of defects, and the run is repeated. Older workers work with a newer control plane. Upgrade `config/agents` together with the workers, because an older worker rejects a report of defects as unusable. No workflow has to finish first, as `dbos.application.version` stays the same.
+
+Going back to a release from before rework rounds works only while no run is `DEFECTS_FOUND` and no event `DefectsFound` is pending: the old release cannot load such a run, and marks the event as delivered without acting on it. Since finished runs keep their status, this is in practice possible only until the first defect is found.
+
+Going back to a release from before retry, cancel and pause (`dbos.application.version` 1) works only while no work item is `PAUSED` or `CANCELLED` and no run is `CANCELLED`: it does not know these values.
+
+### Open workflows
+
+A release that changes the steps of a workflow has a new `dbos.application.version`, and the control plane does not continue workflows that another version started. Before you replace it, let the old control plane run until this counts 0, which takes well under a second once no new events arrive; blocked and paused work has no open workflow:
+
+```bash
+podman exec asf-db psql -U asf -d asf -c "select count(*) from dbos.workflow_status where status in ('PENDING', 'ENQUEUED')"
+```
+
+## Observability
+
+Each process writes the trace and span ID into its log lines. Traces and metrics leave it only when `ASF_OTLP_ENDPOINT` names a collector that you run: the base URL of an OTLP receiver over HTTP, such as `http://localhost:4318`. Each process appends `/v1/traces` and `/v1/metrics` to it. Without the variable nothing is exported and no connection is made. Logs stay where they are. Set it for each process:
+
+```bash
+export ASF_OTLP_ENDPOINT=http://localhost:4318
+```
+
+### Traces
+
+Each run has one trace, with all its attempts, from every process that works on it. Its trace ID is the ID of the run without the hyphens. Every span names its work item (`asf.work_item.id`), run, stage and agent role, so searching for a work item finds all its runs.
+
+```
+run                      written by the control plane when the run ends
++-- attempt              written when the attempt ends: a result, a lost lease or a cancel
+    +-- claim run        control plane
+    +-- agent loop       agent worker
+    |   +-- model call   -> LLM gateway: chat <model>, with tokens and cost
+    |   +-- tool call    -> tool gateway -> execution: sandbox command
+    +-- report result    control plane, which collects the changes
+```
+
+While a run is going on, its trace has no root yet. Workflow transitions, delivery and the checks of pull requests have short traces of their own, which name the work item too. One trace does not cover the whole life of a work item: the time it waits is in the metrics.
+
+Spans hold names, IDs, sizes, durations, token counts and statuses, and never prompts, answers, file content, command output or tokens. Of a failure only the type of the exception is exported. No setting turns content on.
+
+### Metrics
+
+The control plane publishes these, counted as the changes happen. No label names a work item or run; for those, see [usage and cost](#usage-and-cost).
+
+| Metric | Type | Labels |
+| --- | --- | --- |
+| `asf.work_item.finished` | counter | `repository`, `workflow`, `outcome` (`done`, `cancelled`) |
+| `asf.work_item.lead_time` | histogram, from the intent to the end | `repository`, `workflow`, `outcome` |
+| `asf.work_item.cost` | histogram, USD | `repository`, `workflow`, `outcome` |
+| `asf.work_item.rework_rounds` | counter, each round as it starts | `repository`, `workflow`, `cause` (`defects`, `requested_changes`, `review`, `checks`, `conflict`) |
+| `asf.work_item.blocked` | counter | `repository`, `reason` (`stage`, `delivery`, `checks`) |
+| `asf.work_item.in_status` | gauge, read when exported | `status` |
+| `asf.run.finished` | counter | `role`, `status` (`succeeded`, `defects_found`, `failed`) |
+| `asf.run.attempts` | histogram | `role` |
+| `asf.model.cost` | counter, USD | `role`, `model` |
+| `asf.gate.wait` | histogram, from opening to decision | `stage`, `decision` (`approved`, `changes_requested`) |
+
+Your monitoring tool computes the two failure rates:
+
+- **Work items that ended cancelled:** `asf.work_item.finished` with `outcome="cancelled"`, over all `asf.work_item.finished`.
+- **Runs that failed after their last attempt:** `asf.run.finished` with `status="failed"`, over all `asf.run.finished`. Cancelled runs are in neither.
+
+A blocked work item is not counted as a failure: it is not over, and people often unblock it. The average of rework rounds is `asf.work_item.rework_rounds` over the finished work items. Work that finished before this release is not in the metrics. Counters count from the start of the control plane, as usual for OTLP, and each replica publishes what it saw itself, so add them up; the gauge is the same on each replica.
+
+### Health
+
+Each process reports whether it is alive and whether it is ready to work, on a port of its own, without authentication. It answers with the status only, never its parts, and serves nothing else there. On the API port, health needs a token like everything else and is refused.
+
+```bash
+curl localhost:9080/actuator/health/liveness
+```
+
+```bash
+curl localhost:9080/actuator/health/readiness
+```
+
+The answer is `{"status":"UP"}` with 200, or `DOWN` or `OUT_OF_SERVICE` with 503.
+
+| Process | Port | Ready when |
+| --- | --- | --- |
+| Control plane | 9080 | It has started, workflows included, and the database answers |
+| LLM gateway | 9081 | It found Claude credentials and the control plane answers. It does not call Claude, so it cannot tell whether Claude accepts them |
+| Tool gateway | 9082 | The control plane and the execution process answer |
+| Execution | 9083 | The container tool answers |
+| Agent worker | 9084 | The control plane answers |
+
+`ASF_MANAGEMENT_PORT` changes the port of a process, so set it for one process only. A second process of a kind on the same machine, such as another agent worker, needs a port of its own, or it does not start. The health port listens on `ASF_BIND_ADDRESS` like the API, without TLS unless you set `MANAGEMENT_SERVER_SSL_CERTIFICATE` and its key (the agent worker: `SERVER_SSL_CERTIFICATE`).
+
 ## Configuration
 
-Apart from the run token for tools, the APIs have no authentication yet, so they listen only on the local machine. What each role may do is in `config/agents/<role>/tools.yaml`.
+Every call is authenticated with [keys and API tokens](#keys-and-users), and the processes listen only on the local machine by default. What each agent may do is in the `agent.yaml` of its [versions](#agents).
 
 | Variable | Process | Default | Purpose |
 | --- | --- | --- | --- |
 | `ASF_DB_URL`, `ASF_DB_USER`, `ASF_DB_PASSWORD` | Control plane | local `asf` database | PostgreSQL connection |
 | `ASF_EXECUTOR_ID` | Control plane | `local` | Unique, stable ID per replica, used by DBOS to recover workflows |
 | `ASF_RUN_LEASE` | Control plane | `60s` | How long a run waits for a silent worker before another one takes it |
-| `ASF_LLM_MODEL`, `ASF_LLM_EFFORT` | LLM gateway | `claude-opus-5-5`, `high` | Model and effort for all agents |
+| `ASF_WORK_ITEM_BUDGET_USD`, `ASF_RUN_BUDGET_USD` | Control plane | `40`, `6` | Default [budgets](#budgets) of a work item and of each of its runs, above zero |
+| `ASF_OUTBOX_RETENTION` | Control plane | `30d` | How long [delivered events](#events-that-could-not-be-delivered) are kept, above zero |
+| `ASF_WORKFLOWS_DIR` | Control plane | `config/workflows` | [Workflow definitions](#change-the-workflow), read at startup |
+| `ASF_WORKFLOW` | Control plane | `simple` | The workflow that new work follows |
+| `ASF_RISK_FILE` | Control plane | `config/risk.yaml` | The rules of the [risk tiers](#risk-tiers), read at startup |
 | `ASF_LLM_MAX_OUTPUT_TOKENS` | LLM gateway | `64000` | Longest answer to one model call |
+| `ASF_MODEL_PRICES_FILE` | LLM gateway, control plane | `config/model-prices.yaml` | [Prices](#usage-and-cost) of the models, read at startup |
 | `ASF_LLM_GATEWAY_PORT` | LLM gateway | `8081` | Port |
 | `ASF_TOOL_GATEWAY_PORT`, `ASF_EXECUTION_PORT` | Tool gateway, execution | `8082`, `8083` | Ports |
 | `ASF_CONTAINER_CLI` | Execution | `docker` | `docker` or `podman` |
-| `ASF_REPOSITORIES_FILE` | Execution | `config/repositories.yaml` | The repositories that agents may work on |
+| `ASF_REPOSITORIES_FILE` | Execution, control plane | `config/repositories.yaml` | The repositories that agents may work on; the control plane reads only `github` and `base` |
+| `ASF_GITHUB_APP_ID`, `ASF_GITHUB_APP_KEY_FILE` | Control plane | none | The GitHub App of the [pull requests](#pull-requests) and its private key; needed once a repository has `github` |
+| `ASF_GITHUB_API_URL`, `ASF_GITHUB_URL` | Control plane | `https://api.github.com`, `https://github.com` | Where GitHub is; change them for GitHub Enterprise |
+| `ASF_GITHUB_POLL_INTERVAL` | Control plane | `PT2M` | How often the open pull requests are looked at, at least `PT30S` ([review](#review-on-github)) |
+| `ASF_FEEDBACK_MAX_CHARS` | Control plane | `32000` | The most characters of reviews, check output and conflicts that one round of feedback sends to the agents |
+| `ASF_PUBLIC_URL` | Control plane | none | The address of the factory, for the link in a pull request; without it the pull request names the work item only |
 | `ASF_SANDBOX_MEMORY`, `ASF_SANDBOX_CPUS` | Execution | `4g`, `2` | Limits per sandbox; its files are in memory and count towards the limit |
 | `ASF_MAX_MODEL_CALLS` | Agent worker | `100` | Ends a run that takes too many steps |
-| `ASF_CONTROL_PLANE_URL` | Agent worker, tool gateway | local port | Where to find the control plane |
+| `ASF_CONTROL_PLANE_URL` | Agent worker, tool gateway, LLM gateway | local port | Where to find the control plane |
 | `ASF_LLM_GATEWAY_URL`, `ASF_TOOL_GATEWAY_URL` | Agent worker | local ports | Where to find the gateways |
 | `ASF_EXECUTION_URL` | Control plane, tool gateway | local port | Where to find the execution process |
-| `ASF_AGENTS_DIR` | Agent worker, tool gateway | `config/agents` | Agent prompts and tool lists, read at startup |
+| `ASF_AGENTS_DIR` | Control plane | `config/agents` | [Agent definitions](#agents), read at startup |
+| `ASF_ARTIFACT_TYPES_DIR` | Control plane | `config/artifact-types` | The schemas of the [artifact types](#artifacts), read at startup |
 | `ASF_WORKER_CONCURRENCY` | Agent worker | `4` | Runs performed at the same time |
-| `ASF_BIND_ADDRESS` | All except the agent worker | `127.0.0.1` | Address to listen on |
+| `ASF_BIND_ADDRESS` | All | `127.0.0.1` | Address to listen on; [TLS](#between-machines) is needed beyond the local machine |
+| `ASF_SERVICE_KEY_FILE` | All except execution | `.asf/keys/<service>.key` | [Private key](#keys-and-users) with which the process signs its calls |
+| `ASF_SERVICE_PUBLIC_KEYS_DIR` | Control plane, LLM gateway, execution | `.asf/public-keys` | Public keys of the callers, `<service>.pub` |
+| `ASF_MANAGEMENT_PORT` | All | `9080` to `9084` | [Health port](#health) of the process |
+| `ASF_OTLP_ENDPOINT` | All | none | Collector that receives traces and metrics ([observability](#observability)) |
+| `ASF_USERS_FILE` | Control plane | `.asf/users.yaml` | The users of the public API, their roles and [approver roles](#approvers) |

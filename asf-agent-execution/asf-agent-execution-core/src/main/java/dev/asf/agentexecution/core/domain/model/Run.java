@@ -1,5 +1,6 @@
 package dev.asf.agentexecution.core.domain.model;
 
+import dev.asf.agentexecution.core.domain.event.DefectsFoundEvent;
 import dev.asf.agentexecution.core.domain.event.RunCompletedEvent;
 import dev.asf.agentexecution.core.domain.event.RunFailedEvent;
 import dev.asf.agentexecution.core.domain.event.RunStartedEvent;
@@ -17,6 +18,7 @@ public class Run extends Entity {
 
     private final RunId id;
     private final RunTask task;
+    private final AgentVersionNumber agentVersion;
     private RunStatus status;
     private int attempt;
     private Instant leaseUntil;
@@ -24,19 +26,27 @@ public class Run extends Entity {
     private boolean workspaceOpened;
     private RunOutcome result;
     private RunChanges changes;
+    private final Instant queuedAt;
+    private Instant claimedAt;
 
     private Run(
             RunId id,
             RunTask task,
+            AgentVersionNumber agentVersion,
             RunStatus status,
             int attempt,
             Instant leaseUntil,
             String tokenHash,
             boolean workspaceOpened,
             RunOutcome result,
-            RunChanges changes) {
+            RunChanges changes,
+            Instant queuedAt,
+            Instant claimedAt) {
+        this.queuedAt = queuedAt;
+        this.claimedAt = claimedAt;
         this.id = Objects.requireNonNull(id, "id must not be null");
         this.task = Objects.requireNonNull(task, "task must not be null");
+        this.agentVersion = Objects.requireNonNull(agentVersion, "agentVersion must not be null");
         this.status = Objects.requireNonNull(status, "status must not be null");
         if (status == RunStatus.RUNNING) {
             Objects.requireNonNull(leaseUntil, "a running run needs a lease");
@@ -50,14 +60,15 @@ public class Run extends Entity {
     }
 
     /** A run that waits for a worker. It announces itself only when one claims it. */
-    public static Run createNew(RunId id, RunTask task) {
-        return new Run(id, task, RunStatus.QUEUED, 0, null, null, false, null, null);
+    public static Run createNew(RunId id, RunTask task, AgentVersionNumber agentVersion) {
+        return new Run(id, task, agentVersion, RunStatus.QUEUED, 0, null, null, false, null, null, null, null);
     }
 
-    /** A run loaded from storage: no events. */
+    /** A run loaded from storage whose times are not needed or not known. */
     public static Run createExisting(
             RunId id,
             RunTask task,
+            AgentVersionNumber agentVersion,
             RunStatus status,
             int attempt,
             Instant leaseUntil,
@@ -65,7 +76,28 @@ public class Run extends Entity {
             boolean workspaceOpened,
             RunOutcome result,
             RunChanges changes) {
-        return new Run(id, task, status, attempt, leaseUntil, tokenHash, workspaceOpened, result, changes);
+        return createExisting(
+                id, task, agentVersion, status, attempt, leaseUntil, tokenHash, workspaceOpened, result, changes, null,
+                null);
+    }
+
+    /** A run loaded from storage: no events. */
+    public static Run createExisting(
+            RunId id,
+            RunTask task,
+            AgentVersionNumber agentVersion,
+            RunStatus status,
+            int attempt,
+            Instant leaseUntil,
+            String tokenHash,
+            boolean workspaceOpened,
+            RunOutcome result,
+            RunChanges changes,
+            Instant queuedAt,
+            Instant claimedAt) {
+        return new Run(
+                id, task, agentVersion, status, attempt, leaseUntil, tokenHash, workspaceOpened, result, changes,
+                queuedAt, claimedAt);
     }
 
     /** Starts the next attempt. The token and workspace of the previous one no longer count. */
@@ -75,6 +107,7 @@ public class Run extends Entity {
         }
         status = RunStatus.RUNNING;
         attempt++;
+        claimedAt = now;
         this.leaseUntil = Objects.requireNonNull(leaseUntil, "leaseUntil must not be null");
         this.tokenHash = Objects.requireNonNull(tokenHash, "tokenHash must not be null");
         workspaceOpened = false;
@@ -119,6 +152,19 @@ public class Run extends Entity {
         return true;
     }
 
+    /**
+     * Withdraws a queued run and stops a running one, without an event: nobody waits for the outcome. Returns
+     * false if the run has ended.
+     */
+    public boolean cancel() {
+        if (status != RunStatus.QUEUED && status != RunStatus.RUNNING) {
+            return false;
+        }
+        status = RunStatus.CANCELLED;
+        leaseUntil = null;
+        return true;
+    }
+
     /** Whether this claim is the current one. It stays so after its lease expired, until another replaces it. */
     public boolean isHeldBy(int attempt) {
         return status == RunStatus.RUNNING && this.attempt == attempt;
@@ -140,11 +186,18 @@ public class Run extends Entity {
         switch (result) {
             case RunOutcome.Succeeded _ -> {
                 status = RunStatus.SUCCEEDED;
-                publishEvent(RunCompletedEvent.of(id, task.workItemId(), task.stage()));
+                publishEvent(RunCompletedEvent.of(
+                        id, task.workItemId(), task.stage(), task.agentRole(), attempt));
+            }
+            case RunOutcome.DefectsFound(_, var findings, _, _) -> {
+                status = RunStatus.DEFECTS_FOUND;
+                publishEvent(DefectsFoundEvent.of(
+                        id, task.workItemId(), task.stage(), findings, task.agentRole(), attempt));
             }
             case RunOutcome.Failed(var reason) -> {
                 status = RunStatus.FAILED;
-                publishEvent(RunFailedEvent.of(id, task.workItemId(), task.stage(), reason));
+                publishEvent(RunFailedEvent.of(
+                        id, task.workItemId(), task.stage(), reason, task.agentRole(), attempt));
             }
         }
     }
@@ -155,6 +208,11 @@ public class Run extends Entity {
 
     public RunTask task() {
         return task;
+    }
+
+    /** The version of the agent that does the work, in every attempt. */
+    public AgentVersionNumber agentVersion() {
+        return agentVersion;
     }
 
     public RunStatus status() {
@@ -180,12 +238,22 @@ public class Run extends Entity {
         return workspaceOpened;
     }
 
-    /** Null until the run ends. */
+    /** When it was queued. Set by storage, so null for a run that was not loaded from it. */
+    public Instant queuedAt() {
+        return queuedAt;
+    }
+
+    /** When the current claim was made; null before the first one. */
+    public Instant claimedAt() {
+        return claimedAt;
+    }
+
+    /** Null until the run ends, and if it was cancelled. */
     public RunOutcome result() {
         return result;
     }
 
-    /** Null unless the run succeeded and used a sandbox. */
+    /** Null unless the run succeeded or found defects, and used a sandbox. */
     public RunChanges changes() {
         return changes;
     }

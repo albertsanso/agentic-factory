@@ -8,9 +8,12 @@ MCP over HTTP at `/mcp`; takes the place of a `rest-api` module.
 
 ## Rules
 
+- Tools run on the thread of the request (`immediateExecution`), which holds its trace.
+- `_meta["asf/call-id"]` of a `tools/call` request is the ID by which a repeat of the call is known; without it a call is never replayed.
+- An exception of a call becomes a JSON-RPC error, which the worker reads as the tools being down.
 - Reaches the domain only by pushing commands and queries.
 - Stateless: every request carries the run token and is checked, so an ended run loses its tools at once.
-- Arguments are validated against the tool schema, and a role sees only its own tools.
+- Arguments are validated against the tool schema, and a run sees only the tools of its grant.
 
 ## Dependencies
 
@@ -19,4 +22,4 @@ MCP over HTTP at `/mcp`; takes the place of a `rest-api` module.
 
 ## Tests
 
-No tests of its own. Covered by `DeliveryIT` (`asf-e2e-tests`).
+No tests of its own. Covered by `UnadmittedCallTest` (`asf-tool-gateway-runtime`) and `DeliveryIT` (`asf-e2e-tests`).

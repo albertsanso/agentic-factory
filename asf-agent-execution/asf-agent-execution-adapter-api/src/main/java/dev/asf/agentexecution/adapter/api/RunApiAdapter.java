@@ -3,13 +3,16 @@ package dev.asf.agentexecution.adapter.api;
 import dev.asf.agentexecution.api.AgentTask;
 import dev.asf.agentexecution.api.CodeChange;
 import dev.asf.agentexecution.api.RunApi;
+import dev.asf.agentexecution.core.application.cancelruns.CancelRunsCommand;
 import dev.asf.agentexecution.core.application.findchanges.FindChangesQuery;
+import dev.asf.agentexecution.core.application.importchange.ImportChangeCommand;
 import dev.asf.agentexecution.core.application.requestrun.RequestRunCommand;
 import dev.asf.agentexecution.core.domain.model.RunChanges;
 import dev.asf.agentexecution.core.domain.model.RunTask;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
 import java.util.Optional;
+import java.util.UUID;
 import org.albertsanso.commons.command.CommandBus;
 import org.albertsanso.commons.query.DomainQueryResponse;
 import org.albertsanso.commons.query.QueryBus;
@@ -37,11 +40,30 @@ public class RunApiAdapter implements RunApi {
     }
 
     @Override
+    public void cancel(WorkItemId workItemId) {
+        var response = commands.push(new CancelRunsCommand(workItemId));
+        if (!response.isSuccess()) {
+            throw new IllegalStateException(String.valueOf(response.getResponse()));
+        }
+    }
+
+    @Override
+    public void importChange(WorkItemId workItemId, UUID importId, CodeChange change) {
+        var response = commands.push(new ImportChangeCommand(
+                workItemId, importId, new RunChanges(change.baseCommit(), change.patch(), change.threeWay())));
+        if (!response.isSuccess()) {
+            throw new IllegalStateException(String.valueOf(response.getResponse()));
+        }
+    }
+
+    @Override
     public Optional<CodeChange> changes(WorkItemId workItemId) {
         DomainQueryResponse<RunChanges> response = queries.push(new FindChangesQuery(workItemId));
         return response.isSuccess()
                 ? Optional.of(new CodeChange(
-                        response.getResponse().baseCommit(), response.getResponse().patch()))
+                        response.getResponse().baseCommit(),
+                        response.getResponse().patch(),
+                        response.getResponse().threeWay()))
                 : Optional.empty();
     }
 }

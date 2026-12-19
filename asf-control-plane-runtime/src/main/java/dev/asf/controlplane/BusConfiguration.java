@@ -1,23 +1,118 @@
 package dev.asf.controlplane;
 
+import dev.asf.controlplane.AgentConfiguration.PricedModels;
+import dev.asf.agentexecution.core.AgentCatalogue;
+import dev.asf.agentexecution.core.RunArtifacts;
 import dev.asf.agentexecution.core.SandboxCleaner;
+import dev.asf.agentexecution.core.StageReports;
+import dev.asf.agentexecution.core.application.findrunmodel.FindRunModelQueryHandler;
+import dev.asf.agentexecution.core.application.publishagentversions.PublishAgentVersionsCommandHandler;
+import dev.asf.agentexecution.core.domain.port.AgentPinRepository;
+import dev.asf.agentexecution.core.domain.port.AgentVersionRepository;
+import dev.asf.agentexecution.core.application.admittoolcall.AdmitToolCallCommandHandler;
+import dev.asf.agentexecution.core.application.finishtoolcall.FinishToolCallCommandHandler;
+import dev.asf.agentexecution.core.application.sweeptoolcalls.SweepToolCallsCommandHandler;
+import dev.asf.agentexecution.core.application.cancelruns.CancelRunsCommandHandler;
 import dev.asf.agentexecution.core.application.claimrun.ClaimRunCommandHandler;
 import dev.asf.agentexecution.core.application.findchanges.FindChangesQueryHandler;
+import dev.asf.agentexecution.core.application.findruncost.FindRunCostQueryHandler;
+import dev.asf.agentexecution.core.application.findstageresults.FindStageResultsQueryHandler;
+import dev.asf.agentexecution.core.application.findstartingchange.FindStartingChangeQueryHandler;
 import dev.asf.agentexecution.core.application.findtokengrant.FindTokenGrantQueryHandler;
+import dev.asf.agentexecution.core.application.findusage.FindUsageQueryHandler;
+import dev.asf.agentexecution.core.application.findworkitemcost.FindWorkItemCostQueryHandler;
 import dev.asf.agentexecution.core.application.finishrun.FinishRunCommandHandler;
+import dev.asf.agentexecution.core.application.importchange.ImportChangeCommandHandler;
 import dev.asf.agentexecution.core.application.openworkspace.OpenWorkspaceCommandHandler;
+import dev.asf.agentexecution.core.application.recordmodelcall.RecordModelCallCommandHandler;
 import dev.asf.agentexecution.core.application.renewlease.RenewLeaseCommandHandler;
 import dev.asf.agentexecution.core.application.requestrun.RequestRunCommandHandler;
+import dev.asf.agentexecution.core.domain.port.ModelCallRepository;
 import dev.asf.agentexecution.core.domain.port.RunRepository;
+import dev.asf.agentexecution.core.domain.port.RunTimeline;
+import dev.asf.agentexecution.core.domain.port.ToolCallRepository;
+import dev.asf.agentexecution.api.RunApi;
+import dev.asf.agentexecution.api.RunCosts;
 import dev.asf.execution.api.SandboxApi;
-import dev.asf.orchestrator.core.WorkflowInterpreter;
+import dev.asf.agentexecution.api.StageResults;
+import dev.asf.governance.core.RiskAssessor;
+import dev.asf.governance.core.application.approvegate.ApproveGateCommandHandler;
+import dev.asf.changedelivery.api.ChangeDeliveryApi;
+import dev.asf.changedelivery.core.application.checkpullrequest.CheckPullRequestCommandHandler;
+import dev.asf.changedelivery.core.application.deliverchange.DeliverChangeCommandHandler;
+import dev.asf.changedelivery.core.application.findauthors.FindAuthorsQueryHandler;
+import dev.asf.changedelivery.core.application.findfollowed.FindFollowedQueryHandler;
+import dev.asf.changedelivery.core.application.finddelivers.FindDeliversQueryHandler;
+import dev.asf.changedelivery.core.application.findpullrequest.FindPullRequestQueryHandler;
+import dev.asf.changedelivery.core.application.withdrawchangeset.WithdrawChangeSetCommandHandler;
+import dev.asf.changedelivery.core.domain.port.ChangeSetRepository;
+import dev.asf.changedelivery.core.domain.port.DeliveryTargets;
+import dev.asf.changedelivery.core.domain.port.SourceHost;
+import dev.asf.changedelivery.core.domain.port.Workspace;
+import dev.asf.governance.api.GateRecords;
+import dev.asf.governance.core.application.finddecidablegates.FindDecidableGatesQueryHandler;
+import dev.asf.governance.core.application.findgate.FindGateQueryHandler;
+import dev.asf.governance.core.application.findgaterecord.FindGateRecordQueryHandler;
+import dev.asf.governance.core.application.findworkitemgates.FindWorkItemGatesQueryHandler;
+import dev.asf.governance.core.application.opengate.OpenGateCommandHandler;
+import dev.asf.governance.core.application.requestgatechanges.RequestGateChangesCommandHandler;
+import dev.asf.governance.core.application.withdrawgates.WithdrawGatesCommandHandler;
+import dev.asf.governance.core.domain.port.Approvers;
+import dev.asf.governance.core.domain.port.GateRepository;
+import dev.asf.governance.core.application.assessrisk.AssessRiskCommandHandler;
+import dev.asf.governance.core.application.checkbudget.CheckBudgetCommandHandler;
+import dev.asf.governance.core.application.findbudget.FindBudgetQueryHandler;
+import dev.asf.governance.core.application.findrisk.FindRiskQueryHandler;
+import dev.asf.governance.core.application.setbudget.SetBudgetCommandHandler;
+import dev.asf.governance.core.domain.model.BudgetAmounts;
+import dev.asf.governance.core.domain.port.BudgetRepository;
+import dev.asf.governance.core.domain.port.RiskAssessmentRepository;
+import dev.asf.knowledge.api.ArtifactStore;
+import dev.asf.knowledge.api.ArtifactTypes;
+import dev.asf.knowledge.core.application.findartifact.FindArtifactQueryHandler;
+import dev.asf.knowledge.core.application.findartifacttype.FindArtifactTypeQueryHandler;
+import dev.asf.knowledge.core.application.findartifactversions.FindArtifactVersionsQueryHandler;
+import dev.asf.knowledge.core.application.findlatestartifact.FindLatestArtifactQueryHandler;
+import dev.asf.knowledge.core.application.findstageartifacts.FindStageArtifactsQueryHandler;
+import dev.asf.knowledge.core.application.findworkitemartifacts.FindWorkItemArtifactsQueryHandler;
+import dev.asf.knowledge.core.application.publishartifacttypes.PublishArtifactTypesCommandHandler;
+import dev.asf.knowledge.core.application.storeartifact.StoreArtifactCommandHandler;
+import dev.asf.knowledge.core.domain.port.ArtifactContent;
+import dev.asf.knowledge.core.domain.port.ArtifactRepository;
+import dev.asf.knowledge.core.domain.port.ArtifactTypeRepository;
 import dev.asf.orchestrator.core.application.chooseaction.ChooseActionQueryHandler;
+import dev.asf.orchestrator.core.application.composeinstructions.ComposeInstructionsQueryHandler;
+import dev.asf.projectworkflow.api.Workflows;
+import dev.asf.projectworkflow.core.WorkflowCatalogue;
+import dev.asf.projectworkflow.core.application.findcurrentworkflow.FindCurrentWorkflowQueryHandler;
+import dev.asf.projectworkflow.core.application.findworkflow.FindWorkflowQueryHandler;
+import dev.asf.projectworkflow.core.application.publishworkflows.PublishWorkflowsCommandHandler;
+import dev.asf.projectworkflow.core.domain.port.WorkflowDefinitionRepository;
+import dev.asf.workmanagement.api.WorkItemApi;
+import dev.asf.workmanagement.core.application.answerworkitem.AnswerWorkItemCommandHandler;
+import dev.asf.workmanagement.core.application.awaitapproval.AwaitApprovalCommandHandler;
+import dev.asf.workmanagement.core.application.awaitdelivery.AwaitDeliveryCommandHandler;
 import dev.asf.workmanagement.core.application.blockworkitem.BlockWorkItemCommandHandler;
+import dev.asf.workmanagement.core.application.cancelworkitem.CancelWorkItemCommandHandler;
+import dev.asf.workmanagement.core.application.awaitreview.AwaitReviewCommandHandler;
+import dev.asf.workmanagement.core.application.blockinreview.BlockInReviewCommandHandler;
+import dev.asf.workmanagement.core.application.closeworkitem.CloseWorkItemCommandHandler;
 import dev.asf.workmanagement.core.application.completeworkitem.CompleteWorkItemCommandHandler;
+import dev.asf.workmanagement.core.application.countworkitems.CountWorkItemsQueryHandler;
+import dev.asf.workmanagement.core.application.mergeworkitem.MergeWorkItemCommandHandler;
+import dev.asf.workmanagement.core.application.revisework.ReviseWorkCommandHandler;
 import dev.asf.workmanagement.core.application.enterstage.EnterStageCommandHandler;
+import dev.asf.workmanagement.core.application.findrepositories.FindRepositoriesQueryHandler;
 import dev.asf.workmanagement.core.application.findworkitem.FindWorkItemQueryHandler;
+import dev.asf.workmanagement.core.application.pauseworkitem.PauseWorkItemCommandHandler;
+import dev.asf.workmanagement.core.application.resumeworkitem.ResumeWorkItemCommandHandler;
+import dev.asf.workmanagement.core.application.retryworkitem.RetryWorkItemCommandHandler;
+import dev.asf.workmanagement.core.application.requestchanges.RequestChangesCommandHandler;
+import dev.asf.workmanagement.core.application.rework.ReworkCommandHandler;
 import dev.asf.workmanagement.core.application.submitintent.SubmitIntentCommandHandler;
+import dev.asf.workmanagement.core.domain.port.WorkItemCounts;
 import dev.asf.workmanagement.core.domain.port.WorkItemRepository;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
@@ -28,38 +123,177 @@ import org.albertsanso.commons.query.SynchronousQueryBus;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Lazy;
 
-/** Registers every handler of the contexts in this process. A message without a handler here fails when pushed. */
+/**
+ * Registers every handler of the contexts in this process. A message without a handler here fails when pushed.
+ *
+ * <p>Handlers that use another context get its interface lazily: the adapter behind it needs these buses.
+ */
 @Configuration
 class BusConfiguration {
+
+    /** Fails, so that the process does not start, if one of the two is not above zero. */
+    @Bean
+    BudgetAmounts defaultBudgets(
+            @Value("${asf.budget.work-item-usd}") BigDecimal workItemUsd,
+            @Value("${asf.budget.run-usd}") BigDecimal runUsd) {
+        return new BudgetAmounts(workItemUsd, runUsd);
+    }
 
     @Bean
     CommandBus commandBus(
             WorkItemRepository workItems,
+            ArtifactRepository artifacts,
+            ArtifactTypeRepository artifactTypes,
             RunRepository runs,
+            RunTimeline timeline,
+            ModelCallRepository modelCalls,
+            ToolCallRepository toolCalls,
+            AgentVersionRepository agentVersions,
+            AgentPinRepository agentPins,
+            AgentCatalogue agents,
+            PricedModels pricedModels,
+            @Lazy ArtifactTypes artifactTypeApi,
+            @Lazy ArtifactStore artifactStore,
             SandboxApi sandboxes,
             Clock clock,
+            BudgetRepository budgets,
+            @Lazy RunCosts costs,
+            @Lazy WorkItemApi workItemApi,
+            BudgetAmounts defaultBudgets,
+            WorkflowDefinitionRepository definitions,
+            @Lazy Workflows workflows,
+            RiskAssessmentRepository assessments,
+            @Lazy StageResults stageResults,
+            RiskAssessor riskAssessor,
+            GateRepository gates,
+            Approvers approvers,
+            ChangeSetRepository changeSets,
+            DeliveryTargets deliveryTargets,
+            SourceHost sourceHost,
+            Workspace workspace,
+            @Lazy GateRecords gateRecords,
+            @Lazy ChangeDeliveryApi changeDelivery,
+            @Lazy RunApi runApi,
+            @Value("${asf.feedback.max-chars}") int feedbackMaxChars,
+            @Value("${asf.public-url:}") String publicUrl,
             @Value("${asf.run-lease}") Duration lease,
             @Value("${asf.run-max-attempts}") int maxAttempts) {
         var cleaner = new SandboxCleaner(sandboxes);
+        var stageReports = new StageReports(artifactStore);
+        var runArtifacts = new RunArtifacts(artifactStore);
         return new SynchronousCommandBus(List.of(
-                new SubmitIntentCommandHandler(workItems, clock),
+                new PublishArtifactTypesCommandHandler(artifactTypes),
+                new StoreArtifactCommandHandler(artifacts, artifactTypes),
+                new PublishWorkflowsCommandHandler(definitions),
+                new SubmitIntentCommandHandler(workItems, sandboxes, workflows, clock),
                 new EnterStageCommandHandler(workItems),
+                new ReworkCommandHandler(workItems),
+                new AwaitApprovalCommandHandler(workItems),
+                new AwaitDeliveryCommandHandler(workItems),
+                new RequestChangesCommandHandler(workItems),
                 new CompleteWorkItemCommandHandler(workItems),
+                new AwaitReviewCommandHandler(workItems),
+                new ReviseWorkCommandHandler(workItems),
+                new BlockInReviewCommandHandler(workItems),
+                new MergeWorkItemCommandHandler(workItems),
+                new CloseWorkItemCommandHandler(workItems),
                 new BlockWorkItemCommandHandler(workItems),
-                new RequestRunCommandHandler(runs),
-                new ClaimRunCommandHandler(runs, cleaner, clock, lease, maxAttempts),
+                new RetryWorkItemCommandHandler(workItems),
+                new AnswerWorkItemCommandHandler(workItems),
+                new CancelWorkItemCommandHandler(workItems),
+                new PauseWorkItemCommandHandler(workItems),
+                new ResumeWorkItemCommandHandler(workItems),
+                new CancelRunsCommandHandler(runs, toolCalls, cleaner, timeline, clock),
+                new PublishAgentVersionsCommandHandler(agentVersions, pricedModels.names(), artifactTypeApi),
+                new RequestRunCommandHandler(runs, agentPins, agents),
+                new ClaimRunCommandHandler(
+                        runs, agentVersions, toolCalls, cleaner, stageReports, artifactTypeApi, clock, lease,
+                        maxAttempts, timeline),
                 new RenewLeaseCommandHandler(runs, clock, lease),
                 new OpenWorkspaceCommandHandler(runs),
-                new FinishRunCommandHandler(runs, sandboxes, cleaner)));
+                new ImportChangeCommandHandler(runs, runArtifacts),
+                new RecordModelCallCommandHandler(runs, modelCalls),
+                new FinishRunCommandHandler(
+                        runs, toolCalls, sandboxes, cleaner, agentVersions, runArtifacts, timeline, clock),
+                new AdmitToolCallCommandHandler(runs, toolCalls, clock),
+                new FinishToolCallCommandHandler(runs, toolCalls),
+                new SweepToolCallsCommandHandler(toolCalls),
+                new CheckBudgetCommandHandler(budgets, costs, defaultBudgets),
+                new SetBudgetCommandHandler(budgets, workItemApi),
+                new AssessRiskCommandHandler(assessments, stageResults, riskAssessor, clock),
+                new OpenGateCommandHandler(gates, assessments, stageResults, workItemApi, clock),
+                new WithdrawGatesCommandHandler(gates),
+                new ApproveGateCommandHandler(gates, approvers, changeDelivery, clock),
+                new RequestGateChangesCommandHandler(gates, approvers, changeDelivery, clock),
+                new DeliverChangeCommandHandler(
+                        changeSets, deliveryTargets, workItemApi, stageResults, gateRecords, sourceHost, workspace,
+                        clock, publicUrl.isBlank() ? null : publicUrl),
+                new WithdrawChangeSetCommandHandler(changeSets, deliveryTargets, sourceHost),
+                new CheckPullRequestCommandHandler(
+                        changeSets, deliveryTargets, workItemApi, runApi, sourceHost, workspace, clock,
+                        feedbackMaxChars)));
     }
 
     @Bean
-    QueryBus queryBus(WorkItemRepository workItems, RunRepository runs, Clock clock, WorkflowInterpreter interpreter) {
+    QueryBus queryBus(
+            WorkItemRepository workItems,
+            WorkItemCounts workItemCounts,
+            @Lazy ArtifactStore artifactStore,
+            ArtifactRepository artifacts,
+            ArtifactContent artifactContents,
+            ArtifactTypeRepository artifactTypes,
+            RunRepository runs,
+            ModelCallRepository modelCalls,
+            AgentVersionRepository agentVersions,
+            AgentPinRepository agentPins,
+            SandboxApi sandboxes,
+            Clock clock,
+            WorkflowCatalogue catalogue,
+            WorkflowDefinitionRepository definitions,
+            BudgetRepository budgets,
+            @Lazy RunCosts costs,
+            @Lazy WorkItemApi workItemApi,
+            BudgetAmounts defaultBudgets,
+            RiskAssessmentRepository assessments,
+            GateRepository gates,
+            Approvers approvers,
+            ChangeSetRepository changeSets,
+            DeliveryTargets deliveryTargets,
+            @Lazy ChangeDeliveryApi changeDelivery) {
+        var stageReports = new StageReports(artifactStore);
         return new SynchronousQueryBus(List.of(
                 new FindWorkItemQueryHandler(workItems),
-                new FindTokenGrantQueryHandler(runs, clock),
-                new FindChangesQueryHandler(runs),
-                new ChooseActionQueryHandler(interpreter)));
+                new CountWorkItemsQueryHandler(workItemCounts),
+                new FindArtifactQueryHandler(artifacts, artifactContents),
+                new FindLatestArtifactQueryHandler(artifacts, artifactContents),
+                new FindStageArtifactsQueryHandler(artifacts, artifactContents),
+                new FindWorkItemArtifactsQueryHandler(artifacts, artifactContents),
+                new FindArtifactVersionsQueryHandler(artifacts),
+                new FindArtifactTypeQueryHandler(artifactTypes),
+                new FindRepositoriesQueryHandler(sandboxes),
+                new FindTokenGrantQueryHandler(runs, agentVersions, stageReports, clock),
+                new FindStartingChangeQueryHandler(runs, stageReports, clock),
+                new FindRunModelQueryHandler(runs, agentVersions),
+                new FindChangesQueryHandler(stageReports),
+                new FindStageResultsQueryHandler(runs, stageReports),
+                new FindUsageQueryHandler(modelCalls, agentPins),
+                new FindRunCostQueryHandler(runs, modelCalls),
+                new FindWorkItemCostQueryHandler(modelCalls),
+                new FindCurrentWorkflowQueryHandler(catalogue, definitions),
+                new FindWorkflowQueryHandler(definitions),
+                new ChooseActionQueryHandler(),
+                new ComposeInstructionsQueryHandler(),
+                new FindBudgetQueryHandler(budgets, costs, workItemApi, defaultBudgets),
+                new FindRiskQueryHandler(assessments),
+                new FindGateQueryHandler(gates, workItemApi, changeDelivery),
+                new FindGateRecordQueryHandler(assessments, gates),
+                new FindWorkItemGatesQueryHandler(gates, workItemApi, changeDelivery),
+                new FindDecidableGatesQueryHandler(gates, approvers, workItemApi),
+                new FindDeliversQueryHandler(deliveryTargets),
+                new FindPullRequestQueryHandler(changeSets),
+                new FindAuthorsQueryHandler(changeSets),
+                new FindFollowedQueryHandler(changeSets)));
     }
 }

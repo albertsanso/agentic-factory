@@ -9,22 +9,39 @@ import dev.asf.llmgateway.api.ToolSpec;
 import io.modelcontextprotocol.client.McpClient;
 import io.modelcontextprotocol.client.McpSyncClient;
 import io.modelcontextprotocol.client.transport.HttpClientStreamableHttpTransport;
+import io.modelcontextprotocol.common.McpTransportContext;
 import io.modelcontextprotocol.spec.McpSchema;
 import io.modelcontextprotocol.spec.McpSchema.CallToolRequest;
 import io.modelcontextprotocol.spec.McpSchema.TextContent;
+import io.opentelemetry.context.Context;
+import io.opentelemetry.context.propagation.ContextPropagators;
 import java.net.URI;
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 /** Connects to the tool gateway as a plain MCP client, with the token of the run. */
 public class McpToolbox implements Toolbox {
 
+    private static final String TRACE = "trace";
+    /** Tells the gateway which call of the model this is, so that a repeated request runs nothing again. */
+    private static final String CALL_ID = "asf/call-id";
+
     private final URI gateway;
     private final Duration timeout;
 
+    private final ContextPropagators propagators;
+
     public McpToolbox(URI gateway, Duration timeout) {
+        this(gateway, timeout, ContextPropagators.noop());
+    }
+
+    /** {@code propagators} send the trace of the calling thread with each request. */
+    public McpToolbox(URI gateway, Duration timeout, ContextPropagators propagators) {
+        this.propagators = propagators;
         this.gateway = gateway;
         this.timeout = timeout;
     }
@@ -33,11 +50,18 @@ public class McpToolbox implements Toolbox {
     public Session open(ClaimedRun run) {
         var transport = HttpClientStreamableHttpTransport.builder(gateway.toString())
                 .connectTimeout(Duration.ofSeconds(5))
-                .httpRequestCustomizer((request, _, _, _, _) -> request.setHeader("Authorization", "Bearer " + run.token()))
+                .httpRequestCustomizer((request, _, _, _, context) -> {
+                    request.setHeader("Authorization", "Bearer " + run.token());
+                    if (context.get(TRACE) instanceof Map<?, ?> trace) {
+                        trace.forEach((name, value) -> request.setHeader((String) name, (String) value));
+                    }
+                })
                 .build();
         var client = McpClient.sync(transport)
                 .clientInfo(new McpSchema.Implementation("asf-agent-worker", "1"))
                 .requestTimeout(timeout)
+                // Asked on the calling thread; the request may be sent from another.
+                .transportContextProvider(() -> McpTransportContext.create(Map.of(TRACE, trace())))
                 .build();
         try {
             guard(client::initialize);
@@ -51,6 +75,12 @@ public class McpToolbox implements Toolbox {
         }
     }
 
+    private Map<String, String> trace() {
+        var headers = new HashMap<String, String>();
+        propagators.getTextMapPropagator().inject(Context.current(), headers, Map::put);
+        return headers;
+    }
+
     private record McpSession(McpSyncClient client, List<ToolSpec> tools) implements Session {
 
         @Override
@@ -61,6 +91,7 @@ public class McpToolbox implements Toolbox {
             }
             var result = guard(() -> client.callTool(CallToolRequest.builder(call.name())
                     .arguments(call.arguments())
+                    .meta(Map.of(CALL_ID, call.id()))
                     .build()));
             var text = result.content().stream()
                     .filter(TextContent.class::isInstance)

@@ -3,14 +3,28 @@ package dev.asf.workmanagement.persistence.workitem;
 import dev.asf.platform.kernel.DomainEvent;
 import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.platform.messaging.Outbox;
+import dev.asf.workmanagement.api.DeliveryRequested;
 import dev.asf.workmanagement.api.IntentReceived;
+import dev.asf.workmanagement.api.ReworkRoundStarted;
+import dev.asf.workmanagement.api.StageRequested;
+import dev.asf.workmanagement.api.WorkItemBlocked;
+import dev.asf.workmanagement.api.WorkItemCancelled;
+import dev.asf.workmanagement.api.WorkItemDone;
+import dev.asf.workmanagement.core.domain.event.DeliveryRequestedEvent;
 import dev.asf.workmanagement.core.domain.event.IntentReceivedEvent;
+import dev.asf.workmanagement.core.domain.event.ReworkRoundStartedEvent;
+import dev.asf.workmanagement.core.domain.event.StageRequestedEvent;
+import dev.asf.workmanagement.core.domain.event.WorkItemBlockedEvent;
+import dev.asf.workmanagement.core.domain.event.WorkItemCancelledEvent;
+import dev.asf.workmanagement.core.domain.event.WorkItemDoneEvent;
 import dev.asf.workmanagement.core.domain.model.Intent;
 import dev.asf.workmanagement.core.domain.model.WorkItem;
 import dev.asf.workmanagement.core.domain.port.WorkItemRepository;
 import dev.asf.workmanagement.persistence.intent.IntentRepositoryHelper;
 import dev.asf.workmanagement.persistence.intent.IntentToIntentJPAMapper;
+import java.util.Locale;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.function.Consumer;
 import org.albertsanso.commons.event.Event;
 import org.springframework.stereotype.Repository;
@@ -54,6 +68,11 @@ public class WorkItemRepositoryJpa implements WorkItemRepository {
     }
 
     @Override
+    public Optional<String> findRequester(UUID intentId) {
+        return intents.findRequester(intentId);
+    }
+
+    @Override
     @Transactional
     public boolean update(WorkItemId id, Consumer<WorkItem> change) {
         var workItem = workItems.findByIdForUpdate(id.value()).map(toDomain);
@@ -66,10 +85,23 @@ public class WorkItemRepositoryJpa implements WorkItemRepository {
         workItem.getEvents().stream().map(WorkItemRepositoryJpa::published).forEach(outbox::append);
     }
 
+    private static String name(Enum<?> value) {
+        return value.name().toLowerCase(Locale.ROOT);
+    }
+
     /** What other contexts see. The outbox stores these records, so their shape and name must stay stable. */
     private static DomainEvent published(Event event) {
         return switch (event) {
             case IntentReceivedEvent e -> new IntentReceived(e.workItemId());
+            case StageRequestedEvent e -> new StageRequested(e.workItemId(), e.stage(), e.runId());
+            case DeliveryRequestedEvent e -> new DeliveryRequested(e.workItemId(), e.runId());
+            case WorkItemCancelledEvent e -> new WorkItemCancelled(
+                    e.workItemId(), e.repository(), e.workflow(), e.receivedAt());
+            case WorkItemDoneEvent e -> new WorkItemDone(
+                    e.workItemId(), e.repository(), e.workflow(), e.receivedAt());
+            case WorkItemBlockedEvent e -> new WorkItemBlocked(e.workItemId(), e.repository(), name(e.cause()));
+            case ReworkRoundStartedEvent e -> new ReworkRoundStarted(
+                    e.workItemId(), e.repository(), e.workflow(), name(e.cause()));
             default -> throw new IllegalStateException("No published form of " + event.getClass());
         };
     }

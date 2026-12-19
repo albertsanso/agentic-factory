@@ -1,15 +1,31 @@
 package dev.asf.workmanagement.rest;
 
 import dev.asf.platform.kernel.WorkItemId;
+import dev.asf.workmanagement.core.IntentRejection;
+import dev.asf.workmanagement.core.IntentRejection.RepositoriesUnavailable;
+import dev.asf.workmanagement.core.IntentRejection.UnknownRepository;
 import dev.asf.workmanagement.core.WorkItemDetails;
+import dev.asf.workmanagement.core.WorkItemRejection;
+import dev.asf.workmanagement.core.WorkItemRejection.NotAllowed;
+import dev.asf.workmanagement.core.WorkItemRejection.NotFound;
+import dev.asf.workmanagement.core.application.answerworkitem.AnswerWorkItemCommand;
+import dev.asf.workmanagement.core.application.cancelworkitem.CancelWorkItemCommand;
+import dev.asf.workmanagement.core.application.findrepositories.FindRepositoriesQuery;
 import dev.asf.workmanagement.core.application.findworkitem.FindWorkItemQuery;
+import dev.asf.workmanagement.core.application.pauseworkitem.PauseWorkItemCommand;
+import dev.asf.workmanagement.core.application.resumeworkitem.ResumeWorkItemCommand;
+import dev.asf.workmanagement.core.application.retryworkitem.RetryWorkItemCommand;
 import dev.asf.workmanagement.core.application.submitintent.SubmitIntentCommand;
 import java.net.URI;
+import java.security.Principal;
+import java.util.List;
 import java.util.UUID;
 import org.albertsanso.commons.command.CommandBus;
+import org.albertsanso.commons.command.DomainCommand;
 import org.albertsanso.commons.query.DomainQueryResponse;
 import org.albertsanso.commons.query.QueryBus;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -29,18 +45,29 @@ public class WorkItemController {
         this.queries = queries;
     }
 
+    /** The requester is the authenticated caller, whatever the request says. */
     @PostMapping("/intents")
-    public ResponseEntity<WorkItemResponse> submit(@RequestBody IntentRequest request) {
-        if (isBlank(request.requester()) || isBlank(request.repository()) || isBlank(request.text())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "requester, repository and text are required");
+    public ResponseEntity<?> submit(@RequestBody IntentRequest request, Principal requester) {
+        if (isBlank(request.repository()) || isBlank(request.text())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "repository and text are required");
         }
         var response = commands.push(
-                new SubmitIntentCommand("api", request.requester(), request.repository(), request.text()));
+                new SubmitIntentCommand("api", requester.getName(), request.repository(), request.text()));
         if (!response.isSuccess()) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, String.valueOf(response.getResponse()));
+            return rejected((IntentRejection) response.getResponse());
         }
         var id = (WorkItemId) response.getResponse();
         return ResponseEntity.accepted().location(URI.create("/work-items/" + id)).body(get(id.value()));
+    }
+
+    /** The names that {@code repository} of an intent can have. */
+    @GetMapping("/repositories")
+    public ResponseEntity<?> repositories() {
+        DomainQueryResponse<List<String>> response = queries.push(new FindRepositoriesQuery());
+        if (!response.isSuccess()) {
+            return rejected(new RepositoriesUnavailable());
+        }
+        return ResponseEntity.ok(response.getResponse());
     }
 
     @GetMapping("/work-items/{id}")
@@ -56,7 +83,62 @@ public class WorkItemController {
                 workItem.description(),
                 workItem.status().name(),
                 workItem.stage(),
-                workItem.blockedReason());
+                workItem.blockedReason(),
+                workItem.workflow().toString(),
+                workItem.delivering(),
+                workItem.inReview());
+    }
+
+    @PostMapping("/work-items/{id}/answer")
+    public ResponseEntity<?> answer(@PathVariable UUID id, @RequestBody AnswerRequest request) {
+        if (isBlank(request.answer())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "answer is required");
+        }
+        return act(id, "answered", new AnswerWorkItemCommand(new WorkItemId(id), request.answer()));
+    }
+
+    @PostMapping("/work-items/{id}/retry")
+    public ResponseEntity<?> retry(@PathVariable UUID id) {
+        return act(id, "retried", new RetryWorkItemCommand(new WorkItemId(id)));
+    }
+
+    @PostMapping("/work-items/{id}/cancel")
+    public ResponseEntity<?> cancel(@PathVariable UUID id) {
+        return act(id, "cancelled", new CancelWorkItemCommand(new WorkItemId(id)));
+    }
+
+    @PostMapping("/work-items/{id}/pause")
+    public ResponseEntity<?> pause(@PathVariable UUID id) {
+        return act(id, "paused", new PauseWorkItemCommand(new WorkItemId(id)));
+    }
+
+    @PostMapping("/work-items/{id}/resume")
+    public ResponseEntity<?> resume(@PathVariable UUID id) {
+        return act(id, "resumed", new ResumeWorkItemCommand(new WorkItemId(id)));
+    }
+
+    private ResponseEntity<?> act(UUID id, String action, DomainCommand command) {
+        var response = commands.push(command);
+        if (response.isSuccess()) {
+            return ResponseEntity.ok(get(id));
+        }
+        var problem = switch ((WorkItemRejection) response.getResponse()) {
+            case NotFound() -> ProblemDetail.forStatus(HttpStatus.NOT_FOUND);
+            case NotAllowed(var status) -> ProblemDetail.forStatusAndDetail(
+                    HttpStatus.CONFLICT, "The work item is %s, so it cannot be %s".formatted(status, action));
+        };
+        return ResponseEntity.of(problem).build();
+    }
+
+    private static ResponseEntity<ProblemDetail> rejected(IntentRejection rejection) {
+        var problem = switch (rejection) {
+            case UnknownRepository(var name) -> ProblemDetail.forStatusAndDetail(
+                    HttpStatus.BAD_REQUEST, "repository: '%s' is not configured".formatted(name));
+            case RepositoriesUnavailable() -> ProblemDetail.forStatusAndDetail(
+                    HttpStatus.SERVICE_UNAVAILABLE,
+                    "The configured repositories cannot be read at the moment. Try again later.");
+        };
+        return ResponseEntity.of(problem).build();
     }
 
     private static boolean isBlank(String value) {
@@ -64,7 +146,9 @@ public class WorkItemController {
     }
 
     /** {@code repository} is a name from the configuration of the execution service. */
-    public record IntentRequest(String requester, String repository, String text) {}
+    public record IntentRequest(String repository, String text) {}
+
+    public record AnswerRequest(String answer) {}
 
     public record WorkItemResponse(
             UUID id,
@@ -72,5 +156,8 @@ public class WorkItemController {
             String description,
             String status,
             String stage,
-            String blockedReason) {}
+            String blockedReason,
+            String workflow,
+            boolean delivering,
+            boolean inReview) {}
 }

@@ -1,0 +1,228 @@
+package dev.asf.controlplane;
+
+import dev.asf.governance.core.domain.port.Approvers;
+import dev.asf.platform.security.InvalidTokenException;
+import dev.asf.platform.web.Caller;
+import dev.asf.platform.web.TokenAuthenticator;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import org.yaml.snakeyaml.LoaderOptions;
+import org.yaml.snakeyaml.Yaml;
+import org.yaml.snakeyaml.constructor.SafeConstructor;
+import org.yaml.snakeyaml.error.MarkedYAMLException;
+import org.yaml.snakeyaml.error.YAMLException;
+
+/**
+ * The users of the public API, from the file that {@code scripts/identities.sh} writes. It holds the SHA-256
+ * hashes of their tokens, which is enough for a value of 32 random bytes. No message repeats what the file
+ * holds apart from names, in case somebody puts a token into it.
+ */
+final class ApiUsers implements TokenAuthenticator, Approvers {
+
+    /** What API tokens start with, which tells them from the tokens of the services. */
+    static final String PREFIX = "asf_";
+
+    enum Role {
+        REQUESTER("requester"),
+        OPERATOR("operator");
+
+        private final String id;
+
+        Role(String id) {
+            this.id = id;
+        }
+
+        /** What a rule names to open an operation to users of this role. */
+        String authority() {
+            return "ROLE_" + id;
+        }
+    }
+
+    private record User(String name, Role role, byte[] tokenHash, Set<String> approves, String github) {}
+
+    private static final Pattern HASH = Pattern.compile("[0-9a-fA-F]{64}");
+    /** As the workflow definitions write the roles of their gates. */
+    private static final Pattern APPROVER_ROLE = Pattern.compile("[a-z][a-z0-9]*(-[a-z0-9]+)*");
+
+    /** A login on GitHub: up to 39 letters, digits and single hyphens, which neither start nor end it. */
+    private static final Pattern GITHUB_LOGIN = Pattern.compile("[A-Za-z0-9]+(-[A-Za-z0-9]+)*");
+
+    private static final Set<String> KEYS = Set.of("name", "role", "token-sha256", "approves", "github");
+
+    private final List<User> users;
+
+    private ApiUsers(List<User> users) {
+        this.users = users;
+    }
+
+    /** Reads and checks the whole file, so that a mistake stops the start and not a later request. */
+    static ApiUsers read(Path file) {
+        var where = file.toAbsolutePath().toString();
+        var content = load(file, where);
+        if (!(content instanceof Map<?, ?> top) || !top.keySet().equals(Set.of("users"))) {
+            throw invalid(where, "the file must hold 'users' and nothing else");
+        }
+        var entries = top.get("users") == null ? List.of() : top.get("users");
+        if (!(entries instanceof List<?> list)) {
+            throw invalid(where, "'users' must be a list");
+        }
+        var users = new ArrayList<User>();
+        for (int i = 0; i < list.size(); i++) {
+            var user = user(where, i + 1, list.get(i));
+            for (var earlier : users) {
+                if (earlier.name().equals(user.name())) {
+                    throw invalid(where, "there are two users '%s'".formatted(user.name()));
+                }
+                if (MessageDigest.isEqual(earlier.tokenHash(), user.tokenHash())) {
+                    throw invalid(
+                            where, "users '%s' and '%s' have the same token".formatted(earlier.name(), user.name()));
+                }
+            }
+            users.add(user);
+        }
+        return new ApiUsers(List.copyOf(users));
+    }
+
+    @Override
+    public Caller authenticate(String token) {
+        var hash = sha256(token);
+        User found = null;
+        // Every hash is compared, and each in constant time.
+        for (var user : users) {
+            if (MessageDigest.isEqual(user.tokenHash(), hash)) {
+                found = user;
+            }
+        }
+        if (found == null) {
+            throw new InvalidTokenException("its API token is unknown");
+        }
+        return new Caller(found.name(), "user " + found.name(), List.of(found.role().authority()));
+    }
+
+    @Override
+    public Set<String> rolesOf(String name) {
+        return users.stream()
+                .filter(user -> user.name().equals(name))
+                .findFirst()
+                .map(User::approves)
+                .orElse(Set.of());
+    }
+
+    @Override
+    public String loginOf(String name) {
+        return users.stream()
+                .filter(user -> user.name().equals(name))
+                .findFirst()
+                .map(User::github)
+                .orElse(null);
+    }
+
+    /** The approver roles that at least one user has. */
+    Set<String> approverRoles() {
+        return users.stream().flatMap(user -> user.approves().stream()).collect(Collectors.toUnmodifiableSet());
+    }
+
+    private static Object load(Path file, String where) {
+        String text;
+        try {
+            text = Files.readString(file);
+        } catch (NoSuchFileException e) {
+            throw new IllegalStateException("The users file %s is missing".formatted(where), e);
+        } catch (IOException e) {
+            throw new IllegalStateException("The users file %s cannot be read: %s".formatted(where, e), e);
+        }
+        var options = new LoaderOptions();
+        options.setAllowDuplicateKeys(false);
+        try {
+            return new Yaml(new SafeConstructor(options)).load(text);
+        } catch (YAMLException e) {
+            // Without the message of the parser, which quotes the file.
+            var line = e instanceof MarkedYAMLException marked && marked.getProblemMark() != null
+                    ? " at line " + (marked.getProblemMark().getLine() + 1)
+                    : "";
+            throw invalid(where, "it is not valid YAML" + line);
+        }
+    }
+
+    private static User user(String where, int position, Object value) {
+        var numbered = "entry " + position;
+        if (!(value instanceof Map<?, ?> entry)) {
+            throw invalid(where, numbered + " must be a user with a name, a role and a token-sha256");
+        }
+        if (!(entry.get("name") instanceof String name) || name.isBlank()) {
+            throw invalid(where, numbered + " has no name");
+        }
+        var named = "user '%s' (%s)".formatted(name, numbered);
+        if (!KEYS.containsAll(entry.keySet())) {
+            throw invalid(where, named + " has a setting other than name, role, token-sha256, approves and github");
+        }
+        Role role = null;
+        for (var candidate : Role.values()) {
+            if (candidate.id.equals(entry.get("role"))) {
+                role = candidate;
+            }
+        }
+        if (role == null) {
+            throw invalid(where, named + " needs the role requester or operator");
+        }
+        if (!(entry.get("token-sha256") instanceof String hash) || !HASH.matcher(hash).matches()) {
+            throw invalid(where, named + " needs a token-sha256 of 64 hexadecimal digits");
+        }
+        return new User(name, role, HexFormat.of().parseHex(hash), approves(where, named, entry), github(where, named, entry));
+    }
+
+    private static String github(String where, String named, Map<?, ?> entry) {
+        if (!entry.containsKey("github")) {
+            return null;
+        }
+        if (!(entry.get("github") instanceof String login)
+                || login.length() > 39
+                || !GITHUB_LOGIN.matcher(login).matches()) {
+            throw invalid(where, named + " needs github to be a login on GitHub, such as octocat");
+        }
+        return login;
+    }
+
+    private static Set<String> approves(String where, String named, Map<?, ?> entry) {
+        if (!entry.containsKey("approves")) {
+            return Set.of();
+        }
+        var problem = named + " needs approves to be a list of approver roles in lower case, such as [code-owner]";
+        if (!(entry.get("approves") instanceof List<?> list)) {
+            throw invalid(where, problem);
+        }
+        var roles = new HashSet<String>();
+        for (var value : list) {
+            if (!(value instanceof String role) || !APPROVER_ROLE.matcher(role).matches()) {
+                throw invalid(where, problem);
+            }
+            roles.add(role);
+        }
+        return Set.copyOf(roles);
+    }
+
+    private static IllegalStateException invalid(String where, String problem) {
+        return new IllegalStateException("%s: %s".formatted(where, problem));
+    }
+
+    private static byte[] sha256(String token) {
+        try {
+            return MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.UTF_8));
+        } catch (NoSuchAlgorithmException e) {
+            throw new AssertionError(e);
+        }
+    }
+}

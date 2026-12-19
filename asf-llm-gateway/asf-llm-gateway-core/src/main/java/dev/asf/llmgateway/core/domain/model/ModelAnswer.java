@@ -5,6 +5,8 @@ import java.util.List;
 /**
  * {@code turn} is the whole answer in the provider's own format, to be sent back as {@link Message#assistant}.
  * {@code model} is the one that answered, which can differ from the one the gateway tried first.
+ * {@code inputTokens} and {@code outputTokens} are what that answer used, {@code usages} what every attempt of
+ * the call used.
  */
 public record ModelAnswer(
         String text,
@@ -13,7 +15,8 @@ public record ModelAnswer(
         Outcome outcome,
         String model,
         long inputTokens,
-        long outputTokens) {
+        long outputTokens,
+        List<TokenUsage> usages) {
 
     public enum Outcome {
         COMPLETED,

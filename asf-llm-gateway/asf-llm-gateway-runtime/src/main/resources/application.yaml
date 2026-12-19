@@ -1,6 +1,6 @@
 server:
   port: ${ASF_LLM_GATEWAY_PORT:8081}
-  # Anyone who can reach this port can spend the model budget: there is no authentication yet.
+  # Loopback only by default: tokens can be read on an unencrypted network.
   address: ${ASF_BIND_ADDRESS:127.0.0.1}
 
 spring:
@@ -11,7 +11,23 @@ spring:
       enabled: true
 
 asf:
+  # The public keys of the processes that may call this one, as <service>.pub.
+  service-public-keys-dir: ${ASF_SERVICE_PUBLIC_KEYS_DIR:.asf/public-keys}
+  # The private key with which this process identifies itself to the others (scripts/identities.sh).
+  service-key-file: ${ASF_SERVICE_KEY_FILE:.asf/keys/llm-gateway.key}
   llm:
-    model: ${ASF_LLM_MODEL:claude-opus-5-5}
-    effort: ${ASF_LLM_EFFORT:high}
     max-output-tokens: ${ASF_LLM_MAX_OUTPUT_TOKENS:64000}
+    prices-file: ${ASF_MODEL_PRICES_FILE:config/model-prices.yaml}
+  # Where budgets are checked and the usage of each model call is recorded.
+  control-plane-url: ${ASF_CONTROL_PLANE_URL:http://localhost:8080}
+
+# Liveness and readiness, without a token and without details, on a port of their own.
+management:
+  server:
+    port: ${ASF_MANAGEMENT_PORT:9081}
+    address: ${ASF_BIND_ADDRESS:127.0.0.1}
+  endpoint:
+    health:
+      group:
+        readiness:
+          include: readinessState,credentials,controlPlane

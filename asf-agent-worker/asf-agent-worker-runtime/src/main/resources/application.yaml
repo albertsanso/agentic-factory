@@ -2,15 +2,24 @@ spring:
   application:
     name: asf-agent-worker
   main:
-    # There is no web server, and virtual threads alone do not keep the process running.
+    # Keeps the process running whatever the web server does.
     keep-alive: true
+  web:
+    resources:
+      add-mappings: false
+
+# The only server of the worker: liveness and readiness, without a token. It offers no API.
+server:
+  port: ${ASF_MANAGEMENT_PORT:9084}
+  address: ${ASF_BIND_ADDRESS:127.0.0.1}
 
 asf:
+  # The private key with which this process identifies itself to the others (scripts/identities.sh).
+  service-key-file: ${ASF_SERVICE_KEY_FILE:.asf/keys/agent-worker.key}
   worker:
     control-plane-url: ${ASF_CONTROL_PLANE_URL:http://localhost:8080}
     llm-gateway-url: ${ASF_LLM_GATEWAY_URL:http://localhost:8081}
     tool-gateway-url: ${ASF_TOOL_GATEWAY_URL:http://localhost:8082}
-    agents-dir: ${ASF_AGENTS_DIR:config/agents}
     concurrency: ${ASF_WORKER_CONCURRENCY:4}
     poll-interval: ${ASF_WORKER_POLL_INTERVAL:1s}
     model-timeout: 30m
@@ -18,3 +27,10 @@ asf:
     tool-timeout: 25m
     # Ends a run that goes round in circles.
     max-model-calls: ${ASF_MAX_MODEL_CALLS:100}
+
+management:
+  endpoint:
+    health:
+      group:
+        readiness:
+          include: readinessState,controlPlane

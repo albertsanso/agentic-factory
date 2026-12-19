@@ -1,12 +1,15 @@
 package dev.asf.execution.core;
 
 import dev.asf.execution.core.SandboxFailure.Reason;
+import dev.asf.execution.core.domain.model.Changes;
 import dev.asf.execution.core.domain.model.Program;
 import dev.asf.execution.core.domain.model.ProgramResult;
+import dev.asf.execution.core.domain.model.Repository;
 import dev.asf.execution.core.domain.model.SandboxKey;
 import dev.asf.execution.core.domain.port.ContainerRuntime;
 import dev.asf.platform.kernel.RunId;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -53,6 +56,78 @@ class SandboxServiceTest {
         assertSame(failure, assertThrows(SandboxFailure.class, () -> service(containers).changes(ID)));
     }
 
+    @Test
+    void namesTheRepositoriesSortedAndWithoutTheirUrls() {
+        var repository = new Repository("https://token@example.org/x.git", "image");
+        var service = new SandboxService(Map.of("web", repository, "api", repository), null, new Containers());
+
+        assertEquals(List.of("api", "web"), service.repositoryNames());
+    }
+
+    @Test
+    void appliesAChangeWithAThreeWayMergeWhenAsked() {
+        var containers = new Containers();
+        var commands = new java.util.ArrayList<List<String>>();
+        containers.canStart = true;
+        containers.onRun = () -> new ProgramResult(0, "", "", false, false);
+        containers.recorder = program -> commands.add(program.arguments());
+
+        sandboxes(containers).create(ID, "demo", new Changes("abc", "diff", true));
+
+        var apply = commands.stream().filter(c -> c.contains("apply")).findFirst().orElseThrow();
+        assertEquals(List.of("apply", "--index", "--whitespace=nowarn", "--3way", "-"), apply.subList(3, apply.size()));
+    }
+
+    @Test
+    void appliesAChangeWithoutAThreeWayMergeByDefault() {
+        var containers = new Containers();
+        var commands = new java.util.ArrayList<List<String>>();
+        containers.canStart = true;
+        containers.onRun = () -> new ProgramResult(0, "", "", false, false);
+        containers.recorder = program -> commands.add(program.arguments());
+
+        sandboxes(containers).create(ID, "demo", new Changes("abc", "diff"));
+
+        var apply = commands.stream().filter(c -> c.contains("apply")).findFirst().orElseThrow();
+        assertEquals(List.of("apply", "--index", "--whitespace=nowarn", "-"), apply.subList(3, apply.size()));
+    }
+
+    @Test
+    void conflictsOfAThreeWayMergeStayInTheFiles() {
+        var containers = new Containers();
+        containers.canStart = true;
+        containers.script = program -> {
+            if (program.arguments().contains("apply")) {
+                return new ProgramResult(1, "", "Applied patch with conflicts", false, false);
+            }
+            if (program.arguments().contains("--unmerged")) {
+                return new ProgramResult(0, "100644 abc 1\tA.java\n", "", false, false);
+            }
+            return new ProgramResult(0, "", "", false, false);
+        };
+
+        // No exception: the conflict is left for the agent to resolve.
+        sandboxes(containers).create(ID, "demo", new Changes("abc", "diff", true));
+    }
+
+    @Test
+    void aFailedApplyWithoutConflictsStillFails() {
+        var containers = new Containers();
+        containers.canStart = true;
+        containers.script = program -> program.arguments().contains("apply")
+                ? new ProgramResult(1, "", "error: patch failed", false, false)
+                : new ProgramResult(0, "", "", false, false);
+
+        assertThrows(SandboxFailure.class, () -> sandboxes(containers).create(ID, "demo", new Changes("abc", "diff", true)));
+    }
+
+    private static SandboxService sandboxes(ContainerRuntime containers) {
+        return new SandboxService(
+                Map.of("demo", new Repository("file:///demo", "image")),
+                (url, commit, directory) -> "abc",
+                containers);
+    }
+
     private static SandboxService service(ContainerRuntime containers) {
         return new SandboxService(Map.of(), null, containers);
     }
@@ -60,7 +135,10 @@ class SandboxServiceTest {
     private static final class Containers implements ContainerRuntime {
 
         boolean exists = true;
+        boolean canStart;
         Supplier<ProgramResult> onRun;
+        java.util.function.Consumer<Program> recorder;
+        java.util.function.Function<Program, ProgramResult> script;
 
         @Override
         public Optional<String> baseCommit(String name) {
@@ -69,22 +147,31 @@ class SandboxServiceTest {
 
         @Override
         public ProgramResult run(String name, Program command) {
-            return onRun.get();
+            if (recorder != null) {
+                recorder.accept(command);
+            }
+            return script != null ? script.apply(command) : onRun.get();
         }
 
         @Override
         public void start(String name, String image, String baseCommit) {
-            throw new UnsupportedOperationException();
+            if (!canStart) {
+                throw new UnsupportedOperationException();
+            }
         }
 
         @Override
         public void upload(String name, Path directory) {
-            throw new UnsupportedOperationException();
+            if (!canStart) {
+                throw new UnsupportedOperationException();
+            }
         }
 
         @Override
         public void remove(String name) {
-            throw new UnsupportedOperationException();
+            if (!canStart) {
+                throw new UnsupportedOperationException();
+            }
         }
     }
 }

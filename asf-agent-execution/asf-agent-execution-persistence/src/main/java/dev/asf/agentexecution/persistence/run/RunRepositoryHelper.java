@@ -1,9 +1,9 @@
 package dev.asf.agentexecution.persistence.run;
 
-import dev.asf.agentexecution.core.domain.model.RunChanges;
-import dev.asf.agentexecution.core.domain.model.StageReport;
+import dev.asf.agentexecution.core.domain.model.RunStatus;
 import jakarta.persistence.LockModeType;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -17,14 +17,16 @@ interface RunRepositoryHelper extends JpaRepository<RunJPA, UUID> {
 
     @Modifying
     @Query(nativeQuery = true, value = """
-            insert into agent_execution.run (id, work_item_id, stage, agent_role, repository, instructions, status)
-            values (:id, :workItemId, :stage, :agentRole, :repository, :instructions, :status)
+            insert into agent_execution.run
+                (id, work_item_id, stage, agent_role, agent_version, repository, instructions, status)
+            values (:id, :workItemId, :stage, :agentRole, :agentVersion, :repository, :instructions, :status)
             on conflict (id) do nothing""")
     void insertIfAbsent(
             UUID id,
             UUID workItemId,
             String stage,
             String agentRole,
+            String agentVersion,
             String repository,
             String instructions,
             String status);
@@ -49,15 +51,20 @@ interface RunRepositoryHelper extends JpaRepository<RunJPA, UUID> {
             for update skip locked""")
     List<RunJPA> findExhaustedForUpdate(Instant now, int maxAttempts);
 
-    @Query("""
-            select new dev.asf.agentexecution.core.domain.model.StageReport(r.stage, r.agentRole, r.output) from RunJPA r
-            where r.workItemId = :workItemId and r.status = SUCCEEDED
-            order by r.requestedAt""")
-    List<StageReport> findOutputs(UUID workItemId);
+    /** Waits for a run that is being claimed or reported, so that none is missed. */
+    @Query(nativeQuery = true, value = """
+            select * from agent_execution.run
+            where work_item_id = :workItemId and status in ('QUEUED', 'RUNNING')
+            for update""")
+    List<RunJPA> findUnfinishedForUpdate(UUID workItemId);
 
-    @Query("""
-            select new dev.asf.agentexecution.core.domain.model.RunChanges(r.baseCommit, r.patch) from RunJPA r
-            where r.workItemId = :workItemId and r.status = SUCCEEDED and r.patch is not null
-            order by r.requestedAt desc limit 1""")
-    Optional<RunChanges> findLatestChanges(UUID workItemId);
+    Optional<RunJPA> findFirstByWorkItemIdAndStatusInAndRiskTierNotNullOrderByRiskTierDescRequestedAtAsc(
+            UUID workItemId, Collection<RunStatus> statuses);
+
+    @Modifying
+    @Query(nativeQuery = true, value = """
+            insert into agent_execution.imported_change (import_id, work_item_id, base_commit, patch, three_way)
+            values (:importId, :workItemId, :baseCommit, :patch, :threeWay)
+            on conflict (import_id) do nothing""")
+    void insertImport(UUID importId, UUID workItemId, String baseCommit, String patch, boolean threeWay);
 }

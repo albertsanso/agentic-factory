@@ -11,6 +11,10 @@
 
   <dependencies>
     <dependency>
+      <groupId>dev.asf</groupId>
+      <artifactId>asf-platform-observability</artifactId>
+    </dependency>
+    <dependency>
       <groupId>org.albertsanso</groupId>
       <artifactId>commandbus-synchronous-inmemory</artifactId>
     </dependency>
@@ -32,7 +36,21 @@
     </dependency>
     <dependency>
       <groupId>org.springframework.boot</groupId>
-      <artifactId>spring-boot-starter</artifactId>
+      <artifactId>spring-boot-starter-webmvc</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>dev.asf</groupId>
+      <artifactId>asf-platform-security</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.opentelemetry</groupId>
+      <artifactId>opentelemetry-sdk-testing</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-test</artifactId>
+      <scope>test</scope>
     </dependency>
   </dependencies>
 

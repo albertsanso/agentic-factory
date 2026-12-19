@@ -1,18 +1,31 @@
 package dev.asf.controlplane;
 
+import dev.asf.agentexecution.api.DefectsFound;
+import dev.asf.changedelivery.api.ChangeDeliveryApi;
+import dev.asf.changedelivery.api.DeliveryFailed;
+import dev.asf.changedelivery.api.PullRequestClosed;
+import dev.asf.changedelivery.api.PullRequestFeedback;
+import dev.asf.changedelivery.api.PullRequestMerged;
+import dev.asf.changedelivery.api.PullRequestOpened;
+import dev.asf.changedelivery.core.application.deliverchange.DeliverChangeCommand;
 import dev.asf.agentexecution.api.RunApi;
 import dev.asf.agentexecution.api.RunCompleted;
 import dev.asf.agentexecution.api.RunFailed;
-import dev.asf.orchestrator.core.WorkflowInterpreter;
+import dev.asf.governance.api.GateApi;
+import dev.asf.governance.api.GateDecided;
 import dev.asf.orchestrator.dbos.DeliveryWorkflow;
 import dev.asf.orchestrator.dbos.WorkflowStarter;
 import dev.asf.platform.messaging.Subscription;
-import dev.asf.projectworkflow.api.CompiledWorkflow;
-import dev.asf.projectworkflow.api.CompiledWorkflow.Stage;
+import dev.asf.platform.observability.Spans;
+import dev.asf.platform.observability.Telemetry;
+import dev.asf.projectworkflow.api.Workflows;
+import dev.asf.workmanagement.api.DeliveryRequested;
 import dev.asf.workmanagement.api.IntentReceived;
+import dev.asf.workmanagement.api.StageRequested;
 import dev.asf.workmanagement.api.WorkItemApi;
+import dev.asf.workmanagement.api.WorkItemCancelled;
 import dev.dbos.transact.DBOS;
-import java.util.List;
+import org.albertsanso.commons.command.CommandBus;
 import org.albertsanso.commons.query.QueryBus;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -20,17 +33,17 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 class OrchestratorConfiguration {
 
-    /** Stands in for the definitions that asf-project-workflow-core will compile. */
-    @Bean
-    WorkflowInterpreter workflowInterpreter() {
-        return new WorkflowInterpreter(new CompiledWorkflow(
-                "simple", "1.0.0", List.of(new Stage("implement", "coder"), new Stage("test", "tester"))));
-    }
-
     @Bean
     DeliveryWorkflow deliveryWorkflow(
-            DBOS dbos, QueryBus queries, WorkItemApi workItems, RunApi runs) {
-        return new DeliveryWorkflow(dbos, queries, workItems, runs);
+            DBOS dbos,
+            QueryBus queries,
+            WorkItemApi workItems,
+            RunApi runs,
+            Workflows workflows,
+            GateApi gates,
+            ChangeDeliveryApi changeDelivery,
+            Spans spans) {
+        return new DeliveryWorkflow(dbos, queries, workItems, runs, workflows, gates, changeDelivery, spans);
     }
 
     @Bean
@@ -51,5 +64,68 @@ class OrchestratorConfiguration {
     @Bean
     Subscription<RunFailed> onRunFailed(WorkflowStarter starter) {
         return new Subscription<>(RunFailed.class, starter::on);
+    }
+
+    @Bean
+    Subscription<DefectsFound> onDefectsFound(WorkflowStarter starter) {
+        return new Subscription<>(DefectsFound.class, starter::on);
+    }
+
+    @Bean
+    Subscription<StageRequested> onStageRequested(WorkflowStarter starter) {
+        return new Subscription<>(StageRequested.class, starter::on);
+    }
+
+    @Bean
+    Subscription<GateDecided> onGateDecided(WorkflowStarter starter) {
+        return new Subscription<>(GateDecided.class, starter::on);
+    }
+
+    @Bean
+    Subscription<WorkItemCancelled> onWorkItemCancelled(WorkflowStarter starter) {
+        return new Subscription<>(WorkItemCancelled.class, starter::on);
+    }
+
+    @Bean
+    Subscription<PullRequestOpened> onPullRequestOpened(WorkflowStarter starter) {
+        return new Subscription<>(PullRequestOpened.class, starter::on);
+    }
+
+    @Bean
+    Subscription<PullRequestFeedback> onPullRequestFeedback(WorkflowStarter starter) {
+        return new Subscription<>(PullRequestFeedback.class, starter::on);
+    }
+
+    @Bean
+    Subscription<PullRequestMerged> onPullRequestMerged(WorkflowStarter starter) {
+        return new Subscription<>(PullRequestMerged.class, starter::on);
+    }
+
+    @Bean
+    Subscription<PullRequestClosed> onPullRequestClosed(WorkflowStarter starter) {
+        return new Subscription<>(PullRequestClosed.class, starter::on);
+    }
+
+    @Bean
+    Subscription<DeliveryFailed> onDeliveryFailed(WorkflowStarter starter) {
+        return new Subscription<>(DeliveryFailed.class, starter::on);
+    }
+
+    /**
+     * Change delivery does the slow work of a delivery outside any workflow: a handler that throws is retried by
+     * the outbox with growing delays, which is what an unavailable platform needs.
+     */
+    @Bean
+    Subscription<DeliveryRequested> onDeliveryRequested(CommandBus commands, Spans spans) {
+        return new Subscription<>(DeliveryRequested.class, (_, event) -> {
+            try (var span = spans.open(Telemetry.DELIVERY_SPAN)) {
+                span.set(Telemetry.WORK_ITEM_ID, event.workItemId().value().toString());
+                var response = commands.push(new DeliverChangeCommand(event.workItemId(), event.runId()));
+                if (!response.isSuccess()) {
+                    span.fail();
+                    throw new IllegalStateException(String.valueOf(response.getResponse()));
+                }
+            }
+        });
     }
 }

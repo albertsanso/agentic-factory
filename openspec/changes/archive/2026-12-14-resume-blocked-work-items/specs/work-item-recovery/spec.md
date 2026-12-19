@@ -1,0 +1,116 @@
+# Spec Delta
+
+## Purpose
+
+Lets people bring stopped work back on track without losing what earlier stages produced.
+
+## ADDED Requirements
+
+### Requirement: Blocked work can be answered
+
+The system SHALL let a person answer a blocked work item, whatever blocked it, and SHALL run the blocked stage again. Every later run of the work item SHALL receive the reason it was blocked for and the answer, including runs of later stages.
+
+#### Scenario: Answer a question
+
+- **WHEN** a person answers a work item that is blocked in a stage
+- **THEN** that stage runs again with the question and the answer, and earlier stages do not
+
+#### Scenario: Later stages know the answer
+
+- **WHEN** the answered stage succeeds and the next stage starts
+- **THEN** the agent of the next stage receives the question and the answer too
+
+#### Scenario: Answer survives another failure
+
+- **WHEN** the answered stage fails again and a person retries it
+- **THEN** the new run still receives the earlier question and answer
+
+#### Scenario: Empty answer
+
+- **WHEN** a person sends an answer without text
+- **THEN** the request is rejected and the work item stays blocked
+
+### Requirement: Blocked work can be retried
+
+The system SHALL let a person retry the blocked stage with the changes of the earlier stages in place.
+
+#### Scenario: Retry after an outage
+
+- **WHEN** a person retries a blocked work item
+- **THEN** the stage starts in a fresh sandbox that contains the earlier changes, and nothing from the failed run
+
+#### Scenario: Retried twice
+
+- **WHEN** two people answer or retry the same blocked work item at the same time
+- **THEN** one request is accepted, the other is rejected, and the stage runs once
+
+### Requirement: Work can be cancelled
+
+The system SHALL let a person cancel a work item that is not done, and SHALL stop its run. A cancelled work item SHALL stay cancelled and start no further run.
+
+#### Scenario: Cancel during a run
+
+- **WHEN** a work item is cancelled while an agent works on it
+- **THEN** the agent loses its tools, its result is ignored, the work item is cancelled, and the sandbox is removed at the latest when its lifetime ends
+
+#### Scenario: Cancel before a run starts
+
+- **WHEN** a work item is cancelled while its run waits for a worker
+- **THEN** the run is withdrawn, and if a worker has just taken it, it is stopped and its result is ignored
+
+#### Scenario: Cancel between two stages
+
+- **WHEN** a work item is cancelled after a stage succeeded and before the next one starts
+- **THEN** the next stage does not run, and the work item stays cancelled
+
+### Requirement: Work can be paused
+
+The system SHALL let a person pause a work item that has not ended and is not blocked. It SHALL let a run that was already requested finish, even if no worker has taken it yet, and SHALL start no further stage until a person resumes the work item.
+
+#### Scenario: Pause during a run
+
+- **WHEN** a work item is paused while an agent works on it
+- **THEN** the run ends normally and its result is kept, but the next stage does not start
+
+#### Scenario: Resume
+
+- **WHEN** a person resumes a paused work item whose next stage is due
+- **THEN** it continues with that stage
+
+#### Scenario: Resume before the run ends
+
+- **WHEN** a person resumes a paused work item whose run has not ended
+- **THEN** that run continues, no second run starts, and the next stage follows as usual
+
+#### Scenario: The run fails during a pause
+
+- **WHEN** the run of a paused work item fails
+- **THEN** the work item is blocked with the reason, and can be answered, retried or cancelled
+
+#### Scenario: The last stage succeeds during a pause
+
+- **WHEN** the last stage of a paused work item succeeds
+- **THEN** the work item is done
+
+### Requirement: Actions that do not fit the state are rejected
+
+The system SHALL reject an action that the state of the work item does not allow, SHALL tell the person which state it is in, and SHALL change nothing.
+
+#### Scenario: Retry of work that is not blocked
+
+- **WHEN** a person answers or retries a work item that is in progress, paused, done or cancelled
+- **THEN** the request is rejected with its state, and nothing changes
+
+#### Scenario: Cancel of finished work
+
+- **WHEN** a person cancels a work item that is done
+- **THEN** the request is rejected and the work item stays done
+
+### Requirement: Late events do not undo an action
+
+The system SHALL ignore what it learns late or repeatedly about an earlier run of a work item.
+
+#### Scenario: Old failure after a retry
+
+- **WHEN** the failure that blocked a work item is processed again after a person retried it
+- **THEN** the work item stays in progress and its new run continues

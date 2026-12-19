@@ -5,17 +5,26 @@ Spring Boot process, port 8081.
 ## Contents
 
 - `LlmGatewayApplication`: creates the Anthropic client and wires the gateway
+- `SecurityConfiguration`: who may call it: only the agent worker, `POST /completions`
+- `ModelPriceFiles`: reads the price list
 
 ## Rules
 
+- `TracedModelProvider` adds the span of each call to Claude: model, tokens and cost, never prompt or answer.
+- Health is on `ASF_MANAGEMENT_PORT` (9081) without a token; ready with credentials (`Credentials`, which calls one internal method of the SDK) and a control plane that answers.
+- It signs its calls with the private key in `ASF_SERVICE_KEY_FILE` (`.asf/keys/llm-gateway.key`) and checks its callers with the public keys in `ASF_SERVICE_PUBLIC_KEYS_DIR` (`.asf/public-keys`, at least `agent-worker.pub`). Without them it does not start.
+- A new endpoint needs a rule in `SecurityConfiguration` and in the table of `SecurityConfigurationTest`.
 - Credentials come from the environment or an `ant auth login` profile. No other process may have them.
-- `ASF_LLM_MODEL` and `ASF_LLM_EFFORT` set the route; `ASF_LLM_MAX_OUTPUT_TOKENS` sets the output limit.
+- Model and effort are those of the run's agent version, which the answer of the budget check names; `ASF_LLM_MAX_OUTPUT_TOKENS` sets the output limit.
+- `ASF_MODEL_PRICES_FILE` (`config/model-prices.yaml`) holds the prices; a call of a model without one has usage without a cost. The control plane reads the names in this file and publishes no agent version with another model, so change the form of the file together with `PricedModelsFile`.
+- Budgets are checked at `ASF_CONTROL_PLANE_URL` with a timeout of 5 seconds.
+- Usage is reported there too. Stopping tries for 5 seconds to deliver what waits.
 
 ## Dependencies
 
-- Uses: `asf-llm-gateway-rest-api`, `asf-llm-gateway-adapter-anthropic`
+- Uses: `asf-llm-gateway-rest-api`, `asf-llm-gateway-adapter-anthropic`, `asf-agent-execution-client`, `asf-governance-client`, `asf-platform-web`
 - Used by: `asf-e2e-tests` (test)
 
 ## Tests
 
-No tests of its own. Covered by `DeliveryIT` (`asf-e2e-tests`).
+`./mvnw test -pl asf-llm-gateway/asf-llm-gateway-runtime -am` (`ModelPricesTest`: the gateway starts with the price list of the repository, which prices the models of the shipped agents; `SecurityConfigurationTest`: who may call it; `IdentityTest`: no start without its key).

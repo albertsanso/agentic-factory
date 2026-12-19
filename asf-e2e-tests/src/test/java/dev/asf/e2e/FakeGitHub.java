@@ -1,0 +1,820 @@
+package dev.asf.e2e;
+
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.GeneralSecurityException;
+import java.security.PublicKey;
+import java.security.Signature;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * GitHub for the end-to-end tests, as {@code FakeClaude} is Claude. It serves Git over HTTP through
+ * {@code git http-backend} from bare repositories on disk, and the REST calls that delivery makes. It issues
+ * installation tokens for the key of the App, checks one on every REST call and every push, and refuses a token
+ * of another repository or an expired one. Every request is recorded.
+ */
+final class FakeGitHub implements AutoCloseable {
+
+    /** What reached the fake, with the kind of credential it carried and never the credential. */
+    record Request(String method, String path, String credential) {}
+
+    private record Token(String repository, Instant expires, boolean reads) {}
+
+    record PullRequest(int number, String head, String base, String title, String body, String state, String url) {}
+
+    private final JsonMapper json = new JsonMapper();
+    private final HttpServer server;
+    private final Path root;
+    private final PublicKey appKey;
+    private final String appId;
+    private final Map<String, Token> tokens = new ConcurrentHashMap<>();
+    private final Map<String, List<PullRequest>> pullRequests = new ConcurrentHashMap<>();
+    final List<Request> requests = new CopyOnWriteArrayList<>();
+    /** Every token that was issued, to check that none is in a log. */
+    final List<String> issued = new CopyOnWriteArrayList<>();
+    private final AtomicInteger tokenCount = new AtomicInteger();
+
+    /** What the next tokens are made for, instead of the repository asked for. Null for the right one. */
+    volatile String issueForRepository;
+    /** While set, a request to open a pull request waits for this, and is then dropped without an answer. */
+    volatile java.util.concurrent.CountDownLatch holdRelease;
+    /** Counted down when a request to open a pull request is held. */
+    volatile java.util.concurrent.CountDownLatch holdReached;
+    /**
+     * While set, the next push of a branch is applied, and its answer waits for this, and is then dropped: the
+     * caller does not know that the branch has changed.
+     */
+    volatile java.util.concurrent.CountDownLatch holdPushRelease;
+    /** Counted down when a push is held. */
+    volatile java.util.concurrent.CountDownLatch holdPushReached;
+    /** Whether the next tokens are already expired. */
+    volatile boolean issueExpired;
+    /** Whether the installation has accepted the permissions to read checks, statuses and logs. */
+    volatile boolean acceptReadPermissions = true;
+    /** How many requests were answered with 304, because the caller had the answer already. */
+    final AtomicInteger notModified = new AtomicInteger();
+
+    /** A review of a pull request, as the platform lists it. */
+    record Review(long id, String login, String state, String body, List<Comment> comments) {}
+
+    record Comment(String path, int line, String body) {}
+
+    /** A check run (or a status, with {@code app} not {@code github-actions}) of a commit. */
+    record Check(long id, String name, String status, String conclusion, String summary, String log) {}
+
+    private final Map<String, List<Review>> reviews = new ConcurrentHashMap<>();
+    private final Map<String, List<Check>> checks = new ConcurrentHashMap<>();
+    private final Map<String, java.util.Set<String>> writers = new ConcurrentHashMap<>();
+    private final Map<String, String> merges = new ConcurrentHashMap<>();
+    private final Map<Long, String> logs = new ConcurrentHashMap<>();
+    private final AtomicInteger ids = new AtomicInteger(1000);
+
+    FakeGitHub(Path root, String appId, PublicKey appKey) throws IOException {
+        this.root = Files.createDirectories(root);
+        this.appId = appId;
+        this.appKey = appKey;
+        server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
+        server.createContext("/", this::handle);
+        server.start();
+    }
+
+    String url() {
+        return "http://localhost:" + server.getAddress().getPort();
+    }
+
+    /** The bare repository {@code owner/name}. */
+    Path repository(String repository) {
+        return root.resolve(repository + ".git");
+    }
+
+    /** Makes the repository with the commit of the working directory as its {@code main}. */
+    void create(String repository, Path work) throws Exception {
+        var bare = Files.createDirectories(repository(repository));
+        run(bare, "git", "init", "--bare", "-q", "-b", "main");
+        run(bare, "git", "config", "http.receivepack", "true");
+        // Pulling needs no credential, as for a public repository; pushing does.
+        run(work, "git", "push", "-q", bare.toString(), "HEAD:refs/heads/main");
+    }
+
+    List<PullRequest> pullRequests(String repository) {
+        return List.copyOf(pullRequests.getOrDefault(repository, List.of()));
+    }
+
+    /** The commit that the branch points to, or null. */
+    String branch(String repository, String branch) throws Exception {
+        var bare = repository(repository);
+        var process = new ProcessBuilder("git", "rev-parse", "--verify", "-q", "refs/heads/" + branch)
+                .directory(bare.toFile())
+                .start();
+        var out = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8).strip();
+        return process.waitFor() == 0 ? out : null;
+    }
+
+    /** The branches of the repository, by name. */
+    List<String> branches(String repository) throws Exception {
+        return run(repository(repository), "git", "for-each-ref", "--format=%(refname:short)").lines().sorted().toList();
+    }
+
+    @Override
+    public void close() {
+        server.stop(0);
+    }
+
+    private void handle(HttpExchange exchange) throws IOException {
+        try (exchange) {
+            var path = exchange.getRequestURI().getRawPath();
+            var query = exchange.getRequestURI().getRawQuery();
+            var body = exchange.getRequestBody().readAllBytes();
+            var authorization = exchange.getRequestHeaders().getFirst("Authorization");
+            requests.add(new Request(
+                    exchange.getRequestMethod(),
+                    path + (query == null ? "" : "?" + query),
+                    kind(authorization)));
+            if (path.matches("/[^/]+/[^/]+\\.git(/.*)?")) {
+                git(exchange, path, query == null ? "" : query, body, authorization);
+            } else {
+                rest(exchange, path, query, body, authorization);
+            }
+        }
+    }
+
+    private static String kind(String authorization) {
+        if (authorization == null) {
+            return "none";
+        }
+        return authorization.startsWith("Bearer ") ? "bearer" : authorization.startsWith("Basic ") ? "basic" : "other";
+    }
+
+    // ---- Git over HTTP
+
+    private void git(HttpExchange exchange, String path, String query, byte[] body, String authorization)
+            throws IOException {
+        var parts = path.substring(1).split("/", 3);
+        var repository = parts[0] + "/" + parts[1].substring(0, parts[1].length() - ".git".length());
+        var pushes = path.endsWith("/git-receive-pack") || query.contains("service=git-receive-pack");
+        if (pushes) {
+            var token = basicToken(authorization);
+            var problem = check(token, repository);
+            if (problem != null) {
+                reply(exchange, 403, problem.getBytes(StandardCharsets.UTF_8), "text/plain");
+                return;
+            }
+        }
+        var builder = new ProcessBuilder("git", "http-backend").redirectErrorStream(false);
+        var env = builder.environment();
+        env.put("GIT_PROJECT_ROOT", root.toString());
+        env.put("GIT_HTTP_EXPORT_ALL", "1");
+        env.put("REQUEST_METHOD", exchange.getRequestMethod());
+        env.put("PATH_INFO", URLDecoder.decode(path, StandardCharsets.UTF_8));
+        env.put("QUERY_STRING", query);
+        env.put("REMOTE_ADDR", "127.0.0.1");
+        env.put("REMOTE_USER", "asf-app");
+        env.put("CONTENT_LENGTH", "" + body.length);
+        copy(exchange, "Content-Type", env, "CONTENT_TYPE");
+        copy(exchange, "Content-Encoding", env, "HTTP_CONTENT_ENCODING");
+        copy(exchange, "Git-Protocol", env, "GIT_PROTOCOL");
+        var process = builder.start();
+        var stderr = Thread.startVirtualThread(() -> {
+            try {
+                process.getErrorStream().readAllBytes();
+            } catch (IOException _) {
+                // Nothing to report.
+            }
+        });
+        try (var in = process.getOutputStream()) {
+            in.write(body);
+        } catch (IOException _) {
+            // The backend answered without reading it all.
+        }
+        var output = process.getInputStream().readAllBytes();
+        try {
+            process.waitFor();
+            stderr.join();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        var heldPush = holdPushRelease;
+        if (heldPush != null && exchange.getRequestMethod().equals("POST") && path.endsWith("/git-receive-pack")) {
+            holdPushReached.countDown();
+            try {
+                heldPush.await(60, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            throw new IOException("Dropped on purpose");
+        }
+        var separator = indexOf(output, "\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
+        var status = 200;
+        if (separator < 0) {
+            reply(exchange, 500, output, "text/plain");
+            return;
+        }
+        for (var line : new String(output, 0, separator, StandardCharsets.US_ASCII).split("\r\n")) {
+            var colon = line.indexOf(':');
+            var name = line.substring(0, colon);
+            var value = line.substring(colon + 1).strip();
+            if (name.equalsIgnoreCase("Status")) {
+                status = Integer.parseInt(value.split(" ")[0]);
+            } else {
+                exchange.getResponseHeaders().add(name, value);
+            }
+        }
+        var payload = new byte[output.length - separator - 4];
+        System.arraycopy(output, separator + 4, payload, 0, payload.length);
+        exchange.sendResponseHeaders(status, payload.length == 0 ? -1 : payload.length);
+        if (payload.length > 0) {
+            exchange.getResponseBody().write(payload);
+        }
+    }
+
+    private static void copy(HttpExchange exchange, String header, Map<String, String> env, String variable) {
+        var value = exchange.getRequestHeaders().getFirst(header);
+        if (value != null) {
+            env.put(variable, value);
+        }
+    }
+
+    private static int indexOf(byte[] bytes, byte[] pattern) {
+        outer:
+        for (var i = 0; i + pattern.length <= bytes.length; i++) {
+            for (var j = 0; j < pattern.length; j++) {
+                if (bytes[i + j] != pattern[j]) {
+                    continue outer;
+                }
+            }
+            return i;
+        }
+        return -1;
+    }
+
+    private static String basicToken(String authorization) {
+        if (authorization == null || !authorization.startsWith("Basic ")) {
+            return null;
+        }
+        var decoded = new String(Base64.getDecoder().decode(authorization.substring(6)), StandardCharsets.UTF_8);
+        var colon = decoded.indexOf(':');
+        return colon < 0 ? null : decoded.substring(colon + 1);
+    }
+
+    /** Null if the token may write to the repository now, else why not. */
+    private String check(String token, String repository) {
+        var known = token == null ? null : tokens.get(token);
+        if (known == null) {
+            return "Bad credentials";
+        }
+        if (!known.expires().isAfter(Instant.now())) {
+            return "The token has expired";
+        }
+        if (!known.repository().equals(repository)) {
+            return "The token is not for this repository";
+        }
+        return null;
+    }
+
+    // ---- REST
+
+    private void rest(HttpExchange exchange, String path, String query, byte[] body, String authorization)
+            throws IOException {
+        var method = exchange.getRequestMethod();
+        var bearer = authorization != null && authorization.startsWith("Bearer ")
+                ? authorization.substring(7)
+                : null;
+        if (path.startsWith("/blob/") && method.equals("GET")) {
+            // The signed address of a log: it takes no credential.
+            var text = logs.get(Long.parseLong(path.substring("/blob/".length())));
+            reply(exchange, text == null ? 404 : 200, text == null ? new byte[0] : text.getBytes(StandardCharsets.UTF_8), "text/plain");
+            return;
+        }
+        if (bearer == null) {
+            message(exchange, 401, "Requires authentication");
+            return;
+        }
+        var isJwt = bearer.chars().filter(c -> c == '.').count() == 2;
+        if (path.matches("/repos/[^/]+/[^/]+/installation") && method.equals("GET")) {
+            if (!validJwt(bearer)) {
+                message(exchange, 401, "A JSON web token could not be decoded");
+                return;
+            }
+            send(exchange, 200, Map.of("id", 99));
+            return;
+        }
+        if (path.equals("/app/installations/99/access_tokens") && method.equals("POST")) {
+            if (!validJwt(bearer)) {
+                message(exchange, 401, "A JSON web token could not be decoded");
+                return;
+            }
+            var request = json.readTree(body);
+            var repositories = request.path("repositories");
+            var permissions = request.path("permissions");
+            var reads = permissions.size() == 5
+                    && permissions.path("checks").asString().equals("read")
+                    && permissions.path("statuses").asString().equals("read")
+                    && permissions.path("actions").asString().equals("read");
+            if (repositories.size() != 1 || (permissions.size() != 2 && !reads)
+                    || !permissions.path("contents").asString().equals("write")
+                    || !permissions.path("pull_requests").asString().equals("write")) {
+                message(exchange, 422, "The token must be for one repository with contents and pull_requests, "
+                        + "and may read checks, statuses and actions");
+                return;
+            }
+            if (reads && !acceptReadPermissions) {
+                message(exchange, 422, "The permissions requested are not granted to this installation.");
+                return;
+            }
+            // The owner is the one that the installation belongs to.
+            var repository = issueForRepository != null ? issueForRepository : "acme/" + repositories.get(0).asString();
+            var token = "ghs_" + UUID.randomUUID().toString().replace("-", "") + tokenCount.incrementAndGet();
+            var expires = issueExpired ? Instant.now().minusSeconds(60) : Instant.now().plusSeconds(3600);
+            tokens.put(token, new Token(repository, expires, reads));
+            issued.add(token);
+            send(exchange, 201, Map.of("token", token, "expires_at", expires.toString()));
+            return;
+        }
+        if (isJwt) {
+            message(exchange, 401, "Bad credentials");
+            return;
+        }
+        var segments = path.substring(1).split("/");
+        if (segments.length < 3 || !segments[0].equals("repos")) {
+            message(exchange, 404, "Not Found");
+            return;
+        }
+        var repository = segments[1] + "/" + segments[2];
+        var problem = check(bearer, repository);
+        if (problem != null) {
+            message(exchange, problem.equals("Bad credentials") ? 401 : 403, problem);
+            return;
+        }
+        var rest = path.substring(("/repos/" + repository).length());
+        if (rest.isEmpty() && method.equals("GET")) {
+            send(exchange, 200, Map.of("default_branch", "main", "full_name", repository));
+        } else if (rest.equals("/pulls") && method.equals("GET")) {
+            var head = param(query, "head");
+            var state = param(query, "state");
+            var found = pullRequests.getOrDefault(repository, List.of()).stream()
+                    .filter(pr -> head == null || (segments[1] + ":" + pr.head()).equals(head))
+                    .filter(pr -> state == null || state.equals("all") || state.equals(pr.state()))
+                    .map(FakeGitHub::view)
+                    .toList();
+            send(exchange, 200, found);
+        } else if (rest.equals("/pulls") && method.equals("POST")) {
+            open(exchange, repository, json.readTree(body));
+        } else if (rest.matches("/pulls/\\d+") && method.equals("GET")) {
+            pull(exchange, repository, Integer.parseInt(rest.substring("/pulls/".length())));
+        } else if (rest.matches("/pulls/\\d+/commits") && method.equals("GET")) {
+            commits(exchange, repository, Integer.parseInt(rest.split("/")[2]), query);
+        } else if (rest.matches("/pulls/\\d+/reviews") && method.equals("GET")) {
+            reviews(exchange, repository, Integer.parseInt(rest.split("/")[2]), query);
+        } else if (rest.matches("/pulls/\\d+/reviews/\\d+/comments") && method.equals("GET")) {
+            comments(exchange, repository, Integer.parseInt(rest.split("/")[2]), Long.parseLong(rest.split("/")[4]), query);
+        } else if (rest.matches("/collaborators/[^/]+/permission") && method.equals("GET")) {
+            var login = URLDecoder.decode(rest.split("/")[2], StandardCharsets.UTF_8);
+            var writes = writers.getOrDefault(repository, java.util.Set.of()).contains(login);
+            send(exchange, writes ? 200 : 404, writes ? Map.of("permission", "write") : Map.of("message", "Not Found"));
+        } else if (rest.startsWith("/branches/") && method.equals("GET")) {
+            var branch = URLDecoder.decode(rest.substring("/branches/".length()), StandardCharsets.UTF_8);
+            var sha = branchQuietly(repository, branch);
+            send(exchange, sha == null ? 404 : 200, sha == null ? Map.of("message", "Branch not found") : Map.of("name", branch, "commit", Map.of("sha", sha)));
+        } else if (rest.startsWith("/compare/") && method.equals("GET")) {
+            var range = URLDecoder.decode(rest.substring("/compare/".length()), StandardCharsets.UTF_8).split("\\.\\.\\.");
+            try {
+                var base = run(repository(repository), "git", "merge-base", range[0], range[1]).strip();
+                send(exchange, 200, Map.of("merge_base_commit", Map.of("sha", base), "status", "diverged"));
+            } catch (Exception e) {
+                message(exchange, 404, "Not Found");
+            }
+        } else if (rest.matches("/commits/[0-9a-f]+/check-runs") && method.equals("GET")) {
+            checkRuns(exchange, repository, rest.split("/")[2], bearer);
+        } else if (rest.matches("/commits/[0-9a-f]+/status") && method.equals("GET")) {
+            statuses(exchange, repository, rest.split("/")[2], bearer);
+        } else if (rest.matches("/actions/jobs/\\d+/logs") && method.equals("GET")) {
+            var job = Long.parseLong(rest.split("/")[3]);
+            if (!tokens.get(bearer).reads()) {
+                message(exchange, 403, "Resource not accessible by integration");
+            } else if (!logs.containsKey(job)) {
+                message(exchange, 410, "Gone");
+            } else {
+                exchange.getResponseHeaders().set("Location", url() + "/blob/" + job);
+                exchange.sendResponseHeaders(302, -1);
+            }
+        } else if (rest.matches("/pulls/\\d+") && method.equals("PATCH")) {
+            var number = Integer.parseInt(rest.substring("/pulls/".length()));
+            close(exchange, repository, number, json.readTree(body));
+        } else if (rest.startsWith("/git/refs/heads/") && method.equals("DELETE")) {
+            var branch = URLDecoder.decode(rest.substring("/git/refs/heads/".length()), StandardCharsets.UTF_8);
+            try {
+                run(repository(repository), "git", "update-ref", "-d", "refs/heads/" + branch);
+            } catch (Exception e) {
+                message(exchange, 422, "Reference does not exist");
+                return;
+            }
+            exchange.sendResponseHeaders(204, -1);
+        } else {
+            message(exchange, 404, "Not Found");
+        }
+    }
+
+    private synchronized void open(HttpExchange exchange, String repository, JsonNode request) throws IOException {
+        var release = holdRelease;
+        if (release != null) {
+            holdReached.countDown();
+            try {
+                release.await(60, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            // The caller is gone or has given up: the request ends without an answer, and opens nothing.
+            throw new IOException("Dropped on purpose");
+        }
+        var head = request.path("head").asString();
+        var list = pullRequests.computeIfAbsent(repository, _ -> new CopyOnWriteArrayList<>());
+        if (list.stream().anyMatch(pr -> pr.head().equals(head) && pr.state().equals("open"))) {
+            message(exchange, 422, "Validation Failed: A pull request already exists for " + head);
+            return;
+        }
+        String commit;
+        try {
+            commit = branch(repository, head);
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+        if (commit == null) {
+            message(exchange, 422, "Validation Failed: head is not a branch of the repository");
+            return;
+        }
+        var pr = new PullRequest(
+                list.size() + 1,
+                head,
+                request.path("base").asString(),
+                request.path("title").asString(),
+                request.path("body").asString(),
+                "open",
+                url() + "/" + repository + "/pull/" + (list.size() + 1));
+        list.add(pr);
+        send(exchange, 201, view(pr));
+    }
+
+    private synchronized void close(HttpExchange exchange, String repository, int number, JsonNode request)
+            throws IOException {
+        var list = pullRequests.getOrDefault(repository, new CopyOnWriteArrayList<>());
+        for (var i = 0; i < list.size(); i++) {
+            var pr = list.get(i);
+            if (pr.number() == number) {
+                var updated = new PullRequest(
+                        pr.number(), pr.head(), pr.base(), pr.title(), pr.body(),
+                        request.path("state").asString(pr.state()), pr.url());
+                list.set(i, updated);
+                send(exchange, 200, view(updated));
+                return;
+            }
+        }
+        message(exchange, 404, "Not Found");
+    }
+
+    private static Map<String, Object> view(PullRequest pr) {
+        var view = new HashMap<String, Object>();
+        view.put("number", pr.number());
+        view.put("html_url", pr.url());
+        view.put("state", pr.state());
+        view.put("title", pr.title());
+        return view;
+    }
+
+    private PullRequest pullRequest(String repository, int number) {
+        return pullRequests.getOrDefault(repository, List.of()).stream()
+                .filter(pr -> pr.number() == number)
+                .findFirst()
+                .orElse(null);
+    }
+
+    private void pull(HttpExchange exchange, String repository, int number) throws IOException {
+        var pr = pullRequest(repository, number);
+        if (pr == null) {
+            message(exchange, 404, "Not Found");
+            return;
+        }
+        var head = branchQuietly(repository, pr.head());
+        var merged = merges.get(repository + "#" + number);
+        var view = new HashMap<String, Object>();
+        view.put("number", number);
+        view.put("state", pr.state());
+        view.put("merged", merged != null);
+        view.put("merge_commit_sha", merged);
+        view.put("head", Map.of("sha", String.valueOf(head), "ref", pr.head()));
+        view.put("base", Map.of("ref", pr.base()));
+        view.put("mergeable_state", merged != null || !pr.state().equals("open") ? "unknown" : mergeable(repository, pr));
+        send(exchange, 200, view);
+    }
+
+    /** "dirty" when the head does not merge into the base branch, as the platform says it. */
+    private String mergeable(String repository, PullRequest pr) {
+        try {
+            var process = new ProcessBuilder(
+                            "git", "merge-tree", "--write-tree", "--name-only", pr.base(), "refs/heads/" + pr.head())
+                    .directory(repository(repository).toFile())
+                    .redirectErrorStream(true)
+                    .start();
+            process.getInputStream().readAllBytes();
+            return process.waitFor() == 0 ? "clean" : "dirty";
+        } catch (Exception e) {
+            return "unknown";
+        }
+    }
+
+    private void commits(HttpExchange exchange, String repository, int number, String query) throws IOException {
+        var pr = pullRequest(repository, number);
+        if (pr == null) {
+            message(exchange, 404, "Not Found");
+            return;
+        }
+        if (!"1".equals(param(query, "page")) && param(query, "page") != null) {
+            send(exchange, 200, List.of());
+            return;
+        }
+        try {
+            var log = run(
+                    repository(repository), "git", "log", "--reverse", "--format=%H%x09%an%x09%ae%x09%cn%x09%ce",
+                    pr.base() + "..refs/heads/" + pr.head());
+            var list = new ArrayList<Map<String, Object>>();
+            for (var line : log.lines().filter(l -> !l.isBlank()).toList()) {
+                var f = line.split("\t", -1);
+                var entry = new HashMap<String, Object>();
+                entry.put("sha", f[0]);
+                entry.put("author", login(f[2]) == null ? null : Map.of("login", login(f[2])));
+                entry.put("committer", login(f[4]) == null ? null : Map.of("login", login(f[4])));
+                entry.put("commit", Map.of("author", Map.of("name", f[1]), "committer", Map.of("name", f[3])));
+                list.add(entry);
+            }
+            send(exchange, 200, list);
+        } catch (Exception e) {
+            message(exchange, 404, "Not Found");
+        }
+    }
+
+    /** People commit as {@code login@users.noreply.github.com}, which the platform links to the account. */
+    private static String login(String email) {
+        return email.endsWith("@users.noreply.github.com") && !email.startsWith("asf[bot]")
+                ? email.substring(0, email.indexOf('@'))
+                : null;
+    }
+
+    private void reviews(HttpExchange exchange, String repository, int number, String query) throws IOException {
+        if (param(query, "page") != null && !"1".equals(param(query, "page"))) {
+            send(exchange, 200, List.of());
+            return;
+        }
+        var list = new ArrayList<Map<String, Object>>();
+        for (var review : reviews.getOrDefault(repository + "#" + number, List.of())) {
+            list.add(Map.of(
+                    "id", review.id(), "user", Map.of("login", review.login()), "state", review.state(),
+                    "body", review.body()));
+        }
+        send(exchange, 200, list);
+    }
+
+    private void comments(HttpExchange exchange, String repository, int number, long id, String query)
+            throws IOException {
+        if (param(query, "page") != null && !"1".equals(param(query, "page"))) {
+            send(exchange, 200, List.of());
+            return;
+        }
+        var list = new ArrayList<Map<String, Object>>();
+        reviews.getOrDefault(repository + "#" + number, List.of()).stream()
+                .filter(review -> review.id() == id)
+                .flatMap(review -> review.comments().stream())
+                .forEach(comment -> list.add(Map.of("path", comment.path(), "line", comment.line(), "body", comment.body())));
+        send(exchange, 200, list);
+    }
+
+    private void checkRuns(HttpExchange exchange, String repository, String commit, String bearer)
+            throws IOException {
+        if (!tokens.get(bearer).reads()) {
+            message(exchange, 403, "Resource not accessible by integration");
+            return;
+        }
+        var runs = new ArrayList<Map<String, Object>>();
+        for (var check : checks.getOrDefault(repository + "@" + commit, List.of())) {
+            if (check.id() < 0) {
+                continue;
+            }
+            var run = new HashMap<String, Object>();
+            run.put("id", check.id());
+            run.put("name", check.name());
+            run.put("status", check.status());
+            run.put("conclusion", check.conclusion());
+            run.put("app", Map.of("slug", "github-actions"));
+            run.put("output", Map.of("title", "", "summary", check.summary() == null ? "" : check.summary()));
+            runs.add(run);
+        }
+        send(exchange, 200, Map.of("total_count", runs.size(), "check_runs", runs));
+    }
+
+    private void statuses(HttpExchange exchange, String repository, String commit, String bearer) throws IOException {
+        if (!tokens.get(bearer).reads()) {
+            message(exchange, 403, "Resource not accessible by integration");
+            return;
+        }
+        var list = new ArrayList<Map<String, Object>>();
+        for (var check : checks.getOrDefault(repository + "@" + commit, List.of())) {
+            if (check.id() >= 0) {
+                continue;
+            }
+            list.add(Map.of(
+                    "context", check.name(), "state", check.conclusion(),
+                    "description", check.summary() == null ? "" : check.summary()));
+        }
+        send(exchange, 200, Map.of("state", "pending", "statuses", list));
+    }
+
+    private String branchQuietly(String repository, String branch) {
+        try {
+            return branch(repository, branch);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    // ---- What people and machines do on the platform, for tests
+
+    /** Someone with this login may write to the repository. */
+    void writer(String repository, String login) {
+        writers.computeIfAbsent(repository, _ -> ConcurrentHashMap.newKeySet()).add(login);
+    }
+
+    /** A review of a pull request; the ID is returned. */
+    long review(String repository, int number, String login, String state, String body, Comment... comments) {
+        var id = (long) ids.incrementAndGet();
+        reviews.computeIfAbsent(repository + "#" + number, _ -> new CopyOnWriteArrayList<>())
+                .add(new Review(id, login, state, body, List.of(comments)));
+        return id;
+    }
+
+    /** A check run of Actions on a commit, with the log of its job. */
+    void checkRun(String repository, String commit, String name, String conclusion, String summary, String log) {
+        var id = (long) ids.incrementAndGet();
+        if (log != null) {
+            logs.put(id, log);
+        }
+        checks.computeIfAbsent(repository + "@" + commit, _ -> new CopyOnWriteArrayList<>())
+                .add(new Check(id, name, "completed", conclusion, summary, log));
+    }
+
+    /** A run that has not finished. */
+    void runningCheck(String repository, String commit, String name) {
+        checks.computeIfAbsent(repository + "@" + commit, _ -> new CopyOnWriteArrayList<>())
+                .add(new Check(ids.incrementAndGet(), name, "in_progress", null, null, null));
+    }
+
+    /** Merges the pull request into its base branch, as a person does it on the platform. */
+    synchronized void merge(String repository, int number) throws Exception {
+        var pr = pullRequest(repository, number);
+        var bare = repository(repository);
+        var head = "refs/heads/" + pr.head();
+        var tree = run(bare, "git", "merge-tree", "--write-tree", pr.base(), head).lines().findFirst().orElseThrow();
+        var commit = run(
+                        bare, "git", "-c", "user.name=Merger", "-c", "user.email=merger@users.noreply.github.com",
+                        "commit-tree", tree, "-p", pr.base(), "-p", head, "-m", "Merge pull request #" + number)
+                .strip();
+        run(bare, "git", "update-ref", "refs/heads/" + pr.base(), commit);
+        merges.put(repository + "#" + number, commit);
+        setState(repository, number, "closed");
+    }
+
+    /** Closes the pull request without merging it, as a person does. */
+    synchronized void closePullRequest(String repository, int number) {
+        setState(repository, number, "closed");
+    }
+
+    private void setState(String repository, int number, String state) {
+        var list = pullRequests.get(repository);
+        for (var i = 0; i < list.size(); i++) {
+            var pr = list.get(i);
+            if (pr.number() == number) {
+                list.set(i, new PullRequest(pr.number(), pr.head(), pr.base(), pr.title(), pr.body(), state, pr.url()));
+            }
+        }
+    }
+
+    /** Commits a file to a branch, as {@code login} does, through a clone. Returns the new commit. */
+    String commit(String repository, String branch, String file, String content, String login) throws Exception {
+        var work = Files.createTempDirectory("asf-person-");
+        try {
+            run(work, "git", "clone", "-q", "--branch", branch, repository(repository).toString(), work.toString());
+            Files.createDirectories(work.resolve(file).getParent() == null ? work : work.resolve(file).getParent());
+            Files.writeString(work.resolve(file), content);
+            run(work, "git", "add", "--all");
+            run(work, "git", "-c", "user.name=" + login, "-c", "user.email=" + login + "@users.noreply.github.com",
+                    "commit", "-q", "-m", "A change by " + login);
+            run(work, "git", "push", "-q", "origin", "HEAD:refs/heads/" + branch);
+            return run(work, "git", "rev-parse", "HEAD").strip();
+        } finally {
+            try (var files = Files.walk(work)) {
+                files.sorted(java.util.Comparator.reverseOrder()).forEach(path -> path.toFile().delete());
+            }
+        }
+    }
+
+    private boolean validJwt(String jwt) {
+        var parts = jwt.split("\\.");
+        if (parts.length != 3) {
+            return false;
+        }
+        try {
+            var signature = Signature.getInstance("SHA256withRSA");
+            signature.initVerify(appKey);
+            signature.update((parts[0] + "." + parts[1]).getBytes(StandardCharsets.US_ASCII));
+            if (!signature.verify(Base64.getUrlDecoder().decode(parts[2]))) {
+                return false;
+            }
+            var claims = json.readTree(Base64.getUrlDecoder().decode(parts[1]));
+            var exp = claims.path("exp").asLong();
+            var iat = claims.path("iat").asLong();
+            var now = Instant.now().getEpochSecond();
+            return claims.path("iss").asString().equals(appId) && exp > now && exp - now <= 600 && iat <= now;
+        } catch (GeneralSecurityException | RuntimeException e) {
+            return false;
+        }
+    }
+
+    private static String param(String query, String name) {
+        if (query == null) {
+            return null;
+        }
+        for (var pair : query.split("&")) {
+            var eq = pair.indexOf('=');
+            if (eq > 0 && pair.substring(0, eq).equals(name)) {
+                return URLDecoder.decode(pair.substring(eq + 1), StandardCharsets.UTF_8);
+            }
+        }
+        return null;
+    }
+
+    private void message(HttpExchange exchange, int status, String message) throws IOException {
+        send(exchange, status, Map.of("message", message));
+    }
+
+    private void send(HttpExchange exchange, int status, Object body) throws IOException {
+        var bytes = json.writeValueAsBytes(body);
+        if (status == 200 && exchange.getRequestMethod().equals("GET")) {
+            var etag = "\"" + Integer.toHexString(java.util.Arrays.hashCode(bytes)) + "\"";
+            exchange.getResponseHeaders().set("ETag", etag);
+            if (etag.equals(exchange.getRequestHeaders().getFirst("If-None-Match"))) {
+                notModified.incrementAndGet();
+                exchange.sendResponseHeaders(304, -1);
+                return;
+            }
+        }
+        reply(exchange, status, bytes, "application/json");
+    }
+
+    private static void reply(HttpExchange exchange, int status, byte[] body, String type) throws IOException {
+        exchange.getResponseHeaders().set("Content-Type", type);
+        exchange.sendResponseHeaders(status, body.length == 0 ? -1 : body.length);
+        if (body.length > 0) {
+            exchange.getResponseBody().write(body);
+        }
+    }
+
+    private static String run(Path directory, String... command) throws Exception {
+        var process = new ProcessBuilder(command).directory(directory.toFile()).redirectErrorStream(true).start();
+        var out = new ByteArrayOutputStream();
+        process.getInputStream().transferTo(out);
+        if (process.waitFor() != 0) {
+            throw new IllegalStateException(String.join(" ", command) + ": " + out.toString(StandardCharsets.UTF_8));
+        }
+        return out.toString(StandardCharsets.UTF_8);
+    }
+
+    /** For tests: the tokens that are valid now. */
+    List<String> validTokens() {
+        var valid = new ArrayList<String>();
+        tokens.forEach((token, known) -> {
+            if (known.expires().isAfter(Instant.now())) {
+                valid.add(token);
+            }
+        });
+        return valid;
+    }
+}

@@ -3,27 +3,41 @@ package dev.asf.e2e;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
+import dev.asf.platform.security.BearerTokenInterceptor;
+import dev.asf.platform.security.ServiceName;
+import dev.asf.platform.security.TokenIssuer;
 import java.io.File;
 import java.io.IOException;
 import java.net.ServerSocket;
+import java.net.http.HttpClient;
+import java.net.http.HttpTimeoutException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
+import java.time.Clock;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
+import org.awaitility.Awaitility;
+import org.awaitility.core.ConditionEvaluationListener;
+import org.awaitility.core.EvaluatedCondition;
+import org.awaitility.core.TimeoutEvent;
 import org.springframework.web.client.ResourceAccessException;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import tools.jackson.databind.JsonNode;
 
 /**
- * Every process of the factory, run from its jar, with PostgreSQL and a repository named "demo". The model
- * is whatever answers at the URL given here.
+ * Every process of the factory, run from its jar, with PostgreSQL and two repositories with the same content: "demo",
+ * which ends with a patch, and "pr", which ends with a pull request on {@link FakeGitHub}. The model is whatever
+ * answers at the URL given here.
  */
 final class Factory implements AutoCloseable {
 
@@ -45,6 +59,11 @@ final class Factory implements AutoCloseable {
     /** One process: all services have one, the worker can have more, numbered from 0. */
     private record Instance(Service service, int number) {}
 
+    private static final String APP_ID = "4242";
+
+    /** Above the slowest answer that a test waits for, a tool that runs in a sandbox. */
+    static final Duration HTTP_TIMEOUT = Duration.ofSeconds(60);
+
     private static final Path ROOT = Path.of(System.getProperty("asf.root")).toAbsolutePath().normalize();
 
     private final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
@@ -57,7 +76,19 @@ final class Factory implements AutoCloseable {
     private final RepositoryContent content;
     private final String apiKey;
     private final Map<Service, Map<String, String>> settings;
+    /** Environment variables that a restart added for one test. */
+    private final Map<Service, Map<String, String>> overrides = new EnumMap<>(Service.class);
     private int workers = 1;
+    private String collectorUrl;
+    /** Where each process answers health; a port for each, so that several workers can run. */
+    private final Map<Instance, Integer> managementPorts = new HashMap<>();
+    private FakeGitHub github;
+    private Path appKeyFile;
+    private String operatorToken;
+    private String requesterToken;
+    private String codeOwnerToken;
+    private String securityToken;
+    private String committerToken;
 
     /** Puts files into an empty directory and commits them. */
     interface RepositoryContent {
@@ -92,15 +123,35 @@ final class Factory implements AutoCloseable {
         return this;
     }
 
-    /** Starts everything and returns when every port answers. */
+    /** Lets every process send its traces and metrics to this collector; to be set before {@link #start()}. */
+    Factory observed(String url) {
+        collectorUrl = url;
+        return this;
+    }
+
+    /** The port on which this process answers liveness and readiness. */
+    int managementPort(Service service) {
+        return managementPorts.get(new Instance(service, 0));
+    }
+
+    /**
+     * Starts everything and returns when every port answers. From then on until {@link #close()}, every wait of
+     * Awaitility that times out, the test's own included, first has every process write its threads to its log.
+     */
     void start() throws Exception {
+        Awaitility.setDefaultConditionEvaluationListener(new ConditionEvaluationListener<>() {
+            @Override
+            public void conditionEvaluated(EvaluatedCondition<Object> condition) {}
+
+            @Override
+            public void onTimeout(TimeoutEvent timeout) {
+                dumpThreads();
+            }
+        });
         postgres.start();
         createRepository();
-        for (var service : Service.values()) {
-            if (service != Service.WORKER) {
-                ports.put(service, freePort());
-            }
-        }
+        createIdentities();
+        choosePorts();
         configure();
         for (var service : Service.values()) {
             for (int number = 0; number < (service == Service.WORKER ? workers : 1); number++) {
@@ -149,13 +200,158 @@ final class Factory implements AutoCloseable {
         assertThat(new ProcessBuilder("kill", signal, pid).inheritIO().start().waitFor()).isZero();
     }
 
+    /**
+     * Has every running process write the stack of each of its threads to its log, as a JVM does on SIGQUIT, to show
+     * where a process that does not answer is stuck. A frozen process writes it when it is resumed.
+     */
+    void dumpThreads() {
+        processes.forEach((instance, process) -> {
+            if (process.isAlive()) {
+                try {
+                    new ProcessBuilder("kill", "-QUIT", "" + process.pid()).inheritIO().start().waitFor();
+                } catch (IOException e) {
+                    System.err.println("Could not dump the threads of " + instance + ": " + e);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        });
+    }
+
     void restart(Service service) throws IOException, InterruptedException {
         kill(service);
         start(service);
     }
 
+    /** Restarts with these further environment variables; an empty map takes those of an earlier call away. */
+    void restart(Service service, Map<String, String> variables) throws IOException, InterruptedException {
+        overrides.put(service, variables);
+        restart(service);
+    }
+
     String url(Service service) {
         return "http://localhost:" + ports.get(service);
+    }
+
+    /**
+     * A client of this process that gives up on an answer after {@link #HTTP_TIMEOUT}, and first has every process
+     * write its threads to its log. A process that froze answers nothing, and without a limit the test would wait
+     * until the build's own.
+     */
+    RestClient.Builder client(Service service) {
+        var requests = new JdkClientHttpRequestFactory(
+                HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build());
+        requests.setReadTimeout(HTTP_TIMEOUT);
+        return RestClient.builder()
+                .baseUrl(url(service))
+                .requestFactory(requests)
+                .requestInterceptor((request, body, execution) -> {
+                    try {
+                        return execution.execute(request, body);
+                    } catch (HttpTimeoutException e) {
+                        dumpThreads();
+                        throw e;
+                    }
+                });
+    }
+
+    /** The private key of a service that calls others. */
+    Path keyFile(Service service) {
+        return directory.resolve(".asf/keys/" + identity(service).id() + ".key");
+    }
+
+    /** Sends the identity of one service to another, for a test that calls in its place. */
+    BearerTokenInterceptor as(Service caller, Service receiver) {
+        var issuer = TokenIssuer.read(identity(caller), keyFile(caller), Clock.systemUTC());
+        return new BearerTokenInterceptor(issuer, identity(receiver), Clock.systemUTC());
+    }
+
+    /** The API token of a user with the role of operator. */
+    String operatorToken() {
+        return operatorToken;
+    }
+
+    String requesterToken() {
+        return requesterToken;
+    }
+
+    /** The API token of an approver who wrote to the pull requests of the tests, as {@code committer-gh}. */
+    String committerToken() {
+        return committerToken;
+    }
+
+    /** The API token of the approver with this role. */
+    String approverToken(String role) {
+        return switch (role) {
+            case "code-owner" -> codeOwnerToken;
+            case "security" -> securityToken;
+            default -> throw new IllegalArgumentException("No approver with the role " + role);
+        };
+    }
+
+    /**
+     * Approves the open gate of the work item for every role that it misses, each through its approver. Returns
+     * whether there was one.
+     */
+    boolean approve(String workItemId) {
+        var gates = api().get().uri("/work-items/{id}/gates", workItemId).retrieve().body(JsonNode.class);
+        for (var gate : gates) {
+            if (gate.path("status").asString().equals("OPEN")) {
+                for (var role : gate.path("missingRoles")) {
+                    decide(gate, role.asString(), "approve", null);
+                }
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** {@code decision} is {@code approve}, or {@code request-changes} with a comment. */
+    void decide(JsonNode gate, String role, String decision, String comment) {
+        var body = new HashMap<String, String>();
+        body.put("role", role);
+        body.put("change", gate.path("change").asString());
+        body.put("comment", comment);
+        client(Service.CONTROL_PLANE)
+                .build()
+                .post()
+                .uri("/gates/{id}/{decision}", gate.path("id").asString(), decision)
+                .header("Authorization", "Bearer " + approverToken(role))
+                .body(body)
+                .retrieve()
+                .toBodilessEntity();
+    }
+
+    /** The public API of the control plane, called by an operator. */
+    RestClient api() {
+        return client(Service.CONTROL_PLANE)
+                .defaultHeaders(headers -> headers.setBearerAuth(operatorToken))
+                .build();
+    }
+
+    private static ServiceName identity(Service service) {
+        return switch (service) {
+            case CONTROL_PLANE -> ServiceName.CONTROL_PLANE;
+            case LLM_GATEWAY -> ServiceName.LLM_GATEWAY;
+            case EXECUTION -> ServiceName.EXECUTION;
+            case TOOL_GATEWAY -> ServiceName.TOOL_GATEWAY;
+            case WORKER -> ServiceName.AGENT_WORKER;
+        };
+    }
+
+    /** The GitHub of this factory, which holds the repository "pr" as {@code acme/pr}. */
+    FakeGitHub github() {
+        return github;
+    }
+
+    /** The private key of the GitHub App, as the control plane reads it. */
+    Path appKeyFile() {
+        return appKeyFile;
+    }
+
+    /** The directory of the factory: its repositories, keys and configuration. */
+    Path directory() {
+        return directory;
     }
 
     /** The database of the control plane, for checks that its API cannot answer. */
@@ -170,21 +366,43 @@ final class Factory implements AutoCloseable {
 
     @Override
     public void close() {
+        Awaitility.setDefaultConditionEvaluationListener(null);
         processes.values().forEach(Process::destroyForcibly);
         postgres.stop();
+        if (github != null) {
+            github.close();
+        }
     }
 
     private void configure() {
-        var agents = ROOT.resolve("config/agents").toString();
-        environments.put(Service.CONTROL_PLANE, Map.of(
-                "SERVER_PORT", "" + ports.get(Service.CONTROL_PLANE),
-                "ASF_DB_URL", postgres.getJdbcUrl(),
-                "ASF_DB_USER", postgres.getUsername(),
-                "ASF_DB_PASSWORD", postgres.getPassword(),
-                "ASF_EXECUTION_URL", url(Service.EXECUTION),
-                "ASF_RUN_LEASE", "3s"));
+        environments.put(Service.CONTROL_PLANE, Map.ofEntries(
+                Map.entry("SERVER_PORT", "" + ports.get(Service.CONTROL_PLANE)),
+                Map.entry("ASF_DB_URL", postgres.getJdbcUrl()),
+                Map.entry("ASF_DB_USER", postgres.getUsername()),
+                Map.entry("ASF_DB_PASSWORD", postgres.getPassword()),
+                Map.entry("ASF_EXECUTION_URL", url(Service.EXECUTION)),
+                Map.entry("ASF_WORKFLOWS_DIR", ROOT.resolve("config/workflows").toString()),
+                Map.entry("ASF_WORKFLOW", "simple"),
+                Map.entry("ASF_AGENTS_DIR", ROOT.resolve("config/agents").toString()),
+                Map.entry("ASF_ARTIFACT_TYPES_DIR", ROOT.resolve("config/artifact-types").toString()),
+                Map.entry("ASF_RISK_FILE", ROOT.resolve("config/risk.yaml").toString()),
+                Map.entry("ASF_MODEL_PRICES_FILE", ROOT.resolve("config/model-prices.yaml").toString()),
+                Map.entry("ASF_RUN_LEASE", "3s"),
+                Map.entry("ASF_REPOSITORIES_FILE", directory.resolve("repositories.yaml").toString()),
+                Map.entry("ASF_GITHUB_APP_ID", APP_ID),
+                Map.entry("ASF_GITHUB_APP_KEY_FILE", appKeyFile.toString()),
+                Map.entry("ASF_GITHUB_API_URL", github.url()),
+                Map.entry("ASF_GITHUB_URL", github.url()),
+                // The shortest the control plane accepts: the tests wait for it.
+                Map.entry("ASF_GITHUB_POLL_INTERVAL", "PT30S"),
+                // Set here, so that no variable of the machine counts. Above what any test spends, also the $2 of
+                // the smoke test.
+                Map.entry("ASF_WORK_ITEM_BUDGET_USD", "30"),
+                Map.entry("ASF_RUN_BUDGET_USD", "5")));
         var gateway = new HashMap<>(Map.of(
                 "ASF_LLM_GATEWAY_PORT", "" + ports.get(Service.LLM_GATEWAY),
+                "ASF_CONTROL_PLANE_URL", url(Service.CONTROL_PLANE),
+                "ASF_MODEL_PRICES_FILE", ROOT.resolve("config/model-prices.yaml").toString(),
                 "ANTHROPIC_BASE_URL", modelUrl));
         if (apiKey != null) {
             gateway.put("ANTHROPIC_API_KEY", apiKey);
@@ -198,14 +416,27 @@ final class Factory implements AutoCloseable {
         environments.put(Service.TOOL_GATEWAY, Map.of(
                 "ASF_TOOL_GATEWAY_PORT", "" + ports.get(Service.TOOL_GATEWAY),
                 "ASF_CONTROL_PLANE_URL", url(Service.CONTROL_PLANE),
-                "ASF_EXECUTION_URL", url(Service.EXECUTION),
-                "ASF_AGENTS_DIR", agents));
+                "ASF_EXECUTION_URL", url(Service.EXECUTION)));
         environments.put(Service.WORKER, Map.of(
                 "ASF_TOOL_GATEWAY_URL", url(Service.TOOL_GATEWAY),
                 "ASF_CONTROL_PLANE_URL", url(Service.CONTROL_PLANE),
                 "ASF_LLM_GATEWAY_URL", url(Service.LLM_GATEWAY),
-                "ASF_AGENTS_DIR", agents,
                 "ASF_WORKER_POLL_INTERVAL", "100ms"));
+        var publicKeys = directory.resolve(".asf/public-keys").toString();
+        for (var service : Service.values()) {
+            var environment = new HashMap<>(environments.get(service));
+            // Execution calls nobody, so it has no key.
+            if (service != Service.EXECUTION) {
+                environment.put("ASF_SERVICE_KEY_FILE", keyFile(service).toString());
+            }
+            if (service == Service.CONTROL_PLANE) {
+                environment.put("ASF_USERS_FILE", directory.resolve(".asf/users.yaml").toString());
+            }
+            if (List.of(Service.CONTROL_PLANE, Service.LLM_GATEWAY, Service.EXECUTION).contains(service)) {
+                environment.put("ASF_SERVICE_PUBLIC_KEYS_DIR", publicKeys);
+            }
+            environments.put(service, environment);
+        }
         settings.forEach((service, extra) -> {
             var environment = new HashMap<>(environments.get(service));
             environment.putAll(extra);
@@ -216,9 +447,49 @@ final class Factory implements AutoCloseable {
     private void createRepository() throws Exception {
         var repository = Files.createDirectory(directory.resolve("demo"));
         content.createIn(repository);
+        // The same content on GitHub, which the sandboxes clone from as from any URL.
+        var work = Files.createDirectory(directory.resolve("pr"));
+        content.createIn(work);
+        var generator = java.security.KeyPairGenerator.getInstance("RSA");
+        generator.initialize(2048);
+        var keys = generator.generateKeyPair();
+        appKeyFile = directory.resolve("github-app.pem");
+        Files.writeString(appKeyFile, "-----BEGIN PRIVATE KEY-----\n"
+                + java.util.Base64.getMimeEncoder(64, "\n".getBytes()).encodeToString(keys.getPrivate().getEncoded())
+                + "\n-----END PRIVATE KEY-----\n");
+        github = new FakeGitHub(directory.resolve("github"), APP_ID, keys.getPublic());
+        github.create("acme/pr", work);
         Files.writeString(directory.resolve("repositories.yaml"), """
                 asf.sandbox.repositories.demo.url: %s
-                """.formatted(repository));
+                asf.sandbox.repositories.pr.url: %s/acme/pr.git
+                asf.sandbox.repositories.pr.github: acme/pr
+                asf.sandbox.repositories.pr.base: main
+                """.formatted(repository, github.url()));
+    }
+
+    /** Keys, one user of each role and an approver for each role of the gates, as an installation creates them. */
+    private void createIdentities() throws Exception {
+        identities("init");
+        operatorToken = identities("add-user", "e2e", "operator");
+        requesterToken = identities("add-user", "e2e-requester", "requester");
+        // With the logins that the approvers have on the platform: needed when people committed to a pull request.
+        codeOwnerToken = identities("add-user", "e2e-code-owner", "requester", "code-owner", "--github", "code-owner-gh");
+        securityToken = identities("add-user", "e2e-security", "requester", "security", "--github", "security-gh");
+        // Somebody who writes to a pull request, and who then may not approve it.
+        committerToken = identities("add-user", "e2e-committer", "requester", "code-owner", "--github", "committer-gh");
+    }
+
+    private String identities(String... arguments) throws Exception {
+        var command = new ArrayList<>(
+                List.of("sh", ROOT.resolve("scripts/identities.sh").toString()));
+        command.addAll(List.of(arguments));
+        var process = new ProcessBuilder(command)
+                .directory(directory.toFile())
+                .redirectError(ProcessBuilder.Redirect.INHERIT)
+                .start();
+        var output = new String(process.getInputStream().readAllBytes()).strip();
+        assertThat(process.waitFor()).isZero();
+        return output;
     }
 
     static void writeReadme(Path repository) throws Exception {
@@ -242,14 +513,25 @@ final class Factory implements AutoCloseable {
                         Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-jar", jar.toString())
                 .redirectErrorStream(true)
                 .redirectOutput(ProcessBuilder.Redirect.appendTo(log));
+        builder.environment().put("ASF_MANAGEMENT_PORT", "" + managementPorts.get(instance));
+        // Set or removed here, so that no variable of the machine counts.
+        if (collectorUrl == null) {
+            builder.environment().remove("ASF_OTLP_ENDPOINT");
+        } else {
+            builder.environment().put("ASF_OTLP_ENDPOINT", collectorUrl);
+            // A test does not wait a minute for the metrics.
+            builder.environment().put("MANAGEMENT_OTLP_METRICS_EXPORT_STEP", "2s");
+        }
         builder.environment().putAll(environments.get(service));
+        builder.environment().putAll(overrides.getOrDefault(service, Map.of()));
         processes.put(instance, builder.start());
     }
 
     private void awaitReady(Service service) {
         await().atMost(Duration.ofSeconds(60))
                 .ignoreExceptionsInstanceOf(ResourceAccessException.class)
-                .until(() -> RestClient.create(url(service))
+                .until(() -> client(service)
+                        .build()
                         .get()
                         .uri("/")
                         .exchange((_, _) -> true));
@@ -272,9 +554,29 @@ final class Factory implements AutoCloseable {
                 .anyMatch(directory -> Files.isExecutable(Path.of(directory).resolve(program)));
     }
 
-    private static int freePort() throws IOException {
-        try (var socket = new ServerSocket(0)) {
-            return socket.getLocalPort();
+    /**
+     * A free port for each service that listens, and one for the health of each process. All are held open
+     * together, so that no two get the same.
+     */
+    private void choosePorts() throws IOException {
+        var sockets = new ArrayList<ServerSocket>();
+        try {
+            for (var service : Service.values()) {
+                if (service != Service.WORKER) {
+                    var socket = new ServerSocket(0);
+                    sockets.add(socket);
+                    ports.put(service, socket.getLocalPort());
+                }
+                for (int number = 0; number < (service == Service.WORKER ? workers : 1); number++) {
+                    var socket = new ServerSocket(0);
+                    sockets.add(socket);
+                    managementPorts.put(new Instance(service, number), socket.getLocalPort());
+                }
+            }
+        } finally {
+            for (var socket : sockets) {
+                socket.close();
+            }
         }
     }
 }

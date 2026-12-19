@@ -24,4 +24,4 @@ None.
 
 - **Affected:** `asf-governance-core`, `asf-change-delivery`.
 - **Roadmap phase:** 4
-- **Depends on:** `deliver-pull-requests`, `evaluate-agents`, `add-review-agents`, `record-audit-trail`
+- **Depends on:** `deliver-pull-requests`, `follow-pull-requests`, `evaluate-agents`, `add-review-agents`, `record-audit-trail`

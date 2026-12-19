@@ -4,5 +4,7 @@ public enum RunStatus {
     QUEUED,
     RUNNING,
     SUCCEEDED,
-    FAILED
+    DEFECTS_FOUND,
+    FAILED,
+    CANCELLED
 }

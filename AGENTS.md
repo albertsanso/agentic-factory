@@ -2,7 +2,7 @@
 
 This file provides guidance to coding agents when working with code in this repository. Add guidance here: [CLAUDE.md](CLAUDE.md) only imports this file.
 
-First slice of an agentic software factory: an intent goes through an outbox and durable DBOS workflows to a Coder and a Tester agent, which change a Git repository inside a sandbox. The result is a patch. Java 25, Maven multi-module, Spring Boot 4, PostgreSQL. [README.md](README.md) says how to run the processes and lists their environment variables.
+First slice of an agentic software factory: an intent goes through an outbox and durable DBOS workflows to a Coder and a Tester agent, which change a Git repository inside a sandbox. The result is a patch, and for a repository on GitHub also a pull request. Java 25, Maven multi-module, Spring Boot 4, PostgreSQL. [README.md](README.md) says how to run the processes and lists their environment variables.
 
 ## Build and test
 
@@ -47,13 +47,15 @@ Code is split by bounded context (`asf-work-management`, `asf-agent-execution`, 
 - JPA entities (`*JPA`) exist only in `-persistence`, separate from the aggregates. There, everything that stores one domain entity (JPA entity, mappers, Spring Data helper, repository implementation) is in `dev.asf.<context>.persistence.<entity>`, such as `persistence.workitem`. The outbox itself is plain JDBC.
 - `core` classes are not Spring components. Runtimes wire them by hand, for the control plane in `BusConfiguration`, `ContextConfiguration`, `OrchestratorConfiguration` and `PlatformConfiguration`.
 
+Every call between processes and to the public API is authenticated: processes sign short-lived tokens with their own keys (`asf-platform-security`), API users have tokens from a file, and each receiving runtime except the tool gateway lists in its `SecurityConfiguration` who may do what (`asf-platform-web`), denying the rest. The tool gateway checks the run token only. A new endpoint needs a rule there. `scripts/identities.sh` creates the keys and users.
+
 Processes are separated by trust level:
 
 | Runtime | Only one that |
 | --- | --- |
-| `asf-control-plane-runtime` | holds state (database); hosts work management, run records and the orchestrator |
+| `asf-control-plane-runtime` | holds state (database), the API users and the GitHub App key; hosts work management, run records, budgets, change delivery and the orchestrator |
 | `asf-llm-gateway-runtime` | has model credentials |
-| `asf-tool-gateway-runtime` | gives agents their tools (MCP), checked per role |
+| `asf-tool-gateway-runtime` | gives agents their tools (MCP), checked per run; keeps no state |
 | `asf-execution-runtime` | creates sandboxes |
 | `asf-agent-worker-runtime` | runs the agent loop; no database access, claims runs over HTTP |
 
@@ -63,13 +65,16 @@ Before you change a module, read its `AGENTS.md`, and its parent's. Claude Code 
 
 | Module | Responsibility |
 | --- | --- |
-| [asf-platform](asf-platform/AGENTS.md) | Kernel types; outbox and event delivery |
-| [asf-project-workflow](asf-project-workflow/AGENTS.md) | Workflow definitions (contract only so far) |
+| [asf-platform](asf-platform/AGENTS.md) | Kernel types; outbox and event delivery; identities and access rules; observability |
+| [asf-project-workflow](asf-project-workflow/AGENTS.md) | Workflow definitions and their published versions |
 | [asf-work-management](asf-work-management/AGENTS.md) | Intents, work items and their lifecycle |
-| [asf-agent-execution](asf-agent-execution/AGENTS.md) | Runs: queue, leases, tokens, collected changes |
+| [asf-agent-execution](asf-agent-execution/AGENTS.md) | Agent versions and which work item uses which; runs: queue, leases, tokens, collected changes, model usage and cost, tool calls |
+| [asf-knowledge](asf-knowledge/AGENTS.md) | Artifacts: the versioned reports and change sets that runs produce, and the schemas of their types |
+| [asf-governance](asf-governance/AGENTS.md) | Cost budgets of work items and runs; risk tiers of changes; gates and their decisions |
+| [asf-change-delivery](asf-change-delivery/AGENTS.md) | Pushing an approved change to a branch and opening a pull request |
 | [asf-orchestrator](asf-orchestrator/AGENTS.md) | Stage transitions as durable workflows |
 | [asf-llm-gateway](asf-llm-gateway/AGENTS.md) | The only route to Claude |
-| [asf-tool-gateway](asf-tool-gateway/AGENTS.md) | Agent tools over MCP, checked per role |
+| [asf-tool-gateway](asf-tool-gateway/AGENTS.md) | The catalogue of tools; agent tools over MCP: checked against the agent version of the run, limited, recorded, output marked untrusted |
 | [asf-execution](asf-execution/AGENTS.md) | Sandboxes |
 | [asf-agent-worker](asf-agent-worker/AGENTS.md) | The agent loop |
 | [asf-control-plane-runtime](asf-control-plane-runtime/AGENTS.md) | Process with all state and the orchestrator |
@@ -80,15 +85,18 @@ Before you change a module, read its `AGENTS.md`, and its parent's. Claude Code 
 State changes append a `DomainEvent` to the outbox in the same transaction. `OutboxRelay` delivers it to a `Subscription`, and `WorkflowStarter` starts a short `DeliveryWorkflow` whose ID is the event ID. It performs one transition chosen by `WorkflowInterpreter` (engine-free, in `asf-orchestrator-core`) and ends; nothing waits inside a workflow. So:
 
 - Delivery is at least once and unordered, and steps can repeat: handlers and commands must be idempotent.
+- An event whose delivery fails is retried with growing delays and set aside after 20 attempts, until an operator replays it. Delivered events are removed after a retention period, so do not rely on the outbox for history.
 - Events are matched by simple class name, so renaming an event record strands pending ones.
 - Change `dbos.application.version` only when the steps of a workflow change.
-- The workflow definition (`implement` by `coder`, then `test` by `tester`) is hard-coded in `OrchestratorConfiguration`.
+- Workflow definitions are files in `config/workflows`, one per version. The control plane publishes them at startup; a published version never changes, and a work item keeps the one it started with. The shipped `simple@1.1.0` is `implement` by `coder`, then `test` by `tester`, whose defects return to `implement` for at most 3 rounds, with a gate after `test`: from tier 2 a change waits for approval. `simple@1.0.0`, which has no gate, stays for the work that started with it. A gate waits like a run does: the workflow opens it and ends, and the decision is an event that starts the next one. So does delivery: for a repository with `github` in `config/repositories.yaml`, the work item is `DELIVERING` after the last stage and gate, and the control plane pushes the change and opens the pull request outside any workflow (`asf-change-delivery`); the events `PullRequestOpened` and `DeliveryFailed` start the workflows that put the work item `IN_REVIEW` or block it. It is `DONE` only when people merge the pull request and `CANCELLED` when they close it. The control plane polls GitHub for each open pull request (no webhook, nothing is exposed to GitHub): a failed check, a review that requests changes or a conflict becomes the event `PullRequestFeedback`, which sends the work item back to the first stage of its workflow, with the stages and gates after it, as a rework round (checks, until the rounds are used up) or not (a review resets them, a conflict counts none). A round starts from what the branch holds, people's commits included, and adds commits on top of it; nothing forces a push after the pull request opened. Those who committed to the branch do not approve its gate. Other repositories end `DONE` at once.
 
 ### Runs and sandboxes
 
-A worker claims a run and renews its lease; after three lost attempts the run fails. Each attempt gets its own run token and its own sandbox. When a run succeeds, the control plane collects the diff from the sandbox itself, not from the agent's report, and the next stage starts from a fresh sandbox with that diff applied. Sandboxes have no network and no credentials, and remove themselves when their lifetime ends.
+A worker claims a run and renews its lease; after three lost attempts the run fails. Each attempt gets its own run token and its own sandbox. When a run succeeds or reports defects, the control plane collects the diff from the sandbox itself, not from the agent's report, and the next stage starts from a fresh sandbox with that diff applied. Sandboxes have no network and no credentials, and remove themselves when their lifetime ends.
 
-Agent roles are configuration, not code: `config/agents/<role>/prompt.md` and `tools.yaml`. Repositories that intents may name are listed in `config/repositories.yaml`.
+The tool gateway runs a tool only after the control plane has admitted the call (`ToolCallLedger`), which counts it against the limit of the agent version, answers a repeated call ID from the first call and records it without content (`ToolInvoked`).
+
+Agents are configuration, not code, and versioned: `config/agents/<role>/<version>/` holds `agent.yaml` (model, effort, tools, limit, rules) and `prompt.md`. Only the control plane reads them; it publishes new versions at startup and hands the worker, the tool gateway and the LLM gateway their part of the version of each run. A published version never changes, new work uses the highest one on disk, and a work item keeps the version of each role that its first run of that role got. Repositories that intents may name are listed in `config/repositories.yaml`.
 
 Each context owns a database schema with its own Flyway history under `db/migration/<schema>`. A new schema must also be added to the list in `PlatformConfiguration`.
 

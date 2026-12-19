@@ -1,0 +1,96 @@
+package dev.asf.projectworkflow.core.domain.model;
+
+import dev.asf.platform.kernel.WorkflowRef;
+import java.math.BigInteger;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+import java.util.regex.Pattern;
+
+/**
+ * One version of a workflow. It never changes: two definitions with the same content are equal, however
+ * their files are written.
+ */
+public record WorkflowDefinition(WorkflowRef ref, List<Stage> stages) {
+
+    private static final Pattern NAME = Pattern.compile("[a-z][a-z0-9]*(-[a-z0-9]+)*");
+    private static final Pattern VERSION = Pattern.compile("(0|[1-9][0-9]*)(\\.(0|[1-9][0-9]*)){2}");
+
+    public WorkflowDefinition {
+        Objects.requireNonNull(ref, "ref must not be null");
+        if (!NAME.matcher(ref.name()).matches()) {
+            throw new IllegalArgumentException(
+                    "The name '%s' must be lower-case words with hyphens".formatted(ref.name()));
+        }
+        if (!VERSION.matcher(ref.version()).matches()) {
+            throw new IllegalArgumentException(
+                    "The version '%s' must be three numbers, such as 1.0.0".formatted(ref.version()));
+        }
+        stages = List.copyOf(stages);
+        if (stages.isEmpty()) {
+            throw new IllegalArgumentException("A workflow needs at least one stage");
+        }
+        var earlier = new HashSet<String>();
+        for (var stage : stages) {
+            validate(stage, earlier);
+            earlier.add(stage.id());
+        }
+    }
+
+    /** Orders versions of one workflow by their numbers, so that 1.10.0 is higher than 1.9.0. */
+    public int compareVersion(WorkflowDefinition other) {
+        return Arrays.compare(numbers(ref.version()), numbers(other.ref.version()));
+    }
+
+    private static BigInteger[] numbers(String version) {
+        return Arrays.stream(version.split("\\.")).map(BigInteger::new).toArray(BigInteger[]::new);
+    }
+
+    private static void validate(Stage stage, Set<String> earlier) {
+        if (stage.id() == null || !NAME.matcher(stage.id()).matches()) {
+            throw new IllegalArgumentException(
+                    "Stage '%s': the ID must be lower-case words with hyphens".formatted(stage.id()));
+        }
+        if (earlier.contains(stage.id())) {
+            throw new IllegalArgumentException("Stage '%s' is declared twice".formatted(stage.id()));
+        }
+        if (stage.agentRole() == null || stage.agentRole().isBlank()) {
+            throw new IllegalArgumentException("Stage '%s' needs an agent".formatted(stage.id()));
+        }
+        validateGate(stage, earlier);
+        var rework = stage.rework();
+        if (rework == null) {
+            return;
+        }
+        if (!earlier.contains(rework.stage())) {
+            throw new IllegalArgumentException("Stage '%s' can only return to an earlier stage, not to '%s'"
+                    .formatted(stage.id(), rework.stage()));
+        }
+        if (rework.maxRounds() < 1) {
+            throw new IllegalArgumentException("Stage '%s' needs at least one rework round".formatted(stage.id()));
+        }
+    }
+
+    private static void validateGate(Stage stage, Set<String> earlier) {
+        var gate = stage.gate();
+        if (gate == null) {
+            return;
+        }
+        if (gate.approvers().isEmpty()) {
+            throw new IllegalArgumentException("Stage '%s': a gate needs approvers".formatted(stage.id()));
+        }
+        for (var role : gate.approvers().keySet()) {
+            if (!NAME.matcher(role).matches()) {
+                throw new IllegalArgumentException("Stage '%s': the approver role '%s' must be lower-case words"
+                        .formatted(stage.id(), role) + " with hyphens");
+            }
+        }
+        if (!stage.id().equals(gate.returnTo()) && !earlier.contains(gate.returnTo())) {
+            throw new IllegalArgumentException(
+                    "Stage '%s': requested changes can return to the stage itself or an earlier one, not to '%s'"
+                            .formatted(stage.id(), gate.returnTo()));
+        }
+    }
+}

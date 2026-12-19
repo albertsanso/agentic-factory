@@ -8,7 +8,15 @@ import java.util.List;
 
 /**
  * The run that a worker got, with the only copy of its token. {@code previous} holds what the earlier stages
- * of the same work item produced, oldest first.
+ * of the same work item produced, oldest first, {@code prompt} is that of the agent version of the run, and {@code report} the type
+ * of the report that it must produce.
  */
 public record RunClaim(
-        RunId runId, int attempt, String token, RunTask task, List<StageReport> previous, Duration lease) {}
+        RunId runId,
+        int attempt,
+        String token,
+        RunTask task,
+        String prompt,
+        List<StageReport> previous,
+        Duration lease,
+        ReportShape report) {}

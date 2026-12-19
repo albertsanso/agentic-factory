@@ -1,5 +1,5 @@
 server:
-  # The APIs have no authentication yet, so they are reachable only from this machine by default.
+  # Loopback only by default: tokens can be read on an unencrypted network.
   address: ${ASF_BIND_ADDRESS:127.0.0.1}
 
 spring:
@@ -21,19 +21,79 @@ spring:
   threads:
     virtual:
       enabled: true
+  config:
+    # Read for the keys github and base of each repository only; the execution process reads the others.
+    import: optional:file:${ASF_REPOSITORIES_FILE:config/repositories.yaml}
 
 dbos:
   application:
     # DBOS recovers a workflow only on the version that started it. Change this only when the steps of a
     # workflow change, not on every release.
-    version: "1"
+    version: "6"
   # Must be unique and stable per replica: a process recovers only the workflows of its own executor ID.
   executor-id: ${ASF_EXECUTOR_ID:local}
 
 asf:
+  # The public keys of the processes that call this one, as <service>.pub, and the users of the public API.
+  service-public-keys-dir: ${ASF_SERVICE_PUBLIC_KEYS_DIR:.asf/public-keys}
+  users-file: ${ASF_USERS_FILE:.asf/users.yaml}
+  # The private key with which this process identifies itself to the others (scripts/identities.sh).
+  service-key-file: ${ASF_SERVICE_KEY_FILE:.asf/keys/control-plane.key}
   execution-url: ${ASF_EXECUTION_URL:http://localhost:8083}
+  # One file per version of a workflow definition. New work follows the highest version of the one named here.
+  workflows-dir: ${ASF_WORKFLOWS_DIR:config/workflows}
+  workflow: ${ASF_WORKFLOW:simple}
+  # One folder per artifact type with a JSON Schema file per version, such as report/1.0.0.json. Published before the agents.
+  artifact-types-dir: ${ASF_ARTIFACT_TYPES_DIR:config/artifact-types}
+  # One folder per role and version, with agent.yaml and prompt.md. A role uses the highest version.
+  agents-dir: ${ASF_AGENTS_DIR:config/agents}
+  # The price list of the LLM gateway. Only its names are read here: an agent version must use a listed model.
+  model-prices-file: ${ASF_MODEL_PRICES_FILE:config/model-prices.yaml}
+  # The rules by which the risk tier of a change is computed.
+  risk-file: ${ASF_RISK_FILE:config/risk.yaml}
   outbox:
     poll-interval: 500ms
+    # A failing event is retried after 1s, 2s, 4s and so on, and set aside after the last attempt, after
+    # about an hour, until an operator replays it.
+    max-attempts: 20
+    retry-delay: 1s
+    max-retry-delay: 5m
+    # Delivered events are removed this long after their delivery. Others are never removed.
+    retention: ${ASF_OUTBOX_RETENTION:30d}
+    cleanup-interval: 1h
+  # Tool calls of attempts that ended are tidied this often: those without an outcome are recorded as unknown.
+  tool-calls:
+    sweep-interval: 1m
+  # Pull requests: only for repositories with github in config/repositories.yaml.
+  github:
+    # The GitHub App of the factory, and its private key (PEM). Both are needed once a repository has github.
+    app-id: ${ASF_GITHUB_APP_ID:}
+    app-key-file: ${ASF_GITHUB_APP_KEY_FILE:}
+    api-url: ${ASF_GITHUB_API_URL:https://api.github.com}
+    url: ${ASF_GITHUB_URL:https://github.com}
+    # How often the open pull requests of the factory are looked at: for reviews, checks, conflicts, merges and
+    # closings. At least 30 seconds.
+    poll-interval: ${ASF_GITHUB_POLL_INTERVAL:PT2M}
+  feedback:
+    # The most characters of reviews, check output and conflicts that one round of feedback sends to the agents.
+    max-chars: ${ASF_FEEDBACK_MAX_CHARS:32000}
+  # The address of the factory, for the link in a pull request. Without it the description names the work item only.
+  public-url: ${ASF_PUBLIC_URL:}
   # A worker renews the lease while it works; when it stops, another worker takes over after this time.
   run-lease: ${ASF_RUN_LEASE:60s}
   run-max-attempts: 3
+  # The budgets in US dollars of a work item and of each of its runs, unless a person sets others.
+  budget:
+    work-item-usd: ${ASF_WORK_ITEM_BUDGET_USD:40}
+    run-usd: ${ASF_RUN_BUDGET_USD:6}
+
+# Liveness and readiness, without a token and without details, on a port of their own.
+management:
+  server:
+    port: ${ASF_MANAGEMENT_PORT:9080}
+    address: ${ASF_BIND_ADDRESS:127.0.0.1}
+  endpoint:
+    health:
+      group:
+        readiness:
+          include: readinessState,db

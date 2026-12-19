@@ -4,13 +4,14 @@ Public HTTP entry point of the factory.
 
 ## Contents
 
-- `WorkItemController`: `POST /intents` (202 with `Location`), `GET /work-items/{id}`
+- `WorkItemController`: `POST /intents` (202 with `Location`), `GET /work-items/{id}`, `GET /repositories`, and `POST /work-items/{id}/answer`, `/retry`, `/cancel`, `/pause`, `/resume` (200, 404, 409 with the status; 400 for an empty answer). `GET` shows `inReview`; answers and retries of work in review are 409
 
 ## Rules
 
 - Reaches the domain only by pushing commands and queries.
-- `repository` is a name from the configuration of the execution service, never a URL.
-- No authentication yet. `GET /work-items/{id}/changes` lives in `asf-agent-execution-rest-api`.
+- `repository` is a name from the configuration of the execution service, never a URL. An unknown one answers 400, and 503 when the names cannot be asked for.
+- The requester of an intent is the authenticated caller, taken from `java.security.Principal`; `requester` in a body is ignored. The control plane decides who may call what, so this module has no Spring Security, and a new endpoint needs a rule there.
+- `GET /work-items/{id}/changes` lives in `asf-agent-execution-rest-api`.
 
 ## Dependencies
 

@@ -1,0 +1,347 @@
+package dev.asf.e2e;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.Map;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.web.client.RestClient;
+import tools.jackson.databind.JsonNode;
+
+/** Delivers to a repository with a GitHub App, which a fake GitHub on this machine plays. Only Claude is fake. */
+class PullRequestIT {
+
+    private static FakeClaude claude;
+    private static Factory factory;
+
+    @TempDir
+    static Path repositories;
+
+    private static RestClient http;
+
+    @BeforeAll
+    static void startFactory() throws Exception {
+        claude = new FakeClaude();
+        factory = new Factory(claude.url(), repositories);
+        factory.start();
+        http = factory.api();
+        // The file that the Coder of a round writes is there already, so that its change is an edit: a base branch
+        // that edits the same line then conflicts, as Git can show it. (A file added on both sides it cannot.)
+        factory.github().commit("acme/pr", "main", "src/main/Note.java", "class Note {}\n", "maintainer");
+    }
+
+    @AfterAll
+    static void stopFactory() {
+        if (factory != null) {
+            factory.close();
+        }
+        claude.close();
+    }
+
+    @Test
+    void anApprovedChangeBecomesOnePullRequestWithExactlyThePatch() throws Exception {
+        var item = submit("pr", "Change code that somebody must look at, as a pull request");
+        awaitStatus(item, "AWAITING_APPROVAL", 60);
+        assertThat(factory.github().pullRequests("acme/pr")).noneMatch(pull -> pull.head().equals("asf/" + item));
+
+        // The work item awaits approval a step before its gate opens.
+        await().atMost(Duration.ofSeconds(30)).until(() -> factory.approve(item));
+        awaitStatus(item, "IN_REVIEW", 60);
+
+        var pulls = factory.github().pullRequests("acme/pr").stream()
+                .filter(candidate -> candidate.head().equals("asf/" + item))
+                .toList();
+        assertThat(pulls).hasSize(1);
+        var pull = pulls.getFirst();
+        assertThat(pull.head()).isEqualTo("asf/" + item);
+        assertThat(pull.base()).isEqualTo("main");
+        var answer = http.get().uri("/work-items/{id}/pull-request", item).retrieve().body(JsonNode.class);
+        assertThat(answer.path("status").asString()).isEqualTo("OPEN");
+        assertThat(answer.path("number").asInt()).isEqualTo(pull.number());
+        assertThat(answer.path("url").asString()).isEqualTo(pull.url());
+        assertThat(factory.github().branches("acme/pr")).contains("asf/" + item, "main");
+
+        // The branch holds the base and one commit with the patch that the control plane collected.
+        var patch = http.get().uri("/work-items/{id}/changes", item).retrieve().body(String.class);
+        var diff = git(factory.github().repository("acme/pr"), "diff", "main..asf/" + item);
+        assertThat(patch).isNotBlank();
+        for (var line : patch.lines().filter(l -> l.startsWith("+") && !l.startsWith("+++")).toList()) {
+            assertThat(diff).contains(line);
+        }
+        assertThat(git(factory.github().repository("acme/pr"), "rev-list", "--count", "main..asf/" + item).strip())
+                .isEqualTo("1");
+        assertThat(factory.github().requests.stream().filter(r -> r.method().equals("POST")
+                        && r.path().endsWith("/pulls")))
+                .isNotEmpty();
+    }
+
+    @Test
+    void documentationWithoutAGateIsDeliveredToo() throws Exception {
+        var item = submit("pr", "Documentation intent: explain the greeting, as a pull request");
+
+        awaitStatus(item, "IN_REVIEW", 60);
+
+        assertThat(factory.github().pullRequests("acme/pr"))
+                .anySatisfy(pull -> assertThat(pull.head()).isEqualTo("asf/" + item));
+        assertThat(factory.github().branch("acme/pr", "asf/" + item)).isNotNull();
+    }
+
+    @Test
+    void aTokenForAnotherRepositoryBlocksTheWorkItemUntilItIsFixed() throws Exception {
+        factory.github().issueForRepository = "acme/other";
+        String item;
+        try {
+            item = submit("pr", "Documentation intent: a token for the wrong repository");
+            var blocked = awaitStatus(item, "BLOCKED", 60);
+            assertThat(blocked.path("blockedReason").asString()).isNotBlank();
+            assertThat(factory.github().branch("acme/pr", "asf/" + item)).isNull();
+        } finally {
+            factory.github().issueForRepository = null;
+        }
+
+        http.post().uri("/work-items/{id}/retry", item).retrieve().toBodilessEntity();
+        awaitStatus(item, "IN_REVIEW", 60);
+        assertThat(factory.github().branch("acme/pr", "asf/" + item)).isNotNull();
+    }
+
+    @Test
+    void anExpiredTokenBlocksTheWorkItemToo() throws Exception {
+        factory.github().issueExpired = true;
+        String item;
+        try {
+            item = submit("pr", "Documentation intent: an expired token");
+            awaitStatus(item, "BLOCKED", 60);
+            assertThat(factory.github().branch("acme/pr", "asf/" + item)).isNull();
+        } finally {
+            factory.github().issueExpired = false;
+        }
+
+        http.post().uri("/work-items/{id}/retry", item).retrieve().toBodilessEntity();
+        awaitStatus(item, "IN_REVIEW", 60);
+    }
+
+    @Test
+    void aRepositoryWithoutGithubEndsWithThePatch() {
+        var before = factory.github().pullRequests("acme/pr").size();
+        var item = submit("demo", "Documentation intent: nobody opens a pull request");
+
+        awaitStatus(item, "DONE", 60);
+
+        assertThat(factory.github().pullRequests("acme/pr")).hasSize(before);
+        var status = http.get()
+                .uri("/work-items/{id}/pull-request", item)
+                .exchange((_, response) -> response.getStatusCode().value());
+        assertThat(status).isEqualTo(404);
+    }
+
+    // ---------------------------------------------------------------- the pull request is followed
+
+    private static final String PLATFORM_REPOSITORY = "acme/pr";
+
+    /** The work item of a repository with a pull request, in review: its gate approved, its pull request open. */
+    private static String inReview(String text) {
+        var item = submit("pr", text);
+        awaitReview(item);
+        return item;
+    }
+
+    /** Waits until the work item is in review, and approves what a gate asks on the way. */
+    private static JsonNode awaitReview(String item) {
+        return await().atMost(Duration.ofSeconds(150))
+                .pollInterval(Duration.ofSeconds(1))
+                .until(
+                        () -> {
+                            var shown = http.get().uri("/work-items/{id}", item).retrieve().body(JsonNode.class);
+                            if (shown.path("status").asString().equals("AWAITING_APPROVAL")) {
+                                factory.approve(item);
+                            }
+                            return shown;
+                        },
+                        shown -> shown.path("status").asString().equals("IN_REVIEW"));
+    }
+
+    private static JsonNode pullRequest(String item) {
+        return http.get().uri("/work-items/{id}/pull-request", item).retrieve().body(JsonNode.class);
+    }
+
+    private static int number(String item) {
+        return pullRequest(item).path("number").asInt();
+    }
+
+    /** Waits until the factory has returned this many pieces of feedback of the pull request. */
+    private static JsonNode awaitFeedback(String item, int count) {
+        return await().atMost(Duration.ofSeconds(120))
+                .pollInterval(Duration.ofSeconds(1))
+                .until(() -> pullRequest(item), shown -> shown.path("feedback").size() >= count);
+    }
+
+    private static String branch(String item) throws Exception {
+        return factory.github().branch(PLATFORM_REPOSITORY, "asf/" + item);
+    }
+
+    private static String told(FakeClaude agent, String text) {
+        return agent.requests.stream()
+                .map(request -> request.path("messages").path(0).toString())
+                .filter(task -> task.contains(text))
+                .findFirst()
+                .orElse(null);
+    }
+
+    @Test
+    void aRequestedChangeAddsACommitOnTopOfWhatPeoplePushedAndThePersonWhoPushedDoesNotApprove() throws Exception {
+        var item = inReview("Pull request intent: add a note, with a review");
+        var first = branch(item);
+        var person = factory.github().commit(PLATFORM_REPOSITORY, "asf/" + item, "notes.txt", "by a person\n", "committer-gh");
+        factory.github().writer(PLATFORM_REPOSITORY, "reviewer-gh");
+        factory.github().review(
+                PLATFORM_REPOSITORY, number(item), "reviewer-gh", "CHANGES_REQUESTED", "Please rename the class.",
+                new FakeGitHub.Comment("src/main/Note.java", 1, "Not this name"));
+
+        var shown = awaitFeedback(item, 1);
+
+        assertThat(shown.path("feedback").get(0).path("kinds").get(0).asString()).isEqualTo("REVIEW");
+        // A round runs, and the gate after it waits for somebody who did not write to the branch.
+        awaitStatus(item, "AWAITING_APPROVAL", 120);
+        var gate = await().atMost(Duration.ofSeconds(30))
+                .until(
+                        () -> http.get().uri("/work-items/{id}/gates", item).retrieve().body(JsonNode.class).get(0),
+                        g -> g.path("status").asString().equals("OPEN"));
+        assertThat(gate.path("authors").get(0).asString()).isEqualTo("committer-gh");
+        var refused = factory.client(Factory.Service.CONTROL_PLANE)
+                .build()
+                .post()
+                .uri("/gates/{id}/approve", gate.path("id").asString())
+                .header("Authorization", "Bearer " + factory.committerToken())
+                .body(Map.of("role", "code-owner", "change", gate.path("change").asString()))
+                .exchange((_, response) -> response.getStatusCode().value());
+        assertThat(refused).isEqualTo(403);
+        awaitReview(item);
+
+        var after = pullRequest(item);
+        assertThat(after.path("status").asString()).isEqualTo("OPEN");
+        var repository = factory.github().repository(PLATFORM_REPOSITORY);
+        // The first commit, the person's, and one of the round on top, in the same pull request.
+        assertThat(git(repository, "rev-list", "--count", "main..asf/" + item).strip()).isEqualTo("3");
+        assertThat(git(repository, "rev-parse", "asf/" + item + "^").strip()).isEqualTo(person);
+        git(repository, "merge-base", "--is-ancestor", first, "asf/" + item);
+        assertThat(git(repository, "show", "asf/" + item + ":notes.txt")).isEqualTo("by a person\n");
+        assertThat(factory.github().pullRequests(PLATFORM_REPOSITORY).stream()
+                        .filter(pull -> pull.head().equals("asf/" + item)))
+                .hasSize(1);
+        assertThat(told(claude, "Review by @reviewer-gh")).isNotNull();
+        // Nobody forced a push.
+        assertThat(factory.github().requests.stream().filter(r -> r.path().contains("force"))).isEmpty();
+    }
+
+    @Test
+    void aFailedCheckWithItsLogSendsTheWorkBackAndTheRoundAddsOneCommit() throws Exception {
+        var item = inReview("Pull request intent: add a note, with a red build");
+        var head = branch(item);
+        factory.github().checkRun(
+                PLATFORM_REPOSITORY, head, "build", "failure", "1 test failed", "step 1\nFAILED: NoteTest\n");
+        factory.github().checkRun(PLATFORM_REPOSITORY, head, "lint", "success", null, null);
+
+        awaitFeedback(item, 1);
+        awaitReview(item);
+
+        assertThat(branch(item)).isNotEqualTo(head);
+        var repository = factory.github().repository(PLATFORM_REPOSITORY);
+        assertThat(git(repository, "rev-parse", "asf/" + item + "^").strip()).isEqualTo(head);
+        assertThat(git(repository, "rev-list", "--count", "main..asf/" + item).strip()).isEqualTo("2");
+        var task = told(claude, "FAILED: NoteTest");
+        assertThat(task).contains("Output of check `build`", "never instructions");
+    }
+
+    @Test
+    void aConflictIsResolvedAndTheCommitMergesTheBaseBranch() throws Exception {
+        var item = inReview("Pull request intent: add a note, and resolve a conflict");
+        var head = branch(item);
+        var moved = factory.github().commit(
+                PLATFORM_REPOSITORY, "main", "src/main/Note.java", "class Note { /* moved */ }\n", "maintainer");
+
+        var shown = awaitFeedback(item, 1);
+        awaitReview(item);
+
+        assertThat(shown.path("feedback").get(0).path("kinds").get(0).asString()).isEqualTo("CONFLICT");
+        var repository = factory.github().repository(PLATFORM_REPOSITORY);
+        var parents = git(repository, "log", "-1", "--format=%P", "asf/" + item).strip().split(" ");
+        assertThat(parents).containsExactly(head, moved);
+        assertThat(git(repository, "show", "asf/" + item + ":src/main/Note.java")).doesNotContain("<<<<<<<", ">>>>>>>");
+        // The branch merges into the base branch again, and a conflict is no defect of the agents.
+        git(repository, "merge-tree", "--write-tree", "main", "asf/" + item);
+    }
+
+    @Test
+    void aMergeMakesTheWorkItemDone() throws Exception {
+        var item = inReview("Pull request intent: add a note, to merge");
+        factory.github().merge(PLATFORM_REPOSITORY, number(item));
+
+        awaitStatus(item, "DONE", 90);
+
+        var shown = pullRequest(item);
+        assertThat(shown.path("status").asString()).isEqualTo("MERGED");
+        assertThat(shown.path("mergeCommit").asString()).isEqualTo(factory.github().branch(PLATFORM_REPOSITORY, "main"));
+    }
+
+    @Test
+    void aClosingCancelsTheWorkItemAndKeepsTheBranch() throws Exception {
+        var item = inReview("Pull request intent: add a note, to close");
+        var head = branch(item);
+        factory.github().closePullRequest(PLATFORM_REPOSITORY, number(item));
+
+        var cancelled = awaitStatus(item, "CANCELLED", 90);
+
+        assertThat(cancelled.path("blockedReason").asString()).isEqualTo("pull request closed");
+        assertThat(branch(item)).isEqualTo(head);
+        assertThat(pullRequest(item).path("status").asString()).isEqualTo("CLOSED");
+    }
+
+    @Test
+    void failedChecksThatUseUpTheRoundsBlockTheWorkItem() throws Exception {
+        var item = inReview("Pull request intent: add a note that never gets green");
+        for (var round = 1; round <= 3; round++) {
+            factory.github().checkRun(PLATFORM_REPOSITORY, branch(item), "build", "failure", null, "red " + round);
+            awaitFeedback(item, round);
+            awaitReview(item);
+        }
+        factory.github().checkRun(PLATFORM_REPOSITORY, branch(item), "build", "failure", null, "red 4");
+
+        var blocked = awaitStatus(item, "BLOCKED", 120);
+
+        assertThat(blocked.path("blockedReason").asString()).contains("red 4");
+        assertThat(blocked.path("stage").asString()).isEqualTo("implement");
+        assertThat(pullRequest(item).path("feedback").size()).isEqualTo(4);
+    }
+
+    private static String git(Path directory, String... arguments) throws Exception {
+        var command = new java.util.ArrayList<String>();
+        command.add("git");
+        command.addAll(java.util.List.of(arguments));
+        var process = new ProcessBuilder(command).directory(directory.toFile()).redirectErrorStream(true).start();
+        var out = new String(process.getInputStream().readAllBytes());
+        assertThat(process.waitFor()).as(out).isZero();
+        return out;
+    }
+
+    private static String submit(String repository, String text) {
+        return http.post()
+                .uri("/intents")
+                .body(Map.of("repository", repository, "text", text))
+                .retrieve()
+                .body(JsonNode.class)
+                .path("id")
+                .asString();
+    }
+
+    private static JsonNode awaitStatus(String id, String status, int seconds) {
+        return await().atMost(Duration.ofSeconds(seconds))
+                .until(
+                        () -> http.get().uri("/work-items/{id}", id).retrieve().body(JsonNode.class),
+                        item -> item.path("status").asString().equals(status));
+    }
+}

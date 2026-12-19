@@ -1,0 +1,151 @@
+package dev.asf.projectworkflow.core;
+
+import dev.asf.platform.kernel.RiskTier;
+import dev.asf.platform.kernel.WorkflowRef;
+import dev.asf.projectworkflow.core.domain.model.Gate;
+import dev.asf.projectworkflow.core.domain.model.Rework;
+import dev.asf.projectworkflow.core.domain.model.Stage;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class WorkflowCatalogueTest {
+
+    private static final Set<String> ROLES = Set.of("coder", "tester");
+    private static final Stage IMPLEMENT = new Stage("implement", "coder");
+
+    @Test
+    void refusesAnUnknownRole() {
+        assertRefused(file("1.0.0", IMPLEMENT, new Stage("deploy", "releaser")),
+                "a.yaml", "Stage 'deploy'", "'releaser'");
+    }
+
+    @Test
+    void refusesARepeatedStage() {
+        assertRefused(file("1.0.0", IMPLEMENT, new Stage("implement", "tester")),
+                "a.yaml", "Stage 'implement' is declared twice");
+    }
+
+    @Test
+    void refusesAWorkflowWithoutStages() {
+        assertRefused(file("1.0.0"), "a.yaml", "at least one stage");
+    }
+
+    @Test
+    void refusesDefectsThatDoNotReturnToAnEarlierStage() {
+        for (var target : List.of("test", "deploy", "review")) {
+            assertRefused(
+                    file("1.0.0", IMPLEMENT, new Stage("test", "tester", new Rework(target, 3)),
+                            new Stage("deploy", "coder")),
+                    "a.yaml", "Stage 'test'", "earlier stage");
+        }
+    }
+
+    @Test
+    void acceptsAGateThatReturnsToItsStageOrAnEarlierOne() {
+        for (var target : List.of("implement", "test")) {
+            var gated = new Stage("test", "tester", null, gate(target, Map.of("code-owner", new RiskTier(2))));
+
+            assertEquals(gated, catalogue(file("1.0.0", IMPLEMENT, gated)).definitions().getFirst().stages().get(1));
+        }
+    }
+
+    @Test
+    void refusesAGateThatReturnsToALaterOrUnknownStage() {
+        for (var target : List.of("deploy", "review")) {
+            assertRefused(
+                    file("1.0.0", IMPLEMENT,
+                            new Stage("test", "tester", null, gate(target, Map.of("code-owner", new RiskTier(2)))),
+                            new Stage("deploy", "coder")),
+                    "a.yaml", "Stage 'test'", "'" + target + "'");
+        }
+    }
+
+    @Test
+    void refusesAGateWithoutApproversOrWithAMalformedRole() {
+        assertRefused(file("1.0.0", new Stage("implement", "coder", null, gate("implement", Map.of()))),
+                "a.yaml", "Stage 'implement'", "needs approvers");
+        assertRefused(
+                file("1.0.0",
+                        new Stage("implement", "coder", null,
+                                gate("implement", Map.of("Code Owner", new RiskTier(2))))),
+                "a.yaml", "Stage 'implement'", "'Code Owner'");
+    }
+
+    private static Gate gate(String returnTo, Map<String, RiskTier> approvers) {
+        return new Gate(returnTo, approvers);
+    }
+
+    @Test
+    void refusesALimitBelowOne() {
+        assertRefused(file("1.0.0", IMPLEMENT, new Stage("test", "tester", new Rework("implement", 0))),
+                "a.yaml", "Stage 'test'", "at least one rework round");
+    }
+
+    @Test
+    void refusesMalformedNamesAndVersions() {
+        assertRefused(new DeclaredWorkflow("a.yaml", "Simple", "1.0.0", List.of(IMPLEMENT)), "a.yaml", "'Simple'");
+        assertRefused(new DeclaredWorkflow("a.yaml", "", "1.0.0", List.of(IMPLEMENT)), "a.yaml", "name");
+        for (var version : List.of("1.0", "1.0.0.0", "v1.0.0", "1.01.0")) {
+            assertRefused(file(version, IMPLEMENT), "a.yaml", "'" + version + "'");
+        }
+        assertRefused(file("1.0.0", new Stage("Implement it", "coder")), "a.yaml", "Stage 'Implement it'");
+    }
+
+    @Test
+    void refusesAVersionThatTwoFilesDefine() {
+        var second = new DeclaredWorkflow("b.yaml", "simple", "1.0.0", List.of(IMPLEMENT));
+
+        var refused = assertThrows(
+                InvalidWorkflowException.class, () -> catalogue(file("1.0.0", IMPLEMENT), second));
+
+        assertEquals("a.yaml and b.yaml both define simple@1.0.0", refused.getMessage());
+    }
+
+    @Test
+    void startsNewWorkWithTheHighestVersionByNumber() {
+        var catalogue = catalogue(
+                file("1.9.0", IMPLEMENT),
+                new DeclaredWorkflow("b.yaml", "simple", "1.10.0", List.of(IMPLEMENT)),
+                new DeclaredWorkflow("c.yaml", "simple", "1.2.0", List.of(IMPLEMENT)));
+
+        assertEquals(new WorkflowRef("simple", "1.10.0"), catalogue.current());
+        assertEquals(3, catalogue.definitions().size());
+    }
+
+    @Test
+    void countsOnlyTheConfiguredWorkflow() {
+        var other = new DeclaredWorkflow("b.yaml", "strict", "9.0.0", List.of(IMPLEMENT));
+
+        assertEquals(new WorkflowRef("simple", "1.0.0"), catalogue(file("1.0.0", IMPLEMENT), other).current());
+    }
+
+    @Test
+    void reportsAMissingWorkflow() {
+        var other = new DeclaredWorkflow("b.yaml", "strict", "9.0.0", List.of(IMPLEMENT));
+
+        var refused = assertThrows(InvalidWorkflowException.class, () -> catalogue(other));
+
+        assertEquals("No file in the-directory defines the workflow 'simple'", refused.getMessage());
+    }
+
+    private static void assertRefused(DeclaredWorkflow declared, String... parts) {
+        var refused = assertThrows(InvalidWorkflowException.class, () -> catalogue(declared));
+        assertTrue(
+                Arrays.stream(parts).allMatch(refused.getMessage()::contains),
+                () -> "Unexpected message: " + refused.getMessage());
+    }
+
+    private static DeclaredWorkflow file(String version, Stage... stages) {
+        return new DeclaredWorkflow("a.yaml", "simple", version, List.of(stages));
+    }
+
+    private static WorkflowCatalogue catalogue(DeclaredWorkflow... declared) {
+        return new WorkflowCatalogue(List.of(declared), ROLES, "simple", "the-directory");
+    }
+}

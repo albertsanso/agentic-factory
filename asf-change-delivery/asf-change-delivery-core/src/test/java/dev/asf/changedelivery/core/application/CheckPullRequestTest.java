@@ -1,0 +1,618 @@
+package dev.asf.changedelivery.core.application;
+
+import dev.asf.agentexecution.api.AgentTask;
+import dev.asf.agentexecution.api.CodeChange;
+import dev.asf.agentexecution.api.RunApi;
+import dev.asf.changedelivery.core.DeliveryTarget;
+import dev.asf.changedelivery.core.application.checkpullrequest.CheckPullRequestCommand;
+import dev.asf.changedelivery.core.application.checkpullrequest.CheckPullRequestCommandHandler;
+import dev.asf.changedelivery.core.domain.event.PullRequestClosedEvent;
+import dev.asf.changedelivery.core.domain.event.PullRequestFeedbackEvent;
+import dev.asf.changedelivery.core.domain.event.PullRequestMergedEvent;
+import dev.asf.changedelivery.core.domain.model.ChangeSet;
+import dev.asf.changedelivery.core.domain.model.ChangeSetStatus;
+import dev.asf.changedelivery.core.domain.model.FeedbackKind;
+import dev.asf.changedelivery.core.domain.model.Follow;
+import dev.asf.changedelivery.core.domain.port.DeliveryTargets;
+import dev.asf.changedelivery.core.domain.port.SourceHost.Check;
+import dev.asf.changedelivery.core.domain.port.SourceHost.Commit;
+import dev.asf.changedelivery.core.domain.port.SourceHost.PullRequestState;
+import dev.asf.changedelivery.core.domain.port.SourceHost.Review;
+import dev.asf.changedelivery.core.domain.port.SourceHost.ReviewComment;
+import dev.asf.changedelivery.core.domain.port.Workspace.ImportedChange;
+import dev.asf.platform.kernel.RunId;
+import dev.asf.platform.kernel.WorkItemId;
+import dev.asf.platform.kernel.WorkflowRef;
+import dev.asf.workmanagement.api.WorkItemApi;
+import dev.asf.workmanagement.api.WorkItemStatus;
+import dev.asf.workmanagement.api.WorkItemView;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class CheckPullRequestTest {
+
+    private static final WorkItemId ID = new WorkItemId(new UUID(0, 7));
+    private static final RunId RUN = new RunId(new UUID(0, 1));
+    private static final Instant NOW = Instant.parse("2026-01-02T03:04:05Z");
+    private static final Clock CLOCK = Clock.fixed(NOW, ZoneOffset.UTC);
+
+    private final InMemoryChangeSets changeSets = new InMemoryChangeSets(ID);
+    private final FakeHost host = new FakeHost();
+    private final FakeWorkspace workspace = new FakeWorkspace();
+    private final List<String> imported = new ArrayList<>();
+    private final List<CodeChange> importedChanges = new ArrayList<>();
+    private WorkItemStatus status = WorkItemStatus.IN_REVIEW;
+    private boolean inReview = true;
+    private DeliveryTarget target = new DeliveryTarget("acme/demo", "main");
+    private int maxChars = 32_000;
+    private CheckPullRequestCommandHandler check;
+
+    @BeforeEach
+    void handler() {
+        workspace.imported = new ImportedChange("merge-base-1", "diff of the branch", false, List.of());
+        host.writers.add("alice");
+        changeSets.rows.put(ID, existing(ChangeSetStatus.OPEN, Follow.NONE));
+        check = new CheckPullRequestCommandHandler(
+                changeSets, _ -> Optional.of(target), new WorkItems(), new Runs(), host, workspace, CLOCK, maxChars);
+    }
+
+    private void checkNow() {
+        assertTrue(check.handle(new CheckPullRequestCommand(ID)).isSuccess());
+    }
+
+    private void handlerWithLimit(int chars) {
+        maxChars = chars;
+        handler();
+        changeSets.rows.put(ID, existing(ChangeSetStatus.OPEN, Follow.NONE));
+    }
+
+    private static ChangeSet existing(ChangeSetStatus status, Follow follow) {
+        return ChangeSet.createExisting(
+                ID, RUN, "demo", "base-0", "digest", "asf/" + ID, "head-1", 1, "https://example.test/pull/1", status,
+                null, NOW, follow);
+    }
+
+    // ---------------------------------------------------------------- merged and closed
+
+    @Test
+    void aMergeIsRecordedInEveryStatusThatIsFollowed() {
+        for (var status : List.of(ChangeSetStatus.OPEN, ChangeSetStatus.REVISING, ChangeSetStatus.FAILED)) {
+            changeSets.published.clear();
+            changeSets.rows.put(ID, existing(status, Follow.NONE));
+            host.state = new PullRequestState(false, true, "merge-1", "head-1", "main", "clean");
+
+            checkNow();
+
+            assertEquals(ChangeSetStatus.MERGED, changeSets.stored().status(), status.name());
+            assertEquals("merge-1", changeSets.stored().follow().mergeCommit());
+            var merged = assertInstanceOf(PullRequestMergedEvent.class, changeSets.published.getFirst());
+            assertEquals("merge-1", merged.mergeCommit());
+        }
+    }
+
+    @Test
+    void aClosingIsRecordedInEveryStatusThatIsFollowed() {
+        for (var status : List.of(ChangeSetStatus.OPEN, ChangeSetStatus.REVISING, ChangeSetStatus.FAILED)) {
+            changeSets.published.clear();
+            changeSets.rows.put(ID, existing(status, Follow.NONE));
+            host.state = new PullRequestState(false, false, null, "head-1", "main", "clean");
+
+            checkNow();
+
+            assertEquals(ChangeSetStatus.CLOSED, changeSets.stored().status(), status.name());
+            assertInstanceOf(PullRequestClosedEvent.class, changeSets.published.getFirst());
+        }
+    }
+
+    @Test
+    void nothingHappensAfterAMergeOrAClosing() {
+        for (var status : List.of(ChangeSetStatus.MERGED, ChangeSetStatus.CLOSED)) {
+            changeSets.rows.put(ID, existing(status, Follow.NONE));
+            host.state = new PullRequestState(true, false, null, "head-1", "main", "dirty");
+            host.reviews = List.of(changes(5, "alice"));
+
+            checkNow();
+
+            assertEquals(status, changeSets.stored().status());
+            assertTrue(changeSets.published.isEmpty());
+        }
+    }
+
+    @Test
+    void anOpenPullRequestOfAnotherKindOfChangeSetIsNotLookedAt() {
+        for (var status : List.of(ChangeSetStatus.REQUESTED, ChangeSetStatus.EMPTY, ChangeSetStatus.WITHDRAWN)) {
+            changeSets.rows.put(ID, existing(status, Follow.NONE));
+            host.state = new PullRequestState(false, true, "merge-1", "head-1", "main", "clean");
+
+            checkNow();
+
+            assertEquals(status, changeSets.stored().status());
+        }
+        assertTrue(changeSets.published.isEmpty());
+    }
+
+    @Test
+    void aMergeIsRecordedWhileTheWorkItemIsNotInReview() {
+        inReview = false;
+        status = WorkItemStatus.IN_PROGRESS;
+        host.state = new PullRequestState(false, true, "merge-1", "head-1", "main", "clean");
+
+        checkNow();
+
+        assertEquals(ChangeSetStatus.MERGED, changeSets.stored().status());
+    }
+
+    // ---------------------------------------------------------------- feedback
+
+    @Test
+    void aRequestForChangesFromSomeoneWhoMayWriteReturnsTheReview() {
+        host.reviews = List.of(new Review(
+                11, "alice", "CHANGES_REQUESTED", "Please rename it.",
+                List.of(new ReviewComment("src/A.java", 12, "Not this name"))));
+
+        checkNow();
+
+        var stored = changeSets.stored();
+        assertEquals(ChangeSetStatus.REVISING, stored.status());
+        assertEquals(11, stored.follow().lastReviewId());
+        var event = assertInstanceOf(PullRequestFeedbackEvent.class, changeSets.published.getFirst());
+        assertEquals(List.of(FeedbackKind.REVIEW), event.kinds());
+        assertFalse(event.countsAsRound());
+        assertEquals(RUN, event.runId());
+        assertTrue(event.text().contains("Review by @alice"), event.text());
+        assertTrue(event.text().contains("Please rename it."));
+        assertTrue(event.text().contains("`src/A.java` line 12"));
+        assertEquals(List.of(event.feedbackId().toString()), imported);
+        assertEquals("diff of the branch", importedChanges.getFirst().patch());
+        assertEquals(1, stored.follow().feedback().size());
+    }
+
+    @Test
+    void failedChecksReturnTogetherAndCountAsOneRound() {
+        host.checks = List.of(
+                new Check("build", true, true, "2 tests failed", "line 1\nFAILED"),
+                new Check("lint", true, false, null, null),
+                new Check("test", true, true, null, "boom"));
+
+        checkNow();
+
+        var event = assertInstanceOf(PullRequestFeedbackEvent.class, changeSets.published.getFirst());
+        assertEquals(List.of(FeedbackKind.CHECKS), event.kinds());
+        assertTrue(event.countsAsRound());
+        assertTrue(event.text().contains("Output of check `build`"));
+        assertTrue(event.text().contains("Output of check `test`"));
+        assertFalse(event.text().contains("lint"));
+        assertTrue(event.text().contains("FAILED"));
+        assertEquals("head-1", changeSets.stored().follow().lastChecksHead());
+    }
+
+    @Test
+    void aConflictReturnsTheFilesAndCountsNoRound() {
+        host.state = new PullRequestState(true, false, null, "head-1", "main", "dirty");
+        host.branchHeads.put("main", "base-2");
+        workspace.imported = new ImportedChange("base-2", "diff", true, List.of("src/A.java", "pom.xml"));
+
+        checkNow();
+
+        var event = assertInstanceOf(PullRequestFeedbackEvent.class, changeSets.published.getFirst());
+        assertEquals(List.of(FeedbackKind.CONFLICT), event.kinds());
+        assertFalse(event.countsAsRound());
+        assertTrue(event.text().contains("`src/A.java`") && event.text().contains("`pom.xml`"));
+        assertEquals("base-2", changeSets.stored().follow().lastConflictBase());
+        assertTrue(changeSets.stored().follow().importedConflict());
+        assertEquals("base-2", changeSets.stored().follow().importedBase());
+        assertTrue(workspace.imports.getFirst().endsWith("true"));
+        assertTrue(importedChanges.getFirst().threeWay());
+    }
+
+    @Test
+    void allKindsTogetherAreOneRoundThatAReviewDoesNotCount() {
+        host.state = new PullRequestState(true, false, null, "head-1", "main", "dirty");
+        host.reviews = List.of(changes(11, "alice"));
+        host.checks = List.of(new Check("build", true, true, null, "boom"));
+        workspace.imported = new ImportedChange("base-1", "diff", true, List.of("A.java"));
+
+        checkNow();
+
+        var event = assertInstanceOf(PullRequestFeedbackEvent.class, changeSets.published.getFirst());
+        assertEquals(List.of(FeedbackKind.REVIEW, FeedbackKind.CHECKS, FeedbackKind.CONFLICT), event.kinds());
+        assertFalse(event.countsAsRound());
+        assertTrue(event.text().indexOf("Review by") < event.text().indexOf("Output of check"));
+        assertTrue(event.text().indexOf("Output of check") < event.text().indexOf("Files in conflict"));
+        assertEquals(1, changeSets.published.size());
+        assertEquals(1, imported.size());
+    }
+
+    @Test
+    void feedbackIsNotCollectedWhileTheChangeSetIsBeingRevised() {
+        changeSets.rows.put(ID, existing(ChangeSetStatus.REVISING, Follow.NONE));
+        host.reviews = List.of(changes(11, "alice"));
+        host.checks = List.of(new Check("build", true, true, null, "boom"));
+
+        checkNow();
+
+        assertEquals(ChangeSetStatus.REVISING, changeSets.stored().status());
+        assertTrue(changeSets.published.isEmpty());
+        assertTrue(imported.isEmpty());
+    }
+
+    @Test
+    void feedbackIsNotCollectedWhileTheWorkItemIsNotInReview() {
+        inReview = false;
+        status = WorkItemStatus.DELIVERING;
+        host.reviews = List.of(changes(11, "alice"));
+
+        checkNow();
+
+        assertEquals(ChangeSetStatus.OPEN, changeSets.stored().status());
+        assertTrue(changeSets.published.isEmpty());
+        assertEquals(NOW, changeSets.stored().follow().checkedAt());
+    }
+
+    @Test
+    void feedbackIsCollectedWhileTheWorkItemIsPausedInReview() {
+        // The flag stays set in a pause, and the workflow decides what the pause means.
+        status = WorkItemStatus.PAUSED;
+        host.reviews = List.of(changes(11, "alice"));
+
+        checkNow();
+
+        assertEquals(ChangeSetStatus.REVISING, changeSets.stored().status());
+    }
+
+    @Test
+    void reviewsThatDoNotCountAreIgnored() {
+        host.writers.remove("alice");
+        host.writers.add("bob");
+        host.reviews = List.of(
+                changes(1, "alice"),
+                new Review(2, "bob", "APPROVED", "ok", List.of()),
+                new Review(3, "bob", "COMMENTED", "hm", List.of()),
+                changes(4, "asf[bot]"));
+        host.writers.add("asf[bot]");
+
+        checkNow();
+
+        assertTrue(changeSets.published.isEmpty());
+        assertEquals(ChangeSetStatus.OPEN, changeSets.stored().status());
+    }
+
+    @Test
+    void aRequestThatTheReviewerWithdrewIsIgnored() {
+        host.reviews = List.of(changes(1, "alice"), new Review(2, "alice", "APPROVED", "now fine", List.of()));
+
+        checkNow();
+
+        assertTrue(changeSets.published.isEmpty());
+    }
+
+    @Test
+    void thePermissionOfAReviewerIsAskedOnceAndReviewsReturnOnce() {
+        host.reviews = List.of(changes(1, "alice"), changes(2, "alice"));
+
+        checkNow();
+
+        assertEquals(List.of("alice"), host.permissionLookups);
+        assertEquals(2, changeSets.stored().follow().lastReviewId());
+        // The same reviews are still there at the next check.
+        changeSets.rows.put(ID, existing(ChangeSetStatus.OPEN, changeSets.stored().follow()));
+        changeSets.published.clear();
+
+        checkNow();
+
+        assertTrue(changeSets.published.isEmpty());
+    }
+
+    @Test
+    void checksThatStillRunAreNotReturned() {
+        host.checks = List.of(new Check("build", true, true, null, "boom"), new Check("test", false, false, null, null));
+
+        checkNow();
+
+        assertTrue(changeSets.published.isEmpty());
+    }
+
+    @Test
+    void aHeadIsReturnedOnce() {
+        host.checks = List.of(new Check("build", true, true, null, "boom"));
+        checkNow();
+        assertEquals(1, changeSets.published.size());
+        // The round has not pushed yet, the change set is open again for another look at the same head.
+        changeSets.rows.put(ID, existing(ChangeSetStatus.OPEN, changeSets.stored().follow()));
+
+        checkNow();
+
+        assertEquals(1, changeSets.published.size());
+    }
+
+    @Test
+    void aNewHeadWithFailedChecksIsReturnedAgain() {
+        host.checks = List.of(new Check("build", true, true, null, "boom"));
+        checkNow();
+        changeSets.rows.put(ID, existing(ChangeSetStatus.OPEN, changeSets.stored().follow()));
+        host.state = new PullRequestState(true, false, null, "head-2", "main", "clean");
+
+        checkNow();
+
+        assertEquals(2, changeSets.published.size());
+    }
+
+    @Test
+    void onlyTheListedChecksCount() {
+        target = new DeliveryTarget("acme/demo", "main", List.of("build"));
+        host.checks = List.of(new Check("build", true, false, null, null), new Check("coverage", true, true, null, "low"));
+        handler();
+
+        checkNow();
+
+        assertTrue(changeSets.published.isEmpty());
+
+        host.checks = List.of(new Check("build", true, true, null, "boom"), new Check("coverage", true, true, null, "low"));
+        checkNow();
+
+        var event = assertInstanceOf(PullRequestFeedbackEvent.class, changeSets.published.getFirst());
+        assertTrue(event.text().contains("`build`"));
+        assertFalse(event.text().contains("coverage"));
+    }
+
+    @Test
+    void checksOfAPassingHeadAreNotFeedback() {
+        host.checks = List.of(new Check("build", true, false, null, null));
+
+        checkNow();
+
+        assertTrue(changeSets.published.isEmpty());
+    }
+
+    @Test
+    void anUnknownMergeabilityDecidesNothingAboutConflicts() {
+        host.state = new PullRequestState(true, false, null, "head-1", "main", "unknown");
+
+        checkNow();
+
+        assertTrue(changeSets.published.isEmpty());
+        assertTrue(workspace.imports.isEmpty());
+    }
+
+    @Test
+    void aConflictThatWasReturnedForTheSameBaseIsNotReturnedAgain() {
+        host.state = new PullRequestState(true, false, null, "head-1", "main", "dirty");
+        host.branchHeads.put("main", "base-2");
+        checkNow();
+        changeSets.rows.put(ID, existing(ChangeSetStatus.OPEN, changeSets.stored().follow()));
+        changeSets.published.clear();
+
+        checkNow();
+
+        assertTrue(changeSets.published.isEmpty());
+
+        host.branchHeads.put("main", "base-3");
+        checkNow();
+
+        assertEquals(1, changeSets.published.size());
+    }
+
+    @Test
+    void twoChecksInARowReturnEachPieceOfFeedbackOnce() {
+        host.reviews = List.of(changes(1, "alice"));
+        checkNow();
+        changeSets.rows.put(ID, existing(ChangeSetStatus.OPEN, changeSets.stored().follow()));
+        host.reviews = List.of(changes(1, "alice"), changes(2, "alice"));
+
+        checkNow();
+        checkNow();
+
+        assertEquals(2, changeSets.published.size());
+        assertEquals(2, imported.size());
+    }
+
+    @Test
+    void anImportThatHappensForAChangeSetThatIsNotOpenAnymoreIsNotKept() {
+        // Cancelled between the look at the work item and the update.
+        host.reviews = List.of(changes(1, "alice"));
+        changeSets.beforeUpdate = () -> changeSets.rows.put(ID, existing(ChangeSetStatus.WITHDRAWN, Follow.NONE));
+
+        checkNow();
+
+        assertTrue(imported.isEmpty());
+        assertEquals(ChangeSetStatus.WITHDRAWN, changeSets.stored().status());
+    }
+
+    @Test
+    void errorsOfThePlatformChangeNothing() {
+        host.reviews = List.of(changes(1, "alice"));
+        for (var failure : List.<RuntimeException>of(
+                new IllegalStateException("GitHub did not answer"), new IllegalArgumentException("rate limit"))) {
+            host.unavailable = failure;
+
+            checkNow();
+
+            assertEquals(ChangeSetStatus.OPEN, changeSets.stored().status());
+            assertTrue(changeSets.published.isEmpty());
+        }
+    }
+
+    @Test
+    void aFailureToImportTheBranchChangesNothing() {
+        host.reviews = List.of(changes(1, "alice"));
+        workspace.transientFailure = true;
+
+        checkNow();
+
+        assertEquals(ChangeSetStatus.OPEN, changeSets.stored().status());
+        assertTrue(changeSets.published.isEmpty());
+        assertTrue(imported.isEmpty());
+    }
+
+    // ---------------------------------------------------------------- authors
+
+    @Test
+    void theAuthorsAreThoseOfTheCommitsThatPeoplePushed() {
+        changeSets.rows.put(ID, existing(ChangeSetStatus.OPEN, Follow.NONE.withFactoryCommits(List.of("c-factory"))));
+        host.commits = List.of(
+                new Commit("c-factory", null, "asf[bot]", null, "asf[bot]"),
+                new Commit("c-1", "alice", "Alice", "alice", "Alice"),
+                new Commit("c-2", "bob", "Bob", "web-flow", "GitHub"),
+                new Commit("c-3", null, "Carol Unlinked", null, "Carol Unlinked"));
+        host.reviews = List.of(changes(1, "alice"));
+
+        checkNow();
+
+        assertEquals(Set.of("alice", "bob", "Carol Unlinked"), changeSets.stored().follow().authors());
+    }
+
+    @Test
+    void onlyTheFactoryAsAuthorMeansNoAuthors() {
+        changeSets.rows.put(ID, existing(ChangeSetStatus.OPEN, Follow.NONE.withFactoryCommits(List.of("c-factory"))));
+        host.commits = List.of(new Commit("c-factory", null, "asf[bot]", null, "asf[bot]"));
+        host.reviews = List.of(changes(1, "alice"));
+
+        checkNow();
+
+        assertTrue(changeSets.stored().follow().authors().isEmpty());
+    }
+
+    // ---------------------------------------------------------------- text
+
+    @Test
+    void theTextIsCutAtItsLimit() {
+        handlerWithLimit(300);
+        host.reviews = List.of(
+                new Review(1, "alice", "CHANGES_REQUESTED", "x".repeat(150), List.of()),
+                new Review(2, "alice", "CHANGES_REQUESTED", "y".repeat(150), List.of()));
+
+        checkNow();
+
+        var event = assertInstanceOf(PullRequestFeedbackEvent.class, changeSets.published.getFirst());
+        assertTrue(event.text().length() <= 300 + 120, event.text().length() + " characters");
+        assertTrue(event.text().contains("was cut at 300 characters"));
+        assertTrue(event.text().contains("x".repeat(150)));
+        assertFalse(event.text().contains("yyyy"));
+    }
+
+    // ---------------------------------------------------------------- helpers
+
+    private static Review changes(long id, String login) {
+        return new Review(id, login, "CHANGES_REQUESTED", "Change it " + id, List.of());
+    }
+
+    private final class WorkItems implements WorkItemApi {
+
+        @Override
+        public Optional<WorkItemView> find(WorkItemId id) {
+            return Optional.of(new WorkItemView(
+                    id, "demo", "Add an endpoint", status, "test", null, List.of(), 0,
+                    new WorkflowRef("simple", "1.1.0"), "requester", false, inReview));
+        }
+
+        @Override
+        public boolean enterStage(WorkItemId id, String stage, RunId runId, RunId after) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public boolean rework(WorkItemId id, String stage, RunId runId, RunId after) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public boolean awaitApproval(WorkItemId id, RunId runId) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public boolean awaitDelivery(WorkItemId id, RunId runId) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public boolean requestChanges(WorkItemId id, String stage, RunId runId, RunId after, String comment) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public void complete(WorkItemId id, RunId runId) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public void block(WorkItemId id, RunId runId, String reason) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public boolean inReview(WorkItemId id, RunId runId) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public boolean revise(
+                WorkItemId id,
+                String stage,
+                RunId runId,
+                RunId after,
+                WorkItemView.Clarification.Kind kind,
+                String text,
+                boolean countsAsRound) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public void blockInReview(
+                WorkItemId id,
+                RunId after,
+                String stage,
+                String reason,
+                WorkItemView.Clarification.Kind kind,
+                String text) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public void merged(WorkItemId id) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public void closed(WorkItemId id, String reason) {
+            throw new UnsupportedOperationException();
+        }
+    }
+
+    private final class Runs implements RunApi {
+
+        @Override
+        public void request(RunId runId, AgentTask task) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public void cancel(WorkItemId workItemId) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public void importChange(WorkItemId workItemId, UUID importId, CodeChange change) {
+            imported.add(importId.toString());
+            importedChanges.add(change);
+        }
+
+        @Override
+        public Optional<CodeChange> changes(WorkItemId workItemId) {
+            throw new UnsupportedOperationException();
+        }
+    }
+}

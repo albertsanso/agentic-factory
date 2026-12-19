@@ -1,12 +1,17 @@
 package dev.asf.agentexecution.core.application.finishrun;
 
+import dev.asf.agentexecution.core.domain.model.AgentVersionNumber;
+import dev.asf.agentexecution.core.FakeAgents;
+import dev.asf.agentexecution.core.FakeArtifacts;
+import dev.asf.agentexecution.core.FakeToolCalls;
+import dev.asf.agentexecution.core.RunArtifacts;
 import dev.asf.agentexecution.core.SandboxCleaner;
+import dev.asf.agentexecution.core.domain.model.RiskClaim;
 import dev.asf.agentexecution.core.domain.model.Run;
 import dev.asf.agentexecution.core.domain.model.RunChanges;
 import dev.asf.agentexecution.core.domain.model.RunOutcome;
 import dev.asf.agentexecution.core.domain.model.RunStatus;
 import dev.asf.agentexecution.core.domain.model.RunTask;
-import dev.asf.agentexecution.core.domain.model.StageReport;
 import dev.asf.agentexecution.core.domain.port.RunRepository;
 import dev.asf.execution.api.ChangeSet;
 import dev.asf.execution.api.Command;
@@ -36,11 +41,14 @@ class FinishRunCommandHandlerTest {
 
     private static final RunId RUN = new RunId(new UUID(0, 1));
     private static final RunOutcome SUCCESS = new RunOutcome.Succeeded("s", "o");
+    private static final RunOutcome DEFECTS = new RunOutcome.DefectsFound("s", "findings");
 
     private final FakeRepository repository = new FakeRepository();
     private final FakeSandboxes sandboxes = new FakeSandboxes();
-    private final FinishRunCommandHandler handler =
-            new FinishRunCommandHandler(repository, sandboxes, new SandboxCleaner(sandboxes));
+    private final FakeToolCalls toolCalls = new FakeToolCalls();
+    private final FakeArtifacts artifacts = new FakeArtifacts();
+    private final FinishRunCommandHandler handler = new FinishRunCommandHandler(
+            repository, toolCalls, sandboxes, new SandboxCleaner(sandboxes), new FakeAgents(), new RunArtifacts(artifacts));
 
     @Test
     void storesTheChangesAndDestroysTheSandbox() {
@@ -51,6 +59,91 @@ class FinishRunCommandHandlerTest {
         assertEquals(SUCCESS, repository.run.result());
         assertEquals(new RunChanges("abc", "diff"), repository.run.changes());
         assertTrue(sandboxes.destroyed);
+        assertEquals(List.of(RUN.value() + "/1"), toolCalls.deleted);
+    }
+
+    @Test
+    void storesTheReportAndTheChangeSetAsArtifactsOfTheRun() {
+        sandboxes.changes = Optional.of(new ChangeSet("abc", "diff"));
+
+        handler.handle(new FinishRunCommand(RUN, 1, SUCCESS));
+
+        var types = artifacts.stored.values().stream().map(a -> a.type() + "@" + a.schemaVersion()).toList();
+        assertEquals(List.of("report@1.0.0", "change-set@1.0.0"), types);
+        var report = artifacts.stored.values().iterator().next();
+        assertEquals("implement", report.stage());
+        assertEquals(RUN, report.runId());
+        assertEquals(1, report.attempt());
+        assertEquals("{\"output\":\"o\",\"defectsFound\":false}", new String(report.content()));
+        assertEquals("coder", report.attributes().get("agentRole"));
+    }
+
+    @Test
+    void storesTheReportOfARunThatFoundDefectsAsDefects() {
+        sandboxes.changes = Optional.of(new ChangeSet("abc", "diff"));
+
+        handler.handle(new FinishRunCommand(RUN, 1, DEFECTS));
+
+        var report = artifacts.stored.values().iterator().next();
+        assertEquals("{\"output\":\"findings\",\"defectsFound\":true}", new String(report.content()));
+        assertEquals("true", report.attributes().get("defectsFound"));
+    }
+
+    @Test
+    void takesTheReportOfTheWorkerWhenItSentOne() {
+        sandboxes.changes = Optional.of(new ChangeSet("abc", "diff"));
+        var report = "{\"output\":\"mine\",\"defectsFound\":false}";
+
+        handler.handle(new FinishRunCommand(RUN, 1, new RunOutcome.Succeeded("s", "o", null, report)));
+
+        assertEquals(report, new String(artifacts.stored.values().iterator().next().content()));
+    }
+
+    @Test
+    void storesTheArtifactsOnceWhenTheWorkerReportsAgain() {
+        sandboxes.changes = Optional.of(new ChangeSet("abc", "diff"));
+
+        handler.handle(new FinishRunCommand(RUN, 1, SUCCESS));
+        repository.reopen();
+        handler.handle(new FinishRunCommand(RUN, 1, SUCCESS));
+
+        assertEquals(2, artifacts.stored.size());
+    }
+
+    @Test
+    void failsARunWhoseReportBreaksItsSchemaAndKeepsItsChangesOutOfTheStore() {
+        sandboxes.changes = Optional.of(new ChangeSet("abc", "diff"));
+        artifacts.rejections.put("report", "The artifact of type report@1.0.0 breaks its schema: output is missing");
+
+        handler.handle(new FinishRunCommand(RUN, 1, SUCCESS));
+
+        assertEquals(
+                new RunOutcome.Failed("The artifact of type report@1.0.0 breaks its schema: output is missing"),
+                repository.run.result());
+        assertEquals(RunStatus.FAILED, repository.run.status());
+        assertNull(repository.run.changes());
+        assertTrue(artifacts.stored.isEmpty());
+        assertTrue(sandboxes.destroyed);
+    }
+
+    @Test
+    void failsARunWithoutASandboxWhoseReportBreaksItsSchema() {
+        repository.run = Run.createExisting(
+                RUN, repository.run.task(), new AgentVersionNumber(1, 0, 0), RunStatus.RUNNING, 1, Instant.MAX, "hash",
+                false, null, null);
+        artifacts.rejections.put("report", "broken");
+
+        handler.handle(new FinishRunCommand(RUN, 1, SUCCESS));
+
+        assertEquals(new RunOutcome.Failed("broken"), repository.run.result());
+        assertTrue(artifacts.stored.isEmpty());
+    }
+
+    @Test
+    void storesNothingForAFailedRun() {
+        handler.handle(new FinishRunCommand(RUN, 1, new RunOutcome.Failed("blocked")));
+
+        assertTrue(artifacts.attempts.isEmpty());
     }
 
     @Test
@@ -73,15 +166,46 @@ class FinishRunCommandHandlerTest {
     }
 
     @Test
+    void storesTheChangesOfARunThatFoundDefects() {
+        sandboxes.changes = Optional.of(new ChangeSet("abc", "diff"));
+
+        handler.handle(new FinishRunCommand(RUN, 1, DEFECTS));
+
+        assertEquals(DEFECTS, repository.run.result());
+        assertEquals(new RunChanges("abc", "diff"), repository.run.changes());
+        assertTrue(sandboxes.destroyed);
+    }
+
+    @Test
+    void keepsTheRunThatFoundDefectsOpenWhenTheSandboxIsLost() {
+        sandboxes.changes = Optional.empty();
+
+        assertThrows(SandboxException.class, () -> handler.handle(new FinishRunCommand(RUN, 1, DEFECTS)));
+
+        assertNull(repository.run.result());
+    }
+
+    @Test
+    void failsTheRunThatFoundDefectsWhenTheChangesCannotBeUsed() {
+        sandboxes.failure = new SandboxException(Reason.REJECTED, "too large");
+
+        handler.handle(new FinishRunCommand(RUN, 1, DEFECTS));
+
+        assertEquals(new RunOutcome.Failed("too large"), repository.run.result());
+        assertNull(repository.run.changes());
+    }
+
+    @Test
     void ignoresAReportFromAnEarlierAttempt() {
         var later = Instant.now().plusSeconds(60);
         repository.run = Run.createExisting(
-                RUN, repository.run.task(), RunStatus.RUNNING, 2, later, "hash", true, null, null);
+                RUN, repository.run.task(), new AgentVersionNumber(1, 0, 0), RunStatus.RUNNING, 2, later, "hash", true, null, null);
 
         handler.handle(new FinishRunCommand(RUN, 1, SUCCESS));
 
         assertNull(repository.run.result());
         assertFalse(sandboxes.destroyed);
+        assertEquals(List.of(), toolCalls.deleted);
     }
 
     private static class FakeSandboxes implements SandboxApi {
@@ -107,6 +231,11 @@ class FinishRunCommandHandlerTest {
         }
 
         @Override
+        public List<String> repositories() {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
         public void destroy(SandboxId id) {
             destroyed = true;
         }
@@ -117,6 +246,7 @@ class FinishRunCommandHandlerTest {
         Run run = Run.createExisting(
                 RUN,
                 new RunTask(new WorkItemId(new UUID(0, 2)), "implement", "coder", "demo", "Do it"),
+                new AgentVersionNumber(1, 0, 0),
                 RunStatus.RUNNING,
                 1,
                 Instant.MAX,
@@ -124,6 +254,12 @@ class FinishRunCommandHandlerTest {
                 true,
                 null,
                 null);
+
+        /** Opens the run again, as if the end of the first report was lost on its way to the worker. */
+        void reopen() {
+            run = Run.createExisting(
+                    RUN, run.task(), run.agentVersion(), RunStatus.RUNNING, 1, Instant.MAX, "hash", true, null, null);
+        }
 
         @Override
         public Optional<Run> find(RunId id) {
@@ -139,6 +275,11 @@ class FinishRunCommandHandlerTest {
         public void insertIfAbsent(Run run) {}
 
         @Override
+        public void updateUnfinished(WorkItemId workItemId, Consumer<Run> change) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
         public Optional<Run> findByTokenHash(String tokenHash) {
             return Optional.empty();
         }
@@ -152,13 +293,13 @@ class FinishRunCommandHandlerTest {
         public void updateExhausted(Instant now, int maxAttempts, Consumer<Run> change) {}
 
         @Override
-        public List<StageReport> outputs(WorkItemId workItemId) {
-            return List.of();
+        public Optional<RiskClaim> highestRiskClaim(WorkItemId workItemId) {
+            throw new UnsupportedOperationException();
         }
 
         @Override
-        public Optional<RunChanges> changes(WorkItemId workItemId) {
-            return Optional.empty();
+        public void importChange(WorkItemId workItemId, java.util.UUID importId, RunChanges changes) {
+            throw new UnsupportedOperationException();
         }
     }
 }

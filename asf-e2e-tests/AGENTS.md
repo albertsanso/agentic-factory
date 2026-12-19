@@ -4,17 +4,22 @@ End-to-end tests that run the five packaged processes with real sandboxes.
 
 ## Contents
 
-- `Factory`: starts, kills and restarts each process, with PostgreSQL and a demo repository; it can run more than one agent worker
-- `DeliveryIT`: delivery, failures and recovery scenarios
-- `ContainmentIT`: the fake model obeys a poisoned file of the repository, which tries to reach the network and to find credentials, or exhausts processes, memory or disk space while a second work item is delivered, or arms Git's hooks and settings and links to files outside the sandbox
-- `RecoveryIT`: kills processes and freezes workers at random while intents are delivered, then checks the invariants in the database, the patches and the sandboxes; a second scenario lets a frozen worker report on a run that has passed to another attempt
-- `SmokeRun`: one intent on the demo repository through the factory and `MeteredClaude`, with its report
+- `Factory`: starts, kills and restarts each process, with PostgreSQL, a demo repository, a repository `pr` on `FakeGitHub` and the key of its App (the control plane gets them); it can run more than one agent worker and restart a process with further environment variables. Every process gets a health port of its own, and nothing is exported unless a test calls `observed`. It creates keys, users and an approver for each role of the shipped gate with `scripts/identities.sh`, approves open gates for a test, and passes each process only its own private key (`ASF_SERVICE_KEY_FILE`): control plane, LLM gateway, tool gateway and agent worker need one, execution does not. Once started, every Awaitility wait that times out, a test's own included, has every process write its threads to its log (SIGQUIT, `dumpThreads`); CI does the same to the processes left when it cancels a build at its time limit. Tests call the processes through `client`, which gives up on an answer after 60 seconds (`HTTP_TIMEOUT`) and dumps the threads first, so a frozen process fails a test instead of hanging the build
+- `DeliveryIT`: delivery, rework of defects (the Coder's report and change set then have two versions), a report that breaks its schema, failures, cancelling, recovery, usage, budget, gate and tool-call scenarios (records, a low limit, a stopped control plane, a repeated call)
+- `PullRequestIT`: delivery against `FakeGitHub` with real sandboxes: an approved change becomes one pull request with exactly the patch (and the work item is in review), work without a gate too, a token for another repository or an expired one blocks the work item until a retry, and a repository without `github` ends as before; and the following of the pull request: a review, a failed check with its log, a conflict, a person's commit, a merge, a closing, and failed checks that use up the rounds (each waits for the poll, 30 seconds)
+- `FakeGitHub`: GitHub on this machine: Git over `git http-backend`, the REST calls that delivery makes and checks of the App's JWT and of the installation tokens; it records requests and issued tokens, can hold a request to open a pull request or the answer of a push, and what people and machines do on it: reviews, check runs with logs, writers, merging, closing, commits of people, ETags, and `mergeable_state` from `git merge-tree`; an installation that did not accept the read permissions
+- `WorkflowVersionsIT`: changes the workflow files and restarts the control plane while work runs: running work keeps its version, also without a gate that new work has, and new work gets the highest one
+- `ObservabilityIT`: a work item whose first worker dies, with all processes exporting to `OtlpReceiver`: one trace per run across the processes, no prompt, file content or token in anything received, the work item counted once, and the health ports
+- `OtlpReceiver`: a collector for traces and metrics over OTLP
+- `ContainmentIT`: the fake model obeys a poisoned file of the repository, which tries to reach the network and to find credentials, keys and API tokens, or exhausts processes, memory or disk space while a second work item is delivered, or arms Git's hooks and settings and links to files outside the sandbox; the App's key and the address of GitHub are searched for too, and no log of a process may hold an installation token; a round after a review runs in a sandbox that reaches neither GitHub nor a credential
+- `RecoveryIT`: kills processes and freezes workers at random while intents are delivered, then checks the invariants in the database, the patches and the sandboxes; what waits for approval is approved once the faults are over. A scenario kills the control plane between the push and the opening of the pull request, and another between the push of a round and its event. A second scenario lets a frozen worker report on a run that has passed to another attempt, and a third restarts the control plane while a gate is open
+- `SmokeRun`: one intent on the demo repository through the factory and `MeteredClaude`, with its report; it approves the gate after its checks
 - `SmokeIT`: `SmokeRun` with the real Claude API; writes `target/smoke-report.json`
 - `SmokeRehearsalIT`: `SmokeRun` with `FakeClaude`, also stopped by the limit
 - `SignInCheck`: makes `SmokeIT` fail before anything starts when a free request shows no working credentials
 - `DemoRepository`: the program that the smoke test lets the agents finish, from `src/test/resources/demo`, with a hidden test that runs in a sandbox
 - `DemoRepositoryIT`: the hidden test fails on the original code and passes on the reference solution
-- `FakeClaude`: fake Messages API that picks its answer from the task text
+- `FakeClaude`: fake Messages API that picks its answer from the task text; it answers with a `report` that follows the shipped `report` type, and with one that breaks it for a task that says "broken report"
 - `MeteredClaude`: proxy to the real API that counts what answers cost, refuses a request that could exceed a limit, and passes the renewal of a sign-in through
 
 ## Rules
@@ -23,10 +28,11 @@ End-to-end tests that run the five packaged processes with real sandboxes.
 - `MeteredClaude` never logs headers or bodies. Its prices and known models are constants, with the date they were checked.
 - Profiles `recovery` and `smoke` let `RecoveryIT` and `SmokeIT` in. `-Dasf.recovery.intents` (100) and `-Dasf.recovery.seed` set the size of `RecoveryIT` and its sequence of faults; timing still differs between runs.
 - Each process logs to `target/<module>.log`.
+- Call a process of the factory through `Factory.client` or `Factory.api`, never a client without a read timeout.
 
 ## Dependencies
 
-Depends on the five `-runtime` modules only to build their jars first, and on `asf-execution-adapter-docker` for `DemoRepository`, and on the Anthropic SDK for `SignInCheck`.
+Depends on the five `-runtime` modules only to build their jars first, and on `asf-execution-adapter-docker` for `DemoRepository`, and on the Anthropic SDK for `SignInCheck`, and on `asf-platform-security` to sign calls in the place of a process.
 
 ## Tests
 

@@ -15,6 +15,14 @@
       <artifactId>asf-platform-kernel</artifactId>
     </dependency>
     <dependency>
+      <groupId>dev.asf</groupId>
+      <artifactId>asf-execution-api</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>dev.asf</groupId>
+      <artifactId>asf-project-workflow-api</artifactId>
+    </dependency>
+    <dependency>
       <groupId>org.albertsanso</groupId>
       <artifactId>commons-core</artifactId>
     </dependency>

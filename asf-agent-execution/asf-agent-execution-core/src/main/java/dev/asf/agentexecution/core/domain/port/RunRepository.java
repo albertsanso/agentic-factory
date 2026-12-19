@@ -1,13 +1,13 @@
 package dev.asf.agentexecution.core.domain.port;
 
+import dev.asf.agentexecution.core.domain.model.RiskClaim;
 import dev.asf.agentexecution.core.domain.model.Run;
 import dev.asf.agentexecution.core.domain.model.RunChanges;
-import dev.asf.agentexecution.core.domain.model.StageReport;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
 import java.time.Instant;
-import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
@@ -32,9 +32,15 @@ public interface RunRepository {
     /** Updates every run whose lease expired on its last allowed attempt. */
     void updateExhausted(Instant now, int maxAttempts, Consumer<Run> change);
 
-    /** Outputs of the finished stages of a work item, oldest first. */
-    List<StageReport> outputs(WorkItemId workItemId);
+    /** Updates every queued or running run of a work item. */
+    void updateUnfinished(WorkItemId workItemId, Consumer<Run> change);
 
-    /** The changes of the latest finished stage that had any. */
-    Optional<RunChanges> changes(WorkItemId workItemId);
+    /** The highest risk claim of the finished runs of a work item, the earliest of those if several are. */
+    Optional<RiskClaim> highestRiskClaim(WorkItemId workItemId);
+
+    /**
+     * Keeps {@code changes} in the table of imported changes, which release 1 still writes. Does nothing if
+     * {@code importId} is known.
+     */
+    void importChange(WorkItemId workItemId, UUID importId, RunChanges changes);
 }

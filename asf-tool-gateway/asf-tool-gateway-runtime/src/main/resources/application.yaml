@@ -10,6 +10,18 @@ spring:
       enabled: true
 
 asf:
+  # The private key with which this process identifies itself to the others (scripts/identities.sh).
+  service-key-file: ${ASF_SERVICE_KEY_FILE:.asf/keys/tool-gateway.key}
   control-plane-url: ${ASF_CONTROL_PLANE_URL:http://localhost:8080}
   execution-url: ${ASF_EXECUTION_URL:http://localhost:8083}
-  agents-dir: ${ASF_AGENTS_DIR:config/agents}
+
+# Liveness and readiness, without a token and without details, on a port of their own.
+management:
+  server:
+    port: ${ASF_MANAGEMENT_PORT:9082}
+    address: ${ASF_BIND_ADDRESS:127.0.0.1}
+  endpoint:
+    health:
+      group:
+        readiness:
+          include: readinessState,controlPlane,execution

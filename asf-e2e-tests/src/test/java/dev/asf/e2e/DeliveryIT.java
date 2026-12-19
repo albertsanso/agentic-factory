@@ -4,16 +4,26 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import dev.asf.e2e.Factory.Service;
+import java.io.IOException;
+import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.SQLException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.UnaryOperator;
+import java.util.regex.Pattern;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.http.MediaType;
 import org.springframework.web.client.RestClient;
 import tools.jackson.databind.JsonNode;
 
@@ -27,13 +37,22 @@ class DeliveryIT {
     static Path repositories;
 
     private static RestClient http;
+    /** Sandboxes that were there before the first test, which this class did not make. */
+    private static List<String> foreignSandboxes;
 
     @BeforeAll
     static void startFactory() throws Exception {
         claude = new FakeClaude();
         factory = new Factory(claude.url(), repositories);
         factory.start();
-        http = RestClient.create(factory.url(Service.CONTROL_PLANE));
+        http = factory.api();
+        foreignSandboxes = sandboxes();
+    }
+
+    /** A test must not count a sandbox of an earlier test that is still being removed. */
+    @BeforeEach
+    void awaitSandboxRemoval() {
+        awaitSandboxes(foreignSandboxes);
     }
 
     @AfterAll
@@ -45,10 +64,10 @@ class DeliveryIT {
     }
 
     @Test
-    void agentsDeliverAnIntent() {
+    void agentsDeliverAnIntent() throws SQLException {
         var item = submit("Add a health endpoint");
 
-        awaitStatus(item, "DONE", 60);
+        awaitDone(item, 60);
 
         var calls = callsFor("Add a health endpoint");
         assertThat(calls).hasSize(6);
@@ -62,7 +81,7 @@ class DeliveryIT {
         assertThat(conversation.size()).isEqualTo(7);
         assertThat(conversation.path(1).path("content").path(0).path("signature").asString())
                 .isEqualTo(FakeClaude.SIGNATURE);
-        assertThat(conversation.path(2).toString()).contains("Done").contains("\"is_error\":false");
+        assertThat(conversation.path(2).toString()).contains("<tool-output-", "Done", "\"is_error\":false");
         assertThat(conversation.path(4).toString()).contains("old_text was not found").contains("\"is_error\":true");
         assertThat(conversation.path(6).toString()).contains("Exit code 0").contains("hello from 0").contains("A demo");
 
@@ -74,11 +93,602 @@ class DeliveryIT {
 
         var patch = http.get().uri("/work-items/{id}/changes", item).retrieve().body(String.class);
         assertThat(patch).contains("+++ b/greet.sh").contains("+echo 'hello from 0'");
+
+        // One record for each call of the two agents, with its outcome and without its content.
+        var invoked = toolInvocations(item);
+        assertThat(invoked.stream().map(call -> call.role() + " " + call.tool() + " " + call.outcome()))
+                .containsExactly(
+                        "coder write_file OK",
+                        "coder edit_file ERROR",
+                        "coder run_command OK",
+                        "tester run_command OK");
+        assertThat(invoked).allSatisfy(call -> assertThat(call.payload())
+                .contains("argumentsSha256", "resultSha256")
+                .doesNotContain("greet", "hello", "A demo", "goodbye"));
+    }
+
+    @Test
+    void aRoleWithALowLimitGetsAnErrorAndRunsNothingMore() throws Exception {
+        var agents = agentsWithCoder(
+                "1.0.1", settings -> settings.replace("calls: 500", "calls: 1"), prompt -> prompt);
+        factory.restart(Service.CONTROL_PLANE, Map.of("ASF_AGENTS_DIR", agents.toString()));
+        try {
+            var item = submit("Make one tool call only");
+
+            awaitDone(item, 120);
+
+            var conversation = callsFor("Make one tool call only").get(3).path("messages");
+            assertThat(conversation.path(4).toString()).contains("limit of 1 tool calls", "\"is_error\":true");
+            assertThat(conversation.path(6).toString())
+                    .contains("limit of 1 tool calls", "\"is_error\":true")
+                    .doesNotContain("Exit code", "hello from");
+            assertThat(toolInvocations(item).stream()
+                            .filter(call -> call.role().equals("coder"))
+                            .map(call -> call.tool() + " " + call.decision()))
+                    .containsExactly("write_file ALLOWED", "edit_file DENIED", "run_command DENIED");
+        } finally {
+            factory.restart(Service.CONTROL_PLANE, Map.of());
+        }
+    }
+
+    /** Only the control plane is restarted: the other processes get the version of each run from it. */
+    @Test
+    void aReworkRoundKeepsTheVersionAndNewWorkGetsTheNewOne() throws Exception {
+        var work = "Rework intent: keep the version";
+        var held = new CompletableFuture<Void>();
+        claude.gate = request -> isTester(request) && request.path("messages").toString().contains(work)
+                ? held
+                : CompletableFuture.completedFuture(null);
+        var agents = agentsWithCoder(
+                "2.0.0",
+                settings -> settings.replace("claude-opus-5-5", "claude-opus-5").replace("  - edit_file\n", ""),
+                prompt -> prompt + "This is version two.\n");
+        try {
+            var old = submit(work);
+            await().atMost(Duration.ofSeconds(60))
+                    .until(() -> callsFor(work).stream().anyMatch(DeliveryIT::isTester));
+            factory.restart(Service.CONTROL_PLANE, Map.of("ASF_AGENTS_DIR", agents.toString()));
+            held.complete(null);
+            awaitDone(old, 120);
+
+            var coder = callsFor(work).stream().filter(call -> !isTester(call)).toList();
+            // The rework round, in which the Coder reads the findings.
+            assertThat(coder).anySatisfy(call -> assertThat(call.path("messages").toString())
+                    .contains("defects_found"));
+            assertThat(coder).allSatisfy(call -> {
+                assertThat(call.path("model").asString()).isEqualTo("claude-opus-5-5");
+                assertThat(call.path("system").asString()).doesNotContain("version two");
+                assertThat(tools(call)).contains("edit_file");
+            });
+            assertThat(versions(old)).containsExactly("coder@1.1.0", "tester@1.1.0");
+
+            var added = submit("Work for the second version");
+            awaitDone(added, 120);
+
+            var calls = callsFor("Work for the second version");
+            assertThat(calls.stream().filter(call -> !isTester(call))).isNotEmpty().allSatisfy(call -> {
+                assertThat(call.path("model").asString()).isEqualTo("claude-opus-5");
+                assertThat(call.path("system").asString()).contains("version two");
+                assertThat(tools(call)).contains("write_file").doesNotContain("edit_file");
+            });
+            assertThat(calls.stream().filter(DeliveryIT::isTester))
+                    .isNotEmpty()
+                    .allSatisfy(call -> assertThat(call.path("model").asString()).isEqualTo("claude-opus-5-5"));
+            assertThat(versions(added)).containsExactly("coder@2.0.0", "tester@1.0.0");
+        } finally {
+            held.complete(null);
+            claude.gate = _ -> CompletableFuture.completedFuture(null);
+            factory.restart(Service.CONTROL_PLANE, Map.of());
+        }
+    }
+
+    @Test
+    void aRemovedVersionIsLeftToTheWorkThatUsesIt() throws Exception {
+        var work = "Finish with a removed version";
+        var held = new CompletableFuture<Void>();
+        claude.gate = request -> request.path("messages").toString().contains(work)
+                ? held
+                : CompletableFuture.completedFuture(null);
+        var agents = agentsWithCoder(
+                "3.0.0",
+                settings -> settings.replace("claude-opus-5-5", "claude-opus-5"),
+                prompt -> prompt + "This is version three.\n");
+        try {
+            factory.restart(Service.CONTROL_PLANE, Map.of("ASF_AGENTS_DIR", agents.toString()));
+            var item = submit(work);
+            await().atMost(Duration.ofSeconds(60)).until(() -> !callsFor(work).isEmpty());
+
+            // Back to the folders that ship, without 3.0.0.
+            factory.restart(Service.CONTROL_PLANE, Map.of());
+            held.complete(null);
+            awaitDone(item, 120);
+            var after = submit("Work after the third version");
+            awaitDone(after, 120);
+
+            assertThat(callsFor(work).stream().filter(call -> !isTester(call))).isNotEmpty().allSatisfy(call -> {
+                assertThat(call.path("model").asString()).isEqualTo("claude-opus-5");
+                assertThat(call.path("system").asString()).contains("version three");
+            });
+            assertThat(versions(item)).containsExactly("coder@3.0.0", "tester@1.1.0");
+            assertThat(callsFor("Work after the third version")).isNotEmpty().allSatisfy(call -> {
+                assertThat(call.path("model").asString()).isEqualTo("claude-opus-5-5");
+                assertThat(call.path("system").asString()).doesNotContain("version three");
+            });
+            assertThat(versions(after)).containsExactly("coder@1.1.0", "tester@1.1.0");
+        } finally {
+            held.complete(null);
+            claude.gate = _ -> CompletableFuture.completedFuture(null);
+            factory.restart(Service.CONTROL_PLANE, Map.of());
+        }
+    }
+
+    /** The shipped agents, and one more version of the Coder made from the first. */
+    private static Path agentsWithCoder(String version, UnaryOperator<String> settings, UnaryOperator<String> prompt)
+            throws IOException {
+        var shipped = Path.of(System.getProperty("asf.root"), "config/agents");
+        var agents = Files.createTempDirectory(repositories, "agents-");
+        for (var role : List.of("coder", "tester")) {
+            var folder = Files.createDirectories(agents.resolve(role).resolve("1.0.0"));
+            for (var file : List.of("agent.yaml", "prompt.md")) {
+                Files.copy(shipped.resolve(role).resolve("1.0.0").resolve(file), folder.resolve(file));
+            }
+        }
+        var first = agents.resolve("coder/1.0.0");
+        var added = Files.createDirectories(agents.resolve("coder").resolve(version));
+        Files.writeString(added.resolve("agent.yaml"), settings.apply(Files.readString(first.resolve("agent.yaml"))));
+        Files.writeString(added.resolve("prompt.md"), prompt.apply(Files.readString(first.resolve("prompt.md"))));
+        return agents;
+    }
+
+    private static boolean isTester(JsonNode call) {
+        return call.path("system").asString().contains("You are the Tester agent");
+    }
+
+    private static List<String> tools(JsonNode call) {
+        return call.path("tools").valueStream().map(tool -> tool.path("name").asString()).toList();
+    }
+
+    /** The agent versions that the work item shows. */
+    private static List<String> versions(String item) {
+        return usage(item)
+                .path("agents")
+                .valueStream()
+                .map(agent -> agent.path("role").asString() + "@" + agent.path("version").asString())
+                .toList();
+    }
+
+    @Test
+    void noToolRunsWhileTheControlPlaneIsStopped() throws Exception {
+        var answer = new CompletableFuture<Void>();
+        claude.gate = request -> request.path("messages").toString().contains("Work through an outage")
+                ? answer
+                : CompletableFuture.completedFuture(null);
+        String item;
+        try {
+            item = submit("Work through an outage");
+            await().atMost(Duration.ofSeconds(20)).until(() -> callsFor("Work through an outage").size() == 1);
+
+            factory.kill(Service.CONTROL_PLANE);
+            try {
+                // The model now asks for a tool.
+                answer.complete(null);
+                Thread.sleep(Duration.ofSeconds(5));
+                assertThat(sandboxes()).isEqualTo(foreignSandboxes);
+                assertThat(toolInvocations(item)).isEmpty();
+            } finally {
+                factory.start(Service.CONTROL_PLANE);
+            }
+        } finally {
+            answer.complete(null);
+            claude.gate = _ -> CompletableFuture.completedFuture(null);
+        }
+
+        awaitDone(item, 120);
+        // The Coder had started, so losing the tools cost its run an attempt. The Tester needed one.
+        assertThat(attempts(List.of(item))).containsExactlyInAnyOrder(2, 1);
+    }
+
+    @Test
+    void aToolCallRepeatedWithTheSameIdRunsNothingAndGetsTheFirstResult() throws Exception {
+        // The test takes the place of the worker.
+        factory.kill(Service.WORKER);
+        try {
+            var item = submit("Repeat a tool call");
+            var asWorker = factory.client(Service.CONTROL_PLANE)
+                    .requestInterceptor(factory.as(Service.WORKER, Service.CONTROL_PLANE))
+                    .build();
+            var run = await().atMost(Duration.ofSeconds(30))
+                    .until(
+                            () -> asWorker.post().uri("/runs/claim").retrieve().body(JsonNode.class),
+                            Objects::nonNull);
+            assertThat(run.path("task").path("workItemId").path("value").asString()).isEqualTo(item);
+            var runId = run.path("runId").path("value").asString();
+            var attempt = run.path("attempt").asInt();
+            Runnable renew = () -> asWorker.put()
+                    .uri("/runs/{id}/attempts/{attempt}/lease", runId, attempt)
+                    .retrieve()
+                    .toBodilessEntity();
+            var token = run.path("token").asString();
+            var append = "echo ran >> count.txt; wc -l < count.txt";
+
+            var first = runCommand(token, "toolu_repeated", append);
+            renew.run();
+            var repeated = runCommand(token, "toolu_repeated", append);
+            renew.run();
+            var lines = runCommand(token, "toolu_after", "wc -l < count.txt");
+
+            assertThat(unmarked(first)).isEqualTo("Exit code 0\n1\n");
+            assertThat(unmarked(repeated)).isEqualTo(unmarked(first));
+            assertThat(unmarked(lines)).isEqualTo("Exit code 0\n1\n");
+            assertThat(toolInvocations(item)).hasSize(2);
+            asWorker.post()
+                    .uri("/runs/{id}/attempts/{attempt}/failed", runId, attempt)
+                    .body(Map.of("reason", "The test is done"))
+                    .retrieve()
+                    .toBodilessEntity();
+            awaitStatus(item, "BLOCKED", 30);
+        } finally {
+            factory.start(Service.WORKER);
+        }
+    }
+
+    /** The text of the result of {@code run_command}, over MCP as the worker asks for it. */
+    private static String runCommand(String token, String callId, String command) {
+        var answer = factory.client(Service.TOOL_GATEWAY)
+                .build()
+                .post()
+                .uri("/mcp")
+                .header("Authorization", "Bearer " + token)
+                .header("Accept", "application/json, text/event-stream")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(Map.of(
+                        "jsonrpc", "2.0",
+                        "id", 1,
+                        "method", "tools/call",
+                        "params", Map.of(
+                                "name", "run_command",
+                                "arguments", Map.of("command", command),
+                                "_meta", Map.of("asf/call-id", callId))))
+                .retrieve()
+                .body(JsonNode.class);
+        return answer.path("result").path("content").path(0).path("text").asString();
+    }
+
+    /** The text inside the marker of untrusted output; the marker differs between two answers. */
+    private static String unmarked(String text) {
+        var marked = Pattern.compile("<(tool-output-[0-9a-f]{32})>\n(.*)\n</\\1>", Pattern.DOTALL).matcher(text);
+        assertThat(marked.matches()).as(text).isTrue();
+        return marked.group(2);
+    }
+
+    private record Invocation(String role, String tool, String decision, String outcome, String payload) {}
+
+    /** The {@code ToolInvoked} events of a work item, in the order of the calls. */
+    private static List<Invocation> toolInvocations(String item) throws SQLException {
+        try (var connection = factory.database();
+                var statement = connection.prepareStatement("""
+                        select r.agent_role, o.payload ->> 'tool', o.payload ->> 'decision',
+                               o.payload ->> 'outcome', o.payload::text
+                        from platform.outbox o
+                        join agent_execution.run r on r.id::text = o.payload -> 'runId' ->> 'value'
+                        where o.type = 'ToolInvoked' and r.work_item_id = ?::uuid
+                        order by o.payload ->> 'admittedAt'""")) {
+            statement.setString(1, item);
+            try (var rows = statement.executeQuery()) {
+                var invocations = new ArrayList<Invocation>();
+                while (rows.next()) {
+                    invocations.add(new Invocation(
+                            rows.getString(1), rows.getString(2), rows.getString(3), rows.getString(4),
+                            rows.getString(5)));
+                }
+                return invocations;
+            }
+        }
+    }
+
+    @Test
+    void codeWaitsForACodeOwnerAndIsThenDone() {
+        var item = submit("Change code that somebody must look at");
+
+        var gate = awaitGate(item);
+
+        assertThat(gate.path("tier").asInt()).isEqualTo(2);
+        assertThat(roles(gate, "requiredRoles")).containsExactly("code-owner");
+        awaitStatus(item, "AWAITING_APPROVAL", 10);
+        assertThat(callsFor("Change code that somebody must look at")).hasSize(6);
+        factory.decide(gate, "code-owner", "approve", null);
+        awaitStatus(item, "DONE", 30);
+    }
+
+    @Test
+    void aCiFileWrittenByAShellCommandNeedsBothRoles() {
+        var item = submit("CI intent: build on every push");
+
+        var gate = awaitGate(item);
+
+        assertThat(gate.path("tier").asInt()).isEqualTo(3);
+        assertThat(roles(gate, "requiredRoles")).containsExactly("code-owner", "security");
+        factory.decide(gate, "code-owner", "approve", null);
+        assertThat(roles(awaitGate(item), "missingRoles")).containsExactly("security");
+        awaitStatus(item, "AWAITING_APPROVAL", 10);
+        factory.decide(gate, "security", "approve", null);
+        awaitStatus(item, "DONE", 30);
+    }
+
+    @Test
+    void documentationIsDoneWithoutAPerson() {
+        var item = submit("Documentation intent: explain the greeting");
+
+        awaitStatus(item, "DONE", 60);
+
+        assertThat(gates(item)).isEmpty();
+        var risk = http.get().uri("/work-items/{id}/risk", item).retrieve().body(JsonNode.class);
+        assertThat(risk.path("tier").asInt()).isZero();
+    }
+
+    @Test
+    void requestedChangesRunBothAgentsAgainAndOpenANewGate() throws Exception {
+        var item = submit("Greet the people who review");
+        var first = awaitGate(item);
+
+        factory.decide(first, "code-owner", "request-changes", "Say goodbye as well");
+
+        var second = await().atMost(Duration.ofSeconds(60))
+                .until(
+                        () -> awaitGate(item),
+                        gate -> !gate.path("id").asString().equals(first.path("id").asString()));
+        assertThat(attempts(List.of(item))).containsExactly(1, 1, 1, 1);
+        var calls = callsFor("Greet the people who review");
+        assertThat(calls).hasSize(12);
+        assertThat(calls.subList(6, 12))
+                .allSatisfy(call -> assertThat(call.path("messages").path(0).toString())
+                        .contains("asked for this change", "Say goodbye as well"));
+        assertThat(roles(second, "missingRoles")).containsExactly("code-owner");
+        factory.decide(second, "code-owner", "approve", null);
+        awaitStatus(item, "DONE", 30);
+    }
+
+    private static JsonNode gates(String item) {
+        return http.get().uri("/work-items/{id}/gates", item).retrieve().body(JsonNode.class);
+    }
+
+    /** Waits for the open gate of the work item. */
+    private static JsonNode awaitGate(String item) {
+        return await().atMost(Duration.ofSeconds(60))
+                .until(
+                        () -> gates(item).get(0),
+                        gate -> gate != null && gate.path("status").asString().equals("OPEN"));
+    }
+
+    private static List<String> roles(JsonNode gate, String field) {
+        return gate.path(field).valueStream().map(JsonNode::asString).toList();
+    }
+
+    /** Waits until the work item is done, and approves what a gate asks for on the way. */
+    private static JsonNode awaitDone(String id, int seconds) {
+        return await().atMost(Duration.ofSeconds(seconds))
+                .until(
+                        () -> {
+                            var item = http.get().uri("/work-items/{id}", id).retrieve().body(JsonNode.class);
+                            if (item.path("status").asString().equals("AWAITING_APPROVAL")) {
+                                factory.approve(id);
+                            }
+                            return item;
+                        },
+                        item -> item.path("status").asString().equals("DONE"));
+    }
+
+    @Test
+    void theCoderCorrectsTheDefectsThatTheTesterFinds() throws Exception {
+        var item = submit("Rework intent: print the answer");
+
+        awaitDone(item, 90);
+
+        assertThat(attempts(List.of(item))).containsExactly(1, 1, 1, 1);
+        var calls = callsFor("Rework intent: print the answer");
+        assertThat(calls).hasSize(9);
+        // The second Coder reads the test of the Tester from its own sandbox.
+        var secondCoder = calls.get(5);
+        assertThat(secondCoder.path("system").asString()).contains("You are the Coder agent");
+        assertThat(secondCoder.path("messages").path(0).toString())
+                .contains("defects_found", "answer.sh: wrong number, shown by check.sh");
+        assertThat(secondCoder.path("messages").path(2).toString())
+                .contains("sh answer.sh")
+                .contains("\"is_error\":false");
+        var patch = http.get().uri("/work-items/{id}/changes", item).retrieve().body(String.class);
+        assertThat(patch).contains("+echo 42").doesNotContain("+echo 41").contains("+++ b/check.sh");
+        // The round that found defects did not overwrite the first: the report and the change set of each stage have
+        // two versions.
+        assertThat(artifacts(item))
+                .containsExactly(
+                        "report implement v1",
+                        "change-set implement v1",
+                        "report test v1",
+                        "change-set test v1",
+                        "report implement v2",
+                        "change-set implement v2",
+                        "report test v2",
+                        "change-set test v2");
+    }
+
+    @Test
+    void aReportThatBreaksItsSchemaBlocksTheWorkItemWithTheSchemaError() throws Exception {
+        var item = submit("A broken report");
+
+        var reason = awaitStatus(item, "BLOCKED", 60).path("blockedReason").asString();
+
+        assertThat(reason)
+                .startsWith("Stage 'implement' failed: No usable answer after 2 attempts")
+                .contains("the report of type report@1.0.0 breaks its schema", "output", "defectsFound");
+        // The agent was asked to repair the report once, and then gave up.
+        assertThat(callsFor("A broken report")).hasSize(2);
+        assertThat(artifacts(item)).isEmpty();
+    }
+
+    /** What the store holds for a work item, in the order it was written. */
+    private static List<String> artifacts(String item) throws SQLException {
+        try (var connection = factory.database();
+                var statement = connection.prepareStatement("""
+                        select type || ' ' || stage || ' v' || version from knowledge.artifact
+                        where work_item_id = ?::uuid order by seq""")) {
+            statement.setString(1, item);
+            try (var rows = statement.executeQuery()) {
+                var artifacts = new ArrayList<String>();
+                while (rows.next()) {
+                    artifacts.add(rows.getString(1));
+                }
+                return artifacts;
+            }
+        }
+    }
+
+    @Test
+    void theUsageOfADeliveredIntentIsReportedPerRun() {
+        var item = submit("Count what it costs");
+        awaitDone(item, 60);
+
+        var answered = callsFor("Count what it costs").size();
+        var report = awaitCalls(item, answered);
+
+        // FakeClaude reports 10 input and 20 output tokens for every answer, of claude-opus-5-5.
+        assertThat(answered).isEqualTo(6);
+        assertThat(report.path("total").path("inputTokens").asLong()).isEqualTo(60);
+        assertThat(report.path("total").path("outputTokens").asLong()).isEqualTo(120);
+        assertThat(report.path("total").path("costUsd").decimalValue()).isEqualByComparingTo(cost(6));
+        assertThat(report.path("total").path("costComplete").asBoolean()).isTrue();
+        assertThat(report.path("runs").valueStream().map(run -> run.path("agentRole").asString()))
+                .containsExactly("coder", "tester");
+        assertThat(report.path("runs").valueStream().map(run -> run.path("calls").asInt()))
+                .containsExactly(4, 2);
+        assertThat(report.path("runs").path(0).path("costUsd").decimalValue()).isEqualByComparingTo(cost(4));
+        assertThat(report.path("runs").path(1).path("costUsd").decimalValue()).isEqualByComparingTo(cost(2));
+    }
+
+    @Test
+    void theGatewayAnswersWithinTheBudgetWithoutTheControlPlaneAndReportsTheUsageLater() throws Exception {
+        var item = submit("Count after an outage");
+        awaitDone(item, 60);
+        var runId = awaitCalls(item, 6).path("runs").path(1).path("runId").asString();
+        // The run of the Tester cost two calls, so this leaves room for two and a half more.
+        setBudget(item, "30", "0.002");
+        // This check is what the gateway remembers of the run.
+        assertThat(complete(runId).path("outcome").asString()).isEqualTo("TOOL_CALLS");
+        awaitCalls(item, 7);
+        var reached = claude.requests.size();
+
+        factory.kill(Service.CONTROL_PLANE);
+        try {
+            for (int call = 0; call < 2; call++) {
+                assertThat(complete(runId).path("outcome").asString()).isEqualTo("TOOL_CALLS");
+            }
+            for (int call = 0; call < 2; call++) {
+                assertThat(statusOfCompletion(runId)).isEqualTo(503);
+            }
+            assertThat(claude.requests).hasSize(reached + 2);
+            // Long enough for deliveries to fail.
+            Thread.sleep(Duration.ofSeconds(3));
+        } finally {
+            factory.start(Service.CONTROL_PLANE);
+        }
+
+        awaitCalls(item, 9);
+        Thread.sleep(Duration.ofSeconds(3));
+        assertThat(usage(item).path("total").path("calls").asInt()).isEqualTo(9);
+        assertThat(usage(item).path("total").path("costUsd").decimalValue()).isEqualByComparingTo(cost(9));
+    }
+
+    @Test
+    void aWorkItemWithoutBudgetIsBlockedUntilItIsRaised() {
+        var item = submit("Spend more than allowed");
+        // Room for two calls and a part of the third, which is still made.
+        setBudget(item, "0.001", "5");
+
+        var reason = awaitStatus(item, "BLOCKED", 60).path("blockedReason").asString();
+
+        assertThat(reason)
+                .isEqualTo("Stage 'implement' failed: The budget of the work item is used up: "
+                        + "$0.00132 of $0.001 spent");
+        assertThat(callsFor("Spend more than allowed")).hasSize(3);
+        var budget = http.get().uri("/work-items/{id}/budget", item).retrieve().body(JsonNode.class);
+        assertThat(budget.path("costUsd").decimalValue()).isEqualByComparingTo(cost(3));
+        assertThat(budget.path("leftUsd").decimalValue()).isEqualByComparingTo("0");
+
+        retry(item);
+        awaitStatus(item, "BLOCKED", 60);
+        assertThat(callsFor("Spend more than allowed")).hasSize(3);
+
+        setBudget(item, "1", "5");
+        retry(item);
+        awaitDone(item, 90);
+        assertThat(callsFor("Spend more than allowed")).hasSize(9);
+    }
+
+    @Test
+    void workItemsGetTheDefaultBudgetsOfTheControlPlane() {
+        var item = submit("Work within the defaults");
+        awaitDone(item, 60);
+
+        var budget = http.get().uri("/work-items/{id}/budget", item).retrieve().body(JsonNode.class);
+
+        assertThat(budget.path("workItemBudgetUsd").decimalValue()).isEqualByComparingTo("30");
+        assertThat(budget.path("runBudgetUsd").decimalValue()).isEqualByComparingTo("5");
+    }
+
+    private static void setBudget(String item, String workItemUsd, String runUsd) {
+        http.put()
+                .uri("/work-items/{id}/budget", item)
+                .body(Map.of(
+                        "workItemBudgetUsd", new BigDecimal(workItemUsd), "runBudgetUsd", new BigDecimal(runUsd)))
+                .retrieve()
+                .toBodilessEntity();
+    }
+
+    private static void retry(String item) {
+        http.post().uri("/work-items/{id}/retry", item).retrieve().toBodilessEntity();
+    }
+
+    /** Ten input tokens at $4 and twenty output tokens at $20 per million. */
+    private static BigDecimal cost(int calls) {
+        return new BigDecimal("0.00044").multiply(BigDecimal.valueOf(calls));
+    }
+
+    /** One model call for a run, as its worker would make it. */
+    private static JsonNode complete(String runId) {
+        return completion(runId).retrieve().body(JsonNode.class);
+    }
+
+    private static int statusOfCompletion(String runId) {
+        return completion(runId).exchange((_, response) -> response.getStatusCode().value());
+    }
+
+    private static RestClient.RequestHeadersSpec<?> completion(String runId) {
+        return factory.client(Service.LLM_GATEWAY)
+                .requestInterceptor(factory.as(Service.WORKER, Service.LLM_GATEWAY))
+                .build()
+                .post()
+                .uri("/completions")
+                .body(Map.of(
+                        "runId", Map.of("value", runId),
+                        "system", "You are the Tester agent",
+                        "conversation", List.of(Map.of("user", "Answer without the control plane")),
+                        "tools", List.of(),
+                        "outputSchema", Map.of("type", "object")));
+    }
+
+    private static JsonNode usage(String item) {
+        return http.get().uri("/work-items/{id}/usage", item).retrieve().body(JsonNode.class);
+    }
+
+    /** The gateway reports each call a moment after its answer, or seconds later after an outage. */
+    private static JsonNode awaitCalls(String item, int calls) {
+        return await().atMost(Duration.ofSeconds(60))
+                .until(() -> usage(item), report -> report.path("total").path("calls").asInt() == calls);
     }
 
     @Test
     void theToolGatewayRefusesCallersWithoutARun() {
-        var status = RestClient.create(factory.url(Service.TOOL_GATEWAY))
+        var status = factory.client(Service.TOOL_GATEWAY)
+                .build()
                 .post()
                 .uri("/mcp")
                 .header("Authorization", "Bearer guess")
@@ -91,7 +701,7 @@ class DeliveryIT {
     @Test
     void invalidToolCallsAreFeedbackForTheAgent() {
         var item = submit("A clumsy agent");
-        awaitStatus(item, "DONE", 60);
+        awaitDone(item, 60);
 
         var calls = callsFor("A clumsy agent");
         assertThat(calls).hasSize(6);
@@ -101,12 +711,15 @@ class DeliveryIT {
     }
 
     @Test
-    void anUnknownRepositoryIsReportedToTheAgent() {
-        submit("Work on nothing", "missing");
+    void anUnknownRepositoryIsRejectedAtIntake() {
+        var status = http.post()
+                .uri("/intents")
+                .body(Map.of("repository", "missing", "text", "Work on nothing"))
+                .exchange((_, response) -> response.getStatusCode().value());
 
-        await().atMost(Duration.ofSeconds(30))
-                .until(() -> callsFor("Work on nothing").stream()
-                        .anyMatch(r -> r.toString().contains("Repository 'missing' is not configured")));
+        assertThat(status).isEqualTo(400);
+        assertThat(http.get().uri("/repositories").retrieve().body(String[].class)).containsExactlyInAnyOrder("demo", "pr");
+        assertThat(callsFor("Work on nothing")).isEmpty();
     }
 
     @Test
@@ -115,6 +728,26 @@ class DeliveryIT {
 
         assertThat(awaitStatus(item, "BLOCKED", 30).path("blockedReason").asString())
                 .isEqualTo("Stage 'implement' failed: Which service?");
+    }
+
+    @Test
+    void cancellingStopsAWorkingAgent() throws Exception {
+        var before = sandboxes();
+        claude.slow = true;
+        var item = submit("Cancel a working agent");
+        await().atMost(Duration.ofSeconds(20)).until(() -> callsFor("Cancel a working agent").size() == 2);
+        assertThat(sandboxes()).hasSize(before.size() + 1);
+
+        http.post().uri("/work-items/{id}/cancel", item).retrieve().toBodilessEntity();
+
+        awaitSandboxes(before);
+        // The worker renews its lease every second, and only then learns that the run was cancelled.
+        Thread.sleep(Duration.ofSeconds(5));
+        claude.slow = false;
+        Thread.sleep(Duration.ofSeconds(3));
+        assertThat(callsFor("Cancel a working agent")).hasSize(2);
+        awaitStatus(item, "CANCELLED", 1);
+        assertThat(attempts(List.of(item))).containsExactly(1);
     }
 
     @Test
@@ -129,7 +762,7 @@ class DeliveryIT {
         claude.slow = false;
         factory.start(Service.WORKER);
 
-        awaitStatus(item, "DONE", 60);
+        awaitDone(item, 60);
         assertThat(callsFor("Survive a killed worker")).hasSize(8);
         awaitSandboxes(before);
     }
@@ -146,7 +779,7 @@ class DeliveryIT {
         containers("rm", "--force", sandbox.getFirst());
         claude.slow = false;
 
-        awaitStatus(item, "DONE", 60);
+        awaitDone(item, 60);
         assertThat(callsFor("Survive a lost sandbox")).hasSize(8);
         awaitSandboxes(before);
     }
@@ -158,7 +791,38 @@ class DeliveryIT {
         await().atMost(Duration.ofSeconds(20)).until(() -> !callsFor("Wait for the model").isEmpty());
         claude.overloaded = false;
 
-        awaitStatus(item, "DONE", 60);
+        awaitDone(item, 60);
+    }
+
+    @Test
+    void anUnreachableToolGatewayOnlyDelaysTheWork() throws Exception {
+        factory.kill(Service.TOOL_GATEWAY);
+        // More than the worker performs at once (4), so that some wait in the queue.
+        var items = IntStream.range(0, 6)
+                .mapToObj(number -> submit("Wait for the tools " + number))
+                .toList();
+        // Five leases, long enough for a run that was given up to use all its attempts.
+        Thread.sleep(Duration.ofSeconds(15));
+        factory.start(Service.TOOL_GATEWAY);
+
+        // A worker may still be waiting up to 30 seconds before it tries the tool gateway again.
+        items.forEach(item -> awaitDone(item, 120));
+        assertThat(attempts(items)).hasSize(2 * items.size()).containsOnly(1);
+    }
+
+    /** The attempt of every run of the work items. */
+    private static List<Integer> attempts(List<String> items) throws SQLException {
+        try (var connection = factory.database();
+                var statement = connection.createStatement();
+                var rows = statement.executeQuery("select work_item_id::text, attempt from agent_execution.run")) {
+            var attempts = new ArrayList<Integer>();
+            while (rows.next()) {
+                if (items.contains(rows.getString(1))) {
+                    attempts.add(rows.getInt(2));
+                }
+            }
+            return attempts;
+        }
     }
 
     /** A run is recorded as finished before its sandbox is removed, so the removal can lag behind the status. */
@@ -184,13 +848,9 @@ class DeliveryIT {
     }
 
     private static String submit(String text) {
-        return submit(text, "demo");
-    }
-
-    private static String submit(String text, String repository) {
         return http.post()
                 .uri("/intents")
-                .body(Map.of("requester", "e2e", "repository", repository, "text", text))
+                .body(Map.of("repository", "demo", "text", text))
                 .retrieve()
                 .body(JsonNode.class)
                 .path("id")

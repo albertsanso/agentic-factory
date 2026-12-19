@@ -1,18 +1,21 @@
 # asf-agent-execution-rest-api
 
-HTTP side of the run interfaces, plus the patch download.
+HTTP side of the run interfaces, plus the patch download and the usage report.
 
 ## Contents
 
-- `RunController`: `/runs/claim`, lease, `succeeded`, `failed`
-- `RunAccessController`: `POST /run-grants`, workspace
-- `ChangesController`: `GET /work-items/{id}/changes` with `X-Base-Commit`
+- `RunController`: `/runs/claim`, lease, `succeeded`, `failed`, `defects-found`
+- `RunAccessController`: `POST /run-grants`, workspace, `POST /runs/{id}/attempts/{attempt}/start` (the change set that the attempt starts from, for the tool gateway only; 409 if the token is not that attempt's)
+- `ModelCallController`: `PUT /runs/{id}/model-calls/{callId}`
+- `ToolCallController`: `POST /runs/{id}/attempts/{attempt}/tool-calls`, `PUT .../tool-calls/{toolCallId}/outcome`
+- `UsageController`: `GET /work-items/{id}/usage`, which also shows the agent versions of the work item and of each run
+- `ChangesController`: `GET /work-items/{id}/changes` with `X-Base-Commit` and `X-Change-Digest`; change delivery pushes this same change
 - `Contract`: translates answers to the types in `api`
 
 ## Rules
 
 - Reaches the domain only by pushing commands and queries; translates its answers to the types in `api`.
-- A lost claim answers 409, nothing to do answers 204.
+- A lost claim answers 409, nothing to do answers 204, usage or a tool call of an unknown run 404, as does the outcome of an unknown call.
 - Tokens travel in the request body, never in the URL.
 - Change these paths together with `asf-agent-execution-client`.
 
