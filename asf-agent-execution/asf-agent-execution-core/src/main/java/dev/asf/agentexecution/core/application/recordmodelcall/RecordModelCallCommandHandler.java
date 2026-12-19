@@ -24,7 +24,7 @@ public class RecordModelCallCommandHandler extends DomainCommandHandler<RecordMo
             return DomainCommandResponse.failResponse("Unknown run " + command.runId());
         }
         calls.insertIfAbsent(ModelCall.createNew(
-                command.callId(), command.runId(), run.get().task(), command.answeredAt(), command.usages()));
+                command.callId(), command.runId(), run.get().task(), command.answeredAt(), command.usages(), command.redactions()));
         return DomainCommandResponse.successResponse(command.callId());
     }
 }

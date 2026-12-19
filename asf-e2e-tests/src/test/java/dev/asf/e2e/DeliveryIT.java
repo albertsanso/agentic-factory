@@ -107,6 +107,71 @@ class DeliveryIT {
                 .doesNotContain("greet", "hello", "A demo", "goodbye"));
     }
 
+    /** Invented, and assembled here, so that no scanner reports this repository. */
+    private static final String INVENTED_KEY = "AKIA" + "IOSFODNN7EXAMPLQ";
+
+    @Test
+    void agentsWorkOnAFileWithAKeyWithoutTheModelSeeingIt() throws Exception {
+        var repository = repositories.resolve("demo");
+        Files.writeString(repository.resolve(FakeClaude.SECRETS_FILE), "AWS_ACCESS_KEY_ID=" + INVENTED_KEY + "\n");
+        for (var command : List.of(
+                List.of("git", "add", "."),
+                List.of("git", "-c", "user.name=t", "-c", "user.email=t@localhost", "commit", "-qm", "secrets"))) {
+            assertThat(new ProcessBuilder(command).directory(repository.toFile()).start().waitFor()).isZero();
+        }
+        var item = submit("Redaction intent: add a region");
+
+        awaitDone(item, 90);
+
+        var calls = callsFor("Redaction intent");
+        assertThat(calls).hasSize(4);
+        assertThat(calls).allSatisfy(call -> assertThat(call.toString()).doesNotContain(INVENTED_KEY));
+        // The edit that quoted the placeholder found the line, and the file kept the key.
+        var patch = http.get().uri("/work-items/{id}/changes", item).retrieve().body(String.class);
+        assertThat(patch).contains("+REGION=eu").contains("AWS_ACCESS_KEY_ID=" + INVENTED_KEY);
+        assertThat(patch).doesNotContain("[redacted:");
+        var coder = calls.stream().filter(call -> !isTester(call)).toList();
+        assertThat(coder.getLast().path("messages").toString()).doesNotContain("old_text was not found");
+        // The report keeps the placeholder.
+        var report = coderReport(item);
+        assertThat(report).contains("[redacted:aws-access-key:").doesNotContain(INVENTED_KEY);
+        // The redaction is stored with the tool call whose result held the key, and not its value.
+        assertThat(redactions(item)).containsExactly("run_command aws-access-key");
+    }
+
+    private static String coderReport(String item) throws SQLException {
+        try (var connection = factory.database();
+                var statement = connection.prepareStatement("""
+                        select output from agent_execution.run
+                        where work_item_id = ?::uuid and agent_role = 'coder'""")) {
+            statement.setString(1, item);
+            try (var rows = statement.executeQuery()) {
+                assertThat(rows.next()).isTrue();
+                return rows.getString(1);
+            }
+        }
+    }
+
+    /** The tool and kind of each redaction of the work item. */
+    private static List<String> redactions(String item) throws SQLException {
+        try (var connection = factory.database();
+                var statement = connection.prepareStatement("""
+                        select t.tool || ' ' || d.kind
+                        from agent_execution.model_redaction d
+                        join agent_execution.run r on r.id = d.run_id
+                        join agent_execution.tool_call t on t.run_id = d.run_id and t.call_id = d.place
+                        where r.work_item_id = ?::uuid order by 1""")) {
+            statement.setString(1, item);
+            try (var rows = statement.executeQuery()) {
+                var found = new ArrayList<String>();
+                while (rows.next()) {
+                    found.add(rows.getString(1));
+                }
+                return found;
+            }
+        }
+    }
+
     @Test
     void aRoleWithALowLimitGetsAnErrorAndRunsNothingMore() throws Exception {
         var agents = agentsWithCoder(

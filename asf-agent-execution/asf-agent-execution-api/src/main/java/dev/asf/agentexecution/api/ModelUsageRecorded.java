@@ -14,5 +14,12 @@ public record ModelUsageRecorded(
         String stage,
         String agentRole,
         Instant answeredAt,
-        List<ModelCallUsage.Attempt> usages)
-        implements DomainEvent {}
+        List<ModelCallUsage.Attempt> usages,
+        List<ModelCallUsage.Redaction> redactions)
+        implements DomainEvent {
+
+    /** An event that was stored before redactions were recorded has none. */
+    public ModelUsageRecorded {
+        redactions = redactions == null ? List.of() : List.copyOf(redactions);
+    }
+}

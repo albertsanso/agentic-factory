@@ -49,6 +49,9 @@ public class ModelCallRepositoryJpa implements ModelCallRepository {
                     usage.outputTokens(),
                     usage.costUsd());
         }
+        for (var redaction : call.redactions()) {
+            helper.insertRedaction(call.runId().value(), redaction.place(), redaction.kind());
+        }
         call.getEvents().stream().map(ModelCallRepositoryJpa::published).forEach(outbox::append);
     }
 
@@ -114,6 +117,9 @@ public class ModelCallRepositoryJpa implements ModelCallRepository {
                                     usage.cacheReadTokens(),
                                     usage.outputTokens(),
                                     usage.costUsd()))
+                            .toList(),
+                    e.redactions().stream()
+                            .map(redaction -> new ModelCallUsage.Redaction(redaction.place(), redaction.kind()))
                             .toList());
             default -> throw new IllegalStateException("No published form of " + event.getClass());
         };

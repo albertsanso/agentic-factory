@@ -51,6 +51,20 @@ class UsageRecorderTest {
     }
 
     @Test
+    void reportsWhatWasRedactedAndNothingElse() {
+        var recorder = recorder(call -> true);
+
+        recorder.record(RUN, USAGE, List.of(new ModelCallUsage.Redaction("call-1", "github-token")));
+        recorder.record(RUN, USAGE);
+        recorder.close();
+
+        assertEquals(
+                List.of(new ModelCallUsage.Redaction("call-1", "github-token")),
+                delivered.getFirst().redactions());
+        assertEquals(List.of(), delivered.getLast().redactions());
+    }
+
+    @Test
     void repeatsAFailedDeliveryWithTheSameIdWithoutHoldingUpTheCaller() throws Exception {
         var failing = new CountDownLatch(3);
         var available = new CountDownLatch(1);

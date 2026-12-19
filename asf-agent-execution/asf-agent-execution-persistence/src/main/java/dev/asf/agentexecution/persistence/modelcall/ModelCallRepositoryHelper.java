@@ -35,6 +35,14 @@ interface ModelCallRepositoryHelper extends JpaRepository<ModelCallJPA, UUID> {
             long outputTokens,
             BigDecimal costUsd);
 
+    /** A repeated redaction, from a conversation that was sent again, leaves one row. */
+    @Modifying
+    @Query(nativeQuery = true, value = """
+            insert into agent_execution.model_redaction (run_id, place, kind)
+            values (:runId, :place, :kind)
+            on conflict do nothing""")
+    void insertRedaction(UUID runId, String place, String kind);
+
     @Query("""
             select new dev.asf.agentexecution.persistence.modelcall.CostRow(
                 sum(u.costUsd), count(u.callId) - count(u.costUsd))

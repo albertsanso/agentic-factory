@@ -17,6 +17,8 @@ asf:
   service-key-file: ${ASF_SERVICE_KEY_FILE:.asf/keys/llm-gateway.key}
   llm:
     max-output-tokens: ${ASF_LLM_MAX_OUTPUT_TOKENS:64000}
+    # Kinds of personal data to redact besides secrets, comma-separated: email, iban, payment-card. None by default.
+    redact-personal-data: ${ASF_LLM_REDACT_PERSONAL_DATA:}
     prices-file: ${ASF_MODEL_PRICES_FILE:config/model-prices.yaml}
   # Where budgets are checked and the usage of each model call is recorded.
   control-plane-url: ${ASF_CONTROL_PLANE_URL:http://localhost:8080}

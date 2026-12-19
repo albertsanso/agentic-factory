@@ -1,6 +1,7 @@
 package dev.asf.agentexecution.core.domain.event;
 
 import dev.asf.agentexecution.core.domain.model.ModelUsage;
+import dev.asf.agentexecution.core.domain.model.Redaction;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
 import java.time.Instant;
@@ -19,6 +20,7 @@ public class ModelUsageRecordedEvent extends DomainEvent {
     private final String agentRole;
     private final Instant answeredAt;
     private final List<ModelUsage> usages;
+    private final List<Redaction> redactions;
 
     private ModelUsageRecordedEvent(
             UUID callId,
@@ -27,7 +29,8 @@ public class ModelUsageRecordedEvent extends DomainEvent {
             String stage,
             String agentRole,
             Instant answeredAt,
-            List<ModelUsage> usages) {
+            List<ModelUsage> usages,
+            List<Redaction> redactions) {
         super(ZonedDateTime.now(), callId.toString());
         this.callId = callId;
         this.runId = runId;
@@ -36,6 +39,7 @@ public class ModelUsageRecordedEvent extends DomainEvent {
         this.agentRole = agentRole;
         this.answeredAt = answeredAt;
         this.usages = usages;
+        this.redactions = redactions;
     }
 
     public static ModelUsageRecordedEvent of(
@@ -45,8 +49,9 @@ public class ModelUsageRecordedEvent extends DomainEvent {
             String stage,
             String agentRole,
             Instant answeredAt,
-            List<ModelUsage> usages) {
-        return new ModelUsageRecordedEvent(callId, runId, workItemId, stage, agentRole, answeredAt, usages);
+            List<ModelUsage> usages,
+            List<Redaction> redactions) {
+        return new ModelUsageRecordedEvent(callId, runId, workItemId, stage, agentRole, answeredAt, usages, redactions);
     }
 
     public UUID callId() {
@@ -75,5 +80,9 @@ public class ModelUsageRecordedEvent extends DomainEvent {
 
     public List<ModelUsage> usages() {
         return usages;
+    }
+
+    public List<Redaction> redactions() {
+        return redactions;
     }
 }

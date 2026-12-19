@@ -15,6 +15,8 @@ The only route to a model, and the only process with model credentials.
 
 ## How it fits together
 
-Request path: `HttpLlmClient` (in the agent worker) → `CompletionController` → command bus → `CompleteConversationCommandHandler` → `AnthropicModelProvider` → Claude. Before the call, `RunAllowance` checks the budgets with the control plane (`BudgetGuard` of governance), and a run without budget is refused. The handler then gives the usage to `UsageRecorder`, which reports it to the control plane in the background (`UsageLedger` of agent execution), where it is stored with the run.
+Request path (before the model call the conversation is redacted, see below): `HttpLlmClient` (in the agent worker) → `CompletionController` → command bus → `CompleteConversationCommandHandler` → `AnthropicModelProvider` → Claude. Before the call, `RunAllowance` checks the budgets with the control plane (`BudgetGuard` of governance), and a run without budget is refused. The handler then gives the usage to `UsageRecorder`, which reports it to the control plane in the background (`UsageLedger` of agent execution), where it is stored with the run.
 
-Planned but not present yet: `-persistence` (for the cache), OpenAI adapter; redaction and caching of answers.
+Before the call, `Redactor` replaces secrets (and the personal data that the operator switched on) in the prompts and tool results with placeholders; the real values go back only into the arguments of the tool calls of the answer. Detection is by format and best effort.
+
+Planned but not present yet: `-persistence` (for the cache), OpenAI adapter; caching of answers.

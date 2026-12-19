@@ -4,6 +4,7 @@ import dev.asf.agentexecution.api.ModelCallUsage;
 import dev.asf.agentexecution.api.UsageLedger;
 import dev.asf.agentexecution.core.application.recordmodelcall.RecordModelCallCommand;
 import dev.asf.agentexecution.core.domain.model.ModelUsage;
+import dev.asf.agentexecution.core.domain.model.Redaction;
 import dev.asf.platform.kernel.RunId;
 import java.util.UUID;
 import org.albertsanso.commons.command.CommandBus;
@@ -37,7 +38,11 @@ public class ModelCallController {
                         usage.outputTokens(),
                         usage.costUsd()))
                 .toList();
-        var known = commands.push(new RecordModelCallCommand(callId, new RunId(id), call.answeredAt(), usages))
+        var redactions = call.redactions().stream()
+                .map(redaction -> new Redaction(redaction.place(), redaction.kind()))
+                .toList();
+        var known = commands.push(
+                        new RecordModelCallCommand(callId, new RunId(id), call.answeredAt(), usages, redactions))
                 .isSuccess();
         return ResponseEntity.status(known ? HttpStatus.NO_CONTENT : HttpStatus.NOT_FOUND).build();
     }

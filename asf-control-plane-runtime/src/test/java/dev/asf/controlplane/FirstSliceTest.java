@@ -34,6 +34,7 @@ import dev.asf.platform.kernel.RiskTier;
 import java.util.concurrent.ConcurrentHashMap;
 import dev.asf.agentexecution.api.DefectsFound;
 import dev.asf.agentexecution.api.ModelCallUsage;
+import dev.asf.agentexecution.api.ModelUsageRecorded;
 import dev.asf.agentexecution.api.RiskClaim;
 import dev.asf.agentexecution.api.RunAccess;
 import dev.asf.agentexecution.api.RunCosts;
@@ -1280,6 +1281,48 @@ class FirstSliceTest {
                             .single())
                     .isEqualTo(1);
         }
+    }
+
+    @Test
+    void storesTheRedactionsOfACallOnceAndPutsThemInItsEvent() throws Exception {
+        var id = submit("Redact");
+        var run = claim(id);
+        var key = new ModelCallUsage.Redaction("tool-1", "aws-access-key");
+        var email = new ModelCallUsage.Redaction("prompt", "email");
+        var first = new ModelCallUsage(
+                UUID.randomUUID(), run.runId(), Instant.now(), List.of(attempt("claude-opus-5-5", 1, "0.1")),
+                List.of(key, email));
+        // The conversation was sent again after a truncated answer: the same place and kind.
+        var again = new ModelCallUsage(
+                UUID.randomUUID(), run.runId(), Instant.now(), List.of(attempt("claude-opus-5-5", 1, "0.1")),
+                List.of(key));
+        // A report from a gateway that does not know redactions.
+        var old = call(run, attempt("claude-opus-5-5", 1, "0.1"));
+
+        assertThat(ledger.record(first)).isTrue();
+        assertThat(ledger.record(again)).isTrue();
+        assertThat(ledger.record(old)).isTrue();
+        // So that the lease of the run does not expire into the next test.
+        runs.finish(run.runId(), run.attempt(), new RunResult.Failed("stop here"));
+        awaitStatus(id, "BLOCKED");
+
+        assertThat(jdbc.sql("select place || ':' || kind from agent_execution.model_redaction "
+                                + "where run_id = ? order by place")
+                        .param(run.runId().value())
+                        .query(String.class)
+                        .list())
+                .containsExactly("prompt:email", "tool-1:aws-access-key");
+        var payload = jdbc.sql("select payload::text from platform.outbox "
+                        + "where type = 'ModelUsageRecorded' and payload ->> 'callId' = ?")
+                .param(first.callId().toString())
+                .query(String.class)
+                .single();
+        assertThat(payload).contains("tool-1", "aws-access-key", "email");
+        var mapper = new JsonMapper();
+        var withoutList = (tools.jackson.databind.node.ObjectNode) mapper.readTree(payload);
+        withoutList.remove("redactions");
+        assertThat(mapper.treeToValue(withoutList, ModelUsageRecorded.class).redactions())
+                .isEmpty();
     }
 
     @Test

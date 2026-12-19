@@ -65,6 +65,19 @@ class AgentTest {
     }
 
     @Test
+    void explainsPlaceholdersInTheRulesOfBothKindsOfReport() {
+        answers.add(completed("""
+                {"outcome": "done", "summary": "s", "output": "o"}"""));
+
+        perform(run("tester"));
+
+        var rules = requests.getFirst().system();
+        assertTrue(rules.contains("[redacted:"));
+        assertTrue(rules.contains("Use it\nunchanged"));
+        assertTrue(rules.contains("your tool calls get the real value"));
+    }
+
+    @Test
     void reportsTheRiskThatTheAgentRaises() {
         answers.add(completed("""
                 {"outcome": "done", "summary": "s", "output": "o", "risk_tier": 3,

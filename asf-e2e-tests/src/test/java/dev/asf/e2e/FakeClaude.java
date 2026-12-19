@@ -114,6 +114,9 @@ class FakeClaude implements AutoCloseable {
         if (task.contains("Pull request intent")) {
             return pullRequestRound(model, coder, task, step);
         }
+        if (task.contains("Redaction intent")) {
+            return redaction(model, coder, messages, step);
+        }
         if (task.contains("Documentation intent")) {
             return coder && step == 0
                     ? use(model, "write_file", Map.of("path", "docs/guide.md", "content", "How to use it\n"))
@@ -181,6 +184,29 @@ class FakeClaude implements AutoCloseable {
                     "content", "class Note { /* " + Integer.toHexString(task.hashCode()) + " */ }\n"));
         }
         return finish(model, "done", "Finished", "report of the " + (coder ? "coder" : "tester"));
+    }
+
+    static final String SECRETS_FILE = "secrets.env";
+    private static final Pattern PLACEHOLDER = Pattern.compile("\\[redacted:[a-z0-9-]+:[0-9a-f]{8}-[0-9]+]");
+
+    /**
+     * The Coder of the redaction test reads a file that holds a key, quotes the line of it that it sees, and
+     * adds a line after it; it reports the placeholder. The Tester only finishes.
+     */
+    private String redaction(String model, boolean coder, JsonNode messages, long step) {
+        if (!coder) {
+            return finish(model, "done", "Finished", "report of the tester");
+        }
+        if (step == 0) {
+            return use(model, "run_command", Map.of("command", "cat " + SECRETS_FILE));
+        }
+        var placeholder = PLACEHOLDER.matcher(messages.toString()).results().findFirst();
+        if (step == 1 && placeholder.isPresent()) {
+            var line = "AWS_ACCESS_KEY_ID=" + placeholder.get().group();
+            return use(model, "edit_file", Map.of(
+                    "path", SECRETS_FILE, "old_text", line, "new_text", line + "\nREGION=eu"));
+        }
+        return finish(model, "done", "Finished", "kept " + placeholder.map(m -> m.group()).orElse("nothing"));
     }
 
     /**

@@ -9,6 +9,7 @@ import dev.asf.agentexecution.core.domain.event.ModelUsageRecordedEvent;
 import dev.asf.agentexecution.core.domain.model.Cost;
 import dev.asf.agentexecution.core.domain.model.ModelCall;
 import dev.asf.agentexecution.core.domain.model.ModelUsage;
+import dev.asf.agentexecution.core.domain.model.Redaction;
 import dev.asf.agentexecution.core.domain.model.RiskClaim;
 import dev.asf.agentexecution.core.domain.model.Run;
 import dev.asf.agentexecution.core.domain.model.RunChanges;
@@ -69,9 +70,36 @@ class RecordModelCallCommandHandlerTest {
         assertEquals(List.of(), stored);
     }
 
+    @Test
+    void storesTheRedactionsOnceEachAndPutsThemInTheEvent() {
+        run = run(RunStatus.RUNNING);
+        var secret = new Redaction("call-1", "aws-access-key");
+        var prompt = new Redaction("prompt", "email");
+
+        new RecordModelCallCommandHandler(new Runs(), new Calls())
+                .handle(new RecordModelCallCommand(
+                        UUID.randomUUID(), RUN, Instant.EPOCH, List.of(USAGE), List.of(secret, prompt, secret)));
+
+        var call = stored.getFirst();
+        assertEquals(List.of(secret, prompt), call.redactions());
+        assertEquals(
+                List.of(secret, prompt),
+                ((ModelUsageRecordedEvent) call.getEvents().getFirst()).redactions());
+    }
+
+    @Test
+    void aCallWithoutRedactionsHasNone() {
+        run = run(RunStatus.RUNNING);
+
+        assertTrue(record(RUN));
+
+        assertEquals(List.of(), stored.getFirst().redactions());
+        assertEquals(List.of(), ((ModelUsageRecordedEvent) stored.getFirst().getEvents().getFirst()).redactions());
+    }
+
     private boolean record(RunId runId) {
         return new RecordModelCallCommandHandler(new Runs(), new Calls())
-                .handle(new RecordModelCallCommand(UUID.randomUUID(), runId, Instant.EPOCH, List.of(USAGE)))
+                .handle(new RecordModelCallCommand(UUID.randomUUID(), runId, Instant.EPOCH, List.of(USAGE), List.of()))
                 .isSuccess();
     }
 

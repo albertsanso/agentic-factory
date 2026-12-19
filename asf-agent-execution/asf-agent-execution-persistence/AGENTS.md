@@ -10,7 +10,7 @@ JPA implementation of `RunRepository`, `ModelCallRepository`, `ToolCallRepositor
 - `RunRepositoryJpa`: implements the port; translates recorded events to the records in `api` and appends them to the outbox
 - `RunJPA`, `RunJPAToRunMapper`, `RunToRunJPAMapper`: the row and its mapping
 - `RunRepositoryHelper`: Spring Data and native queries, used only here
-- Package `modelcall`: `ModelCallRepositoryJpa`, `ModelCallJPA`, `ModelUsageJPA` and their helper; the repository inserts a call only if its ID is new, reads the usage of a work item in one query, and adds up the cost of a run or work item in SQL
+- Package `modelcall` (also `model_redaction`, keyed by run, place and kind, so that a conversation sent again leaves one row): `ModelCallRepositoryJpa`, `ModelCallJPA`, `ModelUsageJPA` and their helper; the repository inserts a call only if its ID is new, reads the usage of a work item in one query, and adds up the cost of a run or work item in SQL
 - Package `toolcall`: `ToolCallRepositoryJpa`, `ToolCallJPA` and their helper; the results of calls are in a table of their own, without an entity
 
 ## Rules

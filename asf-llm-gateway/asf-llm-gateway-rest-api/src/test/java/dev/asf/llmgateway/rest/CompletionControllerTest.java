@@ -67,7 +67,8 @@ class CompletionControllerTest {
                     },
                     10,
                     usage,
-                    new RunAllowance(guard, usage))));
+                    new RunAllowance(guard, usage),
+                    new dev.asf.llmgateway.core.Redactor(java.util.Set.of()))));
         }
     }
 

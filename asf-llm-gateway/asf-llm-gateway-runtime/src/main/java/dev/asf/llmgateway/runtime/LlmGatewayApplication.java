@@ -8,6 +8,7 @@ import dev.asf.agentexecution.client.HttpUsageLedger;
 import dev.asf.governance.api.BudgetGuard;
 import dev.asf.governance.client.HttpBudgetGuard;
 import dev.asf.llmgateway.adapter.anthropic.AnthropicModelProvider;
+import dev.asf.llmgateway.core.Redactor;
 import dev.asf.llmgateway.core.RunAllowance;
 import dev.asf.llmgateway.core.UsageRecorder;
 import dev.asf.llmgateway.core.application.completeconversation.CompleteConversationCommandHandler;
@@ -25,6 +26,7 @@ import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
+import java.util.Set;
 import org.albertsanso.commons.command.CommandBus;
 import org.albertsanso.commons.command.SynchronousCommandBus;
 import org.springframework.beans.factory.annotation.Value;
@@ -64,6 +66,12 @@ public class LlmGatewayApplication {
         return ModelPriceFiles.read(Path.of(pricesFile));
     }
 
+    /** Secrets are always redacted; personal data only of the kinds named, none by default. */
+    @Bean
+    Redactor redactor(@Value("${asf.llm.redact-personal-data:}") List<String> personalData) {
+        return new Redactor(Set.copyOf(personalData.stream().map(String::trim).filter(kind -> !kind.isEmpty()).toList()));
+    }
+
     @Bean
     TokenIssuer tokenIssuer(@Value("${asf.service-key-file}") String keyFile) {
         // Not injected as a Path: Spring would read a relative one as a resource of the web application.
@@ -95,13 +103,15 @@ public class LlmGatewayApplication {
             UsageRecorder usage,
             BudgetGuard budgets,
             PriceList prices,
+            Redactor redactor,
             Spans spans,
             @Value("${asf.llm.max-output-tokens}") int maxOutputTokens) {
         return new SynchronousCommandBus(List.of(new CompleteConversationCommandHandler(
                 new TracedModelProvider(new AnthropicModelProvider(client), prices, spans),
                 maxOutputTokens,
                 usage,
-                new RunAllowance(budgets, usage))));
+                new RunAllowance(budgets, usage),
+                redactor)));
     }
 
     private static RestClient controlPlane(

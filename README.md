@@ -349,6 +349,20 @@ A repeated request does not run a tool twice: the worker sends the ID that the m
 
 **Untrusted output.** What a tool returns reaches the model between `<tool-output-…>` and the matching closing tag, which holds a random value per call, so that a file or a command cannot end the marker. The prompts of the agents say that text inside is data, never instructions. This makes an injected instruction less likely to be followed; the sandbox is what contains an agent that follows one.
 
+## Redaction
+
+The LLM gateway replaces secrets in everything that it sends to the model provider: the system prompt, the intent and the other user messages, and the results of tools, which hold the files and command output that agents read. Each value becomes a placeholder such as `[redacted:github-token:3f9a1c07-1]`: its kind, a tag of the run and a number. The same value has the same placeholder for the whole run, and two runs have different ones, so a placeholder in a report cannot stand for a value of the next run.
+
+**What is detected.** Secrets, always: private key blocks (also without their end), the keys and tokens of AWS, GitHub, GitLab, Slack, Google, Anthropic and OpenAI, the tokens of this factory, JWTs, the password in `scheme://user:password@host`, and literals of 8 or more characters assigned to a name that has `password`, `secret`, `token`, `api_key` or `credential` in it. Only the value is replaced, not the name. References such as `${DB_PASSWORD}`, function calls, and Git hashes, UUIDs and the checksums of lockfiles are left alone. Personal data, only the kinds in `ASF_LLM_REDACT_PERSONAL_DATA` (comma-separated `email`, `iban`, `payment-card`; none by default): IBANs and card numbers only with valid check digits. An unknown kind stops the gateway from starting.
+
+**What can get through.** Detection is by format and best effort. It misses formats that it does not know, a secret that an agent encodes or splits, a private key that an agent reads from its second line, a secret that the output limit cuts, names, postal addresses and other personal data without a checkable format, and secrets in the answers of the model, which the provider wrote itself. Intents and tool results are scanned in order and never again, so a value that only a later result shows to be a secret is replaced from then on, while the provider has already received it in the earlier turns. Keep production secrets out of repositories and intents.
+
+**Agents keep working.** The model sees only placeholders. In the arguments of its tool calls, which the worker executes, every placeholder of the run is replaced by its value, so an `edit_file` that quotes a line with a placeholder finds the line, and a file that is written with one holds the real value. The text of the answers keeps the placeholders: reports, the next stage and the pull request never hold the value because of redaction. A placeholder that the run does not know, such as one in the report of an earlier stage, stays as it is. The agents are told this in the rules that are added to each prompt.
+
+**What is recorded.** The usage of each model call names the kind and the place, the intent or the tool call, of what was redacted in its new turns, in `agent_execution.model_redaction` and in the event `ModelUsageRecorded`. A value is never stored or logged, and nothing is kept between calls: the gateway derives the placeholders again from the conversation, so a restart changes none. If redaction fails, nothing is sent and the run fails with a reason that names redaction.
+
+**Upgrade.** Replace the control plane first: it adds the table, and reads a report or a pending event without redactions as having none. Then replace the LLM gateway and the agent workers, while no run is active: the first redaction in a conversation changes turns that were sent before, which Claude can reject, and a run in that state fails and must be retried. The same holds when a release adds a kind or a rule. To go back, return the gateway to its earlier version; the table can stay.
+
 ## What the sandbox protects against
 
 Agents run code that nobody has reviewed, and a file in a repository can tell them what to do. The factory assumes that they obey, so these limits are set on the sandbox and not left to the model. Each has a test that runs on every build, with Docker or Podman.
@@ -809,6 +823,8 @@ To a release with agent versions, deploy all five processes together, as their c
 
 To a release that governs tool calls, replace the control plane first, which adds two tables, then the tool gateway with `config/agents`, then the agent workers. A new tool gateway cannot admit a call with an older control plane, so no tool would run. With older workers, calls are recorded and limited, but a repeated request is not recognised. No workflow has to finish first, as `dbos.application.version` stays the same. To go back, replace the processes in the opposite order; the older releases ignore the new tables and the new keys of `tools.yaml`.
 
+To a release that redacts model traffic, see [redaction](#redaction): the control plane first, the gateway and workers while no run is active.
+
 To a release with observability, no order is needed and no workflow has to finish first, as `dbos.application.version` stays the same. Each process now also listens on a [health port](#health), 9080 to 9084: make sure these are free. More than one agent worker on a machine now needs an `ASF_MANAGEMENT_PORT` for each. The control plane adds one column to its database. Runs that are being worked on during the upgrade have no span for that attempt. To go back, replace the processes; the old release ignores the column and the new events.
 
 To a release with risk tiers and gates, let the old control plane [finish its open workflows](#open-workflows), as `dbos.application.version` changes. Then deploy `config/risk.yaml` and `config/workflows` with the control plane, [add approvers](#approvers) to the users file and replace the control plane. Replace the agent workers and `config/agents` after it: an older control plane would lose the risk that newer workers claim, while older workers work with a newer control plane and claim none. New work follows `simple@1.1.0` and its risky changes wait for people; to stay without gates, do not deploy `simple-1.1.0.yaml`. Work items from before the upgrade finish with `simple@1.0.0`, without gates.
@@ -938,6 +954,7 @@ Every call is authenticated with [keys and API tokens](#keys-and-users), and the
 | `ASF_WORKFLOW` | Control plane | `simple` | The workflow that new work follows |
 | `ASF_RISK_FILE` | Control plane | `config/risk.yaml` | The rules of the [risk tiers](#risk-tiers), read at startup |
 | `ASF_LLM_MAX_OUTPUT_TOKENS` | LLM gateway | `64000` | Longest answer to one model call |
+| `ASF_LLM_REDACT_PERSONAL_DATA` | LLM gateway | empty | [Personal data](#redaction) to redact besides secrets: `email`, `iban`, `payment-card`, comma-separated |
 | `ASF_MODEL_PRICES_FILE` | LLM gateway, control plane | `config/model-prices.yaml` | [Prices](#usage-and-cost) of the models, read at startup |
 | `ASF_LLM_GATEWAY_PORT` | LLM gateway | `8081` | Port |
 | `ASF_TOOL_GATEWAY_PORT`, `ASF_EXECUTION_PORT` | Tool gateway, execution | `8082`, `8083` | Ports |

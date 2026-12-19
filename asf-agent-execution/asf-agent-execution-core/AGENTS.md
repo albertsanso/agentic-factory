@@ -9,7 +9,7 @@ The agent registry, and the `Run`, `ModelCall` and `ToolCall` aggregates with th
 - `PublishAgentVersionsCommand`, `FindRunModelQuery`: further ways in, each in its own `application.<use case>` package
 - `AgentVersionRepository`, `AgentPinRepository`: outbound ports, in package `domain.port`
 - `Run`, `RunStatus`: aggregate root that owns the lifecycle of a run
-- `ModelCall`: aggregate root for one answered model call, with a `ModelUsage` per model that attempted it
+- `ModelCall`: aggregate root for one answered model call, with a `ModelUsage` per model that attempted it and the `Redaction`s (place and kind, once each) of its new turns
 - `ModelUsageRecordedEvent`: recorded by `ModelCall`
 - `ToolCall`: aggregate root for one tool call of an attempt, without any content; records `ToolInvokedEvent` when it is denied or finishes
 - `RunStartedEvent`, `RunCompletedEvent`, `RunFailedEvent`, `DefectsFoundEvent`: recorded by `Run`; in package `domain.event`

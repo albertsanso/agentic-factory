@@ -19,12 +19,15 @@ public class ModelCall extends Entity {
     private final RunId runId;
     private final Instant answeredAt;
     private final List<ModelUsage> usages;
+    private final List<Redaction> redactions;
 
-    private ModelCall(UUID id, RunId runId, Instant answeredAt, List<ModelUsage> usages) {
+    private ModelCall(
+            UUID id, RunId runId, Instant answeredAt, List<ModelUsage> usages, List<Redaction> redactions) {
         this.id = Objects.requireNonNull(id, "id must not be null");
         this.runId = Objects.requireNonNull(runId, "runId must not be null");
         this.answeredAt = Objects.requireNonNull(answeredAt, "answeredAt must not be null");
         this.usages = List.copyOf(usages);
+        this.redactions = redactions.stream().distinct().toList();
         if (this.usages.isEmpty()) {
             throw new IllegalArgumentException("A model call needs the usage of at least one attempt");
         }
@@ -32,10 +35,22 @@ public class ModelCall extends Entity {
 
     /** A call that was just reported. {@code task} is that of its run. */
     public static ModelCall createNew(
-            UUID id, RunId runId, RunTask task, Instant answeredAt, List<ModelUsage> usages) {
-        var call = new ModelCall(id, runId, answeredAt, usages);
+            UUID id,
+            RunId runId,
+            RunTask task,
+            Instant answeredAt,
+            List<ModelUsage> usages,
+            List<Redaction> redactions) {
+        var call = new ModelCall(id, runId, answeredAt, usages, redactions);
         call.publishEvent(ModelUsageRecordedEvent.of(
-                id, runId, task.workItemId(), task.stage(), task.agentRole(), answeredAt, call.usages));
+                id,
+                runId,
+                task.workItemId(),
+                task.stage(),
+                task.agentRole(),
+                answeredAt,
+                call.usages,
+                call.redactions));
         return call;
     }
 
@@ -53,5 +68,10 @@ public class ModelCall extends Entity {
 
     public List<ModelUsage> usages() {
         return usages;
+    }
+
+    /** What was redacted from the turns that are new in this call, once for each place and kind. */
+    public List<Redaction> redactions() {
+        return redactions;
     }
 }

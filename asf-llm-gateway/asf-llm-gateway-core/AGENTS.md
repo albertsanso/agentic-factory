@@ -7,6 +7,7 @@ Sends a request to the model of its run, holds runs to their budgets, prices usa
 - Package `domain.model`: `Message`, `ModelAnswer`, `ModelPrice`, `ModelRequest`, `ModelRoute`, `OfferedTool`, `PriceList`, `RequestedTool`, `TokenUsage`, `ToolReply` (entities and value objects)
 - `CompleteConversationCommand` and its handler: the way in; the handler asks `RunAllowance` first, sends the call to the model that it names and records the usage of answers, also of those that broke off; in the `application.<use case>` package
 - `ModelRequest`, `ModelAnswer`, `Message`, `OfferedTool`, `RequestedTool`, `ToolReply`, `TokenUsage`, `ModelFailure`: values it carries
+- `Redactor` (with `RedactionRules`): replaces secrets, and the kinds of personal data that are switched on, in the system prompt, user messages and tool results with `[redacted:<kind>:<run tag>-<n>]`, and restores them in the arguments of tool calls; the handler uses it before the provider and after it
 - `RunAllowance`: asks `BudgetGuard` before each call and remembers what is left and the model and effort of the run, for when it cannot ask; `BudgetUsedUp` when nothing is
 - `PriceList`: cost of a `TokenUsage`, not rounded
 - `UsageRecorder`: logs and prices each call and reports it from its own thread until the ledger takes it
@@ -21,6 +22,10 @@ Sends a request to the model of its run, holds runs to their budgets, prices usa
 - Only the control plane declares a budget used up. While usage of a run waits or the control plane cannot be reached, a call goes on only within the remembered rest, and otherwise fails as one to try again.
 - Recording usage never holds up or fails an answer. Calls wait in memory; a retry repeats the call ID.
 - A log line has tokens and cost, never content.
+- Redaction is a pure function of the conversation, the run and the configuration; nothing is stored. Scan units in order and never look back: the redacted form of a conversation must stay a prefix of that of every longer one, or Claude can reject it and the prompt cache is lost. Answers (`turn`) are never touched; only the parsed `toolCalls` get the real values; `text` keeps placeholders.
+- A rule is a bounded pattern with a kind. Add one with values that must match and values that must not (`RedactionRulesTest`), and with the 60 KB hostile input test. A new rule changes the earlier turns of a run under way: deploy it when no run is active.
+- A failing redactor sends nothing: `ModelFailure`, not retryable, naming only the exception class.
+- Redactions (place and kind, never the value) go to the ledger with the usage, for the turns after the last answer.
 
 ## Dependencies
 
@@ -29,4 +34,4 @@ Sends a request to the model of its run, holds runs to their budgets, prices usa
 
 ## Tests
 
-`./mvnw test -pl asf-llm-gateway/asf-llm-gateway-core -am` (`PriceListTest`, `UsageRecorderTest`, `RunAllowanceTest`, `CompleteConversationCommandHandlerTest`).
+`./mvnw test -pl asf-llm-gateway/asf-llm-gateway-core -am` (`PriceListTest`, `RedactionRulesTest`, `RedactorTest`, `UsageRecorderTest`, `RunAllowanceTest`, `CompleteConversationCommandHandlerTest`).

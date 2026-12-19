@@ -67,11 +67,16 @@ public class UsageRecorder implements AutoCloseable {
 
     /** Returns what the call cost, as far as its models have a price. */
     public BigDecimal record(RunId runId, List<TokenUsage> usages) {
+        return record(runId, usages, List.of());
+    }
+
+    /** As above, and reports what was redacted from the new turns of the call. Never the values. */
+    public BigDecimal record(RunId runId, List<TokenUsage> usages, List<ModelCallUsage.Redaction> redactions) {
         var callId = UUID.randomUUID();
         var attempts = usages.stream().map(usage -> priced(runId, callId, usage)).toList();
         pending.incrementAndGet();
         waiting.merge(runId, 1, Integer::sum);
-        queue.add(Optional.of(new ModelCallUsage(callId, runId, clock.instant(), attempts)));
+        queue.add(Optional.of(new ModelCallUsage(callId, runId, clock.instant(), attempts, redactions)));
         return attempts.stream()
                 .map(ModelCallUsage.Attempt::costUsd)
                 .filter(Objects::nonNull)
