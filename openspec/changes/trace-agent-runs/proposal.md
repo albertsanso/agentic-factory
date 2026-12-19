@@ -25,8 +25,8 @@ None.
 - **Affected:** `asf-agent-execution` (steps of a run, new endpoints), `asf-agent-worker-core` (reports its steps), the web portal.
 - **Roadmap phase:** 3
 - **Depends on:** `add-web-portal`, `record-audit-trail`, `add-run-budgets`, `keep-agent-transcripts`
-- **Content:** prompts, answers and tool content come from transcripts (`keep-agent-transcripts`): only people who may see the work item's repository, and auditors, may read them, and they expire a configured time after the work item ends.
-- **Boundary:** `add-observability` shows operators where time goes, without content. This change shows reviewers the content of one run.
+- **Content:** prompts, answers and tool content come from transcripts (`keep-agent-transcripts`): only operators and auditors may read them, and they expire a configured time after the work item ends.
+- **Boundary:** `add-observability` shows operators where time goes, without content. This change shows the content of one run to those who may read its transcript.
 
 ## Open Questions
 
