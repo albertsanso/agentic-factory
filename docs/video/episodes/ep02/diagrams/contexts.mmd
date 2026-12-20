@@ -1,0 +1,20 @@
+%% The bounded contexts of the control plane and the orchestrator (AGENTS.md, "Module index").
+%% Rows are linked as subgraphs, not through their nodes, so that Mermaid keeps their own direction.
+flowchart TB
+  orchestrator["Orchestrator<br/>coordinates, owns no state"]
+  subgraph firstRow["In the first slice"]
+    direction LR
+    projectWorkflow["Project workflow<br/>workflow definitions"]
+    workManagement["Work management<br/>intents, work items"]
+    agentExecution["Agent execution<br/>runs, leases, tokens"]
+    projectWorkflow ~~~ workManagement ~~~ agentExecution
+  end
+  subgraph laterRow["Added later that week"]
+    direction LR
+    governance["Governance<br/>budgets, gates, audit"]
+    changeDelivery["Change delivery<br/>pull requests"]
+    knowledge["Knowledge<br/>artifacts"]
+    governance ~~~ changeDelivery ~~~ knowledge
+  end
+  orchestrator --> firstRow
+  firstRow ~~~ laterRow

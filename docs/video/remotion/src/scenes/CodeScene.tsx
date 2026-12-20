@@ -36,6 +36,9 @@ const tokenize = (line: string, inComment: boolean): { tokens: Token[]; inCommen
   return { tokens, inComment: false };
 };
 
+/** "module / File.java" for a Java source: the full path of a deep package does not fit on one line. */
+const shortPath = (file: string) => file.replace(/^(?:.*\/)?([^/]+)\/src\/(?:main|test)\/java\/.*\/([^/]+)$/, "$1 / $2");
+
 export const CodeScene = ({ segment, visual }: { segment: Segment; visual: Extract<Visual, { type: "code" }> }) => {
   const frame = useCurrentFrame();
   const state = revealAt(segment, frame);
@@ -47,7 +50,7 @@ export const CodeScene = ({ segment, visual }: { segment: Segment; visual: Extra
   return (
     <Stage style={{ display: "flex", flexDirection: "column" }}>
       <div style={{ display: "flex", justifyContent: "space-between", fontSize: 24, color: theme.muted, marginBottom: 14 }}>
-        <span style={{ fontFamily: theme.mono }}>{excerpt.file}</span>
+        <span style={{ fontFamily: theme.mono }}>{shortPath(excerpt.file)}</span>
         <span style={{ fontFamily: theme.mono }}>
           lines {excerpt.first}-{excerpt.last} @ {excerpt.commit.slice(0, 9)}
         </span>

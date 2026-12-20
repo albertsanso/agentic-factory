@@ -1,0 +1,22 @@
+%% A run from the queue to the collected diff
+%% (docs/requirements/project-structure-and-modules.md, "From a tool call to a diff").
+flowchart TB
+  subgraph workRow["One attempt"]
+    direction LR
+    queued["Run queued<br/>a row in a table"]
+    claimed["Claimed<br/>lease and run token"]
+    worker["Agent worker<br/>the agent loop"]
+    sandbox["Sandbox<br/>one per attempt"]
+    queued --> claimed
+    claimed --> worker
+    worker -- tool calls --> sandbox
+  end
+  subgraph endRow["The end of the run"]
+    direction LR
+    report["Worker reports<br/>success or defects"]
+    collect["Control plane<br/>collects the diff"]
+    completed["RunCompleted<br/>in the outbox"]
+    report --> collect
+    collect --> completed
+  end
+  workRow --> endRow

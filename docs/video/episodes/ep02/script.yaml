@@ -1,0 +1,472 @@
+# Episode 2. Written by Claude from the sources in sources.txt; needs a person's review before it is published.
+# Format: see the header of episodes/ep01/script.yaml.
+
+episode: ep02
+title: The first slice, inside
+subtitle: Modules, buses, the outbox, and a run from claim to diff
+
+segments:
+  - id: open
+    visual: { type: title }
+    turns:
+      - speaker: B
+        text: Last time you showed me the factory from the outside. Five processes, two agents, and a pull request at the end. Today I want to see inside.
+      - speaker: A
+        text: >-
+          Then let's open up the first slice. How the code is divided, how one request travels through it, and what
+          keeps the work moving when a process crashes halfway.
+
+  - id: slice
+    title: The first slice
+    visual:
+      type: card
+      heading: What the first slice had to prove
+      bullets:
+        - { id: loop, text: "One intent, two agents, one patch at the end" }
+        - { id: processes, text: "Five processes from the start, split by trust" }
+        - { id: durable, text: "Outbox and durable workflows from the start" }
+        - { id: missing, text: "No gates, no budgets, no pull requests yet" }
+    turns:
+      - speaker: B
+        text: What do you mean by a slice?
+      - speaker: A
+        text: >-
+          A thin path through the whole system. An intent goes in, a Coder and a Tester work on it in sandboxes, and a
+          Git patch comes out. Nothing in it is complete, but it runs from end to end.
+        show: [loop]
+        focus: [loop]
+        cites: [docs/requirements/project-structure-and-modules.md, AGENTS.md]
+      - speaker: A
+        text: >-
+          What we didn't leave out were the parts that are hard to add later. The split into processes by trust, and
+          the way state changes turn into work.
+        show: [processes, durable]
+        focus: [processes, durable]
+        cites: [AGENTS.md, class:OutboxRelay, class:DeliveryWorkflow]
+      - speaker: A
+        text: >-
+          Gates, budgets and pull requests came later that week. So today I'm showing you the code as it is now, but the
+          skeleton is the one from the first day.
+        show: [missing]
+        focus: [missing]
+        cites: [openspec/changes/archive, docs/requirements/project-structure-and-modules.md]
+
+  - id: contexts
+    title: Divided by meaning
+    visual: { type: diagram, src: diagrams/contexts.mmd }
+    turns:
+      - speaker: B
+        text: OK. I open the repository, and I see a long list of modules. Where do I start?
+      - speaker: A
+        text: >-
+          With the bounded contexts. Each one owns one part of the language, and the data that goes with it. Work
+          management owns intents and work items. Agent execution owns runs.
+        show: [workManagement, agentExecution]
+        focus: [workManagement, agentExecution]
+        cites: [asf-work-management/AGENTS.md, asf-agent-execution/AGENTS.md]
+      - speaker: A
+        text: >-
+          Project workflow owns the definitions: which stages there are, and which agent does each one. Those three were
+          there from the beginning.
+        show: [projectWorkflow, firstRow]
+        focus: [projectWorkflow]
+        cites: [AGENTS.md]
+      - speaker: A
+        text: >-
+          Governance, change delivery and knowledge joined later. Each context has its own database schema, and nobody
+          reads another context's tables. If you need something, you ask through its published interface.
+        show: [governance, changeDelivery, knowledge, laterRow]
+        focus: [governance, changeDelivery, knowledge]
+        cites: [AGENTS.md, docs/requirements/project-structure-and-modules.md]
+      - speaker: B
+        text: And who makes them work together?
+      - speaker: A
+        text: >-
+          The orchestrator. It tells the contexts what to do next, but it owns none of their state. It doesn't even have
+          a schema of its own.
+        show: [orchestrator]
+        focus: [orchestrator]
+        cites: [asf-orchestrator/AGENTS.md]
+
+  - id: roles
+    title: Inside one context
+    visual: { type: diagram, src: diagrams/roles.mmd }
+    turns:
+      - speaker: B
+        text: But each context is several modules again. Why?
+      - speaker: A
+        text: >-
+          Because the name of a module tells you what it may contain. Core is the domain: the rules, in plain Java. No
+          Spring, no database, no HTTP.
+        show: [core]
+        focus: [core]
+        cites: [docs/requirements/project-structure-and-modules.md]
+      - speaker: A
+        text: >-
+          The api module is the published contract: interfaces, events and simple records. That's all that other
+          contexts ever see.
+        show: [api, otherApi]
+        focus: [api, otherApi]
+        cites: [docs/requirements/project-structure-and-modules.md]
+      - speaker: A
+        text: >-
+          Around the core sit the adapters. One for HTTP, one for calls inside the same process, one for the database.
+          They depend on the core, and the core knows nothing about them.
+        show: [restApi, adapterApi, persistence]
+        focus: [restApi, adapterApi, persistence, core]
+        cites: [docs/requirements/project-structure-and-modules.md]
+      - speaker: A
+        text: >-
+          And a runtime is a process. It's the only place that sees everything, and that decides how the pieces are
+          connected.
+        show: [runtime]
+        focus: [runtime]
+        cites: [docs/requirements/project-structure-and-modules.md, AGENTS.md]
+      - speaker: B
+        text: Nice rules. And what happens in six months, when somebody is in a hurry and imports Spring into the core?
+        focus: [core]
+      - speaker: A
+        text: >-
+          The build fails. A Maven rule bans the frameworks from the core, api and kernel modules. That matters even more
+          here, because agents will write code in projects like this one, and a rule in the build doesn't depend on
+          anybody remembering it.
+        focus: [core, api]
+        cites: [AGENTS.md, pom.xml]
+
+  - id: buses
+    title: One way in
+    visual: { type: diagram, src: diagrams/buses.mmd }
+    turns:
+      - speaker: B
+        text: Let's follow a request. I send an intent. What happens first?
+      - speaker: A
+        text: >-
+          The controller doesn't call the domain directly. It creates a command, submit intent, and pushes it to the
+          command bus. The bus finds the one handler for that command.
+        show: [inCore, controller, bus, handler]
+        focus: [controller, bus, handler]
+        cites: [class:WorkItemController, class:SubmitIntentCommand]
+      - speaker: A
+        text: >-
+          The handler creates the work item. That's an aggregate: an object that protects its own rules, and that records
+          an event when something important happens to it.
+        show: [workItem]
+        focus: [handler, workItem]
+        cites: [class:SubmitIntentCommandHandler, class:WorkItem]
+      - speaker: A
+        text: >-
+          To store it, the handler uses a port, which is just an interface in the core. The persistence module implements
+          it, and saves the work item and its events in one transaction.
+        show: [toStorage, port, adapter, db]
+        focus: [port, adapter, db]
+        cites: [class:WorkItemRepository, class:WorkItemRepositoryJpa]
+      - speaker: B
+        text: Was it like this from the first commit?
+      - speaker: A
+        text: >-
+          No, and that's a good lesson. The first version had service classes, and the rules of a run lived in SQL. The
+          buses and the aggregates came the same morning, a few hours later.
+        cites: [.claude/skills/java-ddd-toolkit/SKILL.md, AGENTS.md]
+
+  - id: handler
+    title: A use case in plain Java
+    visual:
+      type: code
+      file: asf-work-management/asf-work-management-core/src/main/java/dev/asf/workmanagement/core/application/submitintent/SubmitIntentCommandHandler.java
+      lines: "26-45"
+    turns:
+      - speaker: B
+        text: Can I see that handler?
+      - speaker: A
+        text: >-
+          Here it is, and it's almost the whole use case. First it asks whether the repository exists. If it doesn't,
+          the intent is rejected at once, instead of failing later inside a run.
+        highlight: [33, 34]
+        cites: [class:SubmitIntentCommandHandler, change:validate-repository-on-intake]
+      - speaker: A
+        text: >-
+          Then it creates the intent and the work item. Look at the last argument: the work item gets the current version
+          of the workflow, and it keeps that version until it's finished.
+        highlight: [39, 40, 41]
+        cites: [class:SubmitIntentCommandHandler, AGENTS.md]
+      - speaker: A
+        text: >-
+          And it stores both. There's no annotation here, and no framework. You can test this with a few simple fakes.
+        highlight: [42, 43]
+        cites: [class:SubmitIntentCommandHandler]
+      - speaker: B
+        text: But nothing here starts an agent.
+      - speaker: A
+        text: Exactly. It only says what happened. Somebody else reacts to that.
+        cites: [class:WorkItem]
+
+  - id: outbox
+    title: "The outbox: state and event together"
+    visual:
+      type: code
+      file: asf-platform/asf-platform-messaging/src/main/java/dev/asf/platform/messaging/Outbox.java
+      lines: "43-61"
+    turns:
+      - speaker: B
+        text: So why not just send a message to a queue at that point?
+      - speaker: A
+        text: >-
+          Because then you have two systems that can disagree. If you save first and crash before you send, the work item
+          waits forever. If you send first and the save fails, an agent works on something that doesn't exist.
+        cites: [docs/requirements/project-structure-and-modules.md]
+      - speaker: A
+        text: >-
+          So the event is a row in a table, in the same database. And look at the word mandatory. You can't call this
+          method without an open transaction. The state and the event are saved together, or not at all.
+        highlight: [47, 48, 50, 51, 52]
+        cites: [asf-platform/asf-platform-messaging/src/main/java/dev/asf/platform/messaging/Outbox.java:47-61]
+
+  - id: relay
+    title: "The relay: delivered at least once"
+    visual:
+      type: code
+      file: asf-platform/asf-platform-messaging/src/main/java/dev/asf/platform/messaging/OutboxRelay.java
+      lines: "61-79"
+    turns:
+      - speaker: B
+        text: And who reads that table?
+      - speaker: A
+        text: >-
+          The outbox relay, about twice a second. It locks one event at a time, and skips the ones that another process
+          has already locked.
+        highlight: [63, 64]
+        cites:
+          - asf-platform/asf-platform-messaging/src/main/java/dev/asf/platform/messaging/OutboxRelay.java:61-75
+          - asf-control-plane-runtime/src/main/resources/application.yaml
+      - speaker: A
+        text: It gives the event to everyone who subscribed to that type, and then it marks the row as published.
+        highlight: [70, 71, 72, 73]
+        cites: [asf-platform/asf-platform-messaging/src/main/java/dev/asf/platform/messaging/OutboxRelay.java:61-75]
+      - speaker: B
+        text: And if it crashes between those two steps?
+      - speaker: A
+        text: >-
+          Then the event is delivered again. That's the deal: at least once, and in no guaranteed order. So everything
+          that receives an event has to handle seeing it twice.
+        highlight: [72, 73]
+        cites: [AGENTS.md]
+
+  - id: transition
+    title: One transition per event
+    visual: { type: diagram, src: diagrams/transition.mmd }
+    turns:
+      - speaker: B
+        text: So now the event arrives. What does it start?
+      - speaker: A
+        text: >-
+          A workflow. We use DBOS, a library that stores the progress of a workflow in Postgres. We already had Postgres,
+          so there's no extra server to run.
+        show: [startRow, event, relay, starter, workflow]
+        focus: [starter, workflow]
+        cites: [docs/requirements/project-structure-and-modules.md, class:WorkflowStarter]
+      - speaker: A
+        text: >-
+          The workflow asks the interpreter one question: this just happened, what comes next? For a new intent, the answer
+          is: start the first stage.
+        show: [stepRow, interpreter]
+        focus: [workflow, interpreter]
+        cites: [class:WorkflowInterpreter, class:DeliveryWorkflow]
+      - speaker: A
+        text: >-
+          So it does two things, each as a step. The work item enters the stage, and a run goes into the queue. Then the
+          workflow ends.
+        show: [stage, run]
+        focus: [workflow, stage, run]
+        cites: [class:DeliveryWorkflow]
+      - speaker: B
+        text: It ends? It doesn't wait for the agent?
+      - speaker: A
+        text: >-
+          No, and this is my favorite decision in the whole design. A run can take a long time, and an approval can take
+          days. So nothing ever waits inside a workflow. When the run is finished, that's a new event, and it starts a new
+          workflow.
+        show: [nextEvent]
+        focus: [run, nextEvent]
+        cites: [docs/requirements/project-structure-and-modules.md]
+      - speaker: A
+        text: >-
+          It saves memory, and it makes releases easy. A workflow belongs to the version of the code that started it. If it
+          only lives for seconds, it almost never has to survive a release.
+        focus: [workflow]
+        cites: [docs/requirements/project-structure-and-modules.md]
+
+  - id: interpreter
+    title: The decision is a pure function
+    visual:
+      type: code
+      file: asf-orchestrator/asf-orchestrator-core/src/main/java/dev/asf/orchestrator/core/WorkflowInterpreter.java
+      lines: "12-31"
+    turns:
+      - speaker: B
+        text: And the interpreter, is that an agent too?
+      - speaker: A
+        text: >-
+          No! That's the point. It's a pure function. A trigger goes in, an action comes out. No model, no database, and it
+          has never heard of DBOS.
+        highlight: [18, 19]
+        cites: [asf-orchestrator/asf-orchestrator-core/AGENTS.md, class:WorkflowInterpreter]
+      - speaker: A
+        text: >-
+          You can read the process right here. Started: begin the first stage. A stage succeeded: go on to the next one,
+          or open a gate. A stage failed: block the work item, and say why.
+        highlight: [20, 22, 24, 25]
+        cites: [class:WorkflowInterpreter]
+      - speaker: B
+        text: So the agents do the work, but they never decide what happens next.
+      - speaker: A
+        text: >-
+          They report a result, and plain code decides. It's a sealed type, too. Add a new kind of trigger, and the code
+          doesn't compile until you've said what to do with it.
+        highlight: [26, 27, 28, 29]
+        cites: [class:Trigger, class:WorkflowInterpreter]
+
+  - id: idempotent
+    title: Safe to repeat
+    visual:
+      type: code
+      file: asf-orchestrator/asf-orchestrator-dbos/src/main/java/dev/asf/orchestrator/dbos/WorkflowStarter.java
+      lines: "100-117"
+    turns:
+      - speaker: B
+        text: You said events can arrive twice. Doesn't that start two agents?
+      - speaker: A
+        text: >-
+          It would, without this little method. The ID of the event becomes the ID of the workflow. If the event comes
+          again, that workflow already exists, and nothing starts.
+        highlight: [113, 114, 115]
+        cites: [class:WorkflowStarter]
+      - speaker: A
+        text: >-
+          And the steps can repeat too, after a crash. So the same ID usually becomes the ID of the new run as well. Adding
+          that run to the queue a second time changes nothing.
+        highlight: [114]
+        cites: [asf-orchestrator/asf-orchestrator-dbos/AGENTS.md, class:RunRepositoryHelper]
+      - speaker: B
+        text: One ID, all the way from the event to the run. That's neat.
+
+  - id: run
+    title: A run, from claim to diff
+    visual: { type: diagram, src: diagrams/run.mmd }
+    turns:
+      - speaker: B
+        text: OK, so there's a run in the queue. Who picks it up?
+      - speaker: A
+        text: >-
+          An agent worker. The queue is simply a table in Postgres. The worker asks the control plane for work, and the
+          control plane gives it a run.
+        show: [workRow, queued, claimed]
+        focus: [queued, claimed]
+        cites: [asf-agent-execution/AGENTS.md, class:ClaimRunCommandHandler]
+      - speaker: A
+        text: >-
+          With the run come a lease and a token. The lease lasts a minute, and the worker keeps renewing it. The token
+          belongs to this one attempt, and the database only stores its hash.
+        focus: [claimed]
+        cites: [asf-control-plane-runtime/src/main/resources/application.yaml, docs/requirements/project-structure-and-modules.md]
+      - speaker: A
+        text: >-
+          Then the agent loop starts. The model asks for a tool, the tool runs in the sandbox, and the result goes back to
+          the model. The sandbox belongs to this attempt only.
+        show: [worker, sandbox]
+        focus: [worker, sandbox]
+        cites: [AGENTS.md, docs/requirements/project-structure-and-modules.md]
+      - speaker: B
+        text: And if the worker dies in the middle of that?
+      - speaker: A
+        text: >-
+          Nobody has to notice. The lease just runs out, and another worker can claim the run, with a new token and a
+          clean sandbox. After three lost attempts, the run fails.
+        focus: [claimed, queued]
+        cites: [AGENTS.md, class:ClaimRunCommandHandler]
+
+  - id: claim
+    title: The queue is one query
+    visual:
+      type: code
+      file: asf-agent-execution/asf-agent-execution-persistence/src/main/java/dev/asf/agentexecution/persistence/run/RunRepositoryHelper.java
+      lines: "34-52"
+    turns:
+      - speaker: B
+        text: A queue in a database table. Doesn't that get messy with many workers?
+      - speaker: A
+        text: >-
+          It's one query. Take the oldest run that's queued, or one whose lease has expired and that still has attempts
+          left.
+        highlight: [41, 42, 43]
+        cites: [asf-agent-execution/asf-agent-execution-persistence/src/main/java/dev/asf/agentexecution/persistence/run/RunRepositoryHelper.java:40-45]
+      - speaker: A
+        text: >-
+          And skip locked means that two workers never wait for the same row. Each one simply takes the next free run.
+        highlight: [44]
+        cites: [asf-agent-execution/asf-agent-execution-persistence/src/main/java/dev/asf/agentexecution/persistence/run/RunRepositoryHelper.java:40-45]
+
+  - id: collect
+    title: Don't trust the report
+    visual:
+      type: code
+      file: asf-agent-execution/asf-agent-execution-core/src/main/java/dev/asf/agentexecution/core/application/finishrun/FinishRunCommandHandler.java
+      lines: "101-116"
+    turns:
+      - speaker: B
+        text: So the agent says, I'm done. What then?
+      - speaker: A
+        text: >-
+          Then the control plane looks for itself. It goes to the sandbox and asks for the changes. What we store is what
+          really happened to the files, not what the agent says it did.
+        highlight: [105, 106, 107]
+        cites: [class:FinishRunCommandHandler, AGENTS.md]
+      - speaker: A
+        text: >-
+          If the sandbox is gone, we don't pretend. The run stays open, and in the end another attempt starts over. Once
+          the diff is stored, the sandbox is destroyed.
+        highlight: [108, 109, 110, 111, 112]
+        cites: [class:FinishRunCommandHandler]
+
+  - id: loop
+    title: The loop closes
+    visual: { type: diagram, src: diagrams/run.mmd }
+    turns:
+      - speaker: B
+        text: And that records the next event.
+        focus: [report, collect]
+      - speaker: A
+        text: >-
+          Run completed, in the outbox, in the same transaction as the run. The relay picks it up, a new workflow starts,
+          and this time the answer is: start the test stage.
+        focus: [collect, completed]
+        cites: [class:RunCompleted, class:RunRepositoryJpa, config/workflows/simple-1.1.0.yaml]
+
+  - id: close
+    title: What to remember
+    visual:
+      type: card
+      heading: Four ideas that carry the factory
+      bullets:
+        - { id: core, text: "The domain is plain Java, and the build protects it" }
+        - { id: together, text: "State and event are saved together, or not at all" }
+        - { id: one, text: "One event, one short workflow, one transition" }
+        - { id: verify, text: "Agents do the work; plain code decides and checks" }
+    turns:
+      - speaker: B
+        text: Let me try to sum it up. The domain is plain Java, and the build keeps it that way. State and events are saved together.
+        show: [core, together]
+        focus: [core, together]
+      - speaker: A
+        text: Each event starts one short workflow, which makes one transition and ends.
+        show: [one]
+        focus: [one]
+        cites: [AGENTS.md]
+      - speaker: B
+        text: And the agents do the work, but plain code decides, and checks what they did.
+        show: [verify]
+        focus: [verify]
+      - speaker: A
+        text: >-
+          That's it. It's a nice design, on paper. Next time, we run it for real, we start killing processes, and we find
+          out what we got wrong.
+        cites: [change:verify-on-real-environments, change:keep-attempts-when-tools-are-down]
