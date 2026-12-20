@@ -14,7 +14,7 @@ import java.util.concurrent.TimeoutException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/** Takes runs from the queue one at a time and keeps the lease alive while the agent works. */
+/** Takes runs from the queue one at a time and keeps the lease alive while the agent works and the result is reported. */
 public class RunWorker {
 
     private static final Logger log = LoggerFactory.getLogger(RunWorker.class);
@@ -23,11 +23,18 @@ public class RunWorker {
     private final RunQueue runs;
     private final Agent agent;
     private final ExecutorService executor;
+    private final Duration reportRetryDelay;
 
     public RunWorker(RunQueue runs, Agent agent, ExecutorService executor) {
+        this(runs, agent, executor, Duration.ofSeconds(1));
+    }
+
+    /** {@code reportRetryDelay} is the pause after the first failed try to report; it grows with each try. */
+    public RunWorker(RunQueue runs, Agent agent, ExecutorService executor, Duration reportRetryDelay) {
         this.runs = runs;
         this.agent = agent;
         this.executor = executor;
+        this.reportRetryDelay = reportRetryDelay;
     }
 
     /** Returns false if there was nothing to do. */
@@ -42,7 +49,7 @@ public class RunWorker {
         try {
             var result = awaitResult(run, work);
             if (result.isPresent()) {
-                report(run, result.get());
+                reportWhileRenewing(run, result.get());
             }
         } finally {
             work.cancel(true);
@@ -81,6 +88,34 @@ public class RunWorker {
         }
     }
 
+    /**
+     * The control plane collects the changes of the run while it answers the report, which can take longer than the
+     * lease. The claim is kept meanwhile, until the report is over, however it ends.
+     */
+    private void reportWhileRenewing(ClaimedRun run, RunResult result) throws InterruptedException {
+        var renewing = executor.submit(() -> renewWhileReporting(run));
+        try {
+            report(run, result);
+        } finally {
+            renewing.cancel(true);
+        }
+    }
+
+    /** A refused renewal ends this but not the report: the result is stored before the sandbox is removed. */
+    private void renewWhileReporting(ClaimedRun run) {
+        try {
+            while (true) {
+                Thread.sleep(run.lease().toMillis() / 3);
+                if (!stillOurs(run)) {
+                    log.info("Run {} attempt {}: claim ended while reporting", run.runId(), run.attempt());
+                    return;
+                }
+            }
+        } catch (InterruptedException _) {
+            // The report is over.
+        }
+    }
+
     /** Tries several times, because a lost result means paying for the whole run again. */
     private void report(ClaimedRun run, RunResult result) throws InterruptedException {
         for (int i = 1; ; i++) {
@@ -93,7 +128,7 @@ public class RunWorker {
                     throw e;
                 }
                 log.warn("Run {}: could not report the result, retrying: {}", run.runId(), e.getMessage());
-                Thread.sleep(Duration.ofSeconds(i));
+                Thread.sleep(reportRetryDelay.multipliedBy(i));
             }
         }
     }

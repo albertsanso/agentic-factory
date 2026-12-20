@@ -6,6 +6,7 @@ import com.sun.net.httpserver.HttpServer;
 import dev.asf.agentexecution.core.RunClaim;
 import dev.asf.agentexecution.core.application.cancelruns.CancelRunsCommand;
 import dev.asf.agentexecution.core.application.claimrun.ClaimRunCommand;
+import dev.asf.agentexecution.core.application.failexhaustedruns.FailExhaustedRunsCommand;
 import dev.asf.agentexecution.core.application.finishrun.FinishRunCommand;
 import dev.asf.agentexecution.core.application.openworkspace.OpenWorkspaceCommand;
 import dev.asf.agentexecution.core.application.requestrun.RequestRunCommand;
@@ -54,6 +55,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
             "asf.outbox.poll-interval=1h",
             "asf.run-lease=200ms",
             "asf.run-max-attempts=3",
+            "asf.exhausted-runs.sweep-interval=1h",
             "asf.workflows-dir=../config/workflows",
             "asf.agents-dir=../config/agents",
             "asf.risk-file=../config/risk.yaml"
@@ -199,8 +201,8 @@ class RunTracesTest {
             assertThat(claim().attempt()).isEqualTo(attempt);
             Thread.sleep(300);
         }
-        assertThat(commands.push(new ClaimRunCommand()).isSuccess()).isFalse();
-        commands.push(new ClaimRunCommand());
+        commands.push(new FailExhaustedRunsCommand());
+        commands.push(new FailExhaustedRunsCommand());
 
         var spans = spansOf(run);
         var whole = one(spans, "run");

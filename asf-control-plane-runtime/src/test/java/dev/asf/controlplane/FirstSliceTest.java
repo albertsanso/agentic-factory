@@ -138,7 +138,9 @@ import tools.jackson.databind.json.JsonMapper;
             // Checked by the tests themselves, which call the check at once.
             "asf.github.poll-interval=PT10M",
             // Pushed by the tests themselves, so that it does not hide what ending an attempt does.
-            "asf.tool-calls.sweep-interval=PT1H"
+            "asf.tool-calls.sweep-interval=PT1H",
+            // Fails the runs whose workers died: nothing else here claims after their last attempt.
+            "asf.exhausted-runs.sweep-interval=200ms"
         })
 class FirstSliceTest {
 
@@ -190,11 +192,28 @@ class FirstSliceTest {
 
     static volatile boolean executionDown;
 
+    /** How long the execution process takes to answer a request for the changes of a sandbox. */
+    static volatile long changesTakeMillis;
+
+    private static void sleepQuietly(long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
     /** What the sandbox of each run holds, by the run ID. */
     static final Map<String, String> PATCHES = new ConcurrentHashMap<>();
 
     /** The commit that the sandbox of a run was based on, by the run ID, when it is not the first commit. */
     static final Map<String, String> BASES = new ConcurrentHashMap<>();
+
+    /** The sandboxes that the execution process was asked to remove, as they are named in the request. */
+    /** The removal of a last attempt waits here until the latch is counted down. A test that holds it back sets a new one. */
+    static volatile java.util.concurrent.CountDownLatch REMOVAL_RELEASED = new java.util.concurrent.CountDownLatch(0);
+
+    static final java.util.Queue<String> DESTROYED = new java.util.concurrent.ConcurrentLinkedQueue<>();
 
     private static HttpServer execution() {
         try {
@@ -210,9 +229,19 @@ class FirstSliceTest {
                     if (path.equals("/repositories")) {
                         body = "[\"demo\",\"pr\"]".getBytes(StandardCharsets.UTF_8);
                     } else if (path.startsWith("/sandboxes/") && exchange.getRequestMethod().equals("DELETE")) {
+                        DESTROYED.add(path.substring("/sandboxes/".length()));
+                        try {
+                            // Only that of the last attempt: the claim of a later attempt removes the one before.
+                            if (path.endsWith("/2")) {
+                                REMOVAL_RELEASED.await(30, java.util.concurrent.TimeUnit.SECONDS);
+                            }
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                        }
                         exchange.sendResponseHeaders(204, -1);
                         return;
                     } else if (path.startsWith("/sandboxes/") && path.endsWith("/changes")) {
+                        sleepQuietly(changesTakeMillis);
                         var patch = PATCHES.get(path.split("/")[2]);
                         body = JsonMapper.shared().writeValueAsBytes(new ChangeSet(BASES.getOrDefault(path.split("/")[2], remote().base), patch));
                     } else {
@@ -2320,14 +2349,84 @@ class FirstSliceTest {
     @Test
     void blocksTheWorkItemWhenEveryAttemptDies() throws Exception {
         var id = submit("Kills its workers");
+        Object run = null;
         for (int attempt = 1; attempt <= 2; attempt++) {
-            assertThat(claim(id).attempt()).isEqualTo(attempt);
+            var claimed = claim(id);
+            assertThat(claimed.attempt()).isEqualTo(attempt);
+            run = claimed.runId();
             Thread.sleep(LEASE);
         }
 
-        assertThat(runs.claim()).isEmpty();
-
+        // No claim follows: the sweep fails the run, and removes the sandbox of its last attempt.
         assertThat(awaitStatus(id, "BLOCKED").blockedReason()).contains("stopped responding on all 2 attempts");
+        var last = run + "/2";
+        await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> assertThat(DESTROYED).contains(last));
+    }
+
+    @Test
+    void keepsTheLastAttemptWhileItsChangesAreCollected() throws Exception {
+        var id = submit("Collects slowly");
+        claim(id);
+        Thread.sleep(LEASE);
+        var last = claim(id);
+        assertThat(last.attempt()).isEqualTo(2);
+        PATCHES.put(last.runId().value().toString(), newFile("README.md"));
+        assertThat(access.openWorkspace(last.runId(), last.attempt())).isTrue();
+        // Three leases, while the worker, as RunWorker does, renews its claim.
+        changesTakeMillis = 3 * LEASE.toMillis();
+        try {
+            var reporting = CompletableFuture.runAsync(
+                    () -> runs.finish(last.runId(), last.attempt(), new RunResult.Succeeded("Slow", "done")));
+            var accepted = 0;
+            while (!reporting.isDone()) {
+                // Refused once the result is stored, which is before the sandbox is removed.
+                if (runs.renew(last.runId(), last.attempt())) {
+                    accepted++;
+                }
+                Thread.sleep(LEASE.toMillis() / 3);
+            }
+            reporting.get();
+            assertThat(accepted).isGreaterThanOrEqualTo(6);
+        } finally {
+            changesTakeMillis = 0;
+        }
+
+        assertThat(jdbc.sql("select status from agent_execution.run where id = ?")
+                        .param(last.runId().value())
+                        .query(String.class)
+                        .single())
+                .isEqualTo("SUCCEEDED");
+        var next = claim(id);
+        assertThat(next.runId()).isNotEqualTo(last.runId());
+        assertThat(next.task().stage()).isEqualTo("test");
+        runs.finish(next.runId(), next.attempt(), new RunResult.Failed("enough"));
+    }
+
+    @Test
+    void deliversEventsWhileTheRemovalOfASandboxHangs() throws Exception {
+        var release = new java.util.concurrent.CountDownLatch(1);
+        REMOVAL_RELEASED = release;
+        try {
+            var dying = submit("Hangs while it is removed");
+            Object run = null;
+            for (int attempt = 1; attempt <= 2; attempt++) {
+                run = claim(dying).runId();
+                Thread.sleep(LEASE);
+            }
+            var hanging = run + "/2";
+            await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> assertThat(DESTROYED).contains(hanging));
+
+            // The removal is still going on. Another work item gets as far as its first run.
+            var other = submit("Not held up");
+            var first = claim(other);
+            assertThat(first.task().stage()).isEqualTo("implement");
+            // So that no other test is given it.
+            runs.finish(first.runId(), first.attempt(), new RunResult.Failed("enough"));
+            assertThat(awaitStatus(dying, "BLOCKED").blockedReason()).contains("stopped responding on all 2 attempts");
+        } finally {
+            release.countDown();
+            REMOVAL_RELEASED = new java.util.concurrent.CountDownLatch(0);
+        }
     }
 
     @Test
