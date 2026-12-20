@@ -8,7 +8,6 @@ Phases are those of the [technical overview](../docs/requirements/initial/techni
 
 | Change | Unblocks | Waits for |
 | --- | --- | --- |
-| [package-deployment](changes/package-deployment/proposal.md) | 3 | nothing |
 | [compact-long-conversations](changes/compact-long-conversations/proposal.md) | 0 | nothing |
 | [control-sandbox-egress](changes/control-sandbox-egress/proposal.md) | 0 | nothing |
 | [enforce-package-rules](changes/enforce-package-rules/proposal.md) | 0 | nothing |
@@ -22,11 +21,11 @@ Phases are those of the [technical overview](../docs/requirements/initial/techni
 | [add-review-agents](changes/add-review-agents/proposal.md) | 3 | nothing |
 | [evaluate-agents](changes/evaluate-agents/proposal.md) | 3 | nothing |
 | [connect-external-mcp-tools](changes/connect-external-mcp-tools/proposal.md) | 1 | nothing |
-| [isolate-sandboxes-with-microvms](changes/isolate-sandboxes-with-microvms/proposal.md) | 1 | `package-deployment` |
+| [isolate-sandboxes-with-microvms](changes/isolate-sandboxes-with-microvms/proposal.md) | 1 | nothing |
 | [assist-on-pull-requests](changes/assist-on-pull-requests/proposal.md) | 0 | `add-review-agents` |
 | [build-context-packs](changes/build-context-packs/proposal.md) | 0 | nothing |
 | [provide-preview-environments](changes/provide-preview-environments/proposal.md) | 0 | `isolate-sandboxes-with-microvms` |
-| [replicate-control-plane](changes/replicate-control-plane/proposal.md) | 0 | `package-deployment` |
+| [replicate-control-plane](changes/replicate-control-plane/proposal.md) | 0 | nothing |
 
 ## Phase 3: Supervised delivery
 
