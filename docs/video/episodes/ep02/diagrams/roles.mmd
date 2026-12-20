@@ -1,0 +1,21 @@
+%% Module roles inside one context; arrows are dependencies
+%% (docs/requirements/project-structure-and-modules.md, "Dependency rules").
+flowchart LR
+  runtime["runtime<br/>Spring Boot, wiring"]
+  subgraph context["One bounded context"]
+    restApi["rest-api<br/>HTTP in"]
+    adapterApi["adapter-api<br/>calls in process"]
+    persistence["persistence<br/>database"]
+    core["core<br/>domain, plain Java"]
+    api["api<br/>published contract"]
+  end
+  otherApi["api of another context"]
+  runtime --> restApi
+  runtime --> adapterApi
+  runtime --> persistence
+  restApi --> core
+  adapterApi --> core
+  adapterApi --> api
+  persistence --> core
+  persistence --> api
+  core --> otherApi

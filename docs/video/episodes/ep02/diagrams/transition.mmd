@@ -1,0 +1,23 @@
+%% One transition per event (docs/requirements/project-structure-and-modules.md, "Orchestrator design").
+flowchart TB
+  subgraph startRow["An event starts a workflow"]
+    direction LR
+    event["Outbox event<br/>IntentReceived"]
+    relay["OutboxRelay"]
+    starter["WorkflowStarter<br/>workflow ID = event ID"]
+    workflow["DeliveryWorkflow<br/>one transition"]
+    event --> relay
+    relay --> starter
+    starter --> workflow
+  end
+  subgraph stepRow["What the workflow does, then it ends"]
+    direction LR
+    interpreter["WorkflowInterpreter<br/>what comes next?"]
+    stage["Work item<br/>enters the stage"]
+    run["Run<br/>is queued"]
+    nextEvent["Next event<br/>RunCompleted"]
+    interpreter --> stage
+    stage --> run
+    run -. later .-> nextEvent
+  end
+  startRow --> stepRow

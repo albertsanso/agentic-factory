@@ -1,0 +1,21 @@
+%% The way of one command: SubmitIntentCommand. Two rows, linked as subgraphs.
+flowchart TB
+  subgraph inCore["Into the domain"]
+    direction LR
+    controller["WorkItemController<br/>POST /intents"]
+    bus["Command bus"]
+    handler["SubmitIntent<br/>CommandHandler"]
+    workItem["WorkItem<br/>records events"]
+    controller -- command --> bus
+    bus --> handler
+    handler --> workItem
+  end
+  subgraph toStorage["Into storage"]
+    direction LR
+    port["WorkItemRepository<br/>port in core"]
+    adapter["WorkItemRepositoryJpa<br/>in persistence"]
+    db[("PostgreSQL<br/>work item + outbox")]
+    port -- implemented by --> adapter
+    adapter -- one transaction --> db
+  end
+  inCore -- the handler stores it --> toStorage
