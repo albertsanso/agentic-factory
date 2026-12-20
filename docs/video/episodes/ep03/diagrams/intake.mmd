@@ -1,0 +1,21 @@
+%% validate-repository-on-intake (proposal.md and design.md).
+flowchart TB
+  subgraph beforeRow["Before"]
+    direction LR
+    typo["Intent with a typo<br/>in the repository"]
+    accepted["Accepted"]
+    modelCalls["Paid<br/>model calls"]
+    late["First tool call<br/>no such repository"]
+    typo --> accepted
+    accepted --> modelCalls
+    modelCalls --> late
+  end
+  subgraph afterRow["After"]
+    direction LR
+    intent["Intent"]
+    ask["Control plane asks the<br/>execution process"]
+    answer["Unknown: 400, at once<br/>Unreachable: 503"]
+    intent --> ask
+    ask --> answer
+  end
+  beforeRow ~~~ afterRow

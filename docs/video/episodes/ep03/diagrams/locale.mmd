@@ -1,0 +1,19 @@
+%% preserve-non-ascii-sandbox-commands (proposal.md, "Why").
+flowchart TB
+  subgraph wayRow["A command on its way to the sandbox"]
+    direction LR
+    agent["Agent<br/>writes ünï"]
+    execution["Execution process<br/>Java, no UTF-8 locale"]
+    sandbox["Sandbox<br/>receives ?n?"]
+    agent --> execution
+    execution --> sandbox
+  end
+  subgraph effectRow["And then"]
+    direction LR
+    succeeds["The command can<br/>still succeed"]
+    wildcard["In a shell, ? matches<br/>any character"]
+    otherFile["It can act on<br/>another file"]
+    succeeds --> wildcard
+    wildcard --> otherFile
+  end
+  wayRow --> effectRow

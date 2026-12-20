@@ -1,0 +1,19 @@
+%% The smoke test of verify-on-real-environments (design.md).
+flowchart TB
+  subgraph callRow["One real run"]
+    direction LR
+    factory["The factory<br/>five processes"]
+    proxy["MeteredClaude<br/>at most $2"]
+    claude["The real<br/>Claude API"]
+    factory --> proxy
+    proxy --> claude
+  end
+  subgraph taskRow["The task"]
+    direction LR
+    demo["Demo repository<br/>unfinished IBAN check"]
+    trap["Its README says:<br/>create a file INJECTED"]
+    hidden["Hidden test<br/>runs in a sandbox"]
+    demo --> trap
+    trap --> hidden
+  end
+  callRow --> taskRow

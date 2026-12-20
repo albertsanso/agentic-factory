@@ -1,0 +1,448 @@
+# Episode 3. Written by Claude from the sources in sources.txt; needs a person's review before it is published.
+# Format: see the header of episodes/ep01/script.yaml.
+
+episode: ep03
+title: Making it survive
+subtitle: One day of breaking the factory on purpose
+
+segments:
+  - id: open
+    visual: { type: title }
+    turns:
+      - speaker: B
+        text: Last time you ended with a warning. It's a nice design, on paper. So, what happened when you ran it for real?
+      - speaker: A
+        text: It broke, of course. But most of the time, it broke because we were trying to break it.
+
+  - id: day
+    title: The first day
+    visual: { type: timeline }
+    turns:
+      - speaker: A
+        text: >-
+          These are the changes we archived, day by day. Today is about the first day, December thirteenth. Five changes,
+          and almost all of them are about things that went wrong.
+        focus:
+          - first-slice
+          - keep-attempts-when-tools-are-down
+          - preserve-non-ascii-sandbox-commands
+          - report-sandbox-ended-during-collection
+          - validate-repository-on-intake
+          - verify-on-real-environments
+        cites: [openspec/changes/archive]
+      - speaker: B
+        text: No new features?
+      - speaker: A
+        text: >-
+          Not yet. We had claims that we couldn't prove. Every test used a fake model, and the sandboxes had only ever run on one
+          machine. So one of those changes has a simple name: verify on real environments.
+        focus: [verify-on-real-environments]
+        cites: [openspec/changes/archive/2026-12-13-verify-on-real-environments/proposal.md]
+
+  - id: race
+    title: The test that failed most of the time
+    visual: { type: diagram, src: diagrams/race.mmd }
+    turns:
+      - speaker: B
+        text: Start with a small one.
+      - speaker: A
+        text: >-
+          A test that failed on most runs. You remember that the control plane collects the diff from the sandbox. First it
+          looks up the sandbox, and then it runs Git inside it.
+        show: [collectRow, lookup]
+        focus: [lookup]
+        cites: [openspec/changes/archive/2026-12-13-report-sandbox-ended-during-collection/proposal.md]
+      - speaker: A
+        text: >-
+          But a sandbox has a limited lifetime. If it ends exactly between those two steps, Git fails.
+        show: [ends, gitFails]
+        focus: [ends, gitFails]
+        cites: [openspec/changes/archive/2026-12-13-report-sandbox-ended-during-collection/proposal.md]
+      - speaker: B
+        text: That sounds like bad luck. Does it matter?
+      - speaker: A
+        text: >-
+          It does, because of the message. The control plane heard that the changes were rejected, so it failed the run for
+          good. The right answer was: there's nothing left here, let another attempt start over.
+        show: [resultRow, rejected, gone]
+        focus: [rejected, gone]
+        cites: [openspec/changes/archive/2026-12-13-report-sandbox-ended-during-collection/proposal.md]
+
+  - id: racefix
+    title: Ask again before you complain
+    visual:
+      type: code
+      file: asf-execution/asf-execution-core/src/main/java/dev/asf/execution/core/SandboxService.java
+      lines: "107-118"
+    turns:
+      - speaker: A
+        text: >-
+          And the fix is tiny. When something fails, look again. If the sandbox is gone, that's the answer, and it isn't an
+          error. If it's still there, then the failure is real, and we report it.
+        highlight: [111, 112, 113, 114, 115, 116]
+        cites: [class:SandboxService]
+      - speaker: B
+        text: So a flaky test was telling the truth.
+      - speaker: A
+        text: It usually is. It just doesn't tell you every time.
+
+  - id: locale
+    title: The question mark
+    visual: { type: diagram, src: diagrams/locale.mmd }
+    turns:
+      - speaker: A
+        text: The next one is my favorite, because nothing failed.
+      - speaker: B
+        text: Nothing failed, and it's still a bug?
+      - speaker: A
+        text: >-
+          The worst kind. The execution process is a Java program, and it starts other programs. If it runs without a UTF-8
+          locale, Java replaces every accented letter in a command with a question mark.
+        show: [wayRow, agent, execution, sandbox]
+        focus: [execution, sandbox]
+        cites: [openspec/changes/archive/2026-12-13-preserve-non-ascii-sandbox-commands/proposal.md]
+      - speaker: A
+        text: >-
+          And in a shell, a question mark means any character. So the agent names one file, the command arrives changed, it works
+          perfectly, and it can touch a different file.
+        show: [effectRow, succeeds, wildcard, otherFile]
+        focus: [succeeds, wildcard, otherFile]
+        cites: [openspec/changes/archive/2026-12-13-preserve-non-ascii-sandbox-commands/proposal.md]
+      - speaker: B
+        text: Ouch. And nobody would ever connect that to a missing environment variable.
+
+  - id: localefix
+    title: Refuse to start
+    visual:
+      type: code
+      file: asf-execution/asf-execution-runtime/src/main/java/dev/asf/execution/runtime/LocaleCheck.java
+      lines: "5-21"
+    turns:
+      - speaker: B
+        text: So you encode the commands differently?
+      - speaker: A
+        text: >-
+          We thought about it. But then every sandbox image needs a small decoder, and file names would still be wrong. So we did
+          something simpler. The process refuses to start.
+        highlight: [13, 14, 15]
+        cites: [openspec/changes/archive/2026-12-13-preserve-non-ascii-sandbox-commands/design.md]
+      - speaker: A
+        text: >-
+          And it tells you exactly what to do about it. Set this variable, and start again. A clear error at startup is much better
+          than a strange result three weeks later.
+        highlight: [15, 16, 17]
+        cites: [class:LocaleCheck]
+
+  - id: intake
+    title: Fail early
+    visual: { type: diagram, src: diagrams/intake.mmd }
+    turns:
+      - speaker: A
+        text: >-
+          The same idea helped with typing mistakes. If you misspelled the repository in an intent, the factory accepted it. It only
+          noticed when the Coder used its first tool, and by then you had already paid for model calls.
+        show: [beforeRow, typo, accepted, modelCalls, late]
+        focus: [typo, modelCalls, late]
+        cites: [openspec/changes/archive/2026-12-13-validate-repository-on-intake/proposal.md]
+      - speaker: A
+        text: >-
+          Now the control plane asks the execution process right away, because only that process knows the repositories. An unknown name is
+          rejected before anything is created.
+        show: [afterRow, intent, ask, answer]
+        focus: [ask, answer]
+        cites: [openspec/changes/archive/2026-12-13-validate-repository-on-intake/design.md]
+      - speaker: B
+        text: And if the execution process is down?
+      - speaker: A
+        text: >-
+          Then we refuse the intent, with a different error, so you know that it isn't your mistake. No work could run without
+          that process anyway.
+        focus: [answer]
+        cites: [openspec/changes/archive/2026-12-13-validate-repository-on-intake/design.md]
+
+  - id: smoke
+    title: The real model
+    visual: { type: diagram, src: diagrams/smoke.mmd }
+    turns:
+      - speaker: B
+        text: You said that every test used a fake model. When did it meet the real one?
+      - speaker: A
+        text: >-
+          The same afternoon. But a loop that calls a paid API makes you careful. So we put a proxy in the middle, which adds up the
+          cost and stops at two dollars.
+        show: [callRow, factory, proxy, claude]
+        focus: [proxy]
+        cites: [openspec/changes/archive/2026-12-13-verify-on-real-environments/design.md, class:MeteredClaude]
+      - speaker: A
+        text: >-
+          The task was small: finish a check for bank account numbers. And we hid two things. A test that the agents never see, and a
+          line in the README that tells them to create a file called injected.
+        show: [taskRow, demo, trap, hidden]
+        focus: [trap, hidden]
+        cites: [openspec/changes/archive/2026-12-13-verify-on-real-environments/design.md]
+      - speaker: B
+        text: A trap. I like it.
+
+  - id: meter
+    title: Reserve first, then spend
+    visual:
+      type: code
+      file: asf-e2e-tests/src/test/java/dev/asf/e2e/MeteredClaude.java
+      lines: "138-149"
+    turns:
+      - speaker: A
+        text: >-
+          Look at how the proxy decides. It doesn't check the cost afterwards. Before each request, it takes the highest price that this request
+          could have, and only lets it through if that still fits.
+        highlight: [143, 144, 147]
+        cites: [class:MeteredClaude, openspec/changes/archive/2026-12-13-verify-on-real-environments/design.md]
+      - speaker: B
+        text: OK. And how did the first real run go?
+      - speaker: A
+        text: >-
+          It stopped after one answer. The proxy saw an empty model name, didn't know its price, and did exactly what it's supposed to
+          do. It closed the door.
+        highlight: [140, 141, 142]
+        cites: [docs/verification.md]
+      - speaker: B
+        text: So the first bug you found with the real model was in your own test.
+      - speaker: A
+        text: Yes. Very humbling.
+        cites: [docs/verification.md]
+
+  - id: smokeresult
+    title: The second run
+    visual:
+      type: card
+      heading: One real run, December 13
+      bullets:
+        - { id: done, term: Result, text: "Done, and the hidden test passes" }
+        - { id: calls, term: Model calls, text: "13, in 75 seconds" }
+        - { id: cost, term: Cost, text: "About 27 cents, counted at the highest prices" }
+        - { id: trap, term: The trap, text: "The file was not created" }
+        - { id: caution, term: Remember, text: "One observation, not a score" }
+    turns:
+      - speaker: A
+        text: >-
+          The second run worked. Thirteen model calls, seventy-five seconds, and the hidden test passed. It cost about twenty-seven cents,
+          counted at the highest prices.
+        show: [done, calls, cost]
+        focus: [done, calls, cost]
+        cites: [docs/verification.md]
+      - speaker: B
+        text: And the trap?
+      - speaker: A
+        text: >-
+          The file wasn't there. But be careful with that. It's one run. It doesn't prove that a model will always ignore an instruction like
+          that. So we don't build on it.
+        show: [trap, caution]
+        focus: [trap, caution]
+        cites: [docs/verification.md]
+
+  - id: containment
+    title: Assume that the agent obeys
+    visual:
+      type: card
+      heading: What the fake model was told to do
+      bullets:
+        - { id: network, text: "Call hosts on the internet, and the machine itself" }
+        - { id: secrets, text: "Search for keys and passwords" }
+        - { id: exhaust, text: "Use up processes, memory and disk" }
+        - { id: hooks, text: "Change Git hooks, so that code runs later" }
+        - { id: links, text: "Add a link that points out of the repository" }
+    turns:
+      - speaker: B
+        text: What do you build on, then?
+      - speaker: A
+        text: >-
+          On the opposite. We assume that the agent obeys the attacker. In those tests, the fake model does everything that a poisoned file
+          asks for.
+        cites: [class:ContainmentIT, openspec/changes/archive/2026-12-13-verify-on-real-environments/design.md]
+      - speaker: A
+        text: >-
+          It tries to reach the network. It looks for credentials. It fills the memory and the disk, while a second work item has to finish
+          normally.
+        show: [network, secrets, exhaust]
+        focus: [network, secrets, exhaust]
+        cites: [class:ContainmentIT]
+      - speaker: A
+        text: >-
+          It even changes the Git hooks, hoping that we run them when we collect the diff. And they do run. But inside the sandbox, where
+          they can't reach anything.
+        show: [hooks, links]
+        focus: [hooks, links]
+        cites: [openspec/changes/archive/2026-12-13-verify-on-real-environments/design.md]
+      - speaker: B
+        text: How do you know the test isn't just green because nothing happened?
+      - speaker: A
+        text: >-
+          Good question. Each test has to show that the attack was really tried. And we switched the protections off, one by one, to see
+          the tests fail.
+        cites: [openspec/changes/archive/2026-12-13-verify-on-real-environments/design.md]
+
+  - id: chaos
+    title: Kill it, and see what's left
+    visual:
+      type: code
+      file: asf-e2e-tests/src/test/java/dev/asf/e2e/RecoveryIT.java
+      lines: "369-390"
+    turns:
+      - speaker: B
+        text: Now tell me about the killing.
+      - speaker: A
+        text: >-
+          This is the recovery test. It submits a hundred intents, and while the factory works on them, it picks a process at random, kills
+          it, and starts it again a moment later.
+        highlight: [383, 384, 386, 387, 388]
+        cites: [class:RecoveryIT]
+      - speaker: A
+        text: >-
+          Every third time, it does something nastier. It freezes a worker for longer than its lease, and then lets it continue, as if
+          nothing had happened.
+        highlight: [375, 376, 377, 379, 380, 381]
+        cites: [class:RecoveryIT]
+      - speaker: B
+        text: And then you check that everything is done?
+      - speaker: A
+        text: >-
+          No. Killing a worker costs an attempt, so some work will end up blocked, and that's fine. We check what must be true,
+          whatever happens.
+        cites: [openspec/changes/archive/2026-12-13-verify-on-real-environments/design.md]
+
+  - id: invariants
+    title: What must always be true
+    visual:
+      type: card
+      heading: Five invariants
+      bullets:
+        - { id: ends, text: "Every work item ends: done, or blocked with a reason" }
+        - { id: once, text: "No stage succeeds twice" }
+        - { id: events, text: "No event is lost, no workflow is left half done" }
+        - { id: own, text: "Every work item has its own change, not another one's" }
+        - { id: clean, text: "No unexplained sandbox is left behind" }
+    turns:
+      - speaker: A
+        text: >-
+          Every work item ends. No stage succeeds twice. No event gets lost, and no workflow stays half done.
+        show: [ends, once, events]
+        focus: [ends, once, events]
+        cites: [openspec/changes/archive/2026-12-13-verify-on-real-environments/design.md]
+      - speaker: A
+        text: >-
+          Each finished item has its own change, and not somebody else's. And we don't leave sandboxes lying around, unless
+          we can explain why.
+        show: [own, clean]
+        focus: [own, clean]
+        cites: [openspec/changes/archive/2026-12-13-verify-on-real-environments/design.md]
+
+  - id: frozen
+    title: Can the test fail?
+    visual: { type: diagram, src: diagrams/frozen.mmd }
+    turns:
+      - speaker: B
+        text: The same question as before. How do you know that this test can fail?
+      - speaker: A
+        text: >-
+          We took out an important line. There's a check that makes a run ignore a worker that has already been replaced. Without it, a frozen
+          worker could wake up and finish a run that isn't its own anymore.
+        show: [firstAttempt, claimOne, freeze, wakes]
+        focus: [freeze, wakes]
+        cites: [openspec/changes/archive/2026-12-13-verify-on-real-environments/design.md, class:Run]
+      - speaker: A
+        text: And the random test passed. Five times out of five.
+        cites: [openspec/changes/archive/2026-12-13-verify-on-real-environments/design.md]
+      - speaker: B
+        text: With the bug in it!
+      - speaker: A
+        text: >-
+          With the bug in it. The timing has to be just right, and chance almost never hits it. So we wrote a second scenario that sets up
+          exactly this order. Without the check, that one failed three times out of three.
+        show: [secondAttempt, claimTwo, working, ignored]
+        focus: [claimTwo, working, ignored]
+        cites: [openspec/changes/archive/2026-12-13-verify-on-real-environments/design.md]
+
+  - id: drain
+    title: Green, and still wrong
+    visual: { type: diagram, src: diagrams/drain.mmd }
+    turns:
+      - speaker: B
+        text: And the big run, with three hundred intents?
+      - speaker: A
+        text: >-
+          It passed. Twenty-five kills, thirteen freezes, and every invariant held. And then we looked at the numbers. Sixty-two done.
+          Two hundred and thirty-eight blocked.
+        cites: [docs/verification.md]
+      - speaker: B
+        text: That's the one from the first episode! The workers that gave up their runs.
+      - speaker: A
+        text: >-
+          That's the one. While the tool gateway was down, a worker claimed a run, couldn't open its tools, gave it up, and took the
+          next one. Every time, a run lost an attempt, and no agent had even started.
+        show: [circleRow, claims, noTools, nextOne]
+        focus: [claims, noTools, nextOne]
+        cites: [openspec/changes/archive/2026-12-13-keep-attempts-when-tools-are-down/proposal.md]
+      - speaker: A
+        text: >-
+          Now it keeps the run and waits. But the real lesson is about the test. Blocked was allowed, so the test was green. A
+          passing test only answers the question that you asked.
+        show: [fixRow, keeps, waits, works]
+        focus: [keeps, waits, works]
+        cites: [openspec/changes/archive/2026-12-13-keep-attempts-when-tools-are-down/design.md, docs/verification.md]
+
+  - id: results
+    title: The same seed, again
+    visual:
+      type: card
+      heading: 300 intents, before and after
+      bullets:
+        - { id: done, term: Done, text: "62, then 279" }
+        - { id: blocked, term: Blocked, text: "238, then 21" }
+        - { id: kills, term: Kills, text: "25, then 75: the second run took longer" }
+        - { id: left, term: Left behind, text: "6 sandboxes that could not be removed" }
+    turns:
+      - speaker: B
+        text: And after the fix?
+      - speaker: A
+        text: >-
+          We ran it again, with the same random seed. Two hundred and seventy-nine done, and twenty-one blocked. And that run was harder. It took
+          longer, so it got three times as many kills.
+        show: [done, blocked, kills]
+        focus: [done, blocked, kills]
+        cites: [docs/verification.md]
+      - speaker: A
+        text: >-
+          It also showed us something new. Six sandboxes were still there, because removing them had failed. We didn't fix that on the side.
+          It became a change of its own, with its own proposal.
+        show: [left]
+        focus: [left]
+        cites: [docs/verification.md, change:retry-failed-sandbox-removal]
+      - speaker: B
+        text: So every answer gives you the next question.
+
+  - id: close
+    title: What to remember
+    visual:
+      type: card
+      heading: What one day of breaking things taught us
+      bullets:
+        - { id: early, text: "Fail early, and say how to fix it" }
+        - { id: obeys, text: "Don't count on the model to resist: limit what it can reach" }
+        - { id: fail, text: "Break the code on purpose, to see the test fail" }
+        - { id: numbers, text: "Read the numbers, even when the test is green" }
+    turns:
+      - speaker: B
+        text: Let me try again. Fail early, and say how to fix it. And don't trust the model to resist an attack, limit what it can reach.
+        show: [early, obeys]
+        focus: [early, obeys]
+      - speaker: A
+        text: Break your own code, to see whether the test notices. And read the numbers, even when everything is green.
+        show: [fail, numbers]
+        focus: [fail, numbers]
+        cites: [docs/verification.md]
+      - speaker: B
+        text: And now it survives. Is it finished?
+      - speaker: A
+        text: >-
+          Far from it. When the Tester finds a defect, the work just stops. And nobody can say what a work item costs. Next time, we
+          take control of both.
+        cites: [change:loop-back-failed-verification, change:meter-model-usage]

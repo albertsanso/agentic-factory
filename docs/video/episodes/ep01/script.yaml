@@ -197,7 +197,7 @@ segments:
       - speaker: B
         text: Pick one. Show me how a change starts.
       - speaker: A
-        text: The very first one is a good example, because a test found the problem, not a plan.
+        text: This one, from the first day, is a good example, because a test found the problem, not a plan.
         focus: [keep-attempts-when-tools-are-down]
         cites: [change:keep-attempts-when-tools-are-down]
 
