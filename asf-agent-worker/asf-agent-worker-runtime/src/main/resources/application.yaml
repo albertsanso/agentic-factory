@@ -7,6 +7,9 @@ spring:
   web:
     resources:
       add-mappings: false
+  lifecycle:
+    # Must be longer than asf.worker.shutdown-limit: the worker waits for its runs that long.
+    timeout-per-shutdown-phase: ${ASF_WORKER_SHUTDOWN_TIMEOUT:65m}
 
 # The only server of the worker: liveness and readiness, without a token. It offers no API.
 server:
@@ -22,6 +25,8 @@ asf:
     tool-gateway-url: ${ASF_TOOL_GATEWAY_URL:http://localhost:8082}
     concurrency: ${ASF_WORKER_CONCURRENCY:4}
     poll-interval: ${ASF_WORKER_POLL_INTERVAL:1s}
+    # How long a stopped worker waits for its runs before it interrupts them.
+    shutdown-limit: ${ASF_WORKER_SHUTDOWN_LIMIT:1h}
     model-timeout: 30m
     # The first call of a run also creates its sandbox, which can include downloading the image.
     tool-timeout: 25m

@@ -1,0 +1,451 @@
+package dev.asf.e2e;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.http.HttpClient;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.MethodOrderer.OrderAnnotation;
+import org.junit.jupiter.api.Order;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestMethodOrder;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.web.client.RestClient;
+import tools.jackson.databind.JsonNode;
+
+/**
+ * The deployment of {@code deploy/}, from its images, as an operator runs it: PostgreSQL and the five processes in
+ * containers, with {@code FakeClaude} in place of the API. Only in the profile {@code upgrade}: it builds images, and
+ * a run takes minutes.
+ */
+@TestMethodOrder(OrderAnnotation.class)
+class UpgradeIT {
+
+    private static final Path ROOT = Path.of(System.getProperty("asf.root", "..")).toAbsolutePath().normalize();
+    private static final String OLD = "it-old";
+    private static final String NEW = "it-new";
+    private static final String[] SERVICES = {"control-plane", "llm-gateway", "tool-gateway", "execution", "agent-worker"};
+
+    private static String cli;
+    private static String project;
+    private static FakeClaude claude;
+    private static Path install;
+    private static Path repositories;
+    private static int apiPort;
+    private static String operatorToken;
+    private static String approverToken;
+    private static RestClient api;
+
+    @BeforeAll
+    static void install() throws Exception {
+        cli = Factory.containerCli();
+        project = "asfit" + Long.toString(System.currentTimeMillis(), 36);
+        claude = new FakeClaude(InetAddress.getByName("0.0.0.0"));
+
+        // A checkout of its own: prepare.sh writes secrets and settings into it.
+        install = Files.createTempDirectory("asf-install-");
+        copy(ROOT.resolve("deploy"), install.resolve("deploy"));
+        copy(ROOT.resolve("config"), install.resolve("config"));
+        copy(ROOT.resolve("scripts"), install.resolve("scripts"));
+        Files.deleteIfExists(install.resolve("deploy/.env"));
+        deleteTree(install.resolve("deploy/run"));
+        deleteTree(install.resolve("deploy/build"));
+
+        repositories = Files.createDirectory(install.resolve("repositories"));
+        Factory.writeReadme(Files.createDirectory(repositories.resolve("demo")));
+        Files.writeString(install.resolve("config/repositories.yaml"),
+                "asf.sandbox.repositories.demo.url: " + repositories.resolve("demo") + "\n");
+
+        run(install, Map.of(), "sh", "scripts/identities.sh", "init");
+        operatorToken = lastLine(run(install, Map.of(), "sh", "scripts/identities.sh", "add-user", "it", "operator"));
+        approverToken = lastLine(run(install, Map.of(),
+                "sh", "scripts/identities.sh", "add-user", "it-approver", "requester", "code-owner", "security"));
+        run(install, Map.of("CONTAINER_TOOL", cli), "sh", "deploy/prepare.sh");
+
+        apiPort = freePort();
+        // What prepare.sh wrote, but for these settings.
+        var settings = Map.of(
+                "ASF_API_PORT", "" + apiPort,
+                "ASF_TAG", OLD,
+                "ASF_WORKER_CONCURRENCY", "2",
+                "ASF_LOCAL_REPOSITORIES", repositories.toString());
+        var environment = new ArrayList<>(Files.readAllLines(install.resolve("deploy/.env")).stream()
+                .filter(line -> settings.keySet().stream().noneMatch(key -> line.startsWith(key + "=")))
+                .toList());
+        settings.forEach((key, value) -> environment.add(key + "=" + value));
+        Files.write(install.resolve("deploy/.env"), environment);
+        Files.writeString(install.resolve("deploy/run/env/llm-gateway.env"), "ANTHROPIC_API_KEY=test-key\n");
+        // The model runs on this machine, and the gateway reaches it through the host.
+        Files.writeString(install.resolve("deploy/compose.test.yaml"), """
+                services:
+                  llm-gateway:
+                    environment:
+                      ANTHROPIC_BASE_URL: http://host.docker.internal:%d
+                    extra_hosts:
+                      - "host.docker.internal:host-gateway"
+                  agent-worker:
+                    environment:
+                      ASF_WORKER_POLL_INTERVAL: 200ms
+                """.formatted(claude.port()));
+
+        // Two releases that differ in their tag only; the images are built from the jars of this build.
+        run(ROOT, Map.of("CONTAINER_TOOL", cli, "ASF_TAG", OLD), "deploy/build.sh");
+        for (var service : SERVICES) {
+            run(ROOT, Map.of(), cli, "tag", "asf/" + service + ":" + OLD, "asf/" + service + ":" + NEW);
+        }
+        compose("up", "-d");
+        await().atMost(Duration.ofMinutes(5)).pollInterval(Duration.ofSeconds(2)).until(UpgradeIT::allReady);
+
+        var requests = new JdkClientHttpRequestFactory(
+                HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build());
+        requests.setReadTimeout(Duration.ofSeconds(60));
+        api = RestClient.builder()
+                .baseUrl("http://127.0.0.1:" + apiPort)
+                .requestFactory(requests)
+                .defaultHeaders(headers -> headers.setBearerAuth(operatorToken))
+                .build();
+    }
+
+    @AfterAll
+    static void remove() throws Exception {
+        if (install != null) {
+            for (var sandbox : sandboxes()) {
+                new ProcessBuilder(cli, "rm", "--force", sandbox).start().waitFor();
+            }
+            // Removed one by one, dependents first: podman-compose does not manage that in "down".
+            for (var service : List.of("agent-worker", "tool-gateway", "llm-gateway", "execution", "control-plane", "postgres")) {
+                for (var name : run(ROOT, Map.of(), cli, "ps", "-a", "--filter", "label=com.docker.compose.project=" + project,
+                                "--filter", "label=com.docker.compose.service=" + service, "--format", "{{.Names}}")
+                        .lines().filter(line -> !line.isBlank()).toList()) {
+                    // Podman may fail to clean up the network of a rootless container, and has removed it nevertheless.
+                    new ProcessBuilder(cli, "rm", "--force", name).redirectErrorStream(true).start().waitFor();
+                }
+            }
+            for (var network : run(ROOT, Map.of(), cli, "network", "ls", "--format", "{{.Name}}").lines()
+                    .filter(name -> name.startsWith(project)).toList()) {
+                new ProcessBuilder(cli, "network", "rm", network).start().waitFor();
+            }
+            new ProcessBuilder(cli, "volume", "rm", project + "_asf-db").start().waitFor();
+            for (var service : SERVICES) {
+                for (var tag : List.of(OLD, NEW)) {
+                    new ProcessBuilder(cli, "rmi", "--force", "asf/" + service + ":" + tag).start().waitFor();
+                }
+            }
+            deleteTree(install);
+        }
+        if (claude != null) {
+            claude.close();
+        }
+    }
+
+    @Test
+    @Order(1)
+    void everyProcessGetsOnlyItsOwnSecretsAndNetworks() throws Exception {
+        assertSeparation();
+    }
+
+    @Test
+    @Order(2)
+    void aLocalRepositoryIsDeliveredAndASandboxSurvivesARestartOfExecution() throws Exception {
+        claude.delayMillis = 2000;
+        var item = submit("Restart execution");
+        var sandbox = awaitSandbox();
+
+        compose("restart", "execution");
+        await().atMost(Duration.ofMinutes(2)).pollInterval(Duration.ofSeconds(2)).until(() -> ready("execution"));
+
+        assertThat(sandboxes()).contains(sandbox);
+        awaitDone(item, Duration.ofMinutes(3));
+        claude.delayMillis = 0;
+    }
+
+    @Test
+    @Order(3)
+    void aKilledControlPlaneIsStartedAgainAndCompletesItsWorkflow() throws Exception {
+        var item = submit("Kill the control plane");
+        await().atMost(Duration.ofSeconds(60)).until(() -> !callsFor("Kill the control plane").isEmpty());
+
+        crash(container("control-plane"));
+
+        await().atMost(Duration.ofMinutes(3)).pollInterval(Duration.ofSeconds(2)).until(() -> ready("control-plane"));
+        awaitDone(item, Duration.ofMinutes(5));
+    }
+
+    @Test
+    @Order(4)
+    void anUpgradeUnderLoadLosesAndRepeatsNoWork() throws Exception {
+        claude.delayMillis = 3000;
+        // More than the one worker takes at once (2), so that some wait in the queue.
+        var items = IntStream.range(0, 6).mapToObj(number -> submit("Upgrade under load " + number)).toList();
+        await().atMost(Duration.ofSeconds(60)).until(() -> !callsFor("Upgrade under load").isEmpty());
+
+        var upgrade = CompletableFuture.supplyAsync(() -> {
+            try {
+                return run(install, Map.of("CONTAINER_TOOL", cli, "COMPOSE_PROJECT_NAME", project,
+                                "ASF_COMPOSE_FILES", install.resolve("deploy/compose.test.yaml").toString()),
+                        "sh", "deploy/upgrade.sh", NEW);
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        });
+        // Intents are accepted until the control plane stops, and wait in the queue after that.
+        items.forEach(item -> awaitDone(item, Duration.ofMinutes(8)));
+        upgrade.get(2, java.util.concurrent.TimeUnit.MINUTES);
+
+        for (var service : SERVICES) {
+            assertThat(images(service)).as(service).allSatisfy(image -> assertThat(image).endsWith(":" + NEW));
+        }
+        assertThat(attempts(items)).hasSize(2 * items.size()).containsOnly("1");
+        assertThat(sandboxes()).isEmpty();
+        assertSeparation();
+    }
+
+    /**
+     * Ends the process of a container as a crash would. Docker restarts a container that was killed, and Podman only
+     * one whose process ended by itself, so with Podman the process is killed from outside.
+     */
+    private static void crash(String container) throws Exception {
+        if (cli.endsWith("podman")) {
+            var pid = run(ROOT, Map.of(), cli, "inspect", container, "--format", "{{.State.Pid}}").strip();
+            run(ROOT, Map.of(), "kill", "-9", pid);
+        } else {
+            run(ROOT, Map.of(), cli, "kill", "--signal", "KILL", container);
+        }
+    }
+
+    /** What each process holds and reaches, from the containers themselves. */
+    private static void assertSeparation() throws Exception {
+        var worker = container("agent-worker");
+        var workerEnvironment = run(ROOT, Map.of(), cli, "exec", worker, "env");
+        var workerFiles = run(ROOT, Map.of(), cli, "exec", worker, "find", "/run/asf", "-type", "f");
+        assertThat(workerFiles).contains("agent-worker.key").doesNotContain("control-plane.key", "llm-gateway.key",
+                "tool-gateway.key", "users.yaml", "github-app.pem");
+        assertThat(workerEnvironment).doesNotContain("ANTHROPIC", "ASF_DB_PASSWORD", "POSTGRES", "DOCKER_HOST");
+        assertThat(run(ROOT, Map.of(), cli, "exec", worker, "sh", "-c", "ls /var/run/docker.sock 2>&1; true"))
+                .contains("No such file");
+
+        // Credentials for the model: the LLM gateway only.
+        for (var service : List.of("control-plane", "tool-gateway", "execution")) {
+            assertThat(run(ROOT, Map.of(), cli, "exec", container(service), "env")).as(service).doesNotContain("ANTHROPIC");
+        }
+        assertThat(run(ROOT, Map.of(), cli, "exec", container("llm-gateway"), "env")).contains("ANTHROPIC_API_KEY");
+        // The database password, API users and the container socket: the control plane and execution only.
+        assertThat(run(ROOT, Map.of(), cli, "exec", container("control-plane"), "env")).contains("ASF_DB_PASSWORD");
+        for (var service : List.of("llm-gateway", "tool-gateway", "execution")) {
+            assertThat(run(ROOT, Map.of(), cli, "exec", container(service), "env")).as(service)
+                    .doesNotContain("ASF_DB_PASSWORD");
+            assertThat(run(ROOT, Map.of(), cli, "exec", container(service), "find", "/run/asf", "-type", "f"))
+                    .as(service).doesNotContain("users.yaml");
+        }
+        assertThat(run(ROOT, Map.of(), cli, "exec", container("execution"), "sh", "-c", "ls /var/run/docker.sock"))
+                .contains("docker.sock");
+        for (var service : List.of("control-plane", "llm-gateway", "tool-gateway", "agent-worker")) {
+            assertThat(run(ROOT, Map.of(), cli, "exec", container(service), "sh", "-c", "ls /var/run/docker.sock 2>&1; true"))
+                    .as(service).contains("No such file");
+        }
+        // Each process holds no private key but its own.
+        for (var service : List.of("control-plane", "llm-gateway", "tool-gateway", "agent-worker")) {
+            var keys = run(ROOT, Map.of(), cli, "exec", container(service), "find", "/run/asf", "-name", "*.key");
+            assertThat(keys.strip().lines().toList()).as(service).containsExactly("/run/asf/" + service + ".key");
+        }
+        assertThat(run(ROOT, Map.of(), cli, "exec", container("execution"), "find", "/run/asf", "-name", "*.key").strip())
+                .isEmpty();
+
+        // From a worker: no database, no execution process and no internet; the processes it needs answer.
+        for (var target : List.of("postgres:5432", "execution:8083", "1.1.1.1:443", "8.8.8.8:53")) {
+            assertThat(connects(worker, target)).as("worker to " + target).isFalse();
+        }
+        for (var target : List.of("control-plane:8080", "llm-gateway:8081", "tool-gateway:8082")) {
+            assertThat(connects(worker, target)).as("worker to " + target).isTrue();
+        }
+        // The tool gateway and the LLM gateway do not reach the database either; the LLM gateway not execution.
+        assertThat(connects(container("tool-gateway"), "postgres:5432")).isFalse();
+        assertThat(connects(container("llm-gateway"), "postgres:5432")).isFalse();
+        assertThat(connects(container("llm-gateway"), "execution:8083")).isFalse();
+        // Nobody reaches the internet but the three that need it; the tool gateway cannot.
+        assertThat(connects(container("tool-gateway"), "1.1.1.1:443")).isFalse();
+        assertThat(connects(container("control-plane"), "postgres:5432")).isTrue();
+        assertThat(connects(container("control-plane"), "execution:8083")).isTrue();
+        assertThat(connects(container("tool-gateway"), "execution:8083")).isTrue();
+
+        // Only the API is published, and on this machine only.
+        for (var service : SERVICES) {
+            var ports = run(ROOT, Map.of(), cli, "ps", "--filter", "name=^" + container(service) + "$", "--format", "{{.Ports}}");
+            if (service.equals("control-plane")) {
+                assertThat(ports).contains("127.0.0.1:" + apiPort + "->8080");
+            } else {
+                // Ports that a container exposes only show as "8083/tcp"; a published one has an arrow.
+                assertThat(ports).as(service).doesNotContain("->");
+            }
+        }
+        assertThat(run(ROOT, Map.of(), cli, "ps", "--filter", "label=com.docker.compose.project=" + project,
+                        "--filter", "name=postgres", "--format", "{{.Ports}}")).doesNotContain("->");
+    }
+
+    /** The token comes last; the script tells where it went on the same stream before. */
+    private static String lastLine(String output) {
+        return output.strip().lines().reduce((_, last) -> last).orElseThrow().strip();
+    }
+
+    private static boolean connects(String container, String target) throws Exception {
+        var host = target.substring(0, target.indexOf(':'));
+        var port = target.substring(target.indexOf(':') + 1);
+        var process = new ProcessBuilder(cli, "exec", container, "bash", "-c",
+                "timeout 5 bash -c 'exec 3<>/dev/tcp/" + host + "/" + port + "'")
+                .redirectErrorStream(true)
+                .start();
+        process.getInputStream().readAllBytes();
+        return process.waitFor() == 0;
+    }
+
+    // --- the deployment
+
+    private static String submit(String text) {
+        return api.post().uri("/intents").body(Map.of("repository", "demo", "text", text))
+                .retrieve().body(JsonNode.class).path("id").asString();
+    }
+
+    private static void awaitDone(String id, Duration limit) {
+        // The API is down for a while when the control plane is replaced.
+        await().atMost(limit).pollInterval(Duration.ofSeconds(1)).ignoreExceptionsInstanceOf(RuntimeException.class).until(() -> {
+            var item = api.get().uri("/work-items/{id}", id).retrieve().body(JsonNode.class);
+            var status = item.path("status").asString();
+            if (status.equals("AWAITING_APPROVAL")) {
+                approve(id);
+            }
+            return status.equals("DONE");
+        });
+    }
+
+    private static void approve(String id) {
+        var gates = api.get().uri("/work-items/{id}/gates", id).retrieve().body(JsonNode.class);
+        for (var gate : gates) {
+            if (gate.path("status").asString().equals("OPEN")) {
+                for (var role : gate.path("missingRoles")) {
+                    var body = new HashMap<String, String>();
+                    body.put("role", role.asString());
+                    body.put("change", gate.path("change").asString());
+                    body.put("comment", null);
+                    api.post().uri("/gates/{id}/approve", gate.path("id").asString())
+                            .header("Authorization", "Bearer " + approverToken)
+                            .body(body)
+                            .retrieve().toBodilessEntity();
+                }
+            }
+        }
+    }
+
+    private static List<JsonNode> callsFor(String text) {
+        return claude.requests.stream().filter(r -> r.path("messages").toString().contains(text)).toList();
+    }
+
+    /** The attempt of every run of the work items, as the database holds it. */
+    private static List<String> attempts(List<String> items) throws Exception {
+        var ids = String.join("','", items);
+        var output = run(ROOT, Map.of(), cli, "exec", container("postgres"), "psql", "-U", "asf", "-d", "asf", "-tA", "-c",
+                "select attempt from agent_execution.run where work_item_id::text in ('" + ids + "')");
+        return output.strip().lines().toList();
+    }
+
+    private static String awaitSandbox() {
+        return await().atMost(Duration.ofSeconds(120)).pollInterval(Duration.ofSeconds(1))
+                .until(() -> sandboxes().stream().findFirst(), java.util.Optional::isPresent).get();
+    }
+
+    private static List<String> sandboxes() throws Exception {
+        return run(ROOT, Map.of(), cli, "ps", "--filter", "name=^asf-[0-9a-f]{8}-", "--format", "{{.Names}}")
+                .lines().filter(name -> !name.isBlank()).sorted().toList();
+    }
+
+    private static List<String> images(String service) throws Exception {
+        return run(ROOT, Map.of(), cli, "ps", "-a", "--filter", "label=com.docker.compose.project=" + project,
+                        "--filter", "label=com.docker.compose.service=" + service, "--format", "{{.Image}}")
+                .lines().filter(line -> !line.isBlank()).toList();
+    }
+
+    private static boolean ready(String service) throws Exception {
+        var statuses = run(ROOT, Map.of(), cli, "ps", "--filter", "label=com.docker.compose.project=" + project,
+                "--filter", "label=com.docker.compose.service=" + service, "--format", "{{.Status}}").strip();
+        return !statuses.isEmpty() && statuses.lines().allMatch(line -> line.contains("(healthy)"));
+    }
+
+    private static boolean allReady() throws Exception {
+        for (var service : Stream.concat(Stream.of("postgres"), Stream.of(SERVICES)).toList()) {
+            if (!ready(service)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static String container(String service) throws Exception {
+        return run(ROOT, Map.of(), cli, "ps", "--filter", "label=com.docker.compose.project=" + project,
+                        "--filter", "label=com.docker.compose.service=" + service, "--format", "{{.Names}}")
+                .lines().filter(line -> !line.isBlank()).findFirst().orElseThrow();
+    }
+
+    private static void compose(String... arguments) throws Exception {
+        var command = new ArrayList<>(List.of("sh", "deploy/compose.sh"));
+        command.addAll(List.of(arguments));
+        run(install, Map.of("CONTAINER_TOOL", cli, "COMPOSE_PROJECT_NAME", project,
+                        "ASF_COMPOSE_FILES", install.resolve("deploy/compose.test.yaml").toString()),
+                command.toArray(String[]::new));
+    }
+
+    private static String run(Path directory, Map<String, String> environment, String... command) throws Exception {
+        var builder = new ProcessBuilder(command).directory(directory.toFile()).redirectErrorStream(true);
+        builder.environment().putAll(environment);
+        var process = builder.start();
+        var output = new String(process.getInputStream().readAllBytes());
+        var code = process.waitFor();
+        if (code != 0) {
+            throw new IllegalStateException(String.join(" ", command) + " ended with " + code + ":\n" + output);
+        }
+        return output;
+    }
+
+    private static int freePort() throws IOException {
+        try (var socket = new ServerSocket(0)) {
+            return socket.getLocalPort();
+        }
+    }
+
+    private static void copy(Path from, Path to) throws IOException {
+        try (var paths = Files.walk(from)) {
+            for (var path : paths.toList()) {
+                var target = to.resolve(from.relativize(path).toString());
+                if (Files.isDirectory(path)) {
+                    Files.createDirectories(target);
+                } else {
+                    Files.copy(path, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.COPY_ATTRIBUTES);
+                }
+            }
+        }
+    }
+
+    private static void deleteTree(Path path) throws IOException {
+        if (Files.exists(path)) {
+            try (var paths = Files.walk(path)) {
+                for (var each : paths.sorted(java.util.Comparator.reverseOrder()).toList()) {
+                    each.toFile().setWritable(true);
+                    Files.delete(each);
+                }
+            }
+        }
+    }
+}

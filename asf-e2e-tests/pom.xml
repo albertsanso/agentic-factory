@@ -14,6 +14,7 @@
     <!-- Tests that a plain build leaves out. Each profile below lets one of them in. -->
     <asf.exclude.recovery>**/RecoveryIT.java</asf.exclude.recovery>
     <asf.exclude.smoke>**/SmokeIT.java</asf.exclude.smoke>
+    <asf.exclude.upgrade>**/UpgradeIT.java</asf.exclude.upgrade>
   </properties>
 
   <dependencies>
@@ -95,6 +96,7 @@
               <excludes>
                 <exclude>${asf.exclude.recovery}</exclude>
                 <exclude>${asf.exclude.smoke}</exclude>
+                <exclude>${asf.exclude.upgrade}</exclude>
               </excludes>
               <systemPropertyVariables>
                 <asf.root>${project.basedir}/..</asf.root>
@@ -112,6 +114,13 @@
       <id>recovery</id>
       <properties>
         <asf.exclude.recovery>none</asf.exclude.recovery>
+      </properties>
+    </profile>
+    <!-- Builds images and upgrades a deployment of them, which takes minutes: nightly. Needs deploy/. -->
+    <profile>
+      <id>upgrade</id>
+      <properties>
+        <asf.exclude.upgrade>none</asf.exclude.upgrade>
       </properties>
     </profile>
     <!-- Calls the real Claude API, which costs money: only by hand, never in CI. -->

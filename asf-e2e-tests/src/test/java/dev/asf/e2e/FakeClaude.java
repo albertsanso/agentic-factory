@@ -51,7 +51,12 @@ class FakeClaude implements AutoCloseable {
     private final AtomicInteger calls = new AtomicInteger();
 
     FakeClaude() throws IOException {
-        server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        this(InetAddress.getLoopbackAddress());
+    }
+
+    /** Listens on this address: containers reach the host only through one that is not the loopback. */
+    FakeClaude(InetAddress address) throws IOException {
+        server = HttpServer.create(new InetSocketAddress(address, 0), 0);
         server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
         server.createContext("/v1/messages", this::handle);
         server.start();
@@ -59,6 +64,10 @@ class FakeClaude implements AutoCloseable {
 
     String url() {
         return "http://127.0.0.1:" + server.getAddress().getPort();
+    }
+
+    int port() {
+        return server.getAddress().getPort();
     }
 
     /** Whether the request that is answered asks for summaries of the thinking, as the provider leaves them out otherwise. */

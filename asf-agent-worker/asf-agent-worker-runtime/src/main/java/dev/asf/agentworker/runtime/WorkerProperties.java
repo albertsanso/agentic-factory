@@ -11,6 +11,7 @@ record WorkerProperties(
         URI toolGatewayUrl,
         int concurrency,
         Duration pollInterval,
+        Duration shutdownLimit,
         Duration modelTimeout,
         Duration toolTimeout,
         int maxModelCalls) {}

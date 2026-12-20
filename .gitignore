@@ -13,3 +13,10 @@ replay_pid*
 
 # Keys and API tokens of the factory (scripts/identities.sh)
 .asf/
+
+# Deployment: what deploy/prepare.sh and deploy/build.sh create, and the settings of an installation
+deploy/build/
+deploy/run/
+deploy/.env
+deploy/*.env
+!deploy/example.env
