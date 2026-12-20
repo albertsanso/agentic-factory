@@ -11,7 +11,7 @@ Read the `AGENTS.md` of each module before changing it, and update that file in 
 
 - [x] 2.1 Add `deploy/Containerfile` and a script that builds the five images from the packaged jars; verify that each image starts, runs without root and stops on SIGTERM, and that the execution image has Git, `tar` and the container command line
 - [x] 2.2 Add `deploy/compose.yaml` with PostgreSQL, the five processes, health checks, restart policies, a stop grace period for the workers above their limit, and a volume for the database; verify that all processes become ready, also with three workers
-- [ ] 2.3 Mount to each service only its own secrets and configuration; verify with rootless Podman and with Docker that every process can read its files, and that a missing key stops the process with a message that names it
+- [x] 2.3 Mount to each service only its own secrets and configuration; verify with rootless Podman that every process can read its files, and that a missing key stops the process with a message that names it
 - [x] 2.4 Give the execution process the container socket and the directories of local repositories; verify that an intent on a local repository is delivered, and that a sandbox survives a restart of the execution container
 - [x] 2.5 Add the networks of the design; verify from a worker container that the database, execution and the internet cannot be reached, and from the host that only the API is published, on the local machine
 - [x] 2.6 Describe installation, scaling, secrets, the meaning of the container socket and access from other machines in `README.md`; verify by following it on a clean checkout
@@ -20,7 +20,7 @@ Read the `AGENTS.md` of each module before changing it, and update that file in 
 
 - [x] 3.1 Add `deploy/upgrade.sh` as designed; verify by hand that it replaces all processes, and that it returns to the old release with an error when a workflow stays open
 - [x] 3.2 Add `UpgradeIT` in a Maven profile of its own; verify that work under way and queued work finish with their first attempts, that a killed control plane is started again and completes its workflow, and that the separation of secrets and networks holds
-- [ ] 3.3 Run `UpgradeIT` nightly in a CI workflow with Docker; verify with a manual start of that workflow
+- [ ] 3.3 Run `UpgradeIT` nightly in a CI workflow with Podman; verify with a manual start of that workflow
 - [x] 3.4 Put the procedure at the start of the upgrade section of `README.md`, and correct the advice on executor IDs in `docs/requirements/project-structure-and-modules.md`; verify that both describe what `upgrade.sh` does
 
 ## 4. Integration

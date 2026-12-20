@@ -66,19 +66,14 @@ if [ -n "${ASF_GITHUB_APP_KEY:-}" ] && ! grep -q '^ASF_GITHUB_APP_KEY_FILE=' "$r
 fi
 
 # The processes run as the user who owns the files, so that they can read keys that only that user may read.
-tool=${CONTAINER_TOOL:-$(command -v podman >/dev/null 2>&1 && echo podman || echo docker)}
-if [ "$tool" = podman ]; then
-    socket=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/podman/podman.sock
-else
-    socket=/var/run/docker.sock
-fi
+socket=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/podman/podman.sock
 socket_gid=$(stat -c %g "$socket" 2>/dev/null || id -g)
 if [ ! -f deploy/.env ]; then
     cat > deploy/.env <<ENV
 ASF_UID=$(id -u)
 ASF_GID=$(id -g)
 ASF_TAG=dev
-# Rootless Podman. For Docker: /var/run/docker.sock, and read the warning in README.md first.
+# The socket of rootless Podman: systemctl --user enable --now podman.socket
 ASF_CONTAINER_SOCKET=$socket
 # The group that owns the socket, which the execution process joins to use it.
 ASF_SOCKET_GID=$socket_gid

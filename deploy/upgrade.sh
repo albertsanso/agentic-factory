@@ -17,8 +17,7 @@ set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
 cd "$here/.."
-tool=${CONTAINER_TOOL:-$(command -v podman >/dev/null 2>&1 && echo podman || echo docker)}
-export CONTAINER_TOOL=$tool
+tool=podman
 compose="$here/compose.sh"
 wait_seconds=${ASF_UPGRADE_WAIT:-120}
 project=${COMPOSE_PROJECT_NAME:-asf}

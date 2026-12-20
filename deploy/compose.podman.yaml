@@ -1,5 +1,4 @@
-# Further settings for rootless Podman: the processes keep the user ID of the owner of the secrets and of the socket,
-# which Docker does without this.
+# Further settings for rootless Podman: the processes keep the user ID of the owner of the secrets and of the socket.
 # A pod would put all processes in one network namespace, and the networks would keep nothing apart.
 x-podman:
   in_pod: false

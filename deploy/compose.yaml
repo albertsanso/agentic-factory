@@ -1,8 +1,7 @@
 # The factory on one host: PostgreSQL and the five processes. See README.md ("Deploy").
 #
 #   deploy/prepare.sh && deploy/build.sh
-#   docker compose -f deploy/compose.yaml up -d            # Docker
-#   podman compose -f deploy/compose.yaml -f deploy/compose.podman.yaml up -d   # Podman
+#   deploy/compose.sh up -d     # podman-compose, with compose.podman.yaml
 #
 # Each process mounts only its own secrets (deploy/run/secrets/<process>) and its own settings, and joins only
 # the networks that it needs; the networks marked internal have no way out to the internet.
@@ -147,7 +146,7 @@ services:
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9082 && printf 'GET /actuator/health/readiness HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q ' 200 ' <&3"]
       <<: *health
 
-  # Scale with: docker compose up -d --scale agent-worker=3
+  # Scale with: deploy/compose.sh up -d --scale agent-worker=3
   agent-worker:
     <<: *process
     image: asf/agent-worker:${ASF_TAG:-dev}

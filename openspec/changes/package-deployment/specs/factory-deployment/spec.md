@@ -8,17 +8,26 @@ Makes the factory installable on a single host, and upgradable there without los
 
 ### Requirement: The factory is installed from one description
 
-The system SHALL come with a description of a deployment that starts the database and all processes on a single host, after the operator has provided the configuration, keys and credentials.
+The system SHALL come with a description of a deployment that starts the database and all processes on a single host with rootless Podman, after the operator has provided the configuration, keys and credentials.
 
 #### Scenario: First start
 
-- **WHEN** an operator starts the deployment on a host with a container tool and the required settings
+- **WHEN** an operator starts the deployment on a host with rootless Podman and the required settings
 - **THEN** every process becomes ready, and an intent is worked on until its final state
 
 #### Scenario: Missing secret
 
 - **WHEN** a key or credential that a process needs is missing
 - **THEN** that process does not become ready, and its log names what is missing
+
+### Requirement: Rootless Podman is the supported container tool
+
+The deployment SHALL support rootless Podman as its only container tool. The execution process SHALL create sandboxes through the Podman socket of the operator's own account, and no process of the factory SHALL run as root on the host.
+
+#### Scenario: Socket and privileges
+
+- **WHEN** the deployment runs and the containers of the processes are inspected
+- **THEN** each process runs as the user who owns its secrets, none as root, and only the execution process has the Podman socket
 
 ### Requirement: A stopped worker finishes its runs
 

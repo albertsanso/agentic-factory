@@ -1,10 +1,10 @@
 #!/bin/sh
 # Builds the five images from the jars that ./mvnw package made (run it first, or pass --package).
-# Images are named asf/<process>:$ASF_TAG, where ASF_TAG is "dev" by default. CONTAINER_TOOL is docker or podman.
+# Images are named asf/<process>:$ASF_TAG, where ASF_TAG is "dev" by default. Podman builds them.
 set -eu
 
 cd "$(dirname "$0")/.."
-tool=${CONTAINER_TOOL:-$(command -v podman >/dev/null 2>&1 && echo podman || echo docker)}
+tool=podman
 tag=${ASF_TAG:-dev}
 
 if [ "${1:-}" = --package ]; then
@@ -32,6 +32,6 @@ build control-plane asf-control-plane-runtime
 build llm-gateway asf-llm-gateway/asf-llm-gateway-runtime
 build tool-gateway asf-tool-gateway/asf-tool-gateway-runtime
 # Git clones and measures the repositories; tar moves files into sandboxes; the docker command line talks to the
-# socket of Docker or Podman (Podman answers the Docker API).
+# socket of Podman, which answers the Docker API.
 build execution asf-execution/asf-execution-runtime "git tar docker.io"
 build agent-worker asf-agent-worker/asf-agent-worker-runtime

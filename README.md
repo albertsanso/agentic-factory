@@ -39,8 +39,8 @@ The sandbox and end-to-end tests use `docker` if it is installed, otherwise `pod
 
 | Container tool | Tested where |
 | --- | --- |
-| Docker | GitHub Actions on Ubuntu 24.04: [on every push and pull request](.github/workflows/build.yml), [every night with the recovery test](.github/workflows/recovery.yml), and [every night with the upgrade test](.github/workflows/upgrade.yml) |
-| Rootless Podman | On a development machine, by hand; CI does not run it |
+| Docker | GitHub Actions on Ubuntu 24.04: [on every push and pull request](.github/workflows/build.yml), [every night with the recovery test](.github/workflows/recovery.yml) |
+| Rootless Podman | On a development machine, by hand, and [every night with the upgrade test](.github/workflows/upgrade.yml) of the [deployment](#deploy-with-containers) |
 
 ## Smoke test
 
@@ -866,10 +866,10 @@ Delivered events are removed 30 days after their delivery, or after `ASF_OUTBOX_
 
 ## Deploy with containers
 
-`deploy/` runs the factory on one host with Compose: PostgreSQL and the five processes, each in a container of its own. It needs Docker with `docker compose`, or rootless Podman with `podman-compose`, and Java 25 to build the jars. Rootless Podman is the recommended tool: see [the container socket](#the-container-socket).
+`deploy/` runs the factory on one host with Compose: PostgreSQL and the five processes, each in a container of its own. It needs rootless Podman with `podman-compose`, and Java 25 to build the jars. Docker is not supported: see [the container socket](#the-container-socket).
 
 1. Create the [keys and a user](#keys-and-users), and list the repositories in `config/repositories.yaml` ([add a repository](#add-a-repository)).
-2. Build the jars and the images, `asf/<process>:dev`. The base image is pinned by digest; Git, `tar` and the command line of Docker are only in the image of the execution process:
+2. Build the jars and the images, `asf/<process>:dev`. The base image is pinned by digest; Git, `tar` and the docker command line (which the socket of Podman answers) are only in the image of the execution process:
 
    ```bash
    ./mvnw package -DskipTests
@@ -886,7 +886,7 @@ Delivered events are removed 30 days after their delivery, or after `ASF_OUTBOX_
    ```
 
 4. Put the credentials for Claude into `deploy/run/env/llm-gateway.env`, such as `ANTHROPIC_API_KEY=...`. Only the LLM gateway has them.
-5. Start everything. `deploy/compose.sh` runs Compose with the files that suit your tool:
+5. Start everything. `deploy/compose.sh` runs `podman-compose` with the files of the deployment:
 
    ```bash
    deploy/compose.sh up -d
@@ -922,9 +922,9 @@ Processes that share a network reach each other in both directions; their [authe
 
 ### The container socket
 
-The execution process creates the sandboxes through the socket of Docker or Podman, which it gets as `/var/run/docker.sock`, and the sandboxes are siblings of its container, so they survive its restart. **Whoever holds the socket can start any container as the owner of the socket.** With rootless Podman that is your user, with no more rights than you have. With Docker in its default mode it is root on the host: an agent that broke out of its sandbox, or a flaw in the execution process, would own the machine. That is why Podman is the default; with Docker, `deploy/prepare.sh` points to `/var/run/docker.sock` and you take this risk. The execution container runs without the label of SELinux, because that label keeps it from the socket.
+The execution process creates the sandboxes through the socket of rootless Podman, which it gets as `/var/run/docker.sock`, and the sandboxes are siblings of its container, so they survive its restart. **Whoever holds the socket can start any container as the owner of the socket.** With rootless Podman that is your user, with no more rights than you have. With Docker in its default mode it would be root on the host: an agent that broke out of its sandbox, or a flaw in the execution process, would own the machine. That is why only rootless Podman is supported. The execution container runs without the label of SELinux, because that label keeps it from the socket.
 
-With rootless Podman, start its socket first: `systemctl --user enable --now podman.socket`.
+Start the socket of Podman first: `systemctl --user enable --now podman.socket`.
 
 ### Access from other machines
 

@@ -53,7 +53,8 @@ class UpgradeIT {
 
     @BeforeAll
     static void install() throws Exception {
-        cli = Factory.containerCli();
+        // Only rootless Podman is supported: the socket of Docker would equal root on the host.
+        cli = "podman";
         project = "asfit" + Long.toString(System.currentTimeMillis(), 36);
         claude = new FakeClaude(InetAddress.getByName("0.0.0.0"));
 
@@ -75,7 +76,7 @@ class UpgradeIT {
         operatorToken = lastLine(run(install, Map.of(), "sh", "scripts/identities.sh", "add-user", "it", "operator"));
         approverToken = lastLine(run(install, Map.of(),
                 "sh", "scripts/identities.sh", "add-user", "it-approver", "requester", "code-owner", "security"));
-        run(install, Map.of("CONTAINER_TOOL", cli), "sh", "deploy/prepare.sh");
+        run(install, Map.of(), "sh", "deploy/prepare.sh");
 
         apiPort = freePort();
         // What prepare.sh wrote, but for these settings.
@@ -104,7 +105,7 @@ class UpgradeIT {
                 """.formatted(claude.port()));
 
         // Two releases that differ in their tag only; the images are built from the jars of this build.
-        run(ROOT, Map.of("CONTAINER_TOOL", cli, "ASF_TAG", OLD), "deploy/build.sh");
+        run(ROOT, Map.of("ASF_TAG", OLD), "deploy/build.sh");
         for (var service : SERVICES) {
             run(ROOT, Map.of(), cli, "tag", "asf/" + service + ":" + OLD, "asf/" + service + ":" + NEW);
         }
@@ -196,7 +197,7 @@ class UpgradeIT {
 
         var upgrade = CompletableFuture.supplyAsync(() -> {
             try {
-                return run(install, Map.of("CONTAINER_TOOL", cli, "COMPOSE_PROJECT_NAME", project,
+                return run(install, Map.of("COMPOSE_PROJECT_NAME", project,
                                 "ASF_COMPOSE_FILES", install.resolve("deploy/compose.test.yaml").toString()),
                         "sh", "deploy/upgrade.sh", NEW);
             } catch (Exception e) {
@@ -216,16 +217,12 @@ class UpgradeIT {
     }
 
     /**
-     * Ends the process of a container as a crash would. Docker restarts a container that was killed, and Podman only
-     * one whose process ended by itself, so with Podman the process is killed from outside.
+     * Ends the process of a container as a crash would. Podman restarts only a container whose process ended by
+     * itself, not one that "podman kill" ended, so the process is killed from outside.
      */
     private static void crash(String container) throws Exception {
-        if (cli.endsWith("podman")) {
-            var pid = run(ROOT, Map.of(), cli, "inspect", container, "--format", "{{.State.Pid}}").strip();
-            run(ROOT, Map.of(), "kill", "-9", pid);
-        } else {
-            run(ROOT, Map.of(), cli, "kill", "--signal", "KILL", container);
-        }
+        var pid = run(ROOT, Map.of(), cli, "inspect", container, "--format", "{{.State.Pid}}").strip();
+        run(ROOT, Map.of(), "kill", "-9", pid);
     }
 
     /** What each process holds and reaches, from the containers themselves. */
@@ -402,7 +399,7 @@ class UpgradeIT {
     private static void compose(String... arguments) throws Exception {
         var command = new ArrayList<>(List.of("sh", "deploy/compose.sh"));
         command.addAll(List.of(arguments));
-        run(install, Map.of("CONTAINER_TOOL", cli, "COMPOSE_PROJECT_NAME", project,
+        run(install, Map.of("COMPOSE_PROJECT_NAME", project,
                         "ASF_COMPOSE_FILES", install.resolve("deploy/compose.test.yaml").toString()),
                 command.toArray(String[]::new));
     }
