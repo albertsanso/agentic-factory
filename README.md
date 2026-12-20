@@ -28,10 +28,11 @@ The factory never changes your repository: it works on a clone. Only for a repos
 ./mvnw verify
 ```
 
-The Maven wrapper downloads Maven 3.9 on first use, so you do not need to install it. The tests start PostgreSQL and real sandboxes, and use a fake Claude endpoint, so they cost nothing. The first run downloads the sandbox image. With rootless Podman, start its socket and point Testcontainers to it first:
+The Maven wrapper downloads Maven 3.9 on first use, so you do not need to install it. The tests start PostgreSQL and real sandboxes, and use a fake Claude endpoint, so they cost nothing. The first run downloads the sandbox image. With rootless Podman, start its service without an idle timeout and point Testcontainers to it first. Do not use `podman.socket` for the tests: it stops the service after 5 idle seconds, and Testcontainers then fails with "Broken pipe" on its next call after a long test.
 
 ```bash
-systemctl --user start podman.socket
+systemctl --user stop podman.socket podman.service
+podman system service --time=0 &
 export DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock TESTCONTAINERS_RYUK_DISABLED=true
 ```
 

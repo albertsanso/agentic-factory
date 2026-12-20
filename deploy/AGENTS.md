@@ -22,4 +22,4 @@ How the factory is installed on a single host and upgraded there. Not a Maven mo
 
 ## Tests
 
-`UpgradeIT` in `asf-e2e-tests` (profile `upgrade`, nightly in `.github/workflows/upgrade.yml`): `./mvnw clean verify -Pupgrade -pl asf-e2e-tests -am -Dit.test=UpgradeIT -Dfailsafe.failIfNoSpecifiedTests=false`. Needs rootless Podman (`systemctl --user enable --now podman.socket`) and `podman-compose`; builds images.
+`UpgradeIT` in `asf-e2e-tests` (profile `upgrade`, nightly in `.github/workflows/upgrade.yml`): `./mvnw clean verify -Pupgrade -pl asf-e2e-tests -am -Dit.test=UpgradeIT -Dfailsafe.failIfNoSpecifiedTests=false`. Needs rootless Podman, its service started without an idle timeout as the root `AGENTS.md` shows (not `podman.socket`, whose idle timeout breaks Testcontainers between long tests), and `podman-compose`; builds images.
