@@ -399,7 +399,7 @@ It also sets three rules:
 
 ### Operating DBOS
 
-- **Executor IDs.** Without the paid Conductor service, a process recovers only the workflows of its own executor ID, when it restarts. Give every replica a unique, stable ID, for example with a Kubernetes StatefulSet. After removing a replica for good, recover its workflows from another one.
+- **Executor IDs.** Without the paid Conductor service, a process recovers only the workflows of its own executor ID, when it restarts. Give every replica a unique, stable ID, for example with a Kubernetes StatefulSet. After removing a replica for good, recover its workflows from another one. The Compose deployment keeps `ASF_EXECUTOR_ID` (`asf-1`) through upgrades and replaces the control plane only when no workflow is open (`deploy/upgrade.sh`), so a new release never has workflows of an older application version to recover; the same ID after a crash recovers its own.
 - **Application version.** Set `dbos.application.version` explicitly and change it only when the steps of a workflow change. Before such a release, let running workflows finish.
 
 Eval suites also run here, as workflows on a separate queue. They need the same sandboxes, agent workers and retries as delivery work. Suites, grading and scores stay in `asf-quality`.

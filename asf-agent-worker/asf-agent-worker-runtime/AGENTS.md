@@ -5,7 +5,7 @@ Spring Boot process. Its web server answers health only.
 ## Contents
 
 - `AgentWorkerApplication`: wiring
-- `WorkerPool`: parallel workers; pushes `WorkOnceCommand` in a loop
+- `WorkerPool`: parallel workers; pushes `WorkOnceCommand` in a loop. On stop it takes no new run and waits for its runs up to `asf.worker.shutdown-limit`, then interrupts the rest (an interrupted run is not reported)
 - `WorkerProperties`: `asf.worker.*`
 
 ## Rules
@@ -16,6 +16,8 @@ Spring Boot process. Its web server answers health only.
 - It signs its calls to the control plane and the LLM gateway with the private key in `ASF_SERVICE_KEY_FILE` (`.asf/keys/agent-worker.key`) and does not start without it. The tool gateway gets the run token instead.
 - It has no agent settings: the prompt comes with the claim.
 
+- `asf.worker.shutdown-limit` (`ASF_WORKER_SHUTDOWN_LIMIT`, `1h`) must be above zero, and `spring.lifecycle.timeout-per-shutdown-phase` (`ASF_WORKER_SHUTDOWN_TIMEOUT`) and any stop grace period of a container platform longer than it; the worker does not start otherwise.
+
 ## Dependencies
 
 - Uses: `asf-agent-worker-core`, `asf-agent-worker-adapter-mcp`, `asf-agent-execution-client`, `asf-llm-gateway-client`, `asf-platform-security`
@@ -23,4 +25,4 @@ Spring Boot process. Its web server answers health only.
 
 ## Tests
 
-`./mvnw test -pl asf-agent-worker/asf-agent-worker-runtime -am` (`IdentityTest`: no start without its key); the rest is covered by `DeliveryIT` (`asf-e2e-tests`).
+`./mvnw test -pl asf-agent-worker/asf-agent-worker-runtime -am` (`IdentityTest`: no start without its key; `WorkerPoolTest`: the drain); the rest is covered by `DeliveryIT` (`asf-e2e-tests`).

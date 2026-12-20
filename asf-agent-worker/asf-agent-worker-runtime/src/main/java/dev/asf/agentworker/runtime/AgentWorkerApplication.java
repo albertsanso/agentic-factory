@@ -61,10 +61,16 @@ public class AgentWorkerApplication {
     @Bean
     WorkerPool workerPool(
             WorkerProperties properties,
+            @Value("${spring.lifecycle.timeout-per-shutdown-phase}") Duration shutdownPhase,
             TokenIssuer identity,
             Spans spans,
             OpenTelemetry telemetry,
             ObservationRegistry observations) {
+        if (shutdownPhase.compareTo(properties.shutdownLimit()) <= 0) {
+            throw new IllegalStateException("spring.lifecycle.timeout-per-shutdown-phase (" + shutdownPhase
+                    + ") must be longer than asf.worker.shutdown-limit (" + properties.shutdownLimit()
+                    + "), or the shutdown cuts the runs short");
+        }
         var executor = Executors.newVirtualThreadPerTaskExecutor();
         var runs = new HttpRunQueue(
                 http(properties.controlPlaneUrl(), Duration.ofMinutes(5), identity, ServiceName.CONTROL_PLANE, observations));
@@ -85,7 +91,7 @@ public class AgentWorkerApplication {
                 new AgentLimits(properties.maxModelCalls(), 5, Duration.ofSeconds(2)));
         return new WorkerPool(
                 new SynchronousCommandBus(List.of(new WorkOnceCommandHandler(new RunWorker(runs, agent, executor)))),
-                executor, properties.concurrency(), properties.pollInterval());
+                executor, properties.concurrency(), properties.pollInterval(), properties.shutdownLimit());
     }
 
     private static RestClient http(

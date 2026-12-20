@@ -79,6 +79,7 @@ Before you change a module, read its `AGENTS.md`, and its parent's. Claude Code 
 | [asf-agent-worker](asf-agent-worker/AGENTS.md) | The agent loop |
 | [asf-control-plane-runtime](asf-control-plane-runtime/AGENTS.md) | Process with all state and the orchestrator |
 | [asf-e2e-tests](asf-e2e-tests/AGENTS.md) | End-to-end tests of the five processes |
+| [deploy](deploy/AGENTS.md) | Images, Compose description and upgrade script for a single host |
 
 ### One transition per event
 

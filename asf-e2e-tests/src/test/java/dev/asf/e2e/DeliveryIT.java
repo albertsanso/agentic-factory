@@ -894,6 +894,27 @@ class DeliveryIT {
     }
 
     @Test
+    void aStoppedWorkerFinishesItsRunBeforeItEnds() throws Exception {
+        claude.slow = true;
+        var item = submit("Finish before stopping");
+        await().atMost(Duration.ofSeconds(20)).until(() -> callsFor("Finish before stopping").size() == 2);
+
+        factory.terminate(Service.WORKER, 0);
+        // It waits for its run, which the model still holds.
+        Thread.sleep(Duration.ofSeconds(5));
+        assertThat(factory.isAlive(Service.WORKER, 0)).isTrue();
+        claude.slow = false;
+
+        assertThat(factory.awaitExit(Service.WORKER, 0, Duration.ofSeconds(60))).isTrue();
+        // The Coder's run ended with its first attempt, and nothing is left for another one.
+        factory.start(Service.WORKER);
+
+        awaitDone(item, 60);
+        assertThat(callsFor("Finish before stopping")).hasSize(6);
+        assertThat(attempts(List.of(item))).containsExactly(1, 1);
+    }
+
+    @Test
     void aLostSandboxStartsANewAttempt() throws Exception {
         var before = sandboxes();
         claude.slow = true;

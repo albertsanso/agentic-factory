@@ -39,8 +39,8 @@ The sandbox and end-to-end tests use `docker` if it is installed, otherwise `pod
 
 | Container tool | Tested where |
 | --- | --- |
-| Docker | GitHub Actions on Ubuntu 24.04: [on every push and pull request](.github/workflows/build.yml), and [every night with the recovery test](.github/workflows/recovery.yml) |
-| Rootless Podman | On a development machine, by hand; CI does not run it |
+| Docker | GitHub Actions on Ubuntu 24.04: [on every push and pull request](.github/workflows/build.yml), [every night with the recovery test](.github/workflows/recovery.yml) |
+| Rootless Podman | On a development machine, by hand, and [every night with the upgrade test](.github/workflows/upgrade.yml) of the [deployment](#deploy-with-containers) |
 
 ## Smoke test
 
@@ -864,7 +864,89 @@ curl -s -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/events/failed | gre
 
 Delivered events are removed 30 days after their delivery, or after `ASF_OUTBOX_RETENTION`. Events that are pending or set aside are never removed.
 
+## Deploy with containers
+
+`deploy/` runs the factory on one host with Compose: PostgreSQL and the five processes, each in a container of its own. It needs rootless Podman with `podman-compose`, and Java 25 to build the jars. Docker is not supported: see [the container socket](#the-container-socket).
+
+1. Create the [keys and a user](#keys-and-users), and list the repositories in `config/repositories.yaml` ([add a repository](#add-a-repository)).
+2. Build the jars and the images, `asf/<process>:dev`. The base image is pinned by digest; Git, `tar` and the docker command line (which the socket of Podman answers) are only in the image of the execution process:
+
+   ```bash
+   ./mvnw package -DskipTests
+   ```
+
+   ```bash
+   deploy/build.sh
+   ```
+
+3. Give each process its own secrets, in `deploy/run/`. This writes `deploy/.env`, which names your user ID, the container socket and the directory of local repositories, and a random database password. Add `ASF_GITHUB_APP_KEY=/path/to/key.pem` if you use [pull requests](#pull-requests), and run it again after you change keys, users or that key:
+
+   ```bash
+   deploy/prepare.sh
+   ```
+
+4. Put the credentials for Claude into `deploy/run/env/llm-gateway.env`, such as `ANTHROPIC_API_KEY=...`. Only the LLM gateway has them.
+5. Start everything. `deploy/compose.sh` runs `podman-compose` with the files of the deployment:
+
+   ```bash
+   deploy/compose.sh up -d
+   ```
+
+The API is on `http://127.0.0.1:8080`; use it as in [Run](#run). `ASF_API_PORT` in `deploy/.env` changes the port. All processes restart after a crash, and the control plane recovers its workflows as it keeps its executor ID (`ASF_EXECUTOR_ID`, `asf-1`).
+
+A repository that `config/repositories.yaml` gives as a local path must be visible to the execution process. Set `ASF_LOCAL_REPOSITORIES` in `deploy/.env` to the directory that holds it; it is mounted read-only at the same path. `config/` is mounted from the checkout and read at the start of each process, so restart the control plane after you change agents, workflows or risk rules.
+
+### Scaling
+
+Only the agent workers scale. Their number and `ASF_WORKER_CONCURRENCY` set how many runs go on at once, and the memory of the host limits it: each sandbox may use `ASF_SANDBOX_MEMORY` (4 GB). Change the number without stopping the other processes:
+
+```bash
+deploy/compose.sh up -d --scale agent-worker=3
+```
+
+Use one control plane, one LLM gateway, one tool gateway and one execution process. A second LLM gateway would not see the usage that waits in the first, and a run could exceed its budget.
+
+### Stopping an agent worker
+
+A worker that is stopped takes no new run and finishes those it has, for at most `ASF_WORKER_SHUTDOWN_LIMIT` (`1h`); a run that is still going on then is left to another attempt. The grace period of the container must be longer: `ASF_WORKER_STOP_GRACE_PERIOD` (`70m`) and `ASF_WORKER_SHUTDOWN_TIMEOUT` (`65m`) in `deploy/.env` go with it. Set all three together, such as `10m`, `15m` and `20m`.
+
+### Secrets
+
+Each process mounts only its own private key, the public keys of its callers and what else it alone needs, read-only, from `deploy/run/secrets/<process>`: the control plane has the users file, the database password and the GitHub App key; the LLM gateway the credentials for Claude; execution the container socket; the agent workers and the tool gateway only their key. The processes run as the user who owns these files, which stay readable by that user only. Do not give all the processes one environment file.
+
+### Networks
+
+The processes reach each other only as far as they must. The database is on a network with the control plane only; the agent workers, both gateways and the control plane share another; the control plane, execution and the tool gateway share a third. None of these has a way out to the internet. The control plane (GitHub), the LLM gateway (Claude) and execution (cloning) each have a network of their own that does. Only the API of the control plane is published, on `127.0.0.1`. Health ports are not.
+
+Processes that share a network reach each other in both directions; their [authenticated calls](#keys-and-users) decide there. The processes talk HTTP without TLS and warn about it at start; the networks never leave the host. A collector for traces and metrics (`ASF_OTLP_ENDPOINT`) must join the networks `agents` and `sandboxes`, as workers and the tool gateway have no way out.
+
+### The container socket
+
+The execution process creates the sandboxes through the socket of rootless Podman, which it gets as `/var/run/docker.sock`, and the sandboxes are siblings of its container, so they survive its restart. **Whoever holds the socket can start any container as the owner of the socket.** With rootless Podman that is your user, with no more rights than you have. With Docker in its default mode it would be root on the host: an agent that broke out of its sandbox, or a flaw in the execution process, would own the machine. That is why only rootless Podman is supported. The execution container runs without the label of SELinux, because that label keeps it from the socket.
+
+Start the socket of Podman first: `systemctl --user enable --now podman.socket`.
+
+### Access from other machines
+
+Nothing but the API is published, and only on `127.0.0.1`. To offer it to others, put a proxy that ends TLS in front of it, as [described above](#between-machines), and set `ASF_PUBLIC_URL`. Do not publish the API itself with `ASF_API_BIND=0.0.0.0`: tokens would cross the network unencrypted.
+
 ## Upgrade
+
+With the [containers](#deploy-with-containers), upgrade every release in the same way, without losing or repeating work. Build the jars of the new release, then run the script with the tag for its images; `--build` makes them:
+
+```bash
+./mvnw package -DskipTests
+```
+
+```bash
+deploy/upgrade.sh 1.2.0 --build
+```
+
+It builds the images while the old release works. It then stops the agent workers, which finish their runs first (at most `ASF_WORKER_SHUTDOWN_LIMIT`), and waits until no workflow is open, up to `ASF_UPGRADE_WAIT` (120 seconds). It stops the control plane and counts again: if a decision of a person opened a workflow just before, it starts the old control plane again, lets it finish, and tries again, three times at most. Then it replaces the control plane, both gateways and execution, and starts the new agent workers. No stage starts while the factory drains, intents are accepted until the control plane stops and wait in the queue after that, and the API is down while the control plane is replaced.
+
+If a workflow stays open, the script ends with an error that names it, and the factory runs on with the old release. From the replacement of the control plane on it does not go back by itself, because the database may have been migrated: read the notes of the release, and go back as they say, by `deploy/upgrade.sh` with the old tag when they allow it.
+
+To a release that changes `config/`, change the files first; the control plane reads them at its start. The notes below say what else a release needs, and apply to the processes started by hand as well.
 
 To a release with artifacts, deploy all five processes together, as their contracts change together: runs finish with a report that has a schema, and a tool call no longer carries the patch, which the tool gateway fetches once, when it opens the sandbox. Deploy `config/artifact-types` and the new `config/agents` versions (`coder` and `tester` `1.1.0`, which name `produces`) with the control plane. The first start adds the `knowledge` schema and copies the output and the patch of every run, and every imported change, into it as artifacts of the types `legacy-report` and `change-set`; work in progress goes on, and open workflows need not finish, as `dbos.application.version` stays the same. The control plane still writes `run.output`, `run.patch` and `imported_change.patch` too, so going back is a redeploy of the previous release; a run that finishes while the old release is back writes only those columns. After an upgrade that follows such a rollback, copy what is missing with [scripts/backfill-artifacts.sql](scripts/backfill-artifacts.sql), which skips what is copied already:
 
@@ -1031,6 +1113,8 @@ Every call is authenticated with [keys and API tokens](#keys-and-users), and the
 | `ASF_AGENTS_DIR` | Control plane | `config/agents` | [Agent definitions](#agents), read at startup |
 | `ASF_ARTIFACT_TYPES_DIR` | Control plane | `config/artifact-types` | The schemas of the [artifact types](#artifacts), read at startup |
 | `ASF_WORKER_CONCURRENCY` | Agent worker | `4` | Runs performed at the same time |
+| `ASF_WORKER_SHUTDOWN_LIMIT` | Agent worker | `1h` | How long a worker that is stopped (SIGTERM) waits for its runs, taking no new one, before it interrupts them; an interrupted run is left to another attempt. Must be above zero |
+| `ASF_WORKER_SHUTDOWN_TIMEOUT` | Agent worker | `65m` | Limit of Spring for the shutdown of the worker; must be longer than `ASF_WORKER_SHUTDOWN_LIMIT`, or the worker does not start |
 | `ASF_BIND_ADDRESS` | All | `127.0.0.1` | Address to listen on; [TLS](#between-machines) is needed beyond the local machine |
 | `ASF_SERVICE_KEY_FILE` | All except execution | `.asf/keys/<service>.key` | [Private key](#keys-and-users) with which the process signs its calls |
 | `ASF_SERVICE_PUBLIC_KEYS_DIR` | Control plane, LLM gateway, execution | `.asf/public-keys` | Public keys of the callers, `<service>.pub` |

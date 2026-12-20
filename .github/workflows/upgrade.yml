@@ -1,0 +1,50 @@
+name: upgrade
+
+# Builds the images of deploy/, starts the deployment with rootless Podman and upgrades it while work runs. It takes minutes
+# and builds images, so it runs at night and on request, not on every push.
+on:
+  schedule:
+    - cron: "47 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # As in build.yml.
+  ASF_CONTAINER_CLI: podman
+  TESTCONTAINERS_RYUK_DISABLED: "true"
+
+jobs:
+  upgrade:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/prepare-tests
+
+      # Podman is on the runner; podman-compose is not. The socket is the one that the execution process gets.
+      - name: Set up podman-compose and the Podman socket
+        run: |
+          pipx install podman-compose==1.5.0
+          systemctl --user enable --now podman.socket || (podman system service --time=0 &)
+          echo "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock" >> "$GITHUB_ENV"
+          podman --version
+
+      # The test builds the images from the jars, starts the deployment and upgrades it.
+      - name: Build and test, with the upgrade test
+        run: ./mvnw -B -ntp verify -Pupgrade -Dit.test=UpgradeIT -Dfailsafe.failIfNoSpecifiedTests=false
+
+      - name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: logs
+          path: |
+            **/target/*.log
+            **/target/surefire-reports/
+            **/target/failsafe-reports/
+          if-no-files-found: ignore

@@ -4,7 +4,7 @@
 
 See [proposal.md](proposal.md) for the motivation. What shapes the approach:
 
-- Sandboxes are driven through the command line of Docker or Podman, on the machine of the execution process. Files reach them through `exec` and `tar`, not through mounts.
+- Sandboxes are driven through the command line of Podman (the execution image has the docker command line, which Podman's socket answers), on the machine of the execution process. Files reach them through `exec` and `tar`, not through mounts.
 - Only agent workers claim runs. On shutdown, `WorkerPool` interrupts them, and the run waits for its lease to expire. Losing the tools in the middle of a run costs an attempt too.
 - Workflows are short: they perform one transition and end. A new `dbos.application.version` does not continue those of an older one.
 - A control plane recovers the workflows of its own executor ID when it starts.
@@ -23,11 +23,12 @@ See [proposal.md](proposal.md) for the motivation. What shapes the approach:
 - Upgrades without a pause. No stage starts while the factory drains, and the API is down while the control plane is replaced.
 - Surviving the loss of the host.
 - Stronger isolation of sandboxes than today.
+- Docker. Only rootless Podman is supported and tested.
 - A registry for the images. They are built where they run.
 
 ## Decisions
 
-### Compose on one host
+### Compose on one host, with rootless Podman
 
 ```
  host
@@ -44,6 +45,8 @@ See [proposal.md](proposal.md) for the motivation. What shapes the approach:
 ```
 
 A sandbox exists only on the host of its execution process, so a second host would add little today.
+
+The tool is `podman-compose`, without pods: a pod would put all processes in one network namespace, and the networks would keep nothing apart.
 
 *Alternative:* Kubernetes from the start. Its execution pod would need the container socket of a node, or the adapter that `isolate-sandboxes-with-microvms` brings.
 
@@ -90,7 +93,7 @@ Agent versions, workflows, artifact types, the price list and the risk rules are
 
 ### The container socket
 
-Only the execution process gets it. Who holds it can start any container, so it equals the account that owns it: the user with rootless Podman, root with Docker in its default mode. The documented default is therefore rootless Podman; Docker works, with a warning in the documentation. Sandboxes are siblings of the execution container, so they survive its restart.
+Only the execution process gets it. Who holds it can start any container, so it equals the account that owns it: with rootless Podman that is the user, with no more rights than the operator has. Docker, where the socket would equal root on the host, is therefore not supported. Sandboxes are siblings of the execution container, so they survive its restart.
 
 ### Secrets
 
@@ -117,7 +120,7 @@ A repository given as a local path must be visible to the execution process. Its
 
 ### Tests
 
-`UpgradeIT` starts the deployment from the images, with `FakeClaude` in place of the API, submits intents, runs `upgrade.sh` to images with another tag, and checks attempts, outcomes, network access and the environment of each container. It needs images, so it has its own Maven profile and runs nightly, like `RecoveryIT`. The drain itself is tested in `DeliveryIT` on every build.
+`UpgradeIT` starts the deployment from the images, with `FakeClaude` in place of the API, submits intents, runs `upgrade.sh` to images with another tag, and checks attempts, outcomes, network access and the environment of each container. It needs images, so it has its own Maven profile and runs nightly on Podman, like `RecoveryIT`. The drain itself is tested in `DeliveryIT` on every build.
 
 ## Risks / Trade-offs
 
@@ -125,8 +128,8 @@ A repository given as a local path must be visible to the execution process. Its
 - [A lease expires while the control plane is down] → The procedure stops the workers first, so no lease is open.
 - [An upgrade takes up to the limit, and nothing new starts meanwhile] → Runs wait in the queue; the limit can be lowered for urgent upgrades.
 - [A crash of the control plane during a run still makes tool calls fail] → As today, the run may lose an attempt.
-- [Key files are readable only by their owner, and rootless containers map users] → Task 2.3 verifies it with rootless Podman and with Docker.
-- [Compose on Podman differs from Docker Compose] → CI tests Docker; Podman is tested by hand, like the rest of the factory.
+- [Key files are readable only by their owner, and rootless containers map users] → The processes run with the user ID of the owner (`keep-id`); task 2.3 verifies it.
+- [`podman-compose` differs from Compose: it neither replaces a container whose image changed nor removes one that others depend on] → `upgrade.sh` removes the containers itself, and `UpgradeIT` runs on Podman nightly.
 
 ## Migration Plan
 

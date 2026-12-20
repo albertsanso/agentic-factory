@@ -187,6 +187,20 @@ final class Factory implements AutoCloseable {
         processes.get(new Instance(service, number)).destroyForcibly().waitFor();
     }
 
+    /** Asks a process to end, as a stop of its container does (SIGTERM); returns without waiting for it. */
+    void terminate(Service service, int number) throws IOException, InterruptedException {
+        signal("-TERM", service, number);
+    }
+
+    boolean isAlive(Service service, int number) {
+        return processes.get(new Instance(service, number)).isAlive();
+    }
+
+    /** Whether the process ended within this time. */
+    boolean awaitExit(Service service, int number, Duration limit) throws InterruptedException {
+        return processes.get(new Instance(service, number)).waitFor(limit.toMillis(), java.util.concurrent.TimeUnit.MILLISECONDS);
+    }
+
     /** Stops a process where it is, as a long pause or a lost network would, until {@link #resume}. */
     void freeze(Service service, int number) throws IOException, InterruptedException {
         signal("-STOP", service, number);
