@@ -140,7 +140,9 @@ import tools.jackson.databind.json.JsonMapper;
             // Pushed by the tests themselves, so that it does not hide what ending an attempt does.
             "asf.tool-calls.sweep-interval=PT1H",
             // Fails the runs whose workers died: nothing else here claims after their last attempt.
-            "asf.exhausted-runs.sweep-interval=200ms"
+            "asf.exhausted-runs.sweep-interval=200ms",
+            // Rows are due after 30 seconds: the tests that need a retry move their times back.
+            "asf.sandbox-removals.sweep-interval=200ms"
         })
 class FirstSliceTest {
 
@@ -2427,6 +2429,130 @@ class FirstSliceTest {
             release.countDown();
             REMOVAL_RELEASED = new java.util.concurrent.CountDownLatch(0);
         }
+    }
+
+    @Test
+    void recordsTheSandboxOfEveryClaimThatEnds() throws Exception {
+        // A replaced attempt, and a run that ends without an opened workspace.
+        var ended = submit("Ends two attempts");
+        var first = claim(ended);
+        Thread.sleep(LEASE);
+        var second = claim(ended);
+        runs.finish(second.runId(), second.attempt(), new RunResult.Failed("enough"));
+        assertThat(removalAttempts(first.runId().value())).containsExactly(1, 2);
+
+        // A run that lost every attempt.
+        var dying = submit("Loses every attempt");
+        Object lost = null;
+        for (int attempt = 1; attempt <= 2; attempt++) {
+            lost = claim(dying).runId();
+            Thread.sleep(LEASE);
+        }
+        awaitStatus(dying, "BLOCKED");
+        var lostRun = ((dev.asf.platform.kernel.RunId) lost).value();
+        await().atMost(Duration.ofSeconds(10))
+                .untilAsserted(() -> assertThat(removalAttempts(lostRun)).contains(2));
+
+        // A claimed run that is cancelled.
+        var cancelled = submit("Cancelled while running");
+        var running = claim(cancelled);
+        act(cancelled, "cancel");
+        await().atMost(Duration.ofSeconds(10))
+                .untilAsserted(() -> assertThat(removalAttempts(running.runId().value())).containsExactly(1));
+
+        assertThat(jdbc.sql("select count(*) from platform.outbox where type like 'AttemptEnded%'")
+                        .query(Long.class)
+                        .single())
+                .isZero();
+    }
+
+    @Test
+    void removesASandboxAgainAfterTheExecutionProcessWasDown() throws Exception {
+        var id = submit("Removed when the execution process is back");
+        var first = claim(id);
+        var removed = first.runId() + "/1";
+        Thread.sleep(LEASE);
+        executionDown = true;
+        try {
+            claim(id);
+            assertThat(DESTROYED).doesNotContain(removed);
+        } finally {
+            executionDown = false;
+        }
+
+        makeDue(first.runId().value());
+
+        await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> assertThat(DESTROYED).contains(removed));
+    }
+
+    @Test
+    void worksOffARowThatAControlPlaneLeftBeforeItRemovedTheSandbox() {
+        var run = UUID.randomUUID();
+        jdbc.sql("insert into agent_execution.sandbox_removal (run_id, attempt, due_at) "
+                        + "values (?, 1, now() - interval '1 second')")
+                .param(run)
+                .update();
+
+        await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> assertThat(DESTROYED).contains(run + "/1"));
+    }
+
+    @Test
+    void removesASandboxOnceMoreTwoMinutesAfterItsClaimEnded() throws Exception {
+        var id = submit("Removed once more");
+        var first = claim(id);
+        Thread.sleep(LEASE);
+        claim(id);
+        var removed = first.runId() + "/1";
+        assertThat(java.util.Collections.frequency(DESTROYED, removed)).isEqualTo(1);
+        assertThat(removalAttempts(first.runId().value())).containsExactly(1);
+
+        jdbc.sql("""
+                        update agent_execution.sandbox_removal
+                        set recorded_at = recorded_at - interval '3 minutes', due_at = now() - interval '1 second'
+                        where run_id = ?""")
+                .param(first.runId().value())
+                .update();
+
+        await().atMost(Duration.ofSeconds(10))
+                .untilAsserted(() -> assertThat(java.util.Collections.frequency(DESTROYED, removed)).isEqualTo(2));
+        await().atMost(Duration.ofSeconds(10))
+                .untilAsserted(() -> assertThat(removalAttempts(first.runId().value())).isEmpty());
+    }
+
+    @Test
+    void deliversEventsWhileARemovalBySweepHangs() throws Exception {
+        var release = new java.util.concurrent.CountDownLatch(1);
+        REMOVAL_RELEASED = release;
+        try {
+            var run = UUID.randomUUID();
+            jdbc.sql("insert into agent_execution.sandbox_removal (run_id, attempt, due_at) "
+                            + "values (?, 2, now() - interval '1 second')")
+                    .param(run)
+                    .update();
+            await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> assertThat(DESTROYED).contains(run + "/2"));
+
+            var other = submit("Not held up by the sweep");
+            var first = claim(other);
+            assertThat(first.task().stage()).isEqualTo("implement");
+            runs.finish(first.runId(), first.attempt(), new RunResult.Failed("enough"));
+            awaitStatus(other, "BLOCKED");
+        } finally {
+            release.countDown();
+            REMOVAL_RELEASED = new java.util.concurrent.CountDownLatch(0);
+        }
+    }
+
+    private List<Integer> removalAttempts(UUID run) {
+        return jdbc.sql("select attempt from agent_execution.sandbox_removal where run_id = ? order by attempt")
+                .param(run)
+                .query(Integer.class)
+                .list();
+    }
+
+    private void makeDue(UUID run) {
+        jdbc.sql("update agent_execution.sandbox_removal set due_at = now() - interval '1 second' where run_id = ?")
+                .param(run)
+                .update();
     }
 
     @Test

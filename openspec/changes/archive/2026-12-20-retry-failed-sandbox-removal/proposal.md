@@ -9,6 +9,7 @@ From the code, a control plane that stops between storing a result and removing 
 ## What Changes
 
 - Try again to remove a sandbox that no claim needs, until it is gone or has expired, also after a restart of the control plane.
+- Also remove a sandbox that was still being created when its claim ended.
 
 ## Capabilities
 
@@ -22,6 +23,6 @@ None.
 
 ## Impact
 
-- **Affected:** `SandboxCleaner`, `FinishRunCommandHandler`, `ClaimRunCommandHandler`. `RecoveryIT` then no longer accepts sandboxes that were left to expire.
+- **Affected:** `Run`, `SandboxCleaner`, the persistence of runs with a new table, and a new sweep in the control plane. `RecoveryIT` then no longer accepts sandboxes that were left to expire.
 - **Roadmap phase:** 1
 - **Depends on:** nothing. Related to `clean-up-abandoned-sandboxes`, which removes the sandbox of a run that failed for lack of attempts.

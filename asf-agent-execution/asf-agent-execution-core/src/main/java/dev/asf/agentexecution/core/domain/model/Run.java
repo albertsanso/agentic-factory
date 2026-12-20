@@ -1,5 +1,6 @@
 package dev.asf.agentexecution.core.domain.model;
 
+import dev.asf.agentexecution.core.domain.event.AttemptEndedEvent;
 import dev.asf.agentexecution.core.domain.event.DefectsFoundEvent;
 import dev.asf.agentexecution.core.domain.event.RunCompletedEvent;
 import dev.asf.agentexecution.core.domain.event.RunFailedEvent;
@@ -106,6 +107,9 @@ public class Run extends Entity {
         if (status != RunStatus.QUEUED && !(leaseExpired(now) && attempt < maxAttempts)) {
             throw new IllegalStateException("Run " + id + " cannot be claimed");
         }
+        if (attempt > 0) {
+            publishEvent(AttemptEndedEvent.of(id, attempt));
+        }
         status = RunStatus.RUNNING;
         attempt++;
         claimedAt = now;
@@ -168,6 +172,9 @@ public class Run extends Entity {
         if (status != RunStatus.QUEUED && status != RunStatus.RUNNING) {
             return false;
         }
+        if (status == RunStatus.RUNNING) {
+            publishEvent(AttemptEndedEvent.of(id, attempt));
+        }
         status = RunStatus.CANCELLED;
         leaseUntil = null;
         return true;
@@ -191,6 +198,7 @@ public class Run extends Entity {
         this.result = result;
         this.changes = changes;
         leaseUntil = null;
+        publishEvent(AttemptEndedEvent.of(id, attempt));
         switch (result) {
             case RunOutcome.Succeeded _ -> {
                 status = RunStatus.SUCCEEDED;

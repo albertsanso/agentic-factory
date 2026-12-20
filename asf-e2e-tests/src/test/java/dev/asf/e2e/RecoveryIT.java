@@ -14,12 +14,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
-import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.Predicate;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.Test;
@@ -437,39 +434,25 @@ class RecoveryIT {
         softly.assertThat(settled(factory, undelivered)).as("3: undelivered events").isEmpty();
         softly.assertThat(settled(factory, unfinished)).as("3: unfinished workflows").isEmpty();
 
-        // Until retry-failed-sandbox-removal, a sandbox stays when its removal failed once. The sandbox of a run
-        // that used up its attempts is removed by the sweep that fails it, so it may take a sweep (15s) to go.
-        var notRemoved = notRemoved();
-        Predicate<String> allowed = notRemoved::contains;
+        // A removal that failed is tried again by a sweep, and a sandbox whose claim ended is removed for the last time
+        // two minutes after that, so the last one may take up to three minutes to go.
         var left = newSandboxes(factory.cli(), sandboxesBefore);
-        for (var deadline = System.nanoTime() + Duration.ofSeconds(45).toNanos();
-                !left.stream().allMatch(allowed) && System.nanoTime() < deadline;
+        for (var deadline = System.nanoTime() + Duration.ofMinutes(3).toNanos();
+                !left.isEmpty() && System.nanoTime() < deadline;
                 left = newSandboxes(factory.cli(), sandboxesBefore)) {
             Thread.sleep(500);
         }
-        var leaked = left.stream().filter(allowed.negate()).toList();
-        for (var sandbox : leaked) {
+        for (var sandbox : left) {
             // The name is asf-<run>-<attempt>.
             var runId = sandbox.substring("asf-".length(), sandbox.lastIndexOf('-'));
             log("left behind: %s, of a run that is %s".formatted(sandbox, query(factory, """
                     select stage || ' ' || status || ' after attempt ' || attempt
                     from agent_execution.run where id = '%s'""".formatted(runId))));
         }
-        softly.assertThat(leaked).as("5: sandboxes left behind").isEmpty();
-        log("%d sandboxes left because their removal failed".formatted(left.stream().filter(notRemoved::contains).count()));
+        softly.assertThat(left).as("5: sandboxes left behind").isEmpty();
 
         log("repeat this sequence of faults with -Dasf.recovery.seed=" + seed);
         softly.assertAll();
-    }
-
-    /** The sandboxes that the control plane, over all its restarts, says it could not remove. */
-    private static Set<String> notRemoved() throws IOException {
-        var line = Pattern.compile("Sandbox (asf-\\S+) is left to expire");
-        try (var lines = Files.lines(Path.of("target/asf-control-plane-runtime.log"))) {
-            return lines.flatMap(text -> line.matcher(text).results())
-                    .map(result -> result.group(1))
-                    .collect(Collectors.toSet());
-        }
     }
 
     private static Duration deadline(int intents) {

@@ -170,7 +170,23 @@ All invariants held, so the checks of finished work now cover 279 of the 300 wor
 
 The 21 blocked work items had each used up the three attempts of a run. Going by the worker logs, 5 of these 63 attempts ended while the worker was still waiting for the tools and lost the run; a worker that is frozen or killed, or cannot renew its lease in time, still costs an attempt. In the other 58 the logs show tools lost during the work, a lost lease or nothing further, which is what kills and freezes cause.
 
-The sandbox cleanup gap recorded as `retry-failed-sandbox-removal` did not appear in the two runs before the change. In this run 15 removals failed, and 6 sandboxes were still there for that reason when the test checked.
+The sandbox cleanup gap did not appear in the two runs before the change. In this run 15 removals failed, and 6 sandboxes were still there for that reason when the test checked. The change `retry-failed-sandbox-removal` closes it; see below.
+
+### After retrying failed removals of sandboxes
+
+The run with 300 intents and seed `2863205207272340857`, which left 6 sandboxes behind, was repeated on 2026-12-20 on the same machine, on commit `bb4c002` with the change applied and not yet committed. `RecoveryIT` no longer accepts sandboxes that were left to expire, and waits up to 3 minutes for the last removal.
+
+| 300 intents, seed `2863205207272340857` | Before | After |
+| --- | --- | --- |
+| Result | Passed | Passed |
+| Duration of the scenario with random faults | 1,313 s | not recorded; all of `RecoveryIT` took 1,499 s |
+| Faults (kills, freezes of a worker) | 112 (75, 37) | 110 (73, 37) |
+| Work items done | 279 | 283 |
+| Work items blocked | 21 | 17 |
+| Removals that failed and were tried again | 15 | 19 |
+| Sandboxes left behind | 6 | 0 |
+
+All invariants held, including the one on sandboxes. The sequence of faults is the same seed but not the same outcome, because timing differs. The full build with `-Precovery` and 100 intents passed as well.
 
 ## Recovery test in CI
 

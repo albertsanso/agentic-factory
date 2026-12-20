@@ -68,6 +68,10 @@ asf:
   # for work.
   exhausted-runs:
     sweep-interval: 15s
+  # Sandboxes that no claim needs any more are removed again this often, while an earlier removal failed or the
+  # last one is still due.
+  sandbox-removals:
+    sweep-interval: 15s
   # Transcripts (what agents and the model said) are deleted this long after their work item is done or cancelled.
   transcripts:
     retention: ${ASF_TRANSCRIPT_RETENTION:90d}
