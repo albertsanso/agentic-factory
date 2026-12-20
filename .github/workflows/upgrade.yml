@@ -27,11 +27,18 @@ jobs:
       - uses: ./.github/actions/prepare-tests
 
       # Podman is on the runner; podman-compose is not. The socket is the one that the execution process gets.
+      # The service runs without an idle timeout, not through podman.socket: that one stops after 5 idle seconds and
+      # closes kept-alive connections, and Testcontainers then fails with "Broken pipe" on its next call after a
+      # long test.
       - name: Set up podman-compose and the Podman socket
         run: |
           pipx install podman-compose==1.5.0
-          systemctl --user enable --now podman.socket || (podman system service --time=0 &)
-          echo "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock" >> "$GITHUB_ENV"
+          socket="$XDG_RUNTIME_DIR/podman/podman.sock"
+          mkdir -p "$(dirname "$socket")"
+          nohup podman system service --time=0 "unix://$socket" > /dev/null 2>&1 &
+          for _ in $(seq 30); do [ -S "$socket" ] && break; sleep 1; done
+          [ -S "$socket" ]
+          echo "DOCKER_HOST=unix://$socket" >> "$GITHUB_ENV"
           podman --version
 
       # The test builds the images from the jars, starts the deployment and upgrades it.
