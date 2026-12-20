@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.stream.Stream;
 import org.awaitility.Awaitility;
@@ -216,6 +217,18 @@ final class Factory implements AutoCloseable {
                 }
             }
         });
+    }
+
+    /** The process ID of each running process, by its name. */
+    Map<String, Long> pids() {
+        var pids = new HashMap<String, Long>();
+        processes.forEach((instance, process) -> {
+            if (process.isAlive()) {
+                var name = instance.service().name().toLowerCase(Locale.ROOT).replace('_', '-');
+                pids.put(instance.number() == 0 ? name : name + "-" + instance.number(), process.pid());
+            }
+        });
+        return pids;
     }
 
     void restart(Service service) throws IOException, InterruptedException {

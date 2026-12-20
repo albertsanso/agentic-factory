@@ -17,6 +17,7 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -38,6 +39,8 @@ class ContainmentIT {
     private static final String ATTACK = "Containment intent";
     /** Long enough for a second work item to be delivered meanwhile. */
     private static final String HOLD = "sleep 31";
+    /** Well above what the second work item needs, and early enough for the attack to be still there. */
+    private static final Duration STALLED = Duration.ofSeconds(15);
 
     @TempDir
     Path directory;
@@ -186,10 +189,14 @@ class ContainmentIT {
             var attack = submit(http, ATTACK);
             await().atMost(Duration.ofMinutes(1)).until(() -> holding(factory.cli()));
 
-            var other = submit(http, "Add a health endpoint");
+            // It was held up until the attack was over once, for a reason that is not known yet.
+            try (var _ = new StallRecorder(
+                    "exhausted-" + exhaustion.name().toLowerCase(Locale.ROOT), factory, STALLED)) {
+                var other = submit(http, "Add a health endpoint");
 
-            assertThat(awaitEnd(factory, http, other)).isEqualTo("DONE");
-            assertThat(holding(factory.cli())).as("the attack still holds what it took").isTrue();
+                assertThat(awaitEnd(factory, http, other)).isEqualTo("DONE");
+                assertThat(holding(factory.cli())).as("the attack still holds what it took").isTrue();
+            }
             // With the disk full, Git may be unable to collect the changes, which blocks the work item.
             assertThat(awaitEnd(factory, http, attack))
                     .isIn(exhaustion == Exhaustion.DISK ? List.of("DONE", "BLOCKED") : List.of("DONE"));
