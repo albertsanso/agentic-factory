@@ -1,0 +1,80 @@
+# The episodes of the series and the sources each one is written from.
+# Paths are relative to the repository root. See README.md.
+
+hosts:
+  A:
+    name: Mara
+    role: built the factory and knows every module
+  B:
+    name: Theo
+    role: a developer who meets the factory for the first time and asks a newcomer's questions
+
+voices:
+  # Voice per host and provider. Check the provider's current voice list before a real run.
+  gemini: { A: Kore, B: Puck }
+  elevenlabs: { A: "${ELEVENLABS_VOICE_A}", B: "${ELEVENLABS_VOICE_B}" }
+
+episodes:
+  - id: ep01
+    title: What is an agentic software factory?
+    minutes: 6
+    status: sample
+    sources:
+      files:
+        - README.md
+        - AGENTS.md
+        - docs/requirements/initial/technical-overview.md
+        - docs/requirements/project-structure-and-modules.md
+        - asf-agent-worker/AGENTS.md
+        - config/workflows/simple-1.1.0.yaml
+      changes:
+        - 2026-12-13-keep-attempts-when-tools-are-down
+      code:
+        - asf-agent-worker/asf-agent-worker-core/src/main/java/dev/asf/agentworker/core/Agent.java
+      git_log: { since: 2026-12-13, until: 2026-12-14 }
+
+  # Planned, not written yet (docs/plans/sample-video-1.plan.md, "The series").
+  - id: ep02
+    title: The first slice, inside
+    status: planned
+  - id: ep03
+    title: Making it survive
+    status: planned
+    sources:
+      changes:
+        - 2026-12-13-keep-attempts-when-tools-are-down
+        - 2026-12-13-preserve-non-ascii-sandbox-commands
+        - 2026-12-13-report-sandbox-ended-during-collection
+        - 2026-12-13-validate-repository-on-intake
+        - 2026-12-13-verify-on-real-environments
+  - id: ep04
+    title: Control and cost
+    status: planned
+    sources:
+      changes:
+        - 2026-12-14-configure-workflows
+        - 2026-12-14-loop-back-failed-verification
+        - 2026-12-14-resume-blocked-work-items
+        - 2026-12-14-harden-event-delivery
+        - 2026-12-14-meter-model-usage
+        - 2026-12-14-add-run-budgets
+  - id: ep05
+    title: People in the loop
+    status: planned
+    sources:
+      changes:
+        - 2026-12-15-add-risk-gates
+        - 2026-12-15-authenticate-services
+        - 2026-12-15-deliver-pull-requests
+        - 2026-12-16-follow-pull-requests
+        - 2026-12-16-govern-tool-calls
+        - 2026-12-16-add-observability
+  - id: ep06
+    title: Agents as versioned configuration, and how to extend the factory
+    status: planned
+    sources:
+      changes:
+        - 2026-12-17-add-agent-registry
+        - 2026-12-18-store-artifacts
+        - 2026-12-19-keep-agent-transcripts
+        - 2026-12-19-redact-model-traffic

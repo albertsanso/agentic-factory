@@ -1,0 +1,159 @@
+package dev.asf.controlplane;
+
+import dev.asf.agentexecution.api.DefectsFound;
+import dev.asf.agentexecution.api.ModelUsageRecorded;
+import dev.asf.agentexecution.api.RunCompleted;
+import dev.asf.agentexecution.api.RunFailed;
+import dev.asf.agentexecution.api.RunStarted;
+import dev.asf.agentexecution.api.ToolInvoked;
+import dev.asf.agentexecution.api.TranscriptRead;
+import dev.asf.changedelivery.api.DeliveryFailed;
+import dev.asf.changedelivery.api.PullRequestClosed;
+import dev.asf.changedelivery.api.PullRequestFeedback;
+import dev.asf.changedelivery.api.PullRequestMerged;
+import dev.asf.changedelivery.api.PullRequestOpened;
+import dev.asf.governance.api.BudgetChanged;
+import dev.asf.governance.api.BudgetExceeded;
+import dev.asf.governance.api.GateDecided;
+import dev.asf.governance.api.GateRequested;
+import dev.asf.governance.core.domain.model.ActorSource;
+import dev.asf.knowledge.api.ArtifactStored;
+import dev.asf.platform.kernel.DomainEvent;
+import dev.asf.platform.kernel.RunId;
+import dev.asf.platform.messaging.EventReplayed;
+import dev.asf.platform.kernel.WorkItemId;
+import dev.asf.workmanagement.api.DeliveryRequested;
+import dev.asf.workmanagement.api.IntentReceived;
+import dev.asf.workmanagement.api.ReworkRoundStarted;
+import dev.asf.workmanagement.api.StageRequested;
+import dev.asf.workmanagement.api.WorkItemActionTaken;
+import dev.asf.workmanagement.api.WorkItemBlocked;
+import dev.asf.workmanagement.api.WorkItemCancelled;
+import dev.asf.workmanagement.api.WorkItemDone;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.function.Function;
+
+/**
+ * Which events become entries of the journal, and which fields of each. A mapping names every field that it takes
+ * and never the payload: findings, comments, feedback text and reasons are content, and the journal holds none.
+ * An event that is neither mapped nor excluded fails {@code AuditEventsTest}, so a new event needs a decision.
+ */
+final class AuditEvents {
+
+    /** What an entry is made of. */
+    record Mapped(
+            String type, WorkItemId workItemId, RunId runId, String actor, ActorSource source, Map<String, Object> detail) {}
+
+    /** Events without an entry, each with its reason. */
+    static final Map<Class<? extends DomainEvent>, String> EXCLUDED = Map.of(
+            ToolInvoked.class,
+            "Up to two events for each of up to 500 calls per attempt, and tool_call keeps the same facts");
+
+    private static final Map<Class<? extends DomainEvent>, Function<DomainEvent, Mapped>> MAPPINGS = new LinkedHashMap<>();
+
+    static {
+        map(IntentReceived.class, e -> entry(
+                e, e.workItemId(), null, e.requester(), e.requester() == null ? null : ActorSource.API));
+        map(WorkItemActionTaken.class, e -> entry(
+                e, e.workItemId(), null, e.actor(), ActorSource.API, "action", e.action()));
+        map(StageRequested.class, e -> entry(e, e.workItemId(), e.runId(), null, null, "stage", e.stage()));
+        map(RunStarted.class, e -> entry(
+                e, e.workItemId(), e.runId(), null, null,
+                "stage", e.stage(), "attempt", e.attempt(), "agentRole", e.agentRole(),
+                "agentVersion", e.agentVersion()));
+        map(RunCompleted.class, e -> entry(
+                e, e.workItemId(), e.runId(), null, null,
+                "stage", e.stage(), "agentRole", e.agentRole(), "attempts", e.attempts()));
+        map(DefectsFound.class, e -> entry(
+                e, e.workItemId(), e.runId(), null, null,
+                "stage", e.stage(), "agentRole", e.agentRole(), "attempts", e.attempts()));
+        map(RunFailed.class, e -> entry(
+                e, e.workItemId(), e.runId(), null, null,
+                "stage", e.stage(), "agentRole", e.agentRole(), "attempts", e.attempts()));
+        map(ModelUsageRecorded.class, e -> entry(
+                e, e.workItemId(), e.runId(), null, null,
+                "callId", e.callId(), "stage", e.stage(), "agentRole", e.agentRole(),
+                "contentSha256", e.contentSha256()));
+        map(EventReplayed.class, e -> entry(
+                e, e.workItemId(), null, e.actor(), ActorSource.API,
+                "replayedEventId", e.replayedEventId(), "replayedType", e.replayedType()));
+        map(TranscriptRead.class, e -> entry(e, e.workItemId(), e.runId(), e.actor(), ActorSource.API));
+        map(GateRequested.class, e -> entry(
+                e, e.workItemId(), null, null, null, "gateId", e.gateId(), "stage", e.stage()));
+        map(GateDecided.class, e -> entry(
+                e, e.workItemId(), e.runId(), e.approver(), ActorSource.API,
+                "gateId", e.gateId(), "stage", e.stage(), "approved", e.approved()));
+        map(BudgetChanged.class, e -> entry(
+                e, e.workItemId(), null, e.actor(), ActorSource.API,
+                "workItemBudgetUsd", e.workItemBudgetUsd(), "runBudgetUsd", e.runBudgetUsd()));
+        map(BudgetExceeded.class, e -> entry(
+                e, e.workItemId(), e.runId(), null, null,
+                "scope", e.scope(), "budgetUsd", e.budgetUsd(), "costUsd", e.costUsd()));
+        map(ArtifactStored.class, e -> entry(
+                e, e.workItemId(), e.runId(), null, null,
+                "artifactId", e.artifactId(), "stage", e.stage(), "type", e.type(), "version", e.version()));
+        map(DeliveryRequested.class, e -> entry(e, e.workItemId(), e.runId(), null, null));
+        map(PullRequestOpened.class, e -> entry(
+                e, e.workItemId(), e.runId(), null, null, "number", e.number(), "url", e.url()));
+        map(PullRequestFeedback.class, e -> entry(
+                e, e.workItemId(), e.runId(), null, null,
+                "feedbackId", e.feedbackId(), "kinds", e.kinds(), "countsAsRound", e.countsAsRound()));
+        // The account of the source host, not a user of the factory: the entry says so.
+        map(PullRequestMerged.class, e -> entry(
+                e, e.workItemId(), null, e.mergedBy(), e.mergedBy() == null ? null : ActorSource.GITHUB,
+                "mergeCommit", e.mergeCommit()));
+        map(PullRequestClosed.class, e -> entry(e, e.workItemId(), null, null, null));
+        map(DeliveryFailed.class, e -> entry(e, e.workItemId(), e.runId(), null, null));
+        map(ReworkRoundStarted.class, e -> entry(e, e.workItemId(), null, null, null, "cause", e.cause()));
+        map(WorkItemBlocked.class, e -> entry(e, e.workItemId(), null, null, null));
+        map(WorkItemCancelled.class, e -> entry(e, e.workItemId(), null, null, null));
+        map(WorkItemDone.class, e -> entry(e, e.workItemId(), null, null, null));
+    }
+
+    private AuditEvents() {}
+
+    static Optional<Mapped> of(DomainEvent event) {
+        var mapping = MAPPINGS.get(event.getClass());
+        if (mapping != null) {
+            return Optional.of(mapping.apply(event));
+        }
+        if (EXCLUDED.containsKey(event.getClass())) {
+            return Optional.empty();
+        }
+        throw new IllegalStateException(
+                "The event " + event.getClass().getSimpleName() + " is neither mapped nor excluded in AuditEvents");
+    }
+
+    static boolean decided(Class<?> type) {
+        return MAPPINGS.containsKey(type) || EXCLUDED.containsKey(type);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <E extends DomainEvent> void map(Class<E> type, Function<E, Mapped> mapping) {
+        MAPPINGS.put(type, event -> mapping.apply((E) event));
+    }
+
+    private static Mapped entry(
+            DomainEvent event,
+            WorkItemId workItemId,
+            RunId runId,
+            String actor,
+            ActorSource source,
+            Object... detail) {
+        var fields = new LinkedHashMap<String, Object>();
+        for (int i = 0; i < detail.length; i += 2) {
+            if (detail[i + 1] != null) {
+                fields.put((String) detail[i], detail[i + 1]);
+            }
+        }
+        return new Mapped(event.getClass().getSimpleName(), workItemId, runId, actor, source, fields);
+    }
+
+    /** For tests. */
+    static Set<Class<? extends DomainEvent>> mapped() {
+        return Set.copyOf(MAPPINGS.keySet());
+    }
+}

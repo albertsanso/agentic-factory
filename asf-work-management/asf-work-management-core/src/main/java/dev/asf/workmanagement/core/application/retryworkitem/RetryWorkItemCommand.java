@@ -9,13 +9,20 @@ import org.albertsanso.commons.command.DomainCommand;
 public class RetryWorkItemCommand extends DomainCommand {
 
     private final WorkItemId workItemId;
+    private final String actor;
 
-    public RetryWorkItemCommand(WorkItemId workItemId) {
+    public RetryWorkItemCommand(WorkItemId workItemId, String actor) {
         super(ZonedDateTime.now(), UUID.randomUUID().toString());
         this.workItemId = workItemId;
+        this.actor = java.util.Objects.requireNonNull(actor, "actor must not be null");
     }
 
     public WorkItemId workItemId() {
         return workItemId;
+    }
+
+    /** The authenticated person who asked. */
+    public String actor() {
+        return actor;
     }
 }

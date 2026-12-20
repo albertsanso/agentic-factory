@@ -16,6 +16,6 @@ public class PauseWorkItemCommandHandler extends DomainCommandHandler<PauseWorkI
 
     @Override
     public DomainCommandResponse handle(PauseWorkItemCommand command) {
-        return WorkItemActions.apply(repository, command.workItemId(), WorkItem::pause);
+        return WorkItemActions.apply(repository, command.workItemId(), workItem -> workItem.pause(command.actor()));
     }
 }

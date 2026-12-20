@@ -3,10 +3,12 @@ package dev.asf.controlplane;
 import dev.asf.agentexecution.adapter.api.RunApiAdapter;
 import dev.asf.agentexecution.adapter.api.RunCostsAdapter;
 import dev.asf.agentexecution.adapter.api.RunModelsAdapter;
+import dev.asf.agentexecution.adapter.api.RunHistoryAdapter;
 import dev.asf.agentexecution.adapter.api.StageResultsAdapter;
 import dev.asf.agentexecution.api.RunApi;
 import dev.asf.agentexecution.api.RunCosts;
 import dev.asf.agentexecution.api.RunModels;
+import dev.asf.agentexecution.api.RunHistory;
 import dev.asf.agentexecution.api.StageResults;
 import dev.asf.agentexecution.core.domain.port.RunTimeline;
 import dev.asf.platform.observability.FinishedSpans;
@@ -76,6 +78,11 @@ class ContextConfiguration {
     @Bean
     StageResults stageResults(QueryBus queries) {
         return new StageResultsAdapter(queries);
+    }
+
+    @Bean
+    RunHistory runHistory(QueryBus queries) {
+        return new RunHistoryAdapter(queries);
     }
 
     @Bean

@@ -12,12 +12,14 @@ public class SetBudgetCommand extends DomainCommand {
     private final WorkItemId workItemId;
     private final BigDecimal workItemBudgetUsd;
     private final BigDecimal runBudgetUsd;
+    private final String actor;
 
-    public SetBudgetCommand(WorkItemId workItemId, BigDecimal workItemBudgetUsd, BigDecimal runBudgetUsd) {
+    public SetBudgetCommand(WorkItemId workItemId, BigDecimal workItemBudgetUsd, BigDecimal runBudgetUsd, String actor) {
         super(ZonedDateTime.now(), UUID.randomUUID().toString());
         this.workItemId = workItemId;
         this.workItemBudgetUsd = workItemBudgetUsd;
         this.runBudgetUsd = runBudgetUsd;
+        this.actor = java.util.Objects.requireNonNull(actor, "actor must not be null");
     }
 
     public WorkItemId workItemId() {
@@ -30,5 +32,10 @@ public class SetBudgetCommand extends DomainCommand {
 
     public BigDecimal runBudgetUsd() {
         return runBudgetUsd;
+    }
+
+    /** The authenticated person who set the budget. */
+    public String actor() {
+        return actor;
     }
 }

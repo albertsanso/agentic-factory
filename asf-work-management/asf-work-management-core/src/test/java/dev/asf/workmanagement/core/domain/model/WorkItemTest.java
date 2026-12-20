@@ -41,8 +41,8 @@ class WorkItemTest {
         assertEquals("demo", workItem.repository());
         assertEquals("Add an endpoint", workItem.description());
         assertEquals(WORKFLOW, workItem.workflow());
-        assertEquals(1, workItem.getEvents().size());
-        var event = assertInstanceOf(IntentReceivedEvent.class, workItem.getEvents().getFirst());
+        assertEquals(1, withoutActions(workItem).size());
+        var event = assertInstanceOf(IntentReceivedEvent.class, withoutActions(workItem).getFirst());
         assertEquals(workItem.id(), event.workItemId());
     }
 
@@ -132,12 +132,12 @@ class WorkItemTest {
         var workItem = waiting("test", FIRST);
         workItem.block(FIRST, "red build");
 
-        workItem.retry();
+        workItem.retry("ann");
 
         assertEquals(WorkItemStatus.IN_PROGRESS, workItem.status());
         assertNull(workItem.blockedReason());
         assertNotEquals(FIRST, workItem.runId());
-        var event = assertInstanceOf(StageRequestedEvent.class, workItem.getEvents().getLast());
+        var event = assertInstanceOf(StageRequestedEvent.class, withoutActions(workItem).getLast());
         assertEquals("test", event.stage());
         assertEquals(workItem.runId(), event.runId());
 
@@ -153,13 +153,13 @@ class WorkItemTest {
             }
             var workItem = existing(status, "test", null);
 
-            assertEquals(status, assertThrows(ActionNotAllowedException.class, workItem::retry).status());
-            assertThrows(ActionNotAllowedException.class, () -> workItem.answer("yes"));
+            assertEquals(status, assertThrows(ActionNotAllowedException.class, () -> workItem.retry("ann")).status());
+            assertThrows(ActionNotAllowedException.class, () -> workItem.answer("yes", "ann"));
 
             assertEquals(status, workItem.status());
             assertNull(workItem.runId());
             assertTrue(workItem.clarifications().isEmpty());
-            assertFalse(workItem.hasEvents());
+            assertTrue(withoutActions(workItem).isEmpty());
         }
     }
 
@@ -167,102 +167,102 @@ class WorkItemTest {
     void anAnswerKeepsTheReasonAsItsQuestion() {
         var workItem = existing(WorkItemStatus.BLOCKED, "implement", "Which service?");
 
-        workItem.answer("Payments");
+        workItem.answer("Payments", "ann");
 
         assertEquals(
                 List.of(new Clarification("implement", "Which service?", "Payments")), workItem.clarifications());
         assertEquals(WorkItemStatus.IN_PROGRESS, workItem.status());
-        assertInstanceOf(StageRequestedEvent.class, workItem.getEvents().getLast());
+        assertInstanceOf(StageRequestedEvent.class, withoutActions(workItem).getLast());
     }
 
     @Test
     void anEmptyAnswerIsRejectedAndLeavesTheItemBlocked() {
         var workItem = existing(WorkItemStatus.BLOCKED, "implement", "Which service?");
 
-        assertThrows(IllegalArgumentException.class, () -> workItem.answer(" "));
-        assertThrows(IllegalArgumentException.class, () -> workItem.answer(null));
+        assertThrows(IllegalArgumentException.class, () -> workItem.answer(" ", "ann"));
+        assertThrows(IllegalArgumentException.class, () -> workItem.answer(null, "ann"));
 
         assertEquals(WorkItemStatus.BLOCKED, workItem.status());
         assertEquals("Which service?", workItem.blockedReason());
         assertTrue(workItem.clarifications().isEmpty());
-        assertFalse(workItem.hasEvents());
+        assertTrue(withoutActions(workItem).isEmpty());
     }
 
     @Test
     void noTransitionLeavesCancelled() {
         var workItem = waiting("test", FIRST);
 
-        workItem.cancel();
-        workItem.cancel();
+        workItem.cancel("ann");
+        workItem.cancel("ann");
         assertFalse(workItem.enterStage("test", FIRST, null));
         assertFalse(workItem.enterStage("test", SECOND, FIRST));
         workItem.complete(FIRST);
         workItem.block(FIRST, "late");
-        assertThrows(ActionNotAllowedException.class, workItem::retry);
-        assertThrows(ActionNotAllowedException.class, workItem::pause);
-        assertThrows(ActionNotAllowedException.class, workItem::resume);
+        assertThrows(ActionNotAllowedException.class, () -> workItem.retry("ann"));
+        assertThrows(ActionNotAllowedException.class, () -> workItem.pause("ann"));
+        assertThrows(ActionNotAllowedException.class, () -> workItem.resume("ann"));
 
         assertEquals(WorkItemStatus.CANCELLED, workItem.status());
-        assertEquals(1, workItem.getEvents().size());
-        assertInstanceOf(WorkItemCancelledEvent.class, workItem.getEvents().getFirst());
+        assertEquals(1, withoutActions(workItem).size());
+        assertInstanceOf(WorkItemCancelledEvent.class, withoutActions(workItem).getFirst());
     }
 
     @Test
     void aDoneWorkItemCannotBeCancelled() {
         var workItem = existing(WorkItemStatus.DONE, "test", null);
 
-        assertThrows(ActionNotAllowedException.class, workItem::cancel);
+        assertThrows(ActionNotAllowedException.class, () -> workItem.cancel("ann"));
 
         assertEquals(WorkItemStatus.DONE, workItem.status());
-        assertFalse(workItem.hasEvents());
+        assertTrue(withoutActions(workItem).isEmpty());
     }
 
     @Test
     void aStageThatBecomesDueDuringAPauseIsRequestedOnceOnResuming() {
         var workItem = waiting("implement", FIRST);
-        workItem.pause();
+        workItem.pause("ann");
 
         assertFalse(workItem.enterStage("test", SECOND, FIRST));
         assertFalse(workItem.enterStage("test", SECOND, FIRST));
         assertEquals("test", workItem.dueStage());
         assertEquals("implement", workItem.stage());
-        assertFalse(workItem.hasEvents());
-        workItem.resume();
+        assertTrue(withoutActions(workItem).isEmpty());
+        workItem.resume("ann");
 
         assertEquals(WorkItemStatus.IN_PROGRESS, workItem.status());
         assertEquals("test", workItem.stage());
         assertNull(workItem.dueStage());
-        var event = assertInstanceOf(StageRequestedEvent.class, workItem.getEvents().getFirst());
+        var event = assertInstanceOf(StageRequestedEvent.class, withoutActions(workItem).getFirst());
         assertEquals("test", event.stage());
         assertFalse(workItem.enterStage("test", SECOND, FIRST));
         assertTrue(workItem.enterStage("test", event.runId(), event.runId()));
-        assertThrows(ActionNotAllowedException.class, workItem::resume);
-        assertEquals(1, workItem.getEvents().size());
+        assertThrows(ActionNotAllowedException.class, () -> workItem.resume("ann"));
+        assertEquals(1, withoutActions(workItem).size());
     }
 
     @Test
     void resumingWithoutADueStageRequestsNothing() {
         var running = waiting("implement", FIRST);
-        running.pause();
+        running.pause("ann");
         assertTrue(running.enterStage("implement", FIRST, null));
-        running.resume();
+        running.resume("ann");
         var received = existing(WorkItemStatus.RECEIVED, null, null);
-        received.pause();
-        received.resume();
+        received.pause("ann");
+        received.resume("ann");
 
         assertEquals(WorkItemStatus.IN_PROGRESS, running.status());
         assertEquals(WorkItemStatus.RECEIVED, received.status());
-        assertFalse(running.hasEvents());
-        assertFalse(received.hasEvents());
+        assertTrue(withoutActions(running).isEmpty());
+        assertTrue(withoutActions(received).isEmpty());
     }
 
     @Test
     void failureAndCompletionWorkDuringAPause() {
         var failed = waiting("implement", FIRST);
-        failed.pause();
+        failed.pause("ann");
         failed.block(FIRST, "red build");
         var finished = waiting("test", FIRST);
-        finished.pause();
+        finished.pause("ann");
         finished.complete(FIRST);
 
         assertEquals(WorkItemStatus.BLOCKED, failed.status());
@@ -275,7 +275,7 @@ class WorkItemTest {
                 WorkItemStatus.BLOCKED, WorkItemStatus.PAUSED, WorkItemStatus.DONE, WorkItemStatus.CANCELLED)) {
             var workItem = existing(status, "test", null);
 
-            assertThrows(ActionNotAllowedException.class, workItem::pause);
+            assertThrows(ActionNotAllowedException.class, () -> workItem.pause("ann"));
 
             assertEquals(status, workItem.status());
         }
@@ -307,14 +307,14 @@ class WorkItemTest {
     @Test
     void reworkDuringAPauseKeepsTheStageAndCountsTheRoundOnce() {
         var workItem = waiting("test", FIRST);
-        workItem.pause();
+        workItem.pause("ann");
 
         assertFalse(workItem.rework("implement", SECOND, FIRST));
         assertFalse(workItem.rework("implement", SECOND, FIRST));
         assertEquals("implement", workItem.dueStage());
         assertEquals("test", workItem.stage());
         assertEquals(1, workItem.reworkRounds());
-        workItem.resume();
+        workItem.resume("ann");
 
         assertEquals("implement", workItem.stage());
         assertEquals(1, workItem.reworkRounds());
@@ -325,7 +325,7 @@ class WorkItemTest {
     @Test
     void aCancelledWorkItemAcceptsNoRework() {
         var workItem = waiting("test", FIRST);
-        workItem.cancel();
+        workItem.cancel("ann");
 
         assertFalse(workItem.rework("implement", SECOND, FIRST));
 
@@ -342,8 +342,8 @@ class WorkItemTest {
         answered.rework("implement", SECOND, FIRST);
         answered.block(SECOND, "stuck");
 
-        retried.retry();
-        answered.answer("Try the other way");
+        retried.retry("ann");
+        answered.answer("Try the other way", "ann");
 
         assertEquals(0, retried.reworkRounds());
         assertEquals(0, answered.reworkRounds());
@@ -353,15 +353,15 @@ class WorkItemTest {
     void retryAnswerAndResumeKeepTheWorkflowVersion() {
         var workItem = waiting("test", FIRST);
         workItem.block(FIRST, "red build");
-        workItem.retry();
+        workItem.retry("ann");
         assertEquals(WORKFLOW, workItem.workflow());
 
         workItem.block(workItem.runId(), "which way?");
-        workItem.answer("this way");
+        workItem.answer("this way", "ann");
         assertEquals(WORKFLOW, workItem.workflow());
 
-        workItem.pause();
-        workItem.resume();
+        workItem.pause("ann");
+        workItem.resume("ann");
         assertEquals(WORKFLOW, workItem.workflow());
     }
 
@@ -374,7 +374,7 @@ class WorkItemTest {
         assertEquals(WorkItemStatus.AWAITING_APPROVAL, workItem.status());
         assertEquals("test", workItem.stage());
         assertEquals(FIRST, workItem.runId());
-        assertFalse(workItem.hasEvents());
+        assertTrue(withoutActions(workItem).isEmpty());
     }
 
     @Test
@@ -388,7 +388,7 @@ class WorkItemTest {
         done.complete(FIRST);
         assertFalse(done.awaitApproval(FIRST));
         var cancelled = waiting("test", FIRST);
-        cancelled.cancel();
+        cancelled.cancel("ann");
         assertFalse(cancelled.awaitApproval(FIRST));
 
         assertEquals(WorkItemStatus.IN_PROGRESS, other.status());
@@ -417,10 +417,10 @@ class WorkItemTest {
 
         assertEquals(
                 WorkItemStatus.AWAITING_APPROVAL,
-                assertThrows(ActionNotAllowedException.class, workItem::retry).status());
-        assertThrows(ActionNotAllowedException.class, () -> workItem.answer("yes"));
-        assertThrows(ActionNotAllowedException.class, workItem::resume);
-        workItem.cancel();
+                assertThrows(ActionNotAllowedException.class, () -> workItem.retry("ann")).status());
+        assertThrows(ActionNotAllowedException.class, () -> workItem.answer("yes", "ann"));
+        assertThrows(ActionNotAllowedException.class, () -> workItem.resume("ann"));
+        workItem.cancel("ann");
 
         assertEquals(WorkItemStatus.CANCELLED, workItem.status());
         assertFalse(workItem.awaitingApproval());
@@ -430,45 +430,45 @@ class WorkItemTest {
     void resumingBeforeTheDecisionAwaitsApprovalAgainWithoutARun() {
         var workItem = awaiting();
 
-        workItem.pause();
+        workItem.pause("ann");
         assertEquals(WorkItemStatus.PAUSED, workItem.status());
         assertTrue(workItem.awaitApproval(FIRST));
         assertEquals(WorkItemStatus.PAUSED, workItem.status());
-        workItem.resume();
+        workItem.resume("ann");
 
         assertEquals(WorkItemStatus.AWAITING_APPROVAL, workItem.status());
-        assertFalse(workItem.hasEvents());
+        assertTrue(withoutActions(workItem).isEmpty());
     }
 
     @Test
     void aGateReachedDuringAPauseOpensAndTheWorkItemStaysPaused() {
         var workItem = waiting("test", FIRST);
-        workItem.pause();
+        workItem.pause("ann");
 
         assertTrue(workItem.awaitApproval(FIRST));
 
         assertEquals(WorkItemStatus.PAUSED, workItem.status());
-        workItem.resume();
+        workItem.resume("ann");
         assertEquals(WorkItemStatus.AWAITING_APPROVAL, workItem.status());
     }
 
     @Test
     void approvedDuringAPauseTheNextStageStartsOnResuming() {
         var workItem = awaiting();
-        workItem.pause();
+        workItem.pause("ann");
 
         assertFalse(workItem.enterStage("deploy", SECOND, FIRST));
-        workItem.resume();
+        workItem.resume("ann");
 
         assertEquals(WorkItemStatus.IN_PROGRESS, workItem.status());
         assertEquals("deploy", workItem.stage());
-        assertInstanceOf(StageRequestedEvent.class, workItem.getEvents().getFirst());
+        assertInstanceOf(StageRequestedEvent.class, withoutActions(workItem).getFirst());
     }
 
     @Test
     void theLastGateApprovedDuringAPauseCompletesTheWorkItem() {
         var workItem = awaiting();
-        workItem.pause();
+        workItem.pause("ann");
 
         workItem.complete(FIRST);
 
@@ -496,13 +496,13 @@ class WorkItemTest {
     @Test
     void changesRequestedDuringAPauseReturnOnResuming() {
         var workItem = awaiting();
-        workItem.pause();
+        workItem.pause("ann");
 
         assertFalse(workItem.requestChanges("implement", SECOND, FIRST, "Name it /health"));
         assertFalse(workItem.requestChanges("implement", SECOND, FIRST, "Name it /health"));
         assertEquals("implement", workItem.dueStage());
         assertEquals(1, workItem.clarifications().size());
-        workItem.resume();
+        workItem.resume("ann");
 
         assertEquals("implement", workItem.stage());
         assertEquals(1, workItem.clarifications().size());
@@ -516,7 +516,7 @@ class WorkItemTest {
         var blocked = waiting("test", SECOND);
         blocked.block(SECOND, "red build");
         var cancelled = awaiting();
-        cancelled.cancel();
+        cancelled.cancel("ann");
 
         for (var workItem : List.of(moved, done, blocked, cancelled)) {
             var status = workItem.status();
@@ -543,9 +543,9 @@ class WorkItemTest {
         assertEquals(WorkItemStatus.DELIVERING, workItem.status());
         assertTrue(workItem.delivering());
         assertEquals(FIRST, workItem.runId());
-        var event = assertInstanceOf(DeliveryRequestedEvent.class, workItem.getEvents().getFirst());
+        var event = assertInstanceOf(DeliveryRequestedEvent.class, withoutActions(workItem).getFirst());
         assertEquals(FIRST, event.runId());
-        assertEquals(1, workItem.getEvents().size());
+        assertEquals(1, withoutActions(workItem).size());
     }
 
     @Test
@@ -553,19 +553,19 @@ class WorkItemTest {
         var again = waiting("test", FIRST);
         again.awaitDelivery(FIRST);
         assertFalse(again.awaitDelivery(FIRST));
-        assertEquals(1, again.getEvents().size());
+        assertEquals(1, withoutActions(again).size());
 
         var other = waiting("test", SECOND);
         assertFalse(other.awaitDelivery(FIRST));
         assertEquals(WorkItemStatus.IN_PROGRESS, other.status());
-        assertFalse(other.hasEvents());
+        assertTrue(withoutActions(other).isEmpty());
 
         var cancelled = waiting("test", FIRST);
-        cancelled.cancel();
-        var events = cancelled.getEvents().size();
+        cancelled.cancel("ann");
+        var events = withoutActions(cancelled).size();
         assertFalse(cancelled.awaitDelivery(FIRST));
         assertEquals(WorkItemStatus.CANCELLED, cancelled.status());
-        assertEquals(events, cancelled.getEvents().size());
+        assertEquals(events, withoutActions(cancelled).size());
     }
 
     @Test
@@ -573,11 +573,11 @@ class WorkItemTest {
         var workItem = waiting("test", FIRST);
         workItem.awaitDelivery(FIRST);
 
-        assertEquals(WorkItemStatus.DELIVERING, assertThrows(ActionNotAllowedException.class, workItem::pause).status());
-        assertThrows(ActionNotAllowedException.class, () -> workItem.answer("x"));
-        assertThrows(ActionNotAllowedException.class, workItem::retry);
+        assertEquals(WorkItemStatus.DELIVERING, assertThrows(ActionNotAllowedException.class, () -> workItem.pause("ann")).status());
+        assertThrows(ActionNotAllowedException.class, () -> workItem.answer("x", "ann"));
+        assertThrows(ActionNotAllowedException.class, () -> workItem.retry("ann"));
 
-        workItem.cancel();
+        workItem.cancel("ann");
         assertEquals(WorkItemStatus.CANCELLED, workItem.status());
         assertFalse(workItem.delivering());
     }
@@ -603,15 +603,15 @@ class WorkItemTest {
         workItem.block(FIRST, "App not installed");
         assertEquals(WorkItemStatus.BLOCKED, workItem.status());
         assertTrue(workItem.delivering());
-        var before = workItem.getEvents().size();
+        var before = withoutActions(workItem).size();
 
-        workItem.retry();
+        workItem.retry("ann");
 
         assertEquals(WorkItemStatus.DELIVERING, workItem.status());
         assertNull(workItem.blockedReason());
         assertEquals(FIRST, workItem.runId());
-        assertEquals(before + 1, workItem.getEvents().size());
-        var event = assertInstanceOf(DeliveryRequestedEvent.class, workItem.getEvents().getLast());
+        assertEquals(before + 1, withoutActions(workItem).size());
+        var event = assertInstanceOf(DeliveryRequestedEvent.class, withoutActions(workItem).getLast());
         assertEquals(FIRST, event.runId());
     }
 
@@ -621,7 +621,7 @@ class WorkItemTest {
         workItem.awaitDelivery(FIRST);
         workItem.block(FIRST, "App not installed");
 
-        assertThrows(ActionNotAllowedException.class, () -> workItem.answer("try again"));
+        assertThrows(ActionNotAllowedException.class, () -> workItem.answer("try again", "ann"));
         assertEquals(WorkItemStatus.BLOCKED, workItem.status());
         assertTrue(workItem.clarifications().isEmpty());
     }
@@ -724,7 +724,7 @@ class WorkItemTest {
         assertEquals(WorkItemStatus.DONE, merged.status());
 
         var cancelled = inReview();
-        cancelled.cancel();
+        cancelled.cancel("ann");
         assertFalse(cancelled.revise("implement", SECOND_RUN, FIRST, Clarification.Kind.REVIEW, "x", false));
         assertEquals(WorkItemStatus.CANCELLED, cancelled.status());
     }
@@ -732,29 +732,29 @@ class WorkItemTest {
     @Test
     void feedbackDuringAPauseWaitsForTheResume() {
         var workItem = inReview();
-        workItem.pause();
+        workItem.pause("ann");
         assertEquals(WorkItemStatus.PAUSED, workItem.status());
-        var before = workItem.getEvents().size();
+        var before = withoutActions(workItem).size();
 
         assertFalse(workItem.revise("implement", SECOND_RUN, FIRST, Clarification.Kind.REVIEW, "x", false));
         assertEquals(WorkItemStatus.PAUSED, workItem.status());
         // The round has started, but no stage is requested yet.
-        assertEquals(before + 1, workItem.getEvents().size());
-        assertInstanceOf(ReworkRoundStartedEvent.class, workItem.getEvents().getLast());
+        assertEquals(before + 1, withoutActions(workItem).size());
+        assertInstanceOf(ReworkRoundStartedEvent.class, withoutActions(workItem).getLast());
 
-        workItem.resume();
+        workItem.resume("ann");
 
         assertEquals(WorkItemStatus.IN_PROGRESS, workItem.status());
         assertEquals("implement", workItem.stage());
-        assertInstanceOf(StageRequestedEvent.class, workItem.getEvents().getLast());
+        assertInstanceOf(StageRequestedEvent.class, withoutActions(workItem).getLast());
     }
 
     @Test
     void resumingWithoutFeedbackReturnsToReview() {
         var workItem = inReview();
-        workItem.pause();
+        workItem.pause("ann");
 
-        workItem.resume();
+        workItem.resume("ann");
 
         assertEquals(WorkItemStatus.IN_REVIEW, workItem.status());
         assertTrue(workItem.inReview());
@@ -771,7 +771,7 @@ class WorkItemTest {
         blocked.merged();
         assertEquals(WorkItemStatus.DONE, blocked.status());
         var paused = inReview();
-        paused.pause();
+        paused.pause("ann");
         paused.merged();
         assertEquals(WorkItemStatus.DONE, paused.status());
     }
@@ -779,7 +779,7 @@ class WorkItemTest {
     @Test
     void aMergeDoesNotReviveACancelledWorkItem() {
         var workItem = inReview();
-        workItem.cancel();
+        workItem.cancel("ann");
         workItem.merged();
         assertEquals(WorkItemStatus.CANCELLED, workItem.status());
     }
@@ -795,7 +795,7 @@ class WorkItemTest {
         assertEquals("pull request closed", workItem.blockedReason());
         assertEquals(
                 1,
-                workItem.getEvents().stream()
+                withoutActions(workItem).stream()
                         .filter(WorkItemCancelledEvent.class::isInstance)
                         .count());
     }
@@ -809,7 +809,7 @@ class WorkItemTest {
         assertNull(done.blockedReason());
 
         var cancelled = inReview();
-        cancelled.cancel();
+        cancelled.cancel("ann");
         cancelled.closed("pull request closed");
         assertEquals(WorkItemStatus.CANCELLED, cancelled.status());
         assertNull(cancelled.blockedReason());
@@ -818,7 +818,7 @@ class WorkItemTest {
     @Test
     void aPersonCanCancelInReview() {
         var workItem = inReview();
-        workItem.cancel();
+        workItem.cancel("ann");
         assertEquals(WorkItemStatus.CANCELLED, workItem.status());
     }
 
@@ -834,10 +834,10 @@ class WorkItemTest {
         assertFalse(workItem.inReview());
         assertFalse(workItem.delivering());
 
-        workItem.retry();
+        workItem.retry("ann");
 
         assertEquals(WorkItemStatus.IN_PROGRESS, workItem.status());
-        var event = assertInstanceOf(StageRequestedEvent.class, workItem.getEvents().getLast());
+        var event = assertInstanceOf(StageRequestedEvent.class, withoutActions(workItem).getLast());
         assertEquals("implement", event.stage());
         assertEquals(
                 Clarification.feedback("test", Clarification.Kind.CHECKS, "build failed"),
@@ -881,8 +881,8 @@ class WorkItemTest {
         var done = WorkItem.createNew(intent, WORKFLOW);
         done.complete(FIRST);
         var cancelled = WorkItem.createNew(intent, WORKFLOW);
-        cancelled.cancel();
-        cancelled.cancel();
+        cancelled.cancel("ann");
+        cancelled.cancel("ann");
 
         assertEquals(
                 Instant.EPOCH,
@@ -945,12 +945,12 @@ class WorkItemTest {
     }
 
     private static long count(WorkItem workItem, Class<?> type) {
-        return workItem.getEvents().stream().filter(type::isInstance).count();
+        return withoutActions(workItem).stream().filter(type::isInstance).count();
     }
 
     private static Object only(WorkItem workItem, Class<?> type) {
         assertEquals(1, count(workItem, type), type.getSimpleName());
-        return workItem.getEvents().stream().filter(type::isInstance).findFirst().orElseThrow();
+        return withoutActions(workItem).stream().filter(type::isInstance).findFirst().orElseThrow();
     }
 
     private static WorkItem existing(WorkItemStatus status, String stage, String blockedReason) {
@@ -995,5 +995,69 @@ class WorkItemTest {
         var workItem = waiting("test", FIRST);
         assertTrue(workItem.awaitApproval(FIRST));
         return workItem;
+    }
+
+    @Test
+    void eachActionOfAPersonRecordsWhoActedAfterItIsAllowed() {
+        var blocked = blocked();
+        blocked.retry("ann");
+        assertEquals(java.util.List.of("RETRY:ann"), actions(blocked));
+
+        var paused = waiting("test", FIRST);
+        paused.pause("bob");
+        paused.resume("cy");
+        assertEquals(java.util.List.of("PAUSE:bob", "RESUME:cy"), actions(paused));
+
+        var cancelled = waiting("test", FIRST);
+        cancelled.cancel("dan");
+        assertEquals(java.util.List.of("CANCEL:dan"), actions(cancelled));
+
+        var answered = blocked();
+        answered.answer("Payments", "eve");
+        assertEquals(java.util.List.of("ANSWER:eve"), actions(answered));
+    }
+
+    @Test
+    void aRefusedActionAndARepeatedCancelRecordNobody() {
+        var running = waiting("test", FIRST);
+        assertThrows(ActionNotAllowedException.class, () -> running.resume("ann"));
+        assertThrows(ActionNotAllowedException.class, () -> running.retry("ann"));
+        assertTrue(actions(running).isEmpty());
+
+        var cancelled = waiting("test", FIRST);
+        cancelled.cancel("ann");
+        cancelled.cancel("bob");
+        assertEquals(java.util.List.of("CANCEL:ann"), actions(cancelled));
+    }
+
+    @Test
+    void closingThePullRequestRecordsNoPerson() {
+        var workItem = waiting("test", FIRST);
+        workItem.closed("The pull request was closed");
+
+        assertEquals(WorkItemStatus.CANCELLED, workItem.status());
+        assertTrue(actions(workItem).isEmpty());
+    }
+
+    private static WorkItem blocked() {
+        var workItem = waiting("test", FIRST);
+        workItem.block(FIRST, "red build");
+        return workItem;
+    }
+
+    private static java.util.List<String> actions(WorkItem workItem) {
+        return workItem.getEvents().stream()
+                .filter(dev.asf.workmanagement.core.domain.event.WorkItemActionTakenEvent.class::isInstance)
+                .map(dev.asf.workmanagement.core.domain.event.WorkItemActionTakenEvent.class::cast)
+                .map(event -> event.action() + ":" + event.actor())
+                .toList();
+    }
+
+    /** The events of the work item, without the record of who acted, which the older tests do not look at. */
+    private static java.util.List<org.albertsanso.commons.event.DomainEvent> withoutActions(WorkItem workItem) {
+        return workItem.getEvents().stream()
+                .filter(event -> !(event instanceof dev.asf.workmanagement.core.domain.event.WorkItemActionTakenEvent))
+                .map(event -> (org.albertsanso.commons.event.DomainEvent) event)
+                .toList();
     }
 }

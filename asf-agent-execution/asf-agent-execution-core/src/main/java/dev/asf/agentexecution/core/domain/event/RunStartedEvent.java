@@ -12,17 +12,23 @@ public class RunStartedEvent extends DomainEvent {
     private final WorkItemId workItemId;
     private final String stage;
     private final int attempt;
+    private final String agentRole;
+    private final String agentVersion;
 
-    private RunStartedEvent(RunId runId, WorkItemId workItemId, String stage, int attempt) {
+    private RunStartedEvent(
+            RunId runId, WorkItemId workItemId, String stage, int attempt, String agentRole, String agentVersion) {
         super(ZonedDateTime.now(), runId.toString());
         this.runId = runId;
         this.workItemId = workItemId;
         this.stage = stage;
         this.attempt = attempt;
+        this.agentRole = agentRole;
+        this.agentVersion = agentVersion;
     }
 
-    public static RunStartedEvent of(RunId runId, WorkItemId workItemId, String stage, int attempt) {
-        return new RunStartedEvent(runId, workItemId, stage, attempt);
+    public static RunStartedEvent of(
+            RunId runId, WorkItemId workItemId, String stage, int attempt, String agentRole, String agentVersion) {
+        return new RunStartedEvent(runId, workItemId, stage, attempt, agentRole, agentVersion);
     }
 
     public RunId runId() {
@@ -39,5 +45,13 @@ public class RunStartedEvent extends DomainEvent {
 
     public int attempt() {
         return attempt;
+    }
+
+    public String agentRole() {
+        return agentRole;
+    }
+
+    public String agentVersion() {
+        return agentVersion;
     }
 }

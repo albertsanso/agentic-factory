@@ -40,6 +40,14 @@ final class InMemoryChangeSets implements ChangeSetRepository {
     }
 
     @Override
+    public Optional<WorkItemId> findByCommit(String commit) {
+        return rows.values().stream()
+                .filter(row -> commit.equals(row.follow().mergeCommit()) || row.follow().factoryCommits().contains(commit))
+                .map(ChangeSet::workItemId)
+                .findFirst();
+    }
+
+    @Override
     public ChangeSet insertIfAbsent(ChangeSet changeSet) {
         return copy(rows.computeIfAbsent(changeSet.workItemId(), _ -> copy(changeSet)));
     }

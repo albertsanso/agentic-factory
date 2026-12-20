@@ -5,6 +5,7 @@ import dev.asf.platform.messaging.FailedEvents;
 import dev.asf.platform.messaging.Outbox;
 import dev.asf.platform.messaging.OutboxCleanup;
 import dev.asf.platform.messaging.OutboxListener;
+import dev.asf.platform.messaging.OutboxRecorder;
 import dev.asf.platform.messaging.OutboxRelay;
 import dev.asf.platform.messaging.RetryPolicy;
 import dev.asf.platform.messaging.Subscription;
@@ -19,6 +20,7 @@ import java.util.Map;
 import java.util.concurrent.Executors;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import org.albertsanso.commons.command.CommandBus;
 import org.albertsanso.commons.query.DomainQueryResponse;
 import org.albertsanso.commons.query.QueryBus;
 import org.flywaydb.core.Flyway;
@@ -47,9 +49,20 @@ class PlatformConfiguration {
     }
 
     @Bean
-    Outbox outbox(JdbcClient jdbc, JsonMapper json, ObjectProvider<OutboxListener> listeners) {
-        // Asked at each commit: a listener reaches the outbox again, through the buses.
-        return new Outbox(jdbc, json, () -> listeners.orderedStream().toList());
+    Outbox outbox(
+            JdbcClient jdbc,
+            JsonMapper json,
+            ObjectProvider<OutboxListener> listeners,
+            ObjectProvider<OutboxRecorder> recorders) {
+        // Asked at each commit and append: a listener or recorder reaches the outbox again, through the buses.
+        return new Outbox(
+                jdbc, json, () -> listeners.orderedStream().toList(), () -> recorders.orderedStream().toList());
+    }
+
+    /** The journal entry of each event, written in the transaction of the event. */
+    @Bean
+    OutboxRecorder auditRecorder(@Lazy CommandBus commands, Clock clock) {
+        return new AuditRecorder(commands, clock);
     }
 
     /** Counts what happens. {@code asf-platform-observability} says which metric follows from which event. */
@@ -80,8 +93,8 @@ class PlatformConfiguration {
     }
 
     @Bean
-    FailedEvents failedEvents(JdbcClient jdbc, JsonMapper json) {
-        return new FailedEvents(jdbc, json);
+    FailedEvents failedEvents(JdbcClient jdbc, JsonMapper json, Outbox outbox, TransactionTemplate tx) {
+        return new FailedEvents(jdbc, json, outbox, tx);
     }
 
     @Bean

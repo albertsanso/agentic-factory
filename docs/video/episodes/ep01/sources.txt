@@ -1,0 +1,12 @@
+README.md
+AGENTS.md
+docs/requirements/initial/technical-overview.md
+docs/requirements/project-structure-and-modules.md
+asf-agent-worker/AGENTS.md
+config/workflows/simple-1.1.0.yaml
+asf-agent-worker/asf-agent-worker-core/src/main/java/dev/asf/agentworker/core/Agent.java
+openspec/changes/archive/2026-12-13-keep-attempts-when-tools-are-down/design.md
+openspec/changes/archive/2026-12-13-keep-attempts-when-tools-are-down/proposal.md
+openspec/changes/archive/2026-12-13-keep-attempts-when-tools-are-down/specs/run-attempts/spec.md
+openspec/changes/archive/2026-12-13-keep-attempts-when-tools-are-down/tasks.md
+git log 2026-12-13..2026-12-14

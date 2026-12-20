@@ -1,5 +1,6 @@
 package dev.asf.governance.core.domain.model;
 
+import dev.asf.governance.core.domain.event.BudgetChangedEvent;
 import dev.asf.governance.core.domain.event.BudgetExceededEvent;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
@@ -34,8 +35,10 @@ public class Budget extends Entity {
         return new Budget(workItemId, amounts, exceededRuns);
     }
 
-    public void change(BudgetAmounts amounts) {
+    /** A person sets the amounts; it is recorded also when they are the same, as the person did act. */
+    public void change(BudgetAmounts amounts, String actor) {
         this.amounts = Objects.requireNonNull(amounts, "amounts must not be null");
+        publishEvent(BudgetChangedEvent.of(workItemId, amounts.workItemUsd(), amounts.runUsd(), actor));
     }
 
     /**

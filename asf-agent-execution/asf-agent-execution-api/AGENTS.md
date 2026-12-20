@@ -14,7 +14,7 @@ Contract of runs, one interface per kind of caller.
 - `UsageLedger` with `ModelCallUsage`: for the LLM gateway (what a model call used and cost, and the kind and place of what it redacted, never the value); a report or event without the list of redactions reads as having none. A `ModelCallUsage` may also carry a `Content` (attempt, position of its first turn, JSON `body`, or `omitted` with the reason) for the transcript; a report without one reads as having none, and `ModelUsageRecorded` never holds it
 - `ReportType`: the type of the report that a claimed run must produce, with its schema; `ChangeReference`: names a change set (base commit, SHA-256, `threeWay`) without its content; `RunNotHeldException`: the token does not belong to the attempt that was named
 - `ClaimedRun`, `RunGrant`, `ToolRule`, `AgentTask`, `StageOutput`, `CodeChange`, `RunResult`, `RiskClaim`
-- Events: `RunStarted`, `RunCompleted`, `RunFailed`, `DefectsFound`, `ModelUsageRecorded`, `ToolInvoked`
+- Events: `RunStarted` (with role and agent version of the attempt), `RunCompleted`, `RunFailed`, `DefectsFound`, `ModelUsageRecorded` (with `contentSha256`, the hash of the recorded content, null when the call has none, so that it outlives the transcript), `TranscriptRead` (who read which run), `ToolInvoked`
 
 ## Rules
 

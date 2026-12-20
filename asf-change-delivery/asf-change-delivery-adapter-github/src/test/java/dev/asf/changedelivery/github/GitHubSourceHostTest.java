@@ -294,7 +294,7 @@ class GitHubSourceHostTest {
 
         var state = host.pullRequest(credential(), "acme/demo", 7);
 
-        assertEquals(new SourceHost.PullRequestState(true, false, null, "h1", "main", "dirty"), state);
+        assertEquals(new SourceHost.PullRequestState(true, false, null, "h1", "main", "dirty", null), state);
         assertEquals("GET", calls.getFirst().method());
         assertEquals(PULL, calls.getFirst().path());
         assertEquals("Bearer ghs_tok", calls.getFirst().authorization());
@@ -303,11 +303,21 @@ class GitHubSourceHostTest {
     @Test
     void readsAMergedPullRequestWithItsMergeCommit() {
         answers = _ -> new Answer(200, """
-                {"state":"closed","merged":true,"merge_commit_sha":"m1","head":{"sha":"h1"},"base":{"ref":"main"}}""");
+                {"state":"closed","merged":true,"merge_commit_sha":"m1","merged_by":{"login":"octo"},
+                 "head":{"sha":"h1"},"base":{"ref":"main"}}""");
 
         var state = host.pullRequest(credential(), "acme/demo", 7);
 
-        assertEquals(new SourceHost.PullRequestState(false, true, "m1", "h1", "main", "unknown"), state);
+        assertEquals(new SourceHost.PullRequestState(false, true, "m1", "h1", "main", "unknown", "octo"), state);
+    }
+
+    @Test
+    void aMergeWithoutAnAccountNamesNobody() {
+        answers = _ -> new Answer(200, """
+                {"state":"closed","merged":true,"merge_commit_sha":"m1","merged_by":null,
+                 "head":{"sha":"h1"},"base":{"ref":"main"}}""");
+
+        assertEquals(null, host.pullRequest(credential(), "acme/demo", 7).mergedBy());
     }
 
     @Test

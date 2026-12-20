@@ -4,10 +4,12 @@ import dev.asf.agentexecution.api.DefectsFound;
 import dev.asf.agentexecution.api.RunCompleted;
 import dev.asf.agentexecution.api.RunFailed;
 import dev.asf.agentexecution.api.RunStarted;
+import dev.asf.agentexecution.api.TranscriptRead;
 import dev.asf.agentexecution.core.domain.event.DefectsFoundEvent;
 import dev.asf.agentexecution.core.domain.event.RunCompletedEvent;
 import dev.asf.agentexecution.core.domain.event.RunFailedEvent;
 import dev.asf.agentexecution.core.domain.event.RunStartedEvent;
+import dev.asf.agentexecution.core.domain.event.TranscriptReadEvent;
 import dev.asf.agentexecution.core.domain.model.RiskClaim;
 import dev.asf.agentexecution.core.domain.model.Run;
 import dev.asf.agentexecution.core.domain.model.RunChanges;
@@ -124,7 +126,9 @@ public class RunRepositoryJpa implements RunRepository {
     /** What other contexts see. The outbox stores these records, so their shape and name must stay stable. */
     private static DomainEvent published(Event event) {
         return switch (event) {
-            case RunStartedEvent e -> new RunStarted(e.runId(), e.workItemId(), e.stage(), e.attempt());
+            case RunStartedEvent e -> new RunStarted(
+                    e.runId(), e.workItemId(), e.stage(), e.attempt(), e.agentRole(), e.agentVersion());
+            case TranscriptReadEvent e -> new TranscriptRead(e.runId(), e.workItemId(), e.actor());
             case RunCompletedEvent e -> new RunCompleted(
                     e.runId(), e.workItemId(), e.stage(), e.agentRole(), e.attempts());
             case RunFailedEvent e -> new RunFailed(

@@ -1,0 +1,10 @@
+%% Before keep-attempts-when-tools-are-down (proposal.md, "Why").
+flowchart LR
+  queue["Run queue"]
+  worker["Agent worker"]
+  toolGateway["Tool gateway<br/>down for a few seconds"]
+  attempt["Attempt lost<br/>three lost: the run fails"]
+  queue -- claims a run --> worker
+  worker -- cannot open the tools --> toolGateway
+  worker -- gives the run up --> attempt
+  worker -- claims the next one at once --> queue

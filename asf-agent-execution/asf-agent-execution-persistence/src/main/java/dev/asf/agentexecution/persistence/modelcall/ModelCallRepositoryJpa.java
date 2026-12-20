@@ -133,7 +133,8 @@ public class ModelCallRepositoryJpa implements ModelCallRepository {
                             .toList(),
                     e.redactions().stream()
                             .map(redaction -> new ModelCallUsage.Redaction(redaction.place(), redaction.kind()))
-                            .toList());
+                            .toList(),
+                    e.contentSha256());
             default -> throw new IllegalStateException("No published form of " + event.getClass());
         };
     }

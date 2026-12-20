@@ -29,8 +29,8 @@ public class FailedEventController {
 
     @PostMapping("/events/{eventId}/replay")
     @ResponseStatus(HttpStatus.ACCEPTED)
-    public void replay(@PathVariable UUID eventId) {
-        switch (events.replay(eventId)) {
+    public void replay(@PathVariable UUID eventId, java.security.Principal caller) {
+        switch (events.replay(eventId, caller.getName())) {
             case REPLAYED -> {}
             case UNKNOWN -> throw new ResponseStatusException(HttpStatus.NOT_FOUND);
             case NOT_SET_ASIDE -> throw new ResponseStatusException(HttpStatus.CONFLICT);

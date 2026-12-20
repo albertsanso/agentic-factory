@@ -1,7 +1,9 @@
 package dev.asf.governance.persistence.budget;
 
+import dev.asf.governance.api.BudgetChanged;
 import dev.asf.governance.api.BudgetExceeded;
 import dev.asf.governance.api.BudgetScope;
+import dev.asf.governance.core.domain.event.BudgetChangedEvent;
 import dev.asf.governance.core.domain.event.BudgetExceededEvent;
 import dev.asf.governance.core.domain.model.Budget;
 import dev.asf.governance.core.domain.port.BudgetRepository;
@@ -63,6 +65,8 @@ public class BudgetRepositoryJpa implements BudgetRepository {
     /** What other contexts see. The outbox stores these records, so their shape and name must stay stable. */
     private static DomainEvent published(Event event) {
         return switch (event) {
+            case BudgetChangedEvent e -> new BudgetChanged(
+                    e.workItemId(), e.workItemUsd(), e.runUsd(), e.actor());
             case BudgetExceededEvent e -> new BudgetExceeded(
                     e.workItemId(), e.runId(), BudgetScope.valueOf(e.scope().name()), e.budgetUsd(), e.costUsd());
             default -> throw new IllegalStateException("No published form of " + event.getClass());
