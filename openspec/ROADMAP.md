@@ -9,7 +9,6 @@ Phases are those of the [technical overview](../docs/requirements/initial/techni
 | Change | Unblocks | Waits for |
 | --- | --- | --- |
 | [package-deployment](changes/package-deployment/proposal.md) | 3 | nothing |
-| [record-audit-trail](changes/record-audit-trail/proposal.md) | 3 | nothing |
 | [clean-up-abandoned-sandboxes](changes/clean-up-abandoned-sandboxes/proposal.md) | 0 | nothing |
 | [compact-long-conversations](changes/compact-long-conversations/proposal.md) | 0 | nothing |
 | [control-sandbox-egress](changes/control-sandbox-egress/proposal.md) | 0 | nothing |
@@ -46,14 +45,14 @@ Phases are those of the [technical overview](../docs/requirements/initial/techni
 | [add-factory-dashboard](changes/add-factory-dashboard/proposal.md) | 0 | `add-web-portal`, `set-up-projects`, `plan-iterations` |
 | [edit-workflow-definitions](changes/edit-workflow-definitions/proposal.md) | 0 | `set-up-projects`, `evaluate-agents`, `add-web-portal` |
 | [run-maintenance-campaigns](changes/run-maintenance-campaigns/proposal.md) | 0 | `set-up-projects` |
-| [sign-off-releases](changes/sign-off-releases/proposal.md) | 0 | `plan-iterations`, `record-audit-trail`, `add-web-portal` |
+| [sign-off-releases](changes/sign-off-releases/proposal.md) | 0 | `plan-iterations`, `add-web-portal` |
 | [sync-issue-trackers](changes/sync-issue-trackers/proposal.md) | 0 | `specify-intents` |
-| [trace-agent-runs](changes/trace-agent-runs/proposal.md) | 0 | `add-web-portal`, `record-audit-trail` |
+| [trace-agent-runs](changes/trace-agent-runs/proposal.md) | 0 | `add-web-portal` |
 
 ## Phase 4: Autonomous lanes and incidents
 
 | Change | Unblocks | Waits for |
 | --- | --- | --- |
-| [merge-low-risk-changes](changes/merge-low-risk-changes/proposal.md) | 0 | `evaluate-agents`, `add-review-agents`, `record-audit-trail` |
+| [merge-low-risk-changes](changes/merge-low-risk-changes/proposal.md) | 0 | `evaluate-agents`, `add-review-agents` |
 | [modernise-legacy-code](changes/modernise-legacy-code/proposal.md) | 0 | `run-tasks-in-parallel`, `add-review-agents` |
 | [respond-to-incidents](changes/respond-to-incidents/proposal.md) | 0 | `connect-external-mcp-tools`, `add-chat-notifications` |
