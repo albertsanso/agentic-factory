@@ -43,8 +43,9 @@ export const CodeScene = ({ segment, visual }: { segment: Segment; visual: Extra
   const frame = useCurrentFrame();
   const state = revealAt(segment, frame);
   const { excerpt } = visual;
-  // The panel has about 680px for lines at a line height of 1.5.
-  const fontSize = Math.min(30, Math.floor(680 / (excerpt.lines.length * 1.5)));
+  // The panel has about 680px for lines at a line height of 1.5, and 1660px for the widest one, at 0.602em a character.
+  const widest = Math.max(...excerpt.lines.map((line) => line.length));
+  const fontSize = Math.min(30, Math.floor(680 / (excerpt.lines.length * 1.5)), Math.floor(1660 / (widest * 0.602)));
   const anyHighlight = state.highlight.size > 0;
   let inComment = false;
   return (

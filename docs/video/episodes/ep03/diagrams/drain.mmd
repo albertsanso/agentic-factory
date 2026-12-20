@@ -1,0 +1,19 @@
+%% keep-attempts-when-tools-are-down (proposal.md, "Why").
+flowchart TB
+  subgraph circleRow["While the tool gateway was down"]
+    direction LR
+    claims["Worker<br/>claims a run"]
+    noTools["No tools<br/>gives it up"]
+    nextOne["Claims<br/>the next one"]
+    claims --> noTools
+    noTools --> nextOne
+  end
+  subgraph fixRow["After the change"]
+    direction LR
+    keeps["Worker<br/>keeps the run"]
+    waits["Waits for the tools<br/>renews the lease"]
+    works["Starts to work<br/>same attempt"]
+    keeps --> waits
+    waits --> works
+  end
+  circleRow ~~~ fixRow

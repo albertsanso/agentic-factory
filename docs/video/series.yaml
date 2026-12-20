@@ -59,17 +59,27 @@ episodes:
         - asf-agent-execution/asf-agent-execution-core/src/main/java/dev/asf/agentexecution/core/application/finishrun/FinishRunCommandHandler.java
       git_log: { since: 2026-12-13, until: 2026-12-14 }
 
-  # Planned, not written yet (docs/plans/sample-video-1.plan.md, "The series").
   - id: ep03
     title: Making it survive
-    status: planned
+    minutes: 10
+    status: draft
     sources:
+      files:
+        - docs/verification.md
+      code:
+        - asf-execution/asf-execution-core/src/main/java/dev/asf/execution/core/SandboxService.java
+        - asf-execution/asf-execution-runtime/src/main/java/dev/asf/execution/runtime/LocaleCheck.java
+        - asf-e2e-tests/src/test/java/dev/asf/e2e/MeteredClaude.java
+        - asf-e2e-tests/src/test/java/dev/asf/e2e/RecoveryIT.java
+        - asf-e2e-tests/src/test/java/dev/asf/e2e/ContainmentIT.java
       changes:
         - 2026-12-13-keep-attempts-when-tools-are-down
         - 2026-12-13-preserve-non-ascii-sandbox-commands
         - 2026-12-13-report-sandbox-ended-during-collection
         - 2026-12-13-validate-repository-on-intake
         - 2026-12-13-verify-on-real-environments
+
+  # Planned, not written yet (docs/plans/sample-video-1.plan.md, "The series").
   - id: ep04
     title: Control and cost
     status: planned

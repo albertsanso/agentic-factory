@@ -1,0 +1,19 @@
+%% The second scenario of RecoveryIT: a replaced attempt reports after all.
+flowchart TB
+  subgraph firstAttempt["Worker 1, attempt 1"]
+    direction LR
+    claimOne["Claims the run"]
+    freeze["Freezes<br/>the lease runs out"]
+    wakes["Wakes up<br/>and reports: done"]
+    claimOne --> freeze
+    freeze --> wakes
+  end
+  subgraph secondAttempt["Worker 2, attempt 2"]
+    direction LR
+    claimTwo["Claims<br/>the same run"]
+    working["Still at work<br/>nothing changed yet"]
+    ignored["The old report<br/>must be ignored"]
+    claimTwo --> working
+    working --> ignored
+  end
+  firstAttempt --> secondAttempt

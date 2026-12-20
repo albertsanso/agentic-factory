@@ -1,0 +1,17 @@
+%% report-sandbox-ended-during-collection (proposal.md, "Why"), before the change.
+flowchart TB
+  subgraph collectRow["Collecting the changes, before"]
+    direction LR
+    lookup["Look up<br/>the sandbox"]
+    ends["Its lifetime ends<br/>in between"]
+    gitFails["Git fails<br/>in a sandbox that is gone"]
+    lookup --> ends
+    ends --> gitFails
+  end
+  subgraph resultRow["What the control plane hears"]
+    direction LR
+    rejected["Changes rejected<br/>the run fails for good"]
+    gone["Nothing left to collect<br/>another attempt starts over"]
+    rejected -. should be .-> gone
+  end
+  collectRow --> resultRow
