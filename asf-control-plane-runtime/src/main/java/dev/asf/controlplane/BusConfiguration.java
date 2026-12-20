@@ -12,6 +12,8 @@ import dev.asf.agentexecution.core.domain.port.AgentVersionRepository;
 import dev.asf.agentexecution.core.application.admittoolcall.AdmitToolCallCommandHandler;
 import dev.asf.agentexecution.core.application.finishtoolcall.FinishToolCallCommandHandler;
 import dev.asf.agentexecution.core.application.failexhaustedruns.FailExhaustedRunsCommandHandler;
+import dev.asf.agentexecution.core.application.removesandboxes.RemoveSandboxesCommandHandler;
+import dev.asf.agentexecution.core.domain.port.SandboxRemovalRepository;
 import dev.asf.agentexecution.core.application.sweeptoolcalls.SweepToolCallsCommandHandler;
 import dev.asf.agentexecution.core.application.cancelruns.CancelRunsCommandHandler;
 import dev.asf.agentexecution.core.application.claimrun.ClaimRunCommandHandler;
@@ -174,6 +176,7 @@ class BusConfiguration {
             @Lazy ArtifactTypes artifactTypeApi,
             @Lazy ArtifactStore artifactStore,
             SandboxApi sandboxes,
+            SandboxRemovalRepository sandboxRemovals,
             Clock clock,
             BudgetRepository budgets,
             @Lazy RunCosts costs,
@@ -198,7 +201,7 @@ class BusConfiguration {
             @Value("${asf.public-url:}") String publicUrl,
             @Value("${asf.run-lease}") Duration lease,
             @Value("${asf.run-max-attempts}") int maxAttempts) {
-        var cleaner = new SandboxCleaner(sandboxes);
+        var cleaner = new SandboxCleaner(sandboxes, sandboxRemovals);
         var stageReports = new StageReports(artifactStore);
         var runArtifacts = new RunArtifacts(artifactStore);
         return new SynchronousCommandBus(List.of(
@@ -230,6 +233,7 @@ class BusConfiguration {
                         runs, agentVersions, toolCalls, cleaner, stageReports, artifactTypeApi, clock, lease,
                         maxAttempts, timeline),
                 new FailExhaustedRunsCommandHandler(runs, toolCalls, cleaner, timeline, clock, maxAttempts),
+                new RemoveSandboxesCommandHandler(sandboxRemovals, cleaner),
                 new RenewLeaseCommandHandler(runs, clock, lease),
                 new OpenWorkspaceCommandHandler(runs),
                 new ImportChangeCommandHandler(runs, runArtifacts),

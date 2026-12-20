@@ -7,11 +7,12 @@ JPA implementation of `RunRepository`, `ModelCallRepository`, `ToolCallRepositor
 - Package `agentversion`: `AgentVersionRepositoryJpa`, `AgentVersionJPA`, mappers and helper; versions are only inserted; tools, limit and rules are one JSON column (`AgentSettings`)
 - Package `agentpin`: `AgentPinRepositoryJpa`, `AgentPinJPA`, mapper and helper; a pin is inserted only if there is none, in the transaction of the caller's action
 - Package `run`: all of the classes below
-- `RunRepositoryJpa`: implements the port; translates recorded events to the records in `api` and appends them to the outbox
+- `RunRepositoryJpa`: implements the port; translates recorded events to the records in `api` and appends them to the outbox, except `AttemptEndedEvent`, which it stores as a row of `sandbox_removal` in the same transaction and which never reaches the outbox
 - `RunJPA`, `RunJPAToRunMapper`, `RunToRunJPAMapper`: the row and its mapping
 - `RunRepositoryHelper`: Spring Data and native queries, used only here
 - Package `modelcall` (also `model_redaction`, keyed by run, place and kind, so that a conversation sent again leaves one row): `ModelCallRepositoryJpa`, `ModelCallJPA`, `ModelUsageJPA` and their helper; the repository inserts a call only if its ID is new, reads the usage of a work item in one query, and adds up the cost of a run or work item in SQL
 - `model_call_content` (V11) holds the content with a hash, work item and attempt, and `ended_work_item` when work items ended; `TranscriptRepositoryJdbc` (plain JDBC, in package `modelcall`) reads, marks and deletes them
+- Package `sandboxremoval`: `SandboxRemovalRepositoryJdbc` (plain JDBC) implements `SandboxRemovalRepository` on table `sandbox_removal` (V12: run, attempt, recorded, due); `record` inserts a row due after 30 seconds, `takeDue` moves one due row 30 seconds ahead with `for update skip locked` in one statement, and `removed` deletes the row two minutes or more after it was recorded and otherwise makes it due then
 - Package `toolcall`: `ToolCallRepositoryJpa`, `ToolCallJPA` and their helper; the results of calls are in a table of their own, without an entity
 
 ## Rules
@@ -34,4 +35,4 @@ JPA implementation of `RunRepository`, `ModelCallRepository`, `ToolCallRepositor
 
 ## Tests
 
-No tests of its own. Covered by `AgentPinMigrationTest`, `AgentPublicationTest` and `FirstSliceTest` (`asf-control-plane-runtime`) and `DeliveryIT` (`asf-e2e-tests`).
+No tests of its own. Covered by `SandboxRemovalRepositoryTest`, `AgentPinMigrationTest`, `AgentPublicationTest` and `FirstSliceTest` (`asf-control-plane-runtime`) and `DeliveryIT` (`asf-e2e-tests`).

@@ -1,5 +1,6 @@
 package dev.asf.agentexecution.core.domain.model;
 
+import dev.asf.agentexecution.core.domain.event.AttemptEndedEvent;
 import dev.asf.agentexecution.core.domain.event.DefectsFoundEvent;
 import dev.asf.agentexecution.core.domain.event.RunCompletedEvent;
 import dev.asf.agentexecution.core.domain.event.RunFailedEvent;
@@ -132,7 +133,7 @@ class RunTest {
         assertFalse(run.isActive(NOW));
         assertInstanceOf(RunCompletedEvent.class, run.getEvents().getLast());
         assertFalse(run.finish(1, new RunOutcome.Failed("again"), null));
-        assertEquals(2, run.getEvents().size());
+        assertEquals(3, run.getEvents().size());
     }
 
     @Test
@@ -162,12 +163,12 @@ class RunTest {
         assertEquals(run.id(), event.runId());
         assertEquals("implement", event.stage());
         assertEquals("findings", event.findings());
-        assertEquals(2, run.getEvents().size());
+        assertEquals(3, run.getEvents().size());
 
         assertFalse(run.finish(1, new RunOutcome.Succeeded("late", "stale"), null));
         assertFalse(run.cancel());
         assertEquals(outcome, run.result());
-        assertEquals(2, run.getEvents().size());
+        assertEquals(3, run.getEvents().size());
     }
 
     @Test
@@ -192,7 +193,51 @@ class RunTest {
         assertFalse(run.openWorkspace(1));
         assertFalse(run.finish(1, new RunOutcome.Succeeded("late", "stale"), null));
         assertNull(run.result());
-        assertEquals(1, run.getEvents().size());
+        assertEquals(List.of(1), endedAttempts());
+    }
+
+    @Test
+    void aFirstClaimAndTheCancellingOfAQueuedRunEndNoAttempt() {
+        claim(NOW);
+        assertEquals(List.of(), endedAttempts());
+
+        var queued = Run.createNew(new RunId(new UUID(0, 5)), TASK, new AgentVersionNumber(1, 0, 0));
+        queued.cancel();
+        assertFalse(queued.hasEvents());
+    }
+
+    @Test
+    void aClaimThatReplacesAnAttemptEndsIt() {
+        claim(NOW);
+        run.claim(EXPIRED, EXPIRED.plusSeconds(60), 3, "second");
+
+        assertEquals(List.of(1), endedAttempts());
+        assertInstanceOf(RunStartedEvent.class, run.getEvents().getLast());
+    }
+
+    @Test
+    void endingTheRunEndsTheAttemptAlsoWhenItFailsOrFindsDefects() {
+        claim(NOW);
+        run.claim(EXPIRED, EXPIRED.plusSeconds(60), 3, "second");
+        run.finish(2, new RunOutcome.Failed("broken"), null);
+
+        assertEquals(List.of(1, 2), endedAttempts());
+    }
+
+    @Test
+    void givingUpEndsTheLastAttempt() {
+        claim(NOW);
+        run.claim(EXPIRED, EXPIRED.plusSeconds(60), MAX_ATTEMPTS, "second");
+        run.giveUp(EXPIRED.plusSeconds(61), MAX_ATTEMPTS);
+
+        assertEquals(List.of(1, 2), endedAttempts());
+    }
+
+    private List<Integer> endedAttempts() {
+        return run.getEvents().stream()
+                .filter(AttemptEndedEvent.class::isInstance)
+                .map(e -> ((AttemptEndedEvent) e).attempt())
+                .toList();
     }
 
     @Test

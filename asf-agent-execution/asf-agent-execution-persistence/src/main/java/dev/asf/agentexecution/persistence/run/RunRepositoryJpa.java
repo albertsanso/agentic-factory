@@ -5,6 +5,7 @@ import dev.asf.agentexecution.api.RunCompleted;
 import dev.asf.agentexecution.api.RunFailed;
 import dev.asf.agentexecution.api.RunStarted;
 import dev.asf.agentexecution.api.TranscriptRead;
+import dev.asf.agentexecution.core.domain.event.AttemptEndedEvent;
 import dev.asf.agentexecution.core.domain.event.DefectsFoundEvent;
 import dev.asf.agentexecution.core.domain.event.RunCompletedEvent;
 import dev.asf.agentexecution.core.domain.event.RunFailedEvent;
@@ -18,6 +19,7 @@ import dev.asf.agentexecution.core.domain.port.RunRepository;
 import dev.asf.platform.kernel.DomainEvent;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
+import dev.asf.agentexecution.persistence.sandboxremoval.SandboxRemovalRepositoryJdbc;
 import dev.asf.platform.messaging.Outbox;
 import java.time.Instant;
 import java.util.List;
@@ -26,6 +28,7 @@ import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import org.albertsanso.commons.event.Event;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -36,13 +39,16 @@ public class RunRepositoryJpa implements RunRepository {
     private final RunJPAToRunMapper toDomain;
     private final RunToRunJPAMapper toJpa;
     private final Outbox outbox;
+    private final JdbcClient jdbc;
 
     RunRepositoryJpa(
-            RunRepositoryHelper helper, RunJPAToRunMapper toDomain, RunToRunJPAMapper toJpa, Outbox outbox) {
+            RunRepositoryHelper helper, RunJPAToRunMapper toDomain, RunToRunJPAMapper toJpa, Outbox outbox,
+            JdbcClient jdbc) {
         this.helper = helper;
         this.toDomain = toDomain;
         this.toJpa = toJpa;
         this.outbox = outbox;
+        this.jdbc = jdbc;
     }
 
     @Override
@@ -120,7 +126,14 @@ public class RunRepositoryJpa implements RunRepository {
 
     private void save(Run run) {
         helper.save(toJpa.apply(run));
-        run.getEvents().stream().map(RunRepositoryJpa::published).forEach(outbox::append);
+        for (var event : run.getEvents()) {
+            if (event instanceof AttemptEndedEvent ended) {
+                // Not an event for other contexts: the sandbox of the attempt is removed, until it is gone.
+                SandboxRemovalRepositoryJdbc.record(jdbc, ended.runId(), ended.attempt());
+            } else {
+                outbox.append(published(event));
+            }
+        }
     }
 
     /** What other contexts see. The outbox stores these records, so their shape and name must stay stable. */
