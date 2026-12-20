@@ -74,15 +74,6 @@ public class ClaimRunCommandHandler extends DomainCommandHandler<ClaimRunCommand
     @Override
     public DomainCommandResponse handle(ClaimRunCommand command) {
         var now = clock.instant();
-        var givenUp = new ArrayList<Lost>();
-        repository.updateExhausted(now, maxAttempts, run -> {
-            givenUp.add(Lost.of(run));
-            run.giveUp(now, maxAttempts);
-        });
-        givenUp.forEach(lost -> {
-            report(lost);
-            timeline.runEnded(lost.run(), now);
-        });
         var token = RunToken.create();
         var replaced = new ArrayList<Lost>();
         var claimed = repository.updateNextClaimable(now, maxAttempts, run -> {
@@ -97,7 +88,7 @@ public class ClaimRunCommandHandler extends DomainCommandHandler<ClaimRunCommand
                 .orElseGet(() -> DomainCommandResponse.failResponse("No run is waiting"));
     }
 
-    /** The attempt is over, whether its run failed or another attempt follows. */
+    /** The attempt is over and another one follows. */
     private void report(Lost lost) {
         toolCalls.deleteResults(lost.run().id(), lost.attempt());
         timeline.attemptEnded(lost.run(), lost.attempt(), lost.claimedAt(), lost.leaseUntil(), AttemptOutcome.LEASE_LOST);

@@ -16,7 +16,7 @@ The agent registry, and the `Run`, `ModelCall` and `ToolCall` aggregates with th
 - `ToolCall`: aggregate root for one tool call of an attempt, without any content; records `ToolInvokedEvent` when it is denied or finishes
 - `TranscriptReadEvent`, `RecordTranscriptReadCommand`: `Run.transcriptRead` records who read a transcript; the controller pushes it before it answers
 - `RunStartedEvent`, `RunCompletedEvent`, `RunFailedEvent`, `DefectsFoundEvent`: recorded by `Run`; in package `domain.event`
-- `RequestRunCommand`, `ClaimRunCommand`, `RenewLeaseCommand`, `OpenWorkspaceCommand`, `FinishRunCommand`, `CancelRunsCommand`, `FindTokenGrantQuery`, `FindChangesQuery`, `ImportChangeCommand`, `RecordModelCallCommand`, `FindUsageQuery`, `FindRunCostQuery`, `FindWorkItemCostQuery`, `FindStageResultsQuery`, `AdmitToolCallCommand`, `FinishToolCallCommand`, `SweepToolCallsCommand`: the way in, each with its handler; each pair in its own `application.<use case>` package
+- `RequestRunCommand`, `ClaimRunCommand`, `FailExhaustedRunsCommand`, `RenewLeaseCommand`, `OpenWorkspaceCommand`, `FinishRunCommand`, `CancelRunsCommand`, `FindTokenGrantQuery`, `FindChangesQuery`, `ImportChangeCommand`, `RecordModelCallCommand`, `FindUsageQuery`, `FindRunCostQuery`, `FindWorkItemCostQuery`, `FindStageResultsQuery`, `AdmitToolCallCommand`, `FinishToolCallCommand`, `SweepToolCallsCommand`: the way in, each with its handler; each pair in its own `application.<use case>` package
 - `RunTask`, `RunOutcome`, `RunChanges`, `StageReport`, `RunClaim`, `TokenGrant`, `UsageReport`, `Cost`, `RunCostReport`, `StageResultsReport`, `RiskClaim`, `ToolCallAdmission`: values they carry
 - `SandboxCleaner`: destroys sandboxes that no claim needs
 - `RunTimeline`: outbound port that hears when attempts and runs end, for traces; in package `domain.port`
@@ -42,14 +42,14 @@ The agent registry, and the `Run`, `ModelCall` and `ToolCall` aggregates with th
 - Only the hash of a token is stored.
 - Admitting a tool call counts every stored call of the attempt, denied ones too. A repeat of a call ID is answered from the first call and neither counted nor stored: `Replay` if it finished with a result, the same denial if it was denied, `Unknown` otherwise. A call without a call ID is never replayed.
 - The limit comes with the command, from the grant that the tool gateway got.
-- A result is stored only while its attempt runs. The handlers that end an attempt (`finish`, `claim`, `cancel`) delete its results; `SweepToolCallsCommand` removes what is left and records calls without an outcome as `UNKNOWN`.
+- A result is stored only while its attempt runs. The handlers that end an attempt (`finish`, `claim`, `failexhaustedruns`, `cancel`) delete its results; `SweepToolCallsCommand` removes what is left and records calls without an outcome as `UNKNOWN`.
 - A run that succeeded or found defects may carry a `RiskClaim`; a failed one claims nothing. The highest claim of a work item counts, also one of an earlier run.
 - Transcript content is written with its `ModelCall` in one transaction, so a repeated report leaves one entry. Reading leaves out content of work items that ended longer ago than the retention (the handlers get the retention and a clock), whether or not it was deleted; the first time a work item ended stays; blocked and paused work items have not ended, so their content stays.
 - `ModelCall` is not part of `Run`: usage is accepted whatever the state of the run, without its lock.
 - A run ends `SUCCEEDED`, `FAILED` or `DEFECTS_FOUND`. A run that found defects keeps its report and changes like one that succeeded.
 - On success or found defects the changes are read from the sandbox, never taken from the agent. A `REJECTED` collection fails the run; other sandbox errors leave the run open so it can be reported or claimed again.
-- Claiming a later attempt destroys the sandbox of the previous one.
-- The handlers tell `RunTimeline` after the change is stored, once for each change: `claim` (a replaced or given-up attempt), `finish` and `cancel`. `Run` keeps `queuedAt` and `claimedAt` for it; both may be null.
+- Claiming a later attempt destroys the sandbox of the previous one. A claim never fails a run: `FailExhaustedRunsCommandHandler` (pushed at an interval by `ExhaustedRunSweep` of the control plane, whether or not a worker asks for work) fails runs whose last allowed attempt lost its lease, and then, after the update and for each run, destroys the sandbox of that attempt, also when no workspace was opened. A removal that fails leaves the sandbox to expire and the run failed.
+- The handlers tell `RunTimeline` after the change is stored, once for each change: `claim` (a replaced attempt), `failexhaustedruns` (the last attempt and the run), `finish` and `cancel`. `Run` keeps `queuedAt` and `claimedAt` for it; both may be null.
 - `FindChangesQuery` answers with the newest change set across the stages, produced by a run or imported (`importChange`, once per import ID). The next run starts from it.
 - Cancelling ends queued and running runs without an event and then destroys the sandbox of the current attempt. A `CANCELLED` run has no result.
 

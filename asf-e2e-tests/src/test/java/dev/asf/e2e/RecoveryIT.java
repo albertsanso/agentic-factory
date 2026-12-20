@@ -437,13 +437,12 @@ class RecoveryIT {
         softly.assertThat(settled(factory, undelivered)).as("3: undelivered events").isEmpty();
         softly.assertThat(settled(factory, unfinished)).as("3: unfinished workflows").isEmpty();
 
-        var exhausted = query(factory, "select id::text from agent_execution.run where result like '%" + EXHAUSTED + "'");
-        // Until retry-failed-sandbox-removal, a sandbox also stays when its removal failed once.
+        // Until retry-failed-sandbox-removal, a sandbox stays when its removal failed once. The sandbox of a run
+        // that used up its attempts is removed by the sweep that fails it, so it may take a sweep (15s) to go.
         var notRemoved = notRemoved();
-        Predicate<String> allowed =
-                sandbox -> exhausted.stream().anyMatch(sandbox::contains) || notRemoved.contains(sandbox);
+        Predicate<String> allowed = notRemoved::contains;
         var left = newSandboxes(factory.cli(), sandboxesBefore);
-        for (var deadline = System.nanoTime() + Duration.ofSeconds(30).toNanos();
+        for (var deadline = System.nanoTime() + Duration.ofSeconds(45).toNanos();
                 !left.stream().allMatch(allowed) && System.nanoTime() < deadline;
                 left = newSandboxes(factory.cli(), sandboxesBefore)) {
             Thread.sleep(500);

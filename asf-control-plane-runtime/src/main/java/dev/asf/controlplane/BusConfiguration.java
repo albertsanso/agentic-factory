@@ -11,6 +11,7 @@ import dev.asf.agentexecution.core.domain.port.AgentPinRepository;
 import dev.asf.agentexecution.core.domain.port.AgentVersionRepository;
 import dev.asf.agentexecution.core.application.admittoolcall.AdmitToolCallCommandHandler;
 import dev.asf.agentexecution.core.application.finishtoolcall.FinishToolCallCommandHandler;
+import dev.asf.agentexecution.core.application.failexhaustedruns.FailExhaustedRunsCommandHandler;
 import dev.asf.agentexecution.core.application.sweeptoolcalls.SweepToolCallsCommandHandler;
 import dev.asf.agentexecution.core.application.cancelruns.CancelRunsCommandHandler;
 import dev.asf.agentexecution.core.application.claimrun.ClaimRunCommandHandler;
@@ -228,6 +229,7 @@ class BusConfiguration {
                 new ClaimRunCommandHandler(
                         runs, agentVersions, toolCalls, cleaner, stageReports, artifactTypeApi, clock, lease,
                         maxAttempts, timeline),
+                new FailExhaustedRunsCommandHandler(runs, toolCalls, cleaner, timeline, clock, maxAttempts),
                 new RenewLeaseCommandHandler(runs, clock, lease),
                 new OpenWorkspaceCommandHandler(runs),
                 new ImportChangeCommandHandler(runs, runArtifacts),

@@ -64,6 +64,10 @@ asf:
   # Tool calls of attempts that ended are tidied this often: those without an outcome are recorded as unknown.
   tool-calls:
     sweep-interval: 1m
+  # Runs that used up their attempts are failed this often, and their sandboxes removed, whether or not a worker asks
+  # for work.
+  exhausted-runs:
+    sweep-interval: 15s
   # Transcripts (what agents and the model said) are deleted this long after their work item is done or cancelled.
   transcripts:
     retention: ${ASF_TRANSCRIPT_RETENTION:90d}

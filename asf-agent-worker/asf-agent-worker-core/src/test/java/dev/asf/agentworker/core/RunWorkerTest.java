@@ -23,6 +23,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RunWorkerTest {
@@ -129,6 +130,40 @@ class RunWorkerTest {
         assertTrue(queue.results.isEmpty());
     }
 
+    @Test
+    void renewsTheLeaseWhileTheResultIsReported() throws Exception {
+        queue.reportTakes = Duration.ofMillis(500);
+
+        work(_ -> done());
+
+        assertEquals(List.of(new RunResult.Succeeded("s", "o")), queue.results);
+        assertTrue(queue.renewalsWhileReporting.get() >= 4, "renewals: " + queue.renewalsWhileReporting);
+    }
+
+    @Test
+    void goesOnReportingWhenTheRenewalIsRefused() throws Exception {
+        queue.reportTakes = Duration.ofMillis(400);
+        queue.refuseWhileReporting = true;
+
+        work(_ -> done());
+
+        assertEquals(List.of(new RunResult.Succeeded("s", "o")), queue.results);
+        assertEquals(1, queue.renewalsWhileReporting.get());
+    }
+
+    @Test
+    void stopsRenewingWhenEveryTryToReportFailed() throws Exception {
+        queue.reportTakes = Duration.ofMillis(100);
+        queue.reportFailures = Integer.MAX_VALUE;
+
+        assertThrows(IllegalStateException.class, () -> work(_ -> done()));
+
+        var renewed = queue.renewals.get();
+        Thread.sleep(300);
+        assertEquals(renewed, queue.renewals.get());
+        assertTrue(queue.results.isEmpty());
+    }
+
     private static Completion done() {
         return new Completion(DONE, List.of(), "{}", Completion.Outcome.COMPLETED, "m", 1, 1);
     }
@@ -141,7 +176,7 @@ class RunWorkerTest {
     private void work(LlmApi llm, Toolbox toolbox, Duration retryDelay) throws InterruptedException {
         var agent = new Agent(llm, toolbox, new AgentLimits(5, 1, retryDelay));
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-            assertTrue(new RunWorker(queue, agent, executor).workOnce());
+            assertTrue(new RunWorker(queue, agent, executor, Duration.ofMillis(1)).workOnce());
         }
     }
 
@@ -156,8 +191,13 @@ class RunWorkerTest {
     private static class FakeQueue implements RunQueue {
 
         final AtomicInteger renewals = new AtomicInteger();
+        final AtomicInteger renewalsWhileReporting = new AtomicInteger();
         final List<RunResult> results = new CopyOnWriteArrayList<>();
         volatile boolean ours = true;
+        volatile boolean reporting;
+        volatile boolean refuseWhileReporting;
+        volatile Duration reportTakes = Duration.ZERO;
+        volatile int reportFailures;
 
         @Override
         public Optional<ClaimedRun> claim() {
@@ -169,11 +209,25 @@ class RunWorkerTest {
         @Override
         public boolean renew(RunId runId, int attempt) {
             renewals.incrementAndGet();
+            if (reporting) {
+                renewalsWhileReporting.incrementAndGet();
+                return ours && !refuseWhileReporting;
+            }
             return ours;
         }
 
         @Override
         public void finish(RunId runId, int attempt, RunResult result) {
+            reporting = true;
+            try {
+                sleep(reportTakes.toMillis());
+            } finally {
+                reporting = false;
+            }
+            if (reportFailures > 0) {
+                reportFailures--;
+                throw new IllegalStateException("control plane unreachable");
+            }
             results.add(result);
         }
     }
