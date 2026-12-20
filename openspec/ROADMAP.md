@@ -8,7 +8,7 @@ Phases are those of the [technical overview](../docs/requirements/initial/techni
 
 | Change | Unblocks | Waits for |
 | --- | --- | --- |
-| [package-deployment](changes/package-deployment/proposal.md) | 2 | nothing |
+| [package-deployment](changes/package-deployment/proposal.md) | 3 | nothing |
 | [clean-up-abandoned-sandboxes](changes/clean-up-abandoned-sandboxes/proposal.md) | 0 | nothing |
 | [compact-long-conversations](changes/compact-long-conversations/proposal.md) | 0 | nothing |
 | [control-sandbox-egress](changes/control-sandbox-egress/proposal.md) | 0 | nothing |
@@ -28,6 +28,7 @@ Phases are those of the [technical overview](../docs/requirements/initial/techni
 | [assist-on-pull-requests](changes/assist-on-pull-requests/proposal.md) | 0 | `add-review-agents` |
 | [build-context-packs](changes/build-context-packs/proposal.md) | 0 | nothing |
 | [provide-preview-environments](changes/provide-preview-environments/proposal.md) | 0 | `isolate-sandboxes-with-microvms` |
+| [replicate-control-plane](changes/replicate-control-plane/proposal.md) | 0 | `package-deployment` |
 
 ## Phase 3: Supervised delivery
 
