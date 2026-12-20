@@ -1843,8 +1843,8 @@ class FirstSliceTest {
         useTool(second, "call");
         assertThat(storedResults(second)).isEqualTo(1);
         Thread.sleep(LEASE);
-        assertThat(runs.claim()).isEmpty();
-        assertThat(storedResults(second)).isZero();
+        // No claim follows: the sweep that fails the run drops the results of its last attempt.
+        await().atMost(Duration.ofSeconds(20)).until(() -> storedResults(second) == 0);
         awaitStatus(dying, "BLOCKED");
     }
 

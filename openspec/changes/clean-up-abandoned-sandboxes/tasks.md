@@ -18,5 +18,5 @@
 
 ## 3. Checks with all processes
 
-- [ ] 3.1 Remove the exception for exhausted runs from the sandbox check of `RecoveryIT`, keeping the one for failed removals, and allow the time of a sweep; verify that `./mvnw clean verify -Precovery` passes
-- [ ] 3.2 Verify that `./mvnw clean verify` passes
+- [x] 3.1 Remove the exception for exhausted runs from the sandbox check of `RecoveryIT`, keeping the one for failed removals, and allow the time of a sweep; verify that `./mvnw clean verify -Precovery` passes
+- [x] 3.2 Verify that `./mvnw clean verify` passes
