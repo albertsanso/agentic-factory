@@ -37,4 +37,4 @@ Read the `java-ddd-toolkit` skill and the `AGENTS.md` of each module before chan
 
 ## 6. Final check
 
-- [ ] 6.1 Run `./mvnw clean verify -Precovery` and `openspec validate record-audit-trail --strict`, and verify that both pass
+- [x] 6.1 Run `./mvnw clean verify -Precovery` and `openspec validate record-audit-trail --strict`, and verify that both pass
