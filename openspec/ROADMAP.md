@@ -9,7 +9,6 @@ Phases are those of the [technical overview](../docs/requirements/initial/techni
 | Change | Unblocks | Waits for |
 | --- | --- | --- |
 | [enforce-package-rules](changes/enforce-package-rules/proposal.md) | 0 | nothing |
-| [stream-model-responses](changes/stream-model-responses/proposal.md) | 0 | nothing |
 
 ## Phase 2: Assistive lane
 

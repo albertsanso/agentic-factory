@@ -18,10 +18,16 @@ import dev.asf.platform.kernel.RunId;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -293,6 +299,135 @@ class AnthropicModelProviderTest {
 
             assertEquals(ModelAnswer.Outcome.NOT_COMPACTED, answer.outcome(), stopReason);
             assertEquals(List.of(new TokenUsage(REQUESTED, 100, 0, 0, 0, 7)), answer.usages());
+        }
+    }
+
+    @Test
+    void anInterruptBeforeTheAnswerClosesTheConnectionAndIsNotRetried() throws Exception {
+        try (var claude = new HeldClaude("")) {
+            var interrupted = interrupt(claude);
+
+            assertTrue(interrupted.failure().isRetryable());
+            assertTrue(interrupted.flag());
+            assertEquals(List.of(), interrupted.failure().usages());
+            assertTrue(claude.closed.await(5, TimeUnit.SECONDS));
+            assertEquals(1, claude.connections());
+        }
+    }
+
+    @Test
+    void anInterruptDuringTheAnswerClosesTheConnectionAndCarriesTheUsageUntilThen() throws Exception {
+        try (var claude = new HeldClaude(start("\"input_tokens\": 10, \"output_tokens\": 1") + text())) {
+            var interrupted = interrupt(claude);
+
+            assertTrue(interrupted.failure().isRetryable());
+            assertTrue(interrupted.flag());
+            assertEquals(List.of(new TokenUsage(REQUESTED, 10, 0, 0, 0, 1)), interrupted.failure().usages());
+            assertTrue(claude.closed.await(5, TimeUnit.SECONDS));
+            assertEquals(1, claude.connections());
+        }
+    }
+
+    @Test
+    void makesNoCallOnAThreadThatIsAlreadyInterrupted() {
+        Thread.currentThread().interrupt();
+        try {
+            var failure = assertThrows(ModelFailure.class, this::complete);
+
+            assertTrue(failure.isRetryable());
+            assertEquals("", sent);
+        } finally {
+            Thread.interrupted();
+        }
+    }
+
+    private record Interrupted(ModelFailure failure, boolean flag) {}
+
+    /** Calls on a virtual thread, as the gateway does, and interrupts it once Claude has the call. */
+    private Interrupted interrupt(HeldClaude claude) throws Exception {
+        // As the gateway has it: with retries.
+        var held = AnthropicOkHttpClient.builder()
+                .baseUrl("http://127.0.0.1:" + claude.port())
+                .apiKey("test")
+                .build();
+        try {
+            var result = new CompletableFuture<Interrupted>();
+            var caller = Thread.ofVirtual().start(() -> {
+                try {
+                    new AnthropicModelProvider(held).complete(
+                            new ModelRoute(REQUESTED, "high", 100, null),
+                            new ModelRequest(new RunId(UUID.randomUUID()), "system",
+                                    List.of(new Message("Do it", null, null)), List.of(), Map.of("type", "object")));
+                    result.completeExceptionally(new AssertionError("The call was answered"));
+                } catch (ModelFailure e) {
+                    result.complete(new Interrupted(e, Thread.currentThread().isInterrupted()));
+                } catch (Throwable e) {
+                    result.completeExceptionally(e);
+                }
+            });
+            assertTrue(claude.called.await(5, TimeUnit.SECONDS));
+            // Lets the caller read what was sent and wait for more.
+            Thread.sleep(500);
+            caller.interrupt();
+            return result.get(5, TimeUnit.SECONDS);
+        } finally {
+            held.close();
+        }
+    }
+
+    /** Sends the start of an answer, or nothing, and then waits until the caller closes the connection. */
+    private static final class HeldClaude implements AutoCloseable {
+
+        final CountDownLatch called = new CountDownLatch(1);
+        final CountDownLatch closed = new CountDownLatch(1);
+        private final AtomicInteger connections = new AtomicInteger();
+        private final ServerSocket socket = new ServerSocket(0, 10, InetAddress.getLoopbackAddress());
+
+        HeldClaude(String start) throws IOException {
+            Thread.ofPlatform().daemon().start(() -> {
+                try {
+                    while (true) {
+                        var connection = socket.accept();
+                        connections.incrementAndGet();
+                        Thread.ofPlatform().daemon().start(() -> serve(connection, start));
+                    }
+                } catch (IOException e) {
+                    // Closed: the test is over.
+                }
+            });
+        }
+
+        private void serve(Socket connection, String start) {
+            try (connection) {
+                var in = connection.getInputStream();
+                in.read();
+                if (!start.isEmpty()) {
+                    var head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n";
+                    connection.getOutputStream().write((head + start).getBytes(StandardCharsets.UTF_8));
+                    connection.getOutputStream().flush();
+                }
+                called.countDown();
+                while (in.read() >= 0) {
+                    // The rest of the request.
+                }
+                closed.countDown();
+            } catch (IOException e) {
+                // A reset closes the connection too.
+                closed.countDown();
+            }
+        }
+
+        int port() {
+            return socket.getLocalPort();
+        }
+
+        int connections() {
+            return connections.get();
+        }
+
+        @Override
+        public void close() throws IOException {
+            socket.close();
         }
     }
 

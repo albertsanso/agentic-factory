@@ -27,7 +27,10 @@ asf:
     poll-interval: ${ASF_WORKER_POLL_INTERVAL:1s}
     # How long a stopped worker waits for its runs before it interrupts them.
     shutdown-limit: ${ASF_WORKER_SHUTDOWN_LIMIT:1h}
-    model-timeout: 30m
+    # The longest a model call may take.
+    model-timeout: 60m
+    # The longest silence of the LLM gateway once it has started to send the answer of a long call.
+    model-idle-timeout: 45s
     # The first call of a run also creates its sandbox, which can include downloading the image.
     tool-timeout: 25m
     # Ends a run that goes round in circles.

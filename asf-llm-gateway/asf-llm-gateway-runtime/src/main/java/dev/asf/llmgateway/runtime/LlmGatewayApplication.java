@@ -13,6 +13,7 @@ import dev.asf.llmgateway.core.RunAllowance;
 import dev.asf.llmgateway.core.UsageRecorder;
 import dev.asf.llmgateway.core.application.completeconversation.CompleteConversationCommandHandler;
 import dev.asf.llmgateway.core.domain.model.PriceList;
+import dev.asf.llmgateway.rest.HeartbeatInterval;
 import dev.asf.platform.observability.Answers;
 import dev.asf.platform.observability.Spans;
 import dev.asf.platform.security.BearerTokenInterceptor;
@@ -100,6 +101,11 @@ public class LlmGatewayApplication {
     @Bean
     CompactionThreshold compactionThreshold(@Value("${asf.llm.compact-at-tokens}") int tokens) {
         return new CompactionThreshold(tokens);
+    }
+
+    @Bean
+    HeartbeatInterval heartbeatInterval(@Value("${asf.llm.heartbeat-interval}") Duration interval) {
+        return new HeartbeatInterval(interval);
     }
 
     @Bean

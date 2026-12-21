@@ -19,6 +19,7 @@ import dev.asf.llmgateway.core.domain.model.Message;
 import dev.asf.llmgateway.core.domain.model.ModelRoute;
 import dev.asf.llmgateway.core.domain.model.RequestedTool;
 import dev.asf.llmgateway.core.domain.model.ToolReply;
+import dev.asf.llmgateway.core.domain.model.ModelPrice;
 import dev.asf.llmgateway.core.domain.model.PriceList;
 import dev.asf.llmgateway.core.domain.model.TokenUsage;
 import dev.asf.llmgateway.core.domain.port.ModelProvider;
@@ -62,6 +63,55 @@ class CompleteConversationCommandHandlerTest {
         })));
 
         assertRecordedOnce();
+    }
+
+    @Test
+    void recordsAndChargesAnInterruptedCallAlsoWithTheInterruptFlagSet() {
+        var failure = new ModelFailure("interrupted", true, null, USAGE);
+        var calls = new AtomicBoolean();
+        var prices = new PriceList(Map.of("claude", new ModelPrice(
+                new BigDecimal("1000000"), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO)));
+        try (var usage = new UsageRecorder(
+                call -> {
+                    synchronized (recorded) {
+                        recorded.add(call);
+                    }
+                    return true;
+                },
+                prices,
+                Clock.systemUTC())) {
+            var allowance = new RunAllowance(
+                    _ -> {
+                        if (calls.getAndSet(true)) {
+                            throw new IllegalStateException("down");
+                        }
+                        // One dollar is left, which the interrupted call uses up.
+                        return Optional.of(new BudgetCheck(
+                                BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.TEN, BigDecimal.ZERO, "claude", "high"));
+                    },
+                    usage);
+            var handler = new CompleteConversationCommandHandler(
+                    (route, request) -> {
+                        Thread.currentThread().interrupt();
+                        throw failure;
+                    },
+                    10, 0, usage, allowance, new Redactor(Set.of()));
+
+            try {
+                assertSame(failure, assertThrows(ModelFailure.class, () -> handler.handle(command(RUN))));
+                assertTrue(Thread.currentThread().isInterrupted());
+            } finally {
+                Thread.interrupted();
+            }
+
+            // Without the control plane, nothing is known to be left.
+            var refused = assertThrows(ModelFailure.class, () -> handler.handle(command(RUN)));
+            assertTrue(refused.getMessage().contains("budget"), refused.getMessage());
+        }
+
+        assertEquals(1, recorded.size());
+        assertEquals(RUN, recorded.getFirst().runId());
+        assertEquals(0, BigDecimal.ONE.compareTo(recorded.getFirst().usages().getFirst().costUsd()));
     }
 
     @Test
