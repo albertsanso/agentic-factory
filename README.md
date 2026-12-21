@@ -40,7 +40,7 @@ The sandbox and end-to-end tests use `docker` if it is installed, otherwise `pod
 
 | Container tool | Tested where |
 | --- | --- |
-| Docker | GitHub Actions on Ubuntu 24.04: [on every push and pull request](.github/workflows/build.yml), [every night with the recovery test](.github/workflows/recovery.yml) |
+| Docker | GitHub Actions on Ubuntu 24.04: [on every pull request and every push to `main`](.github/workflows/build.yml), [every night with the recovery test](.github/workflows/recovery.yml) |
 | Rootless Podman | On a development machine, by hand, and [every night with the upgrade test](.github/workflows/upgrade.yml) of the [deployment](#deploy-with-containers) |
 
 ## Smoke test
