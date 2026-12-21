@@ -248,6 +248,14 @@ class UpgradeIT {
                     "State {{json .State}} RestartPolicy {{json .HostConfig.RestartPolicy}} RestartCount {{.RestartCount}}"));
             dump.append(capture(cli, "logs", "--tail", "300", name));
         }
+        // Who holds the published ports, and why a container that Podman failed to restart does not start.
+        dump.append(capture("ss", "-ltnp"));
+        for (var name : names) {
+            var status = capture(cli, "inspect", name, "--format", "{{.State.Status}}");
+            if (!status.contains("\nrunning\n")) {
+                dump.append(capture(cli, "--log-level", "debug", "start", name));
+            }
+        }
         try {
             var file = ROOT.resolve("asf-e2e-tests/target/upgrade-containers.log");
             Files.createDirectories(file.getParent());

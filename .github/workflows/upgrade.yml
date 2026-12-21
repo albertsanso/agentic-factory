@@ -45,6 +45,15 @@ jobs:
       - name: Build and test, with the upgrade test
         run: ./mvnw -B -ntp verify -Pupgrade -Dit.test=UpgradeIT -Dfailsafe.failIfNoSpecifiedTests=false
 
+      # Podman restarts a container from a cleanup process whose errors reach only the journal.
+      - name: Save the journal
+        if: failure()
+        run: |
+          mkdir -p asf-e2e-tests/target
+          journalctl --user --no-pager --since "-90min" > asf-e2e-tests/target/journal-user.log 2>&1 || true
+          sudo journalctl --no-pager --since "-90min" _UID="$(id -u)" > asf-e2e-tests/target/journal-runner.log 2>&1 || true
+          sudo journalctl --no-pager --since "-90min" -t conmon -t podman > asf-e2e-tests/target/journal-podman.log 2>&1 || true
+
       - name: Upload logs
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
