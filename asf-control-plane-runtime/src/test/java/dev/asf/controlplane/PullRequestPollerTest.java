@@ -67,4 +67,18 @@ class PullRequestPollerTest {
                 .hasMessageContaining("at least 30 seconds");
         new PullRequestPoller(commands(null), followed(List.of()), Duration.ofSeconds(30));
     }
+
+    @Test
+    void onlyAPlatformOnThisMachineMayBeLookedAtMoreOften() {
+        for (var local : List.of("http://localhost:4000", "http://127.0.0.1:4000", "http://[::1]:4000")) {
+            assertThat(PullRequestPoller.minimum(local)).as(local).isEqualTo(Duration.ofSeconds(1));
+        }
+        for (var remote : List.of(
+                "https://api.github.com",
+                "https://github.example.com/api/v3",
+                "https://localhost.example.com",
+                "http://10.0.0.1:4000")) {
+            assertThat(PullRequestPoller.minimum(remote)).as(remote).isEqualTo(Duration.ofSeconds(30));
+        }
+    }
 }

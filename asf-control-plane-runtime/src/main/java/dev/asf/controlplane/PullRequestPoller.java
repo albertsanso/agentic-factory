@@ -5,6 +5,7 @@ import dev.asf.changedelivery.core.application.findfollowed.FindFollowedQuery;
 import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.platform.observability.Spans;
 import dev.asf.platform.observability.Telemetry;
+import java.net.URI;
 import java.time.Duration;
 import java.util.List;
 import org.albertsanso.commons.command.CommandBus;
@@ -23,6 +24,9 @@ class PullRequestPoller {
     /** Below this, the limits of the platform are reached with a few dozen pull requests. */
     static final Duration MINIMUM = Duration.ofSeconds(30);
 
+    /** For a platform on this machine, which only a test has: it has no limit to reach. */
+    static final Duration LOCAL_MINIMUM = Duration.ofSeconds(1);
+
     private static final Logger LOG = LoggerFactory.getLogger(PullRequestPoller.class);
 
     private final CommandBus commands;
@@ -31,17 +35,25 @@ class PullRequestPoller {
     private final Spans spans;
 
     PullRequestPoller(CommandBus commands, QueryBus queries, Duration interval) {
-        this(commands, queries, interval, Spans.none());
+        this(commands, queries, interval, MINIMUM, Spans.none());
     }
 
-    PullRequestPoller(CommandBus commands, QueryBus queries, Duration interval, Spans spans) {
+    PullRequestPoller(CommandBus commands, QueryBus queries, Duration interval, Duration minimum, Spans spans) {
         this.spans = spans;
-        if (interval.compareTo(MINIMUM) < 0) {
+        if (interval.compareTo(minimum) < 0) {
             throw new IllegalStateException(
-                    "ASF_GITHUB_POLL_INTERVAL (asf.github.poll-interval) must be at least 30 seconds, not " + interval + ".");
+                    "ASF_GITHUB_POLL_INTERVAL (asf.github.poll-interval) must be at least " + minimum.toSeconds()
+                            + " seconds, not " + interval + ".");
         }
         this.commands = commands;
         this.queries = queries;
+    }
+
+    /** The shortest interval for the platform at this address. The name is not resolved, so only a literal counts. */
+    static Duration minimum(String apiUrl) {
+        var host = URI.create(apiUrl).getHost();
+        var local = host != null && (host.equals("localhost") || host.equals("127.0.0.1") || host.equals("[::1]"));
+        return local ? LOCAL_MINIMUM : MINIMUM;
     }
 
     @Scheduled(fixedDelayString = "${asf.github.poll-interval}", initialDelayString = "${asf.github.poll-interval}")

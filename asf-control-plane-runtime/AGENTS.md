@@ -37,7 +37,7 @@ Spring Boot process, port 8080: all authoritative state and the orchestrator.
 - A handler that is missing in `BusConfiguration` shows up as a `NullPointerException` when its message is pushed.
 - With `github` on a repository and no valid `ASF_GITHUB_APP_ID` and `ASF_GITHUB_APP_KEY_FILE`, it does not start; the message names the repository and the setting. The key file is read only here.
 - A `DeliveryRequestedEvent` is handled by a subscription that pushes `DeliverChangeCommand` and throws on failure, so that the outbox repeats it.
-- `ASF_GITHUB_POLL_INTERVAL` under 30 seconds, and a `checks` that is not a list of names, stop the start and name the setting. `ASF_FEEDBACK_MAX_CHARS` limits one round of feedback.
+- `ASF_GITHUB_POLL_INTERVAL` under 30 seconds (1 second if `ASF_GITHUB_API_URL` is on this machine, as in the end-to-end tests), and a `checks` that is not a list of names, stop the start and name the setting. `ASF_FEEDBACK_MAX_CHARS` limits one round of feedback.
 - A new database schema must be added to the list in `PlatformConfiguration`.
 - With a missing or invalid risk file it does not start, and the message names the file and the rule.
 - Keep `spring.jpa.open-in-view` off: repositories rely on loading fresh state after they lock a row.

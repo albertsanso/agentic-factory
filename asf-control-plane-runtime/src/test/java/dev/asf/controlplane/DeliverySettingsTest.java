@@ -77,6 +77,15 @@ class DeliverySettingsTest {
     }
 
     @Test
+    void aGithubOnThisMachineMayBeLookedAtMoreOftenButNotAllTheTime() {
+        var local = "--asf.github.api-url=http://localhost:1";
+        assertThatCode(() -> start(local, "--asf.github.poll-interval=PT1S")).doesNotThrowAnyException();
+        assertThatThrownBy(() -> start(local, "--asf.github.poll-interval=0s"))
+                .hasStackTraceContaining("ASF_GITHUB_POLL_INTERVAL")
+                .hasStackTraceContaining("at least 1 seconds");
+    }
+
+    @Test
     void doesNotStartWithAKeyThatCannotBeRead() {
         var missing = directory.resolve("missing.pem");
 

@@ -420,8 +420,9 @@ final class Factory implements AutoCloseable {
                 Map.entry("ASF_GITHUB_APP_KEY_FILE", appKeyFile.toString()),
                 Map.entry("ASF_GITHUB_API_URL", github.url()),
                 Map.entry("ASF_GITHUB_URL", github.url()),
-                // The shortest the control plane accepts: the tests wait for it.
-                Map.entry("ASF_GITHUB_POLL_INTERVAL", "PT30S"),
+                // Accepted only because GitHub is on this machine. The tests wait for it; not shorter, as the check of
+                // all open pull requests shares its thread with the delivery of events.
+                Map.entry("ASF_GITHUB_POLL_INTERVAL", "PT3S"),
                 // Set here, so that no variable of the machine counts. Above what any test spends, also the $2 of
                 // the smoke test.
                 Map.entry("ASF_WORK_ITEM_BUDGET_USD", "30"),
