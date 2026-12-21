@@ -1,5 +1,7 @@
 package dev.asf.controlplane;
 
+import org.springframework.util.unit.DataSize;
+import dev.asf.platform.web.ChangeSizeLimit;
 import dev.asf.changedelivery.core.DeliveryRefused;
 import dev.asf.changedelivery.core.DeliveryTarget;
 import dev.asf.changedelivery.core.domain.port.Credential;
@@ -140,8 +142,9 @@ class DeliveryConfiguration {
     }
 
     @Bean
-    Workspace workspace(@Value("${asf.github.url}") String url) {
-        return new GitWorkspace(url);
+    Workspace workspace(
+            @Value("${asf.github.url}") String url, @Value("${asf.max-change-size}") DataSize maxChangeSize) {
+        return new GitWorkspace(url, ChangeSizeLimit.bytes(maxChangeSize));
     }
 
     /** For a process without pull requests: nothing asks for one. */

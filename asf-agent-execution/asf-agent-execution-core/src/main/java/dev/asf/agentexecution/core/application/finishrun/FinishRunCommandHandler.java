@@ -96,7 +96,7 @@ public class FinishRunCommandHandler extends DomainCommandHandler<FinishRunComma
         var runId = held.id();
         if (!held.workspaceOpened()) {
             outcome = withStoredReport(held, attempt, outcome);
-            return store(runId, attempt, outcome, null);
+            return store(runId, attempt, outcome);
         }
         var sandbox = new SandboxId(runId, attempt);
         // Before the changes are collected: what the proxy still holds must not depend on the sandbox ending well.
@@ -124,7 +124,7 @@ public class FinishRunCommandHandler extends DomainCommandHandler<FinishRunComma
         if (changes != null) {
             artifacts.storeChanges(held, attempt, changes);
         }
-        var ended = store(runId, attempt, checked, changes);
+        var ended = store(runId, attempt, checked);
         // Drained before the changes were collected; what the agent left running since then is not waited for.
         cleaner.destroyDrained(sandbox);
         return ended;
@@ -157,10 +157,10 @@ public class FinishRunCommandHandler extends DomainCommandHandler<FinishRunComma
     }
 
     /** The claim may have ended since it was checked; then the run ignores this. */
-    private Optional<Run> store(RunId runId, int attempt, RunOutcome outcome, RunChanges changes) {
+    private Optional<Run> store(RunId runId, int attempt, RunOutcome outcome) {
         var ended = new AtomicReference<Run>();
         repository.update(runId, run -> {
-            var finished = run.finish(attempt, outcome, changes);
+            var finished = run.finish(attempt, outcome);
             if (finished) {
                 ended.set(run);
             }

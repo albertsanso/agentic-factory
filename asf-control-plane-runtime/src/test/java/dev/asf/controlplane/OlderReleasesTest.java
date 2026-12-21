@@ -2,8 +2,6 @@ package dev.asf.controlplane;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import dev.asf.agentexecution.api.CodeChange;
-import dev.asf.execution.api.ChangeSet;
 import dev.asf.governance.api.GateDecided;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
@@ -15,26 +13,12 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * What older releases send and record, read by this one, and the other way round. Processes from before rework rounds
- * know no {@code threeWay}. With the strictest settings of Jackson, which refuse a missing primitive.
+ * What older releases record, read by this one, and the other way round. With the strictest settings of Jackson, which
+ * refuse a missing primitive.
  */
 class OlderReleasesTest {
 
     private final JsonMapper json = JsonMapper.builder().build();
-
-    @Test
-    void changesOfAnOlderExecutionAreNoThreeWayMerge() {
-        var changes = json.readValue("{\"baseCommit\":\"abc\",\"patch\":\"diff\"}", ChangeSet.class);
-
-        assertThat(changes).isEqualTo(new ChangeSet("abc", "diff", false));
-    }
-
-    @Test
-    void aStartingPointOfAnOlderControlPlaneIsNoThreeWayMerge() {
-        var change = json.readValue("{\"baseCommit\":\"abc\",\"patch\":\"diff\"}", CodeChange.class);
-
-        assertThat(change).isEqualTo(new CodeChange("abc", "diff", false));
-    }
 
     @Test
     void eventsOfAnOlderReleaseAreReadWithoutTheNewFields() {

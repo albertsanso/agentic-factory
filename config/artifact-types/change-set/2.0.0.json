@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Change set",
+  "description": "All changes a work item has made to its repository so far. The content is the Git patch, byte for byte; this schema describes the attributes stored with it.",
+  "x-content-media-type": "text/x-diff",
+  "type": "object",
+  "properties": {
+    "baseCommit": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The commit that the patch applies to."
+    },
+    "threeWay": {
+      "enum": ["true", "false"],
+      "description": "\"true\" if the patch may conflict with baseCommit and a sandbox applies it with a three-way merge."
+    }
+  },
+  "required": ["baseCommit", "threeWay"],
+  "additionalProperties": false
+}

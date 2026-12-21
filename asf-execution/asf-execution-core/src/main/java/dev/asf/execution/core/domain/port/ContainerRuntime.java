@@ -1,5 +1,7 @@
 package dev.asf.execution.core.domain.port;
 
+import java.time.Duration;
+import dev.asf.execution.core.domain.model.RawResult;
 import dev.asf.execution.core.domain.model.Program;
 import dev.asf.execution.core.domain.model.ProgramResult;
 import dev.asf.execution.core.domain.model.EgressRecord;
@@ -23,6 +25,9 @@ public interface ContainerRuntime {
     void upload(String name, Path directory);
 
     ProgramResult run(String name, Program command);
+
+    /** As {@link #run}, with input and output as bytes, for what must not be decoded, such as a patch. */
+    RawResult runRaw(String name, List<String> command, byte[] stdin, Duration timeout, int maxOutputBytes);
 
     /** The requests that left the container through its proxy since the last call; empty without a proxy. */
     List<EgressRecord> egress(String name);

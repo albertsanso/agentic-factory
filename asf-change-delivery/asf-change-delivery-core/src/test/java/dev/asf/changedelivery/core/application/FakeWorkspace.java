@@ -1,5 +1,6 @@
 package dev.asf.changedelivery.core.application;
 
+import dev.asf.platform.kernel.Patch;
 import dev.asf.changedelivery.core.DeliveryRefused;
 import dev.asf.changedelivery.core.domain.port.Credential;
 import dev.asf.changedelivery.core.domain.port.Workspace;
@@ -10,16 +11,16 @@ import java.util.List;
 final class FakeWorkspace implements Workspace {
 
     record Updated(
-            String baseCommit, String patch, String importedHead, String extraParent, String message, Instant date) {}
+            String baseCommit, Patch patch, String importedHead, String extraParent, String message, Instant date) {}
 
-    final List<String> patches = new ArrayList<>();
+    final List<Patch> patches = new ArrayList<>();
     final List<String> bases = new ArrayList<>();
     final List<Instant> dates = new ArrayList<>();
     final List<Updated> updates = new ArrayList<>();
     final List<String> imports = new ArrayList<>();
     String refuse;
     boolean transientFailure;
-    ImportedChange imported = new ImportedChange("merge-base-1", "diff of people", false, List.of());
+    ImportedChange imported = new ImportedChange("merge-base-1", Patch.of("diff of people".getBytes()), false, List.of());
     /** What an update answers: the head, or null for a head that follows from the number of updates. */
     String updatedHead;
     String refuseUpdate;
@@ -30,7 +31,7 @@ final class FakeWorkspace implements Workspace {
             Credential credential,
             String repository,
             String baseCommit,
-            String patch,
+            Patch patch,
             String branch,
             String message,
             Instant date) {
@@ -62,7 +63,7 @@ final class FakeWorkspace implements Workspace {
             String repository,
             String branch,
             String baseCommit,
-            String patch,
+            Patch patch,
             String importedHead,
             String extraParent,
             String message,

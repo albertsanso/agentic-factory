@@ -239,7 +239,7 @@ class BusConfiguration {
                 new RemoveSandboxesCommandHandler(sandboxRemovals, cleaner),
                 new RenewLeaseCommandHandler(runs, clock, lease),
                 new OpenWorkspaceCommandHandler(runs),
-                new ImportChangeCommandHandler(runs, runArtifacts),
+                new ImportChangeCommandHandler(runArtifacts),
                 new RecordModelCallCommandHandler(runs, modelCalls),
                 new RecordTranscriptReadCommandHandler(runs),
                 new RecordWorkItemEndCommandHandler(transcripts, clock),

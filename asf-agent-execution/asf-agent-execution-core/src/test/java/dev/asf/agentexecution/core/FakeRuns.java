@@ -54,7 +54,4 @@ public class FakeRuns implements RunRepository {
     public Optional<RiskClaim> highestRiskClaim(WorkItemId workItemId) {
         return Optional.empty();
     }
-
-    @Override
-    public void importChange(WorkItemId workItemId, UUID importId, RunChanges changes) {}
 }

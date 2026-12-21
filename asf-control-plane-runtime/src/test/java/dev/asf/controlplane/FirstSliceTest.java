@@ -1,5 +1,8 @@
 package dev.asf.controlplane;
 
+import dev.asf.platform.kernel.Patch;
+import dev.asf.knowledge.api.ArtifactStore;
+import dev.asf.knowledge.api.NewArtifact;
 import java.nio.file.Files;
 import dev.asf.governance.rest.GateController.DecisionRequest;
 import java.util.concurrent.Callable;
@@ -207,7 +210,7 @@ class FirstSliceTest {
     }
 
     /** What the sandbox of each run holds, by the run ID. */
-    static final Map<String, String> PATCHES = new ConcurrentHashMap<>();
+    static final Map<String, byte[]> PATCHES = new ConcurrentHashMap<>();
 
     /** The commit that the sandbox of a run was based on, by the run ID, when it is not the first commit. */
     static final Map<String, String> BASES = new ConcurrentHashMap<>();
@@ -246,7 +249,13 @@ class FirstSliceTest {
                     } else if (path.startsWith("/sandboxes/") && path.endsWith("/changes")) {
                         sleepQuietly(changesTakeMillis);
                         var patch = PATCHES.get(path.split("/")[2]);
-                        body = JsonMapper.shared().writeValueAsBytes(new ChangeSet(BASES.getOrDefault(path.split("/")[2], remote().base), patch));
+                        exchange.getResponseHeaders().set("Content-Type", "application/octet-stream");
+                        exchange.getResponseHeaders()
+                                .set("X-Base-Commit", BASES.getOrDefault(path.split("/")[2], remote().base));
+                        // A length of 0 would mean chunked, so an empty body is announced as -1.
+                        exchange.sendResponseHeaders(200, patch.length == 0 ? -1 : patch.length);
+                        exchange.getResponseBody().write(patch);
+                        return;
                     } else {
                         exchange.sendResponseHeaders(503, -1);
                         return;
@@ -603,6 +612,9 @@ class FirstSliceTest {
 
     @Autowired
     StageResults stageResults;
+
+    @Autowired
+    ArtifactStore artifactStore;
 
     private RestClient http;
     private RunQueue runs;
@@ -986,17 +998,18 @@ class FirstSliceTest {
         assertThat(gates.assess(new WorkItemId(id), implement.runId())).isEqualTo(RiskTier.LOWEST);
         assertThat(gates.assess(new WorkItemId(id), test.runId())).isEqualTo(RiskTier.HIGHEST);
 
-        var changes = http.get().uri("/work-items/{id}/changes", id).retrieve().toEntity(String.class);
-        assertThat(changes.getHeaders().getFirst("X-Change-Digest"))
-                .isEqualTo(new CodeChange(changes.getHeaders().getFirst("X-Base-Commit"), changes.getBody())
-                        .digest());
+        var changes = http.get().uri("/work-items/{id}/changes", id).retrieve().toEntity(byte[].class);
+        var stored = stageResults.of(new WorkItemId(id)).changes().orElseThrow();
+        assertThat(changes.getBody()).isEqualTo(stored.patch().bytes());
+        assertThat(changes.getHeaders().getContentType().toString()).isEqualTo("text/x-diff");
+        assertThat(changes.getHeaders().getFirst("X-Change-Digest")).isEqualTo(stored.digest());
     }
 
     @Test
     void keepsTheHighestRiskThatAnyRunClaimed() {
         var id = submit("Claim a risk");
         var implement = claim(id);
-        PATCHES.put(implement.runId().value().toString(), newFile("README.md"));
+        PATCHES.put(implement.runId().value().toString(), bytes(newFile("README.md")));
         access.openWorkspace(implement.runId(), implement.attempt());
         runs.finish(
                 implement.runId(),
@@ -1005,7 +1018,7 @@ class FirstSliceTest {
 
         // As an older worker reports, without the field.
         var test = claim(id);
-        PATCHES.put(test.runId().value().toString(), newFile("README.md"));
+        PATCHES.put(test.runId().value().toString(), bytes(newFile("README.md")));
         access.openWorkspace(test.runId(), test.attempt());
         assertThat(reply(as(ServiceName.AGENT_WORKER)
                                 .post()
@@ -1044,9 +1057,17 @@ class FirstSliceTest {
         return "diff --git a/%1$s b/%1$s\nnew file mode 100644\nindex 0000000..e69de29\n".formatted(path);
     }
 
+    private static byte[] bytes(String patch) {
+        return patch.getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static String text(Patch patch) {
+        return new String(patch.bytes(), StandardCharsets.UTF_8);
+    }
+
     /** Finishes the run after it used a sandbox that holds this patch. */
     private void succeedWithChanges(ClaimedRun run, String patch) {
-        PATCHES.put(run.runId().value().toString(), patch);
+        PATCHES.put(run.runId().value().toString(), bytes(patch));
         assertThat(access.openWorkspace(run.runId(), run.attempt())).isTrue();
         succeed(run, "Changed it");
     }
@@ -1074,7 +1095,7 @@ class FirstSliceTest {
                 .body(String.class);
         assertThat(raw).contains("\"sha256\"").doesNotContain("README.md", "diff --git", tester.token());
         var change = access.startingChange(tester.token(), tester.runId(), tester.attempt()).orElseThrow();
-        assertThat(change.patch()).contains("README.md");
+        assertThat(text(change.patch())).contains("README.md");
         assertThat(change.baseCommit()).isEqualTo(grant.start().baseCommit());
         // Another attempt, another run and another token are refused.
         assertThatThrownBy(() -> access.startingChange(tester.token(), tester.runId(), tester.attempt() + 1))
@@ -2401,7 +2422,7 @@ class FirstSliceTest {
         Thread.sleep(LEASE);
         var last = claim(id);
         assertThat(last.attempt()).isEqualTo(2);
-        PATCHES.put(last.runId().value().toString(), newFile("README.md"));
+        PATCHES.put(last.runId().value().toString(), bytes(newFile("README.md")));
         assertThat(access.openWorkspace(last.runId(), last.attempt())).isTrue();
         // Three leases, while the worker, as RunWorker does, renews its claim.
         changesTakeMillis = 3 * LEASE.toMillis();
@@ -2954,7 +2975,7 @@ class FirstSliceTest {
         var id = submit("Add a health endpoint for review");
         succeedWithChanges(claim(id), newFile(SOURCE));
         var test = claim(id);
-        PATCHES.put(test.runId().value().toString(), newFile(SOURCE));
+        PATCHES.put(test.runId().value().toString(), bytes(newFile(SOURCE)));
         access.openWorkspace(test.runId(), test.attempt());
         findDefects(test, "No status code");
         succeedWithChanges(claim(id), newFile(SOURCE));
@@ -3464,7 +3485,7 @@ class FirstSliceTest {
         assertThat(shown.path("status").asString()).isEqualTo("REVISING");
         assertThat(shown.path("feedback").get(0).path("kinds").get(0).asString()).isEqualTo("REVIEW");
         // The next round starts from what the branch holds, which here is the change of the first round.
-        assertThat(stageResults.of(new WorkItemId(id)).changes().orElseThrow().patch()).contains("Health.java");
+        assertThat(text(stageResults.of(new WorkItemId(id)).changes().orElseThrow().patch())).contains("Health.java");
         // The reviewer's comment came once, and does not come again at the next look.
         check(id);
         assertThat(outboxEvents("PullRequestFeedback", id)).isEqualTo(1);
@@ -3597,7 +3618,7 @@ class FirstSliceTest {
                 .query(Integer.class)
                 .single();
         var coder = new RunId(runsOfItem.getFirst());
-        PATCHES.put(coder.value().toString(), patch);
+        PATCHES.put(coder.value().toString(), bytes(patch));
         assertThat(access.openWorkspace(coder, attempt)).isTrue();
         runs.finish(coder, attempt, new RunResult.Succeeded("", "Changed it"));
         succeedWithChanges(claim(id), patch);
@@ -3634,7 +3655,7 @@ class FirstSliceTest {
         // The agent resolves it, in a sandbox that is based on the moved base.
         var resolved = diffTo(moved, Map.of(SOURCE, "class Health { /* both */ }\n"));
         BASES.put(coder.runId().value().toString(), moved);
-        PATCHES.put(coder.runId().value().toString(), resolved);
+        PATCHES.put(coder.runId().value().toString(), bytes(resolved));
         assertThat(access.openWorkspace(coder.runId(), coder.attempt())).isTrue();
         succeed(coder, "Resolved it");
         var tester = claim(id);
@@ -3856,7 +3877,7 @@ class FirstSliceTest {
 
         var coder = claim(id);
         // A round starts from what the branch holds, with the commit of the person.
-        assertThat(stageResults.of(new WorkItemId(id)).changes().orElseThrow().patch()).contains("notes.txt");
+        assertThat(text(stageResults.of(new WorkItemId(id)).changes().orElseThrow().patch())).contains("notes.txt");
         var round = diffTo(
                 remote().base(), Map.of(SOURCE, "class Health {}\n", "notes.txt", "by a person\n", "src/main/java/B.java", "class B {}\n"));
         succeedWithChanges(coder, round);
@@ -3906,29 +3927,74 @@ class FirstSliceTest {
     void anImportIsTheNewestStartingPointUntilARunFinishesAndIsStoredOnce() {
         var id = submit("Import a change");
         var workItem = new WorkItemId(id);
-        succeedWithChanges(claim(id), newFile("A.java"));
+        var coder = claim(id);
+        // Nothing to start from yet.
+        assertThat(access.startingChange(coder.token(), coder.runId(), coder.attempt())).isEmpty();
+        succeedWithChanges(coder, newFile("A.java"));
         var imported = UUID.randomUUID();
-        var change = new CodeChange(remote().base(), "diff --git a/B b/B\n", true);
+        // 0xE9 is "\u00e9" in ISO 8859-1, which is not UTF-8.
+        var change = new CodeChange(
+                remote().base(),
+                Patch.of("diff --git a/B b/B\n+caf\u00e9\n".getBytes(StandardCharsets.ISO_8859_1)),
+                true);
 
         runApi.importChange(workItem, imported, change);
         runApi.importChange(workItem, imported, change);
 
         assertThat(runApi.changes(workItem)).contains(change);
-        assertThat(jdbc.sql("select count(*) from agent_execution.imported_change where import_id = ?")
+        assertThat(jdbc.sql("select schema_version from knowledge.artifact where id = ?")
                         .param(imported)
-                        .query(Long.class)
-                        .single())
-                .isEqualTo(1);
+                        .query(String.class)
+                        .list())
+                .containsExactly("2.0.0");
         // The reports of the stages are those of runs; an import is no stage.
         assertThat(stageResults.of(workItem).reports()).hasSize(1);
         assertThat(stageResults.of(workItem).changes()).contains(change);
 
+        // The tool gateway gets the same bytes, also of a change that is empty.
         var test = claim(id);
+        assertThat(access.startingChange(test.token(), test.runId(), test.attempt())).contains(change);
+        var empty = new CodeChange(remote().base(), Patch.of(new byte[0]), false);
+        runApi.importChange(workItem, UUID.randomUUID(), empty);
+        assertThat(access.startingChange(test.token(), test.runId(), test.attempt())).contains(empty);
         succeedWithChanges(test, newFile("C.java"));
 
-        assertThat(runApi.changes(workItem).orElseThrow().patch()).contains("C.java");
+        assertThat(text(runApi.changes(workItem).orElseThrow().patch())).contains("C.java");
         assertThat(runApi.changes(workItem).orElseThrow().threeWay()).isFalse();
         act(id, "cancel");
+    }
+
+    @Test
+    void aChangeSetOfAnEarlierReleaseIsTheStartOfTheNextRunAndKeepsItsDigest() {
+        var id = submit("Go on after the upgrade");
+        var workItem = new WorkItemId(id);
+        succeedWithChanges(claim(id), newFile(SOURCE));
+        var test = claim(id);
+        // What the earlier release stored: JSON that holds the patch as text.
+        var patch = newFile(CI) + "+caf\u00e9\n";
+        var old = new CodeChange(remote().base(), Patch.of(bytes(patch)), false);
+        artifactStore.store(new NewArtifact(
+                UUID.randomUUID(),
+                workItem,
+                "implement",
+                "change-set",
+                "1.0.0",
+                null,
+                0,
+                Map.of("baseCommit", old.baseCommit(), "threeWay", "false"),
+                bytes(JsonMapper.shared()
+                        .writeValueAsString(Map.of("baseCommit", old.baseCommit(), "patch", patch, "threeWay", false)))));
+
+        assertThat(stageResults.of(workItem).changes()).contains(old);
+        assertThat(access.startingChange(test.token(), test.runId(), test.attempt())).contains(old);
+        assertThat(changeDigest(id)).isEqualTo(old.digest());
+        // An approval names that digest, and the gate asks for it.
+        PATCHES.put(test.runId().value().toString(), bytes(patch));
+        assertThat(access.openWorkspace(test.runId(), test.attempt())).isTrue();
+        succeed(test, "Checked it");
+        assertThat(openGate(id).path("change").asString()).isEqualTo(old.digest());
+        approveAll(id);
+        awaitStatus(id, "DONE");
     }
 
     @Test
@@ -3948,7 +4014,7 @@ class FirstSliceTest {
         try {
             check(id);
 
-            assertThat(jdbc.sql("select count(*) from agent_execution.imported_change where work_item_id = ?")
+            assertThat(jdbc.sql("select count(*) from knowledge.artifact where work_item_id = ? and stage = 'delivery'")
                             .param(id)
                             .query(Long.class)
                             .single())
@@ -3993,7 +4059,7 @@ class FirstSliceTest {
         }
 
         assertThat(outboxEvents("PullRequestFeedback", id)).isEqualTo(1);
-        assertThat(jdbc.sql("select count(*) from agent_execution.imported_change where work_item_id = ?")
+        assertThat(jdbc.sql("select count(*) from knowledge.artifact where work_item_id = ? and stage = 'delivery'")
                         .param(id)
                         .query(Long.class)
                         .single())

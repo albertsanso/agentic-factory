@@ -1,10 +1,13 @@
 package dev.asf.execution.rest;
 
-import dev.asf.execution.api.ChangeSet;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.http.MediaType;
+import dev.asf.platform.kernel.Patch;
 import dev.asf.execution.api.Command;
 import dev.asf.execution.api.CommandResult;
 import dev.asf.execution.api.EgressRequest;
-import dev.asf.execution.api.SandboxSpec;
 import dev.asf.execution.core.SandboxFailure;
 import dev.asf.execution.core.application.createsandbox.CreateSandboxCommand;
 import dev.asf.execution.core.application.destroysandbox.DestroySandboxCommand;
@@ -48,14 +51,29 @@ public class SandboxController {
         this.queries = queries;
     }
 
-    @PostMapping
-    @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void create(@RequestBody SandboxSpec spec) {
-        var start = spec.start();
+    /**
+     * Creates the sandbox, or replaces it. With {@code X-Base-Commit} it starts from the change in the body, a patch as
+     * raw bytes against that commit; without it, from the head of the repository, and the body must be empty.
+     */
+    @PutMapping("/{runId}/{attempt}")
+    public ResponseEntity<ProblemDetail> create(
+            @PathVariable UUID runId,
+            @PathVariable int attempt,
+            @RequestParam String repository,
+            @RequestHeader(name = "X-Base-Commit", required = false) String baseCommit,
+            @RequestHeader(name = "X-Three-Way", defaultValue = "false") boolean threeWay,
+            @RequestBody(required = false) byte[] patch) {
+        var bytes = patch == null ? new byte[0] : patch;
+        if (baseCommit == null && bytes.length > 0) {
+            var problem = ProblemDetail.forStatusAndDetail(
+                    HttpStatus.BAD_REQUEST, "A change to start from needs X-Base-Commit");
+            return ResponseEntity.badRequest().body(problem);
+        }
         push(new CreateSandboxCommand(
-                new SandboxKey(spec.id().runId(), spec.id().attempt()),
-                spec.repository(),
-                start == null ? null : new Changes(start.baseCommit(), start.patch(), start.threeWay())));
+                key(runId, attempt),
+                repository,
+                baseCommit == null ? null : new Changes(baseCommit, Patch.of(bytes), threeWay)));
+        return ResponseEntity.noContent().build();
     }
 
     @PostMapping("/{runId}/{attempt}/commands")
@@ -86,13 +104,16 @@ public class SandboxController {
     }
 
     @GetMapping("/{runId}/{attempt}/changes")
-    public ResponseEntity<ChangeSet> changes(@PathVariable UUID runId, @PathVariable int attempt) {
+    public ResponseEntity<byte[]> changes(@PathVariable UUID runId, @PathVariable int attempt) {
         DomainQueryResponse<Changes> response = queries.push(new FindSandboxChangesQuery(key(runId, attempt)));
         if (!response.isSuccess()) {
             return ResponseEntity.noContent().build();
         }
         var changes = response.getResponse();
-        return ResponseEntity.ok(new ChangeSet(changes.baseCommit(), changes.patch()));
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_OCTET_STREAM)
+                .header("X-Base-Commit", changes.baseCommit())
+                .body(changes.patch().bytes());
     }
 
     @DeleteMapping("/{runId}/{attempt}")

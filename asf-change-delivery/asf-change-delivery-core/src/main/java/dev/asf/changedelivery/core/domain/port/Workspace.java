@@ -1,5 +1,6 @@
 package dev.asf.changedelivery.core.domain.port;
 
+import dev.asf.platform.kernel.Patch;
 import java.time.Instant;
 import java.util.List;
 
@@ -15,7 +16,7 @@ public interface Workspace {
             Credential credential,
             String repository,
             String baseCommit,
-            String patch,
+            Patch patch,
             String branch,
             String message,
             Instant date);
@@ -54,7 +55,7 @@ public interface Workspace {
             String repository,
             String branch,
             String baseCommit,
-            String patch,
+            Patch patch,
             String importedHead,
             String extraParent,
             String message,
@@ -63,7 +64,7 @@ public interface Workspace {
     /** The change that a round starts from. {@code threeWay}, with the files in {@code conflictFiles}, if it conflicts
      * with {@code baseCommit}.
      */
-    record ImportedChange(String baseCommit, String patch, boolean threeWay, List<String> conflictFiles) {}
+    record ImportedChange(String baseCommit, Patch patch, boolean threeWay, List<String> conflictFiles) {}
 
     /** {@code head} is where the branch is after the update; {@code made} the commits that the factory made. */
     record Update(String head, List<String> made) {}

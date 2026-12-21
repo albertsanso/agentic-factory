@@ -724,11 +724,15 @@ final class FakeGitHub implements AutoCloseable {
 
     /** Commits a file to a branch, as {@code login} does, through a clone. Returns the new commit. */
     String commit(String repository, String branch, String file, String content, String login) throws Exception {
+        return commit(repository, branch, file, content.getBytes(StandardCharsets.UTF_8), login);
+    }
+
+    String commit(String repository, String branch, String file, byte[] content, String login) throws Exception {
         var work = Files.createTempDirectory("asf-person-");
         try {
             run(work, "git", "clone", "-q", "--branch", branch, repository(repository).toString(), work.toString());
             Files.createDirectories(work.resolve(file).getParent() == null ? work : work.resolve(file).getParent());
-            Files.writeString(work.resolve(file), content);
+            Files.write(work.resolve(file), content);
             run(work, "git", "add", "--all");
             run(work, "git", "-c", "user.name=" + login, "-c", "user.email=" + login + "@users.noreply.github.com",
                     "commit", "-q", "-m", "A change by " + login);

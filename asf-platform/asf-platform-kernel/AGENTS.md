@@ -6,6 +6,7 @@ Types that several contexts need in their contracts.
 
 - `DomainEvent`: marker for events published by the project that owns the state; not the `DomainEvent` of `commons-core`, which aggregates record
 - `WorkItemId`, `RunId`: typed IDs
+- `Patch`: a Git patch byte for byte, equal by content, whose `toString` gives the size only
 - `WorkflowRef`: one version of a workflow, written as `simple@1.0.0`
 - `RiskTier`: from 0 to 3, for governance, workflow definitions and agent execution
 
@@ -21,4 +22,4 @@ Types that several contexts need in their contracts.
 
 ## Tests
 
-`./mvnw test -pl asf-platform/asf-platform-kernel` (`WorkflowRefTest`). The rest is covered by the tests of the modules that use it.
+`./mvnw test -pl asf-platform/asf-platform-kernel` (`WorkflowRefTest`, `PatchTest`). The rest is covered by the tests of the modules that use it.

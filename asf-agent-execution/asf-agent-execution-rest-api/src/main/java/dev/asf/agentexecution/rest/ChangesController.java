@@ -25,8 +25,8 @@ public class ChangesController {
         this.queries = queries;
     }
 
-    @GetMapping(path = "/work-items/{id}/changes", produces = "text/x-diff;charset=UTF-8")
-    public ResponseEntity<String> changes(@PathVariable UUID id) {
+    @GetMapping(path = "/work-items/{id}/changes", produces = "text/x-diff")
+    public ResponseEntity<byte[]> changes(@PathVariable UUID id) {
         DomainQueryResponse<RunChanges> response = queries.push(new FindChangesQuery(new WorkItemId(id)));
         if (!response.isSuccess()) {
             return ResponseEntity.notFound().build();
@@ -37,6 +37,6 @@ public class ChangesController {
                 .header("X-Base-Commit", changes.baseCommit())
                 // What an approver names to say which change they decide about.
                 .header("X-Change-Digest", digest)
-                .body(changes.patch());
+                .body(changes.patch().bytes());
     }
 }

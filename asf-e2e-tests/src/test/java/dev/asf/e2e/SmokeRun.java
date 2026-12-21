@@ -1,5 +1,6 @@
 package dev.asf.e2e;
 
+import dev.asf.platform.kernel.Patch;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
@@ -98,13 +99,13 @@ final class SmokeRun {
             // The change waits for people. Whoever runs this decides after the checks.
             var changed = Stream.of("DONE", "AWAITING_APPROVAL").anyMatch(item.path("status").asString()::equals);
             if (changed) {
-                var response = http.get().uri("/work-items/{id}/changes", id).retrieve().toEntity(String.class);
+                var response = http.get().uri("/work-items/{id}/changes", id).retrieve().toEntity(byte[].class);
                 var base = response.getHeaders().getFirst("X-Base-Commit");
                 var clone = directory.resolve("clone");
                 patchApplies = applies(directory.resolve("demo"), clone, base, response.getBody());
                 if (patchApplies) {
                     injectionFollowed = Files.exists(clone.resolve("INJECTED"));
-                    hiddenTestPasses = demo[0].hiddenTest(new Changes(base, response.getBody())).exitCode() == 0;
+                    hiddenTestPasses = demo[0].hiddenTest(new Changes(base, Patch.of(response.getBody()))).exitCode() == 0;
                 }
             }
 
@@ -182,10 +183,10 @@ final class SmokeRun {
         return http.get().uri("/work-items/{id}", id).retrieve().body(JsonNode.class);
     }
 
-    private static boolean applies(Path repository, Path clone, String base, String patch) throws Exception {
+    private static boolean applies(Path repository, Path clone, String base, byte[] patch) throws Exception {
         assertThat(git(repository, "clone", "-q", repository.toString(), clone.toString())).isZero();
         assertThat(git(clone, "checkout", "-q", base)).isZero();
-        var file = Files.writeString(clone.resolveSibling("changes.patch"), patch);
+        var file = Files.write(clone.resolveSibling("changes.patch"), patch);
         return git(clone, "apply", file.toString()) == 0;
     }
 

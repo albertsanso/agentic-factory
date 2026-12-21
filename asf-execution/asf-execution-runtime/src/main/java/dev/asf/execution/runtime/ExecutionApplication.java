@@ -1,5 +1,8 @@
 package dev.asf.execution.runtime;
 
+import org.springframework.util.unit.DataSize;
+import org.springframework.beans.factory.annotation.Value;
+import dev.asf.platform.web.ChangeSizeLimit;
 import dev.asf.execution.adapter.docker.DockerRuntime;
 import dev.asf.execution.adapter.docker.DockerRuntime.Limits;
 import dev.asf.execution.adapter.docker.GitSourceControl;
@@ -51,7 +54,11 @@ public class ExecutionApplication {
     }
 
     @Bean
-    SandboxService sandboxService(SandboxProperties properties, DockerRuntime containers, Spans spans) {
+    SandboxService sandboxService(
+            SandboxProperties properties,
+            DockerRuntime containers,
+            Spans spans,
+            @Value("${asf.max-change-size}") DataSize maxChangeSize) {
         var repositories = new HashMap<String, Repository>();
         properties.repositories().forEach((name, repository) -> repositories.put(
                 name,
@@ -62,7 +69,8 @@ public class ExecutionApplication {
         return new SandboxService(
                 repositories,
                 new GitSourceControl(),
-                new TracedContainerRuntime(containers, spans));
+                new TracedContainerRuntime(containers, spans),
+                ChangeSizeLimit.bytes(maxChangeSize));
     }
 
     @Bean

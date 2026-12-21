@@ -1,6 +1,6 @@
 package dev.asf.agentexecution.rest;
 
-import dev.asf.agentexecution.api.CodeChange;
+import org.springframework.http.MediaType;
 import dev.asf.agentexecution.api.RunAccess;
 import dev.asf.agentexecution.api.RunGrant;
 import dev.asf.agentexecution.core.TokenGrant;
@@ -51,10 +51,11 @@ public class RunAccessController {
 
     /**
      * The changes that the attempt starts from, for the tool gateway to open the sandbox with. The token must be the
-     * live one of this attempt of this run; another attempt's changes cannot be asked for.
+     * live one of this attempt of this run; another attempt's changes cannot be asked for. The body is the patch as
+     * raw bytes, which may be empty; what it applies to is in {@code X-Base-Commit} and {@code X-Three-Way}.
      */
     @PostMapping("/runs/{id}/attempts/{attempt}/start")
-    public ResponseEntity<CodeChange> startingChange(
+    public ResponseEntity<byte[]> startingChange(
             @PathVariable UUID id, @PathVariable int attempt, @RequestBody GrantRequest request) {
         DomainQueryResponse<Optional<RunChanges>> response =
                 queries.push(new FindStartingChangeQuery(request.token(), new RunId(id), attempt));
@@ -62,7 +63,11 @@ public class RunAccessController {
             return ResponseEntity.status(HttpStatus.CONFLICT).build();
         }
         return response.getResponse()
-                .map(changes -> ResponseEntity.ok(new CodeChange(changes.baseCommit(), changes.patch(), changes.threeWay())))
+                .map(changes -> ResponseEntity.ok()
+                        .contentType(MediaType.APPLICATION_OCTET_STREAM)
+                        .header("X-Base-Commit", changes.baseCommit())
+                        .header("X-Three-Way", Boolean.toString(changes.threeWay()))
+                        .body(changes.patch().bytes()))
                 .orElseGet(() -> ResponseEntity.noContent().build());
     }
 

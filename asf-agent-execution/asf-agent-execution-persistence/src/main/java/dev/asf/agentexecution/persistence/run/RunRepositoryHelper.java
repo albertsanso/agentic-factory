@@ -60,11 +60,4 @@ interface RunRepositoryHelper extends JpaRepository<RunJPA, UUID> {
 
     Optional<RunJPA> findFirstByWorkItemIdAndStatusInAndRiskTierNotNullOrderByRiskTierDescRequestedAtAsc(
             UUID workItemId, Collection<RunStatus> statuses);
-
-    @Modifying
-    @Query(nativeQuery = true, value = """
-            insert into agent_execution.imported_change (import_id, work_item_id, base_commit, patch, three_way)
-            values (:importId, :workItemId, :baseCommit, :patch, :threeWay)
-            on conflict (import_id) do nothing""")
-    void insertImport(UUID importId, UUID workItemId, String baseCommit, String patch, boolean threeWay);
 }

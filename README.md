@@ -40,7 +40,7 @@ The sandbox and end-to-end tests use `docker` if it is installed, otherwise `pod
 
 | Container tool | Tested where |
 | --- | --- |
-| Docker | GitHub Actions on Ubuntu 24.04: [on every push and pull request](.github/workflows/build.yml), [every night with the recovery test](.github/workflows/recovery.yml) |
+| Docker | GitHub Actions on Ubuntu 24.04: [on every pull request and every push to `main`](.github/workflows/build.yml), [every night with the recovery test](.github/workflows/recovery.yml) |
 | Rootless Podman | On a development machine, by hand, and [every night with the upgrade test](.github/workflows/upgrade.yml) of the [deployment](#deploy-with-containers) |
 
 ## Smoke test
@@ -191,12 +191,14 @@ Each artifact has a type, and each version of a type is a [JSON Schema](https://
 }
 ```
 
-The shipped types are `report` (the text of a report and whether the agent found defects), `change-set` (base commit, patch and whether it applies with a three-way merge) and `legacy-report`, which has no schema and holds the reports of runs from before types existed.
+The shipped types are `report` (the text of a report and whether the agent found defects), `change-set` (the patch, byte for byte, with its base commit and whether it applies with a three-way merge) and `legacy-report`, which has no schema and holds the reports of runs from before types existed.
 
+- **Content that is not JSON.** A type whose schema has the keyword `x-content-media-type`, as `change-set` `2.0.0` has with `text/x-diff`, holds the content as it is. Its schema then describes the attributes stored next to the content, which are all strings. Change sets stored as `1.0.0`, JSON that holds the patch as text, stay readable.
 - **Publish a type** by adding a file and restarting the control plane, which reads the folder (`ASF_ARTIFACT_TYPES_DIR`) before the agents, as agents name their type with [`produces`](#agents). To change a type, add a higher version and let an agent version produce it.
 - **A published version never changes.** If its file does, or if it is not a JSON Schema, the control plane does not start and names the file.
 - **The report is checked twice.** The agent worker gives the model the schema as the shape of its report and asks it to repair one that breaks it; after two answers that are unusable the run fails. The control plane checks the report again when the run ends, whatever the worker said, and a report that breaks its schema fails the run with the schema error as its reason. The work item is then `BLOCKED`, as for any failed run: [answer, retry or cancel it](#blocked-paused-and-unwanted-work).
-- **Change sets keep today's limits**: at most 5 MB and valid UTF-8.
+- **Change sets are kept byte for byte.** A patch is carried as Git wrote it, whatever the encoding of the files in it, from the sandbox to the next stage, the download (`GET /work-items/<id>/changes`, `text/x-diff`) and the pull request. Agents change files that are not UTF-8 with commands in the sandbox; `edit_file` refuses them, so that it cannot damage them.
+- **A change has a size limit**, `ASF_MAX_CHANGE_SIZE`, 20 MB by default and from 1 KB to 100 MB. A run whose change is larger fails with a reason that names the limit, and a branch of a pull request that differs more from its base is not imported; nothing is ever stored in part. Execution applies it to sandboxes and the control plane to branches, so set both alike.
 
 ## Risk tiers
 
@@ -959,13 +961,15 @@ If a workflow stays open, the script ends with an error that names it, and the f
 
 To a release that changes `config/`, change the files first; the control plane reads them at its start. The notes below say what else a release needs, and apply to the processes started by hand as well.
 
-To a release with artifacts, deploy all five processes together, as their contracts change together: runs finish with a report that has a schema, and a tool call no longer carries the patch, which the tool gateway fetches once, when it opens the sandbox. Deploy `config/artifact-types` and the new `config/agents` versions (`coder` and `tester` `1.1.0`, which name `produces`) with the control plane. The first start adds the `knowledge` schema and copies the output and the patch of every run, and every imported change, into it as artifacts of the types `legacy-report` and `change-set`; work in progress goes on, and open workflows need not finish, as `dbos.application.version` stays the same. The control plane still writes `run.output`, `run.patch` and `imported_change.patch` too, so going back is a redeploy of the previous release; a run that finishes while the old release is back writes only those columns. After an upgrade that follows such a rollback, copy what is missing with [scripts/backfill-artifacts.sql](scripts/backfill-artifacts.sql), which skips what is copied already:
+To a release with artifacts, deploy all five processes together, as their contracts change together: runs finish with a report that has a schema, and a tool call no longer carries the patch, which the tool gateway fetches once, when it opens the sandbox. Deploy `config/artifact-types` and the new `config/agents` versions (`coder` and `tester` `1.1.0`, which name `produces`) with the control plane. The first start adds the `knowledge` schema and copies the output and the patch of every run, and every imported change, into it as artifacts of the types `legacy-report` and `change-set`; work in progress goes on, and open workflows need not finish, as `dbos.application.version` stays the same. That release still wrote `run.output`, `run.patch` and `imported_change.patch` too, so going back from it is a redeploy of the previous release; a run that finishes while the old release is back writes only those columns. After an upgrade that follows such a rollback, copy what is missing with [scripts/backfill-artifacts.sql](scripts/backfill-artifacts.sql), which skips what is copied already:
 
 ```bash
 podman exec -i asf-db psql -U asf -d asf < scripts/backfill-artifacts.sql
 ```
 
 The old columns are dropped in a later release.
+
+To a release that keeps changes byte for byte, deploy all processes together with `deploy/upgrade.sh`, as the calls that carry a patch change together, and `config/artifact-types/change-set/2.0.0.json` with the control plane. There is no database migration, and open workflows need not finish, as `dbos.application.version` stays the same. Change sets stored before stay as they are and are read as `change-set@1.0.0`; new ones are `change-set@2.0.0`, the raw patch. The limit of a change becomes `ASF_MAX_CHANGE_SIZE`, 20 MB by default, for execution and the control plane. `run.patch`, `run.base_commit` and `imported_change` are no longer written. To go back, redeploy the previous release; it cannot read a `change-set@2.0.0`, so work items that stored one since the upgrade must be done or cancelled first. Going back to a release from before artifacts is no longer possible without losing the changes collected since.
 
 To a release with agent versions, deploy all five processes together, as their contracts change together. Before that, move each `config/agents/<role>/prompt.md` and `tools.yaml` to `<role>/1.0.0/`, rename `tools.yaml` to `agent.yaml`, and add the `model` and `effort` that `ASF_LLM_MODEL` and `ASF_LLM_EFFORT` set until now; both variables are gone, and `ASF_AGENTS_DIR` is read by the control plane only. The control plane now also reads `config/model-prices.yaml`; if you start it outside the repository root, set `ASF_MODEL_PRICES_FILE`. The first start adds tables to the database, and records `1.0.0` for the runs and work items that exist. No workflow has to finish first, as `dbos.application.version` stays the same. To go back, restore the database from a backup made before the upgrade. To go back to an earlier agent only, see [agents](#agents).
 
@@ -1117,6 +1121,7 @@ Every call is authenticated with [keys and API tokens](#keys-and-users), and the
 | `ASF_FEEDBACK_MAX_CHARS` | Control plane | `32000` | The most characters of reviews, check output and conflicts that one round of feedback sends to the agents |
 | `ASF_PUBLIC_URL` | Control plane | none | The address of the factory, for the link in a pull request; without it the pull request names the work item only |
 | `ASF_SANDBOX_MEMORY`, `ASF_SANDBOX_CPUS` | Execution | `4g`, `2` | Limits per sandbox; its files are in memory and count towards the limit |
+| `ASF_MAX_CHANGE_SIZE` | Execution, control plane | `20MB` | The largest [change](#artifacts), from `1KB` to `100MB`; set both processes alike |
 | `ASF_MAX_MODEL_CALLS` | Agent worker | `100` | Ends a run that takes too many steps |
 | `ASF_CONTROL_PLANE_URL` | Agent worker, tool gateway, LLM gateway | local port | Where to find the control plane |
 | `ASF_LLM_GATEWAY_URL`, `ASF_TOOL_GATEWAY_URL` | Agent worker | local ports | Where to find the gateways |

@@ -1,5 +1,6 @@
 package dev.asf.changedelivery.github;
 
+import dev.asf.platform.kernel.Patch;
 import dev.asf.changedelivery.core.DeliveryRefused;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -14,6 +15,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -72,14 +74,28 @@ class GitWorkspaceTest {
     }
 
     /** What the sandbox collects: everything staged, against the base commit. */
-    private String patch() throws Exception {
+    private Patch patch() throws Exception {
         git(work, "add", "--all");
-        return git(
+        return Patch.of(gitBytes(
                 work, "diff", "--cached", "--binary", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames",
-                "--src-prefix=a/", "--dst-prefix=b/", base);
+                "--src-prefix=a/", "--dst-prefix=b/", base));
     }
 
-    private String push(String patch, String branch) {
+    private static byte[] gitBytes(Path directory, String... arguments) throws Exception {
+        var command = new ArrayList<String>();
+        command.add("git");
+        command.addAll(List.of(arguments));
+        var process = new ProcessBuilder(command).directory(directory.toFile()).start();
+        var output = process.getInputStream().readAllBytes();
+        assertEquals(0, process.waitFor(), String.join(" ", command));
+        return output;
+    }
+
+    private static Patch of(String patch) {
+        return Patch.of(patch.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private String push(Patch patch, String branch) {
         return workspace.push(TOKEN, "acme/demo", base, patch, branch, "Add things\n\nASF-Work-Item: 1\n", DATE);
     }
 
@@ -116,6 +132,16 @@ class GitWorkspaceTest {
         assertEquals("Add things\n\nASF-Work-Item: 1\n", git(bare, "log", "-1", "--format=%B", "asf/one").stripTrailing() + "\n");
         assertEquals("asf[bot]", git(bare, "log", "-1", "--format=%an", "asf/one").strip());
         assertEquals("asf[bot]", git(bare, "log", "-1", "--format=%cn", "asf/one").strip());
+    }
+
+    @Test
+    void pushesAFileThatIsNotUtf8WithTheSameBytes() throws Exception {
+        var content = "caf\u00e9\n\u00c5\n".getBytes(StandardCharsets.ISO_8859_1);
+        Files.write(work.resolve("latin.txt"), content);
+
+        push(patch(), "asf/one");
+
+        assertArrayEquals(content, gitBytes(bare, "show", "asf/one:latin.txt"));
     }
 
     @Test
@@ -157,7 +183,7 @@ class GitWorkspaceTest {
                 +x
                 """;
 
-        var refused = assertThrows(DeliveryRefused.class, () -> push(patch, "asf/one"));
+        var refused = assertThrows(DeliveryRefused.class, () -> push(of(patch), "asf/one"));
 
         assertTrue(refused.getMessage().contains("does not apply"));
         assertFalse(refused.getMessage().contains(TOKEN.toString().replace("[redacted]", "x")) );
@@ -180,7 +206,7 @@ class GitWorkspaceTest {
     void anUnknownRepositoryIsNotRefusedAsAMissingCommitButFailsWithoutTheToken() {
         var other = new GitWorkspace("file://" + root.resolve("nowhere"));
 
-        var failure = assertThrows(RuntimeException.class, () -> other.push(TOKEN, "acme/demo", base, "", "asf/x", "m", DATE));
+        var failure = assertThrows(RuntimeException.class, () -> other.push(TOKEN, "acme/demo", base, of(""), "asf/x", "m", DATE));
 
         assertFalse(String.valueOf(failure.getMessage()).contains("ghs_secretToken123"));
     }
@@ -201,7 +227,8 @@ class GitWorkspaceTest {
                 """.formatted(log));
         Files.setPosixFilePermissions(wrapper, PosixFilePermissions.fromString("rwxr-xr-x"));
         var wrapped = new GitWorkspace(
-                wrapper.toString(), "file://" + root.resolve("remote"), "asf[bot]", "bot@example.org", Duration.ofMinutes(1));
+                wrapper.toString(), "file://" + root.resolve("remote"), "asf[bot]", "bot@example.org",
+                Duration.ofMinutes(1), GitWorkspace.DEFAULT_MAX_CHANGE_BYTES);
         write("added.txt", "new\n");
 
         wrapped.push(TOKEN, "acme/demo", base, patch(), "asf/one", "m\n", DATE);
@@ -224,7 +251,7 @@ class GitWorkspaceTest {
 
         write("added.txt", "new\n");
         push(patch(), "asf/ok");
-        assertThrows(DeliveryRefused.class, () -> push("diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n", "asf/bad"));
+        assertThrows(DeliveryRefused.class, () -> push(of("diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n"), "asf/bad"));
 
         assertEquals(before, leftovers(directories));
     }

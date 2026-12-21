@@ -1,5 +1,6 @@
 package dev.asf.changedelivery.core.application;
 
+import dev.asf.platform.kernel.Patch;
 import dev.asf.agentexecution.api.CodeChange;
 import dev.asf.agentexecution.api.StageOutput;
 import dev.asf.agentexecution.api.StageResults;
@@ -44,7 +45,7 @@ class DeliverChangeTest {
 
     private static final WorkItemId ID = new WorkItemId(new UUID(0, 7));
     private static final RunId RUN = new RunId(new UUID(0, 1));
-    private static final CodeChange CHANGE = new CodeChange("0123abc", "diff --git a/A b/A\n+x\n");
+    private static final CodeChange CHANGE = new CodeChange("0123abc", Patch.of("diff --git a/A b/A\n+x\n".getBytes()));
     private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-01-02T03:04:05Z"), ZoneOffset.UTC);
 
     private final InMemoryChangeSets changeSets = new InMemoryChangeSets(ID);
@@ -143,7 +144,7 @@ class DeliverChangeTest {
 
     @Test
     void aBlankPatchIsEmptyToo() {
-        change = Optional.of(new CodeChange("0123abc", "  \n"));
+        change = Optional.of(new CodeChange("0123abc", Patch.of("  \n".getBytes())));
 
         request();
 
@@ -177,7 +178,7 @@ class DeliverChangeTest {
         request();
         assertEquals(ChangeSetStatus.FAILED, changeSets.stored().status());
         host.refuseCredential = null;
-        change = Optional.of(new CodeChange("0123abc", "diff --git a/B b/B\n+y\n"));
+        change = Optional.of(new CodeChange("0123abc", Patch.of("diff --git a/B b/B\n+y\n".getBytes())));
 
         request();
 

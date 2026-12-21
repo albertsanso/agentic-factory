@@ -1,5 +1,6 @@
 package dev.asf.governance.core.application;
 
+import dev.asf.platform.kernel.Patch;
 import dev.asf.agentexecution.api.CodeChange;
 import dev.asf.agentexecution.api.StageOutput;
 import dev.asf.agentexecution.api.StageResults;
@@ -59,7 +60,7 @@ class GateTest {
 
     private static final WorkItemId WORK_ITEM = new WorkItemId(new UUID(1, 1));
     private static final RunId RUN = new RunId(new UUID(2, 1));
-    private static final CodeChange CHANGE = new CodeChange("0123abc", "diff");
+    private static final CodeChange CHANGE = new CodeChange("0123abc", Patch.of("diff".getBytes()));
 
     private final Gates gates = new Gates();
     private final Map<String, Set<String>> roles = new LinkedHashMap<>(Map.of(
@@ -197,7 +198,7 @@ class GateTest {
     void refusesADecisionAboutAnotherChange() {
         var id = open("code-owner");
 
-        var refused = approve(id, "alice", "code-owner", new CodeChange("0123abc", "other").digest());
+        var refused = approve(id, "alice", "code-owner", new CodeChange("0123abc", Patch.of("other".getBytes())).digest());
 
         assertEquals(Optional.of(GateRejection.OTHER_CHANGE), refused);
         assertEquals(GateStatus.OPEN, gates.gate(id).status());

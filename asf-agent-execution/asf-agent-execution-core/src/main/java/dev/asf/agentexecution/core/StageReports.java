@@ -50,7 +50,7 @@ public class StageReports {
     /** The newest change set of the work item: that of the latest stage that had one, or an imported one. */
     public Optional<RunChanges> changes(WorkItemId workItemId) {
         return artifacts.latest(workItemId, ArtifactNames.CHANGE_SET)
-                .map(stored -> ArtifactContents.changeSet(stored.content()));
+                .map(ArtifactContents::changeSet);
     }
 
     /** Names the newest change set, without its content. */

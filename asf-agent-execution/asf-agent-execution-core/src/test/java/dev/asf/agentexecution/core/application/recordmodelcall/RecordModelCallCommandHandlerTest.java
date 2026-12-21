@@ -132,7 +132,7 @@ class RecordModelCallCommandHandlerTest {
 
     private static Run run(RunStatus status) {
         var task = new RunTask(WORK_ITEM, "implement", "coder", "demo", "Do it");
-        return Run.createExisting(RUN, task, new AgentVersionNumber(1, 0, 0), status, 1, Instant.MAX, "hash", true, null, null);
+        return Run.createExisting(RUN, task, new AgentVersionNumber(1, 0, 0), status, 1, Instant.MAX, "hash", true, null);
     }
 
     private class Calls implements ModelCallRepository {
@@ -197,11 +197,6 @@ class RecordModelCallCommandHandlerTest {
 
         @Override
         public Optional<RiskClaim> highestRiskClaim(WorkItemId workItemId) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public void importChange(WorkItemId workItemId, java.util.UUID importId, RunChanges changes) {
             throw new UnsupportedOperationException();
         }
     }

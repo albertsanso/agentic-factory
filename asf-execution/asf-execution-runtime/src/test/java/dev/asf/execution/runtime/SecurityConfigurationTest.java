@@ -37,7 +37,7 @@ class SecurityConfigurationTest {
 
     /** Who may do what, as the design of the authentication says. */
     private static final Map<String, Set<ServiceName>> ALLOWED = Map.ofEntries(
-            Map.entry("POST /sandboxes", Set.of(ServiceName.TOOL_GATEWAY)),
+            Map.entry("PUT /sandboxes/{runId}/{attempt}", Set.of(ServiceName.TOOL_GATEWAY)),
             Map.entry("POST /sandboxes/{runId}/{attempt}/commands", Set.of(ServiceName.TOOL_GATEWAY)),
             Map.entry("DELETE /sandboxes/{runId}/{attempt}", Set.of(ServiceName.CONTROL_PLANE, ServiceName.TOOL_GATEWAY)),
             Map.entry("GET /repositories", Set.of(ServiceName.CONTROL_PLANE)),

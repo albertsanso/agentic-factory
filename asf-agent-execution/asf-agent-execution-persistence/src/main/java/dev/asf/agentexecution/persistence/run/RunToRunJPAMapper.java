@@ -42,10 +42,6 @@ class RunToRunJPAMapper implements Function<Run, RunJPA> {
                 claim(jpa, risk);
             }
         }
-        if (run.changes() != null) {
-            jpa.baseCommit = run.changes().baseCommit();
-            jpa.patch = run.changes().patch();
-        }
         return jpa;
     }
 

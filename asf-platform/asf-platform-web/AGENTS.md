@@ -7,6 +7,7 @@ What the receiving runtimes share of Spring Security: a bearer token becomes a c
 - `TokenSecurity`: the filter chain. A runtime imports it and defines a `TokenAuthenticator` and `AccessRules`.
 - `AccessRules`: the rules of one process, by method and path
 - `TokenAuthenticator`, `Caller`: who holds a token
+- `ChangeSizeLimit`: the bounds of `asf.max-change-size`, for execution and the control plane
 - `ServiceCallers`: the other processes, by their signed tokens; `authority(service)` is what a rule names
 
 ## Rules

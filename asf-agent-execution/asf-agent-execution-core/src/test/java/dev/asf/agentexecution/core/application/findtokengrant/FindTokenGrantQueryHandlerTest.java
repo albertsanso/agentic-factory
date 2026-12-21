@@ -1,5 +1,6 @@
 package dev.asf.agentexecution.core.application.findtokengrant;
 
+import dev.asf.platform.kernel.Patch;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -41,7 +42,6 @@ class FindTokenGrantQueryHandlerTest {
                     CLOCK.instant().plusSeconds(60),
                     RunToken.hash("token"),
                     false,
-                    null,
                     null)),
             new FakeAgents(),
             new StageReports(artifacts),
@@ -49,7 +49,7 @@ class FindTokenGrantQueryHandlerTest {
 
     @Test
     void namesTheStartingChangeSetWithoutHoldingItsContent() {
-        new RunArtifacts(artifacts).storeImportedChanges(WORK_ITEM, new UUID(1, 1), new RunChanges("abc", "diff", true));
+        new RunArtifacts(artifacts).storeImportedChanges(WORK_ITEM, new UUID(1, 1), new RunChanges("abc", Patch.of("diff".getBytes()), true));
         artifacts.contentReads = 0;
 
         var grant = grant();

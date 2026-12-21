@@ -27,7 +27,6 @@ public class Run extends Entity {
     private String tokenHash;
     private boolean workspaceOpened;
     private RunOutcome result;
-    private RunChanges changes;
     private final Instant queuedAt;
     private Instant claimedAt;
 
@@ -41,7 +40,6 @@ public class Run extends Entity {
             String tokenHash,
             boolean workspaceOpened,
             RunOutcome result,
-            RunChanges changes,
             Instant queuedAt,
             Instant claimedAt) {
         this.queuedAt = queuedAt;
@@ -58,12 +56,11 @@ public class Run extends Entity {
         this.tokenHash = tokenHash;
         this.workspaceOpened = workspaceOpened;
         this.result = result;
-        this.changes = changes;
     }
 
     /** A run that waits for a worker. It announces itself only when one claims it. */
     public static Run createNew(RunId id, RunTask task, AgentVersionNumber agentVersion) {
-        return new Run(id, task, agentVersion, RunStatus.QUEUED, 0, null, null, false, null, null, null, null);
+        return new Run(id, task, agentVersion, RunStatus.QUEUED, 0, null, null, false, null, null, null);
     }
 
     /** A run loaded from storage whose times are not needed or not known. */
@@ -76,11 +73,9 @@ public class Run extends Entity {
             Instant leaseUntil,
             String tokenHash,
             boolean workspaceOpened,
-            RunOutcome result,
-            RunChanges changes) {
+            RunOutcome result) {
         return createExisting(
-                id, task, agentVersion, status, attempt, leaseUntil, tokenHash, workspaceOpened, result, changes, null,
-                null);
+                id, task, agentVersion, status, attempt, leaseUntil, tokenHash, workspaceOpened, result, null, null);
     }
 
     /** A run loaded from storage: no events. */
@@ -94,11 +89,10 @@ public class Run extends Entity {
             String tokenHash,
             boolean workspaceOpened,
             RunOutcome result,
-            RunChanges changes,
             Instant queuedAt,
             Instant claimedAt) {
         return new Run(
-                id, task, agentVersion, status, attempt, leaseUntil, tokenHash, workspaceOpened, result, changes,
+                id, task, agentVersion, status, attempt, leaseUntil, tokenHash, workspaceOpened, result,
                 queuedAt, claimedAt);
     }
 
@@ -125,10 +119,8 @@ public class Run extends Entity {
         if (!leaseExpired(now) || attempt < maxAttempts) {
             throw new IllegalStateException("Run " + id + " still has a chance to finish");
         }
-        end(
-                new RunOutcome.Failed(
-                        "The agent worker stopped responding on all %d attempts".formatted(maxAttempts)),
-                null);
+        end(new RunOutcome.Failed(
+                "The agent worker stopped responding on all %d attempts".formatted(maxAttempts)));
     }
 
     /** Somebody read the transcript of this run. It changes nothing about the run, and is recorded. */
@@ -155,12 +147,12 @@ public class Run extends Entity {
         return true;
     }
 
-    /** {@code changes} may be null. Returns false if the claim has ended. */
-    public boolean finish(int attempt, RunOutcome result, RunChanges changes) {
+    /** Returns false if the claim has ended. */
+    public boolean finish(int attempt, RunOutcome result) {
         if (!isHeldBy(attempt)) {
             return false;
         }
-        end(Objects.requireNonNull(result, "result must not be null"), changes);
+        end(Objects.requireNonNull(result, "result must not be null"));
         return true;
     }
 
@@ -194,9 +186,8 @@ public class Run extends Entity {
         return status == RunStatus.RUNNING && leaseUntil.isBefore(now);
     }
 
-    private void end(RunOutcome result, RunChanges changes) {
+    private void end(RunOutcome result) {
         this.result = result;
-        this.changes = changes;
         leaseUntil = null;
         publishEvent(AttemptEndedEvent.of(id, attempt));
         switch (result) {
@@ -267,10 +258,5 @@ public class Run extends Entity {
     /** Null until the run ends, and if it was cancelled. */
     public RunOutcome result() {
         return result;
-    }
-
-    /** Null unless the run succeeded or found defects, and used a sandbox. */
-    public RunChanges changes() {
-        return changes;
     }
 }

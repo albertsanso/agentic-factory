@@ -9,7 +9,7 @@ The `Budget` and `Gate` aggregates, the risk assessment and their use cases.
 - `BudgetRepository`: outbound port; it also publishes the events a budget recorded; in package `domain.port`
 - `RiskRules` with `RiskRule`, `PathPattern` and `LargeChange`; `RiskAssessment` with its `Risk`, `RiskReason` and `ChangedFile`; in package `domain.model`
 - `RiskAssessor`: computes the risk of a change and of an agent's claim by the rules
-- `PatchReader`: which files a patch touches
+- `PatchReader`: which files a patch touches. It reads the bytes as ISO 8859-1, one character each, so files in any encoding are readable; only paths are decoded, as UTF-8, and an unquoted path that is not makes the patch unreadable
 - `RiskAssessmentRepository`: outbound port; one assessment per run; in package `domain.port`
 - `AssessRiskCommand`, `FindRiskQuery`: the way in to assessments
 - `CheckBudgetCommand`, `SetBudgetCommand`, `FindBudgetQuery`: the way in, each with its handler in its own `application.<use case>` package

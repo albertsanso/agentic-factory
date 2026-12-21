@@ -11,8 +11,9 @@ import org.albertsanso.commons.command.DomainCommandResponse;
 
 /**
  * Always validates: whoever produced the content may be wrong or out of date. Throws
- * {@link InvalidArtifactException}, and stores nothing, if the type is not published or the content breaks its
- * schema. The response is the stored {@link Artifact}.
+ * {@link InvalidArtifactException}, and stores nothing, if the type is not published or the artifact breaks its
+ * schema: the content, or for a type whose content is not JSON ({@link ArtifactSchemas#describesAttributes}) the
+ * attributes, while the content is stored as it is. The response is the stored {@link Artifact}.
  */
 public class StoreArtifactCommandHandler extends DomainCommandHandler<StoreArtifactCommand> {
 
@@ -36,7 +37,9 @@ public class StoreArtifactCommandHandler extends DomainCommandHandler<StoreArtif
         var type = types.find(command.type(), command.schemaVersion())
                 .orElseThrow(() -> new InvalidArtifactException("There is no published version %s of the artifact type '%s'"
                         .formatted(command.schemaVersion(), command.type())));
-        var errors = ArtifactSchemas.errors(type.schema(), command.content());
+        var errors = ArtifactSchemas.describesAttributes(type.schema())
+                ? ArtifactSchemas.attributeErrors(type.schema(), command.attributes())
+                : ArtifactSchemas.errors(type.schema(), command.content());
         if (!errors.isEmpty()) {
             throw new InvalidArtifactException("The artifact of type %s@%s breaks its schema: %s"
                     .formatted(command.type(), command.schemaVersion(), String.join("; ", errors)));

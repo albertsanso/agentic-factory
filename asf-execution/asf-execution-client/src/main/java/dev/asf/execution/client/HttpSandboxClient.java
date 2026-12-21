@@ -1,5 +1,9 @@
 package dev.asf.execution.client;
 
+import org.springframework.http.MediaType;
+import org.springframework.http.HttpStatus;
+import java.util.Objects;
+import dev.asf.platform.kernel.Patch;
 import dev.asf.execution.api.ChangeSet;
 import dev.asf.execution.api.Command;
 import dev.asf.execution.api.CommandResult;
@@ -27,7 +31,23 @@ public class HttpSandboxClient implements SandboxApi {
 
     @Override
     public void create(SandboxSpec spec) {
-        call(() -> http.post().uri("/sandboxes").body(spec).retrieve().toBodilessEntity());
+        var start = spec.start();
+        call(() -> {
+            var request = http.put()
+                    .uri(
+                            "/sandboxes/{runId}/{attempt}?repository={repository}",
+                            spec.id().runId().value(),
+                            spec.id().attempt(),
+                            spec.repository())
+                    .contentType(MediaType.APPLICATION_OCTET_STREAM);
+            if (start != null) {
+                request.header("X-Base-Commit", start.baseCommit())
+                        .header("X-Three-Way", Boolean.toString(start.threeWay()));
+            }
+            return request.body(start == null ? new byte[0] : start.patch().bytes())
+                    .retrieve()
+                    .toBodilessEntity();
+        });
     }
 
     @Override
@@ -41,10 +61,19 @@ public class HttpSandboxClient implements SandboxApi {
 
     @Override
     public Optional<ChangeSet> changes(SandboxId id) {
-        return Optional.ofNullable(call(() -> http.get()
+        var response = call(() -> http.get()
                 .uri("/sandboxes/{runId}/{attempt}/changes", id.runId(), id.attempt())
+                .accept(MediaType.APPLICATION_OCTET_STREAM, MediaType.APPLICATION_PROBLEM_JSON)
                 .retrieve()
-                .body(ChangeSet.class)));
+                .toEntity(byte[].class));
+        // The status tells whether there is a change: an empty patch is one, and its body may arrive as null.
+        if (response.getStatusCode() == HttpStatus.NO_CONTENT) {
+            return Optional.empty();
+        }
+        var body = response.getBody();
+        return Optional.of(new ChangeSet(
+                Objects.requireNonNull(response.getHeaders().getFirst("X-Base-Commit"), "X-Base-Commit is missing"),
+                Patch.of(body == null ? new byte[0] : body)));
     }
 
     @Override

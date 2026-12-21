@@ -1,5 +1,6 @@
 package dev.asf.changedelivery.github;
 
+import dev.asf.platform.kernel.Patch;
 import dev.asf.changedelivery.core.DeliveryRefused;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -11,6 +12,7 @@ import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -65,16 +67,16 @@ class GitWorkspaceRoundsTest {
     }
 
     /** What the sandbox collects: the edits against {@code from}, staged, as a patch. */
-    private String patch(String from, Edit edit) throws Exception {
+    private Patch patch(String from, Edit edit) throws Exception {
         git(work, "checkout", "--quiet", "--detach", from);
         edit.run();
         git(work, "add", "--all");
-        var patch = git(
+        var patch = gitBytes(
                 work, "diff", "--cached", "--binary", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames",
                 "--src-prefix=a/", "--dst-prefix=b/", from);
         git(work, "reset", "--quiet", "--hard", from);
         git(work, "clean", "--quiet", "-fd");
-        return patch;
+        return Patch.of(patch);
     }
 
     private void commit(String message) throws Exception {
@@ -102,12 +104,19 @@ class GitWorkspaceRoundsTest {
     }
 
     private static String git(Path directory, String... arguments) throws Exception {
+        return new String(gitBytes(directory, arguments), StandardCharsets.UTF_8);
+    }
+
+    private static byte[] gitBytes(Path directory, String... arguments) throws Exception {
         var command = new ArrayList<String>();
         command.add("git");
         command.addAll(List.of(arguments));
         var process = new ProcessBuilder(command).directory(directory.toFile()).redirectErrorStream(true).start();
-        var output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        assertEquals(0, process.waitFor(), String.join(" ", command) + ": " + output);
+        var output = process.getInputStream().readAllBytes();
+        assertEquals(
+                0,
+                process.waitFor(),
+                () -> String.join(" ", command) + ": " + new String(output, StandardCharsets.UTF_8));
         return output;
     }
 
@@ -116,11 +125,11 @@ class GitWorkspaceRoundsTest {
     }
 
     /** The tree that {@code patch} makes of {@code from}. */
-    private String treeOf(String from, String patch) throws Exception {
+    private String treeOf(String from, Patch patch) throws Exception {
         git(work, "fetch", "--quiet", bare.toString());
         git(work, "checkout", "--quiet", "--detach", from);
         var process = new ProcessBuilder("git", "apply", "--index", "--binary", "-").directory(work.toFile()).start();
-        process.getOutputStream().write(patch.getBytes(StandardCharsets.UTF_8));
+        process.getOutputStream().write(patch.bytes());
         process.getOutputStream().close();
         assertEquals(0, process.waitFor());
         var tree = git(work, "write-tree").strip();
@@ -140,25 +149,90 @@ class GitWorkspaceRoundsTest {
         assertFalse(imported.threeWay());
         assertTrue(imported.conflictFiles().isEmpty());
         assertEquals(tree(person), treeOf(base, imported.patch()));
-        assertTrue(imported.patch().contains("by a person"));
-        assertTrue(imported.patch().contains("first"));
+        assertTrue(text(imported.patch()).contains("by a person"));
+        assertTrue(text(imported.patch()).contains("first"));
     }
 
-    @Test
-    void aBranchWithATextFileThatIsNotUtf8IsRefused() throws Exception {
-        git(work, "fetch", "--quiet", bare.toString(), head);
-        git(work, "checkout", "--quiet", "--detach", head);
-        Files.write(work.resolve("latin.txt"), "caf\u00e9\n".getBytes(StandardCharsets.ISO_8859_1));
+    /** "caf\u00e9" and more lines in ISO 8859-1, which is not valid UTF-8. */
+    private static byte[] latin1(String content) {
+        return content.getBytes(StandardCharsets.ISO_8859_1);
+    }
+
+    private static String text(Patch patch) {
+        return new String(patch.bytes(), StandardCharsets.UTF_8);
+    }
+
+    private byte[] remoteFile(String sha, String file) throws Exception {
+        return gitBytes(bare, "show", sha + ":" + file);
+    }
+
+    /** A person commits bytes to the branch. */
+    private String personPushesBytes(String on, String file, byte[] content) throws Exception {
+        git(work, "fetch", "--quiet", bare.toString(), on);
+        git(work, "checkout", "--quiet", "--detach", on);
+        Files.write(work.resolve(file), content);
         git(work, "add", "--all");
         commit("A file in Latin-1");
         var sha = rev("HEAD");
         git(work, "push", "--quiet", bare.toString(), sha + ":refs/heads/asf/one");
+        return sha;
+    }
 
+    @Test
+    void aFileThatIsNotUtf8IsImportedAndARoundOnItKeepsItsBytes() throws Exception {
+        var content = latin1("caf\u00e9\n\u00c5\n");
+        var person = personPushesBytes(head, "latin.txt", content);
+
+        var imported = workspace.importBranch(TOKEN, "acme/demo", person, base, base, false);
+
+        assertEquals(tree(person), treeOf(base, imported.patch()));
+        var round = patch(base, () -> {
+            git(work, "apply", "--index", "--binary", writePatch(imported.patch()));
+            write("B.txt", "b\nfirst\nsecond\n");
+        });
+        var update = workspace.update(TOKEN, "acme/demo", "asf/one", base, round, person, null, MESSAGE, DATE);
+
+        assertArrayEquals(content, remoteFile(update.head(), "latin.txt"));
+    }
+
+    @Test
+    void aConflictInAFileThatIsNotUtf8IsImportedWithItsBytes() throws Exception {
+        var person = personPushesBytes(head, "A.txt", latin1("1\nby Andr\u00e9\n3\n"));
+        git(work, "checkout", "--quiet", "main");
+        Files.write(work.resolve("A.txt"), latin1("1\nd\u00e9j\u00e0\n3\n"));
+        git(work, "add", "--all");
+        commit("moved");
+        var moved = rev("HEAD");
+        git(work, "push", "--quiet", bare.toString(), "main");
+
+        var imported = workspace.importBranch(TOKEN, "acme/demo", person, moved, base, true);
+
+        assertTrue(imported.threeWay());
+        assertEquals(List.of("A.txt"), imported.conflictFiles());
+        assertEquals(tree(person), treeOf(base, imported.patch()));
+        var resolved = latin1("1\nr\u00e9solu\n3\n");
+        var round = patch(moved, () -> {
+            Files.write(work.resolve("A.txt"), resolved);
+            write("B.txt", "b\nfirst\n");
+        });
+        var update = workspace.update(TOKEN, "acme/demo", "asf/one", moved, round, person, moved, MESSAGE, DATE);
+
+        assertArrayEquals(resolved, remoteFile(update.head(), "A.txt"));
+    }
+
+    @Test
+    void importsABranchAtTheLimitAndRefusesOneByteMore() throws Exception {
+        var person = personPushes(head, "C.txt", "x".repeat(2000) + "\n");
+        var size = workspace.importBranch(TOKEN, "acme/demo", person, base, base, false).patch().size();
+        var url = "file://" + root.resolve("remote");
+
+        assertEquals(
+                size,
+                new GitWorkspace(url, size).importBranch(TOKEN, "acme/demo", person, base, base, false).patch().size());
         var refused = assertThrows(
-                DeliveryRefused.class, () -> workspace.importBranch(TOKEN, "acme/demo", sha, base, base, false));
-
-        assertTrue(refused.getMessage().contains("not valid UTF-8"), refused.getMessage());
-        assertTrue(refused.getMessage().contains("latin.txt"), refused.getMessage());
+                DeliveryRefused.class,
+                () -> new GitWorkspace(url, size - 1).importBranch(TOKEN, "acme/demo", person, base, base, false));
+        assertTrue(refused.getMessage().contains("more than " + (size - 1) + " bytes"), refused.getMessage());
     }
 
     @Test
@@ -178,7 +252,7 @@ class GitWorkspaceRoundsTest {
         assertTrue(imported.threeWay());
         assertEquals(List.of("A.txt"), imported.conflictFiles());
         // It is the change of the branch, which the sandbox merges into the moved base.
-        assertTrue(imported.patch().contains("by a person"));
+        assertTrue(text(imported.patch()).contains("by a person"));
         assertEquals(tree(person), treeOf(base, imported.patch()));
     }
 
@@ -200,7 +274,7 @@ class GitWorkspaceRoundsTest {
         var imported = workspace.importBranch(TOKEN, "acme/demo", merged, moved, moved, false);
 
         assertEquals(moved, imported.baseCommit());
-        assertFalse(imported.patch().contains("from main"));
+        assertFalse(text(imported.patch()).contains("from main"));
         assertEquals(tree(merged), treeOf(moved, imported.patch()));
     }
 
@@ -210,7 +284,7 @@ class GitWorkspaceRoundsTest {
     void aRoundAddsOneCommitOnTopOfTheImportedHead() throws Exception {
         var imported = workspace.importBranch(TOKEN, "acme/demo", head, base, base, false);
         var round = patch(base, () -> {
-            git(work, "apply", "--index", "--binary", imported.patch().isEmpty() ? "/dev/null" : writePatch(imported.patch()));
+            git(work, "apply", "--index", "--binary", imported.patch().size() == 0 ? "/dev/null" : writePatch(imported.patch()));
             write("B.txt", "b\nfirst\nsecond\n");
         });
 
@@ -224,9 +298,9 @@ class GitWorkspaceRoundsTest {
         assertEquals(MESSAGE, git(bare, "log", "-1", "--format=%B", update.head()).stripTrailing() + "\n");
     }
 
-    private String writePatch(String patch) throws IOException {
+    private String writePatch(Patch patch) throws IOException {
         var file = root.resolve("imported.patch");
-        Files.writeString(file, patch);
+        Files.write(file, patch.bytes());
         return file.toString();
     }
 
@@ -346,7 +420,7 @@ class GitWorkspaceRoundsTest {
 
         var refused = assertThrows(
                 DeliveryRefused.class,
-                () -> workspace.update(TOKEN, "acme/demo", "asf/one", base, patch, head, null, MESSAGE, DATE));
+                () -> workspace.update(TOKEN, "acme/demo", "asf/one", base, Patch.of(patch.getBytes()), head, null, MESSAGE, DATE));
 
         assertTrue(refused.getMessage().contains("does not apply"));
         assertFalse(refused.getMessage().contains("ghs_secretToken123"));

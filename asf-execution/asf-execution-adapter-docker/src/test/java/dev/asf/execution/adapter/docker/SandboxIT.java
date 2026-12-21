@@ -1,5 +1,6 @@
 package dev.asf.execution.adapter.docker;
 
+import dev.asf.platform.kernel.Patch;
 import dev.asf.execution.adapter.docker.DockerRuntime.Limits;
 import dev.asf.execution.core.SandboxFailure;
 import dev.asf.execution.core.SandboxFailure.Reason;
@@ -90,7 +91,7 @@ class SandboxIT {
     @Test
     void handsChangesToTheNextSandbox() {
         var first = create(null);
-        assertEquals(new Changes(head, ""), sandboxes.changes(first).orElseThrow());
+        assertEquals(new Changes(head, Patch.of(new byte[0])), sandboxes.changes(first).orElseThrow());
         var script = """
                 echo three >> kept.txt; rm removed.txt; mkdir -p 'a dir'; echo 'ünï' > 'a dir/new.txt'
                 head -c 5000 /dev/urandom > data.bin; printf '#!/bin/sh\\necho hi' > run.sh; chmod +x run.sh
@@ -110,6 +111,20 @@ class SandboxIT {
     }
 
     @Test
+    void handsOnFilesOfAnyEncodingByteForByte() {
+        var first = create(null);
+        // "café" in ISO 8859-1, and a valid UTF-8 file that holds the replacement character.
+        sh(first, "printf 'caf\\351\\n' > latin1.txt; printf 'a\\357\\277\\275b\\n' > replaced.txt");
+        var checksums = sh(first, "sha256sum latin1.txt replaced.txt").stdout();
+
+        var changes = sandboxes.changes(first).orElseThrow();
+        var second = create(changes);
+
+        assertEquals(checksums, sh(second, "sha256sum latin1.txt replaced.txt").stdout());
+        assertEquals(changes, sandboxes.changes(second).orElseThrow());
+    }
+
+    @Test
     void appliesAChangeThatConflictsWithAThreeWayMergeAndLeavesMarkers(@TempDir Path moved) throws Exception {
         // "base" holds A.txt with three lines; the change edits line 2 against it; the head then edits it too.
         Files.writeString(moved.resolve("A.txt"), "1\n2\n3\n");
@@ -121,7 +136,7 @@ class SandboxIT {
         // A real diff, because a three-way merge needs the blob IDs that it names.
         Files.writeString(moved.resolve("A.txt"), "1\nII\n3\n");
         Files.writeString(moved.resolve("B.txt"), "b\nc\n");
-        var conflicting = in(moved, "git", "diff", "--no-color");
+        var conflicting = Patch.of(in(moved, "git", "diff", "--no-color").getBytes());
         in(moved, "git", "checkout", "-q", ".");
         Files.writeString(moved.resolve("A.txt"), "1\ntwo\n3\n");
         in(moved, "git", "-c", "user.name=t", "-c", "user.email=t@localhost", "commit", "-aqm", "head");
@@ -147,16 +162,17 @@ class SandboxIT {
         sh(service, merged, "printf '1\\nresolved\\n3\\n' > A.txt");
         var changes = service.changes(merged).orElseThrow();
         assertEquals(newBase, changes.baseCommit());
-        assertTrue(changes.patch().contains("+resolved"), changes.patch());
-        assertTrue(changes.patch().contains("+c"), changes.patch());
-        assertFalse(changes.patch().contains("<<<<<<<"), changes.patch());
+        var patch = new String(changes.patch().bytes());
+        assertTrue(patch.contains("+resolved"), patch);
+        assertTrue(patch.contains("+c"), patch);
+        assertFalse(patch.contains("<<<<<<<"), patch);
         assertNotEquals(base, newBase);
     }
 
     @Test
     void appliesACleanChangeThatIsMarkedThreeWayAsBefore() {
         var id = create(new Changes(
-                head, "diff --git a/kept.txt b/kept.txt\n--- a/kept.txt\n+++ b/kept.txt\n@@ -1,2 +1,3 @@\n one\n two\n+three\n", true));
+                head, Patch.of("diff --git a/kept.txt b/kept.txt\n--- a/kept.txt\n+++ b/kept.txt\n@@ -1,2 +1,3 @@\n one\n two\n+three\n".getBytes()), true));
 
         assertEquals("one\ntwo\nthree\n", sh(id, "cat kept.txt").stdout());
         assertEquals("", sh(id, "git ls-files --unmerged").stdout());

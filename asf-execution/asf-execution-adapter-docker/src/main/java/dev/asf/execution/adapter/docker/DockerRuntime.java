@@ -1,5 +1,7 @@
 package dev.asf.execution.adapter.docker;
 
+import java.nio.charset.StandardCharsets;
+import dev.asf.execution.core.domain.model.RawResult;
 import dev.asf.execution.core.SandboxFailure;
 import dev.asf.execution.core.SandboxFailure.Reason;
 import dev.asf.execution.core.domain.model.EgressRecord;
@@ -163,7 +165,7 @@ public class DockerRuntime implements ContainerRuntime {
     private void ensureOutboundNetwork() {
         var found = must(MARGIN, "network", "ls", "--filter", "name=^" + OUTBOUND_NETWORK + "$", "--format", "{{.Name}}");
         if (found.isBlank()) {
-            var created = Processes.run(command("network", "create", OUTBOUND_NETWORK), Map.of(), null, MARGIN, 100_000);
+            var created = Processes.run(command("network", "create", OUTBOUND_NETWORK), Map.of(), (byte[]) null, MARGIN, 100_000);
             // Another start may have created it meanwhile.
             if (created.exitCode() != 0 && !created.stderr().contains("exists")) {
                 throw new SandboxFailure(
@@ -183,7 +185,7 @@ public class DockerRuntime implements ContainerRuntime {
             for (var network : names.lines().map(String::strip).filter(n -> !n.isEmpty()).toList()) {
                 var users = must(MARGIN, "ps", "--all", "--filter", "network=" + network, "--format", "{{.Names}}");
                 if (users.isBlank()) {
-                    Processes.run(command("network", "rm", network), Map.of(), null, MARGIN, 100_000);
+                    Processes.run(command("network", "rm", network), Map.of(), (byte[]) null, MARGIN, 100_000);
                 }
             }
         } catch (SandboxFailure e) {
@@ -232,18 +234,30 @@ public class DockerRuntime implements ContainerRuntime {
 
     @Override
     public ProgramResult run(String name, Program command) {
-        var seconds = Math.max(1, command.timeout().toSeconds());
-        var arguments = new ArrayList<>(List.of(
-                cli, "exec", "-i", "--workdir", WORKSPACE, name, "timeout", "-k", "5", "" + seconds));
-        arguments.addAll(command.arguments());
-        var output = Processes.run(
-                arguments, Map.of(), command.stdin(), Duration.ofSeconds(seconds).plus(MARGIN), command.maxOutputBytes());
-        if (output.exitCode() != 0 && baseCommit(name).isEmpty()) {
-            throw new SandboxFailure(Reason.LOST, "The sandbox no longer exists");
-        }
+        var stdin = command.stdin() == null ? null : command.stdin().getBytes(StandardCharsets.UTF_8);
+        var output = exec(name, command.arguments(), stdin, command.timeout(), command.maxOutputBytes());
         // 124 is what "timeout" returns; 137 means it had to kill the command.
         var timedOut = output.exitCode() == 124 || output.exitCode() == 137;
         return new ProgramResult(output.exitCode(), output.stdout(), output.stderr(), output.truncated(), timedOut);
+    }
+
+    @Override
+    public RawResult runRaw(String name, List<String> command, byte[] stdin, Duration timeout, int maxOutputBytes) {
+        var output = exec(name, command, stdin, timeout, maxOutputBytes);
+        return new RawResult(
+                output.exitCode(), output.out().bytes(), output.stderr(), output.out().truncated());
+    }
+
+    private Processes.Output exec(String name, List<String> command, byte[] stdin, Duration timeout, int max) {
+        var seconds = Math.max(1, timeout.toSeconds());
+        var arguments = new ArrayList<>(List.of(
+                cli, "exec", "-i", "--workdir", WORKSPACE, name, "timeout", "-k", "5", "" + seconds));
+        arguments.addAll(command);
+        var output = Processes.run(arguments, Map.of(), stdin, Duration.ofSeconds(seconds).plus(MARGIN), max);
+        if (output.exitCode() != 0 && baseCommit(name).isEmpty()) {
+            throw new SandboxFailure(Reason.LOST, "The sandbox no longer exists");
+        }
+        return output;
     }
 
     @Override
@@ -268,7 +282,7 @@ public class DockerRuntime implements ContainerRuntime {
 
     /** All records that the proxy still holds; none if it has already ended. */
     private List<EgressRecord> read(String name) {
-        var output = Processes.run(command("logs", proxyName(name)), Map.of(), null, MARGIN, 10_000_000);
+        var output = Processes.run(command("logs", proxyName(name)), Map.of(), (byte[]) null, MARGIN, 10_000_000);
         if (output.exitCode() != 0) {
             return List.of();
         }
@@ -336,7 +350,7 @@ public class DockerRuntime implements ContainerRuntime {
      * it was the last one on its network. What counts is that the container is gone.
      */
     private void removeContainer(String name) {
-        var removed = Processes.run(command("rm", "--force", name), Map.of(), null, MARGIN, 100_000);
+        var removed = Processes.run(command("rm", "--force", name), Map.of(), (byte[]) null, MARGIN, 100_000);
         if (removed.exitCode() != 0
                 && !must(MARGIN, "ps", "--all", "--filter", "name=^" + name + "$", "--format", "{{.Names}}")
                         .isBlank()) {
@@ -360,7 +374,7 @@ public class DockerRuntime implements ContainerRuntime {
     }
 
     private String must(Duration timeout, String... arguments) {
-        var output = Processes.run(command(arguments), Map.of(), null, timeout, 100_000);
+        var output = Processes.run(command(arguments), Map.of(), (byte[]) null, timeout, 100_000);
         if (output.exitCode() != 0) {
             throw new SandboxFailure(
                     Reason.UNAVAILABLE, "%s %s failed: %s".formatted(cli, arguments[0], output.stderr().strip()));

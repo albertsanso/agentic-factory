@@ -35,7 +35,7 @@ class CancelRunsCommandHandlerTest {
 
     private final Run queued = Run.createNew(new RunId(new UUID(0, 1)), task(), new AgentVersionNumber(1, 0, 0));
     private final Run running = Run.createExisting(
-            new RunId(new UUID(0, 2)), task(), new AgentVersionNumber(1, 0, 0), RunStatus.RUNNING, 2, Instant.MAX, "hash", true, null, null);
+            new RunId(new UUID(0, 2)), task(), new AgentVersionNumber(1, 0, 0), RunStatus.RUNNING, 2, Instant.MAX, "hash", true, null);
     private final List<SandboxId> destroyed = new ArrayList<>();
     private final FakeToolCalls toolCalls = new FakeToolCalls();
     private boolean executionDown;
@@ -145,11 +145,6 @@ class CancelRunsCommandHandlerTest {
 
         @Override
         public Optional<RiskClaim> highestRiskClaim(WorkItemId workItemId) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public void importChange(WorkItemId workItemId, java.util.UUID importId, RunChanges changes) {
             throw new UnsupportedOperationException();
         }
     }

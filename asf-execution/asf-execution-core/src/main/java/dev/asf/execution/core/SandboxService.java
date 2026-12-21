@@ -1,5 +1,7 @@
 package dev.asf.execution.core;
 
+import dev.asf.execution.core.domain.model.RawResult;
+import dev.asf.platform.kernel.Patch;
 import dev.asf.execution.core.SandboxFailure.Reason;
 import dev.asf.execution.core.domain.model.Changes;
 import dev.asf.execution.core.domain.model.EgressRecord;
@@ -23,7 +25,9 @@ import java.util.Optional;
 public class SandboxService {
 
     private static final Duration GIT_TIMEOUT = Duration.ofMinutes(2);
-    private static final int MAX_PATCH_BYTES = 5_000_000;
+    /** The largest change that is taken from a sandbox, unless configured otherwise. */
+    public static final int DEFAULT_MAX_CHANGE_BYTES = 20 * 1024 * 1024;
+
     private static final int MAX_OUTPUT_BYTES = 2_000_000;
     private static final Duration MAX_TIMEOUT = Duration.ofMinutes(10);
 
@@ -31,8 +35,19 @@ public class SandboxService {
     private final SourceControl sourceControl;
     private final ContainerRuntime containers;
 
+    private final int maxChangeBytes;
+
     public SandboxService(
             Map<String, Repository> repositories, SourceControl sourceControl, ContainerRuntime containers) {
+        this(repositories, sourceControl, containers, DEFAULT_MAX_CHANGE_BYTES);
+    }
+
+    public SandboxService(
+            Map<String, Repository> repositories,
+            SourceControl sourceControl,
+            ContainerRuntime containers,
+            int maxChangeBytes) {
+        this.maxChangeBytes = maxChangeBytes;
         this.repositories = Map.copyOf(repositories);
         this.sourceControl = sourceControl;
         this.containers = containers;
@@ -58,7 +73,7 @@ public class SandboxService {
             containers.upload(name, checkout);
             // The index remembers the timestamps and owners of the original files, which no longer match.
             git(name, null, 100_000, "update-index", "-q", "--refresh");
-            if (start != null && !start.patch().isEmpty()) {
+            if (start != null && start.patch().size() > 0) {
                 apply(name, start.patch(), start.threeWay());
             }
         } catch (IOException e) {
@@ -76,13 +91,13 @@ public class SandboxService {
      * {@code threeWay}, a change that conflicts leaves its markers in the files and the conflict in the index,
      * instead of failing.
      */
-    private void apply(String name, String patch, boolean threeWay) {
+    private void apply(String name, Patch patch, boolean threeWay) {
         var arguments = new ArrayList<>(List.of("apply", "--index", "--whitespace=nowarn"));
         if (threeWay) {
             arguments.add("--3way");
         }
         arguments.add("-");
-        var result = git(name, patch, 100_000, arguments.toArray(String[]::new));
+        var result = gitRaw(name, patch.bytes(), 100_000, arguments.toArray(String[]::new));
         if (result.exitCode() != 0 && !(threeWay && conflicted(name))) {
             throw new SandboxFailure(Reason.REJECTED, "Could not apply earlier changes: " + result.stderr());
         }
@@ -134,31 +149,41 @@ public class SandboxService {
     }
 
     /** Git runs inside the sandbox, because the agent may have tampered with the repository's Git settings. */
-    private String diff(String name, String base) {
+    private Patch diff(String name, String base) {
         var add = git(name, null, 100_000, "add", "--all");
         if (add.exitCode() != 0) {
             throw new SandboxFailure(Reason.REJECTED, "Could not collect the changes: " + add.stderr());
         }
-        var diff = git(
-                name, null, MAX_PATCH_BYTES,
+        var diff = gitRaw(
+                name, null, maxChangeBytes,
                 "diff", "--cached", "--binary", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames",
                 "--src-prefix=a/", "--dst-prefix=b/", base);
         if (diff.exitCode() != 0) {
             throw new SandboxFailure(Reason.REJECTED, "Could not collect the changes: " + diff.stderr());
         }
         if (diff.truncated()) {
-            throw new SandboxFailure(Reason.REJECTED, "The changes are larger than 5 MB");
+            throw new SandboxFailure(Reason.REJECTED, "The changes are larger than " + size(maxChangeBytes));
         }
-        if (diff.stdout().indexOf('\uFFFD') >= 0) {
-            throw new SandboxFailure(Reason.REJECTED, "The changes contain text that is not valid UTF-8");
-        }
-        return diff.stdout();
+        return Patch.of(diff.stdout());
+    }
+
+    private static String size(int bytes) {
+        var megabyte = 1024 * 1024;
+        return bytes % megabyte == 0 ? bytes / megabyte + " MB" : bytes + " bytes";
+    }
+
+    private RawResult gitRaw(String name, byte[] stdin, int maxOutputBytes, String... arguments) {
+        return containers.runRaw(name, gitCommand(arguments), stdin, GIT_TIMEOUT, maxOutputBytes);
+    }
+
+    private static List<String> gitCommand(String... arguments) {
+        var command = new ArrayList<>(List.of("git", "-C", ContainerRuntime.WORKSPACE));
+        command.addAll(List.of(arguments));
+        return command;
     }
 
     private ProgramResult git(String name, String stdin, int maxOutputBytes, String... arguments) {
-        var command = new ArrayList<>(List.of("git", "-C", ContainerRuntime.WORKSPACE));
-        command.addAll(List.of(arguments));
-        return containers.run(name, new Program(command, stdin, GIT_TIMEOUT, maxOutputBytes));
+        return containers.run(name, new Program(gitCommand(arguments), stdin, GIT_TIMEOUT, maxOutputBytes));
     }
 
     public void destroy(SandboxKey key) {

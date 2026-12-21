@@ -1,7 +1,9 @@
 name: build
 
+# A branch is built once it has a pull request, and main after a merge: a push to any other branch starts nothing.
 on:
   push:
+    branches: [main]
   pull_request:
 
 permissions:
