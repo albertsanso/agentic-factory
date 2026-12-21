@@ -850,10 +850,12 @@ class DeliveryIT {
             factory.start(Service.CONTROL_PLANE);
         }
 
-        awaitCalls(item, 9);
+        // The eight calls of the four agents, the one that this test made at first and the two that the gateway
+        // answered without the control plane and reported after it was back.
+        awaitCalls(item, 11);
         Thread.sleep(Duration.ofSeconds(3));
-        assertThat(usage(item).path("total").path("calls").asInt()).isEqualTo(9);
-        assertThat(usage(item).path("total").path("costUsd").decimalValue()).isEqualByComparingTo(cost(9));
+        assertThat(usage(item).path("total").path("calls").asInt()).isEqualTo(11);
+        assertThat(usage(item).path("total").path("costUsd").decimalValue()).isEqualByComparingTo(cost(11));
     }
 
     @Test
