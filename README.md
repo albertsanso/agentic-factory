@@ -63,6 +63,8 @@ The smoke test lets the agents finish a small demo program with the real Claude 
    ./mvnw clean verify -Psmoke -pl asf-e2e-tests -am -Dit.test=SmokeIT -Dfailsafe.failIfNoSpecifiedTests=false
    ```
 
+**What it cost.** On 22 December 2026, with the workflow `simple@1.2.0` (Coder, Tester, Reviewer and Security agent), `claude-opus-5-5` finished the demo task in one round, all four stages, in 2 minutes and 14 seconds: 20 calls and **$0.49**, of which 75% of the input came from the cache. The [default budgets](#budgets) are $40 for a work item and $6 for a run, so one round used about 1% of the first. A work item whose defects are never solved takes up to 16 runs before a person is asked, so budget for several times this amount where the tasks are larger than the demo.
+
 Without working credentials it stops at once and says so. Otherwise it writes `asf-e2e-tests/target/smoke-report.json` with the result, the cost, the tokens and the models that answered. The test stops sending requests before they could cost more than $2 in total; a request that a fallback model takes over is billed for both attempts, so a run can end above that by about the cost of one answer.
 
 ## Add a repository
