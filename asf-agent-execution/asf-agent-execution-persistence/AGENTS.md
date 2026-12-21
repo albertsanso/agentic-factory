@@ -4,7 +4,7 @@ JPA implementation of `RunRepository`, `ModelCallRepository`, `ToolCallRepositor
 
 ## Contents
 
-- Package `agentversion`: `AgentVersionRepositoryJpa`, `AgentVersionJPA`, mappers and helper; versions are only inserted; tools, limit and rules are one JSON column (`AgentSettings`)
+- Package `agentversion`: `AgentVersionRepositoryJpa`, `AgentVersionJPA`, mappers and helper; versions are only inserted; tools, limit and rules are one JSON column (`AgentSettings`), `changes` a column of its own (V14)
 - Package `agentpin`: `AgentPinRepositoryJpa`, `AgentPinJPA`, mapper and helper; a pin is inserted only if there is none, in the transaction of the caller's action
 - Package `run`: all of the classes below
 - `RunRepositoryJpa`: implements the port; translates recorded events to the records in `api` and appends them to the outbox, except `AttemptEndedEvent`, which it stores as a row of `sandbox_removal` in the same transaction and which never reaches the outbox

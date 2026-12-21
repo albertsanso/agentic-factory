@@ -28,3 +28,5 @@ Spring Boot process, port 8083.
 ## Tests
 
 `./mvnw test -pl asf-execution/asf-execution-runtime -am` (`LocaleCheckTest`; `SandboxPropertiesTest`: it ignores `github` and `base`; `SecurityConfigurationTest`: who may call it, without creating containers; `SandboxChangesOverHttpTest`: client and controller with patches as bytes; `ChangeSizeSettingsTest`); the rest is covered by `DeliveryIT` (`asf-e2e-tests`).
+
+- `asf.sandbox.scanner-image` and `scanner-egress` configure sandboxes of purpose `SCAN`. Only the control plane may create one; the tool gateway creates sandboxes for work only.

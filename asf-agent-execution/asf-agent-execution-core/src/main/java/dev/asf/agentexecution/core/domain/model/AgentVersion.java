@@ -5,7 +5,7 @@ import java.util.List;
 /**
  * One version of the agent of a role. It never changes once published; {@code contentHash} identifies the files
  * that define it. {@code callLimit} is the number of tool calls that one attempt of a run may make. {@code produces} is the
- * type that its report follows.
+ * type that its report follows. {@code changes} says whether what it does in its sandbox is collected.
  */
 public record AgentVersion(
         String role,
@@ -17,15 +17,17 @@ public record AgentVersion(
         int callLimit,
         List<AgentRule> rules,
         String contentHash,
-        ProducedType produces) {
+        ProducedType produces,
+        ChangePolicy changes) {
 
     public AgentVersion {
         tools = List.copyOf(tools);
         rules = List.copyOf(rules);
         produces = produces == null ? ProducedType.DEFAULT : produces;
+        changes = changes == null ? ChangePolicy.COLLECT : changes;
     }
 
-    /** A version that names no produced type. */
+    /** A version that names no produced type, whose changes are collected. */
     public AgentVersion(
             String role,
             AgentVersionNumber number,
@@ -36,7 +38,7 @@ public record AgentVersion(
             int callLimit,
             List<AgentRule> rules,
             String contentHash) {
-        this(role, number, model, effort, prompt, tools, callLimit, rules, contentHash, null);
+        this(role, number, model, effort, prompt, tools, callLimit, rules, contentHash, null, null);
     }
 
     @Override

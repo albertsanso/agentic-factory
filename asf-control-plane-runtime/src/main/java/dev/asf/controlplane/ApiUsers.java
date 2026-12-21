@@ -4,6 +4,7 @@ import dev.asf.governance.core.domain.port.Approvers;
 import dev.asf.platform.security.InvalidTokenException;
 import dev.asf.platform.web.Caller;
 import dev.asf.platform.web.TokenAuthenticator;
+import dev.asf.quality.core.domain.port.SecurityApprovers;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -30,7 +31,7 @@ import org.yaml.snakeyaml.error.YAMLException;
  * hashes of their tokens, which is enough for a value of 32 random bytes. No message repeats what the file
  * holds apart from names, in case somebody puts a token into it.
  */
-final class ApiUsers implements TokenAuthenticator, Approvers {
+final class ApiUsers implements TokenAuthenticator, Approvers, SecurityApprovers {
 
     /** What API tokens start with, which tells them from the tokens of the services. */
     static final String PREFIX = "asf_";
@@ -120,6 +121,11 @@ final class ApiUsers implements TokenAuthenticator, Approvers {
                 .findFirst()
                 .map(User::approves)
                 .orElse(Set.of());
+    }
+
+    @Override
+    public boolean isSecurityApprover(String name) {
+        return rolesOf(name).contains("security");
     }
 
     @Override

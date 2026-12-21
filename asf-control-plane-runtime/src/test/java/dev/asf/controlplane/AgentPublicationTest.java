@@ -64,6 +64,11 @@ class AgentPublicationTest {
         assertThat(ports).isZero();
         assertThat(publishedIfMigrated()).isEmpty();
 
+        Files.writeString(settings, "model: claude-opus-5-5\ntools: [read_file]\nchanges: keep\n");
+        assertThatThrownBy(this::start)
+                .hasStackTraceContaining(settings.getParent() + ": changes must be collect or discard");
+        assertThat(publishedIfMigrated()).isEmpty();
+
         Files.writeString(settings, """
                 model: claude-opus-5-5
                 tools: [read_file]
@@ -96,9 +101,10 @@ class AgentPublicationTest {
                         "--spring.datasource.url=" + POSTGRES.getJdbcUrl(),
                         "--spring.datasource.username=" + POSTGRES.getUsername(),
                         "--spring.datasource.password=" + POSTGRES.getPassword(),
-                        "--asf.workflows-dir=../config/workflows",
+                        "--asf.workflows-dir=" + TwoStageWorkflows.in(identities),
                         "--asf.agents-dir=" + directory,
-                        "--asf.risk-file=../config/risk.yaml"))
+                        "--asf.risk-file=../config/risk.yaml",
+                        "--asf.quality-file=../config/quality.yaml"))
                 .close();
     }
 

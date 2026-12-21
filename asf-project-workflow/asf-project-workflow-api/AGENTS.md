@@ -9,6 +9,7 @@ Contract of the workflow definitions.
 
 ## Rules
 
+- A stage with `Exit` criteria (checks, `fail-on`, minimum coverage) needs `Rework`.
 - A workflow needs at least one stage, each with its own ID; the stage list is immutable.
 - `Rework` must name an earlier stage and allow at least one round.
 - `Gate` names its own stage or an earlier one and at least one approver role.

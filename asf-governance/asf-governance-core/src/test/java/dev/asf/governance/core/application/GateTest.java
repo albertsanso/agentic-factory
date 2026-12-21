@@ -22,7 +22,7 @@ import dev.asf.governance.core.application.requestgatechanges.RequestGateChanges
 import dev.asf.governance.core.application.withdrawgates.WithdrawGatesCommand;
 import dev.asf.governance.core.application.withdrawgates.WithdrawGatesCommandHandler;
 import dev.asf.governance.core.domain.event.GateDecidedEvent;
-import dev.asf.governance.core.domain.model.ChangedFile;
+import dev.asf.platform.kernel.ChangedFile;
 import dev.asf.governance.core.domain.model.Evidence;
 import dev.asf.governance.core.domain.model.Gate;
 import dev.asf.governance.core.domain.model.GateStatus;
@@ -33,6 +33,10 @@ import dev.asf.governance.core.domain.port.Approvers;
 import dev.asf.governance.core.domain.port.GateRepository;
 import dev.asf.governance.core.domain.port.RiskAssessmentRepository;
 import dev.asf.platform.kernel.RiskTier;
+import dev.asf.platform.kernel.Severity;
+import dev.asf.quality.api.FindingRecord;
+import dev.asf.quality.api.Verdict;
+import dev.asf.quality.api.VerificationRecord;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.platform.kernel.WorkflowRef;
@@ -57,6 +61,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Every scenario of the decisions of the spec {@code human-gates}, without storage. */
 class GateTest {
+
+    private List<VerificationRecord> verifications = List.of();
 
     private static final WorkItemId WORK_ITEM = new WorkItemId(new UUID(1, 1));
     private static final RunId RUN = new RunId(new UUID(2, 1));
@@ -295,9 +301,9 @@ class GateTest {
                 RiskTier.HIGHEST,
                 List.of(new RiskReason(RiskReason.AGENT, RiskTier.HIGHEST, List.of(), "touches logins")),
                 List.of(
-                        new ChangedFile("gone.txt", true, false, true, 0, 3),
-                        new ChangedFile("logo.png", false, true, true, 0, 0),
-                        new ChangedFile("kept.txt", false, false, true, 1, 0)));
+                        new ChangedFile("gone.txt", true, false, false, true, List.of(), lines(3)),
+                        new ChangedFile("logo.png", false, false, true, true, List.of(), List.of()),
+                        new ChangedFile("kept.txt", false, false, false, true, lines(1), List.of())));
         reports = List.of(new StageOutput("test", "tester", "it breaks", true));
 
         var evidence = find(open("code-owner")).evidence();
@@ -373,7 +379,7 @@ class GateTest {
         };
         StageResults results =
                 workItem -> new StageResults.Results(Optional.of(CHANGE), reports, Optional.empty());
-        new OpenGateCommandHandler(gates, assessments, results, workItems(), clock)
+        new OpenGateCommandHandler(gates, assessments, results, workItems(), _ -> verifications, clock)
                 .handle(new OpenGateCommand(id, WORK_ITEM, "test", RUN, List.of(required)));
     }
 
@@ -513,5 +519,24 @@ class GateTest {
                     .forEach(decided::add);
             return true;
         }
+    }
+
+    @Test
+    void theEvidenceNamesOpenAndAcceptedFindingsAsNeedingAttention() {
+        verifications = List.of(new VerificationRecord("test", Verdict.PASSED, List.of(
+                new FindingRecord(Severity.MEDIUM, "tests", "ATest.java", 0, "A test file was deleted", null, null),
+                new FindingRecord(Severity.HIGH, "secrets", "A.java", 3, "A credential", "guard", "example value"))));
+
+        var items = find(open("code-owner")).evidence().items().stream()
+                .filter(item -> item.check() == Evidence.Check.FINDING)
+                .toList();
+
+        assertEquals(List.of("ATest.java", "A.java:3"), items.stream().map(Evidence.Item::subject).toList());
+        assertTrue(items.stream().allMatch(item -> item.mark() == Evidence.Mark.ATTENTION));
+        assertTrue(items.getLast().detail().contains("accepted by guard: example value"), items.getLast().detail());
+    }
+
+    private static List<ChangedFile.Line> lines(int count) {
+        return java.util.stream.IntStream.rangeClosed(1, count).mapToObj(n -> new ChangedFile.Line(n, "x")).toList();
     }
 }

@@ -44,6 +44,7 @@ class SandboxRemovalSettingsTest {
                                 "--asf.workflows-dir=../config/workflows",
                                 "--asf.agents-dir=../config/agents",
                                 "--asf.risk-file=../config/risk.yaml",
+                                "--asf.quality-file=../config/quality.yaml",
                                 "--asf.sandbox-removals.sweep-interval=" + value))
                         .close())
                 .hasStackTraceContaining(message);

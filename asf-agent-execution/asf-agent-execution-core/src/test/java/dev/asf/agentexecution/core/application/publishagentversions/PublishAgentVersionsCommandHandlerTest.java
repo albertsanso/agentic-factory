@@ -9,6 +9,7 @@ import dev.asf.agentexecution.core.DeclaredAgent;
 import dev.asf.agentexecution.core.domain.model.AgentRule;
 import dev.asf.agentexecution.core.domain.model.AgentVersion;
 import dev.asf.agentexecution.core.domain.model.AgentVersionNumber;
+import dev.asf.agentexecution.core.domain.model.ChangePolicy;
 import dev.asf.agentexecution.core.domain.port.AgentVersionRepository;
 import dev.asf.agentexecution.core.domain.model.ProducedType;
 import dev.asf.knowledge.api.ArtifactType;
@@ -68,6 +69,32 @@ class PublishAgentVersionsCommandHandlerTest {
         publish(agent("coder", "1.0.0", SETTINGS));
 
         assertEquals(new ProducedType("report", "1.0.0"), published.getFirst().produces());
+    }
+
+    @Test
+    void readsWhetherTheChangesOfAVersionAreCollected() {
+        var discards = new LinkedHashMap<>(SETTINGS);
+        discards.put("changes", "discard");
+
+        publish(agent("coder", "1.0.0", SETTINGS), agent("reviewer", "1.0.0", discards));
+
+        assertEquals(
+                List.of(ChangePolicy.COLLECT, ChangePolicy.DISCARD),
+                published.stream().map(AgentVersion::changes).toList());
+    }
+
+    @Test
+    void refusesAnUnknownValueForTheChangesAndNamesTheFolder() {
+        for (Object value : List.of("keep", "Discard", true)) {
+            var settings = new LinkedHashMap<String, Object>(SETTINGS);
+            settings.put("changes", value);
+
+            var response = publish(agent("coder", "1.0.0", SETTINGS), agent("reviewer", "1.0.0", settings));
+
+            assertFalse(response.isSuccess());
+            assertEquals("agents/reviewer/1.0.0: changes must be collect or discard", response.getResponse());
+            assertTrue(published.isEmpty());
+        }
     }
 
     @Test

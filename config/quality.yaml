@@ -1,0 +1,18 @@
+# What the factory checks about a change, apart from the exit criteria of the workflow.
+
+# From this age of the vulnerability data of the scanner on, each scan has a finding that says so.
+max-vulnerability-data-age: 30d
+
+# What a new dependency may come from. A licence that is not listed, or unknown, is a finding of medium severity,
+# a registry that is not listed one of high severity.
+dependencies:
+  registries: [repo.maven.apache.org, registry.npmjs.org]
+  licences: [Apache-2.0, MIT, BSD-2-Clause, BSD-3-Clause, ISC, EPL-2.0]
+
+# How tests are recognized in the change: the files, the marker of a test, a marker that disables one, and an
+# assertion. Java ships; add an entry for another language.
+tests:
+  - paths: ["**/src/test/**/*.java"]
+    test: '@(Test|ParameterizedTest|RepeatedTest|TestFactory)\b'
+    disabled: '@(Disabled|Ignore)\b'
+    assertion: '\b(assert\w*|verify|fail)\s*\('

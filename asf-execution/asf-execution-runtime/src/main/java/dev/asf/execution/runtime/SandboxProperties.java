@@ -16,6 +16,8 @@ record SandboxProperties(
         String workspaceSize,
         Duration lifetime,
         String egressProxyImage,
+        String scannerImage,
+        @DefaultValue List<String> scannerEgress,
         @DefaultValue Map<String, RepositoryProperties> repositories) {
 
     record RepositoryProperties(String url, String image, @DefaultValue List<String> egress) {}
@@ -28,6 +30,10 @@ record SandboxProperties(
                     .map(Map.Entry::getKey)
                     .sorted()
                     .toList();
+            if (!scannerEgress.isEmpty()) {
+                throw new IllegalStateException(
+                        "asf.sandbox.egress-proxy-image is not set, but asf.sandbox.scanner-egress lists hosts");
+            }
             if (!needing.isEmpty()) {
                 throw new IllegalStateException(
                         "asf.sandbox.egress-proxy-image is not set, but repositories %s have egress".formatted(needing));

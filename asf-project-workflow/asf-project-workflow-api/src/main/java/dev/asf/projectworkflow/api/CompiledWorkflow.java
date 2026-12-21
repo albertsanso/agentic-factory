@@ -1,10 +1,13 @@
 package dev.asf.projectworkflow.api;
 
+import dev.asf.platform.kernel.QualityCheck;
 import dev.asf.platform.kernel.RiskTier;
+import dev.asf.platform.kernel.Severity;
 import dev.asf.platform.kernel.WorkflowRef;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** A workflow definition after inheritance and validation, ready for the orchestrator to interpret. */
 public record CompiledWorkflow(String name, String version, List<Stage> stages) {
@@ -21,6 +24,10 @@ public record CompiledWorkflow(String name, String version, List<Stage> stages) 
             }
             validateRework(stages.get(i), stages.subList(0, i));
             validateGate(stages.get(i), stages.subList(0, i));
+            if (stages.get(i).exit() != null && stages.get(i).rework() == null) {
+                throw new IllegalArgumentException(
+                        "Stage '%s': exit criteria need a rework stage".formatted(stages.get(i).id()));
+            }
         }
     }
 
@@ -58,17 +65,32 @@ public record CompiledWorkflow(String name, String version, List<Stage> stages) 
     }
 
     /**
-     * {@code rework} is null if the stage has nothing to return to when it finds defects, and {@code gate} if no
-     * person decides after it.
+     * {@code rework} is null if the stage has nothing to return to when it finds defects, {@code gate} if no
+     * person decides after it, and {@code exit} if it has no criteria to meet.
      */
-    public record Stage(String id, String agentRole, Rework rework, Gate gate) {
+    public record Stage(String id, String agentRole, Rework rework, Gate gate, Exit exit) {
 
         public Stage(String id, String agentRole) {
-            this(id, agentRole, null, null);
+            this(id, agentRole, null, null, null);
         }
 
         public Stage(String id, String agentRole, Rework rework) {
-            this(id, agentRole, rework, null);
+            this(id, agentRole, rework, null, null);
+        }
+
+        public Stage(String id, String agentRole, Rework rework, Gate gate) {
+            this(id, agentRole, rework, gate, null);
+        }
+    }
+
+    /**
+     * What a stage must meet before the work goes on: the checks of the factory, the lowest severity of a finding
+     * that holds the stage, and the minimum coverage of the changed files in percent, or null for none.
+     */
+    public record Exit(Set<QualityCheck> checks, Severity failOn, Integer minCoverage) {
+
+        public Exit {
+            checks = Set.copyOf(checks);
         }
     }
 

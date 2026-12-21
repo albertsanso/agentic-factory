@@ -9,6 +9,8 @@ import dev.asf.orchestrator.core.application.composeinstructions.ComposeInstruct
 import dev.asf.orchestrator.core.domain.model.Action;
 import dev.asf.orchestrator.core.domain.model.Clarification;
 import dev.asf.orchestrator.core.domain.model.Trigger;
+import dev.asf.quality.api.Criteria;
+import dev.asf.quality.api.VerificationApi;
 import dev.asf.platform.kernel.RiskTier;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
@@ -41,6 +43,7 @@ public class DeliveryWorkflow {
     private final Workflows workflows;
     private final GateApi gates;
     private final ChangeDeliveryApi changeDelivery;
+    private final VerificationApi verifications;
     private final Spans spans;
 
     public DeliveryWorkflow(
@@ -50,8 +53,9 @@ public class DeliveryWorkflow {
             RunApi runs,
             Workflows workflows,
             GateApi gates,
-            ChangeDeliveryApi changeDelivery) {
-        this(dbos, queries, workItems, runs, workflows, gates, changeDelivery, Spans.none());
+            ChangeDeliveryApi changeDelivery,
+            VerificationApi verifications) {
+        this(dbos, queries, workItems, runs, workflows, gates, changeDelivery, verifications, Spans.none());
     }
 
     public DeliveryWorkflow(
@@ -62,6 +66,7 @@ public class DeliveryWorkflow {
             Workflows workflows,
             GateApi gates,
             ChangeDeliveryApi changeDelivery,
+            VerificationApi verifications,
             Spans spans) {
         this.spans = spans;
         this.dbos = dbos;
@@ -71,6 +76,7 @@ public class DeliveryWorkflow {
         this.workflows = workflows;
         this.gates = gates;
         this.changeDelivery = changeDelivery;
+        this.verifications = verifications;
     }
 
     /** {@code eventId} also identifies the run this transition starts, so a repeated step cannot start two. */
@@ -116,6 +122,25 @@ public class DeliveryWorkflow {
         });
     }
 
+    /**
+     * The exit criteria of {@code stage} were checked, for the run {@code runId}. The tier is assessed again, as
+     * the gate that may follow needs it; the assessment of a run never changes.
+     */
+    @Workflow(name = "stageVerified")
+    public void stageVerified(
+            String eventId, String workItemId, String stage, String runId, String verdict, String text) {
+        transition("stageVerified", workItemId, () -> {
+            var id = WorkItemId.parse(workItemId);
+            var run = runId(runId);
+            RiskTier tier = dbos.runStep(() -> gates.assess(id, run), options("assessRisk"));
+            int roundsUsed = dbos.runStep(
+                    () -> workItems.find(id).orElseThrow().reworkRounds(), options("countReworkRounds"));
+            perform(
+                    new Trigger.StageVerified(stage, Trigger.Verdict.valueOf(verdict), tier, text, roundsUsed),
+                    runId(eventId), run, workItemId);
+        });
+    }
+
     /** The work item already waits for {@code runId}, which the event of the person's action names. */
     @Workflow(name = "stageRequested")
     public void stageRequested(String eventId, String workItemId, String stage, String runId) {
@@ -143,6 +168,7 @@ public class DeliveryWorkflow {
             step("cancelRuns", () -> runs.cancel(id));
             step("withdrawGates", () -> gates.withdraw(id));
             step("withdrawChangeSet", () -> changeDelivery.withdraw(id));
+            step("withdrawVerifications", () -> verifications.withdraw(id));
         });
     }
 
@@ -216,6 +242,7 @@ public class DeliveryWorkflow {
             step("merged", () -> workItems.merged(id));
             step("cancelRuns", () -> runs.cancel(id));
             step("withdrawGates", () -> gates.withdraw(id));
+            step("withdrawVerifications", () -> verifications.withdraw(id));
         });
     }
 
@@ -282,6 +309,7 @@ public class DeliveryWorkflow {
                     step("openGate", () -> openGate(newRun.value(), id, stage.id(), run, roles));
                 }
             }
+            case Action.VerifyStage(var stage) -> step("requestVerification", () -> requestVerification(id, stage, newRun, run));
             case Action.ReturnForChanges(var stage) -> {
                 boolean mayRequest = dbos.runStep(
                         () -> workItems.requestChanges(id, stage.id(), newRun, run, comment),
@@ -330,6 +358,18 @@ public class DeliveryWorkflow {
         // A cancel or a merge may have come in between. Read again: whichever comes last sees the other.
         if (ended(workItems.find(id).orElseThrow().status())) {
             runs.cancel(id);
+        }
+    }
+
+    /** The event ID, which names the new run of other transitions, names the verification. */
+    private void requestVerification(WorkItemId id, CompiledWorkflow.Stage stage, RunId newRun, RunId run) {
+        var exit = stage.exit();
+        verifications.request(
+                newRun.value(), id, run, stage.id(),
+                new Criteria(exit.checks(), exit.failOn(), exit.minCoverage()));
+        // As for a run: a cancel or a merge may have come in between.
+        if (ended(workItems.find(id).orElseThrow().status())) {
+            verifications.withdraw(id);
         }
     }
 

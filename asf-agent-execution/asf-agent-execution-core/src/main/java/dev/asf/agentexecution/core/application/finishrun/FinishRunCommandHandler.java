@@ -3,7 +3,9 @@ package dev.asf.agentexecution.core.application.finishrun;
 import dev.asf.agentexecution.core.ArtifactContents;
 import dev.asf.agentexecution.core.RunArtifacts;
 import dev.asf.agentexecution.core.SandboxCleaner;
+import dev.asf.agentexecution.core.domain.model.AgentVersion;
 import dev.asf.agentexecution.core.domain.model.AttemptOutcome;
+import dev.asf.agentexecution.core.domain.model.ChangePolicy;
 import dev.asf.agentexecution.core.domain.model.Run;
 import dev.asf.agentexecution.core.domain.model.RunChanges;
 import dev.asf.agentexecution.core.domain.model.RunOutcome;
@@ -17,6 +19,7 @@ import dev.asf.execution.api.SandboxException.Reason;
 import dev.asf.execution.api.SandboxId;
 import dev.asf.knowledge.api.ArtifactRejectedException;
 import dev.asf.platform.kernel.RunId;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
@@ -28,6 +31,8 @@ import org.albertsanso.commons.command.DomainCommandResponse;
  * agent says it did. The report and the changes are stored as artifacts before the run ends; a repeat of the
  * report stores none again. If the sandbox cannot be read, this throws and the run stays open: the worker
  * reports again, and when that does not help the lease expires and another attempt starts over.
+ *
+ * <p>For an agent version whose changes are discarded, the sandbox is never asked for them.
  */
 public class FinishRunCommandHandler extends DomainCommandHandler<FinishRunCommand> {
 
@@ -102,7 +107,7 @@ public class FinishRunCommandHandler extends DomainCommandHandler<FinishRunComma
         // Before the changes are collected: what the proxy still holds must not depend on the sandbox ending well.
         cleaner.drainEgress(sandbox);
         RunChanges changes = null;
-        if (!(outcome instanceof RunOutcome.Failed)) {
+        if (!(outcome instanceof RunOutcome.Failed) && version(held).changes() == ChangePolicy.COLLECT) {
             try {
                 changes = sandboxes
                         .changes(sandbox)
@@ -144,16 +149,31 @@ public class FinishRunCommandHandler extends DomainCommandHandler<FinishRunComma
         if (report == null) {
             return outcome;
         }
-        var produces = agents.find(run.task().agentRole(), run.agentVersion())
-                .orElseThrow(() -> new IllegalStateException("No published version %s of the agent role '%s'"
-                        .formatted(run.agentVersion(), run.task().agentRole())))
-                .produces();
+        var produces = version(run).produces();
+        var problem = ArtifactContents.findingsProblem(report);
+        if (problem.isPresent()) {
+            return new RunOutcome.Failed(problem.get());
+        }
         try {
             artifacts.storeReport(run, attempt, produces, report, outcome instanceof RunOutcome.DefectsFound);
+            if (outcome instanceof RunOutcome.DefectsFound defects && defects.report() != null) {
+                // The same text as later runs read, so that the findings reach whoever gets the defects.
+                return new RunOutcome.DefectsFound(
+                        defects.summary(),
+                        ArtifactContents.reportText(report.getBytes(StandardCharsets.UTF_8)),
+                        defects.risk(),
+                        report);
+            }
             return outcome;
         } catch (ArtifactRejectedException e) {
             return new RunOutcome.Failed(e.getMessage());
         }
+    }
+
+    private AgentVersion version(Run run) {
+        return agents.find(run.task().agentRole(), run.agentVersion())
+                .orElseThrow(() -> new IllegalStateException("No published version %s of the agent role '%s'"
+                        .formatted(run.agentVersion(), run.task().agentRole())));
     }
 
     /** The claim may have ended since it was checked; then the run ignores this. */

@@ -1,7 +1,7 @@
 package dev.asf.controlplane;
 
 import dev.asf.governance.core.domain.model.LargeChange;
-import dev.asf.governance.core.domain.model.PathPattern;
+import dev.asf.platform.kernel.PathPattern;
 import dev.asf.governance.core.domain.model.RiskRule;
 import dev.asf.governance.core.domain.model.RiskRules;
 import dev.asf.platform.kernel.RiskTier;

@@ -28,6 +28,11 @@ asf:
     lifetime: 2h
     # Image of the proxy for repositories with an egress list (asf/egress-proxy); required only if one has it.
     egress-proxy-image: ${ASF_SANDBOX_EGRESS_PROXY_IMAGE:}
+    # Image of the scanners (asf/scanner), for the checks of the factory. Without it a scan is rejected.
+    scanner-image: ${ASF_SANDBOX_SCANNER_IMAGE:}
+    # Hosts that a scan may reach, none by default. With api.deps.dev it learns the licences of dependencies, and
+    # tells that service the names of the packages.
+    scanner-egress: []
 
 # Liveness and readiness, without a token and without details, on a port of their own.
 management:

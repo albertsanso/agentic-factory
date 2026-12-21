@@ -1,0 +1,102 @@
+package dev.asf.controlplane;
+
+import dev.asf.agentexecution.api.StageResults;
+import dev.asf.knowledge.api.ArtifactStore;
+import dev.asf.quality.adapter.api.VerificationAdapter;
+import dev.asf.quality.core.domain.port.FactoryCheck;
+import dev.asf.quality.core.TestsCheck;
+import dev.asf.quality.core.VerificationHistory;
+import dev.asf.quality.core.Verifier;
+import dev.asf.quality.core.domain.model.QualityRules;
+import dev.asf.quality.core.domain.port.AcceptedFindingRepository;
+import dev.asf.quality.core.domain.port.VerificationRepository;
+import dev.asf.workmanagement.api.WorkItemApi;
+import java.nio.file.Path;
+import java.time.Clock;
+import org.albertsanso.commons.command.CommandBus;
+import org.springframework.core.env.Environment;
+import org.springframework.boot.ApplicationRunner;
+import dev.asf.quality.core.domain.port.CoverageBaselines;
+import dev.asf.quality.core.domain.port.SandboxRemovals;
+import dev.asf.quality.core.CoverageCheck;
+import dev.asf.quality.core.SandboxCleanup;
+import dev.asf.quality.core.ScanCheck;
+import dev.asf.projectworkflow.api.Workflows;
+import dev.asf.execution.api.SandboxApi;
+import org.albertsanso.commons.query.QueryBus;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Lazy;
+
+/** The checks of the exit criteria of stages. */
+@Configuration
+class QualityConfiguration {
+
+    @Bean
+    QualityRules qualityRules(@Value("${asf.quality-file}") String file) {
+        // Not injected as a Path: Spring would read a relative one as a resource of the web application.
+        return QualityFile.read(Path.of(file));
+    }
+
+    @Bean
+    FactoryCheck testsCheck(QualityRules rules, @Lazy StageResults results) {
+        return new TestsCheck(rules, results);
+    }
+
+    @Bean
+    SandboxCleanup sandboxCleanup(SandboxApi sandboxes, SandboxRemovals removals) {
+        return new SandboxCleanup(sandboxes, removals);
+    }
+
+    @Bean
+    FactoryCheck scanCheck(SandboxApi sandboxes, SandboxCleanup cleanup, QualityRules rules, Clock clock) {
+        return new ScanCheck(sandboxes, cleanup, rules, clock);
+    }
+
+    @Bean
+    CoverageSettings coverageSettings(Environment environment) {
+        return CoverageSettings.read(environment);
+    }
+
+    @Bean
+    FactoryCheck coverageCheck(
+            CoverageSettings coverage,
+            QualityRules rules,
+            SandboxApi sandboxes,
+            CoverageBaselines baselines,
+            SandboxCleanup cleanup) {
+        return new CoverageCheck(coverage, rules, sandboxes, baselines, cleanup);
+    }
+
+    /** After the definitions are published, and before the web server takes intents. */
+    @Bean
+    ApplicationRunner requireMeasurableCoverage(Workflows workflows, CoverageSettings coverage) {
+        return _ -> coverage.requireMeasurable(workflows.current());
+    }
+
+    @Bean
+    Verifier verifier(
+            ObjectProvider<FactoryCheck> checks,
+            @Lazy ArtifactStore artifacts,
+            @Lazy StageResults results,
+            @Lazy WorkItemApi workItems,
+            AcceptedFindingRepository accepted) {
+        return new Verifier(checks.orderedStream().toList(), artifacts, results, workItems, accepted);
+    }
+
+    @Bean
+    VerificationHistory verificationHistory(
+            VerificationRepository verifications,
+            @Lazy ArtifactStore artifacts,
+            AcceptedFindingRepository accepted) {
+        return new VerificationHistory(verifications, artifacts, accepted);
+    }
+
+    /** Both {@code VerificationApi} and {@code VerificationRecords}. */
+    @Bean
+    VerificationAdapter verificationAdapter(CommandBus commands, QueryBus queries) {
+        return new VerificationAdapter(commands, queries);
+    }
+}

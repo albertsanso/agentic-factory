@@ -51,7 +51,8 @@ class ArtifactPersistenceTest {
                         "--asf.workflows-dir=../config/workflows",
                         "--asf.agents-dir=../config/agents",
                         "--asf.artifact-types-dir=../config/artifact-types",
-                        "--asf.risk-file=../config/risk.yaml"))) {
+                        "--asf.risk-file=../config/risk.yaml",
+                        "--asf.quality-file=../config/quality.yaml"))) {
             var repository = context.getBean(ArtifactRepository.class);
             var contents = context.getBean(ArtifactContent.class);
             var transaction = context.getBean(TransactionTemplate.class);

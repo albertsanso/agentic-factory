@@ -2,6 +2,7 @@ package dev.asf.projectworkflow.core;
 
 import dev.asf.platform.kernel.RiskTier;
 import dev.asf.platform.kernel.WorkflowRef;
+import dev.asf.projectworkflow.core.domain.model.Exit;
 import dev.asf.projectworkflow.core.domain.model.Gate;
 import dev.asf.projectworkflow.core.domain.model.Rework;
 import dev.asf.projectworkflow.core.domain.model.Stage;
@@ -79,6 +80,34 @@ class WorkflowCatalogueTest {
 
     private static Gate gate(String returnTo, Map<String, RiskTier> approvers) {
         return new Gate(returnTo, approvers);
+    }
+
+    @Test
+    void acceptsExitCriteriaWhateverTheOrderOfTheChecks() {
+        var first = checked(new Exit(List.of("tests", "secrets"), "high", 80));
+        var second = checked(new Exit(List.of("secrets", "tests", "tests"), "high", 80));
+
+        assertEquals(first, second);
+        catalogue(file("1.0.0", IMPLEMENT, first));
+    }
+
+    @Test
+    void refusesExitCriteriaThatCannotBeChecked() {
+        assertRefused(file("1.0.0", IMPLEMENT, checked(new Exit(List.of("style"), "high", null))),
+                "a.yaml", "Stage 'test'", "'style'");
+        assertRefused(file("1.0.0", IMPLEMENT, checked(new Exit(List.of(), "critical", null))),
+                "a.yaml", "Stage 'test'", "'critical'");
+        for (var coverage : List.of(-1, 101)) {
+            assertRefused(file("1.0.0", IMPLEMENT, checked(new Exit(List.of(), "high", coverage))),
+                    "a.yaml", "Stage 'test'", "percentage");
+        }
+        assertRefused(
+                file("1.0.0", IMPLEMENT, new Stage("test", "tester", null, null, new Exit(List.of(), "high", null))),
+                "a.yaml", "Stage 'test'", "'rework'");
+    }
+
+    private static Stage checked(Exit exit) {
+        return new Stage("test", "tester", new Rework("implement", 3), null, exit);
     }
 
     @Test

@@ -8,39 +8,122 @@ Finds defects, vulnerabilities and weakened tests before a person is asked to ap
 
 ### Requirement: Changes are reviewed independently
 
-The system SHALL have every change reviewed by an agent that did not write it and cannot modify it.
+The system SHALL have every change that follows the shipped workflow reviewed by a Reviewer and a Security agent that did not write it and cannot modify it.
 
 #### Scenario: Finding
 
 - **WHEN** the Reviewer finds a defect
 - **THEN** the finding states location, severity and consequence, and goes to the Coder
 
+#### Scenario: Reviewer edits a file
+
+- **WHEN** the Reviewer changes, adds or deletes files in its sandbox
+- **THEN** the change of the work item stays byte for byte what the Tester left
+
+#### Scenario: Corrected after a review
+
+- **WHEN** the Coder corrects a finding of the Security agent
+- **THEN** the tests, the checks, the review and the security review run again on the new change
+
 ### Requirement: Severe findings block
 
-The system SHALL NOT let a change continue while it has an open security finding of high severity.
+The system SHALL NOT let a change continue while it has an open security finding of high severity. It SHALL decide this from the findings, whatever the verdict of the agent that reports them.
 
 #### Scenario: Secret in the change
 
 - **WHEN** a scan finds a credential in the change
 - **THEN** the change does not continue and no pull request is opened
 
+#### Scenario: Agent passes a severe finding
+
+- **WHEN** the Security agent reports a finding of high severity but says that its stage is done
+- **THEN** the work returns to the Coder with the finding
+
+#### Scenario: Finding from before the change
+
+- **WHEN** a scan finds a problem in a line that the change did not add
+- **THEN** it does not hold the change
+
+### Requirement: The factory runs the checks itself
+
+The system SHALL scan every change for credentials, unsafe code and vulnerable dependencies, in a sandbox apart from those of the agents and without the help of an agent. The content of the change SHALL NOT be able to switch off or configure a scan.
+
+#### Scenario: Suppression in the change
+
+- **WHEN** a change adds a credential together with a comment or an ignore file that tells the scanner to skip it
+- **THEN** the credential is still found
+
+#### Scenario: Credential is not repeated
+
+- **WHEN** a scan finds a credential
+- **THEN** its value is in no finding, prompt, event, log, gate or pull request
+
+#### Scenario: Later agents
+
+- **WHEN** the checks have findings that do not hold the change
+- **THEN** the Reviewer and the Security agent get them
+
+### Requirement: Checks that did not run are not passed
+
+The system SHALL treat a check that could not run or whose result cannot be read as neither passed nor failed. It SHALL retry temporary failures a limited number of times, and then block the work item with a reason that names the check.
+
+#### Scenario: Scanner fails
+
+- **WHEN** one of the scanners ends with an error on every attempt
+- **THEN** the work item is blocked and names that scanner, and the Coder does not run
+
+#### Scenario: Control plane restarts
+
+- **WHEN** the control plane is restarted while a change is checked
+- **THEN** the check runs again and the work goes on once
+
+#### Scenario: Cancel during a check
+
+- **WHEN** a person cancels a work item while its change is checked
+- **THEN** the work item stays cancelled, whatever the result
+
 ### Requirement: Weakened tests are flagged
 
-The system SHALL flag removed or disabled tests, removed assertions and lower coverage.
+The system SHALL flag removed or disabled tests, removed assertions and, for a repository that defines how coverage is measured, lower coverage. It SHALL compare with the state before the change and with what the previous round of the stage left.
 
 #### Scenario: Deleted test
 
 - **WHEN** a change deletes a failing test
 - **THEN** a finding is raised even if the build is green
 
+#### Scenario: Test of the Tester deleted
+
+- **WHEN** the Coder deletes in a rework round a test that the Tester added in this work item
+- **THEN** a finding is raised
+
+#### Scenario: Moved test
+
+- **WHEN** a change moves a test to another file without changing its lines
+- **THEN** no finding is raised for it
+
 ### Requirement: New dependencies are flagged
 
-The system SHALL flag every new dependency with its source and licence.
+The system SHALL flag every new dependency with its source and licence. What cannot be determined SHALL be shown as unknown.
 
 #### Scenario: Unknown package
 
 - **WHEN** a change adds a package that is not from an allowed registry
 - **THEN** a finding of high severity is raised
+
+#### Scenario: Source cannot be determined
+
+- **WHEN** a change adds a package in an ecosystem whose sources the system cannot read
+- **THEN** a finding of medium severity says that the source is unknown
+
+#### Scenario: Known vulnerability
+
+- **WHEN** a change adds or updates a package to a version with a known vulnerability of high severity
+- **THEN** a finding of high severity names the package and the vulnerability
+
+#### Scenario: Names of packages stay inside
+
+- **WHEN** no destination is configured for the scanner
+- **THEN** a scan sends nothing over the network, and licences that the change does not state are unknown
 
 ### Requirement: Exit criteria hold a stage
 
@@ -50,3 +133,60 @@ The system SHALL finish a stage only when the exit criteria of its workflow defi
 
 - **WHEN** the coverage of the changed files is below the minimum
 - **THEN** verification has failed, and the result names the measured and the required value
+
+#### Scenario: Claimed coverage
+
+- **WHEN** the Tester reports a coverage above the minimum, and the measured one is below it
+- **THEN** verification has failed
+
+#### Scenario: Coverage cannot be measured
+
+- **WHEN** the system starts, the workflow for new work requires a minimum coverage, and a repository does not define how to measure it
+- **THEN** the system does not start, and names the repository
+
+### Requirement: False positives can be accepted
+
+The system SHALL let a person with the approver role `security`, who did not request the work, accept a finding of a scan for one work item with a reason. An accepted finding SHALL no longer hold the change, and SHALL stay visible with the person and the reason. The acceptance SHALL be recorded in the audit journal.
+
+#### Scenario: Accepted
+
+- **WHEN** a work item is blocked by a finding of a scan, a person with the role accepts it, and the work item is retried
+- **THEN** the change continues, and the gate shows the finding with the person and the reason
+
+#### Scenario: Requester accepts
+
+- **WHEN** the person who requested the work accepts a finding, also with the role
+- **THEN** it is rejected and the finding stays open
+
+#### Scenario: Other value
+
+- **WHEN** a finding was accepted and a later round changes the line that it is about
+- **THEN** the acceptance does not count for the new line
+
+#### Scenario: Without a reason
+
+- **WHEN** a person accepts a finding without a reason
+- **THEN** it is rejected
+
+### Requirement: Results of verification are visible
+
+The system SHALL show for each work item the result of each verification: the criteria with required and measured values, the findings, and the date of the vulnerability data.
+
+#### Scenario: Look up why work returned
+
+- **WHEN** a person asks for the verifications of a work item that returned because of a scan
+- **THEN** they see the scan, the rule, the location and the severity
+
+#### Scenario: Old vulnerability data
+
+- **WHEN** the vulnerability data is older than the configured age
+- **THEN** each verification that uses it has a finding of medium severity that says so
+
+### Requirement: Invalid quality rules are rejected
+
+The system SHALL NOT start without valid quality rules, and SHALL name the file and the problem.
+
+#### Scenario: Wrong pattern
+
+- **WHEN** a rule for tests has an unknown setting or an invalid pattern
+- **THEN** the system does not start and names the file and the rule

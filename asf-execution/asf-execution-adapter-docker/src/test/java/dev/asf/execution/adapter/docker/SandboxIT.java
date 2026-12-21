@@ -8,7 +8,9 @@ import dev.asf.execution.core.SandboxService;
 import dev.asf.execution.core.domain.model.Changes;
 import dev.asf.execution.core.domain.model.Program;
 import dev.asf.execution.core.domain.model.ProgramResult;
+import dev.asf.execution.core.domain.model.Purpose;
 import dev.asf.execution.core.domain.model.Repository;
+import dev.asf.execution.core.domain.model.Scanner;
 import dev.asf.execution.core.domain.model.SandboxKey;
 import dev.asf.platform.kernel.RunId;
 import java.nio.file.Files;
@@ -78,6 +80,50 @@ class SandboxIT {
         assertEquals("1", sh(id, "awk '/NoNewPrivs/ {print $2}' /proc/self/status").stdout().strip());
         assertFalse(sh(id, "env").stdout().contains(System.getProperty("user.home")));
         assertFalse(sh(id, "cat .git/config").stdout().contains(repository.toString()));
+    }
+
+    @Test
+    void aScanRunsTheImageOfTheScannersAndIgnoresTheEgressOfTheRepository() {
+        // The image of the repository does not exist, and its list would need a proxy that is not configured.
+        var scanning = new SandboxService(
+                Map.of("demo", new Repository(repository.toString(), "localhost/asf/none", List.of("registry.test"))),
+                new GitSourceControl(),
+                new DockerRuntime(cli(), new Limits("256m", "1", 100, "64m", Duration.ofMinutes(10))),
+                SandboxService.DEFAULT_MAX_CHANGE_BYTES,
+                new Scanner(IMAGE, List.of()));
+        var id = new SandboxKey(new RunId(UUID.randomUUID()), 1);
+        CREATED.add(id);
+
+        scanning.create(id, "demo", null, Purpose.SCAN);
+
+        assertEquals("lo", sh(scanning, id, "ls /sys/class/net").stdout().strip());
+    }
+
+    @Test
+    void readsFilesOfTheWorkspaceAndNothingElse() {
+        var id = create(null);
+        var checksum = sh(id, "head -c 3000000 /dev/urandom > big.bin; sha256sum < big.bin; ln -s /etc/passwd out")
+                .stdout();
+
+        var big = sandboxes.readFile(id, "big.bin").orElseThrow();
+
+        assertEquals(3_000_000, big.length);
+        assertTrue(checksum.startsWith(sha256(big)), checksum);
+        assertTrue(sandboxes.readFile(id, "nothing.xml").isEmpty());
+        for (var path : List.of("out", "../etc/passwd", "/etc/passwd")) {
+            assertEquals(
+                    Reason.REJECTED,
+                    assertThrows(SandboxFailure.class, () -> sandboxes.readFile(id, path), path).reason());
+        }
+    }
+
+    private static String sha256(byte[] bytes) {
+        try {
+            return java.util.HexFormat.of()
+                    .formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes));
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new AssertionError(e);
+        }
     }
 
     @Test

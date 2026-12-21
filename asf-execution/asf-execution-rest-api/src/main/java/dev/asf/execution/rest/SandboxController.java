@@ -13,10 +13,12 @@ import dev.asf.execution.core.application.createsandbox.CreateSandboxCommand;
 import dev.asf.execution.core.application.destroysandbox.DestroySandboxCommand;
 import dev.asf.execution.core.application.drainegress.DrainEgressCommand;
 import dev.asf.execution.core.application.findsandboxchanges.FindSandboxChangesQuery;
+import dev.asf.execution.core.application.readsandboxfile.ReadSandboxFileQuery;
 import dev.asf.execution.core.application.runprogram.RunProgramCommand;
 import dev.asf.execution.core.domain.model.Changes;
 import dev.asf.execution.core.domain.model.EgressRecord;
 import dev.asf.execution.core.domain.model.Program;
+import dev.asf.execution.core.domain.model.Purpose;
 import dev.asf.execution.core.domain.model.ProgramResult;
 import dev.asf.execution.core.domain.model.SandboxKey;
 import dev.asf.platform.kernel.RunId;
@@ -38,6 +40,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/sandboxes")
@@ -60,6 +63,7 @@ public class SandboxController {
             @PathVariable UUID runId,
             @PathVariable int attempt,
             @RequestParam String repository,
+            @RequestParam(name = "purpose", defaultValue = "WORK") String purpose,
             @RequestHeader(name = "X-Base-Commit", required = false) String baseCommit,
             @RequestHeader(name = "X-Three-Way", defaultValue = "false") boolean threeWay,
             @RequestBody(required = false) byte[] patch) {
@@ -72,8 +76,17 @@ public class SandboxController {
         push(new CreateSandboxCommand(
                 key(runId, attempt),
                 repository,
-                baseCommit == null ? null : new Changes(baseCommit, Patch.of(bytes), threeWay)));
+                baseCommit == null ? null : new Changes(baseCommit, Patch.of(bytes), threeWay),
+                purpose(purpose)));
         return ResponseEntity.noContent().build();
+    }
+
+    private static Purpose purpose(String name) {
+        return switch (name) {
+            case "WORK" -> Purpose.WORK;
+            case "SCAN" -> Purpose.SCAN;
+            default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "There is no purpose " + name);
+        };
     }
 
     @PostMapping("/{runId}/{attempt}/commands")
@@ -114,6 +127,17 @@ public class SandboxController {
                 .contentType(MediaType.APPLICATION_OCTET_STREAM)
                 .header("X-Base-Commit", changes.baseCommit())
                 .body(changes.patch().bytes());
+    }
+
+    /** The file as raw bytes, or 204 if there is none. */
+    @GetMapping("/{runId}/{attempt}/files")
+    public ResponseEntity<byte[]> file(
+            @PathVariable UUID runId, @PathVariable int attempt, @RequestParam String path) {
+        DomainQueryResponse<byte[]> response = queries.push(new ReadSandboxFileQuery(key(runId, attempt), path));
+        if (!response.isSuccess()) {
+            return ResponseEntity.noContent().build();
+        }
+        return ResponseEntity.ok().contentType(MediaType.APPLICATION_OCTET_STREAM).body(response.getResponse());
     }
 
     @DeleteMapping("/{runId}/{attempt}")

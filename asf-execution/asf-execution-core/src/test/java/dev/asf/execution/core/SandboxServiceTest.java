@@ -3,6 +3,8 @@ package dev.asf.execution.core;
 import dev.asf.platform.kernel.Patch;
 import dev.asf.execution.core.SandboxFailure.Reason;
 import dev.asf.execution.core.domain.model.Changes;
+import dev.asf.execution.core.domain.model.Purpose;
+import dev.asf.execution.core.domain.model.Scanner;
 import dev.asf.execution.core.domain.model.EgressRecord;
 import dev.asf.execution.core.domain.model.Program;
 import dev.asf.execution.core.domain.model.ProgramResult;
@@ -22,6 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SandboxServiceTest {
 
@@ -141,6 +144,42 @@ class SandboxServiceTest {
     }
 
     @Test
+    void aScanUsesTheImageOfTheScannersAndNotTheEgressOfTheRepository() {
+        var containers = new Containers();
+        containers.canStart = true;
+        containers.onRun = () -> new ProgramResult(0, "", "", false, false);
+        var repository = new Repository("file:///demo", "maven", List.of("repo.maven.apache.org"));
+        var service = new SandboxService(
+                Map.of("demo", repository),
+                (url, commit, directory) -> "abc",
+                containers,
+                1024,
+                new Scanner("asf/scanner", List.of()));
+
+        service.create(ID, "demo", null, Purpose.SCAN);
+
+        assertEquals("asf/scanner", containers.image);
+        assertEquals(List.of(), containers.started);
+
+        service.create(ID, "demo", null);
+
+        assertEquals("maven", containers.image);
+    }
+
+    @Test
+    void aScanWithoutAnImageOfTheScannersIsRejectedAndNamesTheSetting() {
+        var service = sandboxes(new Containers());
+
+        var failure = assertThrows(SandboxFailure.class, () -> service.create(ID, "demo", null, Purpose.SCAN));
+
+        assertEquals(Reason.REJECTED, failure.reason());
+        assertTrue(failure.getMessage().contains("ASF_SANDBOX_SCANNER_IMAGE"), failure.getMessage());
+
+        assertEquals(Reason.REJECTED, failure.reason());
+        assertTrue(failure.getMessage().contains("ASF_SANDBOX_SCANNER_IMAGE"), failure.getMessage());
+    }
+
+    @Test
     void startsTheSandboxWithoutNetworkWhenTheRepositoryHasNoList() {
         var containers = new Containers();
         containers.canStart = true;
@@ -191,6 +230,34 @@ class SandboxServiceTest {
     }
 
     @Test
+    void readsAFileUpToTheLimitAndSaysWhenThereIsNone() {
+        var containers = new Containers();
+        var service = new SandboxService(Map.of(), null, containers, 1024 * 1024);
+        containers.onRun = () -> new ProgramResult(0, "x".repeat(1024 * 1024), "", false, false);
+        assertEquals(1024 * 1024, service.readFile(ID, "target/report.xml").orElseThrow().length);
+
+        containers.onRun = () -> new ProgramResult(0, "x".repeat(1024 * 1024 + 1), "", false, false);
+        var tooLarge = assertThrows(SandboxFailure.class, () -> service.readFile(ID, "report.xml"));
+        assertEquals("The file is larger than 1 MB", tooLarge.getMessage());
+
+        containers.onRun = () -> new ProgramResult(3, "", "", false, false);
+        assertTrue(service.readFile(ID, "missing.xml").isEmpty());
+    }
+
+    @Test
+    void refusesAPathThatLeavesTheWorkspace() {
+        var containers = new Containers();
+        var service = service(containers);
+        for (var path : java.util.List.of("/etc/passwd", "../secret", "a/../../b", "", " ")) {
+            var failure = assertThrows(SandboxFailure.class, () -> service.readFile(ID, path), path);
+            assertEquals(Reason.REJECTED, failure.reason());
+        }
+        // A link inside the workspace that leads out of it, which the sandbox reports.
+        containers.onRun = () -> new ProgramResult(4, "", "", false, false);
+        assertThrows(SandboxFailure.class, () -> service.readFile(ID, "link"));
+    }
+
+    @Test
     void takesAChangeAtTheLimitAndRefusesOneByteMore() {
         var containers = new Containers();
         containers.onRun = () -> new ProgramResult(0, "", "", false, false);
@@ -221,6 +288,7 @@ class SandboxServiceTest {
         boolean exists = true;
         boolean canStart;
         List<String> started;
+        String image;
         /** What the last command got on its input, and what "git diff" writes. */
         byte[] input;
         byte[] diff;
@@ -265,6 +333,7 @@ class SandboxServiceTest {
                 throw new UnsupportedOperationException();
             }
             started = egress;
+            this.image = image;
         }
 
         @Override

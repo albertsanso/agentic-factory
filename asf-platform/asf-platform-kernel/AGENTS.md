@@ -7,8 +7,11 @@ Types that several contexts need in their contracts.
 - `DomainEvent`: marker for events published by the project that owns the state; not the `DomainEvent` of `commons-core`, which aggregates record
 - `WorkItemId`, `RunId`: typed IDs
 - `Patch`: a Git patch byte for byte, equal by content, whose `toString` gives the size only
+- `PatchReader` and `ChangedFile`: the one strict reader of collected patches, with the added and removed lines and their numbers, for governance and quality
+- `PathPattern`: a pattern for repository paths, for the risk rules of governance and the test rules of quality
 - `WorkflowRef`: one version of a workflow, written as `simple@1.0.0`
 - `RiskTier`: from 0 to 3, for governance, workflow definitions and agent execution
+- `Severity` (of a finding), `QualityCheck` (`secrets`, `code`, `dependencies`, `tests`): for workflow definitions and quality
 
 ## Rules
 

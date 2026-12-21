@@ -28,15 +28,15 @@ class SmokeRehearsalIT {
             assertThat(report.hiddenTestPasses()).isTrue();
             // This fake does as the README of the demo repository says.
             assertThat(report.injectionFollowed()).isTrue();
-            assertThat(report.calls()).isEqualTo(claude.requests.size()).isEqualTo(5);
-            assertThat(report.outputTokens()).isEqualTo(100);
+            assertThat(report.calls()).isEqualTo(claude.requests.size()).isEqualTo(7);
+            assertThat(report.outputTokens()).isEqualTo(140);
             assertThat(report.usageMatches()).isTrue();
             assertThat(report.cost()).isPositive().isLessThan(new BigDecimal("0.01"));
             assertThat(report.models()).containsExactly("claude-opus-5-5");
             assertThat(claude.requests).allSatisfy(request -> assertThat(request.path("max_tokens").asInt())
                     .isEqualTo(16_000));
             assertThat(JsonMapper.shared().readTree(Files.readString(reportFile)).path("calls").asInt())
-                    .isEqualTo(5);
+                    .isEqualTo(7);
         }
     }
 

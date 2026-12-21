@@ -68,7 +68,7 @@ class UpdatePullRequestTest {
                 _ -> Optional.of(new DeliveryTarget("acme/demo", "main")),
                 items,
                 results,
-                records,
+                records, _ -> List.of(),
                 host,
                 workspace,
                 new Clock() {

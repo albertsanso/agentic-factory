@@ -58,7 +58,8 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
             "asf.exhausted-runs.sweep-interval=1h",
             "asf.workflows-dir=../config/workflows",
             "asf.agents-dir=../config/agents",
-            "asf.risk-file=../config/risk.yaml"
+            "asf.risk-file=../config/risk.yaml",
+            "asf.quality-file=../config/quality.yaml"
         })
 @DirtiesContext
 class RunTracesTest {

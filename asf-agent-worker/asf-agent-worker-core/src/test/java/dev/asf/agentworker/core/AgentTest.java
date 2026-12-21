@@ -330,6 +330,28 @@ class AgentTest {
     }
 
     @Test
+    void sendsTheSchemaOfReportTwoAndAsksAgainForAnUnknownSeverity() throws java.io.IOException {
+        var schema = java.nio.file.Files.readString(
+                java.nio.file.Path.of("../../config/artifact-types/report/2.0.0.json"));
+        var finding = "{\"severity\": \"%s\", \"category\": \"c\", \"path\": \"A\", \"line\": 1, "
+                + "\"problem\": \"p\", \"consequence\": \"q\"}";
+        var answer = "{\"outcome\": \"defects\", \"summary\": \"s\", \"report\": "
+                + "{\"output\": \"\", \"defectsFound\": true, \"findings\": [%s]}}";
+        answers.add(completed(answer.formatted(finding.formatted("critical"))));
+        answers.add(completed(answer.formatted(finding.formatted("high"))));
+
+        var result = perform(typed("2.0.0", schema));
+
+        assertInstanceOf(RunResult.DefectsFound.class, result);
+        @SuppressWarnings("unchecked")
+        var properties = (Map<String, Object>) requests.getFirst().outputSchema().get("properties");
+        @SuppressWarnings("unchecked")
+        var report = (Map<String, Object>) properties.get("report");
+        assertEquals(List.of("output", "defectsFound", "findings"), report.get("required"));
+        assertTrue(requests.getLast().conversation().getLast().user().contains("severity"));
+    }
+
+    @Test
     void asksAgainWhenTheReportContradictsTheOutcome() {
         answers.add(completed("""
                 {"outcome": "done", "summary": "s", "report": {"output": "x", "defectsFound": true}}"""));
@@ -420,10 +442,14 @@ class AgentTest {
     }
 
     private static ClaimedRun typed() {
+        return typed("1.0.0", REPORT_SCHEMA);
+    }
+
+    private static ClaimedRun typed(String version, String schema) {
         var claim = run("tester");
         return new ClaimedRun(
                 claim.runId(), 1, "token", claim.task(), claim.previous(), claim.lease(),
-                new dev.asf.agentexecution.api.ReportType("report", "1.0.0", REPORT_SCHEMA));
+                new dev.asf.agentexecution.api.ReportType("report", version, schema));
     }
 
     private static Completion toolCalls(String... ids) {

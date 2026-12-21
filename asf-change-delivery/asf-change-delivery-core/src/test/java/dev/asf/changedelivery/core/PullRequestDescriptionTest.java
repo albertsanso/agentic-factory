@@ -3,7 +3,11 @@ package dev.asf.changedelivery.core;
 import dev.asf.agentexecution.api.StageOutput;
 import dev.asf.governance.api.GateRecord;
 import dev.asf.platform.kernel.RiskTier;
+import dev.asf.platform.kernel.Severity;
 import dev.asf.platform.kernel.WorkItemId;
+import dev.asf.quality.api.FindingRecord;
+import dev.asf.quality.api.Verdict;
+import dev.asf.quality.api.VerificationRecord;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -45,7 +49,7 @@ class PullRequestDescriptionTest {
     @Test
     void theSectionsComeInTheOrderOfTheDesign() {
         var body = PullRequestDescription.body(
-                "Add an endpoint", gates(), List.of(report("coder", "Changed it"), report("tester", "Passed")), ID, null);
+                "Add an endpoint", gates(), List.of(report("coder", "Changed it"), report("tester", "Passed")), List.of(), ID, null);
 
         var order = List.of(
                 body.indexOf("## Intent"),
@@ -67,7 +71,7 @@ class PullRequestDescriptionTest {
         var body = PullRequestDescription.body(
                 "Thanks @reviewer, see #5",
                 null,
-                List.of(report("coder", "Ping @alice and @acme/team, see #123.\nFixes #12\ncloses acme/other#7 and Resolved: #8")),
+                List.of(report("coder", "Ping @alice and @acme/team, see #123.\nFixes #12\ncloses acme/other#7 and Resolved: #8")), List.of(),
                 ID,
                 null);
 
@@ -85,7 +89,7 @@ class PullRequestDescriptionTest {
     @Test
     void theBodyIsCutAtTheLimitWithANote() {
         var body = PullRequestDescription.body(
-                "x", null, List.of(report("coder", "a".repeat(100_000))), ID, null);
+                "x", null, List.of(report("coder", "a".repeat(100_000))), List.of(), ID, null);
 
         assertEquals(PullRequestDescription.MAX_BODY, body.length());
         assertTrue(body.endsWith("limit of the platform._\n"));
@@ -93,8 +97,8 @@ class PullRequestDescriptionTest {
 
     @Test
     void theLinkNeedsAPublicUrl() {
-        var linked = PullRequestDescription.body("x", null, List.of(), ID, "https://factory.example.org/");
-        var plain = PullRequestDescription.body("x", null, List.of(), ID, null);
+        var linked = PullRequestDescription.body("x", null, List.of(), List.of(), ID, "https://factory.example.org/");
+        var plain = PullRequestDescription.body("x", null, List.of(), List.of(), ID, null);
 
         assertTrue(linked.contains("[" + ID + "](https://factory.example.org/work-items/" + ID + ")"));
         assertFalse(plain.contains("http"));
@@ -106,5 +110,19 @@ class PullRequestDescriptionTest {
 
         assertEquals("Add it @bob\n\nASF-Work-Item: " + ID + "\n", message);
         assertFalse(message.contains("agent"));
+    }
+
+    @Test
+    void listsOpenAndAcceptedFindingsAndDisarmsTheirWords() {
+        var verifications = List.of(new VerificationRecord("test", Verdict.PASSED, List.of(
+                new FindingRecord(Severity.LOW, "dependencies", "pom.xml", 0,
+                        "New dependency org.a:b from repo.maven.apache.org, licence MIT, see @bob", null, null),
+                new FindingRecord(Severity.HIGH, "secrets", "A.java", 3, "A credential", "guard", "fixes #4"))));
+
+        var body = PullRequestDescription.body("x", null, List.of(), verifications, ID, null);
+
+        assertTrue(body.contains("- low `dependencies` `pom.xml`: New dependency org.a:b"), body);
+        assertTrue(body.contains("licence MIT, see `@bob`"), body);
+        assertTrue(body.contains("- high `secrets` `A.java:3`: A credential — accepted by `guard`: `fixes #4`"), body);
     }
 }

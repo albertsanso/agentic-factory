@@ -1,0 +1,70 @@
+package dev.asf.controlplane;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.beans.factory.config.YamlPropertiesFactoryBean;
+import org.springframework.core.env.PropertiesPropertySource;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.mock.env.MockEnvironment;
+
+/** The examples of the README about checks, read by the readers of the control plane. */
+class ReadmeChecksTest {
+
+    @TempDir
+    Path directory;
+
+    @Test
+    void theExampleWorkflowIsTheShippedOne() throws IOException {
+        Files.writeString(directory.resolve("simple-1.2.0.yaml"), example("\n## Change the workflow\n", "workflow:"));
+        var shipped = Files.createDirectories(directory.resolve("shipped"));
+        Files.copy(Path.of("../config/workflows/simple-1.2.0.yaml"), shipped.resolve("simple-1.2.0.yaml"));
+
+        assertThat(WorkflowFiles.read(directory)).isEqualTo(WorkflowFiles.read(shipped));
+    }
+
+    @Test
+    void theExampleRulesAreTheShippedOnes() throws IOException {
+        var file = Files.writeString(
+                directory.resolve("quality.yaml"),
+                example("\n## Checks of a change\n", "max-vulnerability-data-age:"));
+
+        var example = QualityFile.read(file);
+        var shipped = QualityFile.read(Path.of("../config/quality.yaml"));
+
+        assertThat(example.dependencies()).isEqualTo(shipped.dependencies());
+        assertThat(example.maxVulnerabilityDataAge()).isEqualTo(shipped.maxVulnerabilityDataAge());
+        // Patterns have no equality of their own.
+        assertThat(example.tests().toString()).isEqualTo(shipped.tests().toString());
+    }
+
+    @Test
+    void theExampleOfCoverageIsRead() throws IOException {
+        var yaml = new YamlPropertiesFactoryBean();
+        yaml.setResources(new ByteArrayResource(example("\n## Add a repository\n", "coverage:")
+                .getBytes(StandardCharsets.UTF_8)));
+        var environment = new MockEnvironment();
+        environment.getPropertySources().addFirst(new PropertiesPropertySource("readme", yaml.getObject()));
+
+        assertThat(CoverageSettings.read(environment).of("my-service")).isPresent();
+    }
+
+    /** The first YAML block after {@code heading} that holds {@code marker}. */
+    private static String example(String heading, String marker) throws IOException {
+        var readme = Files.readString(Path.of("../README.md"));
+        var from = readme.indexOf(heading);
+        while (true) {
+            var start = readme.indexOf("```yaml\n", from) + "```yaml\n".length();
+            var block = readme.substring(start, readme.indexOf("```", start));
+            if (block.contains(marker)) {
+                return block;
+            }
+            from = start + block.length();
+        }
+    }
+}

@@ -48,6 +48,10 @@ class ArtifactTypePublicationTest {
         for (var type : List.of("report", "change-set", "legacy-report")) {
             write(type + "/1.0.0.json", Files.readString(Path.of("../config/artifact-types", type, "1.0.0.json")));
         }
+        // What the shipped agents and the factory itself produce besides.
+        for (var type : List.of("report/2.0.0.json", "check-report/1.0.0.json")) {
+            write(type, Files.readString(Path.of("../config/artifact-types", type)));
+        }
         var broken = write("extra/1.0.0.json", "{\"type\": 5}");
 
         assertThatThrownBy(this::start).hasStackTraceContaining(broken + ": not a JSON Schema");
@@ -61,7 +65,13 @@ class ArtifactTypePublicationTest {
 
         start();
         assertThat(published())
-                .containsExactly("change-set@1.0.0", "extra@1.0.0", "legacy-report@1.0.0", "report@1.0.0");
+                .containsExactly(
+                        "change-set@1.0.0",
+                        "check-report@1.0.0",
+                        "extra@1.0.0",
+                        "legacy-report@1.0.0",
+                        "report@1.0.0",
+                        "report@2.0.0");
 
         write("report/1.1.0.json", "{\"type\": \"object\"}");
         Files.writeString(broken, "{\"type\": \"string\"}");
@@ -86,7 +96,8 @@ class ArtifactTypePublicationTest {
                         "--asf.workflows-dir=../config/workflows",
                         "--asf.agents-dir=../config/agents",
                         "--asf.artifact-types-dir=" + directory,
-                        "--asf.risk-file=../config/risk.yaml"))
+                        "--asf.risk-file=../config/risk.yaml",
+                        "--asf.quality-file=../config/quality.yaml"))
                 .close();
     }
 

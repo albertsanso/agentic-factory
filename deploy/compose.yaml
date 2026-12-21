@@ -58,6 +58,7 @@ services:
       ASF_ARTIFACT_TYPES_DIR: /etc/asf/artifact-types
       ASF_WORKFLOWS_DIR: /etc/asf/workflows
       ASF_RISK_FILE: /etc/asf/risk.yaml
+      ASF_QUALITY_FILE: /etc/asf/quality.yaml
       ASF_MODEL_PRICES_FILE: /etc/asf/model-prices.yaml
       ASF_REPOSITORIES_FILE: /etc/asf/repositories.yaml
       ASF_PUBLIC_URL: ${ASF_PUBLIC_URL:-}
@@ -69,6 +70,7 @@ services:
       - ../config/artifact-types:/etc/asf/artifact-types:ro
       - ../config/workflows:/etc/asf/workflows:ro
       - ../config/risk.yaml:/etc/asf/risk.yaml:ro
+      - ../config/quality.yaml:/etc/asf/quality.yaml:ro
       - ../config/model-prices.yaml:/etc/asf/model-prices.yaml:ro
       - ${ASF_HOST_REPOSITORIES_FILE:-../config/repositories.yaml}:/etc/asf/repositories.yaml:ro
     ports:
@@ -119,6 +121,7 @@ services:
       ASF_MAX_CHANGE_SIZE: ${ASF_MAX_CHANGE_SIZE:-20MB}
       # Started next to the sandboxes of repositories that have egress in repositories.yaml; built by build.sh.
       ASF_SANDBOX_EGRESS_PROXY_IMAGE: asf/egress-proxy:${ASF_TAG:-dev}
+      ASF_SANDBOX_SCANNER_IMAGE: asf/scanner:${ASF_TAG:-dev}
     volumes:
       - ./run/secrets/execution:/run/asf:ro
       - ${ASF_HOST_REPOSITORIES_FILE:-../config/repositories.yaml}:/etc/asf/repositories.yaml:ro

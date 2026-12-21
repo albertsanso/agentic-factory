@@ -1,9 +1,7 @@
-package dev.asf.governance.core;
+package dev.asf.platform.kernel;
 
 import java.nio.charset.CharacterCodingException;
 import java.nio.ByteBuffer;
-import dev.asf.platform.kernel.Patch;
-import dev.asf.governance.core.domain.model.ChangedFile;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -11,6 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Optional;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 /**
  * Reads which files a patch touches, from the patch that people approve. It understands what
@@ -18,7 +17,8 @@ import java.util.regex.Pattern;
  * it rather answers that a patch cannot be read than leave something out.
  *
  * <p>The files of a patch may be in any encoding, so it is read as ISO 8859-1, one character for each byte, which is
- * enough for its structure. Only paths are decoded, as UTF-8.
+ * enough for its structure. Only paths are decoded, as UTF-8; the text of the lines stays as read, one character for
+ * each byte.
  */
 public final class PatchReader {
 
@@ -26,7 +26,7 @@ public final class PatchReader {
     private static final Pattern MODE = Pattern.compile("(old mode|new mode|new file mode|deleted file mode) (\\d{6})");
     private static final Pattern INDEX = Pattern.compile("index ([0-9a-f]+)\\.\\.([0-9a-f]+)(?: (\\d{6}))?");
     // DOTALL: a header quotes a line of the file, and a byte of it may look like U+0085, a line end to "." otherwise.
-    private static final Pattern HUNK = Pattern.compile("@@ -\\d+(?:,(\\d+))? \\+\\d+(?:,(\\d+))? @@.*", Pattern.DOTALL);
+    private static final Pattern HUNK = Pattern.compile("@@ -(\\d+)(?:,(\\d+))? \\+(\\d+)(?:,(\\d+))? @@.*", Pattern.DOTALL);
     private static final Pattern BINARY_BLOCK = Pattern.compile("(literal|delta) \\d+");
 
     /** The blob of an empty file, with SHA-1 and SHA-256. */
@@ -69,10 +69,11 @@ public final class PatchReader {
         return new ChangedFile(
                 first.path(),
                 first.deleted() && second.deleted(),
+                first.created() && second.created(),
                 first.binary() || second.binary(),
                 first.ordinary() && second.ordinary(),
-                first.addedLines() + second.addedLines(),
-                first.removedLines() + second.removedLines());
+                Stream.concat(first.added().stream(), second.added().stream()).toList(),
+                Stream.concat(first.removed().stream(), second.removed().stream()).toList());
     }
 
     private ChangedFile file() {
@@ -95,15 +96,15 @@ public final class PatchReader {
             // Only a change of the mode has no content to name.
             require(modeChanges == 2);
             requireEndOfFile();
-            return new ChangedFile(path, false, false, ordinary, 0, 0);
+            return new ChangedFile(path, false, false, false, ordinary, List.of(), List.of());
         }
         take();
         if (index.group(3) != null) {
             ordinary &= isOrdinary(index.group(3));
         }
         var binary = false;
-        var addedLines = 0;
-        var removedLines = 0;
+        var addedLines = new ArrayList<ChangedFile.Line>();
+        var removedLines = new ArrayList<ChangedFile.Line>();
         if (peek().equals("GIT binary patch")) {
             take();
             binary = true;
@@ -116,8 +117,10 @@ public final class PatchReader {
             do {
                 var hunk = HUNK.matcher(take());
                 require(hunk.matches());
-                var oldLeft = count(hunk.group(1));
-                var newLeft = count(hunk.group(2));
+                var oldNumber = count(hunk.group(1));
+                var oldLeft = count(hunk.group(2));
+                var newNumber = count(hunk.group(3));
+                var newLeft = count(hunk.group(4));
                 while (oldLeft > 0 || newLeft > 0) {
                     var line = take();
                     // Git can be set to write an empty context line without its space.
@@ -126,14 +129,16 @@ public final class PatchReader {
                         case ' ' -> {
                             oldLeft--;
                             newLeft--;
+                            oldNumber++;
+                            newNumber++;
                         }
                         case '-' -> {
                             oldLeft--;
-                            removedLines++;
+                            removedLines.add(new ChangedFile.Line(oldNumber++, line.substring(1)));
                         }
                         case '+' -> {
                             newLeft--;
-                            addedLines++;
+                            addedLines.add(new ChangedFile.Line(newNumber++, line.substring(1)));
                         }
                         case '\\' -> {}
                         default -> throw new Unreadable();
@@ -149,7 +154,7 @@ public final class PatchReader {
             require(added && isEmptyBlob(index.group(2)) || deleted && isEmptyBlob(index.group(1)));
         }
         requireEndOfFile();
-        return new ChangedFile(path, deleted, binary, ordinary, addedLines, removedLines);
+        return new ChangedFile(path, deleted, added, binary, ordinary, addedLines, removedLines);
     }
 
     private void binaryBlock() {

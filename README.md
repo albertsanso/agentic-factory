@@ -99,13 +99,30 @@ ENV MAVEN_ARGS="-B -o -Dmaven.repo.local=/tmp/m2 -Dmaven.repo.local.tail=/deps"
 
 Rebuild it when the dependencies change. Keep secrets out of the repository and the image: the agents can read both, and what they read goes to Claude.
 
+To let the factory measure the test coverage of a repository itself, say how:
+
+```yaml
+asf:
+  sandbox:
+    repositories:
+      my-service:
+        url: /home/me/dev/my-service
+        image: localhost/my-service-sandbox
+        coverage:
+          command: [mvn, -q, -o, verify]
+          report: target/site/jacoco/jacoco.xml
+          format: jacoco
+```
+
+`command` runs without a shell in a fresh sandbox of the repository, with the change applied, and has 10 minutes. `report` is a path inside the repository, and `format` is `jacoco` or `lcov`. Only the control plane reads `coverage`. It is used by the check `tests` and by [`min-coverage`](#checks-of-a-change).
+
 ## Change the workflow
 
-Which stages an intent goes through, with which agent, and how often defects may send the work back, is configuration. [config/workflows](config/workflows) holds one file per version of a workflow. The newest one that ships is [simple-1.1.0.yaml](config/workflows/simple-1.1.0.yaml); [simple-1.0.0.yaml](config/workflows/simple-1.0.0.yaml) is the same without a gate:
+Which stages an intent goes through, with which agent, and how often defects may send the work back, is configuration. [config/workflows](config/workflows) holds one file per version of a workflow. The newest one that ships is [simple-1.2.0.yaml](config/workflows/simple-1.2.0.yaml); [simple-1.1.0.yaml](config/workflows/simple-1.1.0.yaml) has no checks and no review, and [simple-1.0.0.yaml](config/workflows/simple-1.0.0.yaml) no gate either:
 
 ```yaml
 workflow: simple
-version: 1.1.0
+version: 1.2.0
 stages:
   - id: implement
     agent: coder
@@ -114,6 +131,23 @@ stages:
     rework:
       stage: implement
       max-rounds: 3
+    exit:
+      checks: [secrets, code, dependencies, tests]
+      fail-on: high
+  - id: review
+    agent: reviewer
+    rework:
+      stage: implement
+      max-rounds: 3
+    exit:
+      fail-on: high
+  - id: security
+    agent: security
+    rework:
+      stage: implement
+      max-rounds: 3
+    exit:
+      fail-on: high
     gate:
       return-to: implement
       approvers:
@@ -125,9 +159,10 @@ stages:
 - Stages run from top to bottom. `agent` is a role: a directory in `config/agents` with at least one [version](#agents).
 - `rework` is optional. Its `stage` is an earlier stage, to which the defects that this stage finds return, at most `max-rounds` times. Without it, defects block the work item.
 - `gate` is optional and keeps the work item waiting for people after the stage has succeeded. Each entry of `approvers` names an approver role and the lowest [risk tier](#risk-tiers) at which its approval is needed; below every tier in the list the stage passes without a person. If a person asks for changes instead, the work returns to `return-to`, which is this stage or an earlier one. See [gates and approvals](#gates-and-approvals).
-- No other settings are supported. A definition that uses one, also within `gate`, is rejected and not run without it.
+- `exit` is optional and holds the stage until its criteria are met, before its gate opens: see [checks of a change](#checks-of-a-change). It needs `rework`, as unmet criteria must lead somewhere. `fail-on` is `low`, `medium` or `high`; `checks` (`secrets`, `code`, `dependencies`, `tests`) and `min-coverage` (a percentage) are optional.
+- No other settings are supported. A definition that uses one, also within `gate` or `exit`, is rejected and not run without it.
 
-**A change needs a new version.** Add a file with a higher one, such as `simple-1.2.0.yaml`, and restart the control plane; the file name is only a convention. The control plane stores every version when it first sees it, and a stored version never changes: changing only comments or formatting is accepted, anything else stops the start.
+**A change needs a new version.** Add a file with a higher one, such as `simple-1.3.0.yaml`, and restart the control plane; the file name is only a convention. The control plane stores every version when it first sees it, and a stored version never changes: changing only comments or formatting is accepted, anything else stops the start.
 
 **New work starts with the highest version** of the workflow `simple`, or the one that `ASF_WORKFLOW` names, among the files. Versions compare by number, so 1.10.0 is higher than 1.9.0. To go back, remove the newest file and restart.
 
@@ -136,6 +171,66 @@ stages:
 **The control plane does not start with an invalid definition**, names the file and the stage, and publishes none of the new versions. Running work waits until you have corrected it and started it again.
 
 **A new agent role** needs its [folder](#agents) in `config/agents` and a restart of the control plane, which reads both.
+
+## Checks of a change
+
+The shipped `simple@1.2.0` has a change checked and reviewed before anybody is asked to approve it:
+
+- **The checks of the factory** run after the Tester, without an agent: scans for credentials, unsafe code and vulnerable or unwanted dependencies, and a search for weakened tests. Only what the change added counts.
+- **The Reviewer and the Security agent** then review it. What they do in their sandboxes is thrown away (`changes: discard` in [`agent.yaml`](#agents)), so what the checks saw is what the gate approves.
+
+Each finding has a severity, `low`, `medium` or `high`. A finding from `fail-on` on returns the work to the Coder, with the criteria and findings, also if the agent that reports it says that its stage is done. Such a return is a [rework round](#rework-rounds). A check that cannot run is never taken for passed: it is tried again, and then the work item is `BLOCKED` with a reason that names the check. A later run reads the result as the report of `factory-checks`, and `GET /work-items/<id>/verifications` shows every result with its criteria, findings and the date of the vulnerability data. Gates and pull requests list the findings.
+
+| Check | What it finds | Severity |
+| --- | --- | --- |
+| `secrets` | A credential in an added line. Its value is nowhere in the factory's results | `high` |
+| `code` | Unsafe code, by [Opengrep rules](https://github.com/opengrep/opengrep-rules) of the category security | as the rule says |
+| `dependencies` | A known vulnerability of a new or updated package; each new package with its source and licence | `high` for a severe vulnerability or a source that is not allowed; `medium` for an unknown source or licence; `low` otherwise |
+| `tests` | A deleted test, a removed test or assertion, a new marker that disables one, also against what the previous round left; lower coverage, where the repository says how to [measure it](#add-a-repository) | `medium` |
+
+`min-coverage` in `exit` asks for that share of the lines of the changed files that the coverage report names. The control plane does not start if the workflow for new work has it and a repository has no `coverage`.
+
+[config/quality.yaml](config/quality.yaml) holds the policy (`ASF_QUALITY_FILE` names another file). With an unknown key, an invalid pattern or no file the control plane does not start:
+
+```yaml
+max-vulnerability-data-age: 30d
+dependencies:
+  registries: [repo.maven.apache.org, registry.npmjs.org]
+  licences: [Apache-2.0, MIT, BSD-2-Clause, BSD-3-Clause, ISC, EPL-2.0]
+tests:
+  - paths: ["**/src/test/**/*.java"]
+    test: '@(Test|ParameterizedTest|RepeatedTest|TestFactory)\b'
+    disabled: '@(Disabled|Ignore)\b'
+    assertion: '\b(assert\w*|verify|fail)\s*\('
+```
+
+**A false positive** of a check can be accepted for one work item, with a reason, by a user with the [approver role](#approvers) `security` who did not request the work. Take its `fingerprint` from the verifications, and then retry the work item:
+
+```bash
+curl -s -X POST -H "Authorization: Bearer $ASF_APPROVER_TOKEN" -H 'Content-Type: application/json' \
+    -d '{"fingerprint": "<fingerprint>", "reason": "An example value"}' \
+    http://localhost:8080/work-items/<id>/accepted-findings
+```
+
+The finding stays visible as accepted, with who and why, the acceptance is in the [audit trail](#audit-trail), and it no longer counts if the line changes. Findings of agents cannot be accepted: answer the blocked work item instead, and the agent judges again.
+
+### The scanner image
+
+The scans run in sandboxes of `asf/scanner`, which `ASF_SANDBOX_SCANNER_IMAGE` of the execution process names; without it every scan is rejected and work is blocked. `deploy/build.sh` builds it, or by hand:
+
+```bash
+./mvnw package -DskipTests
+```
+
+```bash
+mkdir -p deploy/build/scanner && cp asf-quality/asf-quality-scanner/target/asf-quality-scanner-*-SNAPSHOT.jar deploy/build/scanner/app.jar && podman build --file deploy/Containerfile --target scanner --build-arg SCANNER_DATA=$(date -u +%F) --tag asf/scanner:dev deploy/build/scanner
+```
+
+The build downloads about 500 MB: Gitleaks, Opengrep, OSV-Scanner and the rules, each pinned by checksum, and the vulnerability data of Maven and npm. The rules are under the LGPL 2.1 with the Commons Clause, which forbids selling a product or service whose value comes substantially from them; the image is built where it runs and not distributed.
+
+- **Renew the vulnerability data** by building the image again; `build.sh` does so on each new day. From the age that `config/quality.yaml` sets, every scan has a finding that says that the data is old.
+- **A scan has no network.** Licences then come only from the change itself (`package-lock.json`), and the others are unknown. Setting `asf.sandbox.scanner-egress: [api.deps.dev]` for the execution process, which also needs the egress proxy image, lets the scan ask that service for licences, and **tells it the names of your packages, internal ones too**.
+- **Transitive dependencies** of a `pom.xml` are not resolved: a scan sees the ones that the file names. Other build files, such as `build.gradle`, have no reader, and a change of one is a finding that the source is unknown.
 
 ## Agents
 
@@ -156,12 +251,14 @@ rules:
 produces:
   type: report
   version: 1.0.0
+changes: collect
 ```
 
 - **`model`** is the model that the calls of the agent go to. It needs a price in [`config/model-prices.yaml`](#usage-and-cost), or its calls would cost nothing as far as budgets see.
 - **`effort`** is `low`, `medium`, `high` (if unset), `xhigh` or `max`. The most output of one call is the same for every agent, `ASF_LLM_MAX_OUTPUT_TOKENS` of the LLM gateway.
 - **`tools`**, **`limits`** and **`rules`** say what the agent [may do](#tool-calls).
 - **`produces`** is the [artifact type](#artifacts) that the report of the agent follows. A version without it produces `report` `1.0.0`, the shape that every agent answered in before types existed. The type and its version must be published, or the control plane does not start.
+- **`changes`** is `collect` (if unset) or `discard`. With `discard` only the report of a run is kept, whatever the agent did in its sandbox, so it cannot change what it judges.
 
 Only the control plane reads these files, at startup. It hands the worker, the tool gateway and the LLM gateway what each needs of the version of a run, so they need no restart and no files.
 
@@ -191,7 +288,7 @@ Each artifact has a type, and each version of a type is a [JSON Schema](https://
 }
 ```
 
-The shipped types are `report` (the text of a report and whether the agent found defects), `change-set` (the patch, byte for byte, with its base commit and whether it applies with a three-way merge) and `legacy-report`, which has no schema and holds the reports of runs from before types existed.
+The shipped types are `report` (the text of a report and whether the agent found defects; `2.0.0` adds a list of findings, each with its severity, category, file, line, problem and consequence), `check-report` (what the [checks of the factory](#checks-of-a-change) found; no agent produces it), `change-set` (the patch, byte for byte, with its base commit and whether it applies with a three-way merge) and `legacy-report`, which has no schema and holds the reports of runs from before types existed.
 
 - **Content that is not JSON.** A type whose schema has the keyword `x-content-media-type`, as `change-set` `2.0.0` has with `text/x-diff`, holds the content as it is. Its schema then describes the attributes stored next to the content, which are all strings. Change sets stored as `1.0.0`, JSON that holds the patch as text, stay readable.
 - **Publish a type** by adding a file and restarting the control plane, which reads the folder (`ASF_ARTIFACT_TYPES_DIR`) before the agents, as agents name their type with [`produces`](#agents). To change a type, add a higher version and let an agent version produce it.
@@ -245,9 +342,9 @@ Before the first stage has succeeded the answer is 404.
 
 ## Gates and approvals
 
-A stage of a workflow can have a [gate](#change-the-workflow). In the shipped `simple@1.1.0` it is after the Tester: at [tier](#risk-tiers) 2 a change waits for a `code-owner`, at tier 3 also for `security`, and below tier 2 the work item goes on without a person: it is `DONE`, or for a repository with [pull requests](#pull-requests) it is `DELIVERING` first, and then `IN_REVIEW`. While it waits its status is `AWAITING_APPROVAL`, and nothing runs. Keep the gate after the last stage that changes code: nothing asks again about what a later stage changes.
+A stage of a workflow can have a [gate](#change-the-workflow). In the shipped `simple@1.2.0` it is after the Security agent: at [tier](#risk-tiers) 2 a change waits for a `code-owner`, at tier 3 also for `security`, and below tier 2 the work item goes on without a person: it is `DONE`, or for a repository with [pull requests](#pull-requests) it is `DELIVERING` first, and then `IN_REVIEW`. While it waits its status is `AWAITING_APPROVAL`, and nothing runs. Keep the gate after the last stage that changes code: nothing asks again about what a later stage changes.
 
-**To work without gates**, do not deploy `config/workflows/simple-1.1.0.yaml`. New work then follows `simple@1.0.0` and ends without approval.
+**To work without gates**, do not deploy `config/workflows/simple-1.1.0.yaml` and `simple-1.2.0.yaml`. New work then follows `simple@1.0.0` and ends without approval.
 
 The people who decide are API users with [approver roles](#approvers). These rules have no setting:
 
@@ -840,7 +937,7 @@ Both amounts are required and above zero, otherwise the answer is 400. An unknow
 
 ### Rework rounds
 
-When the Tester finds a defect in the change, the work goes back to the Coder, who gets the findings and the tests that show them. The Tester then checks the result again. One return is a rework round, and the workflow that ships allows 3 of them, so with it an intent whose defects are never solved takes up to 8 runs, each billed, before a person is asked, unless its [budget](#budgets) ends it sooner. After the last round the work item is `BLOCKED` with the open findings. Answer it to say that a finding is wrong or how to solve it, or retry it: either runs the Tester again and allows the full number of rounds again, as does a request for changes at a [gate](#gates-and-approvals), which itself counts as no round. If the Tester still finds defects, the Coder gets the findings and your answer.
+When the Tester, the Reviewer or the Security agent finds a defect, or a stage does not meet its [exit criteria](#checks-of-a-change), the work goes back to the Coder, who gets the findings and, from the Tester, the tests that show them. The stages from there on then run again on the new change. One return is a rework round, and all stages of a work item share them: the workflow that ships allows 3, so with it an intent whose defects are never solved takes up to 16 runs, each billed, before a person is asked, unless its [budget](#budgets) ends it sooner. After the last round the work item is `BLOCKED` with the open findings. Answer it to say that a finding is wrong or how to solve it, or retry it: either runs the blocked stage again and allows the full number of rounds again, as does a request for changes at a [gate](#gates-and-approvals), which itself counts as no round.
 
 ### Blocked, paused and unwanted work
 
@@ -983,6 +1080,8 @@ It builds the images while the old release works. It then stops the agent worker
 If a workflow stays open, the script ends with an error that names it, and the factory runs on with the old release. From the replacement of the control plane on it does not go back by itself, because the database may have been migrated: read the notes of the release, and go back as they say, by `deploy/upgrade.sh` with the old tag when they allow it.
 
 To a release that changes `config/`, change the files first; the control plane reads them at its start. The notes below say what else a release needs, and apply to the processes started by hand as well.
+
+To a release with review stages and checks, first build the images, `asf/scanner` included, and set `ASF_SANDBOX_SCANNER_IMAGE` for execution (the deployment sets it). Deploy `config/workflows/simple-1.2.0.yaml`, `config/agents/reviewer` and `security`, `config/artifact-types` and `config/quality.yaml` with the control plane. Replace execution first if you replace processes by hand, as it accepts the requests of the previous release. `dbos.application.version` changes, so open workflows must finish first; `deploy/upgrade.sh` waits for that. The first start creates the schema `quality`, adds columns for `exit` and `changes`, and publishes the new types, agents and `simple@1.2.0`. Work in progress keeps its version and finishes without checks. To go back to the old process only, remove `simple-1.2.0.yaml` and restart: new work gets `simple@1.1.0`. To go back to the previous release, work that started with `simple@1.2.0` must be done or cancelled first, as that release would ignore its exit criteria; then finish the open workflows and redeploy it.
 
 To a release with artifacts, deploy all five processes together, as their contracts change together: runs finish with a report that has a schema, and a tool call no longer carries the patch, which the tool gateway fetches once, when it opens the sandbox. Deploy `config/artifact-types` and the new `config/agents` versions (`coder` and `tester` `1.1.0`, which name `produces`) with the control plane. The first start adds the `knowledge` schema and copies the output and the patch of every run, and every imported change, into it as artifacts of the types `legacy-report` and `change-set`; work in progress goes on, and open workflows need not finish, as `dbos.application.version` stays the same. That release still wrote `run.output`, `run.patch` and `imported_change.patch` too, so going back from it is a redeploy of the previous release; a run that finishes while the old release is back writes only those columns. After an upgrade that follows such a rollback, copy what is missing with [scripts/backfill-artifacts.sql](scripts/backfill-artifacts.sql), which skips what is copied already:
 
@@ -1134,6 +1233,9 @@ Every call is authenticated with [keys and API tokens](#keys-and-users), and the
 | `ASF_TRANSCRIPT_RETENTION` | Control plane | `90d` | How long after its work item ended a [transcript](#transcripts) is kept, above zero |
 | `ASF_WORKFLOWS_DIR` | Control plane | `config/workflows` | [Workflow definitions](#change-the-workflow), read at startup |
 | `ASF_WORKFLOW` | Control plane | `simple` | The workflow that new work follows |
+| `ASF_QUALITY_FILE` | Control plane | `config/quality.yaml` | The policy of the [checks of a change](#checks-of-a-change), read at startup |
+| `ASF_VERIFICATION_PARALLELISM` | Control plane | `2` | How many verifications run at a time |
+| `ASF_SANDBOX_SCANNER_IMAGE` | Execution | none | The [scanner image](#the-scanner-image); without it scans are rejected |
 | `ASF_RISK_FILE` | Control plane | `config/risk.yaml` | The rules of the [risk tiers](#risk-tiers), read at startup |
 | `ASF_LLM_MAX_OUTPUT_TOKENS` | LLM gateway | `64000` | Longest answer to one model call |
 | `ASF_LLM_COMPACT_AT_TOKENS` | LLM gateway | `150000` | Size of a conversation at which it is [summarised](#long-conversations); `0` turns that off |

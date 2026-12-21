@@ -1,0 +1,16 @@
+# A published version never changes: to change the agent, copy this folder to a higher version.
+model: claude-opus-5-5
+effort: high
+# Enforced by the tool gateway. A tool that is not listed does not exist for this agent.
+tools:
+  - read_file
+  - run_command
+limits:
+  # Tool calls of one attempt of a run; a further one returns an error.
+  calls: 500
+# What the agent does in its sandbox is thrown away, so that it cannot change what it judges.
+changes: discard
+# The type that the report follows, published from config/artifact-types. Version 2 has findings.
+produces:
+  type: report
+  version: 2.0.0

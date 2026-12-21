@@ -132,9 +132,9 @@ import tools.jackson.databind.json.JsonMapper;
             "asf.outbox.cleanup-interval=100ms",
             "asf.run-lease=1s",
             "asf.run-max-attempts=2",
-            "asf.workflows-dir=../config/workflows",
             "asf.agents-dir=../config/agents",
             "asf.risk-file=../config/risk.yaml",
+            "asf.quality-file=../config/quality.yaml",
             // The repository 'pr' ends with a pull request; 'demo' with the patch.
             "asf.sandbox.repositories.pr.github=acme/pr",
             "asf.sandbox.repositories.pr.base=main",
@@ -569,6 +569,11 @@ class FirstSliceTest {
     }
 
     @DynamicPropertySource
+    static void workflows(DynamicPropertyRegistry registry) {
+        registry.add("asf.workflows-dir", () -> TwoStageWorkflows.in(directory));
+    }
+
+    @DynamicPropertySource
     static void executionUrl(DynamicPropertyRegistry registry) {
         registry.add("asf.execution-url", () -> "http://localhost:" + EXECUTION.getAddress().getPort());
     }
@@ -704,6 +709,8 @@ class FirstSliceTest {
                 Map.entry("GET /work-items/{id}/risk", readers),
                 Map.entry("GET /work-items/{id}/pull-request", readers),
                 Map.entry("GET /work-items/{id}/gates", readers),
+                Map.entry("GET /work-items/{id}/verifications", readers),
+                Map.entry("POST /work-items/{id}/accepted-findings", users),
                 Map.entry("GET /gates", readers),
                 Map.entry("GET /gates/{id}", readers),
                 Map.entry("POST /gates/{id}/approve", users),

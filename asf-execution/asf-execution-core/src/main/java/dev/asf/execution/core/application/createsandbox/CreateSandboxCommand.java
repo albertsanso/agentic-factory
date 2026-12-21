@@ -1,6 +1,7 @@
 package dev.asf.execution.core.application.createsandbox;
 
 import dev.asf.execution.core.domain.model.Changes;
+import dev.asf.execution.core.domain.model.Purpose;
 import dev.asf.execution.core.domain.model.SandboxKey;
 import java.time.ZonedDateTime;
 import java.util.UUID;
@@ -12,12 +13,18 @@ public class CreateSandboxCommand extends DomainCommand {
     private final SandboxKey key;
     private final String repository;
     private final Changes start;
+    private final Purpose purpose;
 
     public CreateSandboxCommand(SandboxKey key, String repository, Changes start) {
+        this(key, repository, start, Purpose.WORK);
+    }
+
+    public CreateSandboxCommand(SandboxKey key, String repository, Changes start, Purpose purpose) {
         super(ZonedDateTime.now(), UUID.randomUUID().toString());
         this.key = key;
         this.repository = repository;
         this.start = start;
+        this.purpose = purpose;
     }
 
     public SandboxKey key() {
@@ -30,5 +37,9 @@ public class CreateSandboxCommand extends DomainCommand {
 
     public Changes start() {
         return start;
+    }
+
+    public Purpose purpose() {
+        return purpose;
     }
 }

@@ -5,7 +5,11 @@ import dev.asf.agentexecution.api.RiskClaim;
 import dev.asf.agentexecution.api.StageOutput;
 import dev.asf.agentexecution.api.StageResults;
 import dev.asf.agentexecution.core.StageResultsReport;
+import dev.asf.agentexecution.core.application.findpreviouschanges.FindPreviousChangesQuery;
 import dev.asf.agentexecution.core.application.findstageresults.FindStageResultsQuery;
+import dev.asf.agentexecution.core.domain.model.RunChanges;
+import dev.asf.platform.kernel.RunId;
+import java.util.Optional;
 import dev.asf.platform.kernel.WorkItemId;
 import org.albertsanso.commons.query.DomainQueryResponse;
 import org.albertsanso.commons.query.QueryBus;
@@ -17,6 +21,14 @@ public class StageResultsAdapter implements StageResults {
 
     public StageResultsAdapter(QueryBus queries) {
         this.queries = queries;
+    }
+
+    @Override
+    public Optional<CodeChange> previousChange(WorkItemId workItemId, String stage, RunId current) {
+        DomainQueryResponse<RunChanges> response =
+                queries.push(new FindPreviousChangesQuery(workItemId, stage, current));
+        return Optional.ofNullable(response.getResponse())
+                .map(changes -> new CodeChange(changes.baseCommit(), changes.patch(), changes.threeWay()));
     }
 
     @Override

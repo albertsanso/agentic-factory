@@ -3,6 +3,7 @@ package dev.asf.agentexecution.core;
 import dev.asf.agentexecution.core.domain.model.AgentRule;
 import dev.asf.agentexecution.core.domain.model.AgentVersion;
 import dev.asf.agentexecution.core.domain.model.AgentVersionNumber;
+import dev.asf.agentexecution.core.domain.model.ChangePolicy;
 import dev.asf.agentexecution.core.domain.model.ProducedType;
 import dev.asf.toolgateway.api.ToolCatalogue;
 import java.util.ArrayList;
@@ -74,7 +75,7 @@ public class AgentCatalogue {
             if (agent.settings() == null) {
                 throw new IllegalArgumentException("There are no settings, so no model");
             }
-            var settings = map(agent.settings(), "model", "effort", "tools", "limits", "rules", "produces");
+            var settings = map(agent.settings(), "model", "effort", "tools", "limits", "rules", "produces", "changes");
             if (!(settings.get("model") instanceof String model && !model.isBlank())) {
                 throw new IllegalArgumentException("There is no model");
             }
@@ -89,12 +90,21 @@ public class AgentCatalogue {
                     ? list(settings.get("rules")).stream().map(AgentCatalogue::rule).toList()
                     : List.<AgentRule>of();
             var produces = settings.containsKey("produces") ? produces(settings.get("produces")) : null;
+            var changes = settings.containsKey("changes") ? changes(settings.get("changes")) : ChangePolicy.COLLECT;
             return new AgentVersion(
                     agent.role(), number, model, level, agent.prompt(), tools, limit, rules, agent.contentHash(),
-                    produces);
+                    produces, changes);
         } catch (IllegalArgumentException e) {
             throw new InvalidAgentException("%s: %s".formatted(agent.folder(), e.getMessage()));
         }
+    }
+
+    private static ChangePolicy changes(Object value) {
+        return switch (value instanceof String text ? text : "") {
+            case "collect" -> ChangePolicy.COLLECT;
+            case "discard" -> ChangePolicy.DISCARD;
+            default -> throw new IllegalArgumentException("changes must be collect or discard");
+        };
     }
 
     private static Set<String> arguments(String tool) {

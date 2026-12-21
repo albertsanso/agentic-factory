@@ -2,11 +2,13 @@ package dev.asf.projectworkflow.persistence.workflowdefinition;
 
 import dev.asf.platform.kernel.RiskTier;
 import dev.asf.platform.kernel.WorkflowRef;
+import dev.asf.projectworkflow.core.domain.model.Exit;
 import dev.asf.projectworkflow.core.domain.model.Gate;
 import dev.asf.projectworkflow.core.domain.model.Rework;
 import dev.asf.projectworkflow.core.domain.model.Stage;
 import dev.asf.projectworkflow.core.domain.model.WorkflowDefinition;
 import java.util.function.Function;
+import java.util.List;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.springframework.stereotype.Component;
@@ -38,6 +40,12 @@ class WorkflowDefinitionJPAToWorkflowDefinitionMapper
                                         .filter(approver -> approver.position == position)
                                         .collect(Collectors.toMap(
                                                 approver -> approver.role,
-                                                approver -> new RiskTier(approver.tier)))));
+                                                approver -> new RiskTier(approver.tier)))),
+                stage.exitFailOn == null
+                        ? null
+                        : new Exit(
+                                stage.exitChecks.isEmpty() ? List.of() : List.of(stage.exitChecks.split(",")),
+                                stage.exitFailOn,
+                                stage.exitMinCoverage));
     }
 }

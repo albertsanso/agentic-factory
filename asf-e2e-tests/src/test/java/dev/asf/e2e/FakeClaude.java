@@ -175,6 +175,10 @@ class FakeClaude implements AutoCloseable {
                 .filter(m -> m.path("role").asString().equals("assistant"))
                 .count();
         var model = request.path("model").asString();
+        var reviewer = request.path("system").asString().contains("You are the Reviewer agent");
+        if (reviewer || request.path("system").asString().contains("You are the Security agent")) {
+            return review(model, reviewer, task, step);
+        }
         var blocked = blockedText;
         if (coder && blocked != null && task.contains(blocked)) {
             return finish(model, "blocked", "Which service?", "");
@@ -255,6 +259,12 @@ class FakeClaude implements AutoCloseable {
         if (task.contains("clumsy")) {
             return finish(model, "done", "Finished", "");
         }
+        if (coder && step == 0 && task.contains("Credential intent")) {
+            return use(model, "write_file", Map.of("path", "greet.sh", "content", "# " + PLANTED + "\necho hello\n"));
+        }
+        if (coder && step == 0 && task.contains("Slow intent")) {
+            return use(model, "write_file", Map.of("path", "greet.sh", "content", "# SLOW-SCAN\necho hello\n"));
+        }
         if (coder && step == 0) {
             return use(model, "write_file", Map.of("path", "greet.sh", "content", "echo 'hello from " + step + "'\n"));
         }
@@ -266,6 +276,44 @@ class FakeClaude implements AutoCloseable {
             return use(model, "run_command", Map.of("command", "sh greet.sh && cat README.md"));
         }
         return finish(model, "done", "Finished", "report of the " + (coder ? "coder" : "tester"));
+    }
+
+    /** A file with this text is what the stub of the scanners reports as a credential. */
+    static final String PLANTED = "PLANTED-CREDENTIAL";
+
+    /**
+     * The Reviewer and the Security agent. They find nothing, unless the task asks for it: with "Finding intent" the
+     * Reviewer reports a severe finding until the work has come back once, with "Meddling intent" it edits files first.
+     */
+    private String review(String model, boolean reviewer, String task, long step) {
+        if (reviewer && task.contains("Meddling intent") && step == 0) {
+            return use(model, "run_command", Map.of("command", "echo meddled >> greet.sh && echo new > meddled.txt"));
+        }
+        if (reviewer && task.contains("Finding intent") && !task.contains("name=\\\"review\\\"")) {
+            // It says that it is done: the finding returns the work all the same.
+            return reviewed(model, "done", List.of(Map.of(
+                    "severity", "high",
+                    "category", "correctness",
+                    "path", "greet.sh",
+                    "line", 1,
+                    "problem", "The greeting is wrong",
+                    "consequence", "Users are greeted wrongly")));
+        }
+        return reviewed(model, "done", List.of());
+    }
+
+    private String reviewed(String model, String outcome, List<Map<String, Object>> findings) {
+        var text = json.writeValueAsString(Map.of(
+                "outcome", outcome,
+                "summary", "Reviewed",
+                "report", Map.of("output", "reviewed", "defectsFound", outcome.equals("defects"), "findings", findings),
+                "risk_tier", "none",
+                "risk_reason", ""));
+        return stream(
+                model,
+                "end_turn",
+                Map.of("type", "text", "text", ""),
+                Map.of("type", "text_delta", "text", text));
     }
 
     /**

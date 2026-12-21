@@ -12,6 +12,7 @@ import dev.asf.execution.api.SandboxApi;
 import dev.asf.execution.api.SandboxException;
 import dev.asf.execution.api.SandboxException.Reason;
 import dev.asf.execution.api.SandboxId;
+import dev.asf.execution.api.SandboxPurpose;
 import dev.asf.execution.api.SandboxSpec;
 import java.util.List;
 import java.util.Optional;
@@ -35,7 +36,9 @@ public class HttpSandboxClient implements SandboxApi {
         call(() -> {
             var request = http.put()
                     .uri(
-                            "/sandboxes/{runId}/{attempt}?repository={repository}",
+                            // Absent for work, so that an execution process of the previous release accepts it.
+                            "/sandboxes/{runId}/{attempt}?repository={repository}"
+                                    + (spec.purpose() == SandboxPurpose.WORK ? "" : "&purpose=" + spec.purpose()),
                             spec.id().runId().value(),
                             spec.id().attempt(),
                             spec.repository())
@@ -82,6 +85,20 @@ public class HttpSandboxClient implements SandboxApi {
                 .uri("/sandboxes/{runId}/{attempt}/egress", id.runId(), id.attempt())
                 .retrieve()
                 .body(EgressRequest[].class)));
+    }
+
+    @Override
+    public Optional<byte[]> readFile(SandboxId id, String path) {
+        var response = call(() -> http.get()
+                .uri("/sandboxes/{runId}/{attempt}/files?path={path}", id.runId(), id.attempt(), path)
+                .accept(MediaType.APPLICATION_OCTET_STREAM, MediaType.APPLICATION_PROBLEM_JSON)
+                .retrieve()
+                .toEntity(byte[].class));
+        if (response.getStatusCode() == HttpStatus.NO_CONTENT) {
+            return Optional.empty();
+        }
+        var body = response.getBody();
+        return Optional.of(body == null ? new byte[0] : body);
     }
 
     @Override

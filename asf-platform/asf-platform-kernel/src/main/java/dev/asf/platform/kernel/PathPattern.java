@@ -1,4 +1,4 @@
-package dev.asf.governance.core.domain.model;
+package dev.asf.platform.kernel;
 
 import java.util.regex.Pattern;
 

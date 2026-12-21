@@ -21,4 +21,13 @@ class WorkflowStageJPA {
 
     @Column(name = "gate_return_to")
     String gateReturnTo;
+
+    @Column(name = "exit_checks")
+    String exitChecks;
+
+    @Column(name = "exit_fail_on")
+    String exitFailOn;
+
+    @Column(name = "exit_min_coverage")
+    Integer exitMinCoverage;
 }

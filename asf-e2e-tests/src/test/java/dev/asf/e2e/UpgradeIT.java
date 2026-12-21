@@ -109,6 +109,9 @@ class UpgradeIT {
 
         // Two releases that differ in their tag only; the images are built from the jars of this build.
         run(ROOT, Map.of("ASF_TAG", OLD), "deploy/build.sh");
+        run(ROOT, Map.of(), cli, "tag", "asf/scanner:" + OLD, "asf/scanner:" + NEW);
+        // Work that starts before the upgrade follows the process of the previous release, which has no checks.
+        Files.delete(install.resolve("config/workflows/simple-1.2.0.yaml"));
         for (var service : SERVICES) {
             run(ROOT, Map.of(), cli, "tag", "asf/" + service + ":" + OLD, "asf/" + service + ":" + NEW);
         }
@@ -146,7 +149,8 @@ class UpgradeIT {
                 new ProcessBuilder(cli, "network", "rm", network).start().waitFor();
             }
             new ProcessBuilder(cli, "volume", "rm", project + "_asf-db").start().waitFor();
-            for (var service : SERVICES) {
+            for (var service : java.util.stream.Stream.concat(java.util.Arrays.stream(SERVICES), java.util.stream.Stream.of("scanner"))
+                    .toList()) {
                 for (var tag : List.of(OLD, NEW)) {
                     new ProcessBuilder(cli, "rmi", "--force", "asf/" + service + ":" + tag).start().waitFor();
                 }
@@ -199,6 +203,11 @@ class UpgradeIT {
         var items = IntStream.range(0, 6).mapToObj(number -> submit("Upgrade under load " + number)).toList();
         await().atMost(Duration.ofSeconds(60)).until(() -> !callsFor("Upgrade under load").isEmpty());
 
+        // The new release brings its workflow, which the control plane reads when it starts again.
+        Files.copy(
+                ROOT.resolve("config/workflows/simple-1.2.0.yaml"),
+                install.resolve("config/workflows/simple-1.2.0.yaml"));
+
         var upgrade = CompletableFuture.supplyAsync(() -> {
             try {
                 return run(install, Map.of("COMPOSE_PROJECT_NAME", project,
@@ -215,7 +224,15 @@ class UpgradeIT {
         for (var service : SERVICES) {
             assertThat(images(service)).as(service).allSatisfy(image -> assertThat(image).endsWith(":" + NEW));
         }
+        // Two runs each: what started with simple@1.1.0 finishes without a check or a review.
         assertThat(attempts(items)).hasSize(2 * items.size()).containsOnly("1");
+
+        var checked = submit("Checked after the upgrade");
+        awaitDone(checked, Duration.ofMinutes(8));
+        assertThat(attempts(List.of(checked))).hasSize(4);
+        assertThat(api.get().uri("/work-items/{id}/verifications", checked).retrieve().body(JsonNode.class))
+                .hasSize(3)
+                .allSatisfy(verification -> assertThat(verification.path("status").asString()).isEqualTo("PASSED"));
         assertThat(sandboxes()).isEmpty();
         assertSeparation();
     }

@@ -120,7 +120,9 @@ class ObservabilityIT {
 
     private void verifyTraces(Factory factory, OtlpReceiver collector, String workItem) throws Exception {
         var runs = runs(factory);
-        assertThat(runs).hasSize(2);
+        var roles = roles(factory);
+        // The Coder, the Tester, the Reviewer and the Security agent.
+        assertThat(runs).hasSize(4);
         assertThat(runs.values()).contains(2);
         var services = Set.of(
                 "asf-control-plane",
@@ -137,7 +139,11 @@ class ObservabilityIT {
                         .filter(span -> run.toString().equals(span.attributes().get("asf.run.id")))
                         .toList();
                 assertThat(ofRun).extracting(OtlpReceiver.Span::traceId).containsOnly(trace);
-                assertThat(ofRun).extracting(OtlpReceiver.Span::service).containsAll(services);
+                // The Reviewer and the Security agent call no tool, so their runs never reach the sandbox.
+                var expected = roles.get(run).equals("coder") || roles.get(run).equals("tester")
+                        ? services
+                        : Set.of("asf-control-plane", "asf-llm-gateway", "asf-agent-worker");
+                assertThat(ofRun).extracting(OtlpReceiver.Span::service).containsAll(expected);
                 // Every span in the trace, also those of HTTP requests, names the work item.
                 assertThat(spans)
                         .filteredOn(span -> span.traceId().equals(trace))
@@ -162,6 +168,19 @@ class ObservabilityIT {
                             .map(run -> RunTrace.traceId(new RunId(run)))
                             .toList());
         });
+    }
+
+    /** The role of each run. */
+    private static Map<UUID, String> roles(Factory factory) throws Exception {
+        var roles = new LinkedHashMap<UUID, String>();
+        try (var database = factory.database();
+                var rows = database.createStatement()
+                        .executeQuery("select id, agent_role from agent_execution.run")) {
+            while (rows.next()) {
+                roles.put(rows.getObject(1, UUID.class), rows.getString(2));
+            }
+        }
+        return roles;
     }
 
     /** Each run with its number of attempts. */

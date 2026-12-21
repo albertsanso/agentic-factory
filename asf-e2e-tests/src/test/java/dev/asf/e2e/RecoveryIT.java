@@ -215,7 +215,7 @@ class RecoveryIT {
                         .until(() -> workItems(http, Map.of(id, "")).get(id), RecoveryIT::ended);
                 assertThat(item.path("status").asString()).isEqualTo("DONE");
                 assertThat(query(factory, "select stage from agent_execution.run order by requested_at"))
-                        .containsExactly("implement", "test");
+                        .containsExactly("implement", "test", "review", "security");
                 assertThat(query(factory, "select id::text from governance.gate")).hasSize(1);
                 assertThat(query(factory, "select approver from governance.gate_decision")).hasSize(1);
                 assertThat(query(factory, "select workflow_uuid from dbos.workflow_status where name = 'gateDecided'"))

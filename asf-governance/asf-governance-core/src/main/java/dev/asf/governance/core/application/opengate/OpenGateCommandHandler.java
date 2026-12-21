@@ -7,6 +7,7 @@ import dev.asf.governance.core.domain.model.Evidence;
 import dev.asf.governance.core.domain.model.Gate;
 import dev.asf.governance.core.domain.port.GateRepository;
 import dev.asf.governance.core.domain.port.RiskAssessmentRepository;
+import dev.asf.quality.api.VerificationRecords;
 import dev.asf.workmanagement.api.WorkItemApi;
 import java.time.Clock;
 import org.albertsanso.commons.command.DomainCommandHandler;
@@ -19,6 +20,7 @@ public class OpenGateCommandHandler extends DomainCommandHandler<OpenGateCommand
     private final RiskAssessmentRepository assessments;
     private final StageResults results;
     private final WorkItemApi workItems;
+    private final VerificationRecords verifications;
     private final Clock clock;
 
     public OpenGateCommandHandler(
@@ -26,11 +28,13 @@ public class OpenGateCommandHandler extends DomainCommandHandler<OpenGateCommand
             RiskAssessmentRepository assessments,
             StageResults results,
             WorkItemApi workItems,
+            VerificationRecords verifications,
             Clock clock) {
         this.gates = gates;
         this.assessments = assessments;
         this.results = results;
         this.workItems = workItems;
+        this.verifications = verifications;
         this.clock = clock;
     }
 
@@ -49,7 +53,8 @@ public class OpenGateCommandHandler extends DomainCommandHandler<OpenGateCommand
                     command.roles(),
                     // Without any collected change there is still a digest to name in a decision.
                     collected.changes().orElse(new CodeChange("", Patch.of(new byte[0]))).digest(),
-                    Evidence.of(assessment.risk(), collected.reports()),
+                    Evidence.of(
+                            assessment.risk(), collected.reports(), verifications.latest(command.workItemId())),
                     clock.instant()));
         }
         return DomainCommandResponse.successResponse(command.gateId());

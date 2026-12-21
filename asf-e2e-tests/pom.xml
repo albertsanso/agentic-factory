@@ -15,6 +15,7 @@
     <asf.exclude.recovery>**/RecoveryIT.java</asf.exclude.recovery>
     <asf.exclude.smoke>**/*SmokeIT.java</asf.exclude.smoke>
     <asf.exclude.upgrade>**/UpgradeIT.java</asf.exclude.upgrade>
+    <asf.exclude.scanner>**/ScannerIT.java</asf.exclude.scanner>
     <!-- CI sets it to **/*IT.java in the job that tests everything else (build.yml). -->
     <asf.exclude.e2e>none</asf.exclude.e2e>
   </properties>
@@ -50,6 +51,12 @@
     <dependency>
       <groupId>dev.asf</groupId>
       <artifactId>asf-execution-egress-proxy</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <!-- ScannerIT puts its jar into the image of the scanners. -->
+    <dependency>
+      <groupId>dev.asf</groupId>
+      <artifactId>asf-quality-scanner</artifactId>
       <scope>test</scope>
     </dependency>
     <!-- Signs the calls that tests make in the place of a process. -->
@@ -105,6 +112,7 @@
                 <exclude>${asf.exclude.recovery}</exclude>
                 <exclude>${asf.exclude.smoke}</exclude>
                 <exclude>${asf.exclude.upgrade}</exclude>
+                <exclude>${asf.exclude.scanner}</exclude>
                 <exclude>${asf.exclude.e2e}</exclude>
               </excludes>
               <systemPropertyVariables>
@@ -130,6 +138,13 @@
       <id>upgrade</id>
       <properties>
         <asf.exclude.upgrade>none</asf.exclude.upgrade>
+      </properties>
+    </profile>
+    <!-- Builds the image of the scanners, which downloads tools and vulnerability data: nightly. -->
+    <profile>
+      <id>scanner</id>
+      <properties>
+        <asf.exclude.scanner>none</asf.exclude.scanner>
       </properties>
     </profile>
     <!-- Calls the real Claude API, which costs money: only by hand, never in CI. -->

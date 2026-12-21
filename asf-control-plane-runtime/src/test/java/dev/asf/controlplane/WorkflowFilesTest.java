@@ -4,6 +4,7 @@ import dev.asf.platform.kernel.RiskTier;
 import dev.asf.platform.kernel.WorkflowRef;
 import dev.asf.projectworkflow.core.DeclaredWorkflow;
 import dev.asf.projectworkflow.core.InvalidWorkflowException;
+import dev.asf.projectworkflow.core.domain.model.Exit;
 import dev.asf.projectworkflow.core.domain.model.Gate;
 import dev.asf.projectworkflow.core.domain.model.Rework;
 import dev.asf.projectworkflow.core.domain.model.Stage;
@@ -75,7 +76,7 @@ class WorkflowFilesTest {
             assertThat(shipped)
                     .contains(new DeclaredWorkflow("simple-1.0.0.yaml", "simple", "1.0.0", stored))
                     .extracting(DeclaredWorkflow::version)
-                    .containsExactly("1.0.0", "1.1.0");
+                    .containsExactly("1.0.0", "1.1.0", "1.2.0");
         }
     }
 
@@ -127,6 +128,30 @@ class WorkflowFilesTest {
         assertRefused(
                 GATED.replace("approvers:\n        code-owner: 2\n        security: 3", "approvers: [code-owner]"),
                 "'approvers' must be a list of keys and values");
+    }
+
+    private static final String CHECKED = VALID + """
+                exit:
+                  checks: [secrets, tests]
+                  fail-on: high
+                  min-coverage: 80
+            """;
+
+    @Test
+    void readsExitCriteria() throws IOException {
+        Files.writeString(directory.resolve("a.yaml"), CHECKED);
+
+        assertThat(WorkflowFiles.read(directory).getFirst().stages().getLast().exit())
+                .isEqualTo(new Exit(List.of("secrets", "tests"), "high", 80));
+    }
+
+    @Test
+    void refusesMalformedExitCriteria() {
+        assertRefused(CHECKED.replace("fail-on: high", "fail-at: high"), "a.yaml: Stage 'test': 'exit': unknown setting 'fail-at'");
+        assertRefused(CHECKED.replace("      fail-on: high\n", ""), "a.yaml: Stage 'test': 'exit': 'fail-on' is missing");
+        assertRefused(CHECKED.replace("min-coverage: 80", "min-coverage: most"), "a.yaml: Stage 'test': 'min-coverage' must be a whole number");
+        assertRefused(CHECKED.replace("[secrets, tests]", "secrets"), "a.yaml: Stage 'test': 'checks' must be a list");
+        assertRefused(CHECKED.replace("[secrets, tests]", "[1]"), "a.yaml: Stage 'test': a check must be a text");
     }
 
     @Test

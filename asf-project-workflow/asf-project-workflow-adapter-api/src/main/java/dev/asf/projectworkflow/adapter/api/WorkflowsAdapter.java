@@ -1,5 +1,7 @@
 package dev.asf.projectworkflow.adapter.api;
 
+import dev.asf.platform.kernel.QualityCheck;
+import dev.asf.platform.kernel.Severity;
 import dev.asf.platform.kernel.WorkflowRef;
 import dev.asf.projectworkflow.api.CompiledWorkflow;
 import dev.asf.projectworkflow.api.Workflows;
@@ -7,6 +9,7 @@ import dev.asf.projectworkflow.core.application.findcurrentworkflow.FindCurrentW
 import dev.asf.projectworkflow.core.application.findworkflow.FindWorkflowQuery;
 import dev.asf.projectworkflow.core.domain.model.WorkflowDefinition;
 import java.util.Optional;
+import java.util.stream.Collectors;
 import org.albertsanso.commons.query.DomainQueryResponse;
 import org.albertsanso.commons.query.QueryBus;
 
@@ -51,7 +54,15 @@ public class WorkflowsAdapter implements Workflows {
                                         ? null
                                         : new CompiledWorkflow.Gate(
                                                 stage.gate().returnTo(),
-                                                stage.gate().approvers())))
+                                                stage.gate().approvers()),
+                                stage.exit() == null
+                                        ? null
+                                        : new CompiledWorkflow.Exit(
+                                                stage.exit().checks().stream()
+                                                        .map(check -> QualityCheck.of(check).orElseThrow())
+                                                        .collect(Collectors.toUnmodifiableSet()),
+                                                Severity.of(stage.exit().failOn()).orElseThrow(),
+                                                stage.exit().minCoverage())))
                         .toList());
     }
 }

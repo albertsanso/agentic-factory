@@ -82,6 +82,7 @@ class SecurityConfiguration {
                         "/work-items/*/risk",
                         "/work-items/*/pull-request",
                         "/work-items/*/gates",
+                        "/work-items/*/verifications",
                         "/gates",
                         "/gates/*")
                 .hasAnyAuthority(requester, operator, auditor)
@@ -100,7 +101,9 @@ class SecurityConfiguration {
                         "/work-items/*/retry",
                         "/work-items/*/cancel",
                         "/work-items/*/pause",
-                        "/work-items/*/resume")
+                        "/work-items/*/resume",
+                        // Who may accept a finding is up to quality, which asks for the approver roles.
+                        "/work-items/*/accepted-findings")
                 .hasAnyAuthority(requester, operator)
                 // Who may decide which gate is up to governance, which asks for the approver roles.
                 .requestMatchers(HttpMethod.POST, "/gates/*/approve", "/gates/*/request-changes")

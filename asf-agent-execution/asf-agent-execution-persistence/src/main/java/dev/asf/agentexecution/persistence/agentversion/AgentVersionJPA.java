@@ -30,6 +30,9 @@ class AgentVersionJPA implements Persistable<AgentVersionKey> {
     @Column(name = "content_hash", nullable = false)
     String contentHash;
 
+    @Column(name = "changes", nullable = false)
+    String changes;
+
     @Override
     public AgentVersionKey getId() {
         return key;

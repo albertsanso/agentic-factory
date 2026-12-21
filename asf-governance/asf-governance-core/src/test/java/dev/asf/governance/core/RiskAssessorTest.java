@@ -4,7 +4,7 @@ import dev.asf.platform.kernel.Patch;
 import dev.asf.agentexecution.api.CodeChange;
 import dev.asf.agentexecution.api.RiskClaim;
 import dev.asf.governance.core.domain.model.LargeChange;
-import dev.asf.governance.core.domain.model.PathPattern;
+import dev.asf.platform.kernel.PathPattern;
 import dev.asf.governance.core.domain.model.Risk;
 import dev.asf.governance.core.domain.model.RiskReason;
 import dev.asf.governance.core.domain.model.RiskRule;
