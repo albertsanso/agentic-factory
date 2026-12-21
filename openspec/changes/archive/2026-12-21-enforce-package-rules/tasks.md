@@ -27,4 +27,4 @@ Each task adds, for each of its rules, a class in the test sources that breaks i
 ## 4. Integration
 
 - [x] 4.1 Run `./mvnw clean verify -DskipITs` and verify that it passes and that the reports show the architecture tests
-- [ ] 4.2 Check in the CI run of the pull request that the job `modules` ran the architecture tests, and note how long they took
+- [x] 4.2 Check in the CI run of the pull request that the job `modules` ran the architecture tests, and note how long they took. Done in run 50834529152: the module's 63 tests ran and passed; its step took 6.3 s of the 7 minutes of `modules`
