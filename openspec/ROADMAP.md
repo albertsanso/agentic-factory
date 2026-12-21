@@ -8,11 +8,10 @@ Phases are those of the [technical overview](../docs/requirements/initial/techni
 
 | Change | Unblocks | Waits for |
 | --- | --- | --- |
-| [add-review-agents](changes/add-review-agents/proposal.md) | 3 | nothing |
 | [evaluate-agents](changes/evaluate-agents/proposal.md) | 3 | nothing |
 | [connect-external-mcp-tools](changes/connect-external-mcp-tools/proposal.md) | 1 | nothing |
 | [isolate-sandboxes-with-microvms](changes/isolate-sandboxes-with-microvms/proposal.md) | 1 | nothing |
-| [assist-on-pull-requests](changes/assist-on-pull-requests/proposal.md) | 0 | `add-review-agents` |
+| [assist-on-pull-requests](changes/assist-on-pull-requests/proposal.md) | 0 | nothing |
 | [build-context-packs](changes/build-context-packs/proposal.md) | 0 | nothing |
 | [provide-preview-environments](changes/provide-preview-environments/proposal.md) | 0 | `isolate-sandboxes-with-microvms` |
 | [replicate-control-plane](changes/replicate-control-plane/proposal.md) | 0 | nothing |
@@ -40,6 +39,6 @@ Phases are those of the [technical overview](../docs/requirements/initial/techni
 
 | Change | Unblocks | Waits for |
 | --- | --- | --- |
-| [merge-low-risk-changes](changes/merge-low-risk-changes/proposal.md) | 0 | `evaluate-agents`, `add-review-agents` |
-| [modernise-legacy-code](changes/modernise-legacy-code/proposal.md) | 0 | `run-tasks-in-parallel`, `add-review-agents` |
+| [merge-low-risk-changes](changes/merge-low-risk-changes/proposal.md) | 0 | `evaluate-agents` |
+| [modernise-legacy-code](changes/modernise-legacy-code/proposal.md) | 0 | `run-tasks-in-parallel` |
 | [respond-to-incidents](changes/respond-to-incidents/proposal.md) | 0 | `connect-external-mcp-tools`, `add-chat-notifications` |
