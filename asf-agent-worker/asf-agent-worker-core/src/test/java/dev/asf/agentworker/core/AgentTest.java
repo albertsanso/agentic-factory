@@ -30,6 +30,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AgentTest {
 
+    private static final String DONE = """
+            {"outcome": "done", "summary": "s", "output": "o"}""";
+
     private final Deque<Completion> answers = new ArrayDeque<>();
     private final List<CompletionRequest> requests = new ArrayList<>();
 
@@ -343,6 +346,77 @@ class AgentTest {
                 {"outcome": "blocked", "summary": "The task contradicts the code"}"""));
 
         assertEquals(new RunResult.Failed("The task contradicts the code"), perform(typed()));
+    }
+
+    @Test
+    void appendsASummaryAndTheSamePromptAndKeepsAllEarlierTurns() {
+        answers.add(toolCalls("t1"));
+        answers.add(compacted("first"));
+        answers.add(toolCalls("t2"));
+        answers.add(compacted("second"));
+        answers.add(completed(DONE));
+
+        assertInstanceOf(RunResult.Succeeded.class, perform(run("tester"), 5));
+
+        var before = requests.get(1).conversation();
+        var after = requests.get(2).conversation();
+        var prompt = before.getFirst();
+        assertEquals(before, after.subList(0, before.size()));
+        assertEquals(List.of(Turn.assistant("first"), prompt), after.subList(before.size(), after.size()));
+        var twice = requests.get(4).conversation();
+        assertEquals(requests.get(3).conversation(), twice.subList(0, twice.size() - 2));
+        assertEquals(List.of(Turn.assistant("second"), prompt), twice.subList(twice.size() - 2, twice.size()));
+        requests.forEach(request -> assertEquals(true, request.mayCompact()));
+    }
+
+    @Test
+    void asksForNoSummaryInTheTenCallsAfterAFailedOne() {
+        answers.add(new Completion("", List.of(), "no summary", Completion.Outcome.NOT_COMPACTED, "m", 1, 1));
+        for (int i = 0; i < 11; i++) {
+            answers.add(toolCalls("t" + i));
+        }
+        answers.add(completed(DONE));
+
+        assertInstanceOf(RunResult.Succeeded.class, perform(run("tester"), 13));
+
+        assertEquals(requests.get(0).conversation(), requests.get(1).conversation());
+        assertEquals(
+                List.of(true, false, false, false, false, false, false, false, false, false, false, true, true),
+                requests.stream().map(CompletionRequest::mayCompact).toList());
+    }
+
+    @Test
+    void countsBothOutcomesAsModelCallsButNotAsUnusableAnswers() {
+        answers.add(compacted("summary"));
+        answers.add(new Completion("", List.of(), "{}", Completion.Outcome.NOT_COMPACTED, "m", 1, 1));
+        answers.add(completed("not json"));
+        answers.add(completed(DONE));
+
+        assertInstanceOf(RunResult.Succeeded.class, perform(run("tester"), 4));
+
+        answers.add(compacted("summary"));
+        answers.add(new Completion("", List.of(), "{}", Completion.Outcome.NOT_COMPACTED, "m", 1, 1));
+        assertEquals(new RunResult.Failed("Not finished after 2 model calls"), perform(run("tester"), 2));
+    }
+
+    private static Completion compacted(String turn) {
+        return new Completion("summary", List.of(), turn, Completion.Outcome.COMPACTED, "m", 1, 1);
+    }
+
+    /** As {@link #perform(ClaimedRun)}, with another limit of model calls. */
+    private RunResult perform(ClaimedRun run, int modelCalls) {
+        var limited = new Agent(
+                request -> {
+                    requests.add(request);
+                    return answers.remove();
+                },
+                toolbox,
+                new AgentLimits(modelCalls, 1, Duration.ofMillis(1)));
+        try {
+            return limited.perform(run);
+        } catch (InterruptedException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private static ClaimedRun typed() {

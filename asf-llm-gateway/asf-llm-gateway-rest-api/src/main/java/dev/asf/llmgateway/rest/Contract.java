@@ -24,7 +24,8 @@ final class Contract {
                         .map(tool -> new OfferedTool(tool.name(), tool.description(), tool.inputSchema()))
                         .toList(),
                 request.outputSchema(),
-                request.attempt());
+                request.attempt(),
+                Boolean.TRUE.equals(request.mayCompact()));
     }
 
     static Completion completion(ModelAnswer answer) {

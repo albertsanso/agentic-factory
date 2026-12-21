@@ -15,6 +15,7 @@ Spring Boot process, port 8081.
 - It signs its calls with the private key in `ASF_SERVICE_KEY_FILE` (`.asf/keys/llm-gateway.key`) and checks its callers with the public keys in `ASF_SERVICE_PUBLIC_KEYS_DIR` (`.asf/public-keys`, at least `agent-worker.pub`). Without them it does not start.
 - A new endpoint needs a rule in `SecurityConfiguration` and in the table of `SecurityConfigurationTest`.
 - Credentials come from the environment or an `ant auth login` profile. No other process may have them.
+- `ASF_LLM_COMPACT_AT_TOKENS` (`asf.llm.compact-at-tokens`, 150,000) is the size at which conversations are summarised (`COMPACTED`, or `NOT_COMPACTED` if no summary came); 0 turns it off, and other values below 50,000 stop the start (`CompactionThreshold`). Conversations are always sent in full.
 - Model and effort are those of the run's agent version, which the answer of the budget check names; `ASF_LLM_MAX_OUTPUT_TOKENS` sets the output limit.
 - `ASF_MODEL_PRICES_FILE` (`config/model-prices.yaml`) holds the prices; a call of a model without one has usage without a cost. The control plane reads the names in this file and publishes no agent version with another model, so change the form of the file together with `PricedModelsFile`.
 - Secrets are always redacted from what goes to Claude (`Redactor` of the core). `ASF_LLM_REDACT_PERSONAL_DATA`, a comma-separated list of `email`, `iban` and `payment-card`, adds personal data; it is empty by default, and an unknown kind stops the start with a message that names it.
@@ -28,4 +29,4 @@ Spring Boot process, port 8081.
 
 ## Tests
 
-`./mvnw test -pl asf-llm-gateway/asf-llm-gateway-runtime -am` (`ModelPricesTest`: the gateway starts with the price list of the repository, which prices the models of the shipped agents; `SecurityConfigurationTest`: who may call it; `IdentityTest`: no start without its key; `RedactionConfigurationTest`: personal data is off by default, an unknown kind stops the start).
+`./mvnw test -pl asf-llm-gateway/asf-llm-gateway-runtime -am` (`ModelPricesTest`: the gateway starts with the price list of the repository, which prices the models of the shipped agents; `SecurityConfigurationTest`: who may call it; `IdentityTest`: no start without its key; `RedactionConfigurationTest`: personal data is off by default, an unknown kind stops the start; `CompactionConfigurationTest`: the size at which conversations are summarised).

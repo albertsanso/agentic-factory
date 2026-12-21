@@ -12,7 +12,8 @@ import java.util.Map;
 
 /**
  * Builds what a model call said for the transcript of its attempt: the turns that are new since the last answer
- * of the model (the system prompt too, if no answer precedes them) and the answer, as JSON in a neutral form.
+ * of the model (the system prompt too, if no answer precedes them) and the answer, as JSON in a neutral form. A
+ * summary also says before which turn it replaces all turns for the model: the index at which the caller appends it.
  * Nothing here logs content.
  */
 public final class TranscriptContent {
@@ -39,7 +40,9 @@ public final class TranscriptContent {
         body.put("turns", request.conversation().subList(firstTurn, request.conversation().size()).stream()
                 .map(TranscriptContent::turn)
                 .toList());
-        body.put("answer", original == null ? null : answer(original, answer));
+        body.put(
+                "answer",
+                original == null ? null : answer(original, answer, request.conversation().size()));
         var json = new StringBuilder();
         Json.write(json, body);
         if (json.length() > MAX_BYTES / 4 && json.toString().getBytes(StandardCharsets.UTF_8).length > MAX_BYTES) {
@@ -85,12 +88,16 @@ public final class TranscriptContent {
         return turn;
     }
 
-    private static Map<String, Object> answer(ModelAnswer original, Redactor.AnswerCopy copy) {
+    private static Map<String, Object> answer(ModelAnswer original, Redactor.AnswerCopy copy, int index) {
         var answer = new LinkedHashMap<String, Object>();
         answer.put("model", original.model());
         answer.put("outcome", original.outcome().name());
         answer.put("reasoning", copy.reasoning());
-        answer.put("text", copy.text());
+        // A failed summary has no text worth keeping: what the model wrote instead of it was not used.
+        answer.put("text", original.outcome() == ModelAnswer.Outcome.NOT_COMPACTED ? null : copy.text());
+        if (original.outcome() == ModelAnswer.Outcome.COMPACTED) {
+            answer.put("replacesTurnsBefore", index);
+        }
         answer.put("toolCalls", copy.toolCalls().stream()
                 .map(call -> {
                     var item = new LinkedHashMap<String, Object>();

@@ -19,4 +19,6 @@ Request path (before the model call the conversation is redacted, see below): `H
 
 Before the call, `Redactor` replaces secrets (and the personal data that the operator switched on) in the prompts and tool results with placeholders; the real values go back only into the arguments of the tool calls of the answer. Detection is by format and best effort.
 
+A long conversation is shortened by a summary of Claude: the handler names a size (`asf.llm.compact-at-tokens`) for calls that say `mayCompact`, the answer is `COMPACTED` or, if no summary came, `NOT_COMPACTED`, and the worker goes on. **Conversations are always sent in full**: the API ignores what precedes the latest summary, and redaction and transcript positions need every turn.
+
 Planned but not present yet: `-persistence` (for the cache), OpenAI adapter; caching of answers.

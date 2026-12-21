@@ -73,7 +73,8 @@ public class Redactor {
             }
         }
         var redacted = new ModelRequest(
-                request.runId(), system, messages, request.tools(), request.outputSchema(), request.attempt());
+                request.runId(), system, messages, request.tools(), request.outputSchema(), request.attempt(),
+                request.mayCompact());
         return new Redacted(redacted, new Mapping(run.values), List.copyOf(redactions));
     }
 

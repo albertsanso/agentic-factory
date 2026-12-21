@@ -13,13 +13,15 @@ Sends a request to the model of its run, holds runs to their budgets, prices usa
 - `PriceList`: cost of a `TokenUsage`, not rounded
 - `UsageRecorder`: logs and prices each call and reports it from its own thread until the ledger takes it
 - `ModelProvider`: outbound port, one per vendor; in package `domain.port`
-- `ModelRoute`: model, effort, output limit
+- `ModelRoute`: model, effort, output limit, and the size at which to summarise (`compactAtTokens`, null unless the call allows it)
 
 ## Rules
 
 - Does not depend on `asf-llm-gateway-api`; the REST adapter translates. Keep `Message` as opaque and append-only as `Turn` there.
 - A new handler must be registered in `LlmGatewayApplication`.
 - The model and effort of a call are those of the agent version of its run, named by the budget check; only the output limit is gateway configuration. A run's version never changes, so the remembered route is never stale.
+- A call gets a size for summarising only if it says `mayCompact` and `asf.llm.compact-at-tokens` is above 0. The answer is then possibly `COMPACTED` or `NOT_COMPACTED`. Conversations are always sent in full: redaction numbers placeholders over all turns, so dropping one would change what they stand for.
+- The transcript of `COMPACTED` holds the redacted summary and `replacesTurnsBefore`, the position at which the caller appends it; `NOT_COMPACTED` has no text.
 - Only the control plane declares a budget used up. While usage of a run waits or the control plane cannot be reached, a call goes on only within the remembered rest, and otherwise fails as one to try again.
 - Recording usage never holds up or fails an answer. Calls wait in memory; a retry repeats the call ID.
 - A log line has tokens and cost, never content.

@@ -277,4 +277,34 @@ class RedactorTest {
         assertEquals(null, copy.reasoning());
         assertEquals("see [redacted:email:abcd1234-1]", copy.text());
     }
+
+    /** The gateway keeps no state: placeholders hold because the whole conversation is sent, summary and all. */
+    @Test
+    void placeholdersKeepTheirMeaningAcrossASummary() {
+        var task = user("use " + TOKEN);
+        var before = redactor.redact(request(RUN, "sys", task, assistant("{}"), tool("c1", "key=" + KEY)));
+        var tokenPlaceholder = text(before.request().conversation().getFirst()).substring("use ".length());
+        var keyPlaceholder = text(before.request().conversation().getLast()).substring("key=".length());
+        var later = "AKIA" + "ABCDEFGHIJKLMNOP";
+
+        // The summary and the prompt again, after all earlier turns.
+        var after = redactor.redact(request(
+                RUN,
+                "sys",
+                task,
+                assistant("{}"),
+                tool("c1", "key=" + KEY),
+                assistant("{\"summary\":\"the file holds " + keyPlaceholder + "\"}"),
+                task,
+                tool("c2", "key=" + later)));
+
+        // The placeholder of a turn that only precedes the summary is restored in a later tool call.
+        var call = after.mapping().restore(new RequestedTool("t1", "write_file", Map.of("content", keyPlaceholder)));
+        assertEquals(KEY, call.arguments().get("content"));
+        assertEquals("use " + tokenPlaceholder, text(after.request().conversation().get(4)));
+        var laterPlaceholder = text(after.request().conversation().getLast()).substring("key=".length());
+        assertFalse(laterPlaceholder.equals(keyPlaceholder));
+        assertFalse(laterPlaceholder.equals(tokenPlaceholder));
+        assertTrue(laterPlaceholder.endsWith("-3]"), laterPlaceholder);
+    }
 }

@@ -98,6 +98,11 @@ public class LlmGatewayApplication {
     }
 
     @Bean
+    CompactionThreshold compactionThreshold(@Value("${asf.llm.compact-at-tokens}") int tokens) {
+        return new CompactionThreshold(tokens);
+    }
+
+    @Bean
     CommandBus commandBus(
             AnthropicClient client,
             UsageRecorder usage,
@@ -105,10 +110,12 @@ public class LlmGatewayApplication {
             PriceList prices,
             Redactor redactor,
             Spans spans,
+            CompactionThreshold compaction,
             @Value("${asf.llm.max-output-tokens}") int maxOutputTokens) {
         return new SynchronousCommandBus(List.of(new CompleteConversationCommandHandler(
                 new TracedModelProvider(new AnthropicModelProvider(client), prices, spans),
                 maxOutputTokens,
+                compaction.tokens(),
                 usage,
                 new RunAllowance(budgets, usage),
                 redactor)));

@@ -17,6 +17,8 @@ asf:
   service-key-file: ${ASF_SERVICE_KEY_FILE:.asf/keys/llm-gateway.key}
   llm:
     max-output-tokens: ${ASF_LLM_MAX_OUTPUT_TOKENS:64000}
+    # Input tokens at which a conversation is replaced by a summary that the model writes; 0 turns that off.
+    compact-at-tokens: ${ASF_LLM_COMPACT_AT_TOKENS:150000}
     # Kinds of personal data to redact besides secrets, comma-separated: email, iban, payment-card. None by default.
     redact-personal-data: ${ASF_LLM_REDACT_PERSONAL_DATA:}
     prices-file: ${ASF_MODEL_PRICES_FILE:config/model-prices.yaml}

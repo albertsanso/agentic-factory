@@ -30,6 +30,8 @@ public class Agent {
     private static final Logger log = LoggerFactory.getLogger(Agent.class);
 
     private static final int MAX_UNUSABLE_ANSWERS = 2;
+    /** For how many calls no summary is asked for after one failed: each try is billed. */
+    private static final int CALLS_WITHOUT_COMPACTION = 10;
     private static final Duration MAX_TOOLS_DELAY = Duration.ofSeconds(30);
 
     private static final Map<String, Object> OUTPUT_SCHEMA = Map.of(
@@ -164,10 +166,19 @@ public class Agent {
         conversation.add(Turn.user(prompt(run)));
         int unusable = 0;
         String problem = null;
+        int withoutCompaction = 0;
         for (int call = 0; call < limits.modelCalls(); call++) {
-            var completion = complete(
-                    new CompletionRequest(
-                            run.runId(), system, List.copyOf(conversation), specs, outputSchema, run.attempt()));
+            var completion = complete(new CompletionRequest(
+                    run.runId(),
+                    system,
+                    List.copyOf(conversation),
+                    specs,
+                    outputSchema,
+                    run.attempt(),
+                    withoutCompaction == 0));
+            if (withoutCompaction > 0) {
+                withoutCompaction--;
+            }
             switch (completion.outcome()) {
                 case REFUSED -> {
                     return new RunResult.Failed("The model declined the task");
@@ -182,6 +193,18 @@ public class Agent {
                         outputs.add(tools.call(toolCall));
                     }
                     conversation.add(Turn.toolOutputs(outputs));
+                    continue;
+                }
+                // The summary takes the place of all turns for the model, the task included, so that is said again.
+                // The turns stay in the conversation: the gateway needs every one of them.
+                case COMPACTED -> {
+                    conversation.add(Turn.assistant(completion.turn()));
+                    conversation.add(Turn.user(prompt(run)));
+                    continue;
+                }
+                case NOT_COMPACTED -> {
+                    log.warn("Run {}: the model gave no summary of the conversation", run.runId());
+                    withoutCompaction = CALLS_WITHOUT_COMPACTION;
                     continue;
                 }
                 case TRUNCATED ->
