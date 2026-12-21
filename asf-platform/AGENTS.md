@@ -16,5 +16,3 @@ Shared kernel and technical libraries. Not a bounded context: it owns no domain 
 ## How it fits together
 
 Keep the kernel minimal: no entities, and no logic shared for convenience.
-
-Planned but not present yet: `asf-platform-test`.

@@ -1,5 +1,6 @@
 package dev.asf.knowledge.core.application.findstageartifacts;
 
+import dev.asf.knowledge.core.ArtifactDetails;
 import dev.asf.knowledge.core.StoredArtifact;
 import dev.asf.knowledge.core.domain.port.ArtifactContent;
 import dev.asf.knowledge.core.domain.port.ArtifactRepository;
@@ -21,7 +22,7 @@ public class FindStageArtifactsQueryHandler extends DomainQueryHandler<FindStage
     public DomainQueryResponse<List<StoredArtifact>> handle(FindStageArtifactsQuery query) {
         return DomainQueryResponse.sucessResponse(artifacts.latestPerStage(query.workItemId(), query.types()).stream()
                 .map(artifact -> new StoredArtifact(
-                        artifact, contents.get(artifact.sha256()).orElseThrow()))
+                        ArtifactDetails.of(artifact), contents.get(artifact.sha256()).orElseThrow()))
                 .toList());
     }
 }

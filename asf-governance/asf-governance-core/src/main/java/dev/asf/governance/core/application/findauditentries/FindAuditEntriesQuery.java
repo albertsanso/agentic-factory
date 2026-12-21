@@ -6,7 +6,7 @@ import java.util.UUID;
 import org.albertsanso.commons.query.DomainQuery;
 
 /**
- * Answers with a list of {@code StoredAuditEntry}, oldest first: those after {@code afterSeq} (all if null), of the
+ * Answers with a list of {@code AuditEntryDetails}, oldest first: those after {@code afterSeq} (all if null), of the
  * work item (of all if null), at most {@code limit} of them, and never more than {@link #MAX}.
  */
 public class FindAuditEntriesQuery extends DomainQuery {

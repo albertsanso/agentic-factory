@@ -1,12 +1,12 @@
 package dev.asf.knowledge.core.application.findartifactversions;
 
-import dev.asf.knowledge.core.domain.model.Artifact;
+import dev.asf.knowledge.core.ArtifactDetails;
 import dev.asf.knowledge.core.domain.port.ArtifactRepository;
 import java.util.List;
 import org.albertsanso.commons.query.DomainQueryHandler;
 import org.albertsanso.commons.query.DomainQueryResponse;
 
-public class FindArtifactVersionsQueryHandler extends DomainQueryHandler<FindArtifactVersionsQuery, List<Artifact>> {
+public class FindArtifactVersionsQueryHandler extends DomainQueryHandler<FindArtifactVersionsQuery, List<ArtifactDetails>> {
 
     private final ArtifactRepository artifacts;
 
@@ -15,8 +15,10 @@ public class FindArtifactVersionsQueryHandler extends DomainQueryHandler<FindArt
     }
 
     @Override
-    public DomainQueryResponse<List<Artifact>> handle(FindArtifactVersionsQuery query) {
+    public DomainQueryResponse<List<ArtifactDetails>> handle(FindArtifactVersionsQuery query) {
         return DomainQueryResponse.sucessResponse(
-                artifacts.versions(query.workItemId(), query.stage(), query.type()));
+                artifacts.versions(query.workItemId(), query.stage(), query.type()).stream()
+                        .map(ArtifactDetails::of)
+                        .toList());
     }
 }

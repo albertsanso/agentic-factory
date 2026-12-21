@@ -1,7 +1,8 @@
-package dev.asf.governance.core.application.findprovenance;
+package dev.asf.governance.core.application.findprovenancebycommit;
 
 import dev.asf.changedelivery.api.ChangeDeliveryApi;
 import dev.asf.governance.core.Provenance;
+import dev.asf.governance.core.ProvenanceComposer;
 import org.albertsanso.commons.query.DomainQueryHandler;
 import org.albertsanso.commons.query.DomainQueryResponse;
 
@@ -13,17 +14,18 @@ public class FindProvenanceByCommitQueryHandler
         extends DomainQueryHandler<FindProvenanceByCommitQuery, Provenance> {
 
     private final ChangeDeliveryApi delivery;
-    private final FindProvenanceQueryHandler provenance;
+    private final ProvenanceComposer composer;
 
-    public FindProvenanceByCommitQueryHandler(ChangeDeliveryApi delivery, FindProvenanceQueryHandler provenance) {
+    public FindProvenanceByCommitQueryHandler(ChangeDeliveryApi delivery, ProvenanceComposer composer) {
         this.delivery = delivery;
-        this.provenance = provenance;
+        this.composer = composer;
     }
 
     @Override
     public DomainQueryResponse<Provenance> handle(FindProvenanceByCommitQuery query) {
         return delivery.findByCommit(query.commit())
-                .map(workItemId -> provenance.handle(new FindProvenanceQuery(workItemId)))
+                .flatMap(composer::of)
+                .map(DomainQueryResponse::sucessResponse)
                 .orElseGet(() -> DomainQueryResponse.failResponse(null));
     }
 }

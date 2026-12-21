@@ -5,6 +5,7 @@ import dev.asf.knowledge.api.ArtifactRejectedException;
 import dev.asf.knowledge.api.ArtifactStore;
 import dev.asf.knowledge.api.NewArtifact;
 import dev.asf.knowledge.api.StoredArtifact;
+import dev.asf.knowledge.core.ArtifactDetails;
 import dev.asf.knowledge.core.InvalidArtifactException;
 import dev.asf.knowledge.core.application.findartifact.FindArtifactQuery;
 import dev.asf.knowledge.core.application.findartifactversions.FindArtifactVersionsQuery;
@@ -12,7 +13,6 @@ import dev.asf.knowledge.core.application.findlatestartifact.FindLatestArtifactQ
 import dev.asf.knowledge.core.application.findstageartifacts.FindStageArtifactsQuery;
 import dev.asf.knowledge.core.application.findworkitemartifacts.FindWorkItemArtifactsQuery;
 import dev.asf.knowledge.core.application.storeartifact.StoreArtifactCommand;
-import dev.asf.knowledge.core.domain.model.Artifact;
 import dev.asf.platform.kernel.WorkItemId;
 import java.util.List;
 import java.util.Optional;
@@ -48,7 +48,7 @@ public class ArtifactStoreAdapter implements ArtifactStore {
             if (!response.isSuccess()) {
                 throw new IllegalStateException("The artifact " + artifact.id() + " cannot be stored");
             }
-            return record((Artifact) response.getResponse());
+            return record((ArtifactDetails) response.getResponse());
         } catch (InvalidArtifactException e) {
             throw new ArtifactRejectedException(e.getMessage());
         }
@@ -92,7 +92,7 @@ public class ArtifactStoreAdapter implements ArtifactStore {
 
     @Override
     public List<ArtifactRecord> versions(WorkItemId workItemId, String stage, String type) {
-        DomainQueryResponse<List<Artifact>> response =
+        DomainQueryResponse<List<ArtifactDetails>> response =
                 queries.push(new FindArtifactVersionsQuery(workItemId, stage, type));
         return response.getResponse().stream().map(ArtifactStoreAdapter::record).toList();
     }
@@ -101,7 +101,7 @@ public class ArtifactStoreAdapter implements ArtifactStore {
         return new StoredArtifact(record(stored.artifact()), stored.content());
     }
 
-    private static ArtifactRecord record(Artifact artifact) {
+    private static ArtifactRecord record(ArtifactDetails artifact) {
         return new ArtifactRecord(
                 artifact.id(),
                 artifact.workItemId(),

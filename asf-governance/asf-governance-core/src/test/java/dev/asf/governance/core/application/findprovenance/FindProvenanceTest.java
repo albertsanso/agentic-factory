@@ -10,6 +10,7 @@ import dev.asf.changedelivery.api.ChangeDeliveryApi;
 import dev.asf.changedelivery.api.DeliveryStatus;
 import dev.asf.changedelivery.api.PullRequestView;
 import dev.asf.governance.core.Provenance;
+import dev.asf.governance.core.ProvenanceComposer;
 import dev.asf.governance.core.domain.model.ActorSource;
 import dev.asf.governance.core.domain.model.AuditEntry;
 import dev.asf.governance.core.domain.model.Decision;
@@ -173,8 +174,8 @@ class FindProvenanceTest {
 
     @Test
     void anUnknownWorkItemFails() {
-        var response = new FindProvenanceQueryHandler(
-                        workItems(false), history(), delivery(), assessments(), gateRepository(), journal())
+        var response = new FindProvenanceQueryHandler(new ProvenanceComposer(
+                        workItems(false), history(), delivery(), assessments(), gateRepository(), journal()))
                 .handle(new FindProvenanceQuery(ID));
 
         assertFalse(response.isSuccess());
@@ -239,8 +240,8 @@ class FindProvenanceTest {
     }
 
     private Provenance ask() {
-        return (Provenance) new FindProvenanceQueryHandler(
-                        workItems(true), history(), delivery(), assessments(), gateRepository(), journal())
+        return (Provenance) new FindProvenanceQueryHandler(new ProvenanceComposer(
+                        workItems(true), history(), delivery(), assessments(), gateRepository(), journal()))
                 .handle(new FindProvenanceQuery(ID))
                 .getResponse();
     }

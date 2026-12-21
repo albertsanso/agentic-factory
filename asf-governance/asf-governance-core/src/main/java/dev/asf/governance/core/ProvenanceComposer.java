@@ -1,0 +1,237 @@
+package dev.asf.governance.core;
+
+import dev.asf.agentexecution.api.RunHistory;
+import dev.asf.changedelivery.api.ChangeDeliveryApi;
+import dev.asf.changedelivery.api.DeliveryStatus;
+import dev.asf.governance.core.domain.model.Gate;
+import dev.asf.governance.core.domain.model.StoredAuditEntry;
+import dev.asf.governance.core.domain.port.AuditEntryRepository;
+import dev.asf.governance.core.domain.port.GateRepository;
+import dev.asf.governance.core.domain.port.RiskAssessmentRepository;
+import dev.asf.platform.kernel.WorkItemId;
+import dev.asf.workmanagement.api.WorkItemApi;
+import dev.asf.workmanagement.api.WorkItemView;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+
+/**
+ * Composes the provenance of a work item from the contexts that own the facts, and from the journal for what nobody
+ * else keeps. Nothing is copied: the same question later reads the records as they are then.
+ */
+public class ProvenanceComposer {
+
+    private static final String INTENT_RECEIVED = "IntentReceived";
+    private static final String MODEL_USAGE_RECORDED = "ModelUsageRecorded";
+    private static final String PULL_REQUEST_MERGED = "PullRequestMerged";
+    private static final int MAX_ACTIONS = 1000;
+
+    private final WorkItemApi workItems;
+    private final RunHistory history;
+    private final ChangeDeliveryApi delivery;
+    private final RiskAssessmentRepository assessments;
+    private final GateRepository gates;
+    private final AuditEntryRepository journal;
+
+    public ProvenanceComposer(
+            WorkItemApi workItems,
+            RunHistory history,
+            ChangeDeliveryApi delivery,
+            RiskAssessmentRepository assessments,
+            GateRepository gates,
+            AuditEntryRepository journal) {
+        this.workItems = workItems;
+        this.history = history;
+        this.delivery = delivery;
+        this.assessments = assessments;
+        this.gates = gates;
+        this.journal = journal;
+    }
+
+    /** Empty if there is no such work item. */
+    public Optional<Provenance> of(WorkItemId id) {
+        return workItems.find(id).map(workItem -> provenance(id, workItem));
+    }
+
+    private Provenance provenance(WorkItemId id, WorkItemView workItem) {
+        var entries = journal.ofWorkItem(id);
+        var hasJournal = entries.stream().anyMatch(entry -> INTENT_RECEIVED.equals(entry.entry().type()));
+        var hashes = hashes(entries);
+        var missing = new ArrayList<Provenance.Missing>();
+        if (!hasJournal) {
+            missing.add(new Provenance.Missing(
+                    "JOURNAL",
+                    "The work item started before the audit journal: what people did to it and the hashes of its "
+                            + "model calls from before are not recorded",
+                    null));
+        }
+
+        var runs = new ArrayList<Provenance.Run>();
+        for (var run : history.of(id)) {
+            var calls = new ArrayList<Provenance.ModelCall>();
+            for (var call : run.modelCalls()) {
+                var hash = hashes.get(call.callId());
+                calls.add(new Provenance.ModelCall(
+                        call.callId(),
+                        call.answeredAt(),
+                        call.models(),
+                        hash,
+                        call.contentStored(),
+                        hash != null && !call.contentStored()));
+                if (hasJournal && hash == null) {
+                    missing.add(new Provenance.Missing(
+                            "CONTENT_HASH",
+                            "The model call " + call.callId()
+                                    + " has no hash: its content was omitted or its attempt was not named",
+                            run.runId()));
+                }
+            }
+            var finished = "SUCCEEDED".equals(run.status()) || "DEFECTS_FOUND".equals(run.status());
+            if (finished && run.modelCalls().isEmpty()) {
+                missing.add(new Provenance.Missing(
+                        "MODEL_CALLS", "The run ended and recorded no model call", run.runId()));
+            }
+            if (finished && run.artifacts().isEmpty()) {
+                missing.add(new Provenance.Missing("ARTIFACT", "The run ended and stored no report", run.runId()));
+            }
+            runs.add(new Provenance.Run(
+                    run.runId(),
+                    run.stage(),
+                    run.agentRole(),
+                    run.agentVersion(),
+                    run.status(),
+                    run.attempts(),
+                    run.requestedAt(),
+                    calls,
+                    run.toolCalls().stream()
+                            .map(call -> new Provenance.ToolCall(
+                                    call.attempt(),
+                                    call.tool(),
+                                    call.admittedAt(),
+                                    call.decision(),
+                                    call.reason(),
+                                    call.outcome(),
+                                    call.argumentsSha256(),
+                                    call.resultSha256()))
+                            .toList(),
+                    run.artifacts().stream()
+                            .map(artifact -> new Provenance.Artifact(
+                                    artifact.id(),
+                                    artifact.type(),
+                                    artifact.version(),
+                                    artifact.attempt(),
+                                    artifact.sha256(),
+                                    artifact.size(),
+                                    artifact.createdAt()))
+                            .toList()));
+        }
+
+        var assessment = assessments.latest(id);
+        // Newest first.
+        var allGates = gates.findByWorkItem(id);
+        var pullRequest = delivery.find(id);
+        var merged = entries.stream()
+                .filter(entry -> PULL_REQUEST_MERGED.equals(entry.entry().type()))
+                .reduce((first, second) -> second);
+        var isMerged = pullRequest.map(view -> view.status() == DeliveryStatus.MERGED).orElse(false);
+        if (hasJournal && isMerged && merged.map(entry -> entry.entry().actor() == null).orElse(true)) {
+            missing.add(new Provenance.Missing(
+                    "MERGED_BY", "The platform did not say who merged the pull request", null));
+        }
+
+        return new Provenance(
+                id,
+                workItem.repository(),
+                workItem.description(),
+                workItem.requester(),
+                workItem.status().name(),
+                runs,
+                assessment
+                        .map(a -> new Provenance.Risk(a.tier().level(), a.runId(), a.assessedAt()))
+                        .orElse(null),
+                new Provenance.Approval(approval(assessment.isPresent(), allGates)),
+                allGates.stream()
+                        .sorted(Comparator.comparing(Gate::openedAt))
+                        .map(ProvenanceComposer::gate)
+                        .toList(),
+                entries.stream()
+                        .filter(entry -> entry.entry().actor() != null)
+                        .limit(MAX_ACTIONS)
+                        .map(ProvenanceComposer::action)
+                        .toList(),
+                pullRequest
+                        .map(view -> new Provenance.Delivery(
+                                view.status().name(),
+                                view.number(),
+                                view.url(),
+                                view.branch(),
+                                view.mergeCommit(),
+                                merged.map(entry -> entry.entry().actor()).orElse(null),
+                                merged.map(entry -> entry.entry().actorSource())
+                                        .map(Enum::name)
+                                        .orElse(null)))
+                        .orElse(null),
+                missing);
+    }
+
+    /** The hash of each model call, from the entries of {@code ModelUsageRecorded}; calls without one are left out. */
+    private static Map<UUID, String> hashes(List<StoredAuditEntry> entries) {
+        var hashes = new HashMap<UUID, String>();
+        for (var stored : entries) {
+            var entry = stored.entry();
+            if (MODEL_USAGE_RECORDED.equals(entry.type())) {
+                var call = entry.detail().get("callId");
+                var hash = entry.detail().get("contentSha256");
+                if (call != null && hash != null) {
+                    hashes.put(UUID.fromString(call), hash);
+                }
+            }
+        }
+        return hashes;
+    }
+
+    private static String approval(boolean assessed, List<Gate> newestFirst) {
+        if (!assessed) {
+            return "NONE_YET";
+        }
+        if (newestFirst.isEmpty()) {
+            return "NOT_NEEDED";
+        }
+        return switch (newestFirst.getFirst().status()) {
+            case OPEN -> "PENDING";
+            case APPROVED -> "APPROVED";
+            case CHANGES_REQUESTED -> "CHANGES_REQUESTED";
+            case WITHDRAWN -> "WITHDRAWN";
+        };
+    }
+
+    private static Provenance.Gate gate(Gate gate) {
+        return new Provenance.Gate(
+                gate.id(),
+                gate.stage(),
+                gate.tier().level(),
+                List.copyOf(gate.requiredRoles()),
+                gate.status().name(),
+                gate.openedAt(),
+                gate.decisions().stream()
+                        .map(decision -> new Provenance.Decision(
+                                decision.role(), decision.approver(), decision.approved(), decision.decidedAt()))
+                        .toList());
+    }
+
+    private static Provenance.Action action(StoredAuditEntry stored) {
+        var entry = stored.entry();
+        return new Provenance.Action(
+                stored.seq(),
+                entry.recordedAt(),
+                entry.type(),
+                entry.actor(),
+                entry.actorSource() == null ? null : entry.actorSource().name(),
+                entry.runId(),
+                entry.detail());
+    }
+}

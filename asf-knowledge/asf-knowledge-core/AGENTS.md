@@ -10,6 +10,7 @@ The `Artifact` aggregate, the schema check and the use cases of the store.
 - `ArtifactRepository`, `ArtifactContent`, `ArtifactTypeRepository`: outbound ports; in `domain.port`. `ArtifactRepository.add` writes the row, the content and the events in one transaction
 - `ArtifactSchemas`: validates JSON against a JSON Schema (draft 2020-12) with `com.networknt:json-schema-validator`, and tells whether a schema describes attributes (`x-content-media-type`) rather than content
 - `StoreArtifactCommand`, `PublishArtifactTypesCommand`, `FindArtifactQuery`, `FindLatestArtifactQuery`, `FindStageArtifactsQuery`, `FindArtifactVersionsQuery`, `FindArtifactTypeQuery`: the way in, each with its handler in its own `application.<use case>` package
+- `ArtifactDetails`: what readers get of an artifact, in place of the aggregate
 - `StoredArtifact`: an artifact with its content; `DeclaredArtifactType`: a type as its file declares it
 - `InvalidArtifactException`, `InvalidArtifactTypeException`
 

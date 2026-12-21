@@ -1,5 +1,6 @@
 package dev.asf.knowledge.core.application.findworkitemartifacts;
 
+import dev.asf.knowledge.core.ArtifactDetails;
 import dev.asf.knowledge.core.StoredArtifact;
 import dev.asf.knowledge.core.domain.port.ArtifactContent;
 import dev.asf.knowledge.core.domain.port.ArtifactRepository;
@@ -22,7 +23,7 @@ public class FindWorkItemArtifactsQueryHandler
     public DomainQueryResponse<List<StoredArtifact>> handle(FindWorkItemArtifactsQuery query) {
         return DomainQueryResponse.sucessResponse(artifacts.all(query.workItemId(), query.types()).stream()
                 .map(artifact -> new StoredArtifact(
-                        artifact, contents.get(artifact.sha256()).orElseThrow()))
+                        ArtifactDetails.of(artifact), contents.get(artifact.sha256()).orElseThrow()))
                 .toList());
     }
 }

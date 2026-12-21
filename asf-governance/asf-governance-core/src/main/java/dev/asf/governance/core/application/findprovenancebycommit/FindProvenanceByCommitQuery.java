@@ -1,4 +1,4 @@
-package dev.asf.governance.core.application.findprovenance;
+package dev.asf.governance.core.application.findprovenancebycommit;
 
 import java.time.ZonedDateTime;
 import java.util.UUID;
