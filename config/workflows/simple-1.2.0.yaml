@@ -1,0 +1,35 @@
+# The Coder implements, the Tester checks, the factory scans the change, and the Reviewer and the Security agent
+# review it without being able to change it. Defects and unmet criteria return the work to the Coder, at most three
+# times in all. The gate is after the last stage, so what is approved is what the work item ends with.
+workflow: simple
+version: 1.2.0
+stages:
+  - id: implement
+    agent: coder
+  - id: test
+    agent: tester
+    rework:
+      stage: implement
+      max-rounds: 3
+    exit:
+      checks: [secrets, code, dependencies, tests]
+      fail-on: high
+  - id: review
+    agent: reviewer
+    rework:
+      stage: implement
+      max-rounds: 3
+    exit:
+      fail-on: high
+  - id: security
+    agent: security
+    rework:
+      stage: implement
+      max-rounds: 3
+    exit:
+      fail-on: high
+    gate:
+      return-to: implement
+      approvers:
+        code-owner: 2
+        security: 3

@@ -7,9 +7,8 @@ The `Budget` and `Gate` aggregates, the risk assessment and their use cases.
 - `Budget`: aggregate root for the budgets of one work item (`BudgetAmounts`: for the work item and for each run) and the runs it announced as exceeded; in package `domain.model`
 - `BudgetExceededEvent`: recorded by `Budget`; in package `domain.event`
 - `BudgetRepository`: outbound port; it also publishes the events a budget recorded; in package `domain.port`
-- `RiskRules` with `RiskRule`, `PathPattern` and `LargeChange`; `RiskAssessment` with its `Risk`, `RiskReason` and `ChangedFile`; in package `domain.model`
-- `RiskAssessor`: computes the risk of a change and of an agent's claim by the rules
-- `PatchReader`: which files a patch touches. It reads the bytes as ISO 8859-1, one character each, so files in any encoding are readable; only paths are decoded, as UTF-8, and an unquoted path that is not makes the patch unreadable
+- `RiskRules` with `RiskRule` and `LargeChange`; `RiskAssessment` with its `Risk` and `RiskReason`; in package `domain.model`
+- `RiskAssessor`: computes the risk of a change and of an agent's claim by the rules, from the files that `PatchReader` of the kernel reads
 - `RiskAssessmentRepository`: outbound port; one assessment per run; in package `domain.port`
 - `AssessRiskCommand`, `FindRiskQuery`: the way in to assessments
 - `CheckBudgetCommand`, `SetBudgetCommand`, `FindBudgetQuery`: the way in, each with its handler in its own `application.<use case>` package
@@ -40,7 +39,7 @@ The `Budget` and `Gate` aggregates, the risk assessment and their use cases.
 
 ## Dependencies
 
-- Uses: `asf-platform-kernel`, `asf-agent-execution-api`, `asf-work-management-api`, `asf-change-delivery-api`, `commons-core`
+- Uses: `asf-platform-kernel`, `asf-quality-api` (the findings in the evidence of a gate), `asf-agent-execution-api`, `asf-work-management-api`, `asf-change-delivery-api`, `commons-core`
 - Used by: `asf-governance-persistence`, `asf-governance-rest-api`
 
 ## Tests

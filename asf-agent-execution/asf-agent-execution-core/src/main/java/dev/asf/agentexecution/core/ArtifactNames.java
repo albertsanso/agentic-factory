@@ -13,6 +13,12 @@ public final class ArtifactNames {
 
     public static final List<String> REPORTS = List.of(REPORT, LEGACY_REPORT);
 
+    /** What the factory found when it checked a stage itself; later runs read it like a report. */
+    public static final String CHECK_REPORT = "check-report";
+
+    /** All that a run is given of the work before it. */
+    public static final List<String> HISTORY = List.of(REPORT, LEGACY_REPORT, CHECK_REPORT);
+
     public static final String CHANGE_SET = "change-set";
     public static final String CHANGE_SET_VERSION = "2.0.0";
 

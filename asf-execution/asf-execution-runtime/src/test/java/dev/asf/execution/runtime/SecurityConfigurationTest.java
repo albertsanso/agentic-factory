@@ -37,11 +37,14 @@ class SecurityConfigurationTest {
 
     /** Who may do what, as the design of the authentication says. */
     private static final Map<String, Set<ServiceName>> ALLOWED = Map.ofEntries(
-            Map.entry("PUT /sandboxes/{runId}/{attempt}", Set.of(ServiceName.TOOL_GATEWAY)),
-            Map.entry("POST /sandboxes/{runId}/{attempt}/commands", Set.of(ServiceName.TOOL_GATEWAY)),
+            Map.entry("PUT /sandboxes/{runId}/{attempt}", Set.of(ServiceName.CONTROL_PLANE, ServiceName.TOOL_GATEWAY)),
+            Map.entry(
+                    "POST /sandboxes/{runId}/{attempt}/commands",
+                    Set.of(ServiceName.CONTROL_PLANE, ServiceName.TOOL_GATEWAY)),
             Map.entry("DELETE /sandboxes/{runId}/{attempt}", Set.of(ServiceName.CONTROL_PLANE, ServiceName.TOOL_GATEWAY)),
             Map.entry("GET /repositories", Set.of(ServiceName.CONTROL_PLANE)),
             Map.entry("GET /sandboxes/{runId}/{attempt}/changes", Set.of(ServiceName.CONTROL_PLANE)),
+            Map.entry("GET /sandboxes/{runId}/{attempt}/files", Set.of(ServiceName.CONTROL_PLANE)),
             Map.entry("POST /sandboxes/{runId}/{attempt}/egress", Set.of(ServiceName.CONTROL_PLANE)));
 
     private static final List<ServiceName> CALLERS = List.of(
@@ -114,6 +117,16 @@ class SecurityConfigurationTest {
             }
             assertThat(status(operation, null)).as("nobody " + operation).isEqualTo(401);
         });
+    }
+
+    @Test
+    void onlyTheControlPlaneCreatesASandboxThatIsNotForWork() {
+        var path = "PUT /sandboxes/{runId}/{attempt}?repository=demo&purpose=";
+        for (var purpose : List.of("SCAN", "scan", "other", "WORK&purpose=SCAN")) {
+            assertThat(status(path + purpose, ServiceName.TOOL_GATEWAY)).as(purpose).isEqualTo(403);
+        }
+        assertThat(status(path + "SCAN", ServiceName.CONTROL_PLANE)).isNotIn(401, 403);
+        assertThat(status(path + "WORK", ServiceName.TOOL_GATEWAY)).isNotIn(401, 403);
     }
 
     @Test

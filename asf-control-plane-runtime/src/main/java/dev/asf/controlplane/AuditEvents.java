@@ -21,6 +21,8 @@ import dev.asf.knowledge.api.ArtifactStored;
 import dev.asf.platform.kernel.DomainEvent;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.messaging.EventReplayed;
+import dev.asf.quality.api.FindingAccepted;
+import dev.asf.quality.api.StageVerified;
 import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.workmanagement.api.DeliveryRequested;
 import dev.asf.workmanagement.api.IntentReceived;
@@ -81,6 +83,11 @@ final class AuditEvents {
                 e, e.workItemId(), null, e.actor(), ActorSource.API,
                 "replayedEventId", e.replayedEventId(), "replayedType", e.replayedType()));
         map(TranscriptRead.class, e -> entry(e, e.workItemId(), e.runId(), e.actor(), ActorSource.API));
+        map(StageVerified.class, e -> entry(
+                e, e.workItemId(), e.runId(), null, null,
+                "verificationId", e.verificationId(), "stage", e.stage(), "verdict", e.verdict().name()));
+        map(FindingAccepted.class, e -> entry(
+                e, e.workItemId(), null, e.actor(), ActorSource.API, "fingerprint", e.fingerprint()));
         map(GateRequested.class, e -> entry(
                 e, e.workItemId(), null, null, null, "gateId", e.gateId(), "stage", e.stage()));
         map(GateDecided.class, e -> entry(

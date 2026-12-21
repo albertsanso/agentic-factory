@@ -47,6 +47,7 @@ class OutboxSettingsTest {
                                 "--asf.workflows-dir=../config/workflows",
                                 "--asf.agents-dir=../config/agents",
                                 "--asf.risk-file=../config/risk.yaml",
+                                "--asf.quality-file=../config/quality.yaml",
                                 "--asf.outbox." + setting + "=" + value))
                         .close())
                 .hasStackTraceContaining(message);

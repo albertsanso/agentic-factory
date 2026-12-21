@@ -72,7 +72,7 @@ class DeliveryIT {
         awaitDone(item, 60);
 
         var calls = callsFor("Add a health endpoint");
-        assertThat(calls).hasSize(6);
+        assertThat(calls).hasSize(8);
         var first = calls.getFirst();
         assertThat(first.path("system").asString()).contains("You are the Coder agent");
         assertThat(first.path("output_config").path("format").path("type").asString()).isEqualTo("json_schema");
@@ -88,7 +88,7 @@ class DeliveryIT {
         assertThat(conversation.path(6).toString()).contains("Exit code 0").contains("hello from 0").contains("A demo");
 
         // The Tester starts from a fresh sandbox that has the Coder's file.
-        var tester = calls.getLast();
+        var tester = calls.stream().filter(DeliveryIT::isTester).reduce((_, later) -> later).orElseThrow();
         assertThat(tester.path("system").asString()).contains("You are the Tester agent");
         assertThat(tester.path("messages").path(0).toString()).contains("report of the coder");
         assertThat(tester.path("messages").path(2).toString()).contains("hello from 0");
@@ -118,7 +118,7 @@ class DeliveryIT {
 
             awaitDone(item, 120);
 
-            assertThat(callsFor("Add a status endpoint behind a proxy")).hasSize(6);
+            assertThat(callsFor("Add a status endpoint behind a proxy")).hasSize(8);
         } finally {
             claude.delayMillis = 0;
         }
@@ -153,13 +153,13 @@ class DeliveryIT {
         awaitDone(item, 90);
 
         var calls = callsFor("Redaction intent");
-        assertThat(calls).hasSize(4);
+        assertThat(calls).hasSize(6);
         assertThat(calls).allSatisfy(call -> assertThat(call.toString()).doesNotContain(INVENTED_KEY));
         // The edit that quoted the placeholder found the line, and the file kept the key.
         var patch = http.get().uri("/work-items/{id}/changes", item).retrieve().body(String.class);
         assertThat(patch).contains("+REGION=eu").contains("AWS_ACCESS_KEY_ID=" + INVENTED_KEY);
         assertThat(patch).doesNotContain("[redacted:");
-        var coder = calls.stream().filter(call -> !isTester(call)).toList();
+        var coder = calls.stream().filter(call -> isCoder(call)).toList();
         assertThat(coder.getLast().path("messages").toString()).doesNotContain("old_text was not found");
         // The report keeps the placeholder.
         var report = coderReport(item);
@@ -170,11 +170,11 @@ class DeliveryIT {
         // The transcripts of both agents: no key, the prompts, the reasoning, the tool calls and the final answer.
         assertThat(coder.getFirst().path("thinking").path("display").asString()).isEqualTo("summarized");
         var runs = runsOf(item);
-        assertThat(runs.keySet()).containsExactly("coder", "tester");
+        assertThat(runs.keySet()).containsExactly("coder", "tester", "reviewer", "security");
         for (var run : runs.entrySet()) {
             var transcript = awaitTranscript(run.getValue());
             assertThat(transcript).doesNotContain(INVENTED_KEY).contains(FakeClaude.REASONING);
-            assertThat(transcript).contains("Redaction intent").contains("You are the " + (run.getKey().equals("coder") ? "Coder" : "Tester"));
+            assertThat(transcript).contains("Redaction intent").contains("You are the " + Character.toUpperCase(run.getKey().charAt(0)) + run.getKey().substring(1));
             assertThat(transcript).contains("\"outcome\":\"COMPLETED\"");
         }
         var coderTranscript = awaitTranscript(runs.get("coder"));
@@ -199,7 +199,7 @@ class DeliveryIT {
 
         awaitDone(item, 90);
 
-        var coder = callsFor("Compaction intent").stream().filter(call -> !isTester(call)).toList();
+        var coder = callsFor("Compaction intent").stream().filter(call -> isCoder(call)).toList();
         assertThat(coder).hasSize(4);
         // The call after the summary holds all earlier turns, the summary and the task again.
         var before = coder.get(1).path("messages").valueStream().toList();
@@ -215,7 +215,7 @@ class DeliveryIT {
         assertThat(patch).contains("AWS_ACCESS_KEY_ID=" + INVENTED_KEY);
 
         // The cost includes the summary: $4 and $20 per million tokens of input and output.
-        var usage = awaitCalls(item, 5);
+        var usage = awaitCalls(item, 7);
         var summary = new BigDecimal("0.000004").multiply(BigDecimal.valueOf(FakeClaude.SUMMARY_INPUT_TOKENS))
                 .add(new BigDecimal("0.00002").multiply(BigDecimal.valueOf(FakeClaude.SUMMARY_OUTPUT_TOKENS)));
         assertThat(usage.path("runs").path(0).path("costUsd").decimalValue())
@@ -246,7 +246,7 @@ class DeliveryIT {
 
         awaitDone(item, 60);
 
-        var coder = callsFor("Unsummarized intent").stream().filter(call -> !isTester(call)).toList();
+        var coder = callsFor("Unsummarized intent").stream().filter(call -> isCoder(call)).toList();
         assertThat(coder).hasSize(4);
         assertThat(coder.get(1).has("context_management")).isTrue();
         // Nothing was replaced, and the following calls do not ask again.
@@ -375,7 +375,7 @@ class DeliveryIT {
             held.complete(null);
             awaitDone(old, 120);
 
-            var coder = callsFor(work).stream().filter(call -> !isTester(call)).toList();
+            var coder = callsFor(work).stream().filter(call -> isCoder(call)).toList();
             // The rework round, in which the Coder reads the findings.
             assertThat(coder).anySatisfy(call -> assertThat(call.path("messages").toString())
                     .contains("defects_found"));
@@ -384,13 +384,13 @@ class DeliveryIT {
                 assertThat(call.path("system").asString()).doesNotContain("version two");
                 assertThat(tools(call)).contains("edit_file");
             });
-            assertThat(versions(old)).containsExactly("coder@1.1.0", "tester@1.1.0");
+            assertThat(versions(old)).containsExactly("coder@1.1.0", "reviewer@1.0.0", "security@1.0.0", "tester@1.1.0");
 
             var added = submit("Work for the second version");
             awaitDone(added, 120);
 
             var calls = callsFor("Work for the second version");
-            assertThat(calls.stream().filter(call -> !isTester(call))).isNotEmpty().allSatisfy(call -> {
+            assertThat(calls.stream().filter(call -> isCoder(call))).isNotEmpty().allSatisfy(call -> {
                 assertThat(call.path("model").asString()).isEqualTo("claude-opus-5");
                 assertThat(call.path("system").asString()).contains("version two");
                 assertThat(tools(call)).contains("write_file").doesNotContain("edit_file");
@@ -398,7 +398,7 @@ class DeliveryIT {
             assertThat(calls.stream().filter(DeliveryIT::isTester))
                     .isNotEmpty()
                     .allSatisfy(call -> assertThat(call.path("model").asString()).isEqualTo("claude-opus-5-5"));
-            assertThat(versions(added)).containsExactly("coder@2.0.0", "tester@1.0.0");
+            assertThat(versions(added)).containsExactly("coder@2.0.0", "reviewer@1.0.0", "security@1.0.0", "tester@1.0.0");
         } finally {
             held.complete(null);
             claude.gate = _ -> CompletableFuture.completedFuture(null);
@@ -429,16 +429,16 @@ class DeliveryIT {
             var after = submit("Work after the third version");
             awaitDone(after, 120);
 
-            assertThat(callsFor(work).stream().filter(call -> !isTester(call))).isNotEmpty().allSatisfy(call -> {
+            assertThat(callsFor(work).stream().filter(call -> isCoder(call))).isNotEmpty().allSatisfy(call -> {
                 assertThat(call.path("model").asString()).isEqualTo("claude-opus-5");
                 assertThat(call.path("system").asString()).contains("version three");
             });
-            assertThat(versions(item)).containsExactly("coder@3.0.0", "tester@1.1.0");
+            assertThat(versions(item)).containsExactly("coder@3.0.0", "reviewer@1.0.0", "security@1.0.0", "tester@1.1.0");
             assertThat(callsFor("Work after the third version")).isNotEmpty().allSatisfy(call -> {
                 assertThat(call.path("model").asString()).isEqualTo("claude-opus-5-5");
                 assertThat(call.path("system").asString()).doesNotContain("version three");
             });
-            assertThat(versions(after)).containsExactly("coder@1.1.0", "tester@1.1.0");
+            assertThat(versions(after)).containsExactly("coder@1.1.0", "reviewer@1.0.0", "security@1.0.0", "tester@1.1.0");
         } finally {
             held.complete(null);
             claude.gate = _ -> CompletableFuture.completedFuture(null);
@@ -451,7 +451,7 @@ class DeliveryIT {
             throws IOException {
         var shipped = Path.of(System.getProperty("asf.root"), "config/agents");
         var agents = Files.createTempDirectory(repositories, "agents-");
-        for (var role : List.of("coder", "tester")) {
+        for (var role : List.of("coder", "tester", "reviewer", "security")) {
             var folder = Files.createDirectories(agents.resolve(role).resolve("1.0.0"));
             for (var file : List.of("agent.yaml", "prompt.md")) {
                 Files.copy(shipped.resolve(role).resolve("1.0.0").resolve(file), folder.resolve(file));
@@ -462,6 +462,10 @@ class DeliveryIT {
         Files.writeString(added.resolve("agent.yaml"), settings.apply(Files.readString(first.resolve("agent.yaml"))));
         Files.writeString(added.resolve("prompt.md"), prompt.apply(Files.readString(first.resolve("prompt.md"))));
         return agents;
+    }
+
+    private static boolean isCoder(JsonNode call) {
+        return call.path("system").asString().contains("You are the Coder agent");
     }
 
     private static boolean isTester(JsonNode call) {
@@ -508,8 +512,8 @@ class DeliveryIT {
         }
 
         awaitDone(item, 120);
-        // The Coder had started, so losing the tools cost its run an attempt. The Tester needed one.
-        assertThat(attempts(List.of(item))).containsExactlyInAnyOrder(2, 1);
+        // The Coder had started, so losing the tools cost its run an attempt. The other runs needed one.
+        assertThat(attempts(List.of(item))).containsExactlyInAnyOrder(2, 1, 1, 1);
     }
 
     @Test
@@ -645,7 +649,7 @@ class DeliveryIT {
         assertThat(gate.path("tier").asInt()).isEqualTo(2);
         assertThat(roles(gate, "requiredRoles")).containsExactly("code-owner");
         awaitStatus(item, "AWAITING_APPROVAL", 10);
-        assertThat(callsFor("Change code that somebody must look at")).hasSize(6);
+        assertThat(callsFor("Change code that somebody must look at")).hasSize(8);
         factory.decide(gate, "code-owner", "approve", null);
         awaitStatus(item, "DONE", 30);
     }
@@ -687,10 +691,10 @@ class DeliveryIT {
                 .until(
                         () -> awaitGate(item),
                         gate -> !gate.path("id").asString().equals(first.path("id").asString()));
-        assertThat(attempts(List.of(item))).containsExactly(1, 1, 1, 1);
+        assertThat(attempts(List.of(item))).containsExactly(1, 1, 1, 1, 1, 1, 1, 1);
         var calls = callsFor("Greet the people who review");
-        assertThat(calls).hasSize(12);
-        assertThat(calls.subList(6, 12))
+        assertThat(calls).hasSize(16);
+        assertThat(calls.subList(8, 16))
                 .allSatisfy(call -> assertThat(call.path("messages").path(0).toString())
                         .contains("asked for this change", "Say goodbye as well"));
         assertThat(roles(second, "missingRoles")).containsExactly("code-owner");
@@ -734,9 +738,9 @@ class DeliveryIT {
 
         awaitDone(item, 90);
 
-        assertThat(attempts(List.of(item))).containsExactly(1, 1, 1, 1);
+        assertThat(attempts(List.of(item))).containsExactly(1, 1, 1, 1, 1, 1);
         var calls = callsFor("Rework intent: print the answer");
-        assertThat(calls).hasSize(9);
+        assertThat(calls).hasSize(11);
         // The second Coder reads the test of the Tester from its own sandbox.
         var secondCoder = calls.get(5);
         assertThat(secondCoder.path("system").asString()).contains("You are the Coder agent");
@@ -758,7 +762,12 @@ class DeliveryIT {
                         "report implement v2",
                         "change-set implement v2",
                         "report test v2",
-                        "change-set test v2");
+                        "change-set test v2",
+                        "check-report test v1",
+                        "report review v1",
+                        "check-report review v1",
+                        "report security v1",
+                        "check-report security v1");
     }
 
     @Test
@@ -801,15 +810,15 @@ class DeliveryIT {
         var report = awaitCalls(item, answered);
 
         // FakeClaude reports 10 input and 20 output tokens for every answer, of claude-opus-5-5.
-        assertThat(answered).isEqualTo(6);
-        assertThat(report.path("total").path("inputTokens").asLong()).isEqualTo(60);
-        assertThat(report.path("total").path("outputTokens").asLong()).isEqualTo(120);
-        assertThat(report.path("total").path("costUsd").decimalValue()).isEqualByComparingTo(cost(6));
+        assertThat(answered).isEqualTo(8);
+        assertThat(report.path("total").path("inputTokens").asLong()).isEqualTo(80);
+        assertThat(report.path("total").path("outputTokens").asLong()).isEqualTo(160);
+        assertThat(report.path("total").path("costUsd").decimalValue()).isEqualByComparingTo(cost(8));
         assertThat(report.path("total").path("costComplete").asBoolean()).isTrue();
         assertThat(report.path("runs").valueStream().map(run -> run.path("agentRole").asString()))
-                .containsExactly("coder", "tester");
+                .containsExactly("coder", "tester", "reviewer", "security");
         assertThat(report.path("runs").valueStream().map(run -> run.path("calls").asInt()))
-                .containsExactly(4, 2);
+                .containsExactly(4, 2, 1, 1);
         assertThat(report.path("runs").path(0).path("costUsd").decimalValue()).isEqualByComparingTo(cost(4));
         assertThat(report.path("runs").path(1).path("costUsd").decimalValue()).isEqualByComparingTo(cost(2));
     }
@@ -818,12 +827,12 @@ class DeliveryIT {
     void theGatewayAnswersWithinTheBudgetWithoutTheControlPlaneAndReportsTheUsageLater() throws Exception {
         var item = submit("Count after an outage");
         awaitDone(item, 60);
-        var runId = awaitCalls(item, 6).path("runs").path(1).path("runId").asString();
+        var runId = awaitCalls(item, 8).path("runs").path(1).path("runId").asString();
         // The run of the Tester cost two calls, so this leaves room for two and a half more.
         setBudget(item, "30", "0.002");
         // This check is what the gateway remembers of the run.
         assertThat(complete(runId).path("outcome").asString()).isEqualTo("TOOL_CALLS");
-        awaitCalls(item, 7);
+        awaitCalls(item, 9);
         var reached = claude.requests.size();
 
         factory.kill(Service.CONTROL_PLANE);
@@ -870,7 +879,7 @@ class DeliveryIT {
         setBudget(item, "1", "5");
         retry(item);
         awaitDone(item, 90);
-        assertThat(callsFor("Spend more than allowed")).hasSize(9);
+        assertThat(callsFor("Spend more than allowed")).hasSize(11);
     }
 
     @Test
@@ -954,7 +963,7 @@ class DeliveryIT {
         awaitDone(item, 60);
 
         var calls = callsFor("A clumsy agent");
-        assertThat(calls).hasSize(6);
+        assertThat(calls).hasSize(8);
         var messages = calls.get(2).path("messages");
         assertThat(messages.path(2).toString()).contains("\"is_error\":true").contains("new_text");
         assertThat(messages.path(4).toString()).contains("\"is_error\":true").contains("deploy");
@@ -1013,7 +1022,7 @@ class DeliveryIT {
         factory.start(Service.WORKER);
 
         awaitDone(item, 60);
-        assertThat(callsFor("Survive a killed worker")).hasSize(8);
+        assertThat(callsFor("Survive a killed worker")).hasSize(10);
         awaitSandboxes(before);
     }
 
@@ -1034,8 +1043,8 @@ class DeliveryIT {
         factory.start(Service.WORKER);
 
         awaitDone(item, 60);
-        assertThat(callsFor("Finish before stopping")).hasSize(6);
-        assertThat(attempts(List.of(item))).containsExactly(1, 1);
+        assertThat(callsFor("Finish before stopping")).hasSize(8);
+        assertThat(attempts(List.of(item))).containsExactly(1, 1, 1, 1);
     }
 
     @Test
@@ -1051,7 +1060,7 @@ class DeliveryIT {
         claude.slow = false;
 
         awaitDone(item, 60);
-        assertThat(callsFor("Survive a lost sandbox")).hasSize(8);
+        assertThat(callsFor("Survive a lost sandbox")).hasSize(10);
         awaitSandboxes(before);
     }
 
@@ -1078,7 +1087,7 @@ class DeliveryIT {
 
         // A worker may still be waiting up to 30 seconds before it tries the tool gateway again.
         items.forEach(item -> awaitDone(item, 120));
-        assertThat(attempts(items)).hasSize(2 * items.size()).containsOnly(1);
+        assertThat(attempts(items)).hasSize(4 * items.size()).containsOnly(1);
     }
 
     /** The attempt of every run of the work items. */

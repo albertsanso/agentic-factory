@@ -3,6 +3,7 @@ package dev.asf.controlplane;
 import dev.asf.projectworkflow.core.DeclaredWorkflow;
 import dev.asf.platform.kernel.RiskTier;
 import dev.asf.projectworkflow.core.InvalidWorkflowException;
+import dev.asf.projectworkflow.core.domain.model.Exit;
 import dev.asf.projectworkflow.core.domain.model.Gate;
 import dev.asf.projectworkflow.core.domain.model.Rework;
 import dev.asf.projectworkflow.core.domain.model.Stage;
@@ -63,7 +64,7 @@ final class WorkflowFiles {
         var content = mapping(value, numbered, "the stage");
         // By its ID where it has one, which says more than its position.
         var where = content.get("id") instanceof String id ? "%s: Stage '%s'".formatted(file, id) : numbered;
-        requireKeys(content, where, Set.of("id", "agent"), Set.of("rework", "gate"));
+        requireKeys(content, where, Set.of("id", "agent"), Set.of("rework", "gate", "exit"));
         Rework rework = null;
         if (content.containsKey("rework")) {
             var declared = mapping(content.get("rework"), where, "'rework'");
@@ -74,7 +75,30 @@ final class WorkflowFiles {
             rework = new Rework(text(declared, "stage", where), rounds);
         }
         var gate = content.containsKey("gate") ? gate(where, content.get("gate")) : null;
-        return new Stage(text(content, "id", where), text(content, "agent", where), rework, gate);
+        var exit = content.containsKey("exit") ? exit(where, content.get("exit")) : null;
+        return new Stage(text(content, "id", where), text(content, "agent", where), rework, gate, exit);
+    }
+
+    private static Exit exit(String where, Object value) {
+        var declared = mapping(value, where, "'exit'");
+        requireKeys(declared, where + ": 'exit'", Set.of("fail-on"), Set.of("checks", "min-coverage"));
+        var checks = new ArrayList<String>();
+        if (declared.containsKey("checks")) {
+            for (var check : list(declared.get("checks"), where, "'checks'")) {
+                if (!(check instanceof String name)) {
+                    throw new InvalidWorkflowException("%s: a check must be a text: %s".formatted(where, check));
+                }
+                checks.add(name);
+            }
+        }
+        Integer coverage = null;
+        if (declared.containsKey("min-coverage")) {
+            if (!(declared.get("min-coverage") instanceof Integer percent)) {
+                throw new InvalidWorkflowException(where + ": 'min-coverage' must be a whole number");
+            }
+            coverage = percent;
+        }
+        return new Exit(checks, text(declared, "fail-on", where), coverage);
     }
 
     private static Gate gate(String where, Object value) {

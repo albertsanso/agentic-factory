@@ -2,11 +2,12 @@ package dev.asf.governance.core;
 
 import dev.asf.agentexecution.api.CodeChange;
 import dev.asf.agentexecution.api.RiskClaim;
-import dev.asf.governance.core.domain.model.ChangedFile;
+import dev.asf.platform.kernel.ChangedFile;
 import dev.asf.governance.core.domain.model.Risk;
 import dev.asf.governance.core.domain.model.RiskReason;
 import dev.asf.governance.core.domain.model.RiskRule;
 import dev.asf.governance.core.domain.model.RiskRules;
+import dev.asf.platform.kernel.PatchReader;
 import dev.asf.platform.kernel.RiskTier;
 import java.util.ArrayList;
 import java.util.List;

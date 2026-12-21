@@ -44,7 +44,8 @@ import tools.jackson.databind.JsonNode;
         properties = {
             "asf.outbox.poll-interval=50ms",
             "asf.agents-dir=../config/agents",
-            "asf.risk-file=../config/risk.yaml"
+            "asf.risk-file=../config/risk.yaml",
+            "asf.quality-file=../config/quality.yaml"
         })
 @DirtiesContext
 class MetricsTest {

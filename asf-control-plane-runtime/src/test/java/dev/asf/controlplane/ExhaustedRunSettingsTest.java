@@ -44,6 +44,7 @@ class ExhaustedRunSettingsTest {
                                 "--asf.workflows-dir=../config/workflows",
                                 "--asf.agents-dir=../config/agents",
                                 "--asf.risk-file=../config/risk.yaml",
+                                "--asf.quality-file=../config/quality.yaml",
                                 "--asf.exhausted-runs.sweep-interval=" + value))
                         .close())
                 .hasStackTraceContaining(message);

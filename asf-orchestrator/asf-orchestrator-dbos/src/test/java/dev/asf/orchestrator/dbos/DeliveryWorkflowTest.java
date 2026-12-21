@@ -3,6 +3,12 @@ package dev.asf.orchestrator.dbos;
 import dev.asf.agentexecution.api.RunApi;
 import dev.asf.changedelivery.api.ChangeDeliveryApi;
 import dev.asf.governance.api.GateApi;
+import dev.asf.platform.kernel.QualityCheck;
+import dev.asf.platform.kernel.Severity;
+import dev.asf.projectworkflow.api.CompiledWorkflow.Exit;
+import dev.asf.quality.api.Criteria;
+import dev.asf.quality.api.VerificationApi;
+import java.util.Set;
 import dev.asf.platform.kernel.RiskTier;
 import dev.asf.orchestrator.core.application.chooseaction.ChooseActionQueryHandler;
 import dev.asf.orchestrator.core.application.composeinstructions.ComposeInstructionsQueryHandler;
@@ -60,6 +66,7 @@ class DeliveryWorkflowTest {
     private final Workflows workflows = mock(Workflows.class);
     private final GateApi gates = mock(GateApi.class);
     private final ChangeDeliveryApi changeDelivery = mock(ChangeDeliveryApi.class);
+    private final VerificationApi verifications = mock(VerificationApi.class);
     private final DeliveryWorkflow delivery = new DeliveryWorkflow(
             dbos,
             new SynchronousQueryBus(
@@ -68,7 +75,8 @@ class DeliveryWorkflowTest {
             runs,
             workflows,
             gates,
-            changeDelivery);
+            changeDelivery,
+            verifications);
 
     @BeforeEach
     void workflowOfTheWorkItem() {
@@ -466,6 +474,85 @@ class DeliveryWorkflowTest {
         delivery.deliveryFailed(EVENT.toString(), ID.toString(), TESTED.value().toString(), "App not installed");
 
         verify(workItems).block(ID, TESTED, "App not installed");
+    }
+
+    private static final CompiledWorkflow CHECKED = new CompiledWorkflow(
+            "simple",
+            "1.0.0",
+            List.of(
+                    new Stage("implement", "coder"),
+                    new Stage("test", "tester", new Rework("implement", 3), null,
+                            new Exit(Set.of(QualityCheck.SECRETS), Severity.HIGH, null))));
+
+    private static final Criteria CRITERIA = new Criteria(Set.of(QualityCheck.SECRETS), Severity.HIGH, null);
+
+    @Test
+    void requestsTheVerificationUnderTheEventIdAlsoWhenRepeated() {
+        checked(WorkItemStatus.IN_PROGRESS);
+
+        testSucceeded();
+        testSucceeded();
+
+        verify(verifications, times(2)).request(EVENT, ID, TESTED, "test", CRITERIA);
+        verify(verifications, never()).withdraw(any());
+        verify(workItems, never()).complete(any(), any());
+    }
+
+    @Test
+    void withdrawsTheVerificationWhenTheWorkItemWasCancelledInBetween() {
+        checked(WorkItemStatus.CANCELLED);
+
+        testSucceeded();
+
+        verify(verifications).withdraw(ID);
+    }
+
+    @Test
+    void aPassedVerificationGoesOn() {
+        checked(WorkItemStatus.IN_PROGRESS);
+
+        delivery.stageVerified(EVENT.toString(), ID.toString(), "test", TESTED.value().toString(), "PASSED", "met");
+
+        verify(changeDelivery).delivers(any());
+        verify(workItems).complete(ID, TESTED);
+    }
+
+    @Test
+    void aFailedVerificationReworksAndABrokenOneBlocks() {
+        checked(WorkItemStatus.IN_PROGRESS);
+        when(workItems.rework(ID, "implement", RUN, TESTED)).thenReturn(true);
+
+        delivery.stageVerified(EVENT.toString(), ID.toString(), "test", TESTED.value().toString(), "FAILED", "a secret");
+        delivery.stageVerified(EVENT.toString(), ID.toString(), "test", TESTED.value().toString(), "BROKEN", "no scanner");
+
+        verify(workItems).rework(ID, "implement", RUN, TESTED);
+        verify(runs).request(eq(RUN), any());
+        verify(workItems).block(eq(ID), eq(TESTED), contains("no scanner"));
+    }
+
+    /** As for a run: what the work item does not accept, such as during a pause, requests nothing. */
+    @Test
+    void aVerificationForAPausedWorkItemRequestsNoRun() {
+        checked(WorkItemStatus.PAUSED);
+        when(workItems.rework(ID, "implement", RUN, TESTED)).thenReturn(false);
+
+        delivery.stageVerified(EVENT.toString(), ID.toString(), "test", TESTED.value().toString(), "FAILED", "a secret");
+
+        verify(runs, never()).request(any(), any());
+    }
+
+    @Test
+    void cancellingWithdrawsTheVerification() {
+        delivery.cancelled(EVENT.toString(), ID.toString());
+
+        verify(verifications).withdraw(ID);
+    }
+
+    private void checked(WorkItemStatus status) {
+        when(workflows.find(SIMPLE.ref())).thenReturn(Optional.of(CHECKED));
+        var view = view(status);
+        when(workItems.find(ID)).thenReturn(view);
+        when(gates.assess(any(), any())).thenReturn(new RiskTier(1));
     }
 
     private void gated() {

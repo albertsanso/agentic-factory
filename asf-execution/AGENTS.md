@@ -19,3 +19,5 @@ Sandboxes: isolated containers with a checkout of a repository. The only process
 The repository is cloned on the host and copied in, so credentials never enter the sandbox. Work leaves only as a patch. A sandbox has no network, unless its repository lists hosts in `egress`: then its only way out is a proxy of its own (`asf-execution-egress-proxy`) that tunnels `CONNECT` to those hosts, never to private addresses, and records every request.
 
 Planned but not present yet: Kubernetes adapter, build runners, preview environments.
+
+A sandbox for a scan (`purpose` `SCAN`) runs the image of the scanners instead of that of the repository, and only the control plane can start one. The control plane also reads single files of a sandbox (`readFile`), for coverage reports.

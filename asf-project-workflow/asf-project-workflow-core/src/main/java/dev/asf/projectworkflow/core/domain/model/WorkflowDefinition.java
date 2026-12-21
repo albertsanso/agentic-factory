@@ -1,5 +1,7 @@
 package dev.asf.projectworkflow.core.domain.model;
 
+import dev.asf.platform.kernel.QualityCheck;
+import dev.asf.platform.kernel.Severity;
 import dev.asf.platform.kernel.WorkflowRef;
 import java.math.BigInteger;
 import java.util.Arrays;
@@ -60,6 +62,7 @@ public record WorkflowDefinition(WorkflowRef ref, List<Stage> stages) {
             throw new IllegalArgumentException("Stage '%s' needs an agent".formatted(stage.id()));
         }
         validateGate(stage, earlier);
+        validateExit(stage);
         var rework = stage.rework();
         if (rework == null) {
             return;
@@ -70,6 +73,32 @@ public record WorkflowDefinition(WorkflowRef ref, List<Stage> stages) {
         }
         if (rework.maxRounds() < 1) {
             throw new IllegalArgumentException("Stage '%s' needs at least one rework round".formatted(stage.id()));
+        }
+    }
+
+    private static void validateExit(Stage stage) {
+        var exit = stage.exit();
+        if (exit == null) {
+            return;
+        }
+        for (var check : exit.checks()) {
+            if (QualityCheck.of(check).isEmpty()) {
+                throw new IllegalArgumentException(
+                        "Stage '%s': there is no check '%s'".formatted(stage.id(), check));
+            }
+        }
+        if (Severity.of(exit.failOn()).isEmpty()) {
+            throw new IllegalArgumentException(
+                    "Stage '%s': 'fail-on' must be low, medium or high, not '%s'".formatted(stage.id(), exit.failOn()));
+        }
+        var coverage = exit.minCoverage();
+        if (coverage != null && (coverage < 0 || coverage > 100)) {
+            throw new IllegalArgumentException(
+                    "Stage '%s': 'min-coverage' must be a percentage from 0 to 100".formatted(stage.id()));
+        }
+        if (stage.rework() == null) {
+            throw new IllegalArgumentException(
+                    "Stage '%s': 'exit' needs 'rework', as unmet criteria must lead somewhere".formatted(stage.id()));
         }
     }
 

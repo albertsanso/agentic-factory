@@ -4,7 +4,7 @@ Workflow definitions: what makes one valid, and which versions are published.
 
 ## Contents
 
-- Package `domain.model`: `WorkflowDefinition`, `Stage`, `Rework`, `Gate` (values)
+- Package `domain.model`: `WorkflowDefinition`, `Stage`, `Rework`, `Gate`, `Exit` (values); `Exit` is validated: known checks and severity, a percentage, and a rework stage
 - `WorkflowCatalogue`: checks what the files declare (`DeclaredWorkflow`) against the known roles, and picks the current version; `InvalidWorkflowException` names file and stage
 - `PublishWorkflowsCommand`, `FindCurrentWorkflowQuery`, `FindWorkflowQuery` and their handlers, each pair in its own `application.<use case>` package
 - `WorkflowDefinitionRepository`: outbound port, in package `domain.port`

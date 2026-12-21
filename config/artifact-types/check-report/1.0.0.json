@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Check report",
+  "description": "What the factory found when it checked the exit criteria of a stage itself. No agent produces it.",
+  "type": "object",
+  "properties": {
+    "output": {"type": "string"},
+    "defectsFound": {"type": "boolean"},
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "severity": {"type": "string", "enum": ["low", "medium", "high"]},
+          "category": {"type": "string"},
+          "rule": {"type": "string"},
+          "path": {"type": "string"},
+          "line": {"type": "integer", "minimum": 0},
+          "problem": {"type": "string"},
+          "consequence": {"type": "string"},
+          "fingerprint": {"type": "string"},
+          "acceptedBy": {"type": "string"},
+          "acceptanceReason": {"type": "string"}
+        },
+        "required": ["severity", "category", "rule", "path", "line", "problem", "consequence", "fingerprint"],
+        "additionalProperties": false
+      }
+    },
+    "criteria": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {"type": "string"},
+          "required": {"type": "string"},
+          "measured": {"type": "string"},
+          "met": {"type": "boolean"}
+        },
+        "required": ["name", "required", "measured", "met"],
+        "additionalProperties": false
+      }
+    },
+    "vulnerabilityData": {"type": "string"}
+  },
+  "required": ["output", "defectsFound", "findings", "criteria"],
+  "additionalProperties": false
+}

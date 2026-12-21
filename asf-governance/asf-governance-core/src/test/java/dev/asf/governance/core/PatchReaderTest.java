@@ -1,8 +1,8 @@
 package dev.asf.governance.core;
 
 import dev.asf.platform.kernel.Patch;
-import dev.asf.governance.core.domain.model.ChangedFile;
-import dev.asf.governance.core.domain.model.PathPattern;
+import dev.asf.platform.kernel.PatchReader;
+import dev.asf.platform.kernel.PathPattern;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.List;
@@ -68,9 +68,9 @@ class PatchReaderTest {
         assertEquals(
                 List.of(
                         file("after.txt", false, 1, 0),
-                        new ChangedFile("gone.bin", true, true, true, 0, 0),
-                        new ChangedFile("image.bin", false, true, true, 0, 0),
-                        new ChangedFile("new.bin", false, true, true, 0, 0)),
+                        new Counts("gone.bin", true, true, true, 0, 0),
+                        new Counts("image.bin", false, true, true, 0, 0),
+                        new Counts("new.bin", false, true, true, 0, 0)),
                 read(repository.patch()));
     }
 
@@ -88,7 +88,7 @@ class PatchReaderTest {
         assertEquals(
                 List.of("a b/a b", "back\\slash.txt", "käse/日本.md", "say \"hello\".txt", "tab\there.txt",
                         "with space/a b/c.txt"),
-                read(repository.patch()).stream().map(ChangedFile::path).toList());
+                read(repository.patch()).stream().map(Counts::path).toList());
     }
 
     @Test
@@ -108,8 +108,8 @@ class PatchReaderTest {
 
         assertEquals(
                 List.of(
-                        new ChangedFile("becomes-link.txt", false, false, false, 1, 1),
-                        new ChangedFile("docs/link.md", false, false, false, 1, 0)),
+                        new Counts("becomes-link.txt", false, false, false, 1, 1),
+                        new Counts("docs/link.md", false, false, false, 1, 0)),
                 read(repository.patch()));
     }
 
@@ -128,7 +128,7 @@ class PatchReaderTest {
         repository.write("latin1.txt", "caf\u00e9\nna\u00efve\n".getBytes(StandardCharsets.ISO_8859_1)).commit();
         repository.write("latin1.txt", "caf\u00e9 au lait\nna\u00efve\nd\u00e9j\u00e0\n".getBytes(StandardCharsets.ISO_8859_1));
 
-        assertEquals(List.of(file("latin1.txt", false, 2, 1)), PatchReader.read(repository.patchBytes()).orElseThrow());
+        assertEquals(List.of(file("latin1.txt", false, 2, 1)), counts(PatchReader.read(repository.patchBytes()).orElseThrow()));
     }
 
     @Test
@@ -140,7 +140,7 @@ class PatchReaderTest {
         var patch = repository.patchBytes();
         assertTrue(new String(patch.bytes(), StandardCharsets.UTF_8).contains("@@ class \u00c5lesund {"));
 
-        assertEquals(List.of(file("code.txt", false, 1, 1)), PatchReader.read(patch).orElseThrow());
+        assertEquals(List.of(file("code.txt", false, 1, 1)), counts(PatchReader.read(patch).orElseThrow()));
     }
 
     @Test
@@ -150,7 +150,7 @@ class PatchReaderTest {
 
         var files = PatchReader.read(repository.patchBytes()).orElseThrow();
 
-        assertEquals(List.of("k\u00e4se/\u00c5.md"), files.stream().map(ChangedFile::path).toList());
+        assertEquals(List.of("k\u00e4se/\u00c5.md"), files.stream().map(dev.asf.platform.kernel.ChangedFile::path).toList());
         assertTrue(new PathPattern("k\u00e4se/**").matches(files.getFirst().path()));
     }
 
@@ -198,12 +198,21 @@ class PatchReaderTest {
         }
     }
 
-    private static ChangedFile file(String path, boolean deleted, int added, int removed) {
-        return new ChangedFile(path, deleted, false, true, added, removed);
+    /** What these tests compare; the kernel tests cover the lines. */
+    private record Counts(String path, boolean deleted, boolean binary, boolean ordinary, int added, int removed) {}
+
+    private static Counts file(String path, boolean deleted, int added, int removed) {
+        return new Counts(path, deleted, false, true, added, removed);
     }
 
-    private static List<ChangedFile> read(String patch) {
-        return PatchReader.read(of(patch)).orElseThrow(() -> new AssertionError("Unreadable:\n" + patch));
+    private static List<Counts> read(String patch) {
+        return counts(PatchReader.read(of(patch)).orElseThrow(() -> new AssertionError("Unreadable:\n" + patch)));
+    }
+
+    private static List<Counts> counts(List<dev.asf.platform.kernel.ChangedFile> files) {
+        return files.stream()
+                .map(f -> new Counts(f.path(), f.deleted(), f.binary(), f.ordinary(), f.addedLines(), f.removedLines()))
+                .toList();
     }
 
     private static Patch of(String patch) {

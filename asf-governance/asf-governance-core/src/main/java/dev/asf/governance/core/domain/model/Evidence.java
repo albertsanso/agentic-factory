@@ -2,6 +2,7 @@ package dev.asf.governance.core.domain.model;
 
 import dev.asf.agentexecution.api.StageOutput;
 import dev.asf.platform.kernel.RiskTier;
+import dev.asf.quality.api.VerificationRecord;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -16,7 +17,9 @@ public record Evidence(RiskTier tier, List<RiskReason> reasons, List<Item> items
         AGENT_RAISED_TIER,
         DELETED_FILE,
         BINARY_FILE,
-        REPORT
+        REPORT,
+        /** A finding of a check that the factory ran. */
+        FINDING
     }
 
     public enum Mark {
@@ -35,8 +38,11 @@ public record Evidence(RiskTier tier, List<RiskReason> reasons, List<Item> items
         items = List.copyOf(items);
     }
 
-    /** {@code reports} holds the latest report of each stage. */
-    public static Evidence of(Risk risk, List<StageOutput> reports) {
+    /**
+     * {@code reports} holds the latest report of each stage, {@code verifications} the findings of the latest
+     * verification of each.
+     */
+    public static Evidence of(Risk risk, List<StageOutput> reports, List<VerificationRecord> verifications) {
         var items = new ArrayList<Item>();
         var highest = risk.tier().equals(RiskTier.HIGHEST);
         items.add(new Item(Check.TIER, highest ? Mark.ATTENTION : Mark.PASSED, null, null, null));
@@ -56,6 +62,18 @@ public record Evidence(RiskTier tier, List<RiskReason> reasons, List<Item> items
         for (var report : reports) {
             var mark = report.defectsFound() ? Mark.ATTENTION : Mark.PASSED;
             items.add(new Item(Check.REPORT, mark, report.stage(), report.agentRole(), report.output()));
+        }
+        for (var verification : verifications) {
+            for (var finding : verification.findings()) {
+                var subject = finding.path().isEmpty()
+                        ? verification.stage()
+                        : finding.path() + (finding.line() > 0 ? ":" + finding.line() : "");
+                var detail = "%s %s: %s".formatted(finding.severity().label(), finding.category(), finding.problem());
+                if (finding.acceptedBy() != null) {
+                    detail += " (accepted by %s: %s)".formatted(finding.acceptedBy(), finding.acceptanceReason());
+                }
+                items.add(new Item(Check.FINDING, Mark.ATTENTION, subject, null, detail));
+            }
         }
         return new Evidence(risk.tier(), risk.reasons(), items);
     }

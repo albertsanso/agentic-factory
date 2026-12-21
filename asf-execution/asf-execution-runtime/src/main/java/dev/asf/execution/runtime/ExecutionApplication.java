@@ -12,8 +12,10 @@ import dev.asf.execution.core.application.destroysandbox.DestroySandboxCommandHa
 import dev.asf.execution.core.application.drainegress.DrainEgressCommandHandler;
 import dev.asf.execution.core.application.findrepositories.FindRepositoriesQueryHandler;
 import dev.asf.execution.core.application.findsandboxchanges.FindSandboxChangesQueryHandler;
+import dev.asf.execution.core.application.readsandboxfile.ReadSandboxFileQueryHandler;
 import dev.asf.execution.core.application.runprogram.RunProgramCommandHandler;
 import dev.asf.execution.core.domain.model.Repository;
+import dev.asf.execution.core.domain.model.Scanner;
 import dev.asf.platform.observability.Spans;
 import java.util.HashMap;
 import java.util.List;
@@ -50,7 +52,9 @@ public class ExecutionApplication {
     @Bean
     QueryBus queryBus(SandboxService sandboxes) {
         return new SynchronousQueryBus(List.of(
-                new FindSandboxChangesQueryHandler(sandboxes), new FindRepositoriesQueryHandler(sandboxes)));
+                new FindSandboxChangesQueryHandler(sandboxes),
+                new ReadSandboxFileQueryHandler(sandboxes),
+                new FindRepositoriesQueryHandler(sandboxes)));
     }
 
     @Bean
@@ -70,7 +74,8 @@ public class ExecutionApplication {
                 repositories,
                 new GitSourceControl(),
                 new TracedContainerRuntime(containers, spans),
-                ChangeSizeLimit.bytes(maxChangeSize));
+                ChangeSizeLimit.bytes(maxChangeSize),
+                new Scanner(properties.scannerImage(), properties.scannerEgress()));
     }
 
     @Bean

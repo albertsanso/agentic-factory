@@ -9,7 +9,7 @@ This document proposes a Maven multi-module structure on Java 25 for the factory
 1. **By function.** Each main project is one functional boundary: the seven bounded contexts of the domain model, plus the orchestrator, the agent worker, the two gateways, the execution plane and the channels.
 2. **By implementation role.** Inside each main project, submodules separate the contract (`api`), the business logic (`core`), the technical adapters (`rest-api`, `persistence`, `adapter-*`) and the deployable process (`runtime`).
 
-The complete structure has 17 top-level entries and 76 leaf modules, packaged into **six deployable processes**. Phase 1 of the roadmap needs 53 of those modules. A first slice of 63 modules is already implemented in this repository; see [First slice](#first-slice).
+The complete structure has 17 top-level entries and 76 leaf modules, packaged into **six deployable processes**. Phase 1 of the roadmap needs 53 of those modules. A first slice of 70 modules is already implemented in this repository; see [First slice](#first-slice).
 
 Three decisions shape everything else:
 
@@ -622,7 +622,7 @@ Some dependencies listed under [Dependencies between projects](#dependencies-bet
 
 ### First slice
 
-The first slice of phase 1 is implemented: 63 modules, packaged as five processes. An intent names a repository and goes through a Coder and a Tester agent, and through the approval of a person where the change is risky, to done. The agents read and change the code and run commands in a sandbox, and the result is a Git patch. For a repository on GitHub the approved change is also pushed to a branch and opened as a pull request, which the factory then follows until people merge or close it: failed checks, requested changes and conflicts go back to the agents. They reach Claude only through the LLM gateway, and the sandbox only through the tool gateway.
+The first slice of phase 1 is implemented: 70 modules, packaged as five processes. An intent names a repository and goes through a Coder and a Tester agent, scans and checks that the factory runs itself, a Reviewer and a Security agent that cannot change the code, and through the approval of a person where the change is risky, to done. The agents read and change the code and run commands in a sandbox, and the result is a Git patch. For a repository on GitHub the approved change is also pushed to a branch and opened as a pull request, which the factory then follows until people merge or close it: failed checks, requested changes and conflicts go back to the agents. They reach Claude only through the LLM gateway, and the sandbox only through the tool gateway.
 
 | Project | Modules present |
 | --- | --- |
@@ -632,6 +632,7 @@ The first slice of phase 1 is implemented: 63 modules, packaged as five processe
 | `asf-agent-execution` | api, core, adapter-api, persistence, rest-api, client |
 | `asf-knowledge` | api, core, adapter-api, persistence; the artifact store, with the types and schemas of artifacts, inside the control plane |
 | `asf-governance` | api, core, adapter-api, persistence, rest-api, client; budgets, risk tiers and gates |
+| `asf-quality` | api, core, adapter-api, persistence, rest-api, scanner; findings, exit criteria and accepted findings, inside the control plane, and the program of the scanner image. Not present yet: evals |
 | `asf-change-delivery` | api, core, adapter-api, persistence, rest-api, adapter-github; a pull request for an approved change |
 | `asf-orchestrator` | core, dbos |
 | `asf-llm-gateway` | api, core, rest-api, client, adapter-anthropic, runtime |

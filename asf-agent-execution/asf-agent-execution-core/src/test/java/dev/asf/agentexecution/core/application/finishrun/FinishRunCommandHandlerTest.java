@@ -2,6 +2,8 @@ package dev.asf.agentexecution.core.application.finishrun;
 
 import dev.asf.platform.kernel.Patch;
 import dev.asf.agentexecution.core.domain.model.AgentVersionNumber;
+import dev.asf.agentexecution.core.domain.model.ChangePolicy;
+import dev.asf.knowledge.api.NewArtifact;
 import dev.asf.agentexecution.core.FakeAgents;
 import dev.asf.agentexecution.core.FakeArtifacts;
 import dev.asf.agentexecution.core.FakeToolCalls;
@@ -49,12 +51,13 @@ class FinishRunCommandHandlerTest {
     private final FakeArtifacts artifacts = new FakeArtifacts();
     private final dev.asf.agentexecution.core.FakeEgressRequests egressRequests =
             new dev.asf.agentexecution.core.FakeEgressRequests();
+    private final FakeAgents agents = new FakeAgents();
     private final FinishRunCommandHandler handler = new FinishRunCommandHandler(
             repository,
             toolCalls,
             sandboxes,
             new SandboxCleaner(sandboxes, dev.asf.agentexecution.core.domain.port.SandboxRemovalRepository.NONE, egressRequests),
-            new FakeAgents(),
+            agents,
             new RunArtifacts(artifacts));
 
     @Test
@@ -233,6 +236,44 @@ class FinishRunCommandHandlerTest {
 
         assertEquals(new RunOutcome.Failed("too large"), repository.run.result());
         assertNull(storedPatch());
+    }
+
+    @Test
+    void keepsOnlyTheReportOfAVersionThatDiscardsItsChanges() {
+        agents.changes = ChangePolicy.DISCARD;
+        for (var outcome : List.of(SUCCESS, DEFECTS)) {
+            repository.reopen();
+            artifacts.stored.clear();
+            sandboxes.destroyed = false;
+            artifacts.store(new NewArtifact(
+                    new UUID(0, 9), new WorkItemId(new UUID(0, 2)), "test", "change-set", "2.0.0", null, 0,
+                    java.util.Map.of(), "earlier".getBytes()));
+            // Asking a sandbox that cannot answer would fail the run.
+            sandboxes.failure = new SandboxException(Reason.REJECTED, "asked for changes");
+
+            handler.handle(new FinishRunCommand(RUN, 1, outcome));
+
+            assertEquals(outcome, repository.run.result());
+            assertEquals(
+                    List.of("change-set", "report"),
+                    artifacts.stored.values().stream().map(NewArtifact::type).toList());
+            assertEquals("earlier", storedPatch());
+            assertTrue(sandboxes.destroyed);
+        }
+    }
+
+    @Test
+    void theDefectsOfAReportWithFindingsNameThem() {
+        sandboxes.changes = Optional.of(new ChangeSet("abc", Patch.of("diff".getBytes())));
+        var report = "{\"output\":\"Reviewed.\",\"defectsFound\":true,\"findings\":[{\"severity\":\"high\","
+                + "\"category\":\"security\",\"path\":\"A.java\",\"line\":3,\"problem\":\"leak\","
+                + "\"consequence\":\"data is lost\"}]}";
+
+        handler.handle(new FinishRunCommand(RUN, 1, new RunOutcome.DefectsFound("s", "Reviewed.", null, report)));
+
+        var findings = ((RunOutcome.DefectsFound) repository.run.result()).findings();
+        assertTrue(findings.contains("high security `A.java:3`: leak"), findings);
+        assertTrue(findings.contains("data is lost"), findings);
     }
 
     @Test

@@ -2,6 +2,7 @@ package dev.asf.agentexecution.persistence.agentversion;
 
 import dev.asf.agentexecution.core.domain.model.AgentVersion;
 import dev.asf.agentexecution.core.domain.model.AgentVersionNumber;
+import dev.asf.agentexecution.core.domain.model.ChangePolicy;
 import java.util.function.Function;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
@@ -28,6 +29,7 @@ class AgentVersionJPAToAgentVersionMapper implements Function<AgentVersionJPA, A
                 settings.callLimit(),
                 settings.rules(),
                 row.contentHash,
-                settings.produces());
+                settings.produces(),
+                ChangePolicy.valueOf(row.changes));
     }
 }

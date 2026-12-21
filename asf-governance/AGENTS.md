@@ -20,3 +20,5 @@ Before each model call the LLM gateway asks `BudgetGuard` for the run. Governanc
 After every stage that succeeds the orchestrator asks `GateApi` for the risk tier of the change. Governance reads the changes, reports and risk claims from agent execution (`StageResults`), judges them by the rules of `config/risk.yaml`, and keeps one assessment per run.
 
 `GateRecords` gives change delivery the assessment and the decided gates of a work item, for the pull request. It also keeps the audit journal (`governance.audit_entry`): one entry per event, written in the transaction of the event by `AuditRecorder` of the control plane. Planned but not present yet: policies.
+
+The evidence of a gate holds the findings of the latest verification of each stage (`VerificationRecords` of quality).

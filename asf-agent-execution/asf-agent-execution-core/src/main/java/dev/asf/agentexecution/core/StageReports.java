@@ -6,6 +6,7 @@ import dev.asf.agentexecution.core.domain.model.StageReport;
 import dev.asf.knowledge.api.ArtifactRecord;
 import dev.asf.knowledge.api.ArtifactStore;
 import dev.asf.knowledge.api.StoredArtifact;
+import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
 import java.util.List;
 import java.util.Optional;
@@ -32,9 +33,12 @@ public class StageReports {
         return report(artifacts.latestPerStage(workItemId, ArtifactNames.REPORTS));
     }
 
-    /** Every report of every round, oldest first: what a run is given of the work before it. */
+    /**
+     * Every report and check report of every round, oldest first: what a run is given of the work before it. A check
+     * report is that of {@code factory-checks}; it is not the latest report of its stage.
+     */
     public List<StageReport> history(WorkItemId workItemId) {
-        return report(artifacts.all(workItemId, ArtifactNames.REPORTS));
+        return report(artifacts.all(workItemId, ArtifactNames.HISTORY));
     }
 
     private static List<StageReport> report(List<StoredArtifact> artifacts) {
@@ -50,6 +54,15 @@ public class StageReports {
     /** The newest change set of the work item: that of the latest stage that had one, or an imported one. */
     public Optional<RunChanges> changes(WorkItemId workItemId) {
         return artifacts.latest(workItemId, ArtifactNames.CHANGE_SET)
+                .map(ArtifactContents::changeSet);
+    }
+
+    /** The change set of the latest run of {@code stage} other than {@code current}. */
+    public Optional<RunChanges> previousChanges(WorkItemId workItemId, String stage, RunId current) {
+        return artifacts.all(workItemId, List.of(ArtifactNames.CHANGE_SET)).stream()
+                .filter(artifact -> artifact.record().stage().equals(stage)
+                        && !current.equals(artifact.record().runId()))
+                .reduce((_, later) -> later)
                 .map(ArtifactContents::changeSet);
     }
 

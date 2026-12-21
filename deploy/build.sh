@@ -1,6 +1,7 @@
 #!/bin/sh
-# Builds the six images from the jars that ./mvnw package made (run it first, or pass --package).
+# Builds the seven images from the jars that ./mvnw package made (run it first, or pass --package).
 # Images are named asf/<process>:$ASF_TAG, where ASF_TAG is "dev" by default. Podman builds them.
+# The image of the scanners downloads the tools, their rules and the vulnerability data, about 500 MB.
 set -eu
 
 cd "$(dirname "$0")/.."
@@ -38,3 +39,13 @@ build execution asf-execution/asf-execution-runtime "git tar docker.io"
 build agent-worker asf-agent-worker/asf-agent-worker-runtime
 # The proxy that each sandbox with an egress list gets; execution starts it from this image (ASF_SANDBOX_EGRESS_PROXY_IMAGE).
 build egress-proxy asf-execution/asf-execution-egress-proxy "" -egress-proxy-
+
+# The scanners that execution runs on a change (ASF_SANDBOX_SCANNER_IMAGE). Built again on a new day, it has that
+# day's vulnerability data.
+scanner_context=deploy/build/scanner
+rm -rf "$scanner_context"
+mkdir -p "$scanner_context"
+cp asf-quality/asf-quality-scanner/target/asf-quality-scanner-*-SNAPSHOT.jar "$scanner_context/app.jar"
+"$tool" build --file deploy/Containerfile --target scanner --build-arg "SCANNER_DATA=$(date -u +%F)" \
+    --tag "asf/scanner:$tag" "$scanner_context"
+rm -rf "$scanner_context"

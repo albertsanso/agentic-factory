@@ -10,6 +10,7 @@ import dev.asf.changedelivery.api.PullRequestFeedback;
 import dev.asf.changedelivery.api.PullRequestMerged;
 import dev.asf.changedelivery.api.PullRequestOpened;
 import dev.asf.governance.api.GateDecided;
+import dev.asf.quality.api.StageVerified;
 import dev.asf.workmanagement.api.IntentReceived;
 import dev.asf.workmanagement.api.StageRequested;
 import dev.asf.workmanagement.api.WorkItemCancelled;
@@ -55,6 +56,16 @@ public class WorkflowStarter {
                 event.stage(),
                 event.findings(),
                 event.runId().value().toString()));
+    }
+
+    public void on(UUID eventId, StageVerified event) {
+        start(eventId, id -> delivery.stageVerified(
+                id,
+                event.workItemId().toString(),
+                event.stage(),
+                event.runId().value().toString(),
+                event.verdict().name(),
+                event.text()));
     }
 
     public void on(UUID eventId, StageRequested event) {

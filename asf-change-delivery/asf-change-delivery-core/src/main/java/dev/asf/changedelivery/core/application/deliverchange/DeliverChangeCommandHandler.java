@@ -17,6 +17,7 @@ import dev.asf.governance.api.GateRecord;
 import dev.asf.governance.api.GateRecords;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
+import dev.asf.quality.api.VerificationRecords;
 import dev.asf.workmanagement.api.WorkItemApi;
 import dev.asf.workmanagement.api.WorkItemStatus;
 import dev.asf.workmanagement.api.WorkItemView;
@@ -37,6 +38,7 @@ public class DeliverChangeCommandHandler extends DomainCommandHandler<DeliverCha
     private final WorkItemApi workItems;
     private final StageResults stageResults;
     private final GateRecords gateRecords;
+    private final VerificationRecords verifications;
     private final SourceHost host;
     private final Workspace workspace;
     private final Clock clock;
@@ -48,6 +50,7 @@ public class DeliverChangeCommandHandler extends DomainCommandHandler<DeliverCha
             WorkItemApi workItems,
             StageResults stageResults,
             GateRecords gateRecords,
+            VerificationRecords verifications,
             SourceHost host,
             Workspace workspace,
             Clock clock,
@@ -57,6 +60,7 @@ public class DeliverChangeCommandHandler extends DomainCommandHandler<DeliverCha
         this.workItems = workItems;
         this.stageResults = stageResults;
         this.gateRecords = gateRecords;
+        this.verifications = verifications;
         this.host = host;
         this.workspace = workspace;
         this.clock = clock;
@@ -219,7 +223,8 @@ public class DeliverChangeCommandHandler extends DomainCommandHandler<DeliverCha
                 changeSet.branch(),
                 base,
                 PullRequestDescription.title(workItem.description(), id),
-                PullRequestDescription.body(workItem.description(), gates, reports, id, publicUrl));
+                PullRequestDescription.body(
+                        workItem.description(), gates, reports, verifications.latest(id), id, publicUrl));
         var recorded = new AtomicBoolean();
         changeSets.update(id, current -> recorded.set(current.opened(pullRequest.number(), pullRequest.url())));
         if (!recorded.get()) {

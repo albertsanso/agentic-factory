@@ -1,0 +1,237 @@
+package dev.asf.quality.core.application;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.asf.platform.kernel.QualityCheck;
+import dev.asf.platform.kernel.RunId;
+import dev.asf.platform.kernel.Severity;
+import dev.asf.platform.kernel.WorkItemId;
+import dev.asf.quality.core.CheckBrokenException;
+import dev.asf.quality.core.domain.model.CheckContext;
+import dev.asf.quality.core.CheckReports;
+import dev.asf.quality.core.domain.model.CheckResult;
+import dev.asf.quality.core.CheckUnavailableException;
+import dev.asf.quality.core.ClaimedVerification;
+import dev.asf.quality.core.domain.port.FactoryCheck;
+import dev.asf.quality.core.Fakes;
+import dev.asf.quality.core.Verifier;
+import dev.asf.quality.core.application.claimverification.ClaimVerificationCommand;
+import dev.asf.quality.core.application.claimverification.ClaimVerificationCommandHandler;
+import dev.asf.quality.core.application.evaluateverification.EvaluateVerificationCommand;
+import dev.asf.quality.core.application.evaluateverification.EvaluateVerificationCommandHandler;
+import dev.asf.quality.core.application.requestverification.RequestVerificationCommand;
+import dev.asf.quality.core.application.requestverification.RequestVerificationCommandHandler;
+import dev.asf.quality.core.application.withdrawverifications.WithdrawVerificationsCommand;
+import dev.asf.quality.core.application.withdrawverifications.WithdrawVerificationsCommandHandler;
+import dev.asf.quality.core.domain.model.Criteria;
+import dev.asf.quality.core.domain.model.Finding;
+import dev.asf.quality.core.domain.model.VerificationStatus;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.function.Function;
+import org.junit.jupiter.api.Test;
+
+class VerificationTest {
+
+    private static final WorkItemId WORK = new WorkItemId(new UUID(0, 1));
+    private static final RunId RUN = new RunId(new UUID(0, 2));
+    private static final UUID ID = new UUID(0, 3);
+
+    private final Fakes.Verifications verifications = new Fakes.Verifications();
+    private final Fakes.Artifacts artifacts = new Fakes.Artifacts();
+    private final Fakes.Accepted accepted = new Fakes.Accepted();
+    private Instant now = Instant.parse("2026-01-01T00:00:00Z");
+    private final Clock clock = new Clock() {
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return this;
+        }
+
+        @Override
+        public Instant instant() {
+            return now;
+        }
+    };
+    private final List<FactoryCheck> checks = new ArrayList<>();
+
+    @Test
+    void aRepeatedRequestCreatesOne() {
+        request(Set.of());
+        request(Set.of());
+
+        assertEquals(1, verifications.stored.size());
+    }
+
+    @Test
+    void passesWithoutFindingsAndTellsItOnce() {
+        report("done", "");
+        request(Set.of());
+
+        evaluate();
+
+        assertEquals(VerificationStatus.PASSED, status());
+        assertEquals(1, verifications.published.size());
+        var report = CheckReports.read(artifacts.find(verifications.stored.get(ID).artifactId())
+                .orElseThrow()
+                .content());
+        assertTrue(!report.defectsFound(), report.output());
+    }
+
+    @Test
+    void anAgentThatSaysItIsDoneDoesNotPassASevereFinding() {
+        report("done", finding("high"));
+        request(Set.of());
+
+        evaluate();
+
+        assertEquals(VerificationStatus.FAILED, status());
+        var event = verifications.published.getFirst();
+        assertTrue(event.text().contains("SQL from input"), event.text());
+    }
+
+    @Test
+    void aFindingBelowTheSeverityDoesNotHoldTheStage() {
+        report("done", finding("medium"));
+        request(Set.of());
+
+        evaluate();
+
+        assertEquals(VerificationStatus.PASSED, status());
+    }
+
+    @Test
+    void aCheckThatIsNotThereIsBrokenNotPassed() {
+        request(Set.of(QualityCheck.SECRETS));
+
+        evaluate();
+
+        assertEquals(VerificationStatus.BROKEN, status());
+        assertTrue(verifications.published.getFirst().text().contains("secrets"));
+        assertTrue(artifacts.stored.isEmpty());
+    }
+
+    @Test
+    void aCheckThatCannotBeReadIsBrokenAtOnce() {
+        checks.add(check(_ -> {
+            throw new CheckBrokenException("The check 'secrets' failed: gitleaks ended with an error");
+        }));
+        request(Set.of(QualityCheck.SECRETS));
+
+        evaluate();
+
+        assertEquals(VerificationStatus.BROKEN, status());
+        assertTrue(verifications.stored.get(ID).reason().contains("gitleaks"));
+    }
+
+    @Test
+    void anUnavailableCheckIsTriedThreeTimesAndThenBroken() {
+        checks.add(check(_ -> {
+            throw new CheckUnavailableException("The check 'secrets' has no sandbox", null);
+        }));
+        request(Set.of(QualityCheck.SECRETS));
+
+        for (int attempt = 1; attempt < 3; attempt++) {
+            evaluate();
+            assertEquals(VerificationStatus.PENDING, status());
+            assertNull(claim());
+            now = now.plusSeconds(31);
+        }
+        evaluate();
+
+        assertEquals(VerificationStatus.BROKEN, status());
+        assertEquals(1, verifications.published.size());
+    }
+
+    @Test
+    void anExpiredLeaseIsClaimedAgainAndTheLastOneEndsBroken() {
+        request(Set.of());
+
+        for (int attempt = 1; attempt <= 3; attempt++) {
+            assertEquals(new ClaimedVerification(ID, attempt), claim());
+            now = now.plus(Duration.ofMinutes(2));
+        }
+
+        assertNull(claim());
+        assertEquals(VerificationStatus.BROKEN, status());
+    }
+
+    @Test
+    void aWithdrawnOnePublishesNothingAlsoWhenItsResultArrives() {
+        request(Set.of());
+        var claimed = claim();
+
+        new WithdrawVerificationsCommandHandler(verifications).handle(new WithdrawVerificationsCommand(WORK));
+        evaluate(claimed);
+
+        assertEquals(VerificationStatus.WITHDRAWN, status());
+        assertTrue(verifications.published.isEmpty());
+        assertTrue(artifacts.stored.isEmpty());
+    }
+
+    private void request(Set<QualityCheck> requested) {
+        new RequestVerificationCommandHandler(verifications, clock)
+                .handle(new RequestVerificationCommand(
+                        ID, WORK, RUN, "review", new Criteria(requested, Severity.HIGH, null)));
+    }
+
+    private ClaimedVerification claim() {
+        return (ClaimedVerification) new ClaimVerificationCommandHandler(verifications, Duration.ofSeconds(60), clock)
+                .handle(new ClaimVerificationCommand())
+                .getResponse();
+    }
+
+    private void evaluate() {
+        evaluate(claim());
+    }
+
+    private void evaluate(ClaimedVerification claimed) {
+        var verifier = new Verifier(
+                checks, artifacts, Fakes.results(Optional.empty()), Fakes.workItems(WORK), accepted);
+        new EvaluateVerificationCommandHandler(verifications, verifier, artifacts, Duration.ofSeconds(30), clock)
+                .handle(new EvaluateVerificationCommand(claimed.id(), claimed.attempt()));
+    }
+
+    private VerificationStatus status() {
+        return verifications.stored.get(ID).status();
+    }
+
+    private void report(String outcome, String findings) {
+        artifacts.report(WORK, "review", RUN,
+                "{\"output\":\"%s\",\"defectsFound\":false,\"findings\":[%s]}".formatted(outcome, findings));
+    }
+
+    private static String finding(String severity) {
+        return "{\"severity\":\"%s\",\"category\":\"security\",\"path\":\"A.java\",\"line\":3,"
+                .formatted(severity)
+                + "\"problem\":\"SQL from input\",\"consequence\":\"data is read\"}";
+    }
+
+    private static FactoryCheck check(Function<CheckContext, List<Finding>> findings) {
+        return new FactoryCheck() {
+            @Override
+            public Set<QualityCheck> covers() {
+                return Set.of(QualityCheck.SECRETS);
+            }
+
+            @Override
+            public CheckResult run(CheckContext context) {
+                return new CheckResult(findings.apply(context));
+            }
+        };
+    }
+}

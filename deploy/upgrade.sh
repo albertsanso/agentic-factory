@@ -107,7 +107,7 @@ start_old_workers() {
 if [ "$build" = yes ]; then
     ASF_TAG=$new deploy/build.sh
 fi
-for process in control-plane llm-gateway tool-gateway execution agent-worker; do
+for process in control-plane llm-gateway tool-gateway execution agent-worker scanner; do
     $tool image exists "asf/$process:$new" 2>/dev/null || $tool image inspect "asf/$process:$new" >/dev/null 2>&1 \
         || fail "the image asf/$process:$new does not exist; build it, or pass --build"
 done

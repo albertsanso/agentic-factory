@@ -14,6 +14,7 @@
     <module>asf-agent-execution</module>
     <module>asf-knowledge</module>
     <module>asf-governance</module>
+    <module>asf-quality</module>
     <module>asf-change-delivery</module>
     <module>asf-orchestrator</module>
     <module>asf-llm-gateway</module>
@@ -262,6 +263,36 @@
       <dependency>
         <groupId>dev.asf</groupId>
         <artifactId>asf-governance-adapter-api</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.asf</groupId>
+        <artifactId>asf-quality-api</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.asf</groupId>
+        <artifactId>asf-quality-core</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.asf</groupId>
+        <artifactId>asf-quality-persistence</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.asf</groupId>
+        <artifactId>asf-quality-adapter-api</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.asf</groupId>
+        <artifactId>asf-quality-scanner</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.asf</groupId>
+        <artifactId>asf-quality-rest-api</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>

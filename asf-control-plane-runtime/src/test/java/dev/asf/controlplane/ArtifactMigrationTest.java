@@ -79,7 +79,8 @@ class ArtifactMigrationTest {
                             "--asf.workflows-dir=../config/workflows",
                             "--asf.agents-dir=../config/agents",
                             "--asf.artifact-types-dir=../config/artifact-types",
-                            "--asf.risk-file=../config/risk.yaml"))) {
+                            "--asf.risk-file=../config/risk.yaml",
+                            "--asf.quality-file=../config/quality.yaml"))) {
                 var results = context.getBean(StageResults.class);
 
                 // What the readers answered before: the latest report of each stage in the order in which these

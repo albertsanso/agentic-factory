@@ -16,6 +16,8 @@ import dev.asf.governance.api.GateDecided;
 import dev.asf.orchestrator.dbos.DeliveryWorkflow;
 import dev.asf.orchestrator.dbos.WorkflowStarter;
 import dev.asf.platform.messaging.Subscription;
+import dev.asf.quality.api.StageVerified;
+import dev.asf.quality.api.VerificationApi;
 import dev.asf.platform.observability.Spans;
 import dev.asf.platform.observability.Telemetry;
 import dev.asf.projectworkflow.api.Workflows;
@@ -42,8 +44,10 @@ class OrchestratorConfiguration {
             Workflows workflows,
             GateApi gates,
             ChangeDeliveryApi changeDelivery,
+            VerificationApi verifications,
             Spans spans) {
-        return new DeliveryWorkflow(dbos, queries, workItems, runs, workflows, gates, changeDelivery, spans);
+        return new DeliveryWorkflow(
+                dbos, queries, workItems, runs, workflows, gates, changeDelivery, verifications, spans);
     }
 
     @Bean
@@ -59,6 +63,11 @@ class OrchestratorConfiguration {
     @Bean
     Subscription<RunCompleted> onRunCompleted(WorkflowStarter starter) {
         return new Subscription<>(RunCompleted.class, starter::on);
+    }
+
+    @Bean
+    Subscription<StageVerified> onStageVerified(WorkflowStarter starter) {
+        return new Subscription<>(StageVerified.class, starter::on);
     }
 
     @Bean

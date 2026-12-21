@@ -1,0 +1,26 @@
+# asf-quality-core
+
+The verification of the exit criteria of a stage, and the accepted findings.
+
+## Contents
+
+- Package `domain.model`: `Verification` (aggregate: pending, running with a lease, passed, failed, broken, withdrawn; at most 3 attempts), `AcceptedFinding` (aggregate), `Criteria`, `Criterion`, `Finding`, `Acceptance`, `CheckContext`, `CheckResult`
+- Package `domain.event`: `StageVerifiedEvent`, `FindingAcceptedEvent`
+- Package `domain.port`: `FactoryCheck` (one check that the factory runs itself), `VerificationRepository`, `AcceptedFindingRepository`, `SecurityApprovers`
+- `SandboxCleanup`: removes the sandboxes of checks; a removal that fails is noted (`SandboxRemovals`) and tried again by `VerificationSweep` through `RemoveSandboxesCommand`
+- `ScanCheck` (secrets, code, dependencies): runs `asf-scan` in a sandbox of purpose `SCAN`, reads its document strictly (`ScanDocument`) and applies the policy: only added lines, severities, registries, licences and the age of the data
+- `TestsCheck` (weakened tests, from the patch and `QualityRules`) and `CoverageCheck` (measures in a fresh sandbox, reads JaCoCo or LCOV with `CoverageReports`, keeps the total of each base commit through `CoverageBaselines`)
+- `Verifier`: evaluates the findings of the agent's report and of the checks against the criteria; `CheckReports`: the JSON of `check-report` and the findings of agent reports
+- Use cases in `application.<use case>`: request, claim, renew, evaluate, withdraw, find, find latest, accept a finding
+
+## Rules
+
+- A check that could not run is never passed: a criterion whose check is missing or unreadable is broken (`CheckBrokenException`), and an unavailable one is tried again (`CheckUnavailableException`), broken after the last attempt.
+- The system decides from the findings, whatever the verdict of the agent. An accepted finding does not hold a stage and stays visible with the person and the reason.
+- A withdrawn verification, or one claimed again, publishes nothing.
+- Accepting a finding needs the approver role `security` from the runtime, a reason, and a person who did not request the work.
+- A new handler must be registered in `BusConfiguration` (`asf-control-plane-runtime`).
+
+## Tests
+
+`./mvnw test -pl asf-quality/asf-quality-core -am` (`VerificationTest`).

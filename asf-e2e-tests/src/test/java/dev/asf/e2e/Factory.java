@@ -91,6 +91,7 @@ final class Factory implements AutoCloseable {
     private String requesterToken;
     private String codeOwnerToken;
     private String securityToken;
+    private String leadToken;
     private String committerToken;
 
     /** Puts files into an empty directory and commits them. */
@@ -155,6 +156,7 @@ final class Factory implements AutoCloseable {
         createRepository();
         createIdentities();
         choosePorts();
+        buildScannerStub();
         configure();
         for (var service : Service.values()) {
             for (int number = 0; number < (service == Service.WORKER ? workers : 1); number++) {
@@ -309,6 +311,11 @@ final class Factory implements AutoCloseable {
         return committerToken;
     }
 
+    /** The API token of a second user with the approver role {@code security}. */
+    String leadToken() {
+        return leadToken;
+    }
+
     /** The API token of the approver with this role. */
     String approverToken(String role) {
         return switch (role) {
@@ -410,6 +417,38 @@ final class Factory implements AutoCloseable {
         }
     }
 
+    private static final String SCANNER_IMAGE = "localhost/asf-test/scanner-stub:e2e";
+
+    /**
+     * An image that writes the document of the scanners without their tools: it reports each line of the change that
+     * holds {@link FakeClaude#PLANTED} as a credential, and nothing else.
+     */
+    private void buildScannerStub() throws Exception {
+        var context = Files.createDirectory(directory.resolve("scanner-stub"));
+        Files.writeString(context.resolve("asf-scan"), """
+                #!/bin/sh
+                if git grep --cached -q SLOW-SCAN; then sleep 20; fi
+                secrets=$(git grep --cached -n '%s' | awk -F: \\
+                    '{printf "%%s{\\"rule\\":\\"planted\\",\\"path\\":\\"%%s\\",\\"line\\":%%s}", sep, $1, $2; sep=","}')
+                printf '{"format":1,"vulnerabilityData":"%%s","failed":[],"secrets":[%%s],"code":[],' \\
+                    "$(date -u +%%F)" "$secrets"
+                printf '"vulnerabilities":[],"dependencies":{"base":[],"change":[]},"unread":[],"unparsed":[]}\\n'
+                """.formatted(FakeClaude.PLANTED));
+        Files.writeString(context.resolve("Containerfile"), """
+                FROM docker.io/library/maven:3-eclipse-temurin-25
+                COPY --chmod=0755 asf-scan /usr/local/bin/asf-scan
+                """);
+        var build = new ProcessBuilder(cli, "build", "--file", "Containerfile", "--tag", SCANNER_IMAGE, ".")
+                .directory(context.toFile())
+                .redirectErrorStream(true)
+                .redirectOutput(directory.resolve("scanner-stub.log").toFile())
+                .start();
+        if (build.waitFor() != 0) {
+            throw new IllegalStateException(
+                    "The stub of the scanners could not be built: " + Files.readString(directory.resolve("scanner-stub.log")));
+        }
+    }
+
     private void configure() {
         environments.put(Service.CONTROL_PLANE, Map.ofEntries(
                 Map.entry("SERVER_PORT", "" + ports.get(Service.CONTROL_PLANE)),
@@ -422,6 +461,7 @@ final class Factory implements AutoCloseable {
                 Map.entry("ASF_AGENTS_DIR", ROOT.resolve("config/agents").toString()),
                 Map.entry("ASF_ARTIFACT_TYPES_DIR", ROOT.resolve("config/artifact-types").toString()),
                 Map.entry("ASF_RISK_FILE", ROOT.resolve("config/risk.yaml").toString()),
+                Map.entry("ASF_QUALITY_FILE", ROOT.resolve("config/quality.yaml").toString()),
                 Map.entry("ASF_MODEL_PRICES_FILE", ROOT.resolve("config/model-prices.yaml").toString()),
                 Map.entry("ASF_RUN_LEASE", "3s"),
                 Map.entry("ASF_REPOSITORIES_FILE", directory.resolve("repositories.yaml").toString()),
@@ -450,6 +490,7 @@ final class Factory implements AutoCloseable {
                 "ASF_EXECUTION_PORT", "" + ports.get(Service.EXECUTION),
                 "ASF_CONTAINER_CLI", cli,
                 "ASF_SANDBOX_MEMORY", "512m",
+                "ASF_SANDBOX_SCANNER_IMAGE", SCANNER_IMAGE,
                 "ASF_REPOSITORIES_FILE", directory.resolve("repositories.yaml").toString()));
         environments.put(Service.TOOL_GATEWAY, Map.of(
                 "ASF_TOOL_GATEWAY_PORT", "" + ports.get(Service.TOOL_GATEWAY),
@@ -514,6 +555,8 @@ final class Factory implements AutoCloseable {
         codeOwnerToken = identities("add-user", "e2e-code-owner", "requester", "code-owner", "--github", "code-owner-gh");
         securityToken = identities("add-user", "e2e-security", "requester", "security", "--github", "security-gh");
         // Somebody who writes to a pull request, and who then may not approve it.
+        // Has the role security and requests work of its own, for what a requester may not do about it.
+        leadToken = identities("add-user", "e2e-lead", "requester", "security");
         committerToken = identities("add-user", "e2e-committer", "requester", "code-owner", "--github", "committer-gh");
     }
 

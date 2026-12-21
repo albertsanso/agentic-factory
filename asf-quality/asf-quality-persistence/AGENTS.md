@@ -1,0 +1,18 @@
+# asf-quality-persistence
+
+Plain JDBC implementation of the repositories of `asf-quality-core`.
+
+## Contents
+
+- Package `verification`: `VerificationRepositoryJdbc`, which publishes `StageVerified` in the transaction of the change
+- Package `sandboxremoval`: `SandboxRemovalsJdbc`, the sandboxes of checks that could not be removed (V3)
+- Package `coveragebaseline`: `CoverageBaselinesJdbc`
+- Package `acceptedfinding`: `AcceptedFindingRepositoryJdbc`, which publishes `FindingAccepted` once
+
+## Rules
+
+- Owns the `quality` schema. Add a new `V<n>__*.sql`; never edit an applied migration. A claim uses `for update skip locked`.
+
+## Tests
+
+`./mvnw test -pl asf-quality/asf-quality-persistence -am` (`VerificationRepositoryJdbcTest`, against PostgreSQL).

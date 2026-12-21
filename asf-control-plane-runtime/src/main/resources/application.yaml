@@ -29,7 +29,7 @@ dbos:
   application:
     # DBOS recovers a workflow only on the version that started it. Change this only when the steps of a
     # workflow change, not on every release.
-    version: "6"
+    version: "7"
   # Must be unique and stable per replica: a process recovers only the workflows of its own executor ID.
   executor-id: ${ASF_EXECUTOR_ID:local}
 
@@ -51,6 +51,8 @@ asf:
   model-prices-file: ${ASF_MODEL_PRICES_FILE:config/model-prices.yaml}
   # The rules by which the risk tier of a change is computed.
   risk-file: ${ASF_RISK_FILE:config/risk.yaml}
+  # What the factory checks about a change: tests, dependencies and licences.
+  quality-file: ${ASF_QUALITY_FILE:config/quality.yaml}
   outbox:
     poll-interval: 500ms
     # A failing event is retried after 1s, 2s, 4s and so on, and set aside after the last attempt, after
@@ -72,6 +74,13 @@ asf:
   # last one is still due.
   sandbox-removals:
     sweep-interval: 15s
+  # The checks of the exit criteria of stages: how many run at a time, how long a claim holds without being
+  # renewed, and how long a check that could not run waits for its next attempt.
+  verification:
+    sweep-interval: 1s
+    parallelism: ${ASF_VERIFICATION_PARALLELISM:2}
+    lease: 60s
+    retry-delay: 30s
   # Transcripts (what agents and the model said) are deleted this long after their work item is done or cancelled.
   transcripts:
     retention: ${ASF_TRANSCRIPT_RETENTION:90d}

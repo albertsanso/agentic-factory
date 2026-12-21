@@ -14,6 +14,9 @@ public sealed interface Action {
     /** Ask people with these roles to approve what {@code stage} produced. */
     record OpenGate(CompiledWorkflow.Stage stage, List<String> roles) implements Action {}
 
+    /** {@code stage} succeeded and has exit criteria: check them before its gate and the next stage. */
+    record VerifyStage(CompiledWorkflow.Stage stage) implements Action {}
+
     /** A person asked for changes: return to {@code stage}. It counts as no rework round. */
     record ReturnForChanges(CompiledWorkflow.Stage stage) implements Action {}
 

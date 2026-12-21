@@ -25,19 +25,35 @@ public final class WorkflowInterpreter {
                 new Action.Block("Stage '%s' failed: %s".formatted(stage, reason));
             case Trigger.DefectsFound(var stage, var findings, var roundsUsed) ->
                 afterDefects(stage, findings, roundsUsed);
+            case Trigger.StageVerified(var stage, var verdict, var tier, var text, var roundsUsed) ->
+                switch (verdict) {
+                    case PASSED -> gateOrAfter(stage, tier);
+                    case FAILED -> afterUnmetCriteria(stage, text, roundsUsed);
+                    case BROKEN -> new Action.Block("Stage '%s' could not be verified: %s".formatted(stage, text));
+                };
             case Trigger.FeedbackReceived(var countsAsRound, var roundsUsed, var text) ->
                 afterFeedback(countsAsRound, roundsUsed, text);
         };
     }
 
     private Action afterDefects(String stageId, String findings, int roundsUsed) {
+        return rework(stageId, findings, roundsUsed, "found defects", "still found defects");
+    }
+
+    /** Unmet exit criteria count like defects, and share the rounds with them. */
+    private Action afterUnmetCriteria(String stageId, String text, int roundsUsed) {
+        return rework(stageId, text, roundsUsed, "did not meet its exit criteria",
+                "still did not meet its exit criteria");
+    }
+
+    private Action rework(String stageId, String text, int roundsUsed, String what, String stillWhat) {
         var rework = workflow.stages().get(indexOf(stageId)).rework();
         if (rework == null) {
-            return new Action.Block("Stage '%s' found defects:\n\n%s".formatted(stageId, findings));
+            return new Action.Block("Stage '%s' %s:\n\n%s".formatted(stageId, what, text));
         }
         if (roundsUsed >= rework.maxRounds()) {
-            return new Action.Block("Stage '%s' still found defects after %d rework rounds:\n\n%s"
-                    .formatted(stageId, rework.maxRounds(), findings));
+            return new Action.Block("Stage '%s' %s after %d rework rounds:\n\n%s"
+                    .formatted(stageId, stillWhat, rework.maxRounds(), text));
         }
         return new Action.Rework(workflow.stages().get(indexOf(rework.stage())));
     }
@@ -59,7 +75,13 @@ public final class WorkflowInterpreter {
         return new Action.Revise(workflow.stages().getFirst(), countsAsRound);
     }
 
+    /** Exit criteria come before the gate: nobody is asked about a change that does not meet them. */
     private Action succeeded(String stageId, RiskTier tier) {
+        var stage = workflow.stages().get(indexOf(stageId));
+        return stage.exit() == null ? gateOrAfter(stageId, tier) : new Action.VerifyStage(stage);
+    }
+
+    private Action gateOrAfter(String stageId, RiskTier tier) {
         var stage = workflow.stages().get(indexOf(stageId));
         var roles = stage.gate() == null ? List.<String>of() : stage.gate().rolesAt(tier);
         return roles.isEmpty() ? after(stageId) : new Action.OpenGate(stage, roles);

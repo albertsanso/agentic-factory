@@ -20,6 +20,14 @@ public interface SandboxApi {
      */
     List<EgressRequest> egress(SandboxId id);
 
+    /**
+     * The content of a file inside the workspace, byte for byte, or empty if there is no such file. {@code path} is
+     * relative to the repository. A file that is larger than the largest change is rejected.
+     */
+    default Optional<byte[]> readFile(SandboxId id, String path) {
+        throw new UnsupportedOperationException();
+    }
+
     void destroy(SandboxId id);
 
     /** The names of the repositories that a sandbox can be created for, sorted. Never their URLs. */

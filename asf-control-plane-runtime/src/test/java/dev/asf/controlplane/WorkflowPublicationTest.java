@@ -102,6 +102,57 @@ class WorkflowPublicationTest {
     }
 
     @Test
+    void refusesChangedExitCriteriaOfAPublishedVersionAndGivesThemBackAsStored() throws Exception {
+        var checked = Files.readString(Path.of("../config/workflows/simple-1.0.0.yaml"))
+                        .replace("workflow: simple", "workflow: checked")
+                        .stripTrailing()
+                + """
+
+                    exit:
+                      checks: [secrets, tests]
+                      fail-on: high
+                      min-coverage: 80
+                """;
+        write("simple-1.0.0.yaml", Files.readString(Path.of("../config/workflows/simple-1.0.0.yaml")));
+        var file = write("checked-1.0.0.yaml", checked);
+        start();
+
+        // The same content again, read back from the database and compared.
+        start();
+
+        for (var changed : List.of(
+                checked.replace("fail-on: high", "fail-on: low"),
+                checked.replace("[secrets, tests]", "[secrets]"),
+                checked.replace("min-coverage: 80", "min-coverage: 70"))) {
+            Files.writeString(file, changed);
+            assertThatThrownBy(this::start)
+                    .hasStackTraceContaining("checked@1.0.0 is published with other content");
+        }
+    }
+
+    @Test
+    void doesNotStartWhenNewWorkAsksForACoverageThatARepositoryCannotMeasure() throws Exception {
+        var asking = Files.readString(Path.of("../config/workflows/simple-1.0.0.yaml"))
+                        .replace("workflow: simple", "workflow: covered")
+                        .stripTrailing()
+                + """
+
+                    exit:
+                      fail-on: high
+                      min-coverage: 80
+                """;
+        write("simple-1.0.0.yaml", Files.readString(Path.of("../config/workflows/simple-1.0.0.yaml")));
+        write("covered-1.0.0.yaml", asking);
+
+        assertThatThrownBy(() -> start(
+                        "--asf.agents-dir=../config/agents",
+                        "--asf.workflow=covered",
+                        "--asf.sandbox.repositories.bare.url=/r/bare"))
+                .hasStackTraceContaining("minimum coverage")
+                .hasStackTraceContaining("[bare]");
+    }
+
+    @Test
     void storesNothingOfAStartThatFails() throws Exception {
         var shipped = Files.readString(Path.of("../config/workflows/simple-1.0.0.yaml"));
         write("strict-1.0.0.yaml", shipped.replace("workflow: simple", "workflow: strict"));
@@ -132,18 +183,20 @@ class WorkflowPublicationTest {
         start("--asf.agents-dir=../config/agents");
     }
 
-    private void start(String agents) {
+    private void start(String agents, String... more) {
         ApplicationListener<WebServerInitializedEvent> listener = _ -> ports++;
         new SpringApplicationBuilder(ControlPlaneApplication.class)
                 .listeners(listener)
-                .run(Identities.in(identities).and(
+                .run(java.util.stream.Stream.concat(java.util.Arrays.stream(Identities.in(identities).and(
                         "--server.port=0",
                         "--spring.datasource.url=" + POSTGRES.getJdbcUrl(),
                         "--spring.datasource.username=" + POSTGRES.getUsername(),
                         "--spring.datasource.password=" + POSTGRES.getPassword(),
                         "--asf.workflows-dir=" + directory,
                         agents,
-                        "--asf.risk-file=../config/risk.yaml"))
+                        "--asf.risk-file=../config/risk.yaml",
+                        "--asf.quality-file=../config/quality.yaml")), java.util.Arrays.stream(more))
+                        .toArray(String[]::new))
                 .close();
     }
 

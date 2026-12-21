@@ -1,5 +1,6 @@
 package dev.asf.agentexecution.api;
 
+import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
 import java.util.List;
 import java.util.Optional;
@@ -8,6 +9,14 @@ import java.util.Optional;
 public interface StageResults {
 
     Results of(WorkItemId workItemId);
+
+    /**
+     * The changes that the previous round of {@code stage} left: those of its latest finished run other than
+     * {@code current} that had any. Empty if there was no earlier round.
+     */
+    default Optional<CodeChange> previousChange(WorkItemId workItemId, String stage, RunId current) {
+        throw new UnsupportedOperationException();
+    }
 
     /**
      * {@code changes} are those after the last finished stage that had any. {@code reports} holds the latest

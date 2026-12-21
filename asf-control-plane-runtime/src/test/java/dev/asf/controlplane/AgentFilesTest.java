@@ -7,6 +7,7 @@ import dev.asf.agentexecution.core.AgentCatalogue;
 import dev.asf.agentexecution.core.InvalidAgentException;
 import dev.asf.agentexecution.core.domain.model.AgentRule;
 import dev.asf.agentexecution.core.domain.model.AgentVersion;
+import dev.asf.agentexecution.core.domain.model.ChangePolicy;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -51,16 +52,19 @@ class AgentFilesTest {
     void readsTheShippedRoles() throws IOException {
         var versions = read(Path.of("../config/agents"));
 
-        assertThat(versions).extracting(AgentVersion::toString).containsExactly("coder@1.0.0", "coder@1.1.0", "tester@1.0.0", "tester@1.1.0");
-        assertThat(versions).extracting(version -> version.produces().toString())
-                .containsOnly("report@1.0.0");
+        assertThat(versions).extracting(AgentVersion::toString).containsExactly(
+                "coder@1.0.0", "coder@1.1.0", "reviewer@1.0.0", "security@1.0.0", "tester@1.0.0", "tester@1.1.0");
         assertThat(versions).allSatisfy(version -> {
             assertThat(version.model()).isEqualTo("claude-opus-5-5");
             assertThat(version.effort()).isEqualTo("high");
-            assertThat(version.tools())
-                    .containsExactly("read_file", "write_file", "edit_file", "run_command");
             assertThat(version.callLimit()).isEqualTo(500);
             assertThat(version.rules()).isEmpty();
+            var reviews = version.role().equals("reviewer") || version.role().equals("security");
+            assertThat(version.changes()).isEqualTo(reviews ? ChangePolicy.DISCARD : ChangePolicy.COLLECT);
+            assertThat(version.produces().toString()).isEqualTo(reviews ? "report@2.0.0" : "report@1.0.0");
+            assertThat(version.tools()).isEqualTo(reviews
+                    ? List.of("read_file", "run_command")
+                    : List.of("read_file", "write_file", "edit_file", "run_command"));
         });
     }
 

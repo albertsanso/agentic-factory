@@ -73,7 +73,7 @@ public class Agent {
             - report: your report to the next agent, an object that follows the schema given for this field. Put
               its text in Markdown. Leave its text empty when blocked. With "defects", it holds the findings and
               must not be empty. If the report has a field defectsFound, it is true exactly when the outcome is
-              "defects".
+              "defects". If the report has a field findings, the findings go there, one entry each.
             """;
 
     private static final String RULES_END = """
@@ -321,6 +321,7 @@ public class Agent {
         var defects = answer.outcome().equals("defects");
         String output;
         String report = null;
+        var hasFindings = false;
         if (schema == null) {
             output = answer.output();
         } else {
@@ -338,9 +339,11 @@ public class Agent {
             }
             var text = answer.report().get("output");
             output = text != null && text.isString() ? text.asString() : report;
+            var findings = answer.report().get("findings");
+            hasFindings = findings != null && findings.isArray() && !findings.isEmpty();
         }
         // Defects without findings leave nothing to correct, so such an answer is asked for again.
-        if (defects && output.isBlank()) {
+        if (defects && output.isBlank() && !hasFindings) {
             return Parsed.UNUSABLE;
         }
         return Parsed.of(defects

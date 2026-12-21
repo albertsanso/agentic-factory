@@ -41,6 +41,7 @@ class ChangeSizeSettingsTest {
                                 "--asf.workflows-dir=../config/workflows",
                                 "--asf.agents-dir=../config/agents",
                                 "--asf.risk-file=../config/risk.yaml",
+                                "--asf.quality-file=../config/quality.yaml",
                                 "--asf.max-change-size=" + value))
                         .close())
                 .hasStackTraceContaining("asf.max-change-size (ASF_MAX_CHANGE_SIZE) must be between 1KB and 100MB");

@@ -14,6 +14,7 @@ Plain Java interpreter of a compiled workflow.
 
 - Keep it pure: no I/O, no engine code, no state.
 - A failed stage blocks the work item.
+- A stage with exit criteria gives `VerifyStage` when it succeeds; `StageVerified` then leads to the gate or the next stage if passed, to rework or a block like defects if failed (they share the rounds), and to a block if broken.
 - Defects lead back to the stage that the definition names while rounds are left; otherwise they block the work item with the findings. The work item counts the rounds, not the interpreter.
 - Feedback of the pull request returns to the first stage, with every stage and gate after it. Failed checks count as a round and block when the rounds are used up (the limit is the highest `max-rounds` of the definition, 0 without rework); a review and a conflict never block.
 - A succeeded stage opens its gate if the tier requires a role; otherwise, and once the gate is approved, what follows the stage happens. Requested changes lead to the stage that the gate names and count as no round.

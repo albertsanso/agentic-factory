@@ -57,3 +57,5 @@ Spring Boot process, port 8080: all authoritative state and the orchestrator.
 ## Tests
 
 `./mvnw test -pl asf-control-plane-runtime -am` (`FirstSliceTest`: the test plays the agent worker over HTTP; `WorkflowFilesTest`; `AgentFilesTest`, which also reads the example of the README and the price list; `AgentPinMigrationTest`; `ArtifactTypePublicationTest`, `AgentProducesTest`, `ArtifactTypeFilesTest`, `ArtifactPersistenceTest` and `ArtifactMigrationTest`; `RiskFileTest`; `WorkflowPublicationTest`, `AgentPublicationTest`, `OutboxSettingsTest` and `IdentityTest`: starts that must fail; `ApiUsersTest`; `DeliverySettingsTest`: starts that must fail, and a start without the App; `DeliveryTargetsTest`: the checks of a repository; `OlderReleasesTest`: reading what processes of an older release send; all but the last with PostgreSQL in Testcontainers).
+
+- Quality runs here: `QualityConfiguration` wires the checks, `VerificationSweep` runs verifications on threads of its own (`asf.verification.*`), `QualityFile` reads `config/quality.yaml` and `CoverageSettings` the `coverage` of the repositories.

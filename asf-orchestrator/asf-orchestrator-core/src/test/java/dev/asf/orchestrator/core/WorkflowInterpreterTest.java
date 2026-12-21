@@ -2,7 +2,12 @@ package dev.asf.orchestrator.core;
 
 import dev.asf.orchestrator.core.domain.model.Action;
 import dev.asf.orchestrator.core.domain.model.Trigger;
+import dev.asf.orchestrator.core.domain.model.Trigger.Verdict;
 import dev.asf.projectworkflow.api.CompiledWorkflow;
+import dev.asf.projectworkflow.api.CompiledWorkflow.Exit;
+import dev.asf.platform.kernel.QualityCheck;
+import dev.asf.platform.kernel.Severity;
+import java.util.Set;
 import dev.asf.projectworkflow.api.CompiledWorkflow.Gate;
 import dev.asf.projectworkflow.api.CompiledWorkflow.Rework;
 import dev.asf.projectworkflow.api.CompiledWorkflow.Stage;
@@ -175,5 +180,44 @@ class WorkflowInterpreterTest {
     void returnsToTheStageThatTheGateNames() {
         assertEquals(
                 new Action.ReturnForChanges(GATED_IMPLEMENT), gated.next(new Trigger.GateDecided("test", false)));
+    }
+
+    private static final Stage CHECKED = new Stage(
+            "test", "tester", new Rework("implement", 3),
+            new Gate("implement", Map.of("code-owner", new RiskTier(2))),
+            new Exit(Set.of(QualityCheck.SECRETS), Severity.HIGH, null));
+
+    private final WorkflowInterpreter checking =
+            new WorkflowInterpreter(new CompiledWorkflow("simple", "1.2.0", List.of(IMPLEMENT, CHECKED)));
+
+    @Test
+    void checksTheCriteriaBeforeTheGate() {
+        assertEquals(new Action.VerifyStage(CHECKED), checking.next(new Trigger.StageSucceeded("test", TIER)));
+    }
+
+    @Test
+    void opensTheGateOnceTheCriteriaAreMet() {
+        assertEquals(new Action.OpenGate(CHECKED, List.of("code-owner")), checking.next(verified(Verdict.PASSED, TIER, 0)));
+        assertEquals(new Action.Complete(), checking.next(verified(Verdict.PASSED, new RiskTier(1), 0)));
+    }
+
+    @Test
+    void unmetCriteriaReworkOrBlockLikeDefects() {
+        assertEquals(new Action.Rework(IMPLEMENT), checking.next(verified(Verdict.FAILED, TIER, 2)));
+        assertEquals(
+                new Action.Block(
+                        "Stage 'test' still did not meet its exit criteria after 3 rework rounds:\n\na secret"),
+                checking.next(verified(Verdict.FAILED, TIER, 3)));
+    }
+
+    @Test
+    void blocksWhenTheCriteriaCannotBeChecked() {
+        assertEquals(
+                new Action.Block("Stage 'test' could not be verified: a secret"),
+                checking.next(verified(Verdict.BROKEN, TIER, 0)));
+    }
+
+    private static Trigger verified(Verdict verdict, RiskTier tier, int roundsUsed) {
+        return new Trigger.StageVerified("test", verdict, tier, "a secret", roundsUsed);
     }
 }

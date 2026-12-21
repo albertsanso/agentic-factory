@@ -17,6 +17,8 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpMethod;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 
 /** Who may call the execution process. */
 @Configuration(proxyBeanMethods = false)
@@ -36,15 +38,27 @@ class SecurityConfiguration {
     AccessRules accessRules() {
         var controlPlane = ServiceCallers.authority(ServiceName.CONTROL_PLANE);
         var toolGateway = ServiceCallers.authority(ServiceName.TOOL_GATEWAY);
+        // Only the control plane starts anything but the sandbox of an agent's work: a scan, say. Whatever is not
+        // exactly work is taken for something else.
+        var put = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PUT, "/sandboxes/{runId}/{attempt}");
+        RequestMatcher otherThanWork = request -> {
+            var purposes = request.getParameterValues("purpose");
+            return put.matches(request)
+                    && purposes != null
+                    && !(purposes.length == 1 && purposes[0].equals("WORK"));
+        };
         return requests -> requests
+                .requestMatchers(otherThanWork)
+                .hasAuthority(controlPlane)
+                // The control plane also measures coverage in a sandbox of the repository.
                 .requestMatchers(HttpMethod.PUT, "/sandboxes/*/*")
-                .hasAuthority(toolGateway)
+                .hasAnyAuthority(toolGateway, controlPlane)
                 .requestMatchers(HttpMethod.POST, "/sandboxes/*/*/commands")
-                .hasAuthority(toolGateway)
+                .hasAnyAuthority(toolGateway, controlPlane)
                 // The tool gateway removes a sandbox that it created for an attempt that has ended meanwhile.
                 .requestMatchers(HttpMethod.DELETE, "/sandboxes/*/*")
                 .hasAnyAuthority(controlPlane, toolGateway)
-                .requestMatchers(HttpMethod.GET, "/repositories", "/sandboxes/*/*/changes")
+                .requestMatchers(HttpMethod.GET, "/repositories", "/sandboxes/*/*/changes", "/sandboxes/*/*/files")
                 .hasAuthority(controlPlane)
                 // Taking the records of a sandbox is for the control plane, which stores them.
                 .requestMatchers(HttpMethod.POST, "/sandboxes/*/*/egress")

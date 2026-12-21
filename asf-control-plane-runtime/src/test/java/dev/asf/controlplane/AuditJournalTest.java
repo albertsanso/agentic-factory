@@ -49,7 +49,8 @@ class AuditJournalTest {
                         "--asf.workflows-dir=../config/workflows",
                         "--asf.agents-dir=../config/agents",
                         "--asf.artifact-types-dir=../config/artifact-types",
-                        "--asf.risk-file=../config/risk.yaml"))) {
+                        "--asf.risk-file=../config/risk.yaml",
+                        "--asf.quality-file=../config/quality.yaml"))) {
             var journal = context.getBean(AuditEntryRepository.class);
             var transaction = context.getBean(TransactionTemplate.class);
             var jdbc = context.getBean(JdbcClient.class);

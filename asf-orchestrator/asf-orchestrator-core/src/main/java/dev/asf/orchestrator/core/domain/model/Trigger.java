@@ -24,6 +24,20 @@ public sealed interface Trigger {
      */
     record FeedbackReceived(boolean countsAsRound, int roundsUsed, String text) implements Trigger {}
 
+    /**
+     * The exit criteria of {@code stage} were checked. {@code tier} is that of the change, {@code text} the criteria
+     * and findings, or why they could not be checked, and {@code roundsUsed} as for {@link DefectsFound}.
+     */
+    record StageVerified(String stage, Verdict verdict, RiskTier tier, String text, int roundsUsed)
+            implements Trigger {}
+
+    /** What the checking of exit criteria came to; {@code BROKEN} if it could not be checked. */
+    enum Verdict {
+        PASSED,
+        FAILED,
+        BROKEN
+    }
+
     /** The stage found the work wrong; {@code roundsUsed} counts the returns that the work item already had. */
     record DefectsFound(String stage, String findings, int roundsUsed) implements Trigger {}
 }

@@ -45,6 +45,11 @@ class WorkflowDefinitionToWorkflowDefinitionJPAMapper
         if (stage.gate() != null) {
             row.gateReturnTo = stage.gate().returnTo();
         }
+        if (stage.exit() != null) {
+            row.exitChecks = String.join(",", stage.exit().checks());
+            row.exitFailOn = stage.exit().failOn();
+            row.exitMinCoverage = stage.exit().minCoverage();
+        }
         return row;
     }
 }

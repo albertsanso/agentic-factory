@@ -2,6 +2,7 @@ package dev.asf.agentexecution.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.asf.agentexecution.core.domain.model.RunChanges;
 import dev.asf.knowledge.api.ArtifactRecord;
@@ -41,6 +42,46 @@ class ArtifactContentsTest {
         var artifact = artifact("3.0.0", Map.of("baseCommit", "abc", "threeWay", "false"), new byte[0]);
 
         assertThrows(IllegalStateException.class, () -> ArtifactContents.changeSet(artifact));
+    }
+
+    @Test
+    void readsAReportWithoutFindingsAsItsOutput() {
+        assertEquals("# Done", text("{\"output\":\"# Done\",\"defectsFound\":false}"));
+        assertEquals("# Done", text("{\"output\":\"# Done\",\"defectsFound\":false,\"findings\":[]}"));
+        // Another type may use the field for something else.
+        assertEquals("x", text("{\"output\":\"x\",\"findings\":[\"a\"]}"));
+    }
+
+    @Test
+    void addsTheFindingsToTheText() {
+        var report = """
+                {"output":"Reviewed.","defectsFound":true,"findings":[
+                  {"severity":"high","category":"security","path":"src/A.java","line":12,
+                   "problem":"SQL from input","consequence":"data can be read"},
+                  {"severity":"low","category":"style","path":"src/B.java","line":0,
+                   "problem":"no docs","consequence":""}]}""";
+
+        assertEquals("""
+                Reviewed.
+
+                ## Findings
+
+                - high security `src/A.java:12`: SQL from input
+                  Consequence: data can be read
+                - low style `src/B.java`: no docs""", text(report));
+    }
+
+    @Test
+    void refusesALineBelowZeroAndAFindingWithoutAProblem() {
+        var finding = "{\"findings\":[{\"severity\":\"low\",\"line\":%d,\"problem\":\"%s\"}]}";
+
+        assertTrue(ArtifactContents.findingsProblem(finding.formatted(-1, "p")).isPresent());
+        assertTrue(ArtifactContents.findingsProblem(finding.formatted(0, " ")).isPresent());
+        assertTrue(ArtifactContents.findingsProblem(finding.formatted(0, "p")).isEmpty());
+    }
+
+    private static String text(String report) {
+        return ArtifactContents.reportText(report.getBytes(StandardCharsets.UTF_8));
     }
 
     private static StoredArtifact artifact(String schemaVersion, Map<String, String> attributes, byte[] content) {

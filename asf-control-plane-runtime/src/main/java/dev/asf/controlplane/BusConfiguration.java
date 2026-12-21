@@ -1,5 +1,21 @@
 package dev.asf.controlplane;
 
+import dev.asf.quality.api.VerificationRecords;
+import dev.asf.quality.core.SandboxCleanup;
+import dev.asf.quality.core.VerificationHistory;
+import dev.asf.quality.core.application.removechecksandboxes.RemoveCheckSandboxesCommandHandler;
+import dev.asf.quality.core.Verifier;
+import dev.asf.quality.core.application.acceptfinding.AcceptFindingCommandHandler;
+import dev.asf.quality.core.application.claimverification.ClaimVerificationCommandHandler;
+import dev.asf.quality.core.application.evaluateverification.EvaluateVerificationCommandHandler;
+import dev.asf.quality.core.application.findlatestverifications.FindLatestVerificationsQueryHandler;
+import dev.asf.quality.core.application.findverifications.FindVerificationsQueryHandler;
+import dev.asf.quality.core.application.renewverification.RenewVerificationCommandHandler;
+import dev.asf.quality.core.application.requestverification.RequestVerificationCommandHandler;
+import dev.asf.quality.core.application.withdrawverifications.WithdrawVerificationsCommandHandler;
+import dev.asf.quality.core.domain.port.AcceptedFindingRepository;
+import dev.asf.quality.core.domain.port.SecurityApprovers;
+import dev.asf.quality.core.domain.port.VerificationRepository;
 import dev.asf.controlplane.AgentConfiguration.PricedModels;
 import dev.asf.agentexecution.core.AgentCatalogue;
 import dev.asf.agentexecution.core.RunArtifacts;
@@ -22,6 +38,7 @@ import dev.asf.agentexecution.core.application.claimrun.ClaimRunCommandHandler;
 import dev.asf.agentexecution.core.application.findchanges.FindChangesQueryHandler;
 import dev.asf.agentexecution.core.application.findruncost.FindRunCostQueryHandler;
 import dev.asf.agentexecution.core.application.findrunhistory.FindRunHistoryQueryHandler;
+import dev.asf.agentexecution.core.application.findpreviouschanges.FindPreviousChangesQueryHandler;
 import dev.asf.agentexecution.core.application.findstageresults.FindStageResultsQueryHandler;
 import dev.asf.agentexecution.core.application.findstartingchange.FindStartingChangeQueryHandler;
 import dev.asf.agentexecution.core.application.findtokengrant.FindTokenGrantQueryHandler;
@@ -201,6 +218,15 @@ class BusConfiguration {
             @Lazy GateRecords gateRecords,
             @Lazy ChangeDeliveryApi changeDelivery,
             @Lazy RunApi runApi,
+            @Lazy VerificationRecords verificationRecords,
+            VerificationRepository verifications,
+            AcceptedFindingRepository acceptedFindings,
+            SecurityApprovers securityApprovers,
+            @Lazy Verifier verifier,
+            @Lazy SandboxCleanup sandboxCleanup,
+            @Lazy VerificationHistory verificationHistory,
+            @Value("${asf.verification.lease}") Duration verificationLease,
+            @Value("${asf.verification.retry-delay}") Duration verificationRetryDelay,
             @Value("${asf.feedback.max-chars}") int feedbackMaxChars,
             @Value("${asf.public-url:}") String publicUrl,
             @Value("${asf.run-lease}") Duration lease,
@@ -255,12 +281,23 @@ class BusConfiguration {
                 new SetBudgetCommandHandler(budgets, workItemApi),
                 new RecordAuditEntryCommandHandler(auditEntries),
                 new AssessRiskCommandHandler(assessments, stageResults, riskAssessor, clock),
-                new OpenGateCommandHandler(gates, assessments, stageResults, workItemApi, clock),
+                new OpenGateCommandHandler(
+                        gates, assessments, stageResults, workItemApi, verificationRecords, clock),
                 new WithdrawGatesCommandHandler(gates),
+                new RequestVerificationCommandHandler(verifications, clock),
+                new ClaimVerificationCommandHandler(verifications, verificationLease, clock),
+                new RenewVerificationCommandHandler(verifications, verificationLease, clock),
+                new EvaluateVerificationCommandHandler(
+                        verifications, verifier, artifactStore, verificationRetryDelay, clock),
+                new WithdrawVerificationsCommandHandler(verifications),
+                new RemoveCheckSandboxesCommandHandler(sandboxCleanup),
+                new AcceptFindingCommandHandler(
+                        acceptedFindings, verificationHistory, securityApprovers, workItemApi, clock),
                 new ApproveGateCommandHandler(gates, approvers, changeDelivery, clock),
                 new RequestGateChangesCommandHandler(gates, approvers, changeDelivery, clock),
                 new DeliverChangeCommandHandler(
-                        changeSets, deliveryTargets, workItemApi, stageResults, gateRecords, sourceHost, workspace,
+                        changeSets, deliveryTargets, workItemApi, stageResults, gateRecords, verificationRecords, sourceHost,
+                        workspace,
                         clock, publicUrl.isBlank() ? null : publicUrl),
                 new WithdrawChangeSetCommandHandler(changeSets, deliveryTargets, sourceHost),
                 new CheckPullRequestCommandHandler(
@@ -298,7 +335,8 @@ class BusConfiguration {
             DeliveryTargets deliveryTargets,
             @Lazy ChangeDeliveryApi changeDelivery,
             @Lazy RunHistory runHistoryApi,
-            AuditEntryRepository auditEntries) {
+            AuditEntryRepository auditEntries,
+            @Lazy VerificationHistory verificationHistory) {
         var stageReports = new StageReports(artifactStore);
         var provenance = new ProvenanceComposer(
                 workItemApi, runHistoryApi, changeDelivery, assessments, gates, auditEntries);
@@ -317,6 +355,7 @@ class BusConfiguration {
                 new FindRunModelQueryHandler(runs, agentVersions),
                 new FindChangesQueryHandler(stageReports),
                 new FindStageResultsQueryHandler(runs, stageReports),
+                new FindPreviousChangesQueryHandler(stageReports),
                 new FindRunHistoryQueryHandler(runHistory, artifactStore),
                 new FindByCommitQueryHandler(changeSets),
                 new FindProvenanceQueryHandler(provenance),
@@ -336,6 +375,8 @@ class BusConfiguration {
                 new FindGateRecordQueryHandler(assessments, gates),
                 new FindWorkItemGatesQueryHandler(gates, workItemApi, changeDelivery),
                 new FindDecidableGatesQueryHandler(gates, approvers, workItemApi),
+                new FindVerificationsQueryHandler(verificationHistory, workItemApi),
+                new FindLatestVerificationsQueryHandler(verificationHistory),
                 new FindDeliversQueryHandler(deliveryTargets),
                 new FindPullRequestQueryHandler(changeSets),
                 new FindAuthorsQueryHandler(changeSets),

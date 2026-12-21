@@ -325,10 +325,12 @@ class PullRequestIT {
         assertThat(provenance.path("workItemId").asString()).isEqualTo(item);
         assertThat(provenance.path("intent").asString()).contains("trace it");
         assertThat(provenance.path("requester").asString()).isNotBlank();
-        // The first round and the round after the failed check: both stages ran twice.
+        // The first round and the round after the failed check: all four stages ran twice.
         var stages = new java.util.ArrayList<String>();
         provenance.path("runs").forEach(run -> stages.add(run.path("stage").asString()));
-        assertThat(stages).containsExactly("implement", "test", "implement", "test");
+        assertThat(stages)
+                .containsExactly(
+                        "implement", "test", "review", "security", "implement", "test", "review", "security");
         provenance.path("runs").forEach(run -> {
             assertThat(run.path("agentVersion").asString()).isNotBlank();
             assertThat(run.path("modelCalls")).isNotEmpty();

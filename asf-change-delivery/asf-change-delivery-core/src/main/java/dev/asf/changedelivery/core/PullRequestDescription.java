@@ -3,6 +3,7 @@ package dev.asf.changedelivery.core;
 import dev.asf.agentexecution.api.StageOutput;
 import dev.asf.governance.api.GateRecord;
 import dev.asf.platform.kernel.WorkItemId;
+import dev.asf.quality.api.VerificationRecord;
 import java.util.List;
 import java.util.regex.Pattern;
 
@@ -54,6 +55,7 @@ public final class PullRequestDescription {
             String intent,
             GateRecord gates,
             List<StageOutput> reports,
+            List<VerificationRecord> verifications,
             WorkItemId workItemId,
             String publicUrl) {
         var body = new StringBuilder();
@@ -92,6 +94,7 @@ public final class PullRequestDescription {
             }
             body.append('\n');
         }
+        findings(body, verifications);
         body.append("## Reports of the agents\n\n");
         if (reports.isEmpty()) {
             body.append("None.\n\n");
@@ -111,6 +114,30 @@ public final class PullRequestDescription {
         }
         body.append('\n');
         return cut(body.toString());
+    }
+
+    /** The open and the accepted findings of the checks. Their words come from the change and are untrusted. */
+    private static void findings(StringBuilder body, List<VerificationRecord> verifications) {
+        body.append("## Findings of the checks\n\n");
+        var none = true;
+        for (var verification : verifications) {
+            for (var finding : verification.findings()) {
+                none = false;
+                body.append("- ").append(finding.severity().label()).append(" `").append(finding.category())
+                        .append('`');
+                if (!finding.path().isEmpty()) {
+                    body.append(' ').append(codeList(List.of(
+                            finding.path() + (finding.line() > 0 ? ":" + finding.line() : ""))));
+                }
+                body.append(": ").append(disarm(finding.problem()));
+                if (finding.acceptedBy() != null) {
+                    body.append(" — accepted by `").append(finding.acceptedBy()).append("`: ")
+                            .append(disarm(finding.acceptanceReason()));
+                }
+                body.append('\n');
+            }
+        }
+        body.append(none ? "None.\n\n" : "\n");
     }
 
     /** Puts what the platform would act on in code spans. */

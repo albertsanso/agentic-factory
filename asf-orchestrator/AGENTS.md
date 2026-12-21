@@ -12,3 +12,5 @@ Moves work items through workflow stages. Coordinates the contexts and owns none
 ## How it fits together
 
 Decisions live in `core`, execution in `dbos`. A change of engine rewrites only `dbos`.
+
+A stage with exit criteria is followed by a verification (`VerificationApi` of quality); the workflow ends and `StageVerified` starts the next.

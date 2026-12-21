@@ -4,6 +4,10 @@ import dev.asf.knowledge.api.StoredArtifact;
 import dev.asf.platform.kernel.Patch;
 import dev.asf.agentexecution.core.domain.model.RunChanges;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -22,11 +26,84 @@ public final class ArtifactContents {
                 .toString();
     }
 
-    /** The text of a report: its {@code output} if it has one, else all of it. */
+    /**
+     * The text of a report: its {@code output} if it has one, else all of it, followed by its findings if it has some
+     * of the shape of {@code report@2.0.0}.
+     */
     public static String reportText(byte[] content) {
         var report = JSON.readTree(new String(content, StandardCharsets.UTF_8));
         var output = report.get("output");
-        return output != null && output.isString() ? output.asString() : report.toString();
+        if (output == null || !output.isString()) {
+            return report.toString();
+        }
+        var findings = findings(report);
+        if (findings.isEmpty()) {
+            return output.asString();
+        }
+        var text = new StringBuilder(output.asString().strip());
+        if (!text.isEmpty()) {
+            text.append("\n\n");
+        }
+        text.append("## Findings\n");
+        for (var finding : findings) {
+            var path = finding.path("path").asString("");
+            var line = finding.path("line").asInt(0);
+            text.append("\n- ").append(finding.path("severity").asString(""))
+                    .append(' ').append(finding.path("category").asString(""));
+            if (!path.isEmpty()) {
+                text.append(" `").append(path).append(line > 0 ? ":" + line : "").append('`');
+            }
+            text.append(": ").append(finding.path("problem").asString(""));
+            var acceptedBy = finding.path("acceptedBy").asString("");
+            if (!acceptedBy.isEmpty()) {
+                text.append(" (accepted by ").append(acceptedBy).append(": ")
+                        .append(finding.path("acceptanceReason").asString("")).append(')');
+            }
+            var consequence = finding.path("consequence").asString("");
+            if (!consequence.isEmpty()) {
+                text.append("\n  Consequence: ").append(consequence);
+            }
+        }
+        return text.toString();
+    }
+
+    /**
+     * What the schema of a report cannot say about its findings, as the model's output format has no limits of numbers
+     * or lengths.
+     *
+     * @return what is wrong with the findings of a report, or empty
+     */
+    public static Optional<String> findingsProblem(String report) {
+        JsonNode parsed;
+        try {
+            parsed = JSON.readTree(report);
+        } catch (JacksonException e) {
+            // The store rejects it against its schema.
+            return Optional.empty();
+        }
+        for (var finding : findings(parsed)) {
+            if (finding.path("line").asInt(0) < 0) {
+                return Optional.of("The report has a finding with a line below 0");
+            }
+            if (finding.path("problem").asString("").isBlank()) {
+                return Optional.of("The report has a finding without a problem");
+            }
+        }
+        return Optional.empty();
+    }
+
+    /** The entries of {@code findings} that have a severity; other types may use the field for something else. */
+    private static List<JsonNode> findings(JsonNode report) {
+        var findings = new ArrayList<JsonNode>();
+        var list = report.get("findings");
+        if (list != null && list.isArray()) {
+            list.forEach(finding -> {
+                if (finding.isObject() && finding.has("severity")) {
+                    findings.add(finding);
+                }
+            });
+        }
+        return findings;
     }
 
     /**

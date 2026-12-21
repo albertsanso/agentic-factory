@@ -14,6 +14,7 @@ Sandbox use cases and limits, independent of the container tool.
 ## Rules
 
 - Does not depend on `asf-execution-api`; the REST adapter translates.
+- A sandbox for `SCAN` (`Purpose`) takes the image and the egress list of the `Scanner`, never those of the repository; without an image it is rejected, naming `ASF_SANDBOX_SCANNER_IMAGE`.
 - A new handler must be registered in `ExecutionApplication`.
 - Changes are collected by Git inside the sandbox, because the agent may have tampered with its settings.
 - A starting change with `threeWay` is applied with `git apply --3way --index`: conflicts stay in the files as markers and unmerged entries, instead of failing the sandbox. The patch is then collected against the new base, so a conflict resolved by the agent is in it. Git cannot merge a file that was added on both sides: that start fails.

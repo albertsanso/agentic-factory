@@ -1,5 +1,6 @@
 name: upgrade
 
+# Also builds the image of the scanners and checks it (ScannerIT).
 # Builds the images of deploy/, starts the deployment with rootless Podman and upgrades it while work runs. It takes minutes
 # and builds images, so it runs at night and on request, not on every push.
 on:
@@ -44,7 +45,7 @@ jobs:
 
       # The test builds the images from the jars, starts the deployment and upgrades it.
       - name: Build and test, with the upgrade test
-        run: ./mvnw -B -ntp verify -Pupgrade -Dit.test=UpgradeIT -Dfailsafe.failIfNoSpecifiedTests=false
+        run: ./mvnw -B -ntp verify -Pupgrade,scanner '-Dit.test=UpgradeIT,ScannerIT' -Dfailsafe.failIfNoSpecifiedTests=false
 
       # Podman restarts a container from a cleanup process whose errors reach only the journal.
       - name: Save the journal

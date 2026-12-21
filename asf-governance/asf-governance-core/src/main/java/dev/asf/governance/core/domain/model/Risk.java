@@ -1,5 +1,6 @@
 package dev.asf.governance.core.domain.model;
 
+import dev.asf.platform.kernel.ChangedFile;
 import dev.asf.platform.kernel.RiskTier;
 import java.util.List;
 import java.util.Objects;

@@ -67,7 +67,7 @@ class DeliverChangeTest {
         GateRecords records = _ -> gates;
         DeliveryTargets targets = _ -> target;
         deliver = new DeliverChangeCommandHandler(
-                changeSets, targets, workItems, results, records, host, workspace, CLOCK, null);
+                changeSets, targets, workItems, results, records, _ -> List.of(), host, workspace, CLOCK, null);
         withdraw = new WithdrawChangeSetCommandHandler(changeSets, targets, host);
     }
 
@@ -241,7 +241,7 @@ class DeliverChangeTest {
         other.transientFailure = true;
         var again = new DeliverChangeCommandHandler(
                 new InMemoryChangeSets(ID), _ -> target, new WorkItems(() -> status), _ -> new StageResults.Results(
-                        change, List.of(), Optional.empty()), _ -> Optional.empty(), host, other, CLOCK, null);
+                        change, List.of(), Optional.empty()), _ -> Optional.empty(), _ -> List.of(), host, other, CLOCK, null);
         assertThrows(IllegalStateException.class, () -> again.handle(new DeliverChangeCommand(ID, RUN)));
     }
 
