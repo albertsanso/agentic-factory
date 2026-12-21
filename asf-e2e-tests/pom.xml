@@ -44,6 +44,12 @@
       <artifactId>asf-agent-worker-runtime</artifactId>
       <scope>test</scope>
     </dependency>
+    <!-- The tests put its jar into the image of the proxy. -->
+    <dependency>
+      <groupId>dev.asf</groupId>
+      <artifactId>asf-execution-egress-proxy</artifactId>
+      <scope>test</scope>
+    </dependency>
     <!-- Signs the calls that tests make in the place of a process. -->
     <dependency>
       <groupId>dev.asf</groupId>

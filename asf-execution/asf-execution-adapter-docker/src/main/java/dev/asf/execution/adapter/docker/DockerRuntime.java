@@ -2,37 +2,68 @@ package dev.asf.execution.adapter.docker;
 
 import dev.asf.execution.core.SandboxFailure;
 import dev.asf.execution.core.SandboxFailure.Reason;
+import dev.asf.execution.core.domain.model.EgressRecord;
 import dev.asf.execution.core.domain.model.Program;
 import dev.asf.execution.core.domain.model.ProgramResult;
 import dev.asf.execution.core.domain.port.ContainerRuntime;
 import java.io.IOException;
 import java.lang.ProcessBuilder.Redirect;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Drives containers through the command line of Docker or Podman. A container has no network, no
  * privileges and a read-only system; only the workspace and /tmp are writable, and both live in memory. It
  * ends by itself when its lifetime is over, so nothing has to clean up after a crash.
+ *
+ * <p>For a repository with an allow-list the container is on a network of its own, internal and without a
+ * route out, together with a proxy container of its own ({@code <name>-egress}). Only the proxy is also on the
+ * shared outbound network. The proxy lets through the listed hosts and writes one line per decision to its log,
+ * which {@link #egress} reads.
  */
 public class DockerRuntime implements ContainerRuntime {
 
     public record Limits(String memory, String cpus, int processes, String workspaceSize, Duration lifetime) {}
 
+    private static final Logger LOG = LoggerFactory.getLogger(DockerRuntime.class);
     private static final String BASE_LABEL = "dev.asf.base-commit";
+    private static final String NETWORK_LABEL = "dev.asf.egress-network";
+    /** The network that proxies reach the outside through; sandboxes are never on it. */
+    static final String OUTBOUND_NETWORK = "asf-sandbox-egress";
+    private static final int PROXY_PORT = 3128;
+    private static final Pattern RECORD = Pattern.compile(
+            "\\{\"sequence\":(\\d+),\"time\":\"([^\"]+)\",\"host\":\"((?:[^\"\\\\]|\\\\.)*)\",\"port\":(\\d+),"
+                    + "\"decision\":\"(\\w+)\",\"reason\":\"(\\w+)\"\\}");
     private static final Duration MARGIN = Duration.ofSeconds(30);
 
     private final String cli;
     private final Limits limits;
+    private final String proxyImage;
+    /** Per sandbox with a proxy: the highest sequence number returned by {@link #egress}. */
+    private final Map<String, Long> cursors = new ConcurrentHashMap<>();
+    /** Whether a sandbox has a proxy, found once per sandbox. */
+    private final Map<String, Boolean> proxied = new ConcurrentHashMap<>();
 
     public DockerRuntime(String cli, Limits limits) {
+        this(cli, limits, null);
+    }
+
+    /** {@code proxyImage} is needed only to start sandboxes with an allow-list. */
+    public DockerRuntime(String cli, Limits limits, String proxyImage) {
         this.cli = cli;
         this.limits = limits;
+        this.proxyImage = proxyImage;
+        sweepNetworks();
     }
 
     /** Whether the container tool, and for Docker its daemon, answers. */
@@ -46,14 +77,50 @@ public class DockerRuntime implements ContainerRuntime {
     }
 
     @Override
-    public void start(String name, String image, String baseCommit) {
-        // Generous, because the first start may have to download the image.
-        must(
-                Duration.ofMinutes(10),
+    public void start(String name, String image, String baseCommit, List<String> egress) {
+        if (egress.isEmpty()) {
+            sandbox(name, image, baseCommit, List.of("--network", "none"));
+            return;
+        }
+        if (proxyImage == null || proxyImage.isBlank()) {
+            throw new SandboxFailure(Reason.UNAVAILABLE, "No image is set for the egress proxy");
+        }
+        sweepNetworks();
+        var network = name;
+        var proxy = proxyName(name);
+        try {
+            must(MARGIN, "network", "create", "--internal", "--label", NETWORK_LABEL + "=true", network);
+            ensureOutboundNetwork();
+            startProxy(proxy, network, egress);
+            var address = must(
+                            MARGIN, "inspect", "--type", "container",
+                            "--format", "{{(index .NetworkSettings.Networks \"" + network + "\").IPAddress}}", proxy)
+                    .strip();
+            if (address.isEmpty()) {
+                throw new SandboxFailure(Reason.UNAVAILABLE, "The egress proxy has no address");
+            }
+            var url = "http://" + address + ":" + PROXY_PORT;
+            var options = new ArrayList<String>(List.of("--network", network, "--dns", "127.0.0.1"));
+            for (var variable : List.of("HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy")) {
+                options.addAll(List.of("--env", variable + "=" + url));
+            }
+            options.addAll(List.of("--env", "NO_PROXY=", "--env", "no_proxy="));
+            sandbox(name, image, baseCommit, options);
+            proxied.put(name, true);
+            cursors.put(name, 0L);
+        } catch (RuntimeException e) {
+            remove(name);
+            throw e;
+        }
+    }
+
+    private void sandbox(String name, String image, String baseCommit, List<String> network) {
+        var arguments = new ArrayList<>(List.of(
                 "run", "--detach", "--rm", "--init",
                 "--name", name,
-                "--label", BASE_LABEL + "=" + baseCommit,
-                "--network", "none",
+                "--label", BASE_LABEL + "=" + baseCommit));
+        arguments.addAll(network);
+        arguments.addAll(List.of(
                 "--cap-drop", "ALL",
                 "--security-opt", "no-new-privileges",
                 "--user", "1000:1000",
@@ -66,8 +133,62 @@ public class DockerRuntime implements ContainerRuntime {
                 "--env", "HOME=/tmp",
                 "--entrypoint", "sleep",
                 image,
-                "" + limits.lifetime().toSeconds());
+                "" + limits.lifetime().toSeconds()));
+        // Generous, because the first start may have to download the image.
+        must(Duration.ofMinutes(10), arguments.toArray(String[]::new));
         must(MARGIN, "exec", name, "mkdir", WORKSPACE);
+    }
+
+    /** As hardened as the sandbox, and stops with it. It starts on the outbound network, so its route out is there. */
+    private void startProxy(String proxy, String network, List<String> egress) {
+        var arguments = new ArrayList<>(List.of(
+                "run", "--detach", "--rm", "--init",
+                "--name", proxy,
+                "--network", OUTBOUND_NETWORK,
+                "--cap-drop", "ALL",
+                "--security-opt", "no-new-privileges",
+                "--user", "10001:10001",
+                "--read-only",
+                "--tmpfs", "/tmp:rw,nosuid,size=16m",
+                "--memory", "96m",
+                "--pids-limit", "128",
+                "--entrypoint", "java",
+                proxyImage,
+                "-Xmx48m", "-jar", "/app/app.jar", "" + PROXY_PORT, "" + (limits.lifetime().toSeconds() + 60)));
+        arguments.addAll(egress);
+        must(Duration.ofMinutes(10), arguments.toArray(String[]::new));
+        must(MARGIN, "network", "connect", network, proxy);
+    }
+
+    private void ensureOutboundNetwork() {
+        var found = must(MARGIN, "network", "ls", "--filter", "name=^" + OUTBOUND_NETWORK + "$", "--format", "{{.Name}}");
+        if (found.isBlank()) {
+            var created = Processes.run(command("network", "create", OUTBOUND_NETWORK), Map.of(), null, MARGIN, 100_000);
+            // Another start may have created it meanwhile.
+            if (created.exitCode() != 0 && !created.stderr().contains("exists")) {
+                throw new SandboxFailure(
+                        Reason.UNAVAILABLE, "Could not create the outbound network: " + created.stderr().strip());
+            }
+        }
+    }
+
+    private static String proxyName(String name) {
+        return name + "-egress";
+    }
+
+    /** Deletes networks of ended sandboxes: the containers remove themselves, but not their network. */
+    private void sweepNetworks() {
+        try {
+            var names = must(MARGIN, "network", "ls", "--filter", "label=" + NETWORK_LABEL, "--format", "{{.Name}}");
+            for (var network : names.lines().map(String::strip).filter(n -> !n.isEmpty()).toList()) {
+                var users = must(MARGIN, "ps", "--all", "--filter", "network=" + network, "--format", "{{.Names}}");
+                if (users.isBlank()) {
+                    Processes.run(command("network", "rm", network), Map.of(), null, MARGIN, 100_000);
+                }
+            }
+        } catch (SandboxFailure e) {
+            LOG.warn("Could not remove the networks of ended sandboxes: {}", e.getMessage());
+        }
     }
 
     @Override
@@ -126,16 +247,120 @@ public class DockerRuntime implements ContainerRuntime {
     }
 
     @Override
+    public synchronized List<EgressRecord> egress(String name) {
+        if (!hasProxy(name)) {
+            return List.of();
+        }
+        var cursor = cursors.getOrDefault(name, 0L);
+        var records = read(name).stream().filter(r -> r.sequence() > cursor).toList();
+        if (!records.isEmpty()) {
+            cursors.put(name, records.getLast().sequence());
+        }
+        return records;
+    }
+
+    private boolean hasProxy(String name) {
+        return proxied.computeIfAbsent(
+                name,
+                n -> !must(MARGIN, "ps", "--filter", "name=^" + proxyName(n) + "$", "--format", "{{.Names}}")
+                        .isBlank());
+    }
+
+    /** All records that the proxy still holds; none if it has already ended. */
+    private List<EgressRecord> read(String name) {
+        var output = Processes.run(command("logs", proxyName(name)), Map.of(), null, MARGIN, 10_000_000);
+        if (output.exitCode() != 0) {
+            return List.of();
+        }
+        var records = new ArrayList<EgressRecord>();
+        for (var line : (output.stdout() + "\n" + output.stderr()).split("\n")) {
+            var match = RECORD.matcher(line.strip());
+            if (match.matches()) {
+                records.add(new EgressRecord(
+                        Long.parseLong(match.group(1)),
+                        Instant.parse(match.group(2)),
+                        unescape(match.group(3)),
+                        Integer.parseInt(match.group(4)),
+                        match.group(5),
+                        match.group(6)));
+            }
+        }
+        records.sort(java.util.Comparator.comparingLong(EgressRecord::sequence));
+        return records;
+    }
+
+    private static String unescape(String text) {
+        var result = new StringBuilder();
+        for (var i = 0; i < text.length(); i++) {
+            var c = text.charAt(i);
+            if (c == '\\' && i + 1 < text.length()) {
+                var next = text.charAt(++i);
+                if (next == 'u' && i + 4 < text.length()) {
+                    result.append((char) Integer.parseInt(text.substring(i + 1, i + 5), 16));
+                    i += 4;
+                } else {
+                    result.append(next);
+                }
+            } else {
+                result.append(c);
+            }
+        }
+        return result.toString();
+    }
+
+    @Override
     public void remove(String name) {
+        var proxy = proxyName(name);
+        if (!must(MARGIN, "ps", "--filter", "name=^" + proxy + "$", "--format", "{{.Names}}").isBlank()) {
+            var lost = unreturned(name);
+            if (lost > 0) {
+                LOG.warn("Removing the egress proxy of {} with {} records that were never returned", name, lost);
+            }
+            removeContainer(proxy);
+        }
         if (baseCommit(name).isPresent()) {
-            must(MARGIN, "rm", "--force", name);
+            removeContainer(name);
+        }
+        var network = must(
+                MARGIN, "network", "ls", "--filter", "label=" + NETWORK_LABEL, "--filter", "name=^" + name + "$",
+                "--format", "{{.Name}}");
+        if (!network.isBlank()) {
+            must(MARGIN, "network", "rm", name);
+        }
+        cursors.remove(name);
+        proxied.remove(name);
+    }
+
+    /**
+     * Rootless Podman can report an error about the network of a container that it has removed all the same, when
+     * it was the last one on its network. What counts is that the container is gone.
+     */
+    private void removeContainer(String name) {
+        var removed = Processes.run(command("rm", "--force", name), Map.of(), null, MARGIN, 100_000);
+        if (removed.exitCode() != 0
+                && !must(MARGIN, "ps", "--all", "--filter", "name=^" + name + "$", "--format", "{{.Names}}")
+                        .isBlank()) {
+            throw new SandboxFailure(Reason.UNAVAILABLE, "%s rm failed: %s".formatted(cli, removed.stderr().strip()));
         }
     }
 
-    private String must(Duration timeout, String... arguments) {
+    private long unreturned(String name) {
+        try {
+            var cursor = cursors.getOrDefault(name, 0L);
+            return read(name).stream().filter(r -> r.sequence() > cursor).count();
+        } catch (SandboxFailure _) {
+            return 0;
+        }
+    }
+
+    private List<String> command(String... arguments) {
         var command = new ArrayList<>(List.of(cli));
         command.addAll(List.of(arguments));
-        var output = Processes.run(command, Map.of(), null, timeout, 100_000);
+        return command;
+    }
+
+    private String must(Duration timeout, String... arguments) {
+        var output = Processes.run(command(arguments), Map.of(), null, timeout, 100_000);
         if (output.exitCode() != 0) {
             throw new SandboxFailure(
                     Reason.UNAVAILABLE, "%s %s failed: %s".formatted(cli, arguments[0], output.stderr().strip()));

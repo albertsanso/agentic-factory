@@ -24,6 +24,8 @@ asf:
     processes: 512
     workspace-size: 2g
     lifetime: 2h
+    # Image of the proxy for repositories with an egress list (asf/egress-proxy); required only if one has it.
+    egress-proxy-image: ${ASF_SANDBOX_EGRESS_PROXY_IMAGE:}
 
 # Liveness and readiness, without a token and without details, on a port of their own.
 management:

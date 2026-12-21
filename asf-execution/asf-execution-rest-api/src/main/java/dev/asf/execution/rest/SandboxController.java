@@ -3,17 +3,21 @@ package dev.asf.execution.rest;
 import dev.asf.execution.api.ChangeSet;
 import dev.asf.execution.api.Command;
 import dev.asf.execution.api.CommandResult;
+import dev.asf.execution.api.EgressRequest;
 import dev.asf.execution.api.SandboxSpec;
 import dev.asf.execution.core.SandboxFailure;
 import dev.asf.execution.core.application.createsandbox.CreateSandboxCommand;
 import dev.asf.execution.core.application.destroysandbox.DestroySandboxCommand;
+import dev.asf.execution.core.application.drainegress.DrainEgressCommand;
 import dev.asf.execution.core.application.findsandboxchanges.FindSandboxChangesQuery;
 import dev.asf.execution.core.application.runprogram.RunProgramCommand;
 import dev.asf.execution.core.domain.model.Changes;
+import dev.asf.execution.core.domain.model.EgressRecord;
 import dev.asf.execution.core.domain.model.Program;
 import dev.asf.execution.core.domain.model.ProgramResult;
 import dev.asf.execution.core.domain.model.SandboxKey;
 import dev.asf.platform.kernel.RunId;
+import java.util.List;
 import java.util.UUID;
 import org.albertsanso.commons.command.CommandBus;
 import org.albertsanso.commons.command.DomainCommand;
@@ -60,7 +64,25 @@ public class SandboxController {
                 command.arguments(), command.stdin(), command.timeout(), command.maxOutputBytes());
         var result = (ProgramResult) push(new RunProgramCommand(key(runId, attempt), program));
         return new CommandResult(
-                result.exitCode(), result.stdout(), result.stderr(), result.truncated(), result.timedOut());
+                result.exitCode(),
+                result.stdout(),
+                result.stderr(),
+                result.truncated(),
+                result.timedOut(),
+                requests(result.egress()));
+    }
+
+    /** Takes the records, so it is a POST. */
+    @PostMapping("/{runId}/{attempt}/egress")
+    @SuppressWarnings("unchecked")
+    public List<EgressRequest> egress(@PathVariable UUID runId, @PathVariable int attempt) {
+        return requests((List<EgressRecord>) push(new DrainEgressCommand(key(runId, attempt))));
+    }
+
+    private static List<EgressRequest> requests(List<EgressRecord> records) {
+        return records.stream()
+                .map(r -> new EgressRequest(r.sequence(), r.time(), r.host(), r.port(), r.decision(), r.reason()))
+                .toList();
     }
 
     @GetMapping("/{runId}/{attempt}/changes")

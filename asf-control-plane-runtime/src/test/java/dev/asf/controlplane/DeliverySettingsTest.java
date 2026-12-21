@@ -104,4 +104,13 @@ class DeliverySettingsTest {
     void startsWithoutTheAppWhenNoRepositoryHasGithub() {
         assertThatCode(() -> start("--asf.sandbox.repositories.api.url=/home/me/api")).doesNotThrowAnyException();
     }
+
+    /** Only the execution process reads the allow-list of a repository. */
+    @Test
+    void startsWithARepositoryThatHasAnEgressList() {
+        assertThatCode(() -> start(
+                        "--asf.sandbox.repositories.api.url=/home/me/api",
+                        "--asf.sandbox.repositories.api.egress[0]=registry.npmjs.org"))
+                .doesNotThrowAnyException();
+    }
 }

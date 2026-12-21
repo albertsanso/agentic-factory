@@ -55,6 +55,18 @@ class SandboxToolsTest {
     }
 
     @Test
+    void carriesTheRequestsThatLeftTheSandboxInTheResultOfEveryTool() {
+        sandbox.egress = List.of(new dev.asf.execution.api.EgressRequest(
+                1, java.time.Instant.EPOCH, "registry.test", 443, "ALLOWED", "LISTED"));
+
+        var result = call("run_command", Map.of("command", "curl https://registry.test"));
+
+        assertEquals(1, result.egress().size());
+        assertEquals("registry.test", result.egress().getFirst().host());
+        assertFalse(result.text().contains("registry.test"));
+    }
+
+    @Test
     void fetchesNothingForARunThatStartsFromTheRepository() {
         call("run_command", Map.of("command", "ls"));
 
@@ -166,7 +178,7 @@ class SandboxToolsTest {
             if (command.stdin() != null) {
                 file = command.stdin();
             }
-            return new CommandResult(0, file, "", false, false);
+            return new CommandResult(0, file, "", false, false, egress);
         }
 
         @Override
@@ -180,6 +192,13 @@ class SandboxToolsTest {
         }
 
         @Override
+        public java.util.List<dev.asf.execution.api.EgressRequest> egress(SandboxId id) {
+            return java.util.List.of();
+        }
+
+        @Override
         public void destroy(SandboxId id) {}
+
+        java.util.List<dev.asf.execution.api.EgressRequest> egress = java.util.List.of();
     }
 }

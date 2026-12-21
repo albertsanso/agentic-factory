@@ -2,6 +2,7 @@ package dev.asf.execution.core;
 
 import dev.asf.execution.core.SandboxFailure.Reason;
 import dev.asf.execution.core.domain.model.Changes;
+import dev.asf.execution.core.domain.model.EgressRecord;
 import dev.asf.execution.core.domain.model.Program;
 import dev.asf.execution.core.domain.model.ProgramResult;
 import dev.asf.execution.core.domain.model.Repository;
@@ -121,6 +122,57 @@ class SandboxServiceTest {
         assertThrows(SandboxFailure.class, () -> sandboxes(containers).create(ID, "demo", new Changes("abc", "diff", true)));
     }
 
+    @Test
+    void startsTheSandboxWithTheAllowListOfItsRepository() {
+        var containers = new Containers();
+        containers.canStart = true;
+        containers.onRun = () -> new ProgramResult(0, "", "", false, false);
+        var service = new SandboxService(
+                Map.of("demo", new Repository("file:///demo", "image", List.of("registry.test", "pypi.test:443"))),
+                (url, commit, directory) -> "abc",
+                containers);
+
+        service.create(ID, "demo", null);
+
+        assertEquals(List.of("registry.test", "pypi.test:443"), containers.started);
+    }
+
+    @Test
+    void startsTheSandboxWithoutNetworkWhenTheRepositoryHasNoList() {
+        var containers = new Containers();
+        containers.canStart = true;
+        containers.onRun = () -> new ProgramResult(0, "", "", false, false);
+
+        sandboxes(containers).create(ID, "demo", null);
+
+        assertEquals(List.of(), containers.started);
+    }
+
+    @Test
+    void returnsTheRequestsThatLeftTheSandboxWithTheResultOfACommand() {
+        var request = new EgressRecord(1, java.time.Instant.EPOCH, "registry.test", 443, "ALLOWED", "LISTED");
+        var containers = new Containers();
+        containers.onRun = () -> new ProgramResult(0, "out", "", false, false);
+        containers.pending = List.of(request);
+
+        var result = service(containers).run(ID, new Program(List.of("true"), null, java.time.Duration.ofSeconds(1), 10));
+
+        assertEquals(List.of(request), result.egress());
+        assertEquals(List.of(), service(containers).egress(ID));
+    }
+
+    @Test
+    void aFailedReadOfTheRequestsDoesNotFailTheCommand() {
+        var containers = new Containers();
+        containers.onRun = () -> new ProgramResult(0, "out", "", false, false);
+        containers.egressFailure = new SandboxFailure(Reason.UNAVAILABLE, "no answer");
+
+        var result = service(containers).run(ID, new Program(List.of("true"), null, java.time.Duration.ofSeconds(1), 10));
+
+        assertEquals("out", result.stdout());
+        assertEquals(List.of(), result.egress());
+    }
+
     private static SandboxService sandboxes(ContainerRuntime containers) {
         return new SandboxService(
                 Map.of("demo", new Repository("file:///demo", "image")),
@@ -136,6 +188,9 @@ class SandboxServiceTest {
 
         boolean exists = true;
         boolean canStart;
+        List<String> started;
+        List<EgressRecord> pending = List.of();
+        SandboxFailure egressFailure;
         Supplier<ProgramResult> onRun;
         java.util.function.Consumer<Program> recorder;
         java.util.function.Function<Program, ProgramResult> script;
@@ -154,10 +209,21 @@ class SandboxServiceTest {
         }
 
         @Override
-        public void start(String name, String image, String baseCommit) {
+        public void start(String name, String image, String baseCommit, List<String> egress) {
             if (!canStart) {
                 throw new UnsupportedOperationException();
             }
+            started = egress;
+        }
+
+        @Override
+        public List<EgressRecord> egress(String name) {
+            if (egressFailure != null) {
+                throw egressFailure;
+            }
+            var records = pending;
+            pending = List.of();
+            return records;
         }
 
         @Override

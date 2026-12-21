@@ -3,6 +3,7 @@ package dev.asf.execution.client;
 import dev.asf.execution.api.ChangeSet;
 import dev.asf.execution.api.Command;
 import dev.asf.execution.api.CommandResult;
+import dev.asf.execution.api.EgressRequest;
 import dev.asf.execution.api.SandboxApi;
 import dev.asf.execution.api.SandboxException;
 import dev.asf.execution.api.SandboxException.Reason;
@@ -44,6 +45,14 @@ public class HttpSandboxClient implements SandboxApi {
                 .uri("/sandboxes/{runId}/{attempt}/changes", id.runId(), id.attempt())
                 .retrieve()
                 .body(ChangeSet.class)));
+    }
+
+    @Override
+    public List<EgressRequest> egress(SandboxId id) {
+        return List.of(call(() -> http.post()
+                .uri("/sandboxes/{runId}/{attempt}/egress", id.runId(), id.attempt())
+                .retrieve()
+                .body(EgressRequest[].class)));
     }
 
     @Override

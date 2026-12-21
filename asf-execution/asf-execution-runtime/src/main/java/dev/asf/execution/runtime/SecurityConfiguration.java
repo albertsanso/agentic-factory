@@ -43,6 +43,9 @@ class SecurityConfiguration {
                 .requestMatchers(HttpMethod.DELETE, "/sandboxes/*/*")
                 .hasAnyAuthority(controlPlane, toolGateway)
                 .requestMatchers(HttpMethod.GET, "/repositories", "/sandboxes/*/*/changes")
+                .hasAuthority(controlPlane)
+                // Taking the records of a sandbox is for the control plane, which stores them.
+                .requestMatchers(HttpMethod.POST, "/sandboxes/*/*/egress")
                 .hasAuthority(controlPlane);
     }
 

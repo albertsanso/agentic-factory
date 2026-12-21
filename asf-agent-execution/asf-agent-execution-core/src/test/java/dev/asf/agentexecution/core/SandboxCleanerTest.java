@@ -25,6 +25,30 @@ class SandboxCleanerTest {
     }
 
     @Test
+    void storesTheRequestsThatTheProxyStillHoldsBeforeItRemovesTheSandbox() {
+        var requests = new FakeEgressRequests();
+        sandboxes.egress = java.util.List.of(
+                new dev.asf.execution.api.EgressRequest(3, java.time.Instant.EPOCH, "other.test", 443, "REFUSED", "NOT_LISTED"));
+
+        assertTrue(new SandboxCleaner(sandboxes, removals, requests).destroy(sandbox));
+
+        assertEquals(1, requests.stored.size());
+        assertEquals(3, requests.stored.getFirst().sequence());
+        assertEquals(null, requests.stored.getFirst().toolCallId());
+        assertEquals(sandbox.runId(), requests.stored.getFirst().runId());
+        assertEquals(2, requests.stored.getFirst().attempt());
+    }
+
+    @Test
+    void aFailedReadOfTheRequestsDoesNotStopTheRemoval() {
+        sandboxes.egressFails = true;
+
+        assertTrue(new SandboxCleaner(sandboxes, removals, new FakeEgressRequests()).destroy(sandbox));
+
+        assertEquals(java.util.List.of(sandbox), sandboxes.destroyed);
+    }
+
+    @Test
     void aFailureNotesNothingAndDoesNotReachTheCaller() {
         sandboxes.failing = Set.of(sandbox);
 

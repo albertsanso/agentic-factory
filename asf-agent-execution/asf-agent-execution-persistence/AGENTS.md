@@ -1,6 +1,6 @@
 # asf-agent-execution-persistence
 
-JPA implementation of `RunRepository`, `ModelCallRepository`, `ToolCallRepository`, `AgentVersionRepository` and `AgentPinRepository`; the run queue is a table.
+JPA implementation of `RunRepository`, `ModelCallRepository`, `ToolCallRepository`, `EgressRequestRepository`, `AgentVersionRepository` and `AgentPinRepository`; the run queue is a table.
 
 ## Contents
 
@@ -13,6 +13,7 @@ JPA implementation of `RunRepository`, `ModelCallRepository`, `ToolCallRepositor
 - Package `modelcall` (also `model_redaction`, keyed by run, place and kind, so that a conversation sent again leaves one row): `ModelCallRepositoryJpa`, `ModelCallJPA`, `ModelUsageJPA` and their helper; the repository inserts a call only if its ID is new, reads the usage of a work item in one query, and adds up the cost of a run or work item in SQL
 - `model_call_content` (V11) holds the content with a hash, work item and attempt, and `ended_work_item` when work items ended; `TranscriptRepositoryJdbc` (plain JDBC, in package `modelcall`) reads, marks and deletes them
 - Package `sandboxremoval`: `SandboxRemovalRepositoryJdbc` (plain JDBC) implements `SandboxRemovalRepository` on table `sandbox_removal` (V12: run, attempt, recorded, due); `record` inserts a row due after 30 seconds, `takeDue` moves one due row 30 seconds ahead with `for update skip locked` in one statement, and `removed` deletes the row two minutes or more after it was recorded and otherwise makes it due then
+- Package `egressrequest`: `EgressRequestRepositoryJpa`, `EgressRequestJPA` and their helper; table `egress_request` (V13) has no foreign keys and is unique on run, attempt and sequence; the insert ignores a repeat, except that a request first stored without a tool call gets the tool call of a later one
 - Package `toolcall`: `ToolCallRepositoryJpa`, `ToolCallJPA` and their helper; the results of calls are in a table of their own, without an entity
 
 ## Rules

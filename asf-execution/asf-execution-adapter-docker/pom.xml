@@ -18,6 +18,12 @@
       <groupId>org.slf4j</groupId>
       <artifactId>slf4j-api</artifactId>
     </dependency>
+    <!-- Only so that the build makes its jar first: the tests put it in a proxy image. -->
+    <dependency>
+      <groupId>dev.asf</groupId>
+      <artifactId>asf-execution-egress-proxy</artifactId>
+      <scope>test</scope>
+    </dependency>
     <dependency>
       <groupId>org.junit.jupiter</groupId>
       <artifactId>junit-jupiter</artifactId>

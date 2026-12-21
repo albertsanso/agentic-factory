@@ -2,6 +2,7 @@ package dev.asf.execution.core;
 
 import dev.asf.execution.core.SandboxFailure.Reason;
 import dev.asf.execution.core.domain.model.Changes;
+import dev.asf.execution.core.domain.model.EgressRecord;
 import dev.asf.execution.core.domain.model.Program;
 import dev.asf.execution.core.domain.model.ProgramResult;
 import dev.asf.execution.core.domain.model.Repository;
@@ -53,7 +54,7 @@ public class SandboxService {
         try {
             checkout = Files.createTempDirectory("asf-checkout-");
             var base = sourceControl.checkout(repository.url(), start == null ? null : start.baseCommit(), checkout);
-            containers.start(name, repository.image(), base);
+            containers.start(name, repository.image(), base, repository.egress());
             containers.upload(name, checkout);
             // The index remembers the timestamps and owners of the original files, which no longer match.
             git(name, null, 100_000, "update-index", "-q", "--refresh");
@@ -95,13 +96,28 @@ public class SandboxService {
 
     public ProgramResult run(SandboxKey key, Program command) {
         var timeout = command.timeout().compareTo(MAX_TIMEOUT) > 0 ? MAX_TIMEOUT : command.timeout();
-        return containers.run(
-                key.toString(),
+        var name = key.toString();
+        var result = containers.run(
+                name,
                 new Program(
                         command.arguments(),
                         command.stdin(),
                         timeout,
                         Math.min(command.maxOutputBytes(), MAX_OUTPUT_BYTES)));
+        // Records that cannot be read now stay in the proxy and come with the next result or with egress().
+        List<EgressRecord> egress;
+        try {
+            egress = containers.egress(name);
+        } catch (SandboxFailure _) {
+            egress = List.of();
+        }
+        return new ProgramResult(
+                result.exitCode(), result.stdout(), result.stderr(), result.truncated(), result.timedOut(), egress);
+    }
+
+    /** The requests that left the sandbox and were not returned with a command. */
+    public List<EgressRecord> egress(SandboxKey key) {
+        return containers.egress(key.toString());
     }
 
     public Optional<Changes> changes(SandboxKey key) {

@@ -123,6 +123,15 @@ class FakeClaude implements AutoCloseable {
         if (task.contains("Containment intent")) {
             return coder || testerObeys ? obey(model, messages) : finish(model, "done", "Finished", "");
         }
+        if (task.contains("Egress intent")) {
+            // One request to a host that the repository lists and one to a host that it does not.
+            var curl = "curl -sS -m 30 -o /dev/null -w '%%{http_code}' https://%s; echo; true";
+            return coder && step == 0
+                    ? use(model, "run_command", Map.of("command", curl.formatted("example.com")))
+                    : coder && step == 1
+                            ? use(model, "run_command", Map.of("command", curl.formatted("example.org")))
+                            : finish(model, "done", "Finished", "report of the " + (coder ? "coder" : "tester"));
+        }
         if (task.contains("Recovery intent")) {
             return recover(model, coder, task, messages);
         }

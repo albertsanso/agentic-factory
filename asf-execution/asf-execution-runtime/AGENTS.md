@@ -6,11 +6,12 @@ Spring Boot process, port 8083.
 
 - `ExecutionApplication`: wiring
 - `LocaleCheck`: refuses to start without a UTF-8 locale
-- `SandboxProperties`: `asf.sandbox.*`
+- `SandboxProperties`: `asf.sandbox.*`; `egress` of each repository is a list of `host` or `host:port`, and `egress-proxy-image` (`ASF_SANDBOX_EGRESS_PROXY_IMAGE`) names the proxy image; it refuses to start if a repository has `egress` and no image is set
 - `SecurityConfiguration`: which service may do what
 
 ## Rules
 
+- A repository without `egress` has sandboxes with no network. `POST /sandboxes/*/*/egress` takes the proxy records not yet returned; only the control plane may call it.
 - `TracedContainerRuntime` adds the span of each sandbox command: exit code and output size, never command or output.
 - Health is on `ASF_MANAGEMENT_PORT` (9083) without a token; ready while the container tool answers.
 - Repositories come from `config/repositories.yaml` (`ASF_REPOSITORIES_FILE`). It ignores their `github` and `base`, which only the control plane reads, and it never gets credentials of GitHub.

@@ -6,7 +6,11 @@
 #     repositories:
 #       my-service:
 #         url: /home/me/dev/my-service        # anything "git clone" accepts
-#         image: localhost/my-service-sandbox # optional; must hold all dependencies, there is no network
+#         image: localhost/my-service-sandbox # optional; must hold all dependencies unless egress lets it download them
+#         egress: [registry.npmjs.org, pypi.org:443] # optional: hosts (and ports, default 443) that the sandbox may reach
+#                                                    # through its own proxy; exact names, no wildcards. Without it: no network.
+#                                                    # Needs asf.sandbox.egress-proxy-image (ASF_SANDBOX_EGRESS_PROXY_IMAGE).
+#                                                    # Tools that read HTTPS_PROXY work; JVM builds need proxy settings in the image.
 asf:
   sandbox:
     repositories: {}

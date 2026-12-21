@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds the five images from the jars that ./mvnw package made (run it first, or pass --package).
+# Builds the six images from the jars that ./mvnw package made (run it first, or pass --package).
 # Images are named asf/<process>:$ASF_TAG, where ASF_TAG is "dev" by default. Podman builds them.
 set -eu
 
@@ -15,7 +15,8 @@ build() {
     name=$1
     module=$2
     extra=${3:-}
-    jar=$(ls "$module"/target/*-runtime-*-SNAPSHOT.jar "$module"/target/*-runtime-[0-9]*.jar 2>/dev/null | grep -v '\.original$' | head -n 1 || true)
+    pattern=${4:--runtime-}
+    jar=$(ls "$module"/target/*"$pattern"*-SNAPSHOT.jar "$module"/target/*"$pattern"[0-9]*.jar 2>/dev/null | grep -v '\.original$' | head -n 1 || true)
     if [ -z "$jar" ]; then
         echo "$0: no jar in $module/target; run ./mvnw package -DskipTests first, or pass --package" >&2
         exit 1
@@ -35,3 +36,5 @@ build tool-gateway asf-tool-gateway/asf-tool-gateway-runtime
 # socket of Podman, which answers the Docker API.
 build execution asf-execution/asf-execution-runtime "git tar docker.io"
 build agent-worker asf-agent-worker/asf-agent-worker-runtime
+# The proxy that each sandbox with an egress list gets; execution starts it from this image (ASF_SANDBOX_EGRESS_PROXY_IMAGE).
+build egress-proxy asf-execution/asf-execution-egress-proxy "" -egress-proxy-

@@ -2,14 +2,20 @@ package dev.asf.execution.core.domain.port;
 
 import dev.asf.execution.core.domain.model.Program;
 import dev.asf.execution.core.domain.model.ProgramResult;
+import dev.asf.execution.core.domain.model.EgressRecord;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Optional;
 
 public interface ContainerRuntime {
 
     String WORKSPACE = "/workspace/repo";
 
-    void start(String name, String image, String baseCommit);
+    /**
+     * Without {@code egress} the container has no network. With it, its only way out is a proxy of its own that
+     * lets through the listed hosts, as {@code host} or {@code host:port}.
+     */
+    void start(String name, String image, String baseCommit, List<String> egress);
 
     /** The base commit given at the start, or empty if the container does not exist. */
     Optional<String> baseCommit(String name);
@@ -17,6 +23,9 @@ public interface ContainerRuntime {
     void upload(String name, Path directory);
 
     ProgramResult run(String name, Program command);
+
+    /** The requests that left the container through its proxy since the last call; empty without a proxy. */
+    List<EgressRecord> egress(String name);
 
     /** Does nothing if the container does not exist. */
     void remove(String name);

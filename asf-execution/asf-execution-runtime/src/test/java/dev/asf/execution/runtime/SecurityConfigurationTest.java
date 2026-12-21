@@ -41,7 +41,8 @@ class SecurityConfigurationTest {
             Map.entry("POST /sandboxes/{runId}/{attempt}/commands", Set.of(ServiceName.TOOL_GATEWAY)),
             Map.entry("DELETE /sandboxes/{runId}/{attempt}", Set.of(ServiceName.CONTROL_PLANE, ServiceName.TOOL_GATEWAY)),
             Map.entry("GET /repositories", Set.of(ServiceName.CONTROL_PLANE)),
-            Map.entry("GET /sandboxes/{runId}/{attempt}/changes", Set.of(ServiceName.CONTROL_PLANE)));
+            Map.entry("GET /sandboxes/{runId}/{attempt}/changes", Set.of(ServiceName.CONTROL_PLANE)),
+            Map.entry("POST /sandboxes/{runId}/{attempt}/egress", Set.of(ServiceName.CONTROL_PLANE)));
 
     private static final List<ServiceName> CALLERS = List.of(
             ServiceName.CONTROL_PLANE, ServiceName.LLM_GATEWAY, ServiceName.TOOL_GATEWAY, ServiceName.AGENT_WORKER);

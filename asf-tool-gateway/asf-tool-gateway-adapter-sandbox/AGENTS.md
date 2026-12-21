@@ -4,7 +4,7 @@ The file and command tools, run inside the sandbox of the run.
 
 ## Contents
 
-- `SandboxTools`: `read_file`, `write_file`, `edit_file`, `run_command`
+- `SandboxTools`: `read_file`, `write_file`, `edit_file`, `run_command`; every result carries the egress requests of the commands it ran (`ToolResult.egress`)
 - `Workspace`: creates the sandbox on the first tool use, and only then fetches the change set that the run starts from (`RunAccess.startingChange`)
 
 ## Rules

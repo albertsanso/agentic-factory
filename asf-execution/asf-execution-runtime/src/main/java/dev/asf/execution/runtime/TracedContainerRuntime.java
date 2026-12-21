@@ -1,5 +1,6 @@
 package dev.asf.execution.runtime;
 
+import dev.asf.execution.core.domain.model.EgressRecord;
 import dev.asf.execution.core.domain.model.Program;
 import dev.asf.execution.core.domain.model.ProgramResult;
 import dev.asf.execution.core.domain.port.ContainerRuntime;
@@ -7,6 +8,7 @@ import dev.asf.platform.observability.Spans;
 import dev.asf.platform.observability.Telemetry;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Optional;
 
 /** A span for each command in a sandbox: how it exited and how much it wrote, not what. */
@@ -21,8 +23,13 @@ class TracedContainerRuntime implements ContainerRuntime {
     }
 
     @Override
-    public void start(String name, String image, String baseCommit) {
-        containers.start(name, image, baseCommit);
+    public void start(String name, String image, String baseCommit, List<String> egress) {
+        containers.start(name, image, baseCommit, egress);
+    }
+
+    @Override
+    public List<EgressRecord> egress(String name) {
+        return containers.egress(name);
     }
 
     @Override

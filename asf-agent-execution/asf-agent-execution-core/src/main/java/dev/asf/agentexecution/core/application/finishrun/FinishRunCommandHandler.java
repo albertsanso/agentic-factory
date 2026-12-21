@@ -99,6 +99,8 @@ public class FinishRunCommandHandler extends DomainCommandHandler<FinishRunComma
             return store(runId, attempt, outcome, null);
         }
         var sandbox = new SandboxId(runId, attempt);
+        // Before the changes are collected: what the proxy still holds must not depend on the sandbox ending well.
+        cleaner.drainEgress(sandbox);
         RunChanges changes = null;
         if (!(outcome instanceof RunOutcome.Failed)) {
             try {
@@ -123,7 +125,8 @@ public class FinishRunCommandHandler extends DomainCommandHandler<FinishRunComma
             artifacts.storeChanges(held, attempt, changes);
         }
         var ended = store(runId, attempt, checked, changes);
-        cleaner.destroy(sandbox);
+        // Drained before the changes were collected; what the agent left running since then is not waited for.
+        cleaner.destroyDrained(sandbox);
         return ended;
     }
 

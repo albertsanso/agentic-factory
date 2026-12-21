@@ -10,11 +10,12 @@ Sandboxes: isolated containers with a checkout of a repository. The only process
 | [asf-execution-core](asf-execution-core/AGENTS.md) | Sandbox use cases and limits, independent of the container tool. |
 | [asf-execution-rest-api](asf-execution-rest-api/AGENTS.md) | HTTP side of `SandboxApi`. |
 | [asf-execution-client](asf-execution-client/AGENTS.md) | HTTP implementation of `SandboxApi`, used by the control plane and the tool gateway. |
+| [asf-execution-egress-proxy](asf-execution-egress-proxy/AGENTS.md) | Proxy beside a sandbox: `CONNECT` only, to listed hosts only, never to private addresses, TLS never opened. |
 | [asf-execution-adapter-docker](asf-execution-adapter-docker/AGENTS.md) | Implements the ports with the Docker or Podman command line and with Git. |
 | [asf-execution-runtime](asf-execution-runtime/AGENTS.md) | Spring Boot process, port 8083. |
 
 ## How it fits together
 
-The repository is cloned on the host and copied in, so credentials never enter the sandbox. Work leaves only as a patch.
+The repository is cloned on the host and copied in, so credentials never enter the sandbox. Work leaves only as a patch. A sandbox has no network, unless its repository lists hosts in `egress`: then its only way out is a proxy of its own (`asf-execution-egress-proxy`) that tunnels `CONNECT` to those hosts, never to private addresses, and records every request.
 
 Planned but not present yet: Kubernetes adapter, build runners, preview environments.

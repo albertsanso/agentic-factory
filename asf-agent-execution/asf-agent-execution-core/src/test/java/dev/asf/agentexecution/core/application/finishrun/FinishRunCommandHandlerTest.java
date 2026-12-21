@@ -47,8 +47,39 @@ class FinishRunCommandHandlerTest {
     private final FakeSandboxes sandboxes = new FakeSandboxes();
     private final FakeToolCalls toolCalls = new FakeToolCalls();
     private final FakeArtifacts artifacts = new FakeArtifacts();
+    private final dev.asf.agentexecution.core.FakeEgressRequests egressRequests =
+            new dev.asf.agentexecution.core.FakeEgressRequests();
     private final FinishRunCommandHandler handler = new FinishRunCommandHandler(
-            repository, toolCalls, sandboxes, new SandboxCleaner(sandboxes), new FakeAgents(), new RunArtifacts(artifacts));
+            repository,
+            toolCalls,
+            sandboxes,
+            new SandboxCleaner(sandboxes, dev.asf.agentexecution.core.domain.port.SandboxRemovalRepository.NONE, egressRequests),
+            new FakeAgents(),
+            new RunArtifacts(artifacts));
+
+    @Test
+    void storesTheRequestsOfTheProxyBeforeCollectingTheChangesAndSurvivesAFailedRead() {
+        sandboxes.changes = Optional.of(new ChangeSet("abc", "diff"));
+        sandboxes.egress = java.util.List.of(new dev.asf.execution.api.EgressRequest(
+                1, java.time.Instant.EPOCH, "other.test", 443, "REFUSED", "NOT_LISTED"));
+
+        handler.handle(new FinishRunCommand(RUN, 1, SUCCESS));
+
+        assertEquals(1, egressRequests.stored.size());
+        assertEquals("other.test", egressRequests.stored.getFirst().host());
+        assertNull(egressRequests.stored.getFirst().toolCallId());
+    }
+
+    @Test
+    void aFailedReadOfTheProxyDoesNotBlockTheFinish() {
+        sandboxes.changes = Optional.of(new ChangeSet("abc", "diff"));
+        sandboxes.egressFails = true;
+
+        handler.handle(new FinishRunCommand(RUN, 1, SUCCESS));
+
+        assertEquals(SUCCESS, repository.run.result());
+        assertTrue(sandboxes.destroyed);
+    }
 
     @Test
     void storesTheChangesAndDestroysTheSandbox() {
@@ -213,6 +244,8 @@ class FinishRunCommandHandlerTest {
         Optional<ChangeSet> changes = Optional.empty();
         SandboxException failure;
         boolean destroyed;
+        java.util.List<dev.asf.execution.api.EgressRequest> egress = java.util.List.of();
+        boolean egressFails;
 
         @Override
         public void create(SandboxSpec spec) {}
@@ -233,6 +266,14 @@ class FinishRunCommandHandlerTest {
         @Override
         public List<String> repositories() {
             throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public java.util.List<dev.asf.execution.api.EgressRequest> egress(SandboxId id) {
+            if (egressFails) {
+                throw new SandboxException(Reason.UNAVAILABLE, "not reachable");
+            }
+            return egress;
         }
 
         @Override
