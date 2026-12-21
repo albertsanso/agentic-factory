@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
 import java.util.stream.IntStream;
@@ -106,6 +107,33 @@ class DeliveryIT {
         assertThat(invoked).allSatisfy(call -> assertThat(call.payload())
                 .contains("argumentsSha256", "resultSha256")
                 .doesNotContain("greet", "hello", "A demo", "goodbye"));
+    }
+
+    @Test
+    void anAnswerThatTakesLongerThanAProxyAllowsIsDeliveredWithOneCallPerStep() {
+        // The proxy of the factory cuts a connection after 2 seconds of silence.
+        claude.delayMillis = 5000;
+        try {
+            var item = submit("Add a status endpoint behind a proxy");
+
+            awaitDone(item, 120);
+
+            assertThat(callsFor("Add a status endpoint behind a proxy")).hasSize(6);
+        } finally {
+            claude.delayMillis = 0;
+        }
+    }
+
+    @Test
+    void cancellingAWorkItemEndsItsModelCall() throws Exception {
+        var hold = claude.holdOpen("Cancel me during the call");
+        var item = submit("Cancel me during the call");
+        hold.held.get(60, TimeUnit.SECONDS);
+
+        http.post().uri("/work-items/{id}/cancel", item).retrieve().toBodilessEntity();
+
+        hold.abandoned.get(30, TimeUnit.SECONDS);
+        assertThat(callsFor("Cancel me during the call")).hasSize(1);
     }
 
     /** Invented, and assembled here, so that no scanner reports this repository. */

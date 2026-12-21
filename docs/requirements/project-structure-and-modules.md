@@ -673,4 +673,4 @@ Seventy-six modules is a lot for a small team: more POMs, slower IDE imports and
 1. **Build or buy the LLM gateway.** With a product such as LiteLLM, `asf-llm-gateway` shrinks to `api`, `client` and a thin adapter. Budget checks and metering are still needed.
 2. **Location of `../../config`.** Same repository at first, for simplicity. A separate repository gives stricter access control and its own release cycle, and fits the overview's "config repo" better.
 3. **Names.** `dev.asf` and the `asf-` prefix are placeholders. Renaming gets harder with every module, so settle them soon.
-4. **Long model calls.** The gateway answers only when the model has finished, so a connection can stay open for many minutes. Decide whether to stream between gateway and worker before proxies or load balancers sit in between.
+4. **Long model calls.** *Settled by the change `stream-model-responses`:* the gateway streams heartbeats to the worker, not the answer. A call that takes longer than the heartbeat interval is answered with an event stream that ends with the whole answer or the failure, and a call whose worker is gone is stopped.

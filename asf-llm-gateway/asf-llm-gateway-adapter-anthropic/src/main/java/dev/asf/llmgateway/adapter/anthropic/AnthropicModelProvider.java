@@ -249,8 +249,14 @@ public class AnthropicModelProvider implements ModelProvider {
         }
     }
 
-    /** Streams, because long answers would otherwise run into HTTP timeouts. */
+    /**
+     * Streams, because long answers would otherwise run into HTTP timeouts. An interrupt of the thread means that
+     * nobody waits for the answer: it ends the call, or keeps it from being made.
+     */
     private BetaMessage send(MessageCreateParams params, ReportedUsage reported) {
+        if (Thread.currentThread().isInterrupted()) {
+            throw new ModelFailure("The call to Claude was interrupted before it was made", true, null);
+        }
         try (var stream = client.beta().messages().createStreaming(params)) {
             var accumulator = BetaMessageAccumulator.create();
             stream.stream().forEach(event -> {
@@ -269,6 +275,14 @@ public class AnthropicModelProvider implements ModelProvider {
         } catch (IllegalStateException e) {
             // The stream ended without an error, but before the message was complete.
             throw new ModelFailure("The answer of Claude broke off", true, e, reported.usages());
+        } catch (Exception e) {
+            // Before the answer starts, the SDK lets the InterruptedException through, which no signature declares,
+            // and clears the flag.
+            if (e instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+                throw new ModelFailure("The call to Claude was interrupted", true, e, reported.usages());
+            }
+            throw e;
         }
     }
 

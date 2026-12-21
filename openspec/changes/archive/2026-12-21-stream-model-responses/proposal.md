@@ -21,6 +21,7 @@ None.
 
 ## Impact
 
-- **Affected:** `CompletionController`, `HttpLlmClient`, `LlmApi`. Settles open decision 4 of the structure proposal.
+- **Affected:** `CompletionController`, `HttpLlmClient`, `AnthropicModelProvider`, settings of the LLM gateway and the agent worker. `LlmApi` stays as it is. Settles open decision 4 of the structure proposal.
+- **Cost records:** a stopped call is recorded with what the provider reported until then, which leaves out most of its output.
 - **Roadmap phase:** 1
 - **Depends on:** nothing

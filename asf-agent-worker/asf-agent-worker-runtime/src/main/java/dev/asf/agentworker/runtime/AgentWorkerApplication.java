@@ -80,7 +80,8 @@ public class AgentWorkerApplication {
                         properties.modelTimeout(),
                         identity,
                         ServiceName.LLM_GATEWAY,
-                        observations)),
+                        observations),
+                        properties.modelIdleTimeout()),
                 spans);
         var agent = new Agent(
                 llm,

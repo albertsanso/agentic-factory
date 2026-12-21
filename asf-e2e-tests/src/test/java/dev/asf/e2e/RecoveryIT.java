@@ -172,6 +172,29 @@ class RecoveryIT {
     }
 
     @Test
+    void killingTheWorkerEndsItsModelCall() throws Exception {
+        var before = sandboxes(Factory.containerCli());
+
+        try (var claude = new FakeClaude();
+                var factory = factory(claude, "5s")) {
+            try {
+                var hold = claude.holdOpen("Recovery intent intent-000");
+                factory.start();
+                submit(factory.api(), "Recovery intent intent-000");
+                hold.held.get(60, TimeUnit.SECONDS);
+
+                // Both, as either may hold the call.
+                factory.kill(Service.WORKER, 0);
+                factory.kill(Service.WORKER, 1);
+
+                hold.abandoned.get(30, TimeUnit.SECONDS);
+            } finally {
+                removeNewSandboxes(factory, before);
+            }
+        }
+    }
+
+    @Test
     void aGateIsDecidedAfterARestartOfTheControlPlaneAndTheWorkGoesOnOnce() throws Exception {
         var before = sandboxes(Factory.containerCli());
 

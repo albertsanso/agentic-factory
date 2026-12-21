@@ -84,6 +84,8 @@ final class Factory implements AutoCloseable {
     /** Where each process answers health; a port for each, so that several workers can run. */
     private final Map<Instance, Integer> managementPorts = new HashMap<>();
     private FakeGitHub github;
+    /** Between the workers and the LLM gateway. */
+    private IdleProxy proxy;
     private Path appKeyFile;
     private String operatorToken;
     private String requesterToken;
@@ -399,6 +401,13 @@ final class Factory implements AutoCloseable {
         if (github != null) {
             github.close();
         }
+        if (proxy != null) {
+            try {
+                proxy.close();
+            } catch (IOException e) {
+                System.err.println("Could not close the proxy: " + e);
+            }
+        }
     }
 
     private void configure() {
@@ -431,7 +440,8 @@ final class Factory implements AutoCloseable {
                 "ASF_LLM_GATEWAY_PORT", "" + ports.get(Service.LLM_GATEWAY),
                 "ASF_CONTROL_PLANE_URL", url(Service.CONTROL_PLANE),
                 "ASF_MODEL_PRICES_FILE", ROOT.resolve("config/model-prices.yaml").toString(),
-                "ANTHROPIC_BASE_URL", modelUrl));
+                "ANTHROPIC_BASE_URL", modelUrl,
+                "ASF_LLM_HEARTBEAT_INTERVAL", "500ms"));
         if (apiKey != null) {
             gateway.put("ANTHROPIC_API_KEY", apiKey);
         }
@@ -448,7 +458,7 @@ final class Factory implements AutoCloseable {
         environments.put(Service.WORKER, Map.of(
                 "ASF_TOOL_GATEWAY_URL", url(Service.TOOL_GATEWAY),
                 "ASF_CONTROL_PLANE_URL", url(Service.CONTROL_PLANE),
-                "ASF_LLM_GATEWAY_URL", url(Service.LLM_GATEWAY),
+                "ASF_LLM_GATEWAY_URL", proxy.url(),
                 "ASF_WORKER_POLL_INTERVAL", "100ms"));
         var publicKeys = directory.resolve(".asf/public-keys").toString();
         for (var service : Service.values()) {
@@ -601,6 +611,9 @@ final class Factory implements AutoCloseable {
                     managementPorts.put(new Instance(service, number), socket.getLocalPort());
                 }
             }
+            // While the ports are held, or the proxy could get one of them before its process has bound it.
+            // Its idle timeout is far shorter than a long answer, so that only heartbeats keep a call open.
+            proxy = new IdleProxy(ports.get(Service.LLM_GATEWAY), Duration.ofSeconds(2));
         } finally {
             for (var socket : sockets) {
                 socket.close();

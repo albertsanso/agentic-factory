@@ -36,7 +36,8 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.web.client.RestClient;
 
-@SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT, properties = "management.server.port=0")
+@SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT,
+        properties = {"management.server.port=0", "asf.llm.heartbeat-interval=200ms"})
 @Import(TracesTest.Exported.class)
 @DirtiesContext
 class TracesTest {
@@ -95,7 +96,14 @@ class TracesTest {
         try {
             var server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
             server.createContext("/", exchange -> {
-                exchange.getRequestBody().readAllBytes();
+                var request = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+                if (request.contains("slow-prompt")) {
+                    try {
+                        Thread.sleep(700);
+                    } catch (InterruptedException e) {
+                        throw new IllegalStateException(e);
+                    }
+                }
                 var path = exchange.getRequestURI().getPath();
                 if (path.equals("/v1/messages")) {
                     respond(exchange, "text/event-stream", answer());
@@ -175,7 +183,7 @@ class TracesTest {
                 .body(String.class);
         assertThat(answer).contains("secret-answer");
 
-        var spans = spans();
+        var spans = spans(TRACE_ID);
         var claude = spans.stream()
                 .filter(span -> span.getName().equals("chat claude-opus-5-5"))
                 .findFirst()
@@ -193,10 +201,42 @@ class TracesTest {
         assertThat(spans.toString()).doesNotContain("secret");
     }
 
-    private List<SpanData> spans() {
+    @Test
+    void theSpanOfASlowCallStillBelongsToTheTraceOfTheRequest() {
+        var trace = "fedcba9876543210fedcba9876543210";
+        var caller = TokenIssuer.read(
+                ServiceName.AGENT_WORKER, identities().resolve("keys/agent-worker.key"), Clock.systemUTC());
+        var answer = RestClient.builder()
+                .baseUrl("http://localhost:" + port)
+                .requestInterceptor(new BearerTokenInterceptor(caller, ServiceName.LLM_GATEWAY, Clock.systemUTC()))
+                .build()
+                .post()
+                .uri("/completions")
+                .header("traceparent", "00-" + trace + "-" + CALLER_SPAN + "-01")
+                .header("Accept", "text/event-stream, application/json")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body("""
+                        {"runId": {"value": "00000000-0000-0000-0000-000000000002"}, "system": "system",\
+                         "conversation": [{"user": "slow-prompt"}], "tools": [],\
+                         "outputSchema": {"type": "object"}}""")
+                .retrieve()
+                .body(String.class);
+        assertThat(answer).startsWith(": heartbeat").contains("event: completion");
+
+        var spans = spans(trace);
+        var claude = spans.stream()
+                .filter(span -> span.getName().equals("chat claude-opus-5-5"))
+                .findFirst()
+                .orElseThrow();
+        assertThat(spans)
+                .anyMatch(span -> span.getSpanId().equals(claude.getParentSpanId())
+                        && span.getParentSpanId().equals(CALLER_SPAN));
+    }
+
+    private List<SpanData> spans(String trace) {
         tracing.forceFlush().join(10, TimeUnit.SECONDS);
         return exporter.getFinishedSpanItems().stream()
-                .filter(span -> span.getTraceId().equals(TRACE_ID))
+                .filter(span -> span.getTraceId().equals(trace))
                 .toList();
     }
 }

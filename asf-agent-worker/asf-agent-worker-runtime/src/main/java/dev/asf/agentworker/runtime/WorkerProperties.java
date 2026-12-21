@@ -13,5 +13,6 @@ record WorkerProperties(
         Duration pollInterval,
         Duration shutdownLimit,
         Duration modelTimeout,
+        Duration modelIdleTimeout,
         Duration toolTimeout,
         int maxModelCalls) {}

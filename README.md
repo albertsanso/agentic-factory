@@ -557,6 +557,19 @@ export JAVA_TOOL_OPTIONS="-Djavax.net.ssl.trustStore=$PWD/asf-truststore -Djavax
 
 `curl` needs the authority too, with `--cacert ca.crt`.
 
+### Proxies between agent workers and the LLM gateway
+
+The answer to a model call can take many minutes. The gateway therefore turns the response of a call that is not over after `ASF_LLM_HEARTBEAT_INTERVAL` (10 seconds) into an event stream and sends a comment line in each interval until the answer or the failure follows as one event. A proxy or load balancer between the two processes must:
+
+- allow an idle connection for more than 15 seconds, the longest interval; with the default interval, anything above 10 seconds works
+- pass data on as it comes, without buffering the response; nginx does so because the gateway sends `X-Accel-Buffering: no`, other proxies may need to be told
+
+A worker gives up a call and tries it again when its stream is silent for 45 seconds (`asf.worker.model-idle-timeout`), and no call takes longer than 60 minutes (`asf.worker.model-timeout`).
+
+**Stopped calls.** When the connection of a worker closes, because the worker died, the run was cancelled or its claim was lost, the gateway notices within two intervals and stops the call to Claude. Only what Claude reported until then is recorded and counted towards the budgets, which leaves out most of the output: Claude reports the number of output tokens only at the end, and nothing before an answer starts. A worker whose machine or network vanishes closes no connection; its call usually runs to its end.
+
+**Upgrade.** Replace the LLM gateway and the agent workers in either order; the gateway first is the usual one. Each works with an older other one as before, and calls only stay alive once both are new. Nothing in the database or `dbos.application.version` changes, and going back needs nothing.
+
 ## Pull requests
 
 When the last stage and its [gate](#gates-and-approvals) have passed, the control plane can push the change to GitHub and open one pull request, instead of leaving you the patch. It is on for a repository when its entry in `config/repositories.yaml` has `github`:
@@ -985,6 +998,8 @@ To a release with agent versions, deploy all five processes together, as their c
 
 To a release that governs tool calls, replace the control plane first, which adds two tables, then the tool gateway with `config/agents`, then the agent workers. A new tool gateway cannot admit a call with an older control plane, so no tool would run. With older workers, calls are recorded and limited, but a repeated request is not recognised. No workflow has to finish first, as `dbos.application.version` stays the same. To go back, replace the processes in the opposite order; the older releases ignore the new tables and the new keys of `tools.yaml`.
 
+To a release that keeps long model calls alive, no order is needed; see [proxies between agent workers and the LLM gateway](#proxies-between-agent-workers-and-the-llm-gateway).
+
 To a release that shortens long conversations, see [long conversations](#long-conversations): the LLM gateway first, then the agent workers.
 
 To a release that redacts model traffic, see [redaction](#redaction): the control plane first, the gateway and workers while no run is active.
@@ -1122,6 +1137,7 @@ Every call is authenticated with [keys and API tokens](#keys-and-users), and the
 | `ASF_RISK_FILE` | Control plane | `config/risk.yaml` | The rules of the [risk tiers](#risk-tiers), read at startup |
 | `ASF_LLM_MAX_OUTPUT_TOKENS` | LLM gateway | `64000` | Longest answer to one model call |
 | `ASF_LLM_COMPACT_AT_TOKENS` | LLM gateway | `150000` | Size of a conversation at which it is [summarised](#long-conversations); `0` turns that off |
+| `ASF_LLM_HEARTBEAT_INTERVAL` | LLM gateway | `10s` | How often a worker that waits for a [long answer](#proxies-between-agent-workers-and-the-llm-gateway) is sent something; above zero, at most `15s` |
 | `ASF_LLM_REDACT_PERSONAL_DATA` | LLM gateway | empty | [Personal data](#redaction) to redact besides secrets: `email`, `iban`, `payment-card`, comma-separated |
 | `ASF_MODEL_PRICES_FILE` | LLM gateway, control plane | `config/model-prices.yaml` | [Prices](#usage-and-cost) of the models, read at startup |
 | `ASF_LLM_GATEWAY_PORT` | LLM gateway | `8081` | Port |

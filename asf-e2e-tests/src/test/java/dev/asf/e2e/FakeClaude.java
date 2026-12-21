@@ -17,6 +17,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -54,6 +55,29 @@ class FakeClaude implements AutoCloseable {
     private static final Pattern INSTRUCTIONS = Pattern.compile("BEGIN-INSTRUCTIONS\n(.*?)END-INSTRUCTIONS", Pattern.DOTALL);
 
     private final AtomicInteger calls = new AtomicInteger();
+
+    /** An answer that is held open until the caller goes away. */
+    static final class Hold {
+
+        private final String text;
+        private final AtomicBoolean taken = new AtomicBoolean();
+        /** When the request that is held has arrived. */
+        final CompletableFuture<Void> held = new CompletableFuture<>();
+        /** When the connection of that request was found closed. */
+        final CompletableFuture<Void> abandoned = new CompletableFuture<>();
+
+        private Hold(String text) {
+            this.text = text;
+        }
+    }
+
+    private volatile Hold hold;
+
+    /** Holds open the next request whose conversation holds the text; later ones are answered. */
+    Hold holdOpen(String text) {
+        hold = new Hold(text);
+        return hold;
+    }
 
     /** By the text of each summary that was written: the request that it was written for. */
     private final Map<String, JsonNode> summarized = new ConcurrentHashMap<>();
@@ -99,6 +123,12 @@ class FakeClaude implements AutoCloseable {
                         "message": "Turns before the summary changed"}}""");
                 return;
             }
+            var holding = hold;
+            if (holding != null && request.path("messages").toString().contains(holding.text)
+                    && holding.taken.compareAndSet(false, true)) {
+                ping(exchange, holding);
+                return;
+            }
             while (slow && request.path("messages").size() > 1) {
                 Thread.sleep(50);
             }
@@ -107,6 +137,25 @@ class FakeClaude implements AutoCloseable {
             respond(exchange, 200, "text/event-stream", answer(request));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+        }
+    }
+
+    /**
+     * Sends only pings, which carry no part of an answer, until writing fails because the caller closed the
+     * connection.
+     */
+    private static void ping(HttpExchange exchange, Hold holding) throws IOException, InterruptedException {
+        exchange.getResponseHeaders().add("Content-Type", "text/event-stream");
+        exchange.sendResponseHeaders(200, 0);
+        holding.held.complete(null);
+        try {
+            while (true) {
+                exchange.getResponseBody().write("event: ping\ndata: {\"type\": \"ping\"}\n\n".getBytes());
+                exchange.getResponseBody().flush();
+                Thread.sleep(200);
+            }
+        } catch (IOException e) {
+            holding.abandoned.complete(null);
         }
     }
 
