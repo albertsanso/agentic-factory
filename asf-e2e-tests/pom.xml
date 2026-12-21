@@ -13,7 +13,7 @@
     <opentelemetry-proto.version>1.9.0-alpha</opentelemetry-proto.version>
     <!-- Tests that a plain build leaves out. Each profile below lets one of them in. -->
     <asf.exclude.recovery>**/RecoveryIT.java</asf.exclude.recovery>
-    <asf.exclude.smoke>**/SmokeIT.java</asf.exclude.smoke>
+    <asf.exclude.smoke>**/*SmokeIT.java</asf.exclude.smoke>
     <asf.exclude.upgrade>**/UpgradeIT.java</asf.exclude.upgrade>
   </properties>
 

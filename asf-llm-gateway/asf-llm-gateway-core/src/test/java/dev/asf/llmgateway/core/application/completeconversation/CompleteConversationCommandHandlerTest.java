@@ -115,7 +115,7 @@ class CompleteConversationCommandHandlerTest {
                                 older ? "claude-old" : "claude-new", older ? "high" : "low"));
                     },
                     usage);
-            var handler = new CompleteConversationCommandHandler(provider, 10, usage, allowance, new Redactor(Set.of()));
+            var handler = new CompleteConversationCommandHandler(provider, 10, 0, usage, allowance, new Redactor(Set.of()));
             for (var run : List.of(RUN, other)) {
                 handler.handle(command(run));
             }
@@ -157,7 +157,7 @@ class CompleteConversationCommandHandlerTest {
                 new PriceList(Map.of()),
                 Clock.systemUTC())) {
             var allowance = new RunAllowance(_ -> Optional.of(budget), usage);
-            holder.response = new CompleteConversationCommandHandler(provider, 10, usage, allowance, redactor)
+            holder.response = new CompleteConversationCommandHandler(provider, 10, 0, usage, allowance, redactor)
                     .handle(new CompleteConversationCommand(request));
         }
         return holder;
@@ -395,6 +395,92 @@ class CompleteConversationCommandHandlerTest {
         assertTrue(answer.text().contains(newKey));
     }
 
+    @Test
+    void namesTheThresholdOnlyForACallThatAllowsASummary() {
+        assertEquals(150_000, thresholdOfACall(150_000, true));
+        assertEquals(null, thresholdOfACall(150_000, false));
+        assertEquals(null, thresholdOfACall(0, true));
+    }
+
+    private Integer thresholdOfACall(int compactAtTokens, boolean mayCompact) {
+        var routes = new ArrayList<ModelRoute>();
+        ModelProvider provider = (route, request) -> {
+            routes.add(route);
+            return new ModelAnswer("", List.of(), "{}", ModelAnswer.Outcome.COMPLETED, "claude", 1, 5, USAGE);
+        };
+        try (var usage = new UsageRecorder(_ -> true, new PriceList(Map.of()), Clock.systemUTC())) {
+            var allowance = new RunAllowance(_ -> Optional.of(budget), usage);
+            new CompleteConversationCommandHandler(provider, 10, compactAtTokens, usage, allowance, new Redactor(Set.of()))
+                    .handle(new CompleteConversationCommand(
+                            new ModelRequest(RUN, "system", List.of(), List.of(), Map.of(), 1, mayCompact)));
+        }
+        return routes.getFirst().compactAtTokens();
+    }
+
+    @Test
+    void theTranscriptOfASummaryHoldsItAndThePositionBeforeWhichItReplacesAll() {
+        var request = attempted(List.of(
+                new Message("task", null, null),
+                new Message(null, "{}", null),
+                new Message(null, null, List.of(new ToolReply("t1", "file content", false)))));
+
+        run((route, sent) -> summary("I read a file"), new Redactor(Set.of()), request);
+
+        var content = recorded.getFirst().content();
+        assertEquals(2, content.firstTurn());
+        assertTrue(content.body().contains("\"outcome\":\"COMPACTED\""));
+        assertTrue(content.body().contains("\"text\":\"I read a file\""));
+        // The caller appends the summary at this position.
+        assertTrue(content.body().contains("\"replacesTurnsBefore\":3"));
+    }
+
+    @Test
+    void thePositionsAfterASummaryGoOnAfterIt() {
+        var request = attempted(List.of(
+                new Message("task", null, null),
+                new Message(null, "{}", null),
+                new Message(null, null, List.of(new ToolReply("t1", "file content", false))),
+                new Message(null, "{\"summary\":true}", null),
+                new Message("task", null, null)));
+
+        run((route, sent) -> new ModelAnswer("", List.of(), "{}", ModelAnswer.Outcome.COMPLETED, "claude", 1, 5, USAGE),
+                new Redactor(Set.of()), request);
+
+        var content = recorded.getFirst().content();
+        // The summary is at position 3, in the entry of the call that wrote it.
+        assertEquals(4, content.firstTurn());
+        assertTrue(content.body().contains("\"user\":\"task\""));
+        assertFalse(content.body().contains("replacesTurnsBefore"));
+    }
+
+    @Test
+    void theTranscriptOfAFailedSummaryHasNoTextAndReplacesNothing() {
+        run((route, sent) -> new ModelAnswer(
+                        "instead of a summary", List.of(), "{}", ModelAnswer.Outcome.NOT_COMPACTED, "claude", 1, 5, USAGE),
+                new Redactor(Set.of()), attempted(List.of(new Message("task", null, null))));
+
+        var body = recorded.getFirst().content().body();
+        assertTrue(body.contains("\"outcome\":\"NOT_COMPACTED\""));
+        assertTrue(body.contains("\"text\":null"));
+        assertFalse(body.contains("instead of a summary"));
+        assertFalse(body.contains("replacesTurnsBefore"));
+    }
+
+    @Test
+    void aSecretInTheSummaryIsNotInTheTranscript() {
+        var response = run((route, sent) -> summary("the key is " + KEY),
+                new Redactor(Set.of()), attempted(List.of(new Message("task", null, null)))).response;
+
+        var body = recorded.getFirst().content().body();
+        assertFalse(body.contains(KEY));
+        assertTrue(body.contains("[redacted:aws-access-key:answer]"));
+        assertEquals("the key is " + KEY, ((ModelAnswer) response.getResponse()).text());
+    }
+
+    private static ModelAnswer summary(String text) {
+        return new ModelAnswer(text, List.of(), "{}", ModelAnswer.Outcome.COMPACTED, "claude", 1, 5, USAGE);
+    }
+
     private static CompleteConversationCommand command(RunId run) {
         return new CompleteConversationCommand(new ModelRequest(run, "system", List.of(), List.of(), Map.of()));
     }
@@ -410,7 +496,7 @@ class CompleteConversationCommandHandlerTest {
                 Clock.systemUTC())) {
             var request = new ModelRequest(RUN, "system", List.of(), List.of(), Map.of());
             var allowance = new RunAllowance(_ -> Optional.of(budget), usage);
-            new CompleteConversationCommandHandler(provider, 10, usage, allowance, new Redactor(Set.of()))
+            new CompleteConversationCommandHandler(provider, 10, 0, usage, allowance, new Redactor(Set.of()))
                     .handle(new CompleteConversationCommand(request));
         }
     }

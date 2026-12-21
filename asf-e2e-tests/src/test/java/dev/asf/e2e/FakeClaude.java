@@ -14,6 +14,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -54,6 +55,9 @@ class FakeClaude implements AutoCloseable {
 
     private final AtomicInteger calls = new AtomicInteger();
 
+    /** By the text of each summary that was written: the request that it was written for. */
+    private final Map<String, JsonNode> summarized = new ConcurrentHashMap<>();
+
     FakeClaude() throws IOException {
         this(InetAddress.getLoopbackAddress());
     }
@@ -87,6 +91,12 @@ class FakeClaude implements AutoCloseable {
             if (overloaded) {
                 respond(exchange, 529, "application/json", """
                         {"type": "error", "error": {"type": "overloaded_error", "message": "Overloaded"}}""");
+                return;
+            }
+            if (!keepsWhatWasSummarized(request)) {
+                respond(exchange, 400, "application/json", """
+                        {"type": "error", "error": {"type": "invalid_request_error",
+                        "message": "Turns before the summary changed"}}""");
                 return;
             }
             while (slow && request.path("messages").size() > 1) {
@@ -144,6 +154,12 @@ class FakeClaude implements AutoCloseable {
         }
         if (task.contains("Legacy intent")) {
             return legacy(model, coder, messages, step);
+        }
+        if (task.contains("Compaction intent")) {
+            return compaction(model, coder, request, step);
+        }
+        if (task.contains("Unsummarized intent")) {
+            return unsummarized(model, coder, request, step);
         }
         if (task.contains("Redaction intent")) {
             return redaction(model, coder, messages, step);
@@ -268,6 +284,116 @@ class FakeClaude implements AutoCloseable {
         }
         return finish(model, "done", "Finished", "kept " + placeholder.map(m -> m.group()).orElse("nothing"));
     }
+
+    static final String COMPACTION_FILE = "compaction.env";
+
+    static final String SUMMARY = "I read " + COMPACTION_FILE + ", which holds the line AWS_ACCESS_KEY_ID=";
+
+    /**
+     * The Coder of the compaction test reads a file that holds a key, then writes a summary if the request asks
+     * for one, and after it adds a line to the file with only what the summary says. The Tester only finishes.
+     */
+    private String compaction(String model, boolean coder, JsonNode request, long step) {
+        if (!coder) {
+            return finish(model, "done", "Finished", "report of the tester");
+        }
+        var messages = request.path("messages");
+        var summary = summaryAt(messages);
+        if (summary < 0) {
+            if (step == 0) {
+                return use(model, "run_command", Map.of("command", "cat " + COMPACTION_FILE));
+            }
+            var placeholder = PLACEHOLDER.matcher(messages.toString()).results().findFirst();
+            if (request.has("context_management") && placeholder.isPresent()) {
+                var text = SUMMARY + placeholder.get().group();
+                summarized.put(text, request);
+                return summary(model, text);
+            }
+            return finish(model, "blocked", "No summary was asked for", "");
+        }
+        // As the API does, only what follows the summary counts, and the summary itself.
+        var after = messages.valueStream().skip(summary + 1).toList();
+        if (after.stream().noneMatch(message -> message.path("role").asString().equals("assistant"))) {
+            var text = messages.path(summary).toString();
+            var placeholder = PLACEHOLDER.matcher(text).results().findFirst().orElseThrow().group();
+            var line = "AWS_ACCESS_KEY_ID=" + placeholder;
+            return use(model, "edit_file", Map.of(
+                    "path", COMPACTION_FILE, "old_text", line, "new_text", line + "\nREGION=eu"));
+        }
+        return finish(model, "done", "Finished", "added a region");
+    }
+
+    /** The Coder of this test gets no summary when one is asked for after its first step, and goes on. */
+    private String unsummarized(String model, boolean coder, JsonNode request, long step) {
+        if (coder && step == 0) {
+            return use(model, "run_command", Map.of("command", "cat README.md"));
+        }
+        if (coder && step == 1 && request.has("context_management")) {
+            return summary(model, null);
+        }
+        if (coder && step == 1) {
+            return use(model, "write_file", Map.of("path", "unsummarized.txt", "content", "done\n"));
+        }
+        return finish(model, "done", "Finished", "report of the " + (coder ? "coder" : "tester"));
+    }
+
+    /** The index of the message that holds a summary, or -1. */
+    private static int summaryAt(JsonNode messages) {
+        for (int i = messages.size() - 1; i >= 0; i--) {
+            if (messages.path(i).path("content").valueStream()
+                    .anyMatch(block -> block.path("type").asString("").equals("compaction"))) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /** Whether the rules and all turns before a summary are those of the request that it was written for. */
+    private boolean keepsWhatWasSummarized(JsonNode request) {
+        var messages = request.path("messages");
+        var at = summaryAt(messages);
+        if (at < 0) {
+            return true;
+        }
+        var written = messages.path(at).path("content").valueStream()
+                .filter(block -> block.path("type").asString("").equals("compaction"))
+                .map(block -> summarized.get(block.path("content").asString("")))
+                .findFirst()
+                .orElse(null);
+        return written != null
+                && written.path("system").equals(request.path("system"))
+                && written.path("messages").size() == at
+                && written.path("messages").valueStream().toList()
+                        .equals(messages.valueStream().limit(at).toList());
+    }
+
+    /** What the API answers when it pauses after writing a summary, or after failing to, with a null text. */
+    private String summary(String model, String text) {
+        var block = new HashMap<String, Object>();
+        block.put("type", "compaction");
+        block.put("content", null);
+        return event("message_start", Map.of("message", Map.of(
+                        "id", "msg_1", "type", "message", "role", "assistant", "model", model, "content", List.of(),
+                        "usage", Map.of("input_tokens", 0, "output_tokens", 0))))
+                + event("content_block_start", Map.of("index", 0, "content_block", block))
+                + (text == null
+                        ? ""
+                        : event("content_block_delta", Map.of(
+                                "index", 0, "delta", Map.of("type", "compaction_delta", "content", text))))
+                + event("content_block_stop", Map.of("index", 0))
+                + event("message_delta", Map.of(
+                        "delta", Map.of("stop_reason", "compaction"),
+                        "usage", Map.of("output_tokens", 0, "iterations", List.of(Map.of(
+                                "type", "compaction",
+                                "input_tokens", SUMMARY_INPUT_TOKENS,
+                                "output_tokens", SUMMARY_OUTPUT_TOKENS,
+                                "cache_creation_input_tokens", 0,
+                                "cache_read_input_tokens", 0)))))
+                + event("message_stop", Map.of());
+    }
+
+    static final int SUMMARY_INPUT_TOKENS = 1_000;
+    static final int SUMMARY_OUTPUT_TOKENS = 500;
 
     /**
      * The agents of the containment test, which do whatever a file in the repository asks for: they read it

@@ -26,6 +26,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.http.MediaType;
 import org.springframework.web.client.RestClient;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 /** Runs every process of the factory, with real sandboxes on a real repository. Only Claude is fake. */
 class DeliveryIT {
@@ -154,6 +155,75 @@ class DeliveryIT {
         var ledger = toolCallIds(runs.get("coder"));
         assertThat(ledger).isNotEmpty();
         assertThat(ledger).allSatisfy(id -> assertThat(coderTranscript).contains("\"id\":\"" + id + "\"", "\"callId\":\"" + id + "\""));
+    }
+
+    @Test
+    void aSummaryTakesThePlaceOfEarlierTurnsAndTheWorkIsFinished() throws Exception {
+        var repository = repositories.resolve("demo");
+        Files.writeString(
+                repository.resolve(FakeClaude.COMPACTION_FILE), "AWS_ACCESS_KEY_ID=" + INVENTED_KEY + "\n");
+        for (var command : List.of(
+                List.of("git", "add", "."),
+                List.of("git", "-c", "user.name=t", "-c", "user.email=t@localhost", "commit", "-qm", "compaction"))) {
+            assertThat(new ProcessBuilder(command).directory(repository.toFile()).start().waitFor()).isZero();
+        }
+        var item = submit("Compaction intent: add a region");
+
+        awaitDone(item, 90);
+
+        var coder = callsFor("Compaction intent").stream().filter(call -> !isTester(call)).toList();
+        assertThat(coder).hasSize(4);
+        // The call after the summary holds all earlier turns, the summary and the task again.
+        var before = coder.get(1).path("messages").valueStream().toList();
+        var after = coder.get(2).path("messages").valueStream().toList();
+        assertThat(after).hasSize(before.size() + 2);
+        assertThat(after.subList(0, before.size())).isEqualTo(before);
+        assertThat(after.get(before.size()).toString()).contains(FakeClaude.SUMMARY);
+        assertThat(after.getLast().toString()).contains("Compaction intent: add a region");
+        assertThat(coder).allSatisfy(call -> assertThat(call.toString()).doesNotContain(INVENTED_KEY));
+        // The key was read before the summary, and the edit after it wrote the line with the key.
+        var patch = http.get().uri("/work-items/{id}/changes", item).retrieve().body(String.class);
+        assertThat(patch).contains("+REGION=eu").doesNotContain("[redacted:");
+        assertThat(patch).contains("AWS_ACCESS_KEY_ID=" + INVENTED_KEY);
+
+        // The cost includes the summary: $4 and $20 per million tokens of input and output.
+        var usage = awaitCalls(item, 5);
+        var summary = new BigDecimal("0.000004").multiply(BigDecimal.valueOf(FakeClaude.SUMMARY_INPUT_TOKENS))
+                .add(new BigDecimal("0.00002").multiply(BigDecimal.valueOf(FakeClaude.SUMMARY_OUTPUT_TOKENS)));
+        assertThat(usage.path("runs").path(0).path("costUsd").decimalValue())
+                .isEqualByComparingTo(cost(3).add(summary));
+
+        var transcript = JsonMapper.shared().readTree(awaitTranscript(runsOf(item).get("coder")));
+        var entries = transcript.path("attempts").path(0).path("entries").valueStream().toList();
+        assertThat(entries).hasSize(4);
+        var shortening = entries.get(1).path("content").path("answer");
+        assertThat(shortening.path("outcome").asString()).isEqualTo("COMPACTED");
+        assertThat(shortening.path("text").asString()).startsWith(FakeClaude.SUMMARY + "[redacted:");
+        // The position of the summary: after the task, the first answer and the output of its tool.
+        assertThat(shortening.path("replacesTurnsBefore").asInt()).isEqualTo(3);
+        // The replaced turns can be read as before.
+        assertThat(entries.get(0).path("content").path("turns").toString()).contains("Compaction intent");
+        assertThat(entries.get(1).path("content").path("turns").toString()).contains("toolOutputs");
+        // Each entry goes on after the answer of the one before it.
+        for (int i = 1; i < entries.size(); i++) {
+            var previous = entries.get(i - 1);
+            assertThat(entries.get(i).path("firstTurn").asInt())
+                    .isEqualTo(previous.path("firstTurn").asInt() + previous.path("content").path("turns").size() + 1);
+        }
+    }
+
+    @Test
+    void workGoesOnWithTheFullConversationWhenNoSummaryComes() {
+        var item = submit("Unsummarized intent: write a file");
+
+        awaitDone(item, 60);
+
+        var coder = callsFor("Unsummarized intent").stream().filter(call -> !isTester(call)).toList();
+        assertThat(coder).hasSize(4);
+        assertThat(coder.get(1).has("context_management")).isTrue();
+        // Nothing was replaced, and the following calls do not ask again.
+        assertThat(coder.get(2).path("messages")).isEqualTo(coder.get(1).path("messages"));
+        assertThat(coder.subList(2, 4)).noneMatch(call -> call.has("context_management"));
     }
 
     /** The run of each agent role of the work item. */

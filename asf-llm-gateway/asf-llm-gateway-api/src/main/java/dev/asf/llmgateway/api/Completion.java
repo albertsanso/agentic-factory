@@ -21,6 +21,13 @@ public record Completion(
         TOOL_CALLS,
         /** Nothing in the answer can be relied on, and {@code turn} must not be sent back. */
         TRUNCATED,
-        REFUSED
+        REFUSED,
+        /**
+         * {@code turn} is a summary that takes the place of all turns before it. The caller appends it, repeats what
+         * the model needs word for word, and calls again. Only for a request that may compact.
+         */
+        COMPACTED,
+        /** A summary was tried and failed; {@code turn} must not be sent back. */
+        NOT_COMPACTED
     }
 }

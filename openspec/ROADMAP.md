@@ -8,7 +8,6 @@ Phases are those of the [technical overview](../docs/requirements/initial/techni
 
 | Change | Unblocks | Waits for |
 | --- | --- | --- |
-| [compact-long-conversations](changes/compact-long-conversations/proposal.md) | 0 | nothing |
 | [enforce-package-rules](changes/enforce-package-rules/proposal.md) | 0 | nothing |
 | [keep-changes-byte-exact](changes/keep-changes-byte-exact/proposal.md) | 0 | nothing |
 | [stream-model-responses](changes/stream-model-responses/proposal.md) | 0 | nothing |

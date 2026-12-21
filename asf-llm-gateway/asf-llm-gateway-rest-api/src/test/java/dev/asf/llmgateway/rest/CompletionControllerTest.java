@@ -1,5 +1,9 @@
 package dev.asf.llmgateway.rest;
 
+import tools.jackson.databind.json.JsonMapper;
+import org.springframework.http.MediaType;
+import dev.asf.llmgateway.core.domain.model.ModelAnswer;
+import dev.asf.llmgateway.api.Completion;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -40,6 +44,7 @@ class CompletionControllerTest {
 
     private static final RunId USED_UP = new RunId(new UUID(0, 1));
     private static final RunId UNCHECKABLE = new RunId(new UUID(0, 2));
+    private static final RunId ANSWERED = new RunId(new UUID(0, 3));
 
     @SpringBootConfiguration
     @EnableAutoConfiguration
@@ -57,15 +62,23 @@ class CompletionControllerTest {
                 if (runId.equals(UNCHECKABLE)) {
                     throw new IllegalStateException("The control plane is down");
                 }
+                var spent = new BigDecimal(runId.equals(ANSWERED) ? "0" : "6.12");
                 return Optional.of(new BudgetCheck(
-                        new BigDecimal("6"), new BigDecimal("6.12"), new BigDecimal("40"), new BigDecimal("6.12"),
-                        "claude", "high"));
+                        new BigDecimal("6"), spent, new BigDecimal("40"), spent, "claude", "high"));
             };
             return new SynchronousCommandBus(List.of(new CompleteConversationCommandHandler(
-                    (_, _) -> {
-                        throw new AssertionError("The provider must not be called");
+                    // Answers as the system prompt says, if the call allows a summary.
+                    (route, request) -> {
+                        if (!request.runId().equals(ANSWERED)) {
+                            throw new AssertionError("The provider must not be called");
+                        }
+                        var outcome = route.compactAtTokens() == null
+                                ? ModelAnswer.Outcome.COMPLETED
+                                : ModelAnswer.Outcome.valueOf(request.system());
+                        return new ModelAnswer("", List.of(), "{}", outcome, "claude", 1, 1, List.of());
                     },
                     10,
+                    150_000,
                     usage,
                     new RunAllowance(guard, usage),
                     new dev.asf.llmgateway.core.Redactor(java.util.Set.of()))));
@@ -90,6 +103,32 @@ class CompletionControllerTest {
 
         assertTrue(failure.isRetryable());
         assertEquals(503, status(failure));
+    }
+
+    @Test
+    void bothOutcomesOfASummaryArrive() {
+        var client = new HttpLlmClient(RestClient.create("http://localhost:" + port));
+
+        for (var outcome : List.of(Completion.Outcome.COMPACTED, Completion.Outcome.NOT_COMPACTED)) {
+            var request = new CompletionRequest(ANSWERED, outcome.name(), List.of(), List.of(), Map.of(), 1, true);
+
+            assertEquals(outcome, client.complete(request).outcome());
+        }
+    }
+
+    @Test
+    void aRequestWithoutTheFieldIsNotAllowedASummary() {
+        var answer = RestClient.create("http://localhost:" + port)
+                .post()
+                .uri("/completions")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body("""
+                        {"runId": %s, "system": "COMPACTED", "conversation": [], "tools": [], "outputSchema": {}}
+                        """.formatted(JsonMapper.shared().writeValueAsString(ANSWERED)))
+                .retrieve()
+                .body(Completion.class);
+
+        assertEquals(Completion.Outcome.COMPLETED, answer.outcome());
     }
 
     private void complete(RunId runId) {

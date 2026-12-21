@@ -376,6 +376,14 @@ The LLM gateway replaces secrets in everything that it sends to the model provid
 
 **Upgrade.** Replace the control plane first: it adds the table, and reads a report or a pending event without redactions as having none. Then replace the LLM gateway and the agent workers, while no run is active: the first redaction in a conversation changes turns that were sent before, which Claude can reject, and a run in that state fails and must be retried. The same holds when a release adds a kind or a rule. To go back, return the gateway to its earlier version; the table can stay.
 
+## Long conversations
+
+Each step of an agent sends the whole conversation again. When a conversation reaches `ASF_LLM_COMPACT_AT_TOKENS` input tokens (`150000` by default), the model writes a summary that takes the place of the earlier turns; the agent repeats its task and goes on in the same sandbox. The rules and the task stay word for word. The LLM gateway still receives every turn, so placeholders of [redaction](#redaction) keep their meaning. Writing a summary is a model call like any other: it is billed, counts towards the budgets and towards the maximum number of model calls. If the model gives no summary, the run goes on with the full conversation and does not ask again for the next ten calls.
+
+`0` turns this off. Other values below `50000`, the smallest that Claude takes, stop the LLM gateway from starting. The setting of the gateway applies to all agent versions, also to published ones. The feature of Claude behind it is in beta.
+
+**Upgrade.** Replace the LLM gateway first, then the agent workers: the next runs of new workers are shortened, and older workers are answered as before. Nothing in the database or `dbos.application.version` changes. To go back, replace the workers first, then the gateway; runs in progress lose their attempt, as with any restart of a worker. To turn shortening off without going back, set `ASF_LLM_COMPACT_AT_TOKENS=0`.
+
 ## Transcripts
 
 The transcript of a run holds what the agent and the model said, attempt by attempt, so that a run can be examined after the fact. The LLM gateway reports each model call that the provider answered, with its usage: the turns that are new since the last answer (the system prompt too in the first call of an attempt), and the answer with the **summary of the reasoning** that the model gives, its text and its tool calls. The gateway asks Claude for that summary, which the provider leaves out otherwise; it is a summary written by the provider, not the reasoning itself.
@@ -385,6 +393,8 @@ curl -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/runs/<run id>/transcri
 ```
 
 The run IDs are in the [usage](#usage-and-cost) of the work item. The answer has the attempts of the run, each with its entries in the order of the conversation: `callId`, `answeredAt`, `firstTurn` (the position in the conversation of the first turn that the entry holds), `sha256` of the content, and `content` (`system`, `turns` and `answer`). An entry whose content is missing says why in `omitted`.
+
+**Summaries.** The entry of a call that [shortened the conversation](#long-conversations) has the outcome `COMPACTED`, the summary as its `text`, and `replacesTurnsBefore`: the position of the summary, before which the model no longer reads any turn. Those turns stay in the transcript, and positions go on as if nothing had been replaced. A failed summary has the outcome `NOT_COMPACTED` and no text, and the next entry holds the same new turns again.
 
 **What can be missing.** A call is recorded when the provider answered it, so a call that the provider rejected leaves no entry; its turns come with the next call. After an answer that was cut off, the next call sends the same turns again, and `firstTurn` shows the overlap. An answer that broke off has the new turns and no answer (`"answer": null`). Content above 5 MB, and content whose redaction failed, is replaced by `omitted`. The gateway keeps calls in memory until the control plane takes them, so a gateway that is killed loses those: a gap before a later `firstTurn` shows it. A run that an older worker did without an attempt number leaves usage but no transcript.
 
@@ -975,6 +985,8 @@ To a release with agent versions, deploy all five processes together, as their c
 
 To a release that governs tool calls, replace the control plane first, which adds two tables, then the tool gateway with `config/agents`, then the agent workers. A new tool gateway cannot admit a call with an older control plane, so no tool would run. With older workers, calls are recorded and limited, but a repeated request is not recognised. No workflow has to finish first, as `dbos.application.version` stays the same. To go back, replace the processes in the opposite order; the older releases ignore the new tables and the new keys of `tools.yaml`.
 
+To a release that shortens long conversations, see [long conversations](#long-conversations): the LLM gateway first, then the agent workers.
+
 To a release that redacts model traffic, see [redaction](#redaction): the control plane first, the gateway and workers while no run is active.
 
 To a release with observability, no order is needed and no workflow has to finish first, as `dbos.application.version` stays the same. Each process now also listens on a [health port](#health), 9080 to 9084: make sure these are free. More than one agent worker on a machine now needs an `ASF_MANAGEMENT_PORT` for each. The control plane adds one column to its database. Runs that are being worked on during the upgrade have no span for that attempt. To go back, replace the processes; the old release ignores the column and the new events.
@@ -1109,6 +1121,7 @@ Every call is authenticated with [keys and API tokens](#keys-and-users), and the
 | `ASF_WORKFLOW` | Control plane | `simple` | The workflow that new work follows |
 | `ASF_RISK_FILE` | Control plane | `config/risk.yaml` | The rules of the [risk tiers](#risk-tiers), read at startup |
 | `ASF_LLM_MAX_OUTPUT_TOKENS` | LLM gateway | `64000` | Longest answer to one model call |
+| `ASF_LLM_COMPACT_AT_TOKENS` | LLM gateway | `150000` | Size of a conversation at which it is [summarised](#long-conversations); `0` turns that off |
 | `ASF_LLM_REDACT_PERSONAL_DATA` | LLM gateway | empty | [Personal data](#redaction) to redact besides secrets: `email`, `iban`, `payment-card`, comma-separated |
 | `ASF_MODEL_PRICES_FILE` | LLM gateway, control plane | `config/model-prices.yaml` | [Prices](#usage-and-cost) of the models, read at startup |
 | `ASF_LLM_GATEWAY_PORT` | LLM gateway | `8081` | Port |

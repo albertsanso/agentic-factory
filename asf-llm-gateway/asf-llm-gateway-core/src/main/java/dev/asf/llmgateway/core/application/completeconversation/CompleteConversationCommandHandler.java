@@ -15,12 +15,14 @@ import org.albertsanso.commons.command.DomainCommandResponse;
 /**
  * Refuses a call of a run without budget, redacts the conversation, sends it to the model of the run's agent
  * version, puts the real values back into the tool calls of the answer and records what the call used. The
- * output limit is the same for every run: it protects the gateway.
+ * output limit is the same for every run: it protects the gateway. So is the size at which a conversation is
+ * summarised, which applies only to calls that allow it; 0 turns it off.
  */
 public class CompleteConversationCommandHandler extends DomainCommandHandler<CompleteConversationCommand> {
 
     private final ModelProvider provider;
     private final int maxOutputTokens;
+    private final int compactAtTokens;
 
     private final UsageRecorder usage;
 
@@ -31,12 +33,14 @@ public class CompleteConversationCommandHandler extends DomainCommandHandler<Com
     public CompleteConversationCommandHandler(
             ModelProvider provider,
             int maxOutputTokens,
+            int compactAtTokens,
             UsageRecorder usage,
             RunAllowance allowance,
             Redactor redactor) {
         this.redactor = redactor;
         this.provider = provider;
         this.maxOutputTokens = maxOutputTokens;
+        this.compactAtTokens = compactAtTokens;
         this.usage = usage;
         this.allowance = allowance;
     }
@@ -45,7 +49,11 @@ public class CompleteConversationCommandHandler extends DomainCommandHandler<Com
     public DomainCommandResponse handle(CompleteConversationCommand command) {
         var runId = command.request().runId();
         var chosen = allowance.require(runId);
-        var route = new ModelRoute(chosen.model(), chosen.effort(), maxOutputTokens);
+        var route = new ModelRoute(
+                chosen.model(),
+                chosen.effort(),
+                maxOutputTokens,
+                command.request().mayCompact() && compactAtTokens > 0 ? compactAtTokens : null);
         var redacted = redact(command);
         try {
             var answer = provider.complete(route, redacted.request());

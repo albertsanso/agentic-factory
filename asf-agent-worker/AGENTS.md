@@ -13,3 +13,5 @@ The agent loop. Processes untrusted content, holds no state and no credentials, 
 ## How it fits together
 
 Claim a run → open its tools → call the model and run tools until it answers `done`, `blocked` or `defects` → report the result.
+
+A long conversation is summarised by the model on the way: the worker appends the summary and the prompt of the run again, and goes on in the same sandbox. It keeps and sends every turn.

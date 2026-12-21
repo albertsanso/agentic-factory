@@ -37,6 +37,10 @@ public record ModelAnswer(
         TOOL_CALLS,
         /** Nothing in the answer can be relied on, and {@code turn} must not be sent back. */
         TRUNCATED,
-        REFUSED
+        REFUSED,
+        /** {@code turn} is a summary of the conversation, which takes the place of all turns before it. */
+        COMPACTED,
+        /** A summary was tried and failed; {@code turn} must not be sent back. */
+        NOT_COMPACTED
     }
 }

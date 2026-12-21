@@ -231,14 +231,88 @@ class AnthropicModelProviderTest {
         assertEquals(List.of(), failure.usages());
     }
 
+    @Test
+    void asksForNoSummaryWithoutAThresholdAndWithoutASummary() {
+        body = start("\"input_tokens\": 10, \"output_tokens\": 1") + text() + end("end_turn", "\"output_tokens\": 20");
+
+        complete();
+
+        assertFalse(sent.contains("context_management"), sent);
+    }
+
+    @Test
+    void asksForASummaryAtTheThresholdAndPauses() {
+        body = start("\"input_tokens\": 10, \"output_tokens\": 1") + text() + end("end_turn", "\"output_tokens\": 20");
+
+        complete(150_000, new Message("Do it", null, null));
+
+        var request = sent.replace(" ", "");
+        assertTrue(request.contains("\"type\":\"compact_20260112\""), sent);
+        assertTrue(request.contains("\"value\":150000"), sent);
+        assertTrue(request.contains("\"pause_after_compaction\":true"), sent);
+        assertTrue(sent.contains("placeholders exactly as written"), sent);
+    }
+
+    @Test
+    void returnsASummaryAndSendsItBackAsItCame() {
+        body = start("\"input_tokens\": 0, \"output_tokens\": 0")
+                + compaction("\"I read the file\"")
+                + end("compaction", """
+                        "output_tokens": 0, "iterations": [
+                          {"type": "compaction", "input_tokens": 180000, "output_tokens": 3500,
+                           "cache_creation_input_tokens": 12, "cache_read_input_tokens": 34}]""");
+
+        var summary = complete(150_000, new Message("Do it", null, null));
+
+        assertEquals(ModelAnswer.Outcome.COMPACTED, summary.outcome());
+        assertEquals("I read the file", summary.text());
+        assertEquals(List.of(), summary.toolCalls());
+        assertEquals(List.of(new TokenUsage(REQUESTED, 180000, 12, 0, 34, 3500)), summary.usages());
+
+        body = start("\"input_tokens\": 10, \"output_tokens\": 1") + text() + end("end_turn", "\"output_tokens\": 20");
+        complete(null, new Message("Do it", null, null), new Message(null, summary.turn(), null));
+
+        var request = sent.replace(" ", "");
+        assertTrue(request.contains("\"type\":\"compaction\""), sent);
+        assertTrue(sent.contains("I read the file"), sent);
+        // Without a threshold, the earlier summary keeps its effect and no new one is written.
+        assertTrue(request.contains("\"value\":1000000"), sent);
+    }
+
+    @Test
+    void aSummaryWithoutContentIsNoSummaryWhateverTheStopReason() {
+        for (var stopReason : List.of("compaction", "refusal")) {
+            body = start("\"input_tokens\": 0, \"output_tokens\": 0")
+                    + block(0, "{\"type\": \"compaction\", \"content\": null}")
+                    + end(stopReason, """
+                            "output_tokens": 0, "iterations": [
+                              {"type": "compaction", "input_tokens": 100, "output_tokens": 7,
+                               "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}]""");
+
+            var answer = complete(150_000, new Message("Do it", null, null));
+
+            assertEquals(ModelAnswer.Outcome.NOT_COMPACTED, answer.outcome(), stopReason);
+            assertEquals(List.of(new TokenUsage(REQUESTED, 100, 0, 0, 0, 7)), answer.usages());
+        }
+    }
+
+    private static String compaction(String content) {
+        return event("content_block_start",
+                        "\"index\": 0, \"content_block\": {\"type\": \"compaction\", \"content\": null}")
+                + event("content_block_delta",
+                        "\"index\": 0, \"delta\": {\"type\": \"compaction_delta\", \"content\": %s}".formatted(content))
+                + event("content_block_stop", "\"index\": 0");
+    }
+
     private ModelAnswer complete() {
+        return complete(null, new Message("Do it", null, null));
+    }
+
+    private ModelAnswer complete(Integer compactAtTokens, Message... conversation) {
         var request = new ModelRequest(
-                new RunId(UUID.randomUUID()),
-                "system",
-                List.of(new Message("Do it", null, null)),
-                List.of(),
-                Map.of("type", "object"));
-        return new AnthropicModelProvider(client).complete(new ModelRoute(REQUESTED, "high", 100), request);
+                new RunId(UUID.randomUUID()), "system", List.of(conversation), List.of(), Map.of("type", "object"));
+        return new AnthropicModelProvider(client)
+                .complete(new ModelRoute(REQUESTED, "high", 100, compactAtTokens), request);
     }
 
     private static String start(String usage) {
