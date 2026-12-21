@@ -11,6 +11,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -42,6 +43,7 @@ class UpgradeIT {
     private static final String[] SERVICES = {"control-plane", "llm-gateway", "tool-gateway", "execution", "agent-worker"};
 
     private static String cli;
+    private static Instant started;
     private static String project;
     private static FakeClaude claude;
     private static Path install;
@@ -55,6 +57,7 @@ class UpgradeIT {
     static void install() throws Exception {
         // Only rootless Podman is supported: the socket of Docker would equal root on the host.
         cli = "podman";
+        started = Instant.now();
         project = "asfit" + Long.toString(System.currentTimeMillis(), 36);
         claude = new FakeClaude(InetAddress.getByName("0.0.0.0"));
 
@@ -125,6 +128,7 @@ class UpgradeIT {
     @AfterAll
     static void remove() throws Exception {
         if (install != null) {
+            dumpContainers();
             for (var sandbox : sandboxes()) {
                 new ProcessBuilder(cli, "rm", "--force", sandbox).start().waitFor();
             }
@@ -223,6 +227,50 @@ class UpgradeIT {
     private static void crash(String container) throws Exception {
         var pid = run(ROOT, Map.of(), cli, "inspect", container, "--format", "{{.State.Pid}}").strip();
         run(ROOT, Map.of(), "kill", "-9", pid);
+    }
+
+    /**
+     * Writes the state, events and logs of the containers to {@code target/upgrade-containers.log} before they are
+     * removed, so that a failed run in CI can be read from its uploaded logs. Never fails.
+     */
+    private static void dumpContainers() {
+        var dump = new StringBuilder();
+        var filter = "label=com.docker.compose.project=" + project;
+        dump.append(capture(cli, "version"));
+        dump.append(capture(cli, "ps", "-a", "--filter", filter,
+                "--format", "{{.Names}} | {{.Image}} | {{.Status}} | restarts {{.Restarts}}"));
+        dump.append(capture(cli, "events", "--since", started.toString(), "--until", Instant.now().toString(),
+                "--filter", filter, "--format", "{{.Time}} {{.Type}} {{.Status}} {{.Name}}"));
+        var names = capture(cli, "ps", "-a", "--filter", filter, "--format", "{{.Names}}").lines()
+                .filter(line -> !line.isBlank() && !line.startsWith("$ ") && !line.startsWith("[exit")).toList();
+        for (var name : names) {
+            dump.append(capture(cli, "inspect", name, "--format",
+                    "State {{json .State}} RestartPolicy {{json .HostConfig.RestartPolicy}} RestartCount {{.RestartCount}}"));
+            dump.append(capture(cli, "logs", "--tail", "300", name));
+        }
+        try {
+            var file = ROOT.resolve("asf-e2e-tests/target/upgrade-containers.log");
+            Files.createDirectories(file.getParent());
+            Files.writeString(file, dump);
+        } catch (IOException e) {
+            System.err.println("Could not write the dump of the containers: " + e);
+        }
+    }
+
+    /** The command, its output and its exit code, or why it could not run. */
+    private static String capture(String... command) {
+        var text = new StringBuilder("$ ").append(String.join(" ", command)).append('\n');
+        try {
+            var process = new ProcessBuilder(command).directory(ROOT.toFile()).redirectErrorStream(true).start();
+            text.append(new String(process.getInputStream().readAllBytes()));
+            text.append("[exit ").append(process.waitFor()).append("]\n\n");
+        } catch (IOException e) {
+            text.append("[could not run: ").append(e).append("]\n\n");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            text.append("[interrupted]\n\n");
+        }
+        return text.toString();
     }
 
     /** What each process holds and reaches, from the containers themselves. */
