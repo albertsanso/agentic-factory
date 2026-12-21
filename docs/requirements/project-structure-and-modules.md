@@ -9,7 +9,7 @@ This document proposes a Maven multi-module structure on Java 25 for the factory
 1. **By function.** Each main project is one functional boundary: the seven bounded contexts of the domain model, plus the orchestrator, the agent worker, the two gateways, the execution plane and the channels.
 2. **By implementation role.** Inside each main project, submodules separate the contract (`api`), the business logic (`core`), the technical adapters (`rest-api`, `persistence`, `adapter-*`) and the deployable process (`runtime`).
 
-The complete structure has 16 top-level entries and 76 leaf modules, packaged into **six deployable processes**. Phase 1 of the roadmap needs 53 of those modules. A first slice of 60 modules is already implemented in this repository; see [First slice](#first-slice).
+The complete structure has 17 top-level entries and 76 leaf modules, packaged into **six deployable processes**. Phase 1 of the roadmap needs 53 of those modules. A first slice of 63 modules is already implemented in this repository; see [First slice](#first-slice).
 
 Three decisions shape everything else:
 
@@ -96,9 +96,10 @@ Aggregate roots are in bold, as in the overview.
 
 | Entry | Responsibility |
 | --- | --- |
-| `asf-platform` | Shared kernel and technical libraries: messaging, web, observability, security, test support |
+| `asf-platform` | Shared kernel and technical libraries: messaging, web, observability, security |
 | `asf-control-plane-runtime` | Single module that packages the control plane contexts and the orchestrator as one process |
 | `asf-e2e-tests` | Single module with the nightly end-to-end run against a demo repository |
+| `asf-architecture-tests` | Single module with the ArchUnit rules over all other modules |
 
 The web portal and the IDE plugin are not Maven modules. They are separate clients of the REST APIs, with their own toolchains.
 
@@ -133,7 +134,7 @@ asf-governance/
     BudgetGuard, PolicyApi, GateApi, GateRequested, GateDecided, BudgetExceeded
   asf-governance-core/          dev.asf.governance.core
     domain/                     Gate, Approval, Policy, RiskAssessment, Budget, AuditEvent
-    usecase/                    EvaluateGate, DecideGate, AssessRisk, CheckBudget, SetBudget, FindBudget
+    application/                EvaluateGate, DecideGate, AssessRisk, CheckBudget, SetBudget, FindBudget
     port/                       GateRepository, BudgetRepository, PolicyEngine, AuditLog
   asf-governance-persistence/   dev.asf.governance.persistence
   asf-governance-rest-api/      dev.asf.governance.rest
@@ -154,7 +155,6 @@ asf/
     asf-platform-web/                           # errors, authentication, idempotency headers
     asf-platform-observability/                 # OpenTelemetry, trace propagation
     asf-platform-security/                      # run tokens, workload identity, vault access
-    asf-platform-test/                          # Testcontainers, ArchUnit rules, fixtures
 
   asf-project-workflow/
     asf-project-workflow-api/
@@ -241,6 +241,7 @@ asf/
 
   asf-control-plane-runtime/                    # process
   asf-e2e-tests/
+  asf-architecture-tests/                       # ArchUnit rules over all modules
 
   config/                                       # not Maven: the factory's own configuration
     agents/<role>/<version>/                    # agent.yaml, prompt/, evals/
@@ -436,6 +437,7 @@ The root `../../pom.xml` is both the parent and the aggregator. Each main projec
     <!-- one entry per main project -->
     <module>asf-control-plane-runtime</module>
     <module>asf-e2e-tests</module>
+    <module>asf-architecture-tests</module>
   </modules>
 
   <properties>
@@ -545,7 +547,7 @@ The architecture is enforced at three levels:
 | --- | --- |
 | Maven module graph | No access to code that is not a declared dependency; no cycles |
 | Enforcer rule on `api`, `core` and the kernel | No frameworks, including transitive ones |
-| ArchUnit rules in `asf-platform-test` | Package rules inside a module, such as `domain` not using `usecase` |
+| ArchUnit rules in `asf-architecture-tests` | Package and access rules inside a context, such as `domain` not using `application` |
 
 Useful commands: `mvn -pl asf-governance/asf-governance-core -am verify` builds one module and what it needs; `mvn -pl asf-llm-gateway/asf-llm-gateway-runtime -am package` builds one deployable.
 
@@ -620,7 +622,7 @@ Some dependencies listed under [Dependencies between projects](#dependencies-bet
 
 ### First slice
 
-The first slice of phase 1 is implemented: 61 modules, packaged as five processes. An intent names a repository and goes through a Coder and a Tester agent, and through the approval of a person where the change is risky, to done. The agents read and change the code and run commands in a sandbox, and the result is a Git patch. For a repository on GitHub the approved change is also pushed to a branch and opened as a pull request, which the factory then follows until people merge or close it: failed checks, requested changes and conflicts go back to the agents. They reach Claude only through the LLM gateway, and the sandbox only through the tool gateway.
+The first slice of phase 1 is implemented: 63 modules, packaged as five processes. An intent names a repository and goes through a Coder and a Tester agent, and through the approval of a person where the change is risky, to done. The agents read and change the code and run commands in a sandbox, and the result is a Git patch. For a repository on GitHub the approved change is also pushed to a branch and opened as a pull request, which the factory then follows until people merge or close it: failed checks, requested changes and conflicts go back to the agents. They reach Claude only through the LLM gateway, and the sandbox only through the tool gateway.
 
 | Project | Modules present |
 | --- | --- |
@@ -634,10 +636,11 @@ The first slice of phase 1 is implemented: 61 modules, packaged as five processe
 | `asf-orchestrator` | core, dbos |
 | `asf-llm-gateway` | api, core, rest-api, client, adapter-anthropic, runtime |
 | `asf-tool-gateway` | api, core, mcp-server, adapter-sandbox, runtime |
-| `asf-execution` | api, core, rest-api, client, adapter-docker, runtime |
+| `asf-execution` | api, core, rest-api, client, adapter-docker, egress-proxy, runtime |
 | `asf-agent-worker` | core, adapter-mcp, runtime |
 | `asf-control-plane-runtime` | Single module |
 | `asf-e2e-tests` | Single module; starts the five processes with real sandboxes and a fake Claude endpoint |
+| `asf-architecture-tests` | Single module; ArchUnit rules over the classes of every module |
 
 What is still simplified, to be replaced as phase 1 continues:
 

@@ -1,10 +1,10 @@
 package dev.asf.governance.rest;
 
+import dev.asf.governance.core.AuditEntryDetails;
 import dev.asf.governance.core.Provenance;
 import dev.asf.governance.core.application.findauditentries.FindAuditEntriesQuery;
-import dev.asf.governance.core.application.findprovenance.FindProvenanceByCommitQuery;
 import dev.asf.governance.core.application.findprovenance.FindProvenanceQuery;
-import dev.asf.governance.core.domain.model.StoredAuditEntry;
+import dev.asf.governance.core.application.findprovenancebycommit.FindProvenanceByCommitQuery;
 import dev.asf.platform.kernel.WorkItemId;
 import java.time.Instant;
 import java.util.List;
@@ -52,7 +52,7 @@ public class AuditController {
             @RequestParam(required = false) UUID workItemId,
             @RequestParam(required = false) Long after,
             @RequestParam(required = false) Integer limit) {
-        DomainQueryResponse<List<StoredAuditEntry>> response = queries.push(new FindAuditEntriesQuery(
+        DomainQueryResponse<List<AuditEntryDetails>> response = queries.push(new FindAuditEntriesQuery(
                 workItemId == null ? null : new WorkItemId(workItemId), after, limit));
         var entries = response.getResponse().stream().map(AuditController::entry).toList();
         return new EntriesResponse(entries, entries.isEmpty() ? null : entries.getLast().seq());
@@ -81,10 +81,9 @@ public class AuditController {
         return node;
     }
 
-    private static Entry entry(StoredAuditEntry stored) {
-        var entry = stored.entry();
+    private static Entry entry(AuditEntryDetails entry) {
         return new Entry(
-                stored.seq(),
+                entry.seq(),
                 entry.eventId(),
                 entry.recordedAt(),
                 entry.type(),

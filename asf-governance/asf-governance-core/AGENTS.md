@@ -19,8 +19,9 @@ The `Budget` and `Gate` aggregates, the risk assessment and their use cases.
 - `OpenGateCommand`, `WithdrawGatesCommand`, `ApproveGateCommand`, `RequestGateChangesCommand`, `FindGateQuery`, `FindWorkItemGatesQuery`, `FindDecidableGatesQuery`: the way in to gates
 - `FindGateRecordQuery` with `GateHistory`: the assessment and decided gates of a work item
 - `GateDetails` also lists those authors.
+- `ProvenanceComposer`: composes the `Provenance` of a work item, for both provenance queries
 - `AuditEntry` (with `ActorSource` and `StoredAuditEntry`): one line of the journal, written once; `AuditEntryRepository`: outbound port that can only append and read; `RecordAuditEntryCommand`: the way in. It holds names and fixed fields, never content
-- `BudgetStatus`, `BudgetView`, `BudgetRejection`, `GateDetails`, `GateRejection`: values they answer with
+- `BudgetStatus`, `BudgetView`, `BudgetRejection`, `GateDetails`, `GateRejection`, `AuditEntryDetails` (in place of the `AuditEntry` aggregate): values they answer with
 
 ## Rules
 

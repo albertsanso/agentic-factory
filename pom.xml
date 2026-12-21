@@ -22,6 +22,7 @@
     <module>asf-agent-worker</module>
     <module>asf-control-plane-runtime</module>
     <module>asf-e2e-tests</module>
+    <module>asf-architecture-tests</module>
   </modules>
 
   <properties>
@@ -35,10 +36,16 @@
     <!-- The version that Spring Security of this Boot release is built with; Boot itself does not manage it. -->
     <nimbus.version>10.9.1</nimbus.version>
     <json-schema-validator.version>3.0.8</json-schema-validator.version>
+    <archunit.version>1.5.1</archunit.version>
   </properties>
 
   <dependencyManagement>
     <dependencies>
+      <dependency>
+        <groupId>com.tngtech.archunit</groupId>
+        <artifactId>archunit</artifactId>
+        <version>${archunit.version}</version>
+      </dependency>
       <dependency>
         <groupId>org.albertsanso</groupId>
         <artifactId>commons-core</artifactId>

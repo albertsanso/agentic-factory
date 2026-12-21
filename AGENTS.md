@@ -23,6 +23,8 @@ export DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock TESTCONTAINERS_RYU
 Pass `-am` when building one module. Without it Maven cannot resolve the sibling modules, or silently takes old ones from the local repository:
 
 ```bash
+# the architecture rules, over all modules
+./mvnw clean test -pl asf-architecture-tests -am
 # one unit test class
 ./mvnw test -pl asf-tool-gateway/asf-tool-gateway-core -am -Dtest=ToolGatewayTest -Dsurefire.failIfNoSpecifiedTests=false
 # one integration test method
@@ -36,7 +38,7 @@ Pass `-am` when building one module. Without it Maven cannot resolve the sibling
 - `ASF_CONTAINER_CLI=docker|podman` forces the container tool in `SandboxIT` and `DeliveryIT`. Without it, `docker` wins if installed.
 - The end-to-end tests run the five jars through `Factory`; each process logs to `asf-e2e-tests/target/<module>.log`.
 - CI (`build.yml`) splits `verify` into parallel jobs: `ContainmentIT` and `DeliveryIT` have one each, every other end-to-end test runs in `other-e2e` without being listed, and `modules` runs the rest. The job `verify`, which `main` requires, passes only if all of them do.
-- There is no linter. The one static check is a Maven Enforcer rule that bans frameworks from `api`, `core` and kernel modules.
+- There is no linter. The static checks are a Maven Enforcer rule that bans frameworks from `api`, `core` and kernel modules, and the ArchUnit rules of `asf-architecture-tests` on packages and access. Building one module does not run the rules; `./mvnw test`, and so `verify`, does.
 
 ## Architecture
 
@@ -44,10 +46,11 @@ Code is split by bounded context (`asf-work-management`, `asf-agent-execution`, 
 
 - `api` depends only on `asf-platform-kernel`. `core` may use other contexts' `api`, never their `core`. Only runtimes choose between an in-process implementation and a `client`.
 - Aggregates (`WorkItem`, `Run`) extend `Entity` from `commons-core` and follow the `java-ddd-toolkit` skill, with these differences: no event bus, accessors without `get`, and published events stay records in `api`. Aggregates record library events; the `-persistence` adapter translates them and appends them to the outbox.
-- `-core` is the domain and does not depend on its own `-api`. Inbound adapters (`-rest-api`, `-adapter-api`, `-mcp-server`, `-dbos`, the worker loop) reach it only by pushing commands and queries to `CommandBus` and `QueryBus`, and translate between its types and `-api`; see the access rule in the `java-ddd-toolkit` skill.
+- `-core` is the domain and does not depend on its own `-api`. Inbound adapters (`-rest-api`, `-adapter-api`, `-mcp-server`, `-dbos`, the worker loop) reach it only by pushing commands and queries to `CommandBus` and `QueryBus`, and translate between its types and `-api`; see the access rule in the `java-ddd-toolkit` skill. A bus answers them with read models, never with an aggregate, and a `-client` uses no `core`.
+- `domain` does not use `application`, nor does the root package of a `core`, and use cases do not use each other. A `core` uses another context only through its `api` (and the kernel).
 - In a `-core` module every command or query and its handler live in `dev.asf.<context>.core.application.<use case>`, one subpackage per pair, named after the message without its suffix (`application.submitintent`). Entities and value objects, with their enums and sealed types, live in `dev.asf.<context>.core.domain.model`, domain events in `dev.asf.<context>.core.domain.event`, and outbound ports (interfaces that an adapter implements) in `dev.asf.<context>.core.domain.port`. Domain services, exceptions and read models stay in `dev.asf.<context>.core`.
 - Each runtime registers the handlers of its process by hand. A command or query must be handled in the process that pushes it.
-- JPA entities (`*JPA`) exist only in `-persistence`, separate from the aggregates. There, everything that stores one domain entity (JPA entity, mappers, Spring Data helper, repository implementation) is in `dev.asf.<context>.persistence.<entity>`, such as `persistence.workitem`. The outbox itself is plain JDBC.
+- JPA entities (`*JPA`) exist only in `-persistence`, separate from the aggregates. There, everything that stores one domain entity (JPA entity, mappers, Spring Data helper, repository implementation) is in `dev.asf.<context>.persistence.<entity>`, such as `persistence.workitem`. The outbox itself is plain JDBC. No class is directly in the base package of a `-persistence` module, and no other module has JPA entities; `@Embeddable` keys need no suffix.
 - `core` classes are not Spring components. Runtimes wire them by hand, for the control plane in `BusConfiguration`, `ContextConfiguration`, `OrchestratorConfiguration` and `PlatformConfiguration`.
 
 Every call between processes and to the public API is authenticated: processes sign short-lived tokens with their own keys (`asf-platform-security`), API users have tokens from a file, and each receiving runtime except the tool gateway lists in its `SecurityConfiguration` who may do what (`asf-platform-web`), denying the rest. The tool gateway checks the run token only. A new endpoint needs a rule there. `scripts/identities.sh` creates the keys and users.
@@ -82,6 +85,7 @@ Before you change a module, read its `AGENTS.md`, and its parent's. Claude Code 
 | [asf-agent-worker](asf-agent-worker/AGENTS.md) | The agent loop |
 | [asf-control-plane-runtime](asf-control-plane-runtime/AGENTS.md) | Process with all state and the orchestrator |
 | [asf-e2e-tests](asf-e2e-tests/AGENTS.md) | End-to-end tests of the five processes |
+| [asf-architecture-tests](asf-architecture-tests/AGENTS.md) | ArchUnit rules on packages and access, over the classes of every module |
 | [deploy](deploy/AGENTS.md) | Images, Compose description and upgrade script for a single host |
 
 ### One transition per event

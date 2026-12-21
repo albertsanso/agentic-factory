@@ -48,6 +48,7 @@ import dev.asf.agentexecution.api.RunCosts;
 import dev.asf.execution.api.SandboxApi;
 import dev.asf.agentexecution.api.RunHistory;
 import dev.asf.agentexecution.api.StageResults;
+import dev.asf.governance.core.ProvenanceComposer;
 import dev.asf.governance.core.RiskAssessor;
 import dev.asf.governance.core.application.approvegate.ApproveGateCommandHandler;
 import dev.asf.changedelivery.api.ChangeDeliveryApi;
@@ -66,8 +67,8 @@ import dev.asf.changedelivery.core.domain.port.Workspace;
 import dev.asf.governance.api.GateRecords;
 import dev.asf.governance.core.application.finddecidablegates.FindDecidableGatesQueryHandler;
 import dev.asf.governance.core.application.findauditentries.FindAuditEntriesQueryHandler;
-import dev.asf.governance.core.application.findprovenance.FindProvenanceByCommitQueryHandler;
 import dev.asf.governance.core.application.findprovenance.FindProvenanceQueryHandler;
+import dev.asf.governance.core.application.findprovenancebycommit.FindProvenanceByCommitQueryHandler;
 import dev.asf.governance.core.application.findgate.FindGateQueryHandler;
 import dev.asf.governance.core.application.findgaterecord.FindGateRecordQueryHandler;
 import dev.asf.governance.core.application.findworkitemgates.FindWorkItemGatesQueryHandler;
@@ -299,7 +300,7 @@ class BusConfiguration {
             @Lazy RunHistory runHistoryApi,
             AuditEntryRepository auditEntries) {
         var stageReports = new StageReports(artifactStore);
-        var provenance = new FindProvenanceQueryHandler(
+        var provenance = new ProvenanceComposer(
                 workItemApi, runHistoryApi, changeDelivery, assessments, gates, auditEntries);
         return new SynchronousQueryBus(List.of(
                 new FindWorkItemQueryHandler(workItems),
@@ -318,7 +319,7 @@ class BusConfiguration {
                 new FindStageResultsQueryHandler(runs, stageReports),
                 new FindRunHistoryQueryHandler(runHistory, artifactStore),
                 new FindByCommitQueryHandler(changeSets),
-                provenance,
+                new FindProvenanceQueryHandler(provenance),
                 new FindProvenanceByCommitQueryHandler(changeDelivery, provenance),
                 new FindAuditEntriesQueryHandler(auditEntries),
                 new FindUsageQueryHandler(modelCalls, agentPins),

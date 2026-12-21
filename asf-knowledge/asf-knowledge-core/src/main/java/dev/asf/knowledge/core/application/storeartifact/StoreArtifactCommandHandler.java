@@ -1,5 +1,6 @@
 package dev.asf.knowledge.core.application.storeartifact;
 
+import dev.asf.knowledge.core.ArtifactDetails;
 import dev.asf.knowledge.core.ArtifactSchemas;
 import dev.asf.knowledge.core.InvalidArtifactException;
 import dev.asf.knowledge.core.Sha256;
@@ -13,7 +14,8 @@ import org.albertsanso.commons.command.DomainCommandResponse;
  * Always validates: whoever produced the content may be wrong or out of date. Throws
  * {@link InvalidArtifactException}, and stores nothing, if the type is not published or the artifact breaks its
  * schema: the content, or for a type whose content is not JSON ({@link ArtifactSchemas#describesAttributes}) the
- * attributes, while the content is stored as it is. The response is the stored {@link Artifact}.
+ * attributes, while the content is stored as it is. The response is the {@link ArtifactDetails} of the stored
+ * artifact.
  */
 public class StoreArtifactCommandHandler extends DomainCommandHandler<StoreArtifactCommand> {
 
@@ -32,7 +34,7 @@ public class StoreArtifactCommandHandler extends DomainCommandHandler<StoreArtif
     public DomainCommandResponse handle(StoreArtifactCommand command) {
         var existing = artifacts.find(command.artifactId());
         if (existing.isPresent()) {
-            return DomainCommandResponse.successResponse(existing.get());
+            return DomainCommandResponse.successResponse(ArtifactDetails.of(existing.get()));
         }
         var type = types.find(command.type(), command.schemaVersion())
                 .orElseThrow(() -> new InvalidArtifactException("There is no published version %s of the artifact type '%s'"
@@ -61,12 +63,12 @@ public class StoreArtifactCommandHandler extends DomainCommandHandler<StoreArtif
                     command.attributes());
             if (artifacts.add(artifact, command.content())) {
                 return DomainCommandResponse.successResponse(
-                        artifacts.find(artifact.id()).orElse(artifact));
+                        ArtifactDetails.of(artifacts.find(artifact.id()).orElse(artifact)));
             }
             // The id is taken: another caller stored the same artifact meanwhile.
             var stored = artifacts.find(command.artifactId());
             if (stored.isPresent()) {
-                return DomainCommandResponse.successResponse(stored.get());
+                return DomainCommandResponse.successResponse(ArtifactDetails.of(stored.get()));
             }
         }
         throw new IllegalStateException("No free version of %s of work item %s after %d tries"

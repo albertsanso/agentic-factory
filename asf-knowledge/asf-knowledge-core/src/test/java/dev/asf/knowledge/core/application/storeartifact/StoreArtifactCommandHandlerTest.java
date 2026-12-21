@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.asf.knowledge.core.ArtifactDetails;
 import dev.asf.knowledge.core.ArtifactSchemas;
 import dev.asf.knowledge.core.InvalidArtifactException;
 import dev.asf.knowledge.core.application.InMemoryKnowledge;
@@ -110,7 +111,7 @@ class StoreArtifactCommandHandlerTest {
         knowledge.insertIfAbsent(new ArtifactType("patch", "1.0.0", PATCH_SCHEMA, "hash"));
         var content = new byte[] {'+', (byte) 0xE9, (byte) 0x85, 0, '\n'};
 
-        var artifact = (Artifact) handler
+        var artifact = (ArtifactDetails) handler
                 .handle(rawCommand(new UUID(1, 1), Map.of("baseCommit", "abc"), content))
                 .getResponse();
 
@@ -136,8 +137,8 @@ class StoreArtifactCommandHandlerTest {
                 id, WORK_ITEM, "implement", "patch", "1.0.0", null, 0, attributes, content);
     }
 
-    private Artifact store(UUID id, String stage, String content) {
-        return (Artifact) handler.handle(command(id, stage, "report", "1.0.0", content)).getResponse();
+    private ArtifactDetails store(UUID id, String stage, String content) {
+        return (ArtifactDetails) handler.handle(command(id, stage, "report", "1.0.0", content)).getResponse();
     }
 
     private static StoreArtifactCommand command(UUID id, String stage, String type, String version, String content) {

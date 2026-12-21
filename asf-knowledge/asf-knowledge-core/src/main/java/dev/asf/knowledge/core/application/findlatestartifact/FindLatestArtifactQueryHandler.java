@@ -1,5 +1,6 @@
 package dev.asf.knowledge.core.application.findlatestartifact;
 
+import dev.asf.knowledge.core.ArtifactDetails;
 import dev.asf.knowledge.core.StoredArtifact;
 import dev.asf.knowledge.core.domain.port.ArtifactContent;
 import dev.asf.knowledge.core.domain.port.ArtifactRepository;
@@ -21,7 +22,7 @@ public class FindLatestArtifactQueryHandler extends DomainQueryHandler<FindLates
         return artifacts
                 .latest(query.workItemId(), query.type())
                 .map(artifact -> new StoredArtifact(
-                        artifact,
+                        ArtifactDetails.of(artifact),
                         query.withContent() ? contents.get(artifact.sha256()).orElseThrow() : null))
                 .map(DomainQueryResponse::sucessResponse)
                 .orElseGet(() -> DomainQueryResponse.failResponse(null));
