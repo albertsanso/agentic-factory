@@ -15,6 +15,8 @@
     <asf.exclude.recovery>**/RecoveryIT.java</asf.exclude.recovery>
     <asf.exclude.smoke>**/*SmokeIT.java</asf.exclude.smoke>
     <asf.exclude.upgrade>**/UpgradeIT.java</asf.exclude.upgrade>
+    <!-- CI sets it to **/*IT.java in the job that tests everything else (build.yml). -->
+    <asf.exclude.e2e>none</asf.exclude.e2e>
   </properties>
 
   <dependencies>
@@ -103,6 +105,7 @@
                 <exclude>${asf.exclude.recovery}</exclude>
                 <exclude>${asf.exclude.smoke}</exclude>
                 <exclude>${asf.exclude.upgrade}</exclude>
+                <exclude>${asf.exclude.e2e}</exclude>
               </excludes>
               <systemPropertyVariables>
                 <asf.root>${project.basedir}/..</asf.root>

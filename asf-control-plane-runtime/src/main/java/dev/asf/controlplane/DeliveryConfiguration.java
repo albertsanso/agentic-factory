@@ -137,8 +137,8 @@ class DeliveryConfiguration {
     @Bean
     PullRequestPoller pullRequestPoller(
             CommandBus commands, QueryBus queries, @Value("${asf.github.poll-interval}") Duration interval,
-            Spans spans) {
-        return new PullRequestPoller(commands, queries, interval, spans);
+            @Value("${asf.github.api-url}") String apiUrl, Spans spans) {
+        return new PullRequestPoller(commands, queries, interval, PullRequestPoller.minimum(apiUrl), spans);
     }
 
     @Bean

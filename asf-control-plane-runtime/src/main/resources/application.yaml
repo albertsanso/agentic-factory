@@ -84,7 +84,7 @@ asf:
     api-url: ${ASF_GITHUB_API_URL:https://api.github.com}
     url: ${ASF_GITHUB_URL:https://github.com}
     # How often the open pull requests of the factory are looked at: for reviews, checks, conflicts, merges and
-    # closings. At least 30 seconds.
+    # closings. At least 30 seconds, or 1 if api-url is on this machine, as in tests.
     poll-interval: ${ASF_GITHUB_POLL_INTERVAL:PT2M}
   feedback:
     # The most characters of reviews, check output and conflicts that one round of feedback sends to the agents.

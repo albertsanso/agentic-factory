@@ -16,6 +16,7 @@ export DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock TESTCONTAINERS_RYU
 
 ```bash
 ./mvnw verify                 # everything: unit tests (*Test) and integration tests (*IT)
+./mvnw verify -DskipITs       # without the integration tests, which take most of the time
 ./mvnw clean verify -Precovery   # adds RecoveryIT, which kills and freezes processes
 ```
 
@@ -34,6 +35,7 @@ Pass `-am` when building one module. Without it Maven cannot resolve the sibling
 - `-Dit.test` overrides the profile exclusions. Never select `SmokeIT` or `CompactionSmokeIT` or use `-Psmoke` without being asked: those tests call the real, billed Claude API. All other tests use `FakeClaude`.
 - `ASF_CONTAINER_CLI=docker|podman` forces the container tool in `SandboxIT` and `DeliveryIT`. Without it, `docker` wins if installed.
 - The end-to-end tests run the five jars through `Factory`; each process logs to `asf-e2e-tests/target/<module>.log`.
+- CI (`build.yml`) splits `verify` into parallel jobs: `ContainmentIT` and `DeliveryIT` have one each, every other end-to-end test runs in `other-e2e` without being listed, and `modules` runs the rest. The job `verify`, which `main` requires, passes only if all of them do.
 - There is no linter. The one static check is a Maven Enforcer rule that bans frameworks from `api`, `core` and kernel modules.
 
 ## Architecture
