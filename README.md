@@ -877,7 +877,7 @@ Delivered events are removed 30 days after their delivery, or after `ASF_OUTBOX_
 
 ## Deploy with containers
 
-`deploy/` runs the factory on one host with Compose: PostgreSQL and the five processes, each in a container of its own. It needs rootless Podman with `podman-compose`, and Java 25 to build the jars. Docker is not supported: see [the container socket](#the-container-socket).
+`deploy/` runs the factory on one host with Compose: PostgreSQL and the five processes, each in a container of its own. It needs rootless Podman 5 or later with `podman-compose`, and Java 25 to build the jars. Podman 4.9, as in Ubuntu 24.04, does not restart a container whose process crashed, despite its restart policy. Docker is not supported: see [the container socket](#the-container-socket).
 
 1. Create the [keys and a user](#keys-and-users), and list the repositories in `config/repositories.yaml` ([add a repository](#add-a-repository)).
 2. Build the jars and the images, `asf/<process>:dev`. The base image is pinned by digest; Git, `tar` and the docker command line (which the socket of Podman answers) are only in the image of the execution process:

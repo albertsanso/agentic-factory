@@ -17,6 +17,7 @@ How the factory is installed on a single host and upgraded there. Not a Maven mo
 - Do not give a variable of a service the name of a Compose variable that the file reads (`ASF_REPOSITORIES_FILE` for the process, `ASF_HOST_REPOSITORIES_FILE` for the host): podman-compose interpolates from the service environment too.
 - No pod with Podman (`x-podman: in_pod: false`): a pod shares one network namespace and the networks would keep nothing apart.
 - Containers are removed, not only stopped, to replace them: podman-compose neither replaces a container whose image changed nor removes one that others depend on.
+- Podman 5 or later: Podman 4.9 logs a restart of a crashed container but never starts it, so `restart: unless-stopped` does nothing there.
 - Only rootless Podman is supported, not Docker: its socket would equal root on the host. The processes keep the user ID of the owner of the files (`userns_mode: keep-id`).
 - Change the `Containerfile` base image only by digest. Do not add a registry: images are built where they run.
 
