@@ -1,5 +1,6 @@
 package dev.asf.controlplane;
 
+import dev.asf.platform.kernel.Patch;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.asf.agentexecution.api.CodeChange;
@@ -88,13 +89,13 @@ class ArtifactMigrationTest {
                         .containsExactly(
                                 new StageOutput("test", "tester", "defect", true),
                                 new StageOutput("implement", "coder", "second", false));
-                assertThat(rounds.changes()).contains(new CodeChange("def", "patch of the branch", true));
+                assertThat(rounds.changes()).contains(new CodeChange("def", Patch.of("patch of the branch".getBytes()), true));
                 var nothing = results.of(new WorkItemId(NOTHING));
                 assertThat(nothing.reports()).containsExactly(new StageOutput("implement", "coder", "", false));
                 assertThat(nothing.changes()).isEmpty();
                 // The import is older than the run, which wins.
                 assertThat(results.of(new WorkItemId(IMPORTED)).changes())
-                        .contains(new CodeChange("abc", "patch before", false));
+                        .contains(new CodeChange("abc", Patch.of("patch before".getBytes()), false));
                 assertThat(rows(postgres, "select type || ' ' || stage || ' v' || version from knowledge.artifact "
                                 + "where work_item_id = '" + ROUNDS + "' order by seq"))
                         .containsExactly(
@@ -123,7 +124,7 @@ class ArtifactMigrationTest {
                 assertThat(results.of(new WorkItemId(NOTHING)).reports())
                         .containsExactly(new StageOutput("implement", "coder", "late", false));
                 assertThat(results.of(new WorkItemId(NOTHING)).changes())
-                        .contains(new CodeChange("abc", "late patch", false));
+                        .contains(new CodeChange("abc", Patch.of("late patch".getBytes()), false));
                 execute(postgres, Files.readString(SCRIPT));
                 assertThat(count(postgres)).isEqualTo(before + 2);
             }

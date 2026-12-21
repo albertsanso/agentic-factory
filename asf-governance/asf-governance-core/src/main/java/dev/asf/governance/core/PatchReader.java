@@ -1,5 +1,8 @@
 package dev.asf.governance.core;
 
+import java.nio.charset.CharacterCodingException;
+import java.nio.ByteBuffer;
+import dev.asf.platform.kernel.Patch;
 import dev.asf.governance.core.domain.model.ChangedFile;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
@@ -13,13 +16,17 @@ import java.util.regex.Pattern;
  * Reads which files a patch touches, from the patch that people approve. It understands what
  * {@code git diff --binary --no-renames} writes with the prefixes {@code a/} and {@code b/}, and nothing else:
  * it rather answers that a patch cannot be read than leave something out.
+ *
+ * <p>The files of a patch may be in any encoding, so it is read as ISO 8859-1, one character for each byte, which is
+ * enough for its structure. Only paths are decoded, as UTF-8.
  */
 public final class PatchReader {
 
     private static final String HEADER = "diff --git ";
     private static final Pattern MODE = Pattern.compile("(old mode|new mode|new file mode|deleted file mode) (\\d{6})");
     private static final Pattern INDEX = Pattern.compile("index ([0-9a-f]+)\\.\\.([0-9a-f]+)(?: (\\d{6}))?");
-    private static final Pattern HUNK = Pattern.compile("@@ -\\d+(?:,(\\d+))? \\+\\d+(?:,(\\d+))? @@.*");
+    // DOTALL: a header quotes a line of the file, and a byte of it may look like U+0085, a line end to "." otherwise.
+    private static final Pattern HUNK = Pattern.compile("@@ -\\d+(?:,(\\d+))? \\+\\d+(?:,(\\d+))? @@.*", Pattern.DOTALL);
     private static final Pattern BINARY_BLOCK = Pattern.compile("(literal|delta) \\d+");
 
     /** The blob of an empty file, with SHA-1 and SHA-256. */
@@ -35,7 +42,8 @@ public final class PatchReader {
     }
 
     /** The files in the order of the patch, each once, or empty if the patch cannot be read completely. */
-    public static Optional<List<ChangedFile>> read(String patch) {
+    public static Optional<List<ChangedFile>> read(Patch bytes) {
+        var patch = new String(bytes.bytes(), StandardCharsets.ISO_8859_1);
         if (patch.isEmpty()) {
             return Optional.of(List.of());
         }
@@ -189,13 +197,25 @@ public final class PatchReader {
         } else {
             var length = (names.length() - 5) / 2;
             require(length > 0 && names.length() == 2 * length + 5 && names.charAt(length + 2) == ' ');
-            first = names.substring(0, length + 2);
-            second = names.substring(length + 3);
+            first = utf8(names.substring(0, length + 2));
+            second = utf8(names.substring(length + 3));
         }
         require(first.startsWith("a/") && second.startsWith("b/"));
         var path = first.substring(2);
         require(!path.isEmpty() && path.equals(second.substring(2)));
         return path;
+    }
+
+    /** A path that Git did not quote. Rules cannot match one that is not UTF-8. */
+    private static String utf8(String name) {
+        try {
+            return StandardCharsets.UTF_8
+                    .newDecoder()
+                    .decode(ByteBuffer.wrap(name.getBytes(StandardCharsets.ISO_8859_1)))
+                    .toString();
+        } catch (CharacterCodingException _) {
+            throw new Unreadable();
+        }
     }
 
     private static int closingQuote(String text, int opening) {
@@ -213,10 +233,11 @@ public final class PatchReader {
     private static String unquote(String quoted) {
         var bytes = new ByteArrayOutputStream();
         for (int i = 0; i < quoted.length(); ) {
-            var c = quoted.codePointAt(i);
+            var c = quoted.charAt(i);
             if (c != '\\') {
-                bytes.writeBytes(Character.toString(c).getBytes(StandardCharsets.UTF_8));
-                i += Character.charCount(c);
+                // One byte of the patch.
+                bytes.write(c);
+                i++;
                 continue;
             }
             require(i + 1 < quoted.length());

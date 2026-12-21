@@ -1,9 +1,11 @@
 package dev.asf.knowledge.core.application.storeartifact;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.asf.knowledge.core.ArtifactSchemas;
 import dev.asf.knowledge.core.InvalidArtifactException;
 import dev.asf.knowledge.core.application.InMemoryKnowledge;
 import dev.asf.knowledge.core.domain.model.Artifact;
@@ -11,6 +13,7 @@ import dev.asf.knowledge.core.domain.model.ArtifactType;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -21,6 +24,10 @@ class StoreArtifactCommandHandlerTest {
     private static final String REPORT_SCHEMA = """
             {"type":"object","required":["output","defectsFound"],
              "properties":{"output":{"type":"string"},"defectsFound":{"type":"boolean"}}}""";
+
+    private static final String PATCH_SCHEMA = """
+            {"x-content-media-type":"text/x-diff","type":"object","required":["baseCommit"],
+             "properties":{"baseCommit":{"type":"string","minLength":1}},"additionalProperties":false}""";
 
     private final InMemoryKnowledge knowledge = new InMemoryKnowledge();
     private final StoreArtifactCommandHandler handler = new StoreArtifactCommandHandler(knowledge, knowledge);
@@ -95,6 +102,38 @@ class StoreArtifactCommandHandlerTest {
                 () -> handler.handle(command(new UUID(1, 1), "implement", "report", "9.9.9", "{}")));
 
         assertTrue(e.getMessage().contains("9.9.9"), e.getMessage());
+    }
+
+    @Test
+    void storesTheContentOfARawTypeAsItIsAndChecksItsAttributes() {
+        ArtifactSchemas.requireValid(PATCH_SCHEMA);
+        knowledge.insertIfAbsent(new ArtifactType("patch", "1.0.0", PATCH_SCHEMA, "hash"));
+        var content = new byte[] {'+', (byte) 0xE9, (byte) 0x85, 0, '\n'};
+
+        var artifact = (Artifact) handler
+                .handle(rawCommand(new UUID(1, 1), Map.of("baseCommit", "abc"), content))
+                .getResponse();
+
+        assertArrayEquals(content, knowledge.contents.get(artifact.sha256()));
+        assertEquals(content.length, artifact.size());
+    }
+
+    @Test
+    void refusesAMissingAndAnExtraAttributeOfARawType() {
+        knowledge.insertIfAbsent(new ArtifactType("patch", "1.0.0", PATCH_SCHEMA, "hash"));
+
+        for (var attributes : List.of(Map.<String, String>of(), Map.of("baseCommit", "abc", "other", "x"))) {
+            assertThrows(
+                    InvalidArtifactException.class,
+                    () -> handler.handle(rawCommand(new UUID(1, 1), attributes, new byte[] {1})));
+        }
+        assertTrue(knowledge.artifacts.isEmpty());
+        assertTrue(knowledge.contents.isEmpty());
+    }
+
+    private static StoreArtifactCommand rawCommand(UUID id, Map<String, String> attributes, byte[] content) {
+        return new StoreArtifactCommand(
+                id, WORK_ITEM, "implement", "patch", "1.0.0", null, 0, attributes, content);
     }
 
     private Artifact store(UUID id, String stage, String content) {

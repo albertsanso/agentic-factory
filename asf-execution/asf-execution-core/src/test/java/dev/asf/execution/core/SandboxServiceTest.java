@@ -1,10 +1,12 @@
 package dev.asf.execution.core;
 
+import dev.asf.platform.kernel.Patch;
 import dev.asf.execution.core.SandboxFailure.Reason;
 import dev.asf.execution.core.domain.model.Changes;
 import dev.asf.execution.core.domain.model.EgressRecord;
 import dev.asf.execution.core.domain.model.Program;
 import dev.asf.execution.core.domain.model.ProgramResult;
+import dev.asf.execution.core.domain.model.RawResult;
 import dev.asf.execution.core.domain.model.Repository;
 import dev.asf.execution.core.domain.model.SandboxKey;
 import dev.asf.execution.core.domain.port.ContainerRuntime;
@@ -16,6 +18,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -73,7 +76,7 @@ class SandboxServiceTest {
         containers.onRun = () -> new ProgramResult(0, "", "", false, false);
         containers.recorder = program -> commands.add(program.arguments());
 
-        sandboxes(containers).create(ID, "demo", new Changes("abc", "diff", true));
+        sandboxes(containers).create(ID, "demo", new Changes("abc", Patch.of("diff".getBytes()), true));
 
         var apply = commands.stream().filter(c -> c.contains("apply")).findFirst().orElseThrow();
         assertEquals(List.of("apply", "--index", "--whitespace=nowarn", "--3way", "-"), apply.subList(3, apply.size()));
@@ -87,7 +90,7 @@ class SandboxServiceTest {
         containers.onRun = () -> new ProgramResult(0, "", "", false, false);
         containers.recorder = program -> commands.add(program.arguments());
 
-        sandboxes(containers).create(ID, "demo", new Changes("abc", "diff"));
+        sandboxes(containers).create(ID, "demo", new Changes("abc", Patch.of("diff".getBytes())));
 
         var apply = commands.stream().filter(c -> c.contains("apply")).findFirst().orElseThrow();
         assertEquals(List.of("apply", "--index", "--whitespace=nowarn", "-"), apply.subList(3, apply.size()));
@@ -108,7 +111,7 @@ class SandboxServiceTest {
         };
 
         // No exception: the conflict is left for the agent to resolve.
-        sandboxes(containers).create(ID, "demo", new Changes("abc", "diff", true));
+        sandboxes(containers).create(ID, "demo", new Changes("abc", Patch.of("diff".getBytes()), true));
     }
 
     @Test
@@ -119,7 +122,7 @@ class SandboxServiceTest {
                 ? new ProgramResult(1, "", "error: patch failed", false, false)
                 : new ProgramResult(0, "", "", false, false);
 
-        assertThrows(SandboxFailure.class, () -> sandboxes(containers).create(ID, "demo", new Changes("abc", "diff", true)));
+        assertThrows(SandboxFailure.class, () -> sandboxes(containers).create(ID, "demo", new Changes("abc", Patch.of("diff".getBytes()), true)));
     }
 
     @Test
@@ -173,6 +176,35 @@ class SandboxServiceTest {
         assertEquals(List.of(), result.egress());
     }
 
+    @Test
+    void keepsTheBytesOfAPatchOnTheWayInAndOut() {
+        var containers = new Containers();
+        containers.canStart = true;
+        containers.onRun = () -> new ProgramResult(0, "", "", false, false);
+        var patch = new byte[] {'+', (byte) 0xE9, (byte) 0x85, 0, '\n'};
+        containers.diff = patch;
+
+        sandboxes(containers).create(ID, "demo", new Changes("abc", Patch.of(patch)));
+
+        assertArrayEquals(patch, containers.input);
+        assertEquals(Patch.of(patch), sandboxes(containers).changes(ID).orElseThrow().patch());
+    }
+
+    @Test
+    void takesAChangeAtTheLimitAndRefusesOneByteMore() {
+        var containers = new Containers();
+        containers.onRun = () -> new ProgramResult(0, "", "", false, false);
+        var service = new SandboxService(Map.of(), null, containers, 1024 * 1024);
+        containers.diff = new byte[1024 * 1024];
+
+        assertEquals(1024 * 1024, service.changes(ID).orElseThrow().patch().size());
+
+        containers.diff = new byte[1024 * 1024 + 1];
+        var failure = assertThrows(SandboxFailure.class, () -> service.changes(ID));
+        assertEquals(Reason.REJECTED, failure.reason());
+        assertEquals("The changes are larger than 1 MB", failure.getMessage());
+    }
+
     private static SandboxService sandboxes(ContainerRuntime containers) {
         return new SandboxService(
                 Map.of("demo", new Repository("file:///demo", "image")),
@@ -189,6 +221,9 @@ class SandboxServiceTest {
         boolean exists = true;
         boolean canStart;
         List<String> started;
+        /** What the last command got on its input, and what "git diff" writes. */
+        byte[] input;
+        byte[] diff;
         List<EgressRecord> pending = List.of();
         SandboxFailure egressFailure;
         Supplier<ProgramResult> onRun;
@@ -206,6 +241,22 @@ class SandboxServiceTest {
                 recorder.accept(command);
             }
             return script != null ? script.apply(command) : onRun.get();
+        }
+
+        /** A patch goes in and comes out as bytes; the script answers as for any other command. */
+        @Override
+        public RawResult runRaw(
+                String name, List<String> command, byte[] stdin, java.time.Duration timeout, int maxOutputBytes) {
+            var result = run(name, new Program(command, null, timeout, maxOutputBytes));
+            if (stdin != null) {
+                input = stdin;
+            }
+            var output = diff != null && command.contains("diff") ? diff : result.stdout().getBytes();
+            return new RawResult(
+                    result.exitCode(),
+                    java.util.Arrays.copyOf(output, Math.min(output.length, maxOutputBytes)),
+                    result.stderr(),
+                    output.length > maxOutputBytes);
         }
 
         @Override

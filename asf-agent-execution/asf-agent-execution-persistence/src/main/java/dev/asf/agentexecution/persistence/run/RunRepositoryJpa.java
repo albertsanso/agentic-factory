@@ -13,7 +13,6 @@ import dev.asf.agentexecution.core.domain.event.RunStartedEvent;
 import dev.asf.agentexecution.core.domain.event.TranscriptReadEvent;
 import dev.asf.agentexecution.core.domain.model.RiskClaim;
 import dev.asf.agentexecution.core.domain.model.Run;
-import dev.asf.agentexecution.core.domain.model.RunChanges;
 import dev.asf.agentexecution.core.domain.model.RunStatus;
 import dev.asf.agentexecution.core.domain.port.RunRepository;
 import dev.asf.platform.kernel.DomainEvent;
@@ -24,7 +23,6 @@ import dev.asf.platform.messaging.Outbox;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import org.albertsanso.commons.event.Event;
@@ -116,12 +114,6 @@ public class RunRepositoryJpa implements RunRepository {
         return helper.findFirstByWorkItemIdAndStatusInAndRiskTierNotNullOrderByRiskTierDescRequestedAtAsc(
                         workItemId.value(), List.of(RunStatus.SUCCEEDED, RunStatus.DEFECTS_FOUND))
                 .map(RunJPAToRunMapper::claim);
-    }
-
-    @Override
-    @Transactional
-    public void importChange(WorkItemId workItemId, UUID importId, RunChanges changes) {
-        helper.insertImport(importId, workItemId.value(), changes.baseCommit(), changes.patch(), changes.threeWay());
     }
 
     private void save(Run run) {

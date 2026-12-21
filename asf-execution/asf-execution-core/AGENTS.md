@@ -4,7 +4,7 @@ Sandbox use cases and limits, independent of the container tool.
 
 ## Contents
 
-- Package `domain.model`: `Changes`, `EgressRecord`, `Program`, `ProgramResult`, `Repository` (with its `egress` allow-list, validated), `SandboxKey` (entities and value objects)
+- Package `domain.model`: `Changes`, `EgressRecord`, `Program`, `ProgramResult`, `RawResult`, `Repository` (with its `egress` allow-list, validated), `SandboxKey` (entities and value objects)
 - `CreateSandboxCommand`, `RunProgramCommand`, `DrainEgressCommand`, `DestroySandboxCommand`, `FindSandboxChangesQuery`, `FindRepositoriesQuery`: the way in, each with its handler; each pair in its own `application.<use case>` package
 - `SandboxService`: does the work; used only by the handlers
 - `SandboxKey`, `Program`, `ProgramResult`, `Changes`, `SandboxFailure`: values they carry
@@ -19,7 +19,8 @@ Sandbox use cases and limits, independent of the container tool.
 - A starting change with `threeWay` is applied with `git apply --3way --index`: conflicts stay in the files as markers and unmerged entries, instead of failing the sandbox. The patch is then collected against the new base, so a conflict resolved by the agent is in it. Git cannot merge a file that was added on both sides: that start fails.
 - A sandbox that is gone, even during collection, has no changes; this is not an error.
 - `run` reads the proxy's new records after each program and returns them in `ProgramResult.egress`; a failed read leaves them for the next one. `DrainEgressCommand` returns the rest, each record once: it is a command because it moves the cursor.
-- Limits: 10 minutes per command, 2 MB of output, 5 MB patch in valid UTF-8.
+- Limits: 10 minutes per command, 2 MB of output, and a patch up to the configured size (20 MB by default), in any encoding.
+- A patch is never decoded: the Git commands that carry one go through `ContainerRuntime.runRaw`, and truncated raw output is an error, as nothing would mark the gap.
 
 ## Dependencies
 

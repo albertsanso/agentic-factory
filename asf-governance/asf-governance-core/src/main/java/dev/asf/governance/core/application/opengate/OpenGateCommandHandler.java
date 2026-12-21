@@ -1,5 +1,6 @@
 package dev.asf.governance.core.application.opengate;
 
+import dev.asf.platform.kernel.Patch;
 import dev.asf.agentexecution.api.CodeChange;
 import dev.asf.agentexecution.api.StageResults;
 import dev.asf.governance.core.domain.model.Evidence;
@@ -47,7 +48,7 @@ public class OpenGateCommandHandler extends DomainCommandHandler<OpenGateCommand
                     assessment.tier(),
                     command.roles(),
                     // Without any collected change there is still a digest to name in a decision.
-                    collected.changes().orElse(new CodeChange("", "")).digest(),
+                    collected.changes().orElse(new CodeChange("", Patch.of(new byte[0]))).digest(),
                     Evidence.of(assessment.risk(), collected.reports()),
                     clock.instant()));
         }

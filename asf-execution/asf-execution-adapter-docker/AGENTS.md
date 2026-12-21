@@ -6,7 +6,7 @@ Implements the ports with the Docker or Podman command line and with Git.
 
 - `DockerRuntime`: implements `ContainerRuntime`. With an allow-list it also starts a proxy container `<sandbox>-egress` and an internal network named like the sandbox; `egress(name)` reads the proxy's log
 - `GitSourceControl`: implements `SourceControl`
-- `Processes`: runs host programs without a shell, with bounded output
+- `Processes`: runs host programs without a shell, with bounded output that stays bytes until it is read as text
 
 ## Rules
 

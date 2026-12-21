@@ -6,12 +6,29 @@ import com.networknt.schema.SchemaRegistry;
 import com.networknt.schema.SpecificationVersion;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
+import tools.jackson.databind.json.JsonMapper;
 
 /** Checks JSON against a JSON Schema (draft 2020-12). Stateless. */
 public final class ArtifactSchemas {
 
+    /** A type whose schema holds this keyword has content that is not JSON, such as {@code text/x-diff}. */
+    private static final String CONTENT_MEDIA_TYPE = "x-content-media-type";
+
+    private static final JsonMapper JSON = new JsonMapper();
+
     private ArtifactSchemas() {}
+
+    /** True if the content of the type is stored as it is, and the schema describes the attributes. */
+    public static boolean describesAttributes(String schema) {
+        return JSON.readTree(schema).has(CONTENT_MEDIA_TYPE);
+    }
+
+    /** The errors of {@code attributes}, as a JSON object of strings, against {@code schema}. */
+    public static List<String> attributeErrors(String schema, Map<String, String> attributes) {
+        return errors(schema, JSON.writeValueAsBytes(attributes));
+    }
 
     /** Throws if {@code schema} is not a JSON Schema. */
     public static void requireValid(String schema) {

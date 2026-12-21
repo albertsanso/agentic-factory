@@ -32,7 +32,7 @@ public class GitSourceControl implements SourceControl {
     private static String git(String... arguments) {
         var command = new ArrayList<>(List.of("git"));
         command.addAll(List.of(arguments));
-        var output = Processes.run(command, Map.of("GIT_TERMINAL_PROMPT", "0"), null, TIMEOUT, 100_000);
+        var output = Processes.run(command, Map.of("GIT_TERMINAL_PROMPT", "0"), (byte[]) null, TIMEOUT, 100_000);
         if (output.exitCode() != 0) {
             // Git's message can contain the URL, so it stays out of what agents get to see.
             LoggerFactory.getLogger(GitSourceControl.class).warn("Git failed: {}", output.stderr());

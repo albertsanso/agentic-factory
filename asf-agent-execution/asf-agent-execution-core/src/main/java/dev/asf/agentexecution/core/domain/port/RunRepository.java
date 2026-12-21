@@ -2,12 +2,10 @@ package dev.asf.agentexecution.core.domain.port;
 
 import dev.asf.agentexecution.core.domain.model.RiskClaim;
 import dev.asf.agentexecution.core.domain.model.Run;
-import dev.asf.agentexecution.core.domain.model.RunChanges;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
 import java.time.Instant;
 import java.util.Optional;
-import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
@@ -37,10 +35,4 @@ public interface RunRepository {
 
     /** The highest risk claim of the finished runs of a work item, the earliest of those if several are. */
     Optional<RiskClaim> highestRiskClaim(WorkItemId workItemId);
-
-    /**
-     * Keeps {@code changes} in the table of imported changes, which release 1 still writes. Does nothing if
-     * {@code importId} is known.
-     */
-    void importChange(WorkItemId workItemId, UUID importId, RunChanges changes);
 }

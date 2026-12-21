@@ -88,7 +88,6 @@ class FailExhaustedRunsCommandHandlerTest {
                 NOW.minusSeconds(1),
                 "hash",
                 workspaceOpened,
-                null,
                 null);
     }
 

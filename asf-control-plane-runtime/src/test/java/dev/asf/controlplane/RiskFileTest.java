@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import dev.asf.agentexecution.api.CodeChange;
 import dev.asf.governance.core.RiskAssessor;
 import dev.asf.governance.core.domain.model.RiskRule;
+import dev.asf.platform.kernel.Patch;
 import dev.asf.platform.kernel.RiskTier;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -105,7 +106,7 @@ class RiskFileTest {
     private static RiskTier tierOf(String path) {
         var patch = "diff --git a/%1$s b/%1$s\nnew file mode 100644\nindex 0000000..e69de29\n".formatted(path);
         return new RiskAssessor(RiskFile.read(SHIPPED))
-                .assess(Optional.of(new CodeChange("base", patch)), Optional.empty())
+                .assess(Optional.of(new CodeChange("base", Patch.of(patch.getBytes()))), Optional.empty())
                 .tier();
     }
 }

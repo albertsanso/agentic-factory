@@ -47,7 +47,6 @@ class AdmitToolCallCommandHandlerTest {
             Instant.MAX,
             "hash",
             true,
-            null,
             null);
     /** Only finding the run is used. */
     private final RunRepository runs = (RunRepository) Proxy.newProxyInstance(

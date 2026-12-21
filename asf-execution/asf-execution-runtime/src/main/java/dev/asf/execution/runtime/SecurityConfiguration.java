@@ -37,7 +37,9 @@ class SecurityConfiguration {
         var controlPlane = ServiceCallers.authority(ServiceName.CONTROL_PLANE);
         var toolGateway = ServiceCallers.authority(ServiceName.TOOL_GATEWAY);
         return requests -> requests
-                .requestMatchers(HttpMethod.POST, "/sandboxes", "/sandboxes/*/*/commands")
+                .requestMatchers(HttpMethod.PUT, "/sandboxes/*/*")
+                .hasAuthority(toolGateway)
+                .requestMatchers(HttpMethod.POST, "/sandboxes/*/*/commands")
                 .hasAuthority(toolGateway)
                 // The tool gateway removes a sandbox that it created for an attempt that has ended meanwhile.
                 .requestMatchers(HttpMethod.DELETE, "/sandboxes/*/*")

@@ -8,6 +8,7 @@ Spring Boot process, port 8083.
 - `LocaleCheck`: refuses to start without a UTF-8 locale
 - `SandboxProperties`: `asf.sandbox.*`; `egress` of each repository is a list of `host` or `host:port`, and `egress-proxy-image` (`ASF_SANDBOX_EGRESS_PROXY_IMAGE`) names the proxy image; it refuses to start if a repository has `egress` and no image is set
 - `SecurityConfiguration`: which service may do what
+- `asf.max-change-size` (`ASF_MAX_CHANGE_SIZE`, default `20MB`, 1 KB to 100 MB, else it does not start): the largest change that is taken from a sandbox; set it like the control plane
 
 ## Rules
 
@@ -26,4 +27,4 @@ Spring Boot process, port 8083.
 
 ## Tests
 
-`./mvnw test -pl asf-execution/asf-execution-runtime -am` (`LocaleCheckTest`; `SandboxPropertiesTest`: it ignores `github` and `base`; `SecurityConfigurationTest`: who may call it, without creating containers); the rest is covered by `DeliveryIT` (`asf-e2e-tests`).
+`./mvnw test -pl asf-execution/asf-execution-runtime -am` (`LocaleCheckTest`; `SandboxPropertiesTest`: it ignores `github` and `base`; `SecurityConfigurationTest`: who may call it, without creating containers; `SandboxChangesOverHttpTest`: client and controller with patches as bytes; `ChangeSizeSettingsTest`); the rest is covered by `DeliveryIT` (`asf-e2e-tests`).

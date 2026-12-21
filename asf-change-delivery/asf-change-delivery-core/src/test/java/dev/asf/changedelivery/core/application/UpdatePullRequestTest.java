@@ -1,5 +1,6 @@
 package dev.asf.changedelivery.core.application;
 
+import dev.asf.platform.kernel.Patch;
 import dev.asf.agentexecution.api.CodeChange;
 import dev.asf.agentexecution.api.StageOutput;
 import dev.asf.agentexecution.api.StageResults;
@@ -45,7 +46,7 @@ class UpdatePullRequestTest {
     private static final RunId ROUND = new RunId(new UUID(0, 2));
     private static final Instant ROUND_AT = Instant.parse("2026-01-02T03:04:05Z");
     private static final Instant LATER = Instant.parse("2026-01-02T05:00:00Z");
-    private static final CodeChange CHANGE = new CodeChange("merge-base-1", "diff --git a/A b/A\n+x\n");
+    private static final CodeChange CHANGE = new CodeChange("merge-base-1", Patch.of("diff --git a/A b/A\n+x\n".getBytes()));
 
     private final InMemoryChangeSets changeSets = new InMemoryChangeSets(ID);
     private final FakeHost host = new FakeHost();
@@ -167,7 +168,7 @@ class UpdatePullRequestTest {
     @Test
     void aChangeWithAnotherBaseThanTheImportedOneAddsNoParent() {
         revising(imported(true), ChangeSetStatus.REVISING);
-        change = Optional.of(new CodeChange("another-base", "diff"));
+        change = Optional.of(new CodeChange("another-base", Patch.of("diff".getBytes())));
 
         deliverRound();
 
@@ -263,7 +264,7 @@ class UpdatePullRequestTest {
     @Test
     void aRoundWithoutAnyChangeIsRefused() {
         revising(imported(false), ChangeSetStatus.REVISING);
-        change = Optional.of(new CodeChange("merge-base-1", "  \n"));
+        change = Optional.of(new CodeChange("merge-base-1", Patch.of("  \n".getBytes())));
 
         deliverRound();
 

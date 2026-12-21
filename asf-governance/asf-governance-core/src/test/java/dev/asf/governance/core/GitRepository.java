@@ -1,5 +1,6 @@
 package dev.asf.governance.core;
 
+import dev.asf.platform.kernel.Patch;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
@@ -84,13 +85,27 @@ class GitRepository {
 
     /** With the options of {@code SandboxService}. */
     String patch() {
+        return new String(patchBytes().bytes(), StandardCharsets.UTF_8);
+    }
+
+    /** The same, byte for byte. */
+    Patch patchBytes() {
         git("add", "--all");
-        return git(
+        return Patch.of(run(
                 "diff", "--cached", "--binary", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames",
-                "--src-prefix=a/", "--dst-prefix=b/", base);
+                "--src-prefix=a/", "--dst-prefix=b/", base));
+    }
+
+    GitRepository config(String key, String value) {
+        git("config", key, value);
+        return this;
     }
 
     private String git(String... arguments) {
+        return new String(run(arguments), StandardCharsets.UTF_8);
+    }
+
+    private byte[] run(String... arguments) {
         var command = new ArrayList<>(List.of("git", "-C", directory.toString()));
         command.addAll(List.of(arguments));
         try {
@@ -98,9 +113,10 @@ class GitRepository {
             builder.environment().put("GIT_CONFIG_GLOBAL", "/dev/null");
             builder.environment().put("GIT_CONFIG_NOSYSTEM", "1");
             var process = builder.start();
-            var output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            var output = process.getInputStream().readAllBytes();
             if (process.waitFor() != 0) {
-                throw new IllegalStateException(String.join(" ", command) + ": " + output);
+                throw new IllegalStateException(
+                        String.join(" ", command) + ": " + new String(output, StandardCharsets.UTF_8));
             }
             return output;
         } catch (IOException e) {

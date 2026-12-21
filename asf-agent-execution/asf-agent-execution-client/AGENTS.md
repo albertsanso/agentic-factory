@@ -5,7 +5,7 @@ HTTP implementation of `RunQueue`, `RunAccess`, `ToolCallLedger` and `UsageLedge
 ## Contents
 
 - `HttpRunQueue`: used by the agent worker
-- `HttpRunAccess`: used by the tool gateway; it sets the token on the grant it receives, and 409 on the starting change is `RunNotHeldException`
+- `HttpRunAccess`: used by the tool gateway; it sets the token on the grant it receives, reads the starting change from a raw body and its headers (an empty patch is a change; 204 is none), and 409 on it is `RunNotHeldException`
 - `HttpToolCallLedger`: used by the tool gateway; it throws whenever the call is not recorded
 - `HttpUsageLedger`: used by the LLM gateway
 

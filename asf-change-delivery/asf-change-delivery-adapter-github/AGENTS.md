@@ -12,6 +12,7 @@ Implements the ports with the REST API of GitHub, a GitHub App and the Git comma
 
 ## Rules
 
+- A patch stays bytes (`Patch`): the output of `git diff` is never decoded. Importing a branch keeps at most `asf.max-change-size` of it, reads the rest so that Git does not block, and refuses the branch.
 - The installation token is limited to one repository with `contents` and `pull_requests` write and `checks`, `statuses` and `actions` read. An installation that did not accept the read permissions gets a token without them (422 is answered by a second request), and the reads that need them are left out, with one warning per repository.
 - The log of a check is read from a signed address of another host without the credential. It reaches Git only through `GIT_CONFIG_*` environment variables, never in arguments, URLs or files, and `Redaction` removes it from every message.
 - 5xx, 429 and rate-limit 403 are transient; 401, 403, 404 and 422 are `DeliveryRefused`.

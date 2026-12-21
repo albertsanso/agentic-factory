@@ -1,5 +1,6 @@
 package dev.asf.toolgateway.adapter.sandbox;
 
+import dev.asf.platform.kernel.Patch;
 import dev.asf.agentexecution.api.ChangeReference;
 import dev.asf.agentexecution.api.CodeChange;
 import dev.asf.agentexecution.api.RunAccess;
@@ -51,7 +52,7 @@ class SandboxToolsTest {
 
         assertEquals(1, fetches);
         assertEquals(1, sandbox.created);
-        assertEquals(new ChangeSet("abc", "diff", true), sandbox.created().start());
+        assertEquals(new ChangeSet("abc", Patch.of("diff".getBytes()), true), sandbox.created().start());
     }
 
     @Test
@@ -136,7 +137,7 @@ class SandboxToolsTest {
                 if (refused) {
                     throw new RunNotHeldException("not held");
                 }
-                return Optional.of(new CodeChange("abc", "diff", start.threeWay()));
+                return Optional.of(new CodeChange("abc", Patch.of("diff".getBytes()), start.threeWay()));
             }
         };
         var grant = new RunGrant(

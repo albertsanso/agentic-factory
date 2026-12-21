@@ -1,5 +1,6 @@
 package dev.asf.governance.core;
 
+import dev.asf.platform.kernel.Patch;
 import dev.asf.agentexecution.api.CodeChange;
 import dev.asf.agentexecution.api.RiskClaim;
 import dev.asf.governance.core.domain.model.LargeChange;
@@ -119,7 +120,7 @@ class RiskAssessorTest {
 
     @Test
     void anUnreadableChangeIsTierThreeAndTheReasonSaysSo() {
-        var risk = ASSESSOR.assess(Optional.of(new CodeChange("base", "not a patch\n")), Optional.empty());
+        var risk = ASSESSOR.assess(Optional.of(new CodeChange("base", Patch.of("not a patch\n".getBytes()))), Optional.empty());
 
         assertEquals(RiskTier.HIGHEST, risk.tier());
         assertEquals(RiskReason.UNREADABLE_CHANGE, risk.reasons().getFirst().rule());
@@ -185,11 +186,11 @@ class RiskAssessorTest {
     }
 
     private CodeChange current() {
-        return new CodeChange("base", repository.patch());
+        return new CodeChange("base", repository.patchBytes());
     }
 
     private CodeChange change(String path, String content) {
-        return new CodeChange("base", repository.write(path, content).patch());
+        return new CodeChange("base", repository.write(path, content).patchBytes());
     }
 
     private static RiskRule rule(String name, int tier, String... paths) {

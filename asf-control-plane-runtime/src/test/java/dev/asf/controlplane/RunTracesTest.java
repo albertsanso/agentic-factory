@@ -110,8 +110,9 @@ class RunTracesTest {
                 EXECUTION_CALLS.add(exchange.getRequestURI().getPath() + " "
                         + exchange.getRequestHeaders().getFirst("traceparent"));
                 if (exchange.getRequestMethod().equals("GET")) {
-                    var body = "{\"baseCommit\":\"abc\",\"patch\":\"diff\"}".getBytes();
-                    exchange.getResponseHeaders().add("Content-Type", "application/json");
+                    var body = "diff".getBytes();
+                    exchange.getResponseHeaders().add("Content-Type", "application/octet-stream");
+                    exchange.getResponseHeaders().add("X-Base-Commit", "abc");
                     exchange.sendResponseHeaders(200, body.length);
                     exchange.getResponseBody().write(body);
                 } else {

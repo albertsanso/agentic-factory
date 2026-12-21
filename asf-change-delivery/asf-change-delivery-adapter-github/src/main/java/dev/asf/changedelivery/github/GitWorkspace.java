@@ -1,5 +1,7 @@
 package dev.asf.changedelivery.github;
 
+import java.io.OutputStream;
+import dev.asf.platform.kernel.Patch;
 import dev.asf.changedelivery.core.DeliveryRefused;
 import dev.asf.changedelivery.core.domain.port.Credential;
 import dev.asf.changedelivery.core.domain.port.Workspace;
@@ -28,7 +30,9 @@ public class GitWorkspace implements Workspace {
     private static final Pattern BASE_MISSING = Pattern.compile(
             "(?i)not our ref|couldn't find remote ref|unadvertised object|bad object|reference is not a tree"
                     + "|not a valid object|invalid revision|fatal: remote error: upload-pack");
-    private static final int MAX_PATCH_BYTES = 5_000_000;
+    /** The largest change that is imported from a branch, unless configured otherwise. */
+    public static final int DEFAULT_MAX_CHANGE_BYTES = 20 * 1024 * 1024;
+
     private static final Pattern NOT_FAST_FORWARD = Pattern.compile(
             "(?i)non-fast-forward|fetch first|stale info|\\(fast-forward\\)|updates were rejected");
     private static final Pattern ACCESS = Pattern.compile(
@@ -43,14 +47,23 @@ public class GitWorkspace implements Workspace {
     private final String authorName;
     private final String authorEmail;
     private final Duration timeout;
+    private final int maxChangeBytes;
 
     /**
      * @param git the Git program
      * @param githubUrl the address of the platform, for example {@code https://github.com}; repositories are
      *     {@code <githubUrl>/<owner>/<name>.git}
      * @param authorName who the commit comes from, for both author and committer
+     * @param maxChangeBytes the largest change that is imported from a branch
      */
-    public GitWorkspace(String git, String githubUrl, String authorName, String authorEmail, Duration timeout) {
+    public GitWorkspace(
+            String git,
+            String githubUrl,
+            String authorName,
+            String authorEmail,
+            Duration timeout,
+            int maxChangeBytes) {
+        this.maxChangeBytes = maxChangeBytes;
         this.git = git;
         this.githubUrl = githubUrl.replaceAll("/+$", "");
         this.authorName = authorName;
@@ -59,7 +72,11 @@ public class GitWorkspace implements Workspace {
     }
 
     public GitWorkspace(String githubUrl) {
-        this("git", githubUrl, "asf[bot]", "asf[bot]@users.noreply.github.com", Duration.ofMinutes(5));
+        this(githubUrl, DEFAULT_MAX_CHANGE_BYTES);
+    }
+
+    public GitWorkspace(String githubUrl, int maxChangeBytes) {
+        this("git", githubUrl, "asf[bot]", "asf[bot]@users.noreply.github.com", Duration.ofMinutes(5), maxChangeBytes);
     }
 
     @Override
@@ -67,7 +84,7 @@ public class GitWorkspace implements Workspace {
             Credential credential,
             String repository,
             String baseCommit,
-            String patch,
+            Patch patch,
             String branch,
             String message,
             Instant date) {
@@ -82,7 +99,7 @@ public class GitWorkspace implements Workspace {
                 throw fetchFailure(fetch, repository, baseCommit, token);
             }
             requireOk(run.git(null, "checkout", "--quiet", "--detach", "FETCH_HEAD"), "check out " + baseCommit, token);
-            var apply = run.git(patch.getBytes(StandardCharsets.UTF_8), "apply", "--index", "--binary", "-");
+            var apply = run.git(patch.bytes(), "apply", "--index", "--binary", "-");
             if (apply.exit != 0) {
                 throw new DeliveryRefused("The change does not apply to the commit " + baseCommit + " of "
                         + repository + ": " + Redaction.summary(apply.stderr, token, 2));
@@ -91,7 +108,7 @@ public class GitWorkspace implements Workspace {
                     run.git(message.getBytes(StandardCharsets.UTF_8), "commit", "--quiet", "--no-verify",
                             "--allow-empty-message", "-F", "-"),
                     "commit", token);
-            var head = requireOk(run.git(null, "rev-parse", "HEAD"), "read the commit", token).stdout.strip();
+            var head = requireOk(run.git(null, "rev-parse", "HEAD"), "read the commit", token).stdout().strip();
             // Forced, but only to the branch of this work item: nothing else in the refspec depends on input.
             var push = run.git(null, "push", "--quiet", "--force", url, "HEAD:refs/heads/" + branch);
             if (push.exit != 0) {
@@ -115,55 +132,36 @@ public class GitWorkspace implements Workspace {
             fetch(run, url, repository, head, token);
             fetch(run, url, repository, mergeBase, token);
             var diff = requireOk(
-                    run.git(null, "diff", "--binary", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames",
-                            "--src-prefix=a/", "--dst-prefix=b/", mergeBase, head),
+                    run.git(maxChangeBytes, null, "diff", "--binary", "--no-color", "--no-ext-diff", "--no-textconv",
+                            "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", mergeBase, head),
                     "read the changes of the branch", token);
-            // Patches are carried as Strings, so bytes that are not UTF-8 would be replaced by U+FFFD on the way.
-            if (diff.stdout.indexOf('\uFFFD') >= 0) {
-                throw new DeliveryRefused("The branch of the pull request holds text that is not valid UTF-8"
-                        + nonUtf8Files(run, mergeBase, head, token) + ".");
+            if (diff.truncated) {
+                throw new DeliveryRefused("The branch of the pull request differs from its base by more than "
+                        + size(maxChangeBytes) + ".");
             }
-            if (diff.stdout.getBytes(StandardCharsets.UTF_8).length > MAX_PATCH_BYTES) {
-                throw new DeliveryRefused("The branch of the pull request differs from its base by more than 5 MB.");
-            }
+            var patch = Patch.of(diff.out);
             if (!conflict) {
-                return new ImportedChange(mergeBase, diff.stdout, false, List.of());
+                return new ImportedChange(mergeBase, patch, false, List.of());
             }
             fetch(run, url, repository, base, token);
-            return new ImportedChange(
-                    base, diff.stdout, true, conflictingFiles(run, base, mergeBase, head, diff.stdout, token));
+            return new ImportedChange(base, patch, true, conflictingFiles(run, base, mergeBase, head, patch, token));
         } finally {
             delete(directory);
         }
     }
 
-    /** The names of the files whose added lines are not valid UTF-8, as " (in a, b)"; empty if they cannot be told. */
-    private static String nonUtf8Files(Run run, String mergeBase, String head, String token) {
-        var names = run.git(null, "diff", "--name-only", "-z", "--no-renames", mergeBase, head);
-        if (names.exit != 0) {
-            return "";
-        }
-        var bad = new ArrayList<String>();
-        for (var name : names.stdout.split("\0")) {
-            if (name.isEmpty() || name.indexOf('\uFFFD') >= 0) {
-                continue;
-            }
-            var content = run.git(null, "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames",
-                    mergeBase, head, "--", name);
-            if (content.exit == 0 && content.stdout.indexOf('\uFFFD') >= 0) {
-                bad.add(name);
-            }
-        }
-        return bad.isEmpty() ? "" : " (in " + String.join(", ", bad) + ")";
+    private static String size(int bytes) {
+        var megabyte = 1024 * 1024;
+        return bytes % megabyte == 0 ? bytes / megabyte + " MB" : bytes + " bytes";
     }
 
     /** The files that the sandbox will find in conflict: those that applying the change with a three-way merge leaves. */
     private static List<String> conflictingFiles(
-            Run run, String base, String mergeBase, String head, String patch, String token) {
+            Run run, String base, String mergeBase, String head, Patch patch, String token) {
         requireOk(run.git(null, "checkout", "--quiet", "--detach", base), "check out " + base, token);
-        var apply = run.git(patch.getBytes(StandardCharsets.UTF_8), "apply", "--3way", "--index", "--binary", "-");
+        var apply = run.git(patch.bytes(), "apply", "--3way", "--index", "--binary", "-");
         var files = new java.util.TreeSet<String>();
-        run.git(null, "diff", "--name-only", "--diff-filter=U").stdout.lines().forEach(files::add);
+        run.git(null, "diff", "--name-only", "--diff-filter=U").stdout().lines().forEach(files::add);
         if (files.isEmpty()) {
             Pattern.compile("(?m)^error: (?:patch failed: (.+):\\d+|(.+): already exists in working directory)$")
                     .matcher(apply.stderr).results()
@@ -171,8 +169,8 @@ public class GitWorkspace implements Workspace {
         }
         if (files.isEmpty()) {
             // The files that the branch and the base branch both changed since they parted.
-            var theirs = run.git(null, "diff", "--name-only", mergeBase, base).stdout.lines().toList();
-            run.git(null, "diff", "--name-only", mergeBase, head).stdout.lines()
+            var theirs = run.git(null, "diff", "--name-only", mergeBase, base).stdout().lines().toList();
+            run.git(null, "diff", "--name-only", mergeBase, head).stdout().lines()
                     .filter(theirs::contains)
                     .forEach(files::add);
         }
@@ -185,7 +183,7 @@ public class GitWorkspace implements Workspace {
             String repository,
             String branch,
             String baseCommit,
-            String patch,
+            Patch patch,
             String importedHead,
             String extraParent,
             String message,
@@ -202,7 +200,7 @@ public class GitWorkspace implements Workspace {
                 fetch(run, url, repository, extraParent, token);
             }
             requireOk(run.git(null, "checkout", "--quiet", "--detach", baseCommit), "check out " + baseCommit, token);
-            var apply = run.git(patch.getBytes(StandardCharsets.UTF_8), "apply", "--index", "--binary", "-");
+            var apply = run.git(patch.bytes(), "apply", "--index", "--binary", "-");
             if (apply.exit != 0) {
                 throw new DeliveryRefused("The change does not apply to the commit " + baseCommit + " of "
                         + repository + ": " + Redaction.summary(apply.stderr, token, 2));
@@ -212,9 +210,9 @@ public class GitWorkspace implements Workspace {
                 throw new DeliveryRefused("The change still contains conflict markers in: " + String.join(", ", markers)
                         + ". Nothing was pushed.");
             }
-            var tree = requireOk(run.git(null, "write-tree"), "write the tree", token).stdout.strip();
+            var tree = requireOk(run.git(null, "write-tree"), "write the tree", token).stdout().strip();
             var headTree = requireOk(run.git(null, "rev-parse", importedHead + "^{tree}"), "read the head", token)
-                    .stdout.strip();
+                    .stdout().strip();
             String commit;
             if (tree.equals(headTree) && extraParent == null) {
                 // The round changed nothing in the branch.
@@ -230,7 +228,7 @@ public class GitWorkspace implements Workspace {
                 commit = requireOk(
                                 run.git(message.getBytes(StandardCharsets.UTF_8), arguments.toArray(String[]::new)),
                                 "commit", token)
-                        .stdout.strip();
+                        .stdout().strip();
             }
             var made = new ArrayList<String>();
             if (!commit.equals(importedHead)) {
@@ -273,7 +271,7 @@ public class GitWorkspace implements Workspace {
                 commit);
         if (merge.exit != 0) {
             var files = new java.util.TreeSet<String>();
-            run.git(null, "diff", "--name-only", "--diff-filter=U").stdout.lines().forEach(files::add);
+            run.git(null, "diff", "--name-only", "--diff-filter=U").stdout().lines().forEach(files::add);
             run.git(null, "merge", "--abort");
             throw new DeliveryRefused("People pushed to the branch while it was revised, and their changes "
                     + (files.isEmpty()
@@ -281,7 +279,7 @@ public class GitWorkspace implements Workspace {
                             : "conflict with the new commit in: " + String.join(", ", files))
                     + ". Nothing was pushed; their commits remain. Resolve it on the branch and retry.");
         }
-        return requireOk(run.git(null, "rev-parse", "HEAD"), "read the merge", token).stdout.strip();
+        return requireOk(run.git(null, "rev-parse", "HEAD"), "read the merge", token).stdout().strip();
     }
 
     /** The lines of the message that name the work item and the run. */
@@ -292,7 +290,7 @@ public class GitWorkspace implements Workspace {
     private static List<String> conflictMarkers(Run run) {
         var check = run.git(null, "diff", "--cached", "--check");
         var files = new java.util.TreeSet<String>();
-        check.stdout.lines()
+        check.stdout().lines()
                 .filter(line -> line.contains("leftover conflict marker"))
                 .map(line -> line.substring(0, Math.max(0, line.indexOf(':'))))
                 .filter(file -> !file.isEmpty())
@@ -305,7 +303,7 @@ public class GitWorkspace implements Workspace {
         if (result.exit != 0) {
             throw fetchFailure(result, repository, branch, token);
         }
-        var line = result.stdout.lines().findFirst().orElse(null);
+        var line = result.stdout().lines().findFirst().orElse(null);
         return line == null || line.isBlank() ? null : line.split("\\s+")[0];
     }
 
@@ -371,7 +369,13 @@ public class GitWorkspace implements Workspace {
                 + Redaction.summary(text, token, 2));
     }
 
-    private record Result(int exit, String stdout, String stderr) {}
+    /** {@code out} is the output byte for byte; {@code truncated} says that it is not all of it. */
+    private record Result(int exit, byte[] out, boolean truncated, String stderr) {
+
+        String stdout() {
+            return new String(out, StandardCharsets.UTF_8);
+        }
+    }
 
     /** One Git command after the other in the directory, with the environment that all of them share. */
     private final class Run {
@@ -387,6 +391,11 @@ public class GitWorkspace implements Workspace {
         }
 
         Result git(byte[] stdin, String... arguments) {
+            return git(Integer.MAX_VALUE, stdin, arguments);
+        }
+
+        /** Keeps at most {@code maxOutputBytes} of the output. */
+        Result git(int maxOutputBytes, byte[] stdin, String... arguments) {
             var command = new ArrayList<String>();
             command.add(git);
             command.addAll(List.of(arguments));
@@ -401,8 +410,8 @@ public class GitWorkspace implements Workspace {
                 throw new IllegalStateException("Git cannot be started", e);
             }
             try {
-                var out = reader(process.getInputStream());
-                var err = reader(process.getErrorStream());
+                var out = reader(process.getInputStream(), maxOutputBytes);
+                var err = reader(process.getErrorStream(), Integer.MAX_VALUE);
                 try (var in = process.getOutputStream()) {
                     if (stdin != null) {
                         in.write(stdin);
@@ -414,7 +423,12 @@ public class GitWorkspace implements Workspace {
                     process.destroyForcibly();
                     throw new TransientDeliveryException("Git did not finish within " + timeout);
                 }
-                return new Result(process.exitValue(), out.get(), err.get());
+                var output = out.get();
+                return new Result(
+                        process.exitValue(),
+                        output.bytes(),
+                        output.truncated(),
+                        new String(err.get().bytes(), StandardCharsets.UTF_8));
             } catch (InterruptedException e) {
                 process.destroyForcibly();
                 Thread.currentThread().interrupt();
@@ -448,13 +462,18 @@ public class GitWorkspace implements Workspace {
         }
     }
 
-    private static java.util.function.Supplier<String> reader(InputStream stream) {
-        var holder = new String[1];
+    private record Read(byte[] bytes, boolean truncated) {}
+
+    /** Reads to the end, so that Git does not block, and keeps no more than {@code max} bytes. */
+    private static java.util.function.Supplier<Read> reader(InputStream stream, int max) {
+        var holder = new Read[1];
         var thread = Thread.startVirtualThread(() -> {
             try (stream) {
-                holder[0] = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+                var bytes = stream.readNBytes(max);
+                var beyond = stream.transferTo(OutputStream.nullOutputStream());
+                holder[0] = new Read(bytes, beyond > 0);
             } catch (IOException e) {
-                holder[0] = "";
+                holder[0] = new Read(new byte[0], false);
             }
         });
         return () -> {
@@ -463,7 +482,7 @@ public class GitWorkspace implements Workspace {
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
-            return holder[0] == null ? "" : holder[0];
+            return holder[0] == null ? new Read(new byte[0], false) : holder[0];
         };
     }
 

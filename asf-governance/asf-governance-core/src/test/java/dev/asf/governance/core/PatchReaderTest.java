@@ -1,6 +1,9 @@
 package dev.asf.governance.core;
 
+import dev.asf.platform.kernel.Patch;
 import dev.asf.governance.core.domain.model.ChangedFile;
+import dev.asf.governance.core.domain.model.PathPattern;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
@@ -121,6 +124,50 @@ class PatchReaderTest {
     }
 
     @Test
+    void readsAFileThatIsNotUtf8() {
+        repository.write("latin1.txt", "caf\u00e9\nna\u00efve\n".getBytes(StandardCharsets.ISO_8859_1)).commit();
+        repository.write("latin1.txt", "caf\u00e9 au lait\nna\u00efve\nd\u00e9j\u00e0\n".getBytes(StandardCharsets.ISO_8859_1));
+
+        assertEquals(List.of(file("latin1.txt", false, 2, 1)), PatchReader.read(repository.patchBytes()).orElseThrow());
+    }
+
+    @Test
+    void readsAHunkHeaderThatQuotesALineWithAByteThatLooksLikeALineEnd() {
+        // The UTF-8 form of "\u00c5" holds the byte 0x85, which is U+0085 when a byte is a character.
+        var before = "class \u00c5lesund {\n" + "  x\n".repeat(10) + "  old\n";
+        repository.write("code.txt", before).commit();
+        repository.write("code.txt", before.replace("old", "new"));
+        var patch = repository.patchBytes();
+        assertTrue(new String(patch.bytes(), StandardCharsets.UTF_8).contains("@@ class \u00c5lesund {"));
+
+        assertEquals(List.of(file("code.txt", false, 1, 1)), PatchReader.read(patch).orElseThrow());
+    }
+
+    @Test
+    void readsAUtf8PathThatGitDidNotQuote() {
+        repository.config("core.quotePath", "false").commit();
+        repository.write("k\u00e4se/\u00c5.md", "x\n");
+
+        var files = PatchReader.read(repository.patchBytes()).orElseThrow();
+
+        assertEquals(List.of("k\u00e4se/\u00c5.md"), files.stream().map(ChangedFile::path).toList());
+        assertTrue(new PathPattern("k\u00e4se/**").matches(files.getFirst().path()));
+    }
+
+    @Test
+    void cannotReadAnUnquotedPathThatIsNotUtf8() throws Exception {
+        repository.config("core.quotePath", "false").commit();
+        // Java cannot name such a file, the shell can.
+        var shell = new ProcessBuilder("sh", "-c", "echo x > \"$(printf 'caf\\351.txt')\"")
+                .directory(directory.toFile())
+                .inheritIO()
+                .start();
+        assertEquals(0, shell.waitFor());
+
+        assertTrue(PatchReader.read(repository.patchBytes()).isEmpty());
+    }
+
+    @Test
     void readsNoChangeAsNoFile() {
         assertEquals(List.of(), read(""));
     }
@@ -136,7 +183,7 @@ class PatchReaderTest {
         for (int i = 1; i < lines.size(); i++) {
             var cut = String.join("\n", lines.subList(0, i)) + "\n";
             var whole = lines.get(i).startsWith("diff --git ");
-            assertEquals(whole, PatchReader.read(cut).isPresent(), "cut before line " + i + ": " + lines.get(i));
+            assertEquals(whole, PatchReader.read(of(cut)).isPresent(), "cut before line " + i + ": " + lines.get(i));
         }
         for (var foreign : List.of(
                 patch.substring(0, patch.length() - 1),
@@ -147,7 +194,7 @@ class PatchReaderTest {
                 "diff --git a/x b/x\nindex 1111111..2222222 100644\nBinary files a/x and b/x differ\n",
                 "Submodule lib 1111111..2222222:\n",
                 patch + "trailing\n")) {
-            assertTrue(PatchReader.read(foreign).isEmpty(), foreign);
+            assertTrue(PatchReader.read(of(foreign)).isEmpty(), foreign);
         }
     }
 
@@ -156,6 +203,10 @@ class PatchReaderTest {
     }
 
     private static List<ChangedFile> read(String patch) {
-        return PatchReader.read(patch).orElseThrow(() -> new AssertionError("Unreadable:\n" + patch));
+        return PatchReader.read(of(patch)).orElseThrow(() -> new AssertionError("Unreadable:\n" + patch));
+    }
+
+    private static Patch of(String patch) {
+        return Patch.of(patch.getBytes(StandardCharsets.UTF_8));
     }
 }

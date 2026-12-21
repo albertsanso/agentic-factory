@@ -21,7 +21,7 @@ JPA implementation of `RunRepository`, `ModelCallRepository`, `ToolCallRepositor
 - Owns the `agent_execution` schema. Add a new `V<n>__*.sql`; never edit an applied migration.
 - `V9__agent_registry.sql` pinned every work item that had runs to `1.0.0` of each role it ran, and gave those runs that version.
 - Claiming uses `for update skip locked`. Cancelling waits for the locks instead, so that it misses no run. Every other update locks the row before it loads the run, because `Run` decides on what it loaded.
-- `requested_at` orders the queue; the database sets it and the domain does not know it. `imported_change` (V6) holds what a branch held when feedback sent the work back. It and `run.output` and `run.patch` are still written but no longer read: the artifacts are the source (`asf-knowledge`).
+- `requested_at` orders the queue; the database sets it and the domain does not know it. `run.output` is still written but no longer read; the table `imported_change` (V6) and `run.base_commit` and `run.patch` are neither written nor read by the code, only by the backfill of `knowledge`, so they stay and stay `text`: the artifacts are the source (`asf-knowledge`).
 - The settings of an agent version hold `produces`; a version stored without it produces the default type.
 - `model_call_content.content` is `bytea`, because PostgreSQL stores neither `text` nor `jsonb` with a null character. It has no foreign key either; `ended_work_item` outlives the content so that late content is deleted by the next pass.
 - `model_call` has no foreign key to `run`, so that an insert does not wait for the lock on the run.

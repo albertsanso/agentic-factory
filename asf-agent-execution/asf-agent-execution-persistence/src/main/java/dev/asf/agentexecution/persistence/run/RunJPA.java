@@ -68,12 +68,6 @@ class RunJPA {
     @Column(name = "risk_reason")
     String riskReason;
 
-    @Column(name = "base_commit")
-    String baseCommit;
-
-    @Column(name = "patch")
-    String patch;
-
     /** Orders the queue. The database sets it, so the domain only reads it. */
     @Column(name = "requested_at", nullable = false, insertable = false, updatable = false)
     Instant requestedAt;

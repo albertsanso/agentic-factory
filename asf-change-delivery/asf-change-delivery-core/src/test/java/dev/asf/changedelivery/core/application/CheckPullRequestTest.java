@@ -1,5 +1,6 @@
 package dev.asf.changedelivery.core.application;
 
+import dev.asf.platform.kernel.Patch;
 import dev.asf.agentexecution.api.AgentTask;
 import dev.asf.agentexecution.api.CodeChange;
 import dev.asf.agentexecution.api.RunApi;
@@ -62,7 +63,7 @@ class CheckPullRequestTest {
 
     @BeforeEach
     void handler() {
-        workspace.imported = new ImportedChange("merge-base-1", "diff of the branch", false, List.of());
+        workspace.imported = new ImportedChange("merge-base-1", Patch.of("diff of the branch".getBytes()), false, List.of());
         host.writers.add("alice");
         changeSets.rows.put(ID, existing(ChangeSetStatus.OPEN, Follow.NONE));
         check = new CheckPullRequestCommandHandler(
@@ -177,7 +178,7 @@ class CheckPullRequestTest {
         assertTrue(event.text().contains("Please rename it."));
         assertTrue(event.text().contains("`src/A.java` line 12"));
         assertEquals(List.of(event.feedbackId().toString()), imported);
-        assertEquals("diff of the branch", importedChanges.getFirst().patch());
+        assertEquals(Patch.of("diff of the branch".getBytes()), importedChanges.getFirst().patch());
         assertEquals(1, stored.follow().feedback().size());
     }
 
@@ -204,7 +205,7 @@ class CheckPullRequestTest {
     void aConflictReturnsTheFilesAndCountsNoRound() {
         host.state = new PullRequestState(true, false, null, "head-1", "main", "dirty", null);
         host.branchHeads.put("main", "base-2");
-        workspace.imported = new ImportedChange("base-2", "diff", true, List.of("src/A.java", "pom.xml"));
+        workspace.imported = new ImportedChange("base-2", Patch.of("diff".getBytes()), true, List.of("src/A.java", "pom.xml"));
 
         checkNow();
 
@@ -224,7 +225,7 @@ class CheckPullRequestTest {
         host.state = new PullRequestState(true, false, null, "head-1", "main", "dirty", null);
         host.reviews = List.of(changes(11, "alice"));
         host.checks = List.of(new Check("build", true, true, null, "boom"));
-        workspace.imported = new ImportedChange("base-1", "diff", true, List.of("A.java"));
+        workspace.imported = new ImportedChange("base-1", Patch.of("diff".getBytes()), true, List.of("A.java"));
 
         checkNow();
 

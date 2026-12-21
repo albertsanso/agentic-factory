@@ -51,7 +51,7 @@ public class RunArtifacts {
                 run.id(),
                 attempt,
                 attributes(changes),
-                ArtifactContents.changeSet(changes)));
+                changes.patch().bytes()));
     }
 
     /** A change that delivery imported from the branch of a pull request. */
@@ -65,7 +65,7 @@ public class RunArtifacts {
                 null,
                 0,
                 attributes(changes),
-                ArtifactContents.changeSet(changes)));
+                changes.patch().bytes()));
     }
 
     private static Map<String, String> attributes(RunChanges changes) {

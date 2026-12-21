@@ -4,7 +4,7 @@ Contract of runs, one interface per kind of caller.
 
 ## Contents
 
-- `RunApi`: for the orchestrator and change delivery (request a run, cancel the runs of a work item, `importChange`: make a branch the starting point of later runs, read the newest changes)
+- `RunApi`: for the orchestrator and change delivery (request a run, cancel the runs of a work item, `importChange`: make a branch the starting point of later runs, read the newest changes). A `CodeChange` holds its patch as a `Patch`, and its digest is over those bytes
 - `RunQueue`: for agent workers (claim, renew, finish)
 - `RunAccess`: for the tool gateway (who is behind a token, and the content of its starting change set, fetched once with `startingChange`)
 - `ToolCallLedger` with `ToolCallRequest`, `ToolCallAnswer`, `ToolCallReport` (with `EgressRequestReport`s: the requests that left the sandbox while the tool ran): for the tool gateway (may a call run, and how did it end)

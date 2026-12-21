@@ -3,6 +3,7 @@ package dev.asf.e2e;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Map;
@@ -236,6 +237,26 @@ class PullRequestIT {
         assertThat(told(claude, "Review by @reviewer-gh")).isNotNull();
         // Nobody forced a push.
         assertThat(factory.github().requests.stream().filter(r -> r.path().contains("force"))).isEmpty();
+    }
+
+    @Test
+    void aFileThatIsNotUtf8AndThatAPersonCommittedKeepsItsBytesThroughARound() throws Exception {
+        var item = inReview("Pull request intent: add a note, next to a legacy file");
+        var content = "caf\u00e9 d\u00e9j\u00e0 \u00c5\n".getBytes(StandardCharsets.ISO_8859_1);
+        var person = factory.github().commit(PLATFORM_REPOSITORY, "asf/" + item, "legacy.txt", content, "committer-gh");
+        factory.github().writer(PLATFORM_REPOSITORY, "reviewer-gh");
+        factory.github().review(PLATFORM_REPOSITORY, number(item), "reviewer-gh", "CHANGES_REQUESTED", "Rename it.");
+
+        awaitFeedback(item, 1);
+        awaitReview(item);
+
+        var repository = factory.github().repository(PLATFORM_REPOSITORY);
+        assertThat(git(repository, "rev-parse", "asf/" + item + "^").strip()).isEqualTo(person);
+        var process = new ProcessBuilder("git", "show", "asf/" + item + ":legacy.txt")
+                .directory(repository.toFile())
+                .start();
+        assertThat(process.getInputStream().readAllBytes()).isEqualTo(content);
+        assertThat(process.waitFor()).isZero();
     }
 
     @Test

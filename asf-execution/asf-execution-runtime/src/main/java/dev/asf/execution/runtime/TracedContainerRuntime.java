@@ -1,5 +1,7 @@
 package dev.asf.execution.runtime;
 
+import java.time.Duration;
+import dev.asf.execution.core.domain.model.RawResult;
 import dev.asf.execution.core.domain.model.EgressRecord;
 import dev.asf.execution.core.domain.model.Program;
 import dev.asf.execution.core.domain.model.ProgramResult;
@@ -49,6 +51,21 @@ class TracedContainerRuntime implements ContainerRuntime {
                 var result = containers.run(name, command);
                 span.set(Telemetry.EXIT_CODE, (long) result.exitCode())
                         .set(Telemetry.OUTPUT_SIZE, size(result.stdout()) + size(result.stderr()));
+                return result;
+            } catch (RuntimeException e) {
+                span.fail(e);
+                throw e;
+            }
+        }
+    }
+
+    @Override
+    public RawResult runRaw(String name, List<String> command, byte[] stdin, Duration timeout, int maxOutputBytes) {
+        try (var span = spans.open(Telemetry.COMMAND_SPAN)) {
+            try {
+                var result = containers.runRaw(name, command, stdin, timeout, maxOutputBytes);
+                span.set(Telemetry.EXIT_CODE, (long) result.exitCode())
+                        .set(Telemetry.OUTPUT_SIZE, result.stdout().length + size(result.stderr()));
                 return result;
             } catch (RuntimeException e) {
                 span.fail(e);

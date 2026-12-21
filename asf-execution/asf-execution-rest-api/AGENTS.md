@@ -4,7 +4,7 @@ HTTP side of `SandboxApi`.
 
 ## Contents
 
-- `SandboxController`: `/sandboxes`; `POST .../egress` takes the proxy records (a POST because each is returned once)
+- `SandboxController`: `/sandboxes`; a patch is a raw `application/octet-stream` body, never JSON: `PUT /sandboxes/{run}/{attempt}?repository=` creates or replaces a sandbox (with `X-Base-Commit` and `X-Three-Way` it starts from the body; a body without `X-Base-Commit` is 400), and `GET .../changes` answers with the patch and `X-Base-Commit`, or 204 if the sandbox is gone; `POST .../egress` takes the proxy records (a POST because each is returned once)
 - `RepositoryController`: `GET /repositories`, names only
 
 ## Rules
@@ -19,4 +19,4 @@ HTTP side of `SandboxApi`.
 
 ## Tests
 
-No tests of its own. Covered by `DeliveryIT` (`asf-e2e-tests`).
+No tests of its own. Covered by `SandboxChangesOverHttpTest` (`asf-execution-runtime`) and `DeliveryIT` (`asf-e2e-tests`).

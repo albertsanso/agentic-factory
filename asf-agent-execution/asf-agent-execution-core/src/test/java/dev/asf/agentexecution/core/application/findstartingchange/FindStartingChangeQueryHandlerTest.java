@@ -1,5 +1,6 @@
 package dev.asf.agentexecution.core.application.findstartingchange;
 
+import dev.asf.platform.kernel.Patch;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -40,18 +41,17 @@ class FindStartingChangeQueryHandlerTest {
                     CLOCK.instant().plusSeconds(60),
                     RunToken.hash("token"),
                     false,
-                    null,
                     null)),
             new StageReports(artifacts),
             CLOCK);
 
     @Test
     void servesTheChangesToTheHolderOfTheTokenOfTheAttempt() {
-        new RunArtifacts(artifacts).storeImportedChanges(WORK_ITEM, new UUID(1, 1), new RunChanges("abc", "diff", false));
+        new RunArtifacts(artifacts).storeImportedChanges(WORK_ITEM, new UUID(1, 1), new RunChanges("abc", Patch.of("diff".getBytes()), false));
 
         var response = handler.handle(new FindStartingChangeQuery("token", RUN, 2));
 
-        assertEquals(Optional.of(new RunChanges("abc", "diff", false)), response.getResponse());
+        assertEquals(Optional.of(new RunChanges("abc", Patch.of("diff".getBytes()), false)), response.getResponse());
     }
 
     @Test
@@ -61,7 +61,7 @@ class FindStartingChangeQueryHandlerTest {
 
     @Test
     void refusesAnotherAttemptAnotherRunAndAnotherToken() {
-        new RunArtifacts(artifacts).storeImportedChanges(WORK_ITEM, new UUID(1, 1), new RunChanges("abc", "diff", false));
+        new RunArtifacts(artifacts).storeImportedChanges(WORK_ITEM, new UUID(1, 1), new RunChanges("abc", Patch.of("diff".getBytes()), false));
 
         assertFalse(handler.handle(new FindStartingChangeQuery("token", RUN, 1)).isSuccess());
         assertFalse(handler.handle(new FindStartingChangeQuery("token", new RunId(new UUID(0, 9)), 2)).isSuccess());

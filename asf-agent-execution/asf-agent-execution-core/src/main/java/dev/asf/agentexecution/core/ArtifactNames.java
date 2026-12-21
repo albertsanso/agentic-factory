@@ -14,7 +14,7 @@ public final class ArtifactNames {
     public static final List<String> REPORTS = List.of(REPORT, LEGACY_REPORT);
 
     public static final String CHANGE_SET = "change-set";
-    public static final String CHANGE_SET_VERSION = "1.0.0";
+    public static final String CHANGE_SET_VERSION = "2.0.0";
 
     /** The stage of the change sets that no run produced: those that delivery imports from a branch. */
     public static final String DELIVERY_STAGE = "delivery";

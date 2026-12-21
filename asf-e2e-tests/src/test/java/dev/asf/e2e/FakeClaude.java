@@ -6,7 +6,11 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -138,6 +142,9 @@ class FakeClaude implements AutoCloseable {
         if (task.contains("Pull request intent")) {
             return pullRequestRound(model, coder, task, step);
         }
+        if (task.contains("Legacy intent")) {
+            return legacy(model, coder, messages, step);
+        }
         if (task.contains("Redaction intent")) {
             return redaction(model, coder, messages, step);
         }
@@ -208,6 +215,35 @@ class FakeClaude implements AutoCloseable {
                     "content", "class Note { /* " + Integer.toHexString(task.hashCode()) + " */ }\n"));
         }
         return finish(model, "done", "Finished", "report of the " + (coder ? "coder" : "tester"));
+    }
+
+    /** A file in ISO 8859-1 as the repository holds it, and what the Coder of the legacy test adds to it. */
+    static final byte[] LEGACY_BEFORE = "caf\u00e9\n".getBytes(StandardCharsets.ISO_8859_1);
+
+    static final byte[] LEGACY_AFTER = "caf\u00e9\nd\u00e9j\u00e0\n".getBytes(StandardCharsets.ISO_8859_1);
+
+    /**
+     * The Coder adds a line in ISO 8859-1 to the legacy file and a file of almost 7 MB. The Tester, in a sandbox of
+     * its own, compares the bytes of the legacy file.
+     */
+    private String legacy(String model, boolean coder, JsonNode messages, long step) {
+        if (step == 0) {
+            var command = coder
+                    ? "printf 'd\\351j\\340\\n' >> legacy.txt && seq 1 1000000 > big.txt"
+                    : "echo '" + sha256(LEGACY_AFTER) + "  legacy.txt' | sha256sum -c";
+            return use(model, "run_command", Map.of("command", command));
+        }
+        return coder || messages.path(2).toString().contains("Exit code 0")
+                ? finish(model, "done", "Finished", "legacy")
+                : finish(model, "defects", "The bytes changed", "legacy.txt is not what it was");
+    }
+
+    private static String sha256(byte[] bytes) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+        } catch (NoSuchAlgorithmException e) {
+            throw new AssertionError(e);
+        }
     }
 
     static final String SECRETS_FILE = "secrets.env";

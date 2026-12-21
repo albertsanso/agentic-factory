@@ -513,6 +513,32 @@ class DeliveryIT {
     }
 
     @Test
+    void aChangeOverFiveMegabytesWithAFileThatIsNotUtf8IsDeliveredByteForByte(@TempDir Path clone) throws Exception {
+        var demo = repositories.resolve("demo");
+        Files.write(demo.resolve("legacy.txt"), FakeClaude.LEGACY_BEFORE);
+        git(demo, "add", "legacy.txt");
+        git(demo, "-c", "user.name=t", "-c", "user.email=t@localhost", "commit", "-qm", "a legacy file");
+
+        var id = submit("Legacy intent: add a line to the legacy file");
+        await().atMost(Duration.ofSeconds(240)).pollInterval(Duration.ofSeconds(1)).until(() -> {
+            var status = workItem(id).path("status").asString();
+            if (status.equals("AWAITING_APPROVAL")) {
+                factory.approve(id);
+            }
+            return status.equals("DONE");
+        });
+
+        var changes = http.get().uri("/work-items/{id}/changes", id).retrieve().toEntity(byte[].class);
+        assertThat(changes.getBody()).hasSizeGreaterThan(5 * 1024 * 1024);
+        git(clone, "clone", "--quiet", demo.toString(), ".");
+        git(clone, "checkout", "--quiet", changes.getHeaders().getFirst("X-Base-Commit"));
+        var patch = Files.write(clone.resolveSibling(id + ".patch"), changes.getBody());
+        git(clone, "apply", patch.toString());
+        Files.delete(patch);
+        assertThat(Files.readAllBytes(clone.resolve("legacy.txt"))).isEqualTo(FakeClaude.LEGACY_AFTER);
+    }
+
+    @Test
     void codeWaitsForACodeOwnerAndIsThenDone() {
         var item = submit("Change code that somebody must look at");
 
@@ -992,6 +1018,18 @@ class DeliveryIT {
         var output = new String(process.getInputStream().readAllBytes());
         assertThat(process.waitFor()).isZero();
         return output;
+    }
+
+    private static JsonNode workItem(String id) {
+        return http.get().uri("/work-items/{id}", id).retrieve().body(JsonNode.class);
+    }
+
+    private static void git(Path directory, String... arguments) throws Exception {
+        var command = new ArrayList<>(List.of("git"));
+        command.addAll(List.of(arguments));
+        var process = new ProcessBuilder(command).directory(directory.toFile()).redirectErrorStream(true).start();
+        var output = new String(process.getInputStream().readAllBytes());
+        assertThat(process.waitFor()).as(output).isZero();
     }
 
     private static String submit(String text) {
