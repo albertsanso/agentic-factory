@@ -54,7 +54,7 @@ Read the `java-ddd-toolkit` skill and the `AGENTS.md` of each module before chan
 - [x] 8.2 Verify in a new `VerificationIT`: a finding of the Reviewer that the Coder corrects; a Reviewer that edits files and leaves the digest unchanged; a credential that opens no pull request; its acceptance by `security`, refused to the requester; and a control plane killed during a check
 - [x] 8.3 Describe in the README the new stages, `exit`, `config/quality.yaml`, `coverage`, accepting a finding, the scanner image, how to renew its data, what `scanner-egress` discloses, the upgrade and the way back; update `docs/requirements/project-structure-and-modules.md` ("First slice") and the workflow paragraph of the root `AGENTS.md`; and verify that the examples parse with the readers of the control plane
 - [x] 8.4 Add `asf/scanner` to the deployment and to `UpgradeIT`; and verify that a work item that started with `simple@1.1.0` before the upgrade finishes without checks
-- [ ] 8.5 **(owner)** Run `SmokeIT` with the real Claude API, which is billed, and verify that the demo intent passes all four stages; note its cost against the default budgets in the README
+- [x] 8.5 **(owner)** Run `SmokeIT` with the real Claude API, which is billed, and verify that the demo intent passes all four stages; note its cost against the default budgets in the README
 
 ## Workflow follow-up
 
