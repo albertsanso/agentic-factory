@@ -1,6 +1,7 @@
 package dev.asf.execution.runtime;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
@@ -14,7 +15,23 @@ record SandboxProperties(
         int processes,
         String workspaceSize,
         Duration lifetime,
+        String egressProxyImage,
         @DefaultValue Map<String, RepositoryProperties> repositories) {
 
-    record RepositoryProperties(String url, String image) {}
+    record RepositoryProperties(String url, String image, @DefaultValue List<String> egress) {}
+
+    /** A repository with an allow-list needs the image of the proxy that enforces it. */
+    SandboxProperties {
+        if (egressProxyImage == null || egressProxyImage.isBlank()) {
+            var needing = repositories.entrySet().stream()
+                    .filter(e -> !e.getValue().egress().isEmpty())
+                    .map(Map.Entry::getKey)
+                    .sorted()
+                    .toList();
+            if (!needing.isEmpty()) {
+                throw new IllegalStateException(
+                        "asf.sandbox.egress-proxy-image is not set, but repositories %s have egress".formatted(needing));
+            }
+        }
+    }
 }

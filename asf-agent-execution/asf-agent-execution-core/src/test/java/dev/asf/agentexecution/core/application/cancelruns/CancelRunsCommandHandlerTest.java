@@ -73,6 +73,11 @@ class CancelRunsCommandHandlerTest {
     private class FakeSandboxes implements SandboxApi {
 
         @Override
+        public java.util.List<dev.asf.execution.api.EgressRequest> egress(SandboxId id) {
+            return java.util.List.of();
+        }
+
+        @Override
         public void destroy(SandboxId id) {
             if (executionDown) {
                 throw new SandboxException(Reason.LOST, "unreachable");

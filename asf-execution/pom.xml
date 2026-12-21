@@ -15,6 +15,7 @@
     <module>asf-execution-core</module>
     <module>asf-execution-rest-api</module>
     <module>asf-execution-client</module>
+    <module>asf-execution-egress-proxy</module>
     <module>asf-execution-adapter-docker</module>
     <module>asf-execution-runtime</module>
   </modules>

@@ -90,7 +90,7 @@ class TracesTest {
                     exchange.close();
                     return;
                 }
-                Object answer = new CommandResult(0, "secret-content", "", false, false);
+                Object answer = new CommandResult(0, "secret-content", "", false, false, java.util.List.of());
                 if (path.equals("/run-grants")) {
                     answer = new RunGrant(new RunId(UUID.randomUUID()), 1, "coder", "demo", null, true,
                                     List.of("read_file"), 500, List.of());

@@ -279,6 +279,21 @@ class ToolGatewayTest {
         return matcher.group(2);
     }
 
+    @Test
+    void passesTheRequestsThatLeftTheSandboxOnToTheLedgerButNotToTheAgent() {
+        var request = new dev.asf.agentexecution.api.EgressRequestReport(
+                1, java.time.Instant.EPOCH, "registry.test", 443, "ALLOWED", "LISTED");
+        answer = ToolResult.ok("written").withEgress(List.of(request));
+        var arguments = new LinkedHashMap<String, Object>();
+        arguments.put("path", "a.txt");
+        arguments.put("content", "hi");
+
+        var result = call("coder", "write_file", arguments);
+
+        assertEquals(List.of(request), ledger.reports.getFirst().egress());
+        assertFalse(result.text().contains("registry.test"));
+    }
+
     private static RunGrant grant(List<String> tools, int limit, List<ToolRule> rules) {
         return new RunGrant(new RunId(UUID.randomUUID()), 1, "coder", "demo", null, false, tools, limit, rules);
     }

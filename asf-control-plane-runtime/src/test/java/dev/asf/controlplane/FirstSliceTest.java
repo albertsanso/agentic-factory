@@ -44,6 +44,7 @@ import dev.asf.agentexecution.api.RunQueue;
 import dev.asf.agentexecution.api.RunResult;
 import dev.asf.agentexecution.api.StageOutput;
 import dev.asf.agentexecution.api.UsageLedger;
+import dev.asf.agentexecution.api.EgressRequestReport;
 import dev.asf.agentexecution.api.ToolCallAnswer;
 import dev.asf.agentexecution.api.ToolCallLedger;
 import dev.asf.agentexecution.api.ToolCallReport;
@@ -1809,6 +1810,33 @@ class FirstSliceTest {
     }
 
     @Test
+    void storesTheEgressRequestsOfAToolCallOnceWhateverTheNumberOfReports() {
+        var id = submit("Use the network");
+        var run = claim(id);
+        var admitted = toolCalls.admit(toolCall(run, "call-1", null, 5));
+        var allowed = new EgressRequestReport(1, java.time.Instant.parse("2026-01-01T00:00:00Z"), "registry.test", 443, "ALLOWED", "LISTED");
+        var refused = new EgressRequestReport(2, java.time.Instant.parse("2026-01-01T00:00:01Z"), "other.test", 443, "REFUSED", "NOT_LISTED");
+        var report = new ToolCallReport(
+                admitted.toolCallId(), run.runId(), run.attempt(), ToolCallReport.Outcome.OK, 3, 2L, "cd", "ok",
+                java.util.List.of(allowed, refused));
+
+        toolCalls.finish(report);
+        toolCalls.finish(report);
+
+        var rows = jdbc.sql("""
+                        select sequence || ' ' || host || ' ' || decision || ' ' || reason || ' ' || (tool_call_id is not null)
+                        from agent_execution.egress_request where run_id = ? and attempt = ? order by sequence""")
+                .param(run.runId().value())
+                .param(run.attempt())
+                .query(String.class)
+                .list();
+        assertThat(rows).containsExactly(
+                "1 registry.test ALLOWED LISTED true", "2 other.test REFUSED NOT_LISTED true");
+        runs.finish(run.runId(), run.attempt(), new RunResult.Failed("stop here"));
+        awaitStatus(id, "BLOCKED");
+    }
+
+    @Test
     void refusesAToolCallOfAnUnknownRun() {
         var call = new ToolCallRequest(
                 new RunId(UUID.randomUUID()), 1, "call", "read_file", 2, "ab", null, 5);
@@ -1879,7 +1907,8 @@ class FirstSliceTest {
                 3,
                 (long) result.length(),
                 "cd",
-                result);
+                result,
+                java.util.List.of());
     }
 
     private void useTool(ClaimedRun run, String callId) {

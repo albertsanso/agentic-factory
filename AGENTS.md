@@ -6,10 +6,11 @@ First slice of an agentic software factory: an intent goes through an outbox and
 
 ## Build and test
 
-`JAVA_HOME` must point to JDK 25; a non-interactive shell may not have it set (look under `~/.jdks`). `commons-core` and the in-memory buses (`org.albertsanso`, snapshots) must be in the local Maven repository; see [README.md](README.md). Tests need Docker or Podman. With rootless Podman:
+`JAVA_HOME` must point to JDK 25; a non-interactive shell may not have it set (look under `~/.jdks`). `commons-core` and the in-memory buses (`org.albertsanso`, snapshots) must be in the local Maven repository; see [README.md](README.md). Tests need Docker or Podman. With rootless Podman, run its service without an idle timeout: `podman.socket` stops it after 5 idle seconds, and Testcontainers then fails with "Broken pipe" on its next call after a long test.
 
 ```bash
-systemctl --user start podman.socket
+systemctl --user stop podman.socket podman.service
+podman system service --time=0 &
 export DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock TESTCONTAINERS_RYUK_DISABLED=true
 ```
 

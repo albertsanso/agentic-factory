@@ -37,7 +37,18 @@ public class FakeRemovals implements SandboxRemovalRepository {
     public static class Sandboxes implements SandboxApi {
 
         public final List<SandboxId> destroyed = new ArrayList<>();
+        public List<dev.asf.execution.api.EgressRequest> egress = List.of();
+        public boolean egressFails;
         public Set<SandboxId> failing = Set.of();
+
+        @Override
+        public java.util.List<dev.asf.execution.api.EgressRequest> egress(SandboxId id) {
+            if (egressFails) {
+                throw new dev.asf.execution.api.SandboxException(
+                        dev.asf.execution.api.SandboxException.Reason.UNAVAILABLE, "not reachable");
+            }
+            return egress;
+        }
 
         @Override
         public void destroy(SandboxId id) {

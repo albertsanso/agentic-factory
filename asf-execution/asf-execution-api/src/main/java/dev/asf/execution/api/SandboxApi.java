@@ -14,6 +14,12 @@ public interface SandboxApi {
     /** Everything that differs from the base commit, or empty if the sandbox no longer exists. */
     Optional<ChangeSet> changes(SandboxId id);
 
+    /**
+     * The requests that left the sandbox through its proxy and were not returned with a command, for example from a
+     * process that outlives its command. Each request is returned once; empty if the sandbox does not exist.
+     */
+    List<EgressRequest> egress(SandboxId id);
+
     void destroy(SandboxId id);
 
     /** The names of the repositories that a sandbox can be created for, sorted. Never their URLs. */

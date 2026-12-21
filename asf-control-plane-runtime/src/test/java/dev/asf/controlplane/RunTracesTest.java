@@ -177,8 +177,8 @@ class RunTracesTest {
         for (var step : new String[] {"claim run", "report result"}) {
             assertThat(one(spans, step).getParentSpanId()).as(step).isEqualTo(attempt.getSpanId());
         }
-        // Collecting the changes and removing the sandbox belong to the trace of the run.
-        assertThat(EXECUTION_CALLS).hasSize(2).allSatisfy(call -> assertThat(call)
+        // Taking the proxy's records, collecting the changes and removing the sandbox belong to the trace of the run.
+        assertThat(EXECUTION_CALLS).hasSize(3).allSatisfy(call -> assertThat(call)
                 .contains("/sandboxes/")
                 .contains("00-" + RunTrace.traceId(run) + "-"));
     }

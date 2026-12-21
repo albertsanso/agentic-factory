@@ -7,7 +7,9 @@ import dev.asf.agentexecution.api.ToolCallRequest;
 import dev.asf.agentexecution.core.ToolCallAdmission;
 import dev.asf.agentexecution.core.application.admittoolcall.AdmitToolCallCommand;
 import dev.asf.agentexecution.core.application.finishtoolcall.FinishToolCallCommand;
+import dev.asf.agentexecution.core.application.recordegress.RecordEgressCommand;
 import dev.asf.agentexecution.core.domain.model.ContentDigest;
+import dev.asf.agentexecution.core.domain.model.EgressRequest;
 import dev.asf.agentexecution.core.domain.model.ToolCallOutcome;
 import dev.asf.platform.kernel.RunId;
 import java.time.Duration;
@@ -58,7 +60,10 @@ public class ToolCallController {
 
     @PutMapping("/runs/{id}/attempts/{attempt}/tool-calls/{toolCallId}/outcome")
     public ResponseEntity<Void> finish(
-            @PathVariable UUID id, @PathVariable UUID toolCallId, @RequestBody ToolCallReport report) {
+            @PathVariable UUID id,
+            @PathVariable int attempt,
+            @PathVariable UUID toolCallId,
+            @RequestBody ToolCallReport report) {
         if (report.outcome() == null) {
             return ResponseEntity.badRequest().build();
         }
@@ -72,6 +77,14 @@ public class ToolCallController {
                                 : new ContentDigest(report.resultSize(), report.resultSha256()),
                         report.result()))
                 .isSuccess();
+        if (known && !report.egress().isEmpty()) {
+            // A repeat of the report stores nothing again: the requests are unique by run, attempt and sequence.
+            commands.push(new RecordEgressCommand(report.egress().stream()
+                    .map(r -> new EgressRequest(
+                            new RunId(id), attempt, r.sequence(), toolCallId, r.time(), r.host(), r.port(),
+                            r.decision(), r.reason()))
+                    .toList()));
+        }
         return ResponseEntity.status(known ? HttpStatus.NO_CONTENT : HttpStatus.NOT_FOUND).build();
     }
 }

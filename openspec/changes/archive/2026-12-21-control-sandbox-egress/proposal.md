@@ -21,10 +21,10 @@ None.
 
 ## Impact
 
-- **Affected:** `DockerRuntime`, `SandboxProperties`, `config/repositories.yaml`, a new proxy process or container.
+- **Affected:** `DockerRuntime`, `SandboxService`, `SandboxApi` and `CommandResult`, `SandboxProperties`, `config/repositories.yaml`; a new module `asf-execution-egress-proxy` with its image; `ToolCallReport`, `FinishRunCommandHandler`, `SandboxCleaner` and a new table in `asf-agent-execution`; the tool gateway; `deploy`.
 - **Roadmap phase:** 1
 - **Depends on:** nothing
 
 ## Open Questions
 
-- An allowed registry can still receive data in request paths. Is a read-only mirror required?
+None. A read-only mirror is not required for this change; design.md lists the remaining risk.

@@ -4,7 +4,7 @@ HTTP side of `SandboxApi`.
 
 ## Contents
 
-- `SandboxController`: `/sandboxes`
+- `SandboxController`: `/sandboxes`; `POST .../egress` takes the proxy records (a POST because each is returned once)
 - `RepositoryController`: `GET /repositories`, names only
 
 ## Rules

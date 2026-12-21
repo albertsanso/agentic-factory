@@ -13,6 +13,8 @@ import dev.asf.agentexecution.core.application.admittoolcall.AdmitToolCallComman
 import dev.asf.agentexecution.core.application.finishtoolcall.FinishToolCallCommandHandler;
 import dev.asf.agentexecution.core.application.failexhaustedruns.FailExhaustedRunsCommandHandler;
 import dev.asf.agentexecution.core.application.removesandboxes.RemoveSandboxesCommandHandler;
+import dev.asf.agentexecution.core.application.recordegress.RecordEgressCommandHandler;
+import dev.asf.agentexecution.core.domain.port.EgressRequestRepository;
 import dev.asf.agentexecution.core.domain.port.SandboxRemovalRepository;
 import dev.asf.agentexecution.core.application.sweeptoolcalls.SweepToolCallsCommandHandler;
 import dev.asf.agentexecution.core.application.cancelruns.CancelRunsCommandHandler;
@@ -177,6 +179,7 @@ class BusConfiguration {
             @Lazy ArtifactStore artifactStore,
             SandboxApi sandboxes,
             SandboxRemovalRepository sandboxRemovals,
+            EgressRequestRepository egressRequests,
             Clock clock,
             BudgetRepository budgets,
             @Lazy RunCosts costs,
@@ -201,7 +204,7 @@ class BusConfiguration {
             @Value("${asf.public-url:}") String publicUrl,
             @Value("${asf.run-lease}") Duration lease,
             @Value("${asf.run-max-attempts}") int maxAttempts) {
-        var cleaner = new SandboxCleaner(sandboxes, sandboxRemovals);
+        var cleaner = new SandboxCleaner(sandboxes, sandboxRemovals, egressRequests);
         var stageReports = new StageReports(artifactStore);
         var runArtifacts = new RunArtifacts(artifactStore);
         return new SynchronousCommandBus(List.of(
@@ -245,6 +248,7 @@ class BusConfiguration {
                         runs, toolCalls, sandboxes, cleaner, agentVersions, runArtifacts, timeline, clock),
                 new AdmitToolCallCommandHandler(runs, toolCalls, clock),
                 new FinishToolCallCommandHandler(runs, toolCalls),
+                new RecordEgressCommandHandler(egressRequests),
                 new SweepToolCallsCommandHandler(toolCalls),
                 new CheckBudgetCommandHandler(budgets, costs, defaultBudgets),
                 new SetBudgetCommandHandler(budgets, workItemApi),

@@ -144,7 +144,8 @@ public class ToolGateway {
                 duration.toMillis(),
                 content == null ? null : (long) content.length,
                 content == null ? null : sha256(content),
-                result == null ? null : result.text());
+                result == null ? null : result.text(),
+                result == null ? List.of() : result.egress());
         for (int attempt = 1; ; attempt++) {
             try {
                 ledger.finish(report);
@@ -175,7 +176,7 @@ public class ToolGateway {
         var nonce = new byte[16];
         random.nextBytes(nonce);
         var tag = "tool-output-" + HexFormat.of().formatHex(nonce);
-        return new ToolResult("<%s>\n%s\n</%s>".formatted(tag, result.text(), tag), result.error());
+        return new ToolResult("<%s>\n%s\n</%s>".formatted(tag, result.text(), tag), result.error(), result.egress());
     }
 
     private static String sha256(byte[] content) {

@@ -28,10 +28,11 @@ The factory never changes your repository: it works on a clone. Only for a repos
 ./mvnw verify
 ```
 
-The Maven wrapper downloads Maven 3.9 on first use, so you do not need to install it. The tests start PostgreSQL and real sandboxes, and use a fake Claude endpoint, so they cost nothing. The first run downloads the sandbox image. With rootless Podman, start its socket and point Testcontainers to it first:
+The Maven wrapper downloads Maven 3.9 on first use, so you do not need to install it. The tests start PostgreSQL and real sandboxes, and use a fake Claude endpoint, so they cost nothing. The first run downloads the sandbox image. With rootless Podman, start its service without an idle timeout and point Testcontainers to it first. Do not use `podman.socket` for the tests: it stops the service after 5 idle seconds, and Testcontainers then fails with "Broken pipe" on its next call after a long test.
 
 ```bash
-systemctl --user start podman.socket
+systemctl --user stop podman.socket podman.service
+podman system service --time=0 &
 export DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock TESTCONTAINERS_RYUK_DISABLED=true
 ```
 
@@ -77,7 +78,17 @@ asf:
         image: localhost/my-service-sandbox
 ```
 
-The sandbox has no network, so the image must hold everything the build needs. Without `image`, the sandbox has only a JDK, Maven and Git, and agents can edit code but not build a project that has dependencies. For a Maven project, build the image from a file like this in the root of the repository:
+By default the sandbox has no network, so the image must hold everything the build needs. To let builds download dependencies, list the hosts of the registries that they use, and no others:
+
+```yaml
+      my-service:
+        url: /home/me/dev/my-service
+        egress: [registry.npmjs.org, pypi.org, "repo.maven.apache.org:443"]
+```
+
+A sandbox of a repository with `egress` has no network either, except a proxy of its own (the image `asf/egress-proxy`, which `ASF_SANDBOX_EGRESS_PROXY_IMAGE` names; `deploy/build.sh` builds it). The proxy tunnels `CONNECT` requests to the listed hosts (port 443 unless a port is given) and refuses everything else, and it never connects to a private address, so a sandbox cannot reach the factory, the host or another sandbox, whatever the list says. It does not open TLS, so it cannot tell a download from an upload: list read-mostly registries only. The sandbox finds the proxy in `HTTPS_PROXY` and `HTTP_PROXY`, which most tools (`curl`, `pip`, `npm`, `git`) read; JVM builds (Maven, Gradle) ignore them, so the image must hold their own proxy settings, for example a `settings.xml` or `MAVEN_OPTS` with `-Dhttps.proxyHost` and `-Dhttps.proxyPort` read from those variables. Every request, allowed or refused, is stored in `agent_execution.egress_request` with the run, the host and the tool call that made it. Execution refuses to start if a repository has `egress` and no proxy image is set.
+
+The image must still hold what the build cannot download, and the agents are told that there is no network. Without `image`, the sandbox has only a JDK, Maven and Git, and agents can edit code but not build a project that has dependencies. For a Maven project, build the image from a file like this in the root of the repository:
 
 ```dockerfile
 FROM docker.io/library/maven:3-eclipse-temurin-25
@@ -423,7 +434,7 @@ Agents run code that nobody has reviewed, and a file in a repository can tell th
 
 | An agent in its sandbox cannot | Tested by |
 | --- | --- |
-| Reach the network, including anything that listens on the host | `SandboxIT`, `ContainmentIT` |
+| Reach the network, including anything that listens on the host; with an `egress` list, only the listed hosts through the proxy, never a private address | `SandboxIT`, `SandboxEgressIT`, `ContainmentIT` |
 | Read the credentials, keys, API tokens or environment of the factory, or learn where the repository was cloned from | `SandboxIT`, `ContainmentIT` |
 | Act as root, hold or gain capabilities, or change the system files | `SandboxIT` |
 | Use more memory or processes than its limits, or more disk space than its workspace, and so stop other work | `SandboxIT`, `ContainmentIT` |
@@ -866,7 +877,7 @@ Delivered events are removed 30 days after their delivery, or after `ASF_OUTBOX_
 
 ## Deploy with containers
 
-`deploy/` runs the factory on one host with Compose: PostgreSQL and the five processes, each in a container of its own. It needs rootless Podman with `podman-compose`, and Java 25 to build the jars. Docker is not supported: see [the container socket](#the-container-socket).
+`deploy/` runs the factory on one host with Compose: PostgreSQL and the five processes, each in a container of its own. It needs rootless Podman 5 or later with `podman-compose`, and Java 25 to build the jars. Podman 4.9, as in Ubuntu 24.04, does not restart a container whose process crashed, despite its restart policy. Docker is not supported: see [the container socket](#the-container-socket).
 
 1. Create the [keys and a user](#keys-and-users), and list the repositories in `config/repositories.yaml` ([add a repository](#add-a-repository)).
 2. Build the jars and the images, `asf/<process>:dev`. The base image is pinned by digest; Git, `tar` and the docker command line (which the socket of Podman answers) are only in the image of the execution process:

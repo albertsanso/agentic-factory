@@ -5,7 +5,7 @@ How the factory is installed on a single host and upgraded there. Not a Maven mo
 ## Contents
 
 - `Containerfile`: one image per process, on a JRE 25 base image pinned by digest; runs as user 10001, `LANG=C.UTF-8`, listens on all addresses of its container. `EXTRA_PACKAGES` adds Git, `tar` and the docker command line to execution only
-- `build.sh`: builds `asf/<process>:$ASF_TAG` from the jars that `./mvnw package` made (`--package` runs it first)
+- `build.sh`: builds `asf/<process>:$ASF_TAG` from the jars that `./mvnw package` made (`--package` runs it first), and `asf/egress-proxy` from the jar of `asf-execution-egress-proxy`; execution starts a proxy of that image next to each sandbox of a repository with `egress` (`ASF_SANDBOX_EGRESS_PROXY_IMAGE` in `compose.yaml`)
 - `prepare.sh`: from the keys and users of `.asf` (`scripts/identities.sh`) writes `deploy/run/secrets/<process>` (its key, the public keys of its callers only, and for the control plane the users and GitHub App key), `deploy/run/env/*.env` (database password, Claude credentials) and `deploy/.env`
 - `compose.yaml`, `compose.podman.yaml`: PostgreSQL and the five processes; networks `data`, `agents`, `sandboxes` (internal) and one `egress-*` each for the control plane, the LLM gateway and execution; only the API is published, on 127.0.0.1; workers have a stop grace period above `ASF_WORKER_SHUTDOWN_LIMIT`
 - `compose.sh`: runs `podman-compose` with `compose.yaml` and `compose.podman.yaml`
@@ -17,9 +17,10 @@ How the factory is installed on a single host and upgraded there. Not a Maven mo
 - Do not give a variable of a service the name of a Compose variable that the file reads (`ASF_REPOSITORIES_FILE` for the process, `ASF_HOST_REPOSITORIES_FILE` for the host): podman-compose interpolates from the service environment too.
 - No pod with Podman (`x-podman: in_pod: false`): a pod shares one network namespace and the networks would keep nothing apart.
 - Containers are removed, not only stopped, to replace them: podman-compose neither replaces a container whose image changed nor removes one that others depend on.
+- Podman 5 or later: Podman 4.9 logs a restart of a crashed container but never starts it, so `restart: unless-stopped` does nothing there.
 - Only rootless Podman is supported, not Docker: its socket would equal root on the host. The processes keep the user ID of the owner of the files (`userns_mode: keep-id`).
 - Change the `Containerfile` base image only by digest. Do not add a registry: images are built where they run.
 
 ## Tests
 
-`UpgradeIT` in `asf-e2e-tests` (profile `upgrade`, nightly in `.github/workflows/upgrade.yml`): `./mvnw clean verify -Pupgrade -pl asf-e2e-tests -am -Dit.test=UpgradeIT -Dfailsafe.failIfNoSpecifiedTests=false`. Needs rootless Podman (`systemctl --user enable --now podman.socket`) and `podman-compose`; builds images.
+`UpgradeIT` in `asf-e2e-tests` (profile `upgrade`, nightly in `.github/workflows/upgrade.yml`): `./mvnw clean verify -Pupgrade -pl asf-e2e-tests -am -Dit.test=UpgradeIT -Dfailsafe.failIfNoSpecifiedTests=false`. Needs rootless Podman, its service started without an idle timeout as the root `AGENTS.md` shows (not `podman.socket`, whose idle timeout breaks Testcontainers between long tests), and `podman-compose`; builds images.

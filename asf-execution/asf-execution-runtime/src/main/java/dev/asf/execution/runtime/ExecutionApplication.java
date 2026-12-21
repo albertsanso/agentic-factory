@@ -6,6 +6,7 @@ import dev.asf.execution.adapter.docker.GitSourceControl;
 import dev.asf.execution.core.SandboxService;
 import dev.asf.execution.core.application.createsandbox.CreateSandboxCommandHandler;
 import dev.asf.execution.core.application.destroysandbox.DestroySandboxCommandHandler;
+import dev.asf.execution.core.application.drainegress.DrainEgressCommandHandler;
 import dev.asf.execution.core.application.findrepositories.FindRepositoriesQueryHandler;
 import dev.asf.execution.core.application.findsandboxchanges.FindSandboxChangesQueryHandler;
 import dev.asf.execution.core.application.runprogram.RunProgramCommandHandler;
@@ -39,6 +40,7 @@ public class ExecutionApplication {
         return new SynchronousCommandBus(List.of(
                 new CreateSandboxCommandHandler(sandboxes),
                 new RunProgramCommandHandler(sandboxes),
+                new DrainEgressCommandHandler(sandboxes),
                 new DestroySandboxCommandHandler(sandboxes)));
     }
 
@@ -55,7 +57,8 @@ public class ExecutionApplication {
                 name,
                 new Repository(
                         repository.url(),
-                        repository.image() == null ? properties.defaultImage() : repository.image())));
+                        repository.image() == null ? properties.defaultImage() : repository.image(),
+                        repository.egress())));
         return new SandboxService(
                 repositories,
                 new GitSourceControl(),
@@ -71,7 +74,8 @@ public class ExecutionApplication {
                         properties.cpus(),
                         properties.processes(),
                         properties.workspaceSize(),
-                        properties.lifetime()));
+                        properties.lifetime()),
+                properties.egressProxyImage());
     }
 
     @Bean

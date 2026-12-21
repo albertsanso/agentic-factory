@@ -4,8 +4,8 @@ Contract of the sandboxes.
 
 ## Contents
 
-- `SandboxApi`: create, run, changes, destroy, repositories
-- `SandboxSpec`, `SandboxId`, `Command`, `CommandResult`, `ChangeSet` (with `threeWay` when it is a starting point that may conflict; missing, as from an older release, it is `false`)
+- `SandboxApi`: create, run, changes, egress, destroy, repositories
+- `SandboxSpec`, `SandboxId`, `Command`, `CommandResult`, `EgressRequest` (a request that tried to leave through the proxy: `ALLOWED` or `REFUSED`, with a reason; `CommandResult.egress` holds those since the last result, `SandboxApi.egress` the ones not yet returned), `ChangeSet` (with `threeWay` when it is a starting point that may conflict; missing, as from an older release, it is `false`)
 - `SandboxException`: `REJECTED`, `LOST`, `UNAVAILABLE`
 
 ## Rules
