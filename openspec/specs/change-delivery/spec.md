@@ -8,7 +8,7 @@ Brings the agents' work into the team's normal review process as a pull request.
 
 ### Requirement: Finished work becomes a pull request
 
-The system SHALL deliver a work item whose last stage, and its gate if any, has passed, if its repository is configured for pull requests. The first delivery SHALL push the change to a branch of its own and open one pull request against the base branch; later deliveries SHALL update both. While the pull request is open the work item SHALL be in review, and it SHALL be done only when the pull request is merged.
+The system SHALL deliver a work item whose last stage, and its gate if any, has passed, if its workflow results in a change and its repository is configured for pull requests. The first delivery SHALL push the change to a branch of its own and open one pull request against the base branch; later deliveries SHALL update both. While the pull request is open the work item SHALL be in review, and it SHALL be done only when the pull request is merged.
 
 #### Scenario: Delivered
 
@@ -39,6 +39,11 @@ The system SHALL deliver a work item whose last stage, and its gate if any, has 
 
 - **WHEN** a person asks for the pull request of a work item
 - **THEN** they get its status, number, address, branch and commit, or a not-found answer before delivery started
+
+#### Scenario: Result is a review
+
+- **WHEN** the last stage of a work item succeeds and its workflow results in a review
+- **THEN** no branch is pushed and no pull request is opened, and the review is posted instead
 
 ### Requirement: What is delivered is what was approved
 
