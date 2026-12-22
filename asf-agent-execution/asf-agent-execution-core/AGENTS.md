@@ -30,6 +30,7 @@ The agent registry, and the `Run`, `ModelCall` and `ToolCall` aggregates with th
 - `RunToken`: creates and hashes run tokens
 - `ProducedType`, `ReportShape`, `ChangeRef`: the type that an agent version produces (default `report@1.0.0`), the type of a claim with its schema, and a reference to a change set
 - `StageReports`, `RunArtifacts`, `ArtifactContents`, `ArtifactNames`: read and write the artifacts of runs and their JSON
+- `ReportDetails` and `FindAgentReportsQuery`: the latest reports with findings, suggested tests and verdicts on earlier findings
 
 ## Rules
 

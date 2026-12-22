@@ -26,6 +26,7 @@ import java.util.UUID;
 public class ProvenanceComposer {
 
     private static final String INTENT_RECEIVED = "IntentReceived";
+    private static final String REVIEW_REQUESTED = "ReviewRequested";
     private static final String MODEL_USAGE_RECORDED = "ModelUsageRecorded";
     private static final String PULL_REQUEST_MERGED = "PullRequestMerged";
     private static final int MAX_ACTIONS = 1000;
@@ -59,7 +60,8 @@ public class ProvenanceComposer {
 
     private Provenance provenance(WorkItemId id, WorkItemView workItem) {
         var entries = journal.ofWorkItem(id);
-        var hasJournal = entries.stream().anyMatch(entry -> INTENT_RECEIVED.equals(entry.entry().type()));
+        var hasJournal = entries.stream().anyMatch(entry -> INTENT_RECEIVED.equals(entry.entry().type())
+                || REVIEW_REQUESTED.equals(entry.entry().type()));
         var hashes = hashes(entries);
         var missing = new ArrayList<Provenance.Missing>();
         if (!hasJournal) {

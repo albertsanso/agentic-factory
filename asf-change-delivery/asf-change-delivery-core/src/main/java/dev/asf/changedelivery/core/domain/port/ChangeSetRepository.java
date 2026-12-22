@@ -39,6 +39,9 @@ public interface ChangeSetRepository {
      */
     Optional<WorkItemId> findByCommit(String commit);
 
+    /** The repositories, by their configured names, for which the factory opened a pull request with this number. */
+    List<String> repositoriesWithPullRequest(int number);
+
     /** The work items whose pull request is followed: open, being revised, or whose update failed. */
     List<WorkItemId> findFollowed();
 }

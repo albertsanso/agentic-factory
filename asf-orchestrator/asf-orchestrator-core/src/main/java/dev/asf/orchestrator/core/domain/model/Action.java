@@ -25,5 +25,8 @@ public sealed interface Action {
 
     record Complete() implements Action {}
 
+    /** The last stage of a review ended: post what the agents found. */
+    record PostReview() implements Action {}
+
     record Block(String reason) implements Action {}
 }

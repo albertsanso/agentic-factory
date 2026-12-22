@@ -1,6 +1,7 @@
 package dev.asf.changedelivery.github;
 
 import dev.asf.changedelivery.core.FeedbackText;
+import dev.asf.changedelivery.core.LinesRefused;
 import dev.asf.changedelivery.core.domain.port.Credential;
 import dev.asf.changedelivery.core.domain.port.SourceHost;
 import java.net.URLEncoder;
@@ -122,6 +123,7 @@ public class GitHubSourceHost implements SourceHost {
         var response = get("/repos/" + repository + "/pulls/" + number, token, "read pull request " + number + " of " + repository);
         var node = response.body();
         var merged = node.path("merged").asBoolean(false);
+        var head = node.path("head").path("repo");
         return new PullRequestState(
                 "open".equals(node.path("state").asString("")),
                 merged,
@@ -129,7 +131,50 @@ public class GitHubSourceHost implements SourceHost {
                 node.path("head").path("sha").asString(),
                 node.path("base").path("ref").asString(),
                 node.path("mergeable_state").asString("unknown"),
-                merged ? login(node.path("merged_by")) : null);
+                merged ? login(node.path("merged_by")) : null,
+                head.isMissingNode() || head.isNull() ? null : head.path("full_name").asString(null),
+                login(node.path("user")),
+                node.path("title").asString(null),
+                node.path("body").asString(null),
+                node.path("html_url").asString(null));
+    }
+
+    @Override
+    public String ownLogin() {
+        return app.botLogin();
+    }
+
+    /**
+     * The event is always {@code COMMENT}: nothing that is passed in can make the review approve or request changes.
+     * GitHub refuses the whole review for one comment on a line that its diff does not show.
+     */
+    @Override
+    public String postReview(
+            Credential credential,
+            String repository,
+            int number,
+            String commit,
+            String body,
+            List<LineComment> comments) {
+        var token = token(credential);
+        var request = new LinkedHashMap<String, Object>();
+        request.put("commit_id", commit);
+        request.put("body", body);
+        request.put("event", "COMMENT");
+        request.put("comments", comments.stream()
+                .map(comment -> java.util.Map.of(
+                        "path", comment.path(), "line", comment.line(), "side", "RIGHT", "body", comment.body()))
+                .toList());
+        var response = http.send(
+                "POST", "/repos/" + repository + "/pulls/" + number + "/reviews", token, request);
+        if (response.ok()) {
+            return response.body().path("html_url").asString();
+        }
+        var failure = http.failure(response, "review pull request " + number + " of " + repository, token);
+        if (response.status() == 422 && !comments.isEmpty()) {
+            throw new LinesRefused(failure.getMessage());
+        }
+        throw failure;
     }
 
     @Override
@@ -168,7 +213,9 @@ public class GitHubSourceHost implements SourceHost {
                             comment.path("path").asString(null), line, comment.path("body").asString("")));
                 }
             }
-            reviews.add(new Review(id, login(node.path("user")), state, node.path("body").asString(""), comments));
+            reviews.add(new Review(
+                    id, login(node.path("user")), state, node.path("body").asString(""), comments,
+                    node.path("html_url").asString(null)));
         }
         return reviews;
     }

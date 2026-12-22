@@ -10,6 +10,9 @@ import java.util.List;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.web.server.context.WebServerInitializedEvent;
@@ -19,6 +22,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** Starts the control plane several times on one database, with other workflow files each time. */
+@ExtendWith(OutputCaptureExtension.class)
 class WorkflowPublicationTest {
 
     private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine");
@@ -177,6 +181,40 @@ class WorkflowPublicationTest {
 
         assertThatThrownBy(() -> start("--asf.agents-dir=" + agents))
                 .hasStackTraceContaining("simple-1.0.0.yaml: Stage 'test' names the unknown agent role 'tester'");
+    }
+
+    @Test
+    void startsReviewsOnlyWithAWorkflowThatCanReview(CapturedOutput output) throws Exception {
+        var simple = Files.readString(Path.of("../config/workflows/simple-1.0.0.yaml"));
+        write("simple-1.0.0.yaml", simple);
+        // Published before results could be named: the same content when it is read again.
+        start();
+        assertThat(output).contains("Reviews of pull requests are not available", "workflow 'review'");
+
+        var file = write("review-1.0.0.yaml", review("reviewer", ""));
+        start();
+        assertThat(published()).contains("review@1.0.0", "simple@1.0.0");
+
+        Files.writeString(file, review("coder", "").replace("1.0.0", "1.1.0"));
+        assertThatThrownBy(this::start)
+                .hasStackTraceContaining("review-1.0.0.yaml: Stage 'review': the agent 'coder' keeps its changes");
+
+        Files.writeString(file, review("reviewer", "").replace("result: review\n", "").replace("1.0.0", "1.2.0"));
+        assertThatThrownBy(this::start)
+                .hasStackTraceContaining("The workflow 'review' that asf.review-workflow (ASF_REVIEW_WORKFLOW)");
+
+        Files.writeString(file, review("reviewer", "    gate:\n      return-to: review\n      approvers:\n"
+                + "        code-owner: 2\n").replace("1.0.0", "1.3.0"));
+        assertThatThrownBy(this::start)
+                .hasStackTraceContaining("review-1.0.0.yaml: Stage 'review': a workflow that results in a review");
+
+        Files.delete(file);
+        assertThatThrownBy(() -> start("--asf.agents-dir=../config/agents", "--asf.review-workflow=simple"))
+                .hasStackTraceContaining("The workflow 'simple' that asf.review-workflow (ASF_REVIEW_WORKFLOW)");
+    }
+
+    private static String review(String agent, String more) {
+        return "workflow: review\nversion: 1.0.0\nresult: review\nstages:\n  - id: review\n    agent: " + agent + "\n" + more;
     }
 
     private void start() {

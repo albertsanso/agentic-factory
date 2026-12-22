@@ -175,6 +175,10 @@ class FakeClaude implements AutoCloseable {
                 .filter(m -> m.path("role").asString().equals("assistant"))
                 .count();
         var model = request.path("model").asString();
+        if (request.path("system").asString().contains("pull request that a person wrote")) {
+            var correctness = request.path("system").asString().contains("You are the Reviewer agent");
+            return reviewPullRequest(model, correctness, task, messages, step);
+        }
         var reviewer = request.path("system").asString().contains("You are the Reviewer agent");
         if (reviewer || request.path("system").asString().contains("You are the Security agent")) {
             return review(model, reviewer, task, step);
@@ -282,6 +286,75 @@ class FakeClaude implements AutoCloseable {
             return use(model, "run_command", Map.of("command", "sh greet.sh && cat README.md"));
         }
         return finish(model, "done", "Finished", "report of the " + (coder ? "coder" : "tester"));
+    }
+
+    /**
+     * The agents of the review of a pull request. The Reviewer reports two findings on {@code Feature.java}; given
+     * earlier ones, it says that the first is fixed and the second open, and reports a new one. With "Meddling" in
+     * the title it edits files first, and the Security agent reports whether it sees them.
+     */
+    private String reviewPullRequest(
+            String model, boolean correctness, String task, JsonNode messages, long step) {
+        var meddling = task.contains("Meddling");
+        if (meddling && step == 0) {
+            return use(model, "run_command", Map.of("command", correctness
+                    ? "echo meddled >> Feature.java && echo new > meddled.txt"
+                    : "test ! -e meddled.txt && ! grep -q meddled Feature.java"));
+        }
+        if (!correctness) {
+            var clean = meddling && messages.path(2).toString().contains("Exit code 0");
+            return pullRequestReport(
+                    model, meddling ? clean ? "sandbox clean" : "sandbox meddled" : "looked at security",
+                    List.of(), List.of());
+        }
+        if (task.contains("Finding 1:")) {
+            return pullRequestReport(
+                    model,
+                    "looked again",
+                    List.of(feature(3, "A third problem")),
+                    List.of(
+                            Map.of("id", 1, "state", "fixed", "reason", "gone"),
+                            Map.of("id", 2, "state", "open", "reason", "still there")));
+        }
+        return pullRequestReport(
+                model,
+                "looked",
+                List.of(feature(1, "A first problem"), feature(2, "A second problem")),
+                List.of());
+    }
+
+    private static Map<String, Object> feature(int line, String problem) {
+        return Map.of(
+                "severity", "medium",
+                "category", "correctness",
+                "path", "Feature.java",
+                "line", line,
+                "problem", problem,
+                "consequence", "It fails");
+    }
+
+    private String pullRequestReport(
+            String model,
+            String output,
+            List<Map<String, Object>> findings,
+            List<Map<String, Object>> earlier) {
+        var outcome = findings.isEmpty() ? "done" : "defects";
+        var text = json.writeValueAsString(Map.of(
+                "outcome", outcome,
+                "summary", "Reviewed",
+                "report", Map.of(
+                        "output", output,
+                        "defectsFound", !findings.isEmpty(),
+                        "findings", findings,
+                        "suggestedTests", List.of("Test the feature"),
+                        "earlierFindings", earlier),
+                "risk_tier", "none",
+                "risk_reason", ""));
+        return stream(
+                model,
+                "end_turn",
+                Map.of("type", "text", "text", ""),
+                Map.of("type", "text_delta", "text", text));
     }
 
     /** A file with this text is what the stub of the scanners reports as a credential. */

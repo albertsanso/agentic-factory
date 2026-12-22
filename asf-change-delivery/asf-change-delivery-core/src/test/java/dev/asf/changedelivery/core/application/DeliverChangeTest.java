@@ -10,6 +10,7 @@ import dev.asf.changedelivery.core.application.deliverchange.DeliverChangeComman
 import dev.asf.changedelivery.core.application.deliverchange.DeliverChangeCommandHandler;
 import dev.asf.changedelivery.core.application.withdrawchangeset.WithdrawChangeSetCommand;
 import dev.asf.changedelivery.core.application.withdrawchangeset.WithdrawChangeSetCommandHandler;
+import dev.asf.changedelivery.core.ReviewPosting;
 import dev.asf.changedelivery.core.domain.event.DeliveryFailedEvent;
 import dev.asf.changedelivery.core.domain.event.PullRequestOpenedEvent;
 import dev.asf.changedelivery.core.domain.model.ChangeSet;
@@ -67,8 +68,8 @@ class DeliverChangeTest {
         GateRecords records = _ -> gates;
         DeliveryTargets targets = _ -> target;
         deliver = new DeliverChangeCommandHandler(
-                changeSets, targets, workItems, results, records, _ -> List.of(), host, workspace, CLOCK, null);
-        withdraw = new WithdrawChangeSetCommandHandler(changeSets, targets, host);
+                changeSets, targets, workItems, results, records, _ -> List.of(), host, workspace, CLOCK, null, new ReviewPosting(new InMemoryReviews(), _ -> Optional.empty(), null, null, null, host));
+        withdraw = new WithdrawChangeSetCommandHandler(changeSets, targets, host, new InMemoryReviews());
     }
 
     private void request() {
@@ -241,7 +242,7 @@ class DeliverChangeTest {
         other.transientFailure = true;
         var again = new DeliverChangeCommandHandler(
                 new InMemoryChangeSets(ID), _ -> target, new WorkItems(() -> status), _ -> new StageResults.Results(
-                        change, List.of(), Optional.empty()), _ -> Optional.empty(), _ -> List.of(), host, other, CLOCK, null);
+                        change, List.of(), Optional.empty()), _ -> Optional.empty(), _ -> List.of(), host, other, CLOCK, null, new ReviewPosting(new InMemoryReviews(), _ -> Optional.empty(), null, null, null, host));
         assertThrows(IllegalStateException.class, () -> again.handle(new DeliverChangeCommand(ID, RUN)));
     }
 

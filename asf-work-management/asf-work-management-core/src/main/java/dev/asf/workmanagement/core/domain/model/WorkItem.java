@@ -6,6 +6,7 @@ import dev.asf.platform.kernel.WorkflowRef;
 import dev.asf.workmanagement.core.ActionNotAllowedException;
 import dev.asf.workmanagement.core.domain.event.DeliveryRequestedEvent;
 import dev.asf.workmanagement.core.domain.event.IntentReceivedEvent;
+import dev.asf.workmanagement.core.domain.event.ReviewRequestedEvent;
 import dev.asf.workmanagement.core.domain.event.ReworkRoundStartedEvent;
 import dev.asf.workmanagement.core.domain.event.StageRequestedEvent;
 import dev.asf.workmanagement.core.domain.event.WorkItemActionTakenEvent;
@@ -39,6 +40,9 @@ public class WorkItem extends Entity {
     private boolean delivering;
     private boolean inReview;
     private final Instant receivedAt;
+    /** The pull request that the work item reviews, or null. */
+    private Integer reviewNumber;
+    private String reviewUrl;
 
     private WorkItem(
             WorkItemId id,
@@ -77,7 +81,33 @@ public class WorkItem extends Entity {
 
     /** The work that a new intent asks for. It follows {@code workflow} from start to end. */
     public static WorkItem createNew(Intent intent, WorkflowRef workflow) {
-        var workItem = new WorkItem(
+        var workItem = create(intent, workflow);
+        workItem.publishEvent(IntentReceivedEvent.of(workItem.id, intent.requester()));
+        return workItem;
+    }
+
+    /**
+     * The review of the pull request {@code number}, which a person asked for with {@code intent}. Its first stage
+     * starts only when the pull request has been imported.
+     */
+    public static WorkItem createReview(Intent intent, WorkflowRef workflow, int number, String url) {
+        var workItem = create(intent, workflow);
+        workItem.reviewNumber = number;
+        workItem.reviewUrl = Objects.requireNonNull(url, "url must not be null");
+        workItem.publishEvent(
+                ReviewRequestedEvent.of(workItem.id, intent.requester(), workItem.repository, number));
+        return workItem;
+    }
+
+    /** Sets what a stored work item reviews. */
+    public WorkItem reviewing(Integer number, String url) {
+        reviewNumber = number;
+        reviewUrl = url;
+        return this;
+    }
+
+    private static WorkItem create(Intent intent, WorkflowRef workflow) {
+        return new WorkItem(
                 new WorkItemId(UUID.randomUUID()),
                 intent.id(),
                 intent.repository(),
@@ -94,8 +124,6 @@ public class WorkItem extends Entity {
                 false,
                 false,
                 intent.receivedAt());
-        workItem.publishEvent(IntentReceivedEvent.of(workItem.id, intent.requester()));
-        return workItem;
     }
 
     /** A work item loaded from storage whose time of arrival is not needed. */
@@ -436,6 +464,13 @@ public class WorkItem extends Entity {
             publishEvent(DeliveryRequestedEvent.of(id, runId));
             return;
         }
+        if (stage == null && reviewNumber != null) {
+            // Blocked before the first stage: the import of the pull request failed, so it is requested again.
+            status = WorkItemStatus.RECEIVED;
+            blockedReason = null;
+            publishEvent(ReviewRequestedEvent.of(id, null, repository, reviewNumber));
+            return;
+        }
         status = WorkItemStatus.IN_PROGRESS;
         blockedReason = null;
         reworkRounds = 0;
@@ -445,7 +480,7 @@ public class WorkItem extends Entity {
     /** Keeps what a person says about the block, and runs the blocked stage again. */
     public void answer(String answer, String actor) {
         requireStatus(WorkItemStatus.BLOCKED);
-        if (delivering) {
+        if (delivering || stage == null) {
             // No agent would read it.
             throw new ActionNotAllowedException(status);
         }
@@ -542,6 +577,15 @@ public class WorkItem extends Entity {
         if (status == WorkItemStatus.DONE) {
             throw new IllegalStateException("Work item " + id + " is already done");
         }
+    }
+
+    /** The number of the pull request that the work item reviews, or null. */
+    public Integer reviewNumber() {
+        return reviewNumber;
+    }
+
+    public String reviewUrl() {
+        return reviewUrl;
     }
 
     public WorkItemId id() {

@@ -1,0 +1,10 @@
+# The review of a pull request that a person wrote: a Reviewer and a Security agent look at it and cannot change it.
+# What they find is posted as one comment review. It approves and blocks nothing.
+workflow: review
+version: 1.0.0
+result: review
+stages:
+  - id: review
+    agent: pull-request-reviewer
+  - id: security
+    agent: pull-request-security

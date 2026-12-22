@@ -80,6 +80,19 @@ final class FakeGitHub implements AutoCloseable {
 
     record Comment(String path, int line, String body) {}
 
+    /** A review that the factory posted. */
+    record PostedReview(String repository, int number, String commit, String event, String body, List<Comment> comments) {}
+
+    /** What a person wrote about a pull request of theirs; {@code headRepository} differs for a fork. */
+    private record Authored(String author, String headRepository) {}
+
+    final List<PostedReview> posted = new CopyOnWriteArrayList<>();
+    private final Map<String, Authored> authored = new ConcurrentHashMap<>();
+    /** While set, a review is recorded and its answer is then held back and dropped: the caller does not know. */
+    volatile java.util.concurrent.CountDownLatch holdReviewRelease;
+    /** Counted down when the answer of a review is held. */
+    volatile java.util.concurrent.CountDownLatch holdReviewReached;
+
     /** A check run (or a status, with {@code app} not {@code github-actions}) of a commit. */
     record Check(long id, String name, String status, String conclusion, String summary, String log) {}
 
@@ -355,6 +368,14 @@ final class FakeGitHub implements AutoCloseable {
             send(exchange, 201, Map.of("token", token, "expires_at", expires.toString()));
             return;
         }
+        if (path.equals("/app") && method.equals("GET")) {
+            if (!validJwt(bearer)) {
+                message(exchange, 401, "A JSON web token could not be decoded");
+                return;
+            }
+            send(exchange, 200, Map.of("slug", "asf"));
+            return;
+        }
         if (isJwt) {
             message(exchange, 401, "Bad credentials");
             return;
@@ -390,6 +411,8 @@ final class FakeGitHub implements AutoCloseable {
             commits(exchange, repository, Integer.parseInt(rest.split("/")[2]), query);
         } else if (rest.matches("/pulls/\\d+/reviews") && method.equals("GET")) {
             reviews(exchange, repository, Integer.parseInt(rest.split("/")[2]), query);
+        } else if (rest.matches("/pulls/\\d+/reviews") && method.equals("POST")) {
+            post(exchange, repository, Integer.parseInt(rest.split("/")[2]), json.readTree(body));
         } else if (rest.matches("/pulls/\\d+/reviews/\\d+/comments") && method.equals("GET")) {
             comments(exchange, repository, Integer.parseInt(rest.split("/")[2]), Long.parseLong(rest.split("/")[4]), query);
         } else if (rest.matches("/collaborators/[^/]+/permission") && method.equals("GET")) {
@@ -521,13 +544,20 @@ final class FakeGitHub implements AutoCloseable {
         var head = branchQuietly(repository, pr.head());
         var merged = merges.get(repository + "#" + number);
         var view = new HashMap<String, Object>();
+        var written = authored.getOrDefault(repository + "#" + number, new Authored("asf[bot]", repository));
         view.put("number", number);
+        view.put("html_url", pr.url());
+        view.put("title", pr.title());
+        view.put("body", pr.body());
+        view.put("user", Map.of("login", written.author()));
         view.put("state", pr.state());
         view.put("merged", merged != null);
         view.put("merge_commit_sha", merged);
         // The account that merged, as the platform names it.
         view.put("merged_by", merged == null ? null : Map.of("login", MERGER));
-        view.put("head", Map.of("sha", String.valueOf(head), "ref", pr.head()));
+        view.put("head", Map.of(
+                "sha", String.valueOf(head), "ref", pr.head(),
+                "repo", Map.of("full_name", written.headRepository())));
         view.put("base", Map.of("ref", pr.base()));
         view.put("mergeable_state", merged != null || !pr.state().equals("open") ? "unknown" : mergeable(repository, pr));
         send(exchange, 200, view);
@@ -599,6 +629,30 @@ final class FakeGitHub implements AutoCloseable {
         send(exchange, 200, list);
     }
 
+    private void post(HttpExchange exchange, String repository, int number, JsonNode request) throws IOException {
+        var comments = new ArrayList<Comment>();
+        request.path("comments").forEach(comment -> comments.add(new Comment(
+                comment.path("path").asString(), comment.path("line").asInt(), comment.path("body").asString())));
+        var id = (long) ids.incrementAndGet();
+        var text = request.path("body").asString();
+        posted.add(new PostedReview(
+                repository, number, request.path("commit_id").asString(), request.path("event").asString(), text,
+                comments));
+        reviews.computeIfAbsent(repository + "#" + number, _ -> new CopyOnWriteArrayList<>())
+                .add(new Review(id, "asf[bot]", "COMMENTED", text, comments));
+        var held = holdReviewRelease;
+        if (held != null) {
+            holdReviewReached.countDown();
+            try {
+                held.await(60, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            throw new IOException("Dropped on purpose");
+        }
+        send(exchange, 200, Map.of("id", id, "html_url", url() + "/" + repository + "/pull/" + number + "#r" + id));
+    }
+
     private void comments(HttpExchange exchange, String repository, int number, long id, String query)
             throws IOException {
         if (param(query, "page") != null && !"1".equals(param(query, "page"))) {
@@ -662,6 +716,25 @@ final class FakeGitHub implements AutoCloseable {
     }
 
     // ---- What people and machines do on the platform, for tests
+
+    /** A branch of a person, at the head of {@code main}. */
+    void createBranch(String repository, String branch) throws Exception {
+        run(repository(repository), "git", "branch", branch, "main");
+    }
+
+    /**
+     * A pull request that a person opens from {@code branch} into {@code main}; with a {@code headRepository} other
+     * than {@code repository}, as if it came from a fork. Returns its number.
+     */
+    synchronized int openByPerson(
+            String repository, String branch, String title, String body, String author, String headRepository) {
+        var list = pullRequests.computeIfAbsent(repository, _ -> new CopyOnWriteArrayList<>());
+        var number = list.size() + 1;
+        list.add(new PullRequest(
+                number, branch, "main", title, body, "open", url() + "/" + repository + "/pull/" + number));
+        authored.put(repository + "#" + number, new Authored(author, headRepository));
+        return number;
+    }
 
     /** Someone with this login may write to the repository. */
     void writer(String repository, String login) {

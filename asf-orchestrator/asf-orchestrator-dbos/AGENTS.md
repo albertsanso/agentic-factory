@@ -17,6 +17,7 @@ Durable workflows with DBOS, started by domain events.
 - A gate opens in two steps, `awaitApproval` and then `open`, under the event ID; the work item is read again, and the gate withdrawn after a cancel in between.
 - Request a run only if `enterStage`, `rework` or `requestChanges` allows it, and read the work item again afterwards: a cancel in between must still stop the run.
 - When the steps of a workflow change, change `dbos.application.version` in `asf-control-plane-runtime`.
+- `PullRequestImported` starts the first stage as `IntentReceived` does; `PostReview` awaits delivery whatever `delivers` says; `ReviewPosted` completes the work item. In a review the risk is assessed also after defects.
 
 ## Dependencies
 

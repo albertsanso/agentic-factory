@@ -49,14 +49,18 @@ final class WorkflowFiles {
 
     private static DeclaredWorkflow workflow(String file, String text) {
         var content = mapping(load(file, text), file, "the file");
-        requireKeys(content, file, Set.of("workflow", "version", "stages"), Set.of());
+        requireKeys(content, file, Set.of("workflow", "version", "stages"), Set.of("result"));
         var stages = list(content.get("stages"), file, "'stages'");
         var declared = new ArrayList<Stage>();
         for (int i = 0; i < stages.size(); i++) {
             declared.add(stage(file, i + 1, stages.get(i)));
         }
         return new DeclaredWorkflow(
-                file, text(content, "workflow", file), text(content, "version", file), declared);
+                file,
+                text(content, "workflow", file),
+                text(content, "version", file),
+                declared,
+                content.containsKey("result") ? text(content, "result", file) : null);
     }
 
     private static Stage stage(String file, int position, Object value) {

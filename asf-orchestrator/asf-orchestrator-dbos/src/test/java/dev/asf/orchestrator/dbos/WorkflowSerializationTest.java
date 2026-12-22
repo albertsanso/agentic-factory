@@ -66,4 +66,17 @@ class WorkflowSerializationTest {
             assertEquals(kind, serializer.deserialize(serializer.serialize(kind)));
         }
     }
+
+    /** The workflow of a review says what it results in, which decides how it ends. */
+    @Test
+    void aWorkflowOfAReviewSurvivesBeingStored() {
+        var workflow = new CompiledWorkflow(
+                "review",
+                "1.0.0",
+                List.of(new Stage("review", "pull-request-reviewer")),
+                CompiledWorkflow.Result.REVIEW);
+        var serializer = DBOSJavaSerializer.INSTANCE;
+
+        assertEquals(workflow, serializer.deserialize(serializer.serialize(workflow)));
+    }
 }

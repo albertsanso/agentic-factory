@@ -4,7 +4,7 @@ import dev.asf.platform.kernel.WorkItemId;
 import java.util.List;
 import java.util.Optional;
 
-/** Used by the orchestrator. */
+/** Used by the orchestrator, and by work management when a review is requested. */
 public interface ChangeDeliveryApi {
 
     /** Whether work on {@code repository} ends with a pull request. Repositories without one end with the patch. */
@@ -27,6 +27,18 @@ public interface ChangeDeliveryApi {
      * Takes the full SHA. Empty for any other commit, also one that people pushed to the branch.
      */
     Optional<WorkItemId> findByCommit(String commit);
+
+    /** Whether the pull request {@code number} of {@code repository} can be reviewed. */
+    Reviewability reviewability(String repository, int number);
+
+    /**
+     * Records the review that the work item {@code workItemId} performs, in the transaction of the caller. Returns
+     * the work item of another review of the pull request that has not ended, in which case nothing is recorded.
+     */
+    Optional<WorkItemId> openReview(WorkItemId workItemId, String repository, int number, String url);
+
+    /** The review that a work item performs; empty for one that changes something. */
+    Optional<ReviewView> review(WorkItemId workItemId);
 
     /** Empty before delivery was requested. */
     Optional<PullRequestView> find(WorkItemId workItemId);

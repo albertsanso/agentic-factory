@@ -220,4 +220,25 @@ class WorkflowInterpreterTest {
     private static Trigger verified(Verdict verdict, RiskTier tier, int roundsUsed) {
         return new Trigger.StageVerified("test", verdict, tier, "a secret", roundsUsed);
     }
+
+    private static final Stage REVIEW = new Stage("review", "pull-request-reviewer");
+    private static final Stage SECURITY = new Stage("security", "pull-request-security");
+
+    private final WorkflowInterpreter reviewing = new WorkflowInterpreter(new CompiledWorkflow(
+            "review", "1.0.0", List.of(REVIEW, SECURITY), CompiledWorkflow.Result.REVIEW));
+
+    @Test
+    void findingsOfAReviewLeadOnAsASuccessDoes() {
+        assertEquals(new Action.StartStage(SECURITY), reviewing.next(new Trigger.DefectsFound("review", "a bug", 0)));
+        assertEquals(new Action.PostReview(), reviewing.next(new Trigger.DefectsFound("security", "a hole", 99)));
+        assertEquals(new Action.StartStage(SECURITY), reviewing.next(new Trigger.StageSucceeded("review", TIER)));
+        assertEquals(new Action.PostReview(), reviewing.next(new Trigger.StageSucceeded("security", TIER)));
+    }
+
+    @Test
+    void aFailedRunOfAReviewStillBlocks() {
+        assertEquals(
+                new Action.Block("Stage 'review' failed: no model"),
+                reviewing.next(new Trigger.StageFailed("review", "no model")));
+    }
 }

@@ -5,6 +5,7 @@ HTTP side of pull requests.
 ## Contents
 
 - `PullRequestController`: `GET /work-items/{id}/pull-request` with the status, the latest head, the merge commit, when it was last checked and the feedback returned; 404 for work that was never delivered
+- `ReviewController`: `GET /work-items/{id}/review`; 404 for a work item that reviews nothing
 
 ## Rules
 

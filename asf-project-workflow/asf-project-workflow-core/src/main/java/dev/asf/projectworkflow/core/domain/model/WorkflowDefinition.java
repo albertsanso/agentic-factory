@@ -15,13 +15,14 @@ import java.util.regex.Pattern;
  * One version of a workflow. It never changes: two definitions with the same content are equal, however
  * their files are written.
  */
-public record WorkflowDefinition(WorkflowRef ref, List<Stage> stages) {
+public record WorkflowDefinition(WorkflowRef ref, List<Stage> stages, WorkflowResult result) {
 
     private static final Pattern NAME = Pattern.compile("[a-z][a-z0-9]*(-[a-z0-9]+)*");
     private static final Pattern VERSION = Pattern.compile("(0|[1-9][0-9]*)(\\.(0|[1-9][0-9]*)){2}");
 
     public WorkflowDefinition {
         Objects.requireNonNull(ref, "ref must not be null");
+        Objects.requireNonNull(result, "result must not be null");
         if (!NAME.matcher(ref.name()).matches()) {
             throw new IllegalArgumentException(
                     "The name '%s' must be lower-case words with hyphens".formatted(ref.name()));
@@ -36,8 +37,27 @@ public record WorkflowDefinition(WorkflowRef ref, List<Stage> stages) {
         }
         var earlier = new HashSet<String>();
         for (var stage : stages) {
+            // First, so that the message says what a review cannot have, not what the setting itself lacks.
+            if (result == WorkflowResult.REVIEW) {
+                validateReviewStage(stage);
+            }
             validate(stage, earlier);
             earlier.add(stage.id());
+        }
+    }
+
+    /** A definition that says nothing about its result. */
+    public WorkflowDefinition(WorkflowRef ref, List<Stage> stages) {
+        this(ref, stages, WorkflowResult.CHANGE);
+    }
+
+    /** Findings are the result of a review: nothing returns to an earlier stage, and nobody approves a change. */
+    private static void validateReviewStage(Stage stage) {
+        var setting = stage.rework() != null ? "rework" : stage.exit() != null ? "exit"
+                : stage.gate() != null ? "gate" : null;
+        if (setting != null) {
+            throw new IllegalArgumentException("Stage '%s': a workflow that results in a review cannot have '%s'"
+                    .formatted(stage.id(), setting));
         }
     }
 

@@ -33,6 +33,7 @@ class WorkItemJPAToWorkItemMapper implements Function<WorkItemJPA, WorkItem> {
                         jpa.awaitingApproval,
                         jpa.delivering,
                         jpa.inReview,
-                        jpa.receivedAt);
+                        jpa.receivedAt)
+                        .reviewing(jpa.reviewNumber, jpa.reviewUrl);
     }
 }

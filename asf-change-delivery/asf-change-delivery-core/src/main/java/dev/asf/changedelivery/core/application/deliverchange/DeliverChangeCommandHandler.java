@@ -6,6 +6,7 @@ import dev.asf.changedelivery.core.DeliveryRefused;
 import dev.asf.changedelivery.core.DeliveryTarget;
 import dev.asf.changedelivery.core.Withdrawal;
 import dev.asf.changedelivery.core.PullRequestDescription;
+import dev.asf.changedelivery.core.ReviewPosting;
 import dev.asf.changedelivery.core.domain.model.ChangeSet;
 import dev.asf.changedelivery.core.domain.model.ChangeSetStatus;
 import dev.asf.changedelivery.core.domain.port.ChangeSetRepository;
@@ -43,6 +44,7 @@ public class DeliverChangeCommandHandler extends DomainCommandHandler<DeliverCha
     private final Workspace workspace;
     private final Clock clock;
     private final String publicUrl;
+    private final ReviewPosting reviews;
 
     public DeliverChangeCommandHandler(
             ChangeSetRepository changeSets,
@@ -54,7 +56,8 @@ public class DeliverChangeCommandHandler extends DomainCommandHandler<DeliverCha
             SourceHost host,
             Workspace workspace,
             Clock clock,
-            String publicUrl) {
+            String publicUrl,
+            ReviewPosting reviews) {
         this.changeSets = changeSets;
         this.targets = targets;
         this.workItems = workItems;
@@ -65,6 +68,7 @@ public class DeliverChangeCommandHandler extends DomainCommandHandler<DeliverCha
         this.workspace = workspace;
         this.clock = clock;
         this.publicUrl = publicUrl;
+        this.reviews = reviews;
     }
 
     @Override
@@ -84,6 +88,12 @@ public class DeliverChangeCommandHandler extends DomainCommandHandler<DeliverCha
 
     private void deliver(RunId run, WorkItemView workItem) {
         var id = workItem.id();
+        var review = reviews.reviewOf(id).orElse(null);
+        if (review != null) {
+            // The work item reviews a pull request of others: there is nothing to push.
+            reviews.post(run, workItem, review);
+            return;
+        }
         var existing = changeSets.find(id).orElse(null);
         if (existing != null) {
             switch (existing.status()) {

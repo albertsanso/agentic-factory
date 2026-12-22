@@ -11,6 +11,7 @@ import dev.asf.changedelivery.core.application.findauthors.FindAuthorsQuery;
 import dev.asf.changedelivery.core.application.findauthors.FindAuthorsQueryHandler;
 import dev.asf.changedelivery.core.application.withdrawchangeset.WithdrawChangeSetCommand;
 import dev.asf.changedelivery.core.application.withdrawchangeset.WithdrawChangeSetCommandHandler;
+import dev.asf.changedelivery.core.ReviewPosting;
 import dev.asf.changedelivery.core.domain.event.DeliveryFailedEvent;
 import dev.asf.changedelivery.core.domain.event.PullRequestOpenedEvent;
 import dev.asf.changedelivery.core.domain.model.ChangeSet;
@@ -87,7 +88,7 @@ class UpdatePullRequestTest {
                         return now;
                     }
                 },
-                null);
+                null, new ReviewPosting(new InMemoryReviews(), _ -> Optional.empty(), null, null, null, host));
     }
 
     private void revising(Follow follow, ChangeSetStatus status) {
@@ -280,7 +281,7 @@ class UpdatePullRequestTest {
                 new Commit("head-1", null, "asf[bot]", null, "asf[bot]"),
                 new Commit("people-1", "alice", "Alice", "alice", "Alice"));
 
-        new WithdrawChangeSetCommandHandler(changeSets, _ -> Optional.of(new DeliveryTarget("acme/demo", "main")), host)
+        new WithdrawChangeSetCommandHandler(changeSets, _ -> Optional.of(new DeliveryTarget("acme/demo", "main")), host, new InMemoryReviews())
                 .handle(new WithdrawChangeSetCommand(ID));
 
         assertEquals(ChangeSetStatus.WITHDRAWN, changeSets.stored().status());
@@ -292,7 +293,7 @@ class UpdatePullRequestTest {
         revising(imported(false), ChangeSetStatus.OPEN);
         host.commits = List.of(new Commit("head-1", null, "asf[bot]", null, "asf[bot]"));
 
-        new WithdrawChangeSetCommandHandler(changeSets, _ -> Optional.of(new DeliveryTarget("acme/demo", "main")), host)
+        new WithdrawChangeSetCommandHandler(changeSets, _ -> Optional.of(new DeliveryTarget("acme/demo", "main")), host, new InMemoryReviews())
                 .handle(new WithdrawChangeSetCommand(ID));
 
         assertEquals(List.of(true), host.deletedBranch);
@@ -304,7 +305,7 @@ class UpdatePullRequestTest {
             revising(imported(false), finished);
 
             new WithdrawChangeSetCommandHandler(
-                            changeSets, _ -> Optional.of(new DeliveryTarget("acme/demo", "main")), host)
+                            changeSets, _ -> Optional.of(new DeliveryTarget("acme/demo", "main")), host, new InMemoryReviews())
                     .handle(new WithdrawChangeSetCommand(ID));
 
             assertEquals(finished, changeSets.stored().status());

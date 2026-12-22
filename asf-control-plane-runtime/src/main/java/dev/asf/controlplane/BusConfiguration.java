@@ -19,6 +19,7 @@ import dev.asf.quality.core.domain.port.VerificationRepository;
 import dev.asf.controlplane.AgentConfiguration.PricedModels;
 import dev.asf.agentexecution.core.AgentCatalogue;
 import dev.asf.agentexecution.core.RunArtifacts;
+import dev.asf.agentexecution.core.application.findagentreports.FindAgentReportsQueryHandler;
 import dev.asf.agentexecution.core.SandboxCleaner;
 import dev.asf.agentexecution.core.StageReports;
 import dev.asf.agentexecution.core.application.findrunmodel.FindRunModelQueryHandler;
@@ -81,6 +82,13 @@ import dev.asf.changedelivery.core.application.finddelivers.FindDeliversQueryHan
 import dev.asf.changedelivery.core.application.findpullrequest.FindPullRequestQueryHandler;
 import dev.asf.changedelivery.core.application.withdrawchangeset.WithdrawChangeSetCommandHandler;
 import dev.asf.changedelivery.core.domain.port.ChangeSetRepository;
+import dev.asf.changedelivery.core.ReviewPosting;
+import dev.asf.changedelivery.core.application.findreview.FindReviewQueryHandler;
+import dev.asf.changedelivery.core.application.findreviewability.FindReviewabilityQueryHandler;
+import dev.asf.changedelivery.core.application.importpullrequest.ImportPullRequestCommandHandler;
+import dev.asf.changedelivery.core.application.openreview.OpenReviewCommandHandler;
+import dev.asf.changedelivery.core.domain.port.ReviewRepository;
+import dev.asf.workmanagement.core.application.requestreview.RequestReviewCommandHandler;
 import dev.asf.changedelivery.core.domain.port.DeliveryTargets;
 import dev.asf.changedelivery.core.domain.port.SourceHost;
 import dev.asf.changedelivery.core.domain.port.Workspace;
@@ -216,6 +224,7 @@ class BusConfiguration {
             AuditEntryRepository auditEntries,
             Approvers approvers,
             ChangeSetRepository changeSets,
+            ReviewRepository reviews,
             DeliveryTargets deliveryTargets,
             SourceHost sourceHost,
             Workspace workspace,
@@ -243,6 +252,7 @@ class BusConfiguration {
                 new StoreArtifactCommandHandler(artifacts, artifactTypes),
                 new PublishWorkflowsCommandHandler(definitions),
                 new SubmitIntentCommandHandler(workItems, sandboxes, workflows, clock),
+                new RequestReviewCommandHandler(workItems, changeDelivery, workflows, clock),
                 new EnterStageCommandHandler(workItems),
                 new ReworkCommandHandler(workItems),
                 new AwaitApprovalCommandHandler(workItems),
@@ -303,8 +313,13 @@ class BusConfiguration {
                 new DeliverChangeCommandHandler(
                         changeSets, deliveryTargets, workItemApi, stageResults, gateRecords, verificationRecords, sourceHost,
                         workspace,
-                        clock, publicUrl.isBlank() ? null : publicUrl),
-                new WithdrawChangeSetCommandHandler(changeSets, deliveryTargets, sourceHost),
+                        clock, publicUrl.isBlank() ? null : publicUrl,
+                        new ReviewPosting(
+                                reviews, deliveryTargets, workItemApi, stageResults, gateRecords, sourceHost)),
+                new WithdrawChangeSetCommandHandler(changeSets, deliveryTargets, sourceHost, reviews),
+                new OpenReviewCommandHandler(reviews, deliveryTargets, clock),
+                new ImportPullRequestCommandHandler(
+                        reviews, changeSets, deliveryTargets, workItemApi, runApi, sourceHost, workspace),
                 new CheckPullRequestCommandHandler(
                         changeSets, deliveryTargets, workItemApi, runApi, sourceHost, workspace, clock,
                         feedbackMaxChars)));
@@ -337,6 +352,8 @@ class BusConfiguration {
             GateRepository gates,
             Approvers approvers,
             ChangeSetRepository changeSets,
+            ReviewRepository reviews,
+            SourceHost sourceHost,
             DeliveryTargets deliveryTargets,
             @Lazy ChangeDeliveryApi changeDelivery,
             @Lazy RunHistory runHistoryApi,
@@ -361,6 +378,7 @@ class BusConfiguration {
                 new FindRunModelQueryHandler(runs, agentVersions),
                 new FindChangesQueryHandler(stageReports),
                 new FindStageResultsQueryHandler(runs, stageReports),
+                new FindAgentReportsQueryHandler(stageReports),
                 new FindPreviousChangesQueryHandler(stageReports),
                 new FindRunHistoryQueryHandler(runHistory, artifactStore),
                 new FindByCommitQueryHandler(changeSets),
@@ -385,6 +403,8 @@ class BusConfiguration {
                 new FindVerificationsQueryHandler(verificationHistory, workItemApi),
                 new FindLatestVerificationsQueryHandler(verificationHistory),
                 new FindDeliversQueryHandler(deliveryTargets),
+                new FindReviewabilityQueryHandler(deliveryTargets, changeSets, reviews, sourceHost),
+                new FindReviewQueryHandler(reviews),
                 new FindPullRequestQueryHandler(changeSets),
                 new FindAuthorsQueryHandler(changeSets),
                 new FindFollowedQueryHandler(changeSets)));

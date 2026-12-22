@@ -6,6 +6,7 @@ import dev.asf.platform.kernel.WorkflowRef;
 import dev.asf.workmanagement.core.ActionNotAllowedException;
 import dev.asf.workmanagement.core.domain.event.DeliveryRequestedEvent;
 import dev.asf.workmanagement.core.domain.event.IntentReceivedEvent;
+import dev.asf.workmanagement.core.domain.event.ReviewRequestedEvent;
 import dev.asf.workmanagement.core.domain.event.ReworkRoundStartedEvent;
 import dev.asf.workmanagement.core.domain.event.StageRequestedEvent;
 import dev.asf.workmanagement.core.domain.event.WorkItemBlockedEvent;
@@ -1059,5 +1060,60 @@ class WorkItemTest {
                 .filter(event -> !(event instanceof dev.asf.workmanagement.core.domain.event.WorkItemActionTakenEvent))
                 .map(event -> (org.albertsanso.commons.event.DomainEvent) event)
                 .toList();
+    }
+
+    private static final WorkflowRef REVIEW = new WorkflowRef("review", "1.0.0");
+
+    private WorkItem review() {
+        return WorkItem.createReview(intent, REVIEW, 7, "https://example.test/pull/7");
+    }
+
+    @Test
+    void aNewReviewRequestsItsImportAndNoStage() {
+        var workItem = review();
+
+        assertEquals(WorkItemStatus.RECEIVED, workItem.status());
+        assertEquals(7, workItem.reviewNumber());
+        var event = assertInstanceOf(ReviewRequestedEvent.class, withoutActions(workItem).getFirst());
+        assertEquals("requester", event.requester());
+        assertEquals("demo", event.repository());
+        assertEquals(7, event.pullRequest());
+    }
+
+    @Test
+    void aReviewBlockedBeforeItsFirstStageImportsAgainOnARetryAndTakesNoAnswer() {
+        var workItem = review();
+        workItem.block(null, "The pull request is too large");
+        assertEquals(WorkItemStatus.BLOCKED, workItem.status());
+        assertThrows(ActionNotAllowedException.class, () -> workItem.answer("try harder", "someone"));
+
+        workItem.retry("someone");
+
+        assertEquals(WorkItemStatus.RECEIVED, workItem.status());
+        assertNull(workItem.stage());
+        assertNull(workItem.blockedReason());
+        var events = withoutActions(workItem);
+        assertInstanceOf(ReviewRequestedEvent.class, events.getLast());
+        assertTrue(events.stream().noneMatch(StageRequestedEvent.class::isInstance));
+    }
+
+    @Test
+    void aReviewCanBeCancelledOrPausedBeforeItsFirstStage() {
+        var cancelled = review();
+        cancelled.cancel("someone");
+        assertEquals(WorkItemStatus.CANCELLED, cancelled.status());
+        assertFalse(cancelled.enterStage("review", FIRST, null));
+
+        var paused = review();
+        paused.pause("someone");
+        assertFalse(paused.enterStage("review", FIRST, null));
+        paused.resume("someone");
+        assertEquals(WorkItemStatus.IN_PROGRESS, paused.status());
+        assertEquals("review", paused.stage());
+
+        var resumedEarly = review();
+        resumedEarly.pause("someone");
+        resumedEarly.resume("someone");
+        assertEquals(WorkItemStatus.RECEIVED, resumedEarly.status());
     }
 }

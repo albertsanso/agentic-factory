@@ -21,7 +21,7 @@ class ShippedReportSchemaTest {
 
     @Test
     void usesOnlyWhatTheOutputFormatSupports() throws IOException {
-        for (var version : List.of("1.0.0", "2.0.0")) {
+        for (var version : List.of("1.0.0", "2.0.0", "3.0.0")) {
             var text = Files.readString(Path.of("../../config/artifact-types/report", version + ".json"));
             check(new ObjectMapper().readValue(text, Map.class));
         }

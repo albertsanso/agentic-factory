@@ -53,7 +53,8 @@ class AgentFilesTest {
         var versions = read(Path.of("../config/agents"));
 
         assertThat(versions).extracting(AgentVersion::toString).containsExactly(
-                "coder@1.0.0", "coder@1.1.0", "coder@1.2.0", "reviewer@1.0.0", "reviewer@1.1.0", "security@1.0.0",
+                "coder@1.0.0", "coder@1.1.0", "coder@1.2.0", "pull-request-reviewer@1.0.0",
+                "pull-request-security@1.0.0", "reviewer@1.0.0", "reviewer@1.1.0", "security@1.0.0",
                 "security@1.1.0", "tester@1.0.0", "tester@1.1.0", "tester@1.2.0");
         // The versions that ask for a context pack; those before them stay as they were published.
         assertThat(versions)
@@ -63,15 +64,18 @@ class AgentFilesTest {
                     assertThat(version.prompt()).contains("<repository-context-");
                 })
                 .extracting(AgentVersion::toString)
-                .containsExactly("coder@1.2.0", "reviewer@1.1.0", "security@1.1.0", "tester@1.2.0");
+                .containsExactly("coder@1.2.0", "pull-request-reviewer@1.0.0", "pull-request-security@1.0.0",
+                        "reviewer@1.1.0", "security@1.1.0", "tester@1.2.0");
         assertThat(versions).allSatisfy(version -> {
             assertThat(version.model()).isEqualTo("claude-opus-5-5");
             assertThat(version.effort()).isEqualTo("high");
             assertThat(version.callLimit()).isEqualTo(500);
             assertThat(version.rules()).isEmpty();
-            var reviews = version.role().equals("reviewer") || version.role().equals("security");
+            var ofPullRequests = version.role().startsWith("pull-request-");
+            var reviews = ofPullRequests || version.role().equals("reviewer") || version.role().equals("security");
             assertThat(version.changes()).isEqualTo(reviews ? ChangePolicy.DISCARD : ChangePolicy.COLLECT);
-            assertThat(version.produces().toString()).isEqualTo(reviews ? "report@2.0.0" : "report@1.0.0");
+            assertThat(version.produces().toString())
+                    .isEqualTo(ofPullRequests ? "report@3.0.0" : reviews ? "report@2.0.0" : "report@1.0.0");
             assertThat(version.tools()).isEqualTo(reviews
                     ? List.of("read_file", "run_command")
                     : List.of("read_file", "write_file", "edit_file", "run_command"));

@@ -523,7 +523,9 @@ class DeliveryIT {
             throws IOException {
         var shipped = Path.of(System.getProperty("asf.root"), "config/agents");
         var agents = Files.createTempDirectory(repositories, "agents-");
-        for (var role : List.of("coder", "tester", "reviewer", "security")) {
+        // Every role that a shipped workflow names: with one missing the control plane does not start.
+        for (var role : List.of(
+                "coder", "tester", "reviewer", "security", "pull-request-reviewer", "pull-request-security")) {
             var folder = Files.createDirectories(agents.resolve(role).resolve("1.0.0"));
             for (var file : List.of("agent.yaml", "prompt.md")) {
                 Files.copy(shipped.resolve(role).resolve("1.0.0").resolve(file), folder.resolve(file));

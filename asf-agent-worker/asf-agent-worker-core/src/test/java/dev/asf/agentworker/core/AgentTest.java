@@ -352,6 +352,20 @@ class AgentTest {
     }
 
     @Test
+    void asksAgainForAnUnknownStateOfAnEarlierFinding() throws java.io.IOException {
+        var schema = java.nio.file.Files.readString(
+                java.nio.file.Path.of("../../config/artifact-types/report/3.0.0.json"));
+        var answer = "{\"outcome\": \"done\", \"summary\": \"s\", \"report\": "
+                + "{\"output\": \"x\", \"defectsFound\": false, \"findings\": [], \"suggestedTests\": [], "
+                + "\"earlierFindings\": [{\"id\": 1, \"state\": \"%s\", \"reason\": \"r\"}]}}";
+        answers.add(completed(answer.formatted("ignored")));
+        answers.add(completed(answer.formatted("fixed")));
+
+        assertInstanceOf(RunResult.Succeeded.class, perform(typed("3.0.0", schema)));
+        assertTrue(requests.getLast().conversation().getLast().user().contains("earlierFindings"));
+    }
+
+    @Test
     void asksAgainWhenTheReportContradictsTheOutcome() {
         answers.add(completed("""
                 {"outcome": "done", "summary": "s", "report": {"output": "x", "defectsFound": true}}"""));

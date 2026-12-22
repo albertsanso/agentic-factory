@@ -72,6 +72,11 @@ class SubmitIntentCommandHandlerTest {
         }
 
         @Override
+        public Optional<CompiledWorkflow> currentReview() {
+            return Optional.empty();
+        }
+
+        @Override
         public Optional<CompiledWorkflow> find(WorkflowRef ref) {
             throw new UnsupportedOperationException();
         }
@@ -83,6 +88,12 @@ class SubmitIntentCommandHandlerTest {
 
         @Override
         public void create(Intent intent, WorkItem workItem) {
+            created.add(workItem);
+        }
+
+        @Override
+        public void create(Intent intent, WorkItem workItem, Runnable alongside) {
+            alongside.run();
             created.add(workItem);
         }
 

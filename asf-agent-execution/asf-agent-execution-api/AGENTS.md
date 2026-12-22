@@ -16,6 +16,7 @@ Contract of runs, one interface per kind of caller.
 - `ReportType`: the type of the report that a claimed run must produce, with its schema; `ChangeReference`: names a change set (base commit, SHA-256, `threeWay`) without its content; `RunNotHeldException`: the token does not belong to the attempt that was named
 - `ClaimedRun`, `RunGrant`, `ToolRule`, `AgentTask`, `StageOutput`, `CodeChange`, `RunResult`, `RiskClaim`
 - Events: `RunStarted` (with role and agent version of the attempt), `RunCompleted`, `RunFailed`, `DefectsFound`, `ModelUsageRecorded` (with `contentSha256`, the hash of the recorded content, null when the call has none, so that it outlives the transcript), `TranscriptRead` (who read which run), `ToolInvoked`
+- `StageResults.agentReports` with `AgentReport`: the latest report of each stage taken apart, for change delivery
 
 ## Rules
 

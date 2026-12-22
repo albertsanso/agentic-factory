@@ -1,14 +1,18 @@
 package dev.asf.agentexecution.adapter.api;
 
+import dev.asf.agentexecution.api.AgentReport;
 import dev.asf.agentexecution.api.CodeChange;
 import dev.asf.agentexecution.api.RiskClaim;
 import dev.asf.agentexecution.api.StageOutput;
 import dev.asf.agentexecution.api.StageResults;
+import dev.asf.agentexecution.core.ReportDetails;
 import dev.asf.agentexecution.core.StageResultsReport;
+import dev.asf.agentexecution.core.application.findagentreports.FindAgentReportsQuery;
 import dev.asf.agentexecution.core.application.findpreviouschanges.FindPreviousChangesQuery;
 import dev.asf.agentexecution.core.application.findstageresults.FindStageResultsQuery;
 import dev.asf.agentexecution.core.domain.model.RunChanges;
 import dev.asf.platform.kernel.RunId;
+import java.util.List;
 import java.util.Optional;
 import dev.asf.platform.kernel.WorkItemId;
 import org.albertsanso.commons.query.DomainQueryResponse;
@@ -29,6 +33,30 @@ public class StageResultsAdapter implements StageResults {
                 queries.push(new FindPreviousChangesQuery(workItemId, stage, current));
         return Optional.ofNullable(response.getResponse())
                 .map(changes -> new CodeChange(changes.baseCommit(), changes.patch(), changes.threeWay()));
+    }
+
+    @Override
+    public List<AgentReport> agentReports(WorkItemId workItemId) {
+        DomainQueryResponse<List<ReportDetails>> response = queries.push(new FindAgentReportsQuery(workItemId));
+        if (!response.isSuccess()) {
+            throw new IllegalStateException("The reports of work item " + workItemId.value() + " cannot be read");
+        }
+        return response.getResponse().stream().map(StageResultsAdapter::agentReport).toList();
+    }
+
+    private static AgentReport agentReport(ReportDetails report) {
+        return new AgentReport(
+                report.stage(),
+                report.agentRole(),
+                report.output(),
+                report.findings().stream()
+                        .map(f -> new AgentReport.Finding(
+                                f.severity(), f.category(), f.path(), f.line(), f.problem(), f.consequence()))
+                        .toList(),
+                report.suggestedTests(),
+                report.earlierFindings().stream()
+                        .map(e -> new AgentReport.EarlierFinding(e.id(), e.fixed(), e.reason()))
+                        .toList());
     }
 
     @Override

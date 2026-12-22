@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.http.HttpClient;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -112,6 +113,8 @@ class UpgradeIT {
         run(ROOT, Map.of(), cli, "tag", "asf/scanner:" + OLD, "asf/scanner:" + NEW);
         // Work that starts before the upgrade follows the process of the previous release, which has no checks.
         Files.delete(install.resolve("config/workflows/simple-1.2.0.yaml"));
+        // And an installation may have no workflow for reviews, as one with its own definitions has none.
+        Files.delete(install.resolve("config/workflows/review-1.0.0.yaml"));
         for (var service : SERVICES) {
             run(ROOT, Map.of(), cli, "tag", "asf/" + service + ":" + OLD, "asf/" + service + ":" + NEW);
         }
@@ -235,6 +238,44 @@ class UpgradeIT {
                 .allSatisfy(verification -> assertThat(verification.path("status").asString()).isEqualTo("PASSED"));
         assertThat(sandboxes()).isEmpty();
         assertSeparation();
+    }
+
+    @Test
+    @Order(5)
+    void workInFlightFinishesAsBeforeWhenReviewsBecomeAvailable() throws Exception {
+        assertThat(reviewRequest()).satisfies(answer -> {
+            assertThat(answer.get(0)).isEqualTo("409");
+            assertThat(answer.get(1)).contains("not available");
+        });
+        claude.delayMillis = 3000;
+        // Follows simple@1.2.0, which the upgrade brought, and is in its first stage.
+        var item = submit("In flight when reviews arrive");
+        await().atMost(Duration.ofSeconds(60)).until(() -> !callsFor("In flight when reviews arrive").isEmpty());
+
+        Files.copy(
+                ROOT.resolve("config/workflows/review-1.0.0.yaml"),
+                install.resolve("config/workflows/review-1.0.0.yaml"));
+        // As deploy/upgrade.sh does it: the workers finish their runs before the control plane is replaced.
+        compose("stop", "agent-worker");
+        compose("restart", "control-plane");
+        await().atMost(Duration.ofMinutes(3)).pollInterval(Duration.ofSeconds(2)).until(() -> ready("control-plane"));
+        claude.delayMillis = 0;
+        compose("start", "agent-worker");
+
+        awaitDone(item, Duration.ofMinutes(8));
+        assertThat(attempts(List.of(item))).hasSize(4).containsOnly("1");
+        // Reviews are available now; this repository has no pull requests.
+        assertThat(reviewRequest().get(0)).isEqualTo("400");
+    }
+
+    /** The status and body of a request for a review of a pull request of the repository without pull requests. */
+    private static List<String> reviewRequest() {
+        return api.post()
+                .uri("/pull-request-reviews")
+                .body(Map.of("repository", "demo", "pullRequest", 1))
+                .exchange((_, response) -> List.of(
+                        String.valueOf(response.getStatusCode().value()),
+                        new String(response.getBody().readAllBytes(), StandardCharsets.UTF_8)));
     }
 
     /**

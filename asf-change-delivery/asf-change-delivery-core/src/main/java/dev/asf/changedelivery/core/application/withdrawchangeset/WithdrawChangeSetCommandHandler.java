@@ -4,8 +4,10 @@ import dev.asf.changedelivery.core.DeliveryRefused;
 import dev.asf.changedelivery.core.Withdrawal;
 import dev.asf.changedelivery.core.domain.model.ChangeSet;
 import dev.asf.changedelivery.core.domain.model.ChangeSetStatus;
+import dev.asf.changedelivery.core.domain.model.PullRequestReview;
 import dev.asf.changedelivery.core.domain.port.ChangeSetRepository;
 import dev.asf.changedelivery.core.domain.port.DeliveryTargets;
+import dev.asf.changedelivery.core.domain.port.ReviewRepository;
 import dev.asf.changedelivery.core.domain.port.SourceHost;
 import org.albertsanso.commons.command.DomainCommandHandler;
 import org.albertsanso.commons.command.DomainCommandResponse;
@@ -20,7 +22,11 @@ public class WithdrawChangeSetCommandHandler extends DomainCommandHandler<Withdr
     private final DeliveryTargets targets;
     private final SourceHost host;
 
-    public WithdrawChangeSetCommandHandler(ChangeSetRepository changeSets, DeliveryTargets targets, SourceHost host) {
+    private final ReviewRepository reviews;
+
+    public WithdrawChangeSetCommandHandler(
+            ChangeSetRepository changeSets, DeliveryTargets targets, SourceHost host, ReviewRepository reviews) {
+        this.reviews = reviews;
         this.changeSets = changeSets;
         this.targets = targets;
         this.host = host;
@@ -29,6 +35,8 @@ public class WithdrawChangeSetCommandHandler extends DomainCommandHandler<Withdr
     @Override
     public DomainCommandResponse handle(WithdrawChangeSetCommand command) {
         var id = command.workItemId();
+        // A review that is not posted yet is not posted any more.
+        reviews.update(id, PullRequestReview::withdraw, () -> {});
         changeSets.update(id, ChangeSet::withdraw);
         var changeSet = changeSets.find(id).orElse(null);
         if (changeSet != null && changeSet.status() == ChangeSetStatus.WITHDRAWN && changeSet.commit() != null) {

@@ -1,6 +1,6 @@
 # asf-change-delivery
 
-Bounded context that takes an approved change out of the factory: it pushes it to a branch `asf/<work item id>` of the repository on GitHub and opens one pull request, then follows that pull request until people merge or close it, and returns failed checks, requested changes and conflicts to the agents. Nothing merges. Runs inside the control plane; it is the only context that holds the credentials of the GitHub App.
+Bounded context that takes an approved change out of the factory: it pushes it to a branch `asf/<work item id>` of the repository on GitHub and opens one pull request, then follows that pull request until people merge or close it, and returns failed checks, requested changes and conflicts to the agents. Nothing merges. It also reviews pull requests that people wrote. Runs inside the control plane; it is the only context that holds the credentials of the GitHub App.
 
 ## Submodules
 
@@ -14,6 +14,8 @@ Bounded context that takes an approved change out of the factory: it pushes it t
 | [asf-change-delivery-adapter-github](asf-change-delivery-adapter-github/AGENTS.md) | The GitHub App, its REST calls and the Git push. |
 
 ## How it fits together
+
+A review of a person's pull request is a second aggregate, `PullRequestReview`, one per work item. Work management asks `reviewability` and records the review (`openReview`) in the transaction that creates the work item. `ReviewRequested` makes `ImportPullRequestCommand` fetch the head outside any workflow and store it as the starting change (`RunApi.importChange`) together with `PullRequestImported`, which starts the first stage. After the last stage the same `DeliveryRequested` makes `DeliverChangeCommandHandler` post the review instead of pushing (`ReviewPosting`): one `COMMENT` review, then `ReviewPosted` or `DeliveryFailed`.
 
 When the last stage and its gate have passed, the workflow asks `ChangeDeliveryApi.delivers(repository)`. If the repository has `github` in `config/repositories.yaml`, work management sets the work item to `DELIVERING` and records `DeliveryRequested`. The control plane handles that event outside any workflow, because a push is slow: `DeliverChangeCommand` collects the approved change (from agent execution, and the gate record from governance), checks it against the digest that was approved, pushes it and opens the pull request. It records `PullRequestOpened`, or `DeliveryFailed` when repeating cannot help; two short workflows then complete or block the work item. Cancel withdraws the change set: the pull request is closed, and the branch removed unless people pushed to it.
 

@@ -75,8 +75,8 @@ class WorkflowFilesTest {
             // Later versions are files of their own; the one that the schema starts with never changes.
             assertThat(shipped)
                     .contains(new DeclaredWorkflow("simple-1.0.0.yaml", "simple", "1.0.0", stored))
-                    .extracting(DeclaredWorkflow::version)
-                    .containsExactly("1.0.0", "1.1.0", "1.2.0");
+                    .extracting(d -> d.name() + "@" + d.version())
+                    .containsExactly("review@1.0.0", "simple@1.0.0", "simple@1.1.0", "simple@1.2.0");
         }
     }
 
@@ -96,6 +96,17 @@ class WorkflowFilesTest {
         assertRefused(
                 VALID.replace("max-rounds: 3", "max-rounds: 3\n      from: implement"),
                 "a.yaml: Stage 'test': 'rework': unknown setting 'from'");
+    }
+
+    @Test
+    void readsTheResult() throws IOException {
+        Files.writeString(directory.resolve("a.yaml"), VALID);
+        Files.writeString(directory.resolve("b.yaml"), VALID + "result: review\n");
+
+        assertThat(WorkflowFiles.read(directory))
+                .extracting(DeclaredWorkflow::result)
+                .containsExactly(null, "review");
+        assertRefused(VALID + "result: [review]\n", "a.yaml: 'result' must be a text");
     }
 
     private static final String GATED = VALID + """

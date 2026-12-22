@@ -69,6 +69,12 @@ class WorkItemJPA {
     @Column(name = "in_review", nullable = false)
     boolean inReview;
 
+    @Column(name = "review_number")
+    Integer reviewNumber;
+
+    @Column(name = "review_url")
+    String reviewUrl;
+
     /** When the intent arrived: read from it, never written here. */
     @Formula("(select i.received_at from work_management.intent i where i.id = intent_id)")
     Instant receivedAt;

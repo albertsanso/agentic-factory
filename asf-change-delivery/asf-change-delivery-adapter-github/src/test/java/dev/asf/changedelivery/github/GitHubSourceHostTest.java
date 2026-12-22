@@ -3,6 +3,7 @@ package dev.asf.changedelivery.github;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import dev.asf.changedelivery.core.DeliveryRefused;
+import dev.asf.changedelivery.core.LinesRefused;
 import dev.asf.changedelivery.core.domain.port.SourceHost;
 import java.io.IOException;
 import java.net.InetAddress;
@@ -280,6 +281,86 @@ class GitHubSourceHostTest {
         host.withdraw(credential(), "acme/demo", "asf/1", true);
 
         assertEquals(2, calls.size());
+    }
+
+    // ---------------------------------------------------------------- reviewing a pull request
+
+    @Test
+    void readsWhoWroteWhatAndFromWhichRepository() {
+        answers = _ -> new Answer(200, """
+                {"state":"open","merged":false,"title":"Add it","body":"Please","html_url":"u","user":{"login":"ann"},
+                 "head":{"sha":"h1","repo":{"full_name":"someone/demo"}},"base":{"ref":"main"}}""");
+
+        var state = host.pullRequest(credential(), "acme/demo", 7);
+
+        assertEquals("someone/demo", state.headRepository());
+        assertEquals("ann", state.author());
+        assertEquals("Add it", state.title());
+        assertEquals("Please", state.body());
+
+        // A repository that is gone is told apart from one that is named.
+        answers = _ -> new Answer(200, "{\"head\":{\"sha\":\"h1\",\"repo\":null},\"base\":{\"ref\":\"main\"}}");
+        assertNull(host.pullRequest(credential(), "acme/demo", 7).headRepository());
+    }
+
+    @Test
+    void postsOneReviewThatOnlyComments() {
+        answers = _ -> new Answer(200, "{\"html_url\":\"https://github.test/r\"}");
+
+        var address = host.postReview(
+                credential(), "acme/demo", 7, "h1", "summary",
+                List.of(new SourceHost.LineComment("A.java", 3, "wrong")));
+
+        assertEquals("https://github.test/r", address);
+        var call = calls.getFirst();
+        assertEquals("POST", call.method());
+        assertEquals(PULL + "/reviews", call.path());
+        var request = JSON.readTree(call.body());
+        assertEquals("COMMENT", request.path("event").asString());
+        assertEquals("h1", request.path("commit_id").asString());
+        assertEquals("summary", request.path("body").asString());
+        var comment = request.path("comments").get(0);
+        assertEquals("A.java", comment.path("path").asString());
+        assertEquals(3, comment.path("line").asInt());
+        assertEquals("RIGHT", comment.path("side").asString());
+    }
+
+    @Test
+    void namesTheAccountOfTheAppOnce() {
+        answers = call -> call.path().equals("/app")
+                ? new Answer(200, "{\"slug\":\"factory\"}")
+                : new Answer(404, "{}");
+
+        assertEquals("factory[bot]", host.ownLogin());
+        assertEquals("factory[bot]", host.ownLogin());
+        assertEquals(1, calls.size());
+    }
+
+    @Test
+    void tellsRefusedLinesPermanentAndPassingFailuresApartWithoutTheToken() {
+        var comments = List.of(new SourceHost.LineComment("A", 1, "b"));
+        record Case(int status, String body, Class<? extends RuntimeException> expected) {}
+        for (var failure : List.of(
+                new Case(422, "{\"message\":\"line must be part of the diff ghs_tok\"}", LinesRefused.class),
+                new Case(403, "{\"message\":\"Resource not accessible ghs_tok\"}", DeliveryRefused.class),
+                new Case(403, "{\"message\":\"API rate limit exceeded\"}", TransientDeliveryException.class),
+                new Case(429, "{}", TransientDeliveryException.class),
+                new Case(502, "{}", TransientDeliveryException.class),
+                new Case(-1, "", TransientDeliveryException.class))) {
+            answers = _ -> new Answer(failure.status(), failure.body());
+
+            var thrown = assertThrows(
+                    RuntimeException.class,
+                    () -> host.postReview(credential(), "acme/demo", 7, "h1", "s", comments));
+
+            assertEquals(failure.expected(), thrown.getClass(), thrown.getMessage());
+            assertFalse(thrown.getMessage().contains("ghs_tok"), thrown.getMessage());
+        }
+        // Without comments, no line can be the reason.
+        answers = _ -> new Answer(422, "{}");
+        var thrown = assertThrows(
+                DeliveryRefused.class, () -> host.postReview(credential(), "acme/demo", 7, "h1", "s", List.of()));
+        assertEquals(DeliveryRefused.class, thrown.getClass());
     }
 
     // ---------------------------------------------------------------- following a pull request
