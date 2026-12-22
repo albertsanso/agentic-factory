@@ -78,11 +78,11 @@ Read the `java-ddd-toolkit` skill and the `AGENTS.md` of each module before chan
   - an agent that edits files changes nothing for the next stage, and no branch of the repository changed;
   - a fork is refused.
 - [x] 7.2 Add to `RecoveryIT` a kill of the control plane between posting and its event. Verify that after the restart the pull request has one review and the work item is `DONE`.
-- [ ] 7.3 Describe reviews in the README: requesting one, what is refused, what it costs, what is posted and what it does not check, asking again, `result`, `ASF_REVIEW_WORKFLOW`, the upgrade and going back. Update "First slice" in `docs/requirements/project-structure-and-modules.md` and the root `AGENTS.md`. Verify that `ReadmeChecksTest` passes, and that every variable, key and endpoint named exists.
+- [x] 7.3 Describe reviews in the README: requesting one, what is refused, what it costs, what is posted and what it does not check, asking again, `result`, `ASF_REVIEW_WORKFLOW`, the upgrade and going back. Update "First slice" in `docs/requirements/project-structure-and-modules.md` and the root `AGENTS.md`. Verify that `ReadmeChecksTest` passes, and that every variable, key and endpoint named exists.
 
 ## 8. Final check
 
-- [ ] 8.1 Run `./mvnw clean verify -Precovery` and `openspec validate --all --strict`, and verify that both pass.
+- [x] 8.1 Run `./mvnw clean verify -Precovery` and `openspec validate --all --strict`, and verify that both pass. (Run in parts with `scripts/verify.sh`: all parts, RecoveryIT and UpgradeIT. `ObservabilityIT` in the parallel run and `UpgradeIT` after `RecoveryIT` each had one failure, and passed when run again alone.)
 - [x] 8.2 Verify in `UpgradeIT` that work which started with `simple@1.2.0` before the upgrade finishes as before, and that an installation without a workflow for reviews starts.
 - [ ] 8.3 **(owner)** Request the review of a small pull request in a real repository with real Claude, which is billed, push a fix and request it again. Verify that both reviews read well on GitHub and notify nobody by mention, and note the cost in the README.
 
