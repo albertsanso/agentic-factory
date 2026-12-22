@@ -8,6 +8,7 @@ import dev.asf.platform.security.ServiceName;
 import dev.asf.platform.security.TokenIssuer;
 import java.io.File;
 import java.io.IOException;
+import java.net.BindException;
 import java.net.ServerSocket;
 import java.net.http.HttpClient;
 import java.net.http.HttpTimeoutException;
@@ -67,7 +68,9 @@ final class Factory implements AutoCloseable {
 
     private static final Path ROOT = Path.of(System.getProperty("asf.root")).toAbsolutePath().normalize();
 
-    private final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
+    // Longer than the default of a minute, which a machine that runs shards side by side can exceed.
+    private final PostgreSQLContainer postgres =
+            new PostgreSQLContainer("postgres:17-alpine").withStartupTimeout(Duration.ofMinutes(3));
     private final Map<Instance, Process> processes = new HashMap<>();
     private final Map<Service, Integer> ports = new EnumMap<>(Service.class);
     private final Map<Service, Map<String, String>> environments = new EnumMap<>(Service.class);
@@ -659,19 +662,20 @@ final class Factory implements AutoCloseable {
 
     /**
      * A free port for each service that listens, and one for the health of each process. All are held open
-     * together, so that no two get the same.
+     * together, so that no two get the same. A process binds its port only seconds later, so factories that run side
+     * by side each need their own ports, as {@code ASF_E2E_PORTS} gives them.
      */
     private void choosePorts() throws IOException {
         var sockets = new ArrayList<ServerSocket>();
         try {
             for (var service : Service.values()) {
                 if (service != Service.WORKER) {
-                    var socket = new ServerSocket(0);
+                    var socket = freePort();
                     sockets.add(socket);
                     ports.put(service, socket.getLocalPort());
                 }
                 for (int number = 0; number < (service == Service.WORKER ? workers : 1); number++) {
-                    var socket = new ServerSocket(0);
+                    var socket = freePort();
                     sockets.add(socket);
                     managementPorts.put(new Instance(service, number), socket.getLocalPort());
                 }
@@ -684,5 +688,27 @@ final class Factory implements AutoCloseable {
                 socket.close();
             }
         }
+    }
+
+    /** The next port to try in {@code ASF_E2E_PORTS}; not reused soon by a later factory of the same tests. */
+    private static int nextPort;
+
+    /** A free port: of the range {@code ASF_E2E_PORTS} ({@code first-last}) if set, otherwise any. */
+    private static synchronized ServerSocket freePort() throws IOException {
+        var range = System.getenv("ASF_E2E_PORTS");
+        if (range == null || range.isBlank()) {
+            return new ServerSocket(0);
+        }
+        var ends = range.split("-");
+        var first = Integer.parseInt(ends[0]);
+        var count = Integer.parseInt(ends[1]) - first + 1;
+        for (var attempt = 0; attempt < count; attempt++) {
+            try {
+                return new ServerSocket(first + nextPort++ % count);
+            } catch (BindException _) {
+                // Somebody else has it.
+            }
+        }
+        throw new IOException("No free port in ASF_E2E_PORTS " + range);
     }
 }

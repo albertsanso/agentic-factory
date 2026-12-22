@@ -13,8 +13,8 @@
 # "all" also splits the parts with end-to-end tests into shards of test methods (-Dasf.shard, see ShardFilter), so
 # that the tests of one class run side by side. It builds once, in target/verify/build, and runs each shard in its own
 # copy of that, target/verify/<shard>, where its logs and reports stay; its output is in target/verify/<shard>.log.
-# ASF_VERIFY_JOBS sets how many shards run at once; by default one for every 2.5 GB of free memory, and no more than
-# one for every two processors.
+# ASF_VERIFY_JOBS sets how many shards run at once; by default one for every 4 GB of free memory, and no more than
+# one for every two processors. With less the machine swaps, and containers then take too long to start.
 set -euo pipefail
 
 # The longest end-to-end tests, one part each.
@@ -65,7 +65,7 @@ build() {
     [ -z "$shard" ] || options=("-Dasf.shard=$shard")
     if [ "$part" = modules ]; then
         # Side by side only here: on a runner of CI there is little to gain and the log is harder to read.
-        [ -z "$shard" ] || options=(-T 1C)
+        [ -z "$shard" ] || options=(-T 2)
         ./mvnw -B -ntp "${goals[@]}" "${options[@]}" '-Dasf.exclude.e2e=**/*IT.java'
         return
     fi
@@ -168,7 +168,7 @@ jobs_at_once() {
         processors=$(getconf _NPROCESSORS_ONLN)
         [ $((processors / 2)) -ge "$jobs" ] || jobs=$((processors / 2))
         if [ -r /proc/meminfo ]; then
-            available=$(awk '/^MemAvailable:/ { print int($2 / 1024 / 1024 / 2.5) }' /proc/meminfo)
+            available=$(awk '/^MemAvailable:/ { print int($2 / 1024 / 1024 / 4) }' /proc/meminfo)
             [ "$available" -ge "$jobs" ] || jobs=$available
         fi
         [ "$jobs" -ge 1 ] || jobs=1
@@ -177,11 +177,12 @@ jobs_at_once() {
     echo "$jobs"
 }
 
-# Runs one shard in its copy. Many processes of the end-to-end tests run at once, so each JVM gets a small heap, a
+# Runs one shard in its copy, with its own ports, below the range that the system hands out by itself. Many processes of the end-to-end tests run at once, so each JVM gets a small heap, a
 # collector without threads of its own and only the quick compiler, which also lets it start sooner.
 run_shard() {
-    local part=$1 shard=$2 directory=$3
+    local part=$1 shard=$2 directory=$3 first=$((20000 + $4 * 500))
     cd "$directory"
+    export ASF_E2E_PORTS="$first-$((first + 499))"
     if [ "$part" != modules ]; then
         export JDK_JAVA_OPTIONS="-XX:+UseSerialGC -XX:TieredStopAtLevel=1 -Xmx512m ${JDK_JAVA_OPTIONS:-}"
     fi
@@ -193,7 +194,7 @@ duration() {
 }
 
 all() {
-    local jobs started=$SECONDS running=0 failed=() waiting=() entry part count number name pid done_pid status
+    local jobs started=$SECONDS running=0 index=0 failed=() waiting=() entry part count number name pid done_pid status
     local -A name_of=() started_at=()
     for entry in "${shards[@]}"; do
         part=${entry%:*}
@@ -223,13 +224,16 @@ all() {
             [ "${number#*/}" = 1 ] || name=$part-${number%/*}of${number#*/}
             # Times are kept, so that Maven finds the copy built.
             cp -a target/verify/build "target/verify/$name"
-            (run_shard "$part" "$number" "target/verify/$name") > "target/verify/$name.log" 2>&1 < /dev/null 9>&- &
+            (run_shard "$part" "$number" "target/verify/$name" "$index") > "target/verify/$name.log" 2>&1 < /dev/null 9>&- &
             pid=$!
             pids+=("$pid")
             name_of[$pid]=$name
             started_at[$pid]=$SECONDS
             running=$((running + 1))
             echo "$name: started, see target/verify/$name.log"
+            index=$((index + 1))
+            # The start of a shard takes the most: not all of the first ones at the same moment.
+            [ "$running" -ge "$jobs" ] || sleep "${ASF_VERIFY_STAGGER:-15}"
         done
         status=0
         done_pid=
