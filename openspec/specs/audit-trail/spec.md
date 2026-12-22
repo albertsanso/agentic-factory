@@ -65,7 +65,7 @@ The system SHALL name each link of the chain that should exist and does not, wit
 
 ### Requirement: Actions of people are recorded with their name
 
-The system SHALL record who submitted an intent, answered, retried, cancelled, paused or resumed a work item, changed a budget, decided a gate, replayed an event or merged a pull request, and when. It SHALL take the name from the authenticated identity, and for a merge from the platform. It SHALL record only actions that took effect.
+The system SHALL record who submitted an intent, requested a review, answered, retried, cancelled, paused or resumed a work item, changed a budget, decided a gate, replayed an event or merged a pull request, and when. It SHALL take the name from the authenticated identity, and for a merge from the platform. It SHALL record only actions that took effect.
 
 #### Scenario: Work cancelled
 
@@ -82,9 +82,14 @@ The system SHALL record who submitted an intent, answered, retried, cancelled, p
 - **WHEN** a person tries to resume a work item that is not paused
 - **THEN** the journal holds no such action
 
+#### Scenario: Review requested
+
+- **WHEN** a requester asks for the review of a pull request
+- **THEN** the journal holds the request with their name, the repository and the number of the pull request
+
 ### Requirement: Milestones are recorded
 
-The system SHALL record when a stage was requested, when an attempt of a run started, with its agent version, when a run ended and how, when a gate opened and closed, when a pull request opened, returned feedback, was merged or closed, and when a work item was blocked or ended.
+The system SHALL record when a stage was requested, when an attempt of a run started, with its agent version, when a run ended and how, when a gate opened and closed, when a pull request opened, returned feedback, was merged or closed, when a review was posted, and when a work item was blocked or ended.
 
 #### Scenario: Run with two attempts
 
@@ -95,6 +100,11 @@ The system SHALL record when a stage was requested, when an attempt of a run sta
 
 - **WHEN** a command is repeated and changes nothing
 - **THEN** the journal holds no second entry
+
+#### Scenario: Review posted
+
+- **WHEN** the review of a pull request is posted
+- **THEN** the journal holds that with the reviewed commit, and none of the findings
 
 ### Requirement: Entries and what they record exist together
 

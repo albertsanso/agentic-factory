@@ -8,7 +8,7 @@ Lets agents correct each other's defects without human help, within a fixed limi
 
 ### Requirement: Failed verification returns to implementation
 
-The system SHALL start the implementation stage again with the findings when verification finds defects in the change, and SHALL verify the result again. It SHALL keep the changes of the verification, so that tests which show a defect reach the next runs.
+The system SHALL start the implementation stage again with the findings when verification finds defects in the change of a workflow that results in a change, and SHALL verify the result again. It SHALL keep the changes of the verification, so that tests which show a defect reach the next runs.
 
 #### Scenario: Defect found
 
@@ -32,8 +32,13 @@ The system SHALL start the implementation stage again with the findings when ver
 
 #### Scenario: Stage that has nothing to return to
 
-- **WHEN** an agent reports defects in a stage for which the workflow definition names no stage to return to
+- **WHEN** an agent reports defects in a stage for which the definition of a workflow that results in a change names no stage to return to
 - **THEN** the work item is blocked with the findings
+
+#### Scenario: Defects in a review
+
+- **WHEN** an agent reports defects in a stage of a workflow that results in a review
+- **THEN** the next stage runs, or the review is posted after the last one, and no rework round starts
 
 ### Requirement: Rework rounds are limited
 
