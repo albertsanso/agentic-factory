@@ -13,7 +13,7 @@
 # "all" also splits the parts with end-to-end tests into shards of test methods (-Dasf.shard, see ShardFilter), so
 # that the tests of one class run side by side. It builds once, in target/verify/build, and runs each shard in its own
 # copy of that, target/verify/<shard>, where its logs and reports stay; its output is in target/verify/<shard>.log.
-# ASF_VERIFY_JOBS sets how many shards run at once; by default one for every 4 GB of free memory, and no more than
+# ASF_VERIFY_JOBS sets how many shards run at once; by default one for every 3 GB of free memory, and no more than
 # one for every two processors. With less the machine swaps, and containers then take too long to start.
 set -euo pipefail
 
@@ -210,7 +210,7 @@ jobs_at_once() {
         processors=$(getconf _NPROCESSORS_ONLN)
         [ $((processors / 2)) -ge "$jobs" ] || jobs=$((processors / 2))
         if [ -r /proc/meminfo ]; then
-            available=$(awk '/^MemAvailable:/ { print int($2 / 1024 / 1024 / 4) }' /proc/meminfo)
+            available=$(awk '/^MemAvailable:/ { print int($2 / 1024 / 1024 / 3) }' /proc/meminfo)
             [ "$available" -ge "$jobs" ] || jobs=$available
         fi
         [ "$jobs" -ge 1 ] || jobs=1

@@ -28,7 +28,7 @@ The factory never changes your repository: it works on a clone. Only for a repos
 scripts/verify.sh all
 ```
 
-This runs the same tests as CI, many of them side by side, which takes much less time than `./mvnw verify`. It runs one shard of the tests for every 4 GB of free memory, at most one for every two processors (`ASF_VERIFY_JOBS` sets the number). Each shard has its copy of the build in `target/verify/<shard>`, where its logs stay, and writes its output to `target/verify/<shard>.log`. `scripts/verify.sh RecoveryIT` runs the recovery test, alone. `./mvnw verify` runs everything one after another and works too.
+This runs the same tests as CI, many of them side by side, which takes much less time than `./mvnw verify`. It runs one shard of the tests for every 3 GB of free memory, at most one for every two processors (`ASF_VERIFY_JOBS` sets the number). Each shard has its copy of the build in `target/verify/<shard>`, where its logs stay, and writes its output to `target/verify/<shard>.log`. `scripts/verify.sh RecoveryIT` runs the recovery test, alone. `./mvnw verify` runs everything one after another and works too.
 
 The Maven wrapper downloads Maven 3.9 on first use, so you do not need to install it. The tests start PostgreSQL and real sandboxes, and use a fake Claude endpoint, so they cost nothing. The first run downloads the sandbox image. With rootless Podman, start its service without an idle timeout and point Testcontainers to it first. Do not use `podman.socket` for the tests: it stops the service after 5 idle seconds, and Testcontainers then fails with "Broken pipe" on its next call after a long test.
 
