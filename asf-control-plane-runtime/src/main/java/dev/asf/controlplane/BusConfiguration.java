@@ -31,6 +31,9 @@ import dev.asf.agentexecution.core.application.failexhaustedruns.FailExhaustedRu
 import dev.asf.agentexecution.core.application.removesandboxes.RemoveSandboxesCommandHandler;
 import dev.asf.agentexecution.core.application.recordegress.RecordEgressCommandHandler;
 import dev.asf.agentexecution.core.domain.port.EgressRequestRepository;
+import dev.asf.agentexecution.core.domain.port.ContextPackRepository;
+import dev.asf.agentexecution.core.application.findcontextpacks.FindContextPacksQueryHandler;
+import dev.asf.agentexecution.core.application.recordcontextpack.RecordContextPackCommandHandler;
 import dev.asf.agentexecution.core.domain.port.SandboxRemovalRepository;
 import dev.asf.agentexecution.core.application.sweeptoolcalls.SweepToolCallsCommandHandler;
 import dev.asf.agentexecution.core.application.cancelruns.CancelRunsCommandHandler;
@@ -198,6 +201,7 @@ class BusConfiguration {
             SandboxApi sandboxes,
             SandboxRemovalRepository sandboxRemovals,
             EgressRequestRepository egressRequests,
+            ContextPackRepository contextPacks,
             Clock clock,
             BudgetRepository budgets,
             @Lazy RunCosts costs,
@@ -276,6 +280,7 @@ class BusConfiguration {
                 new AdmitToolCallCommandHandler(runs, toolCalls, clock),
                 new FinishToolCallCommandHandler(runs, toolCalls),
                 new RecordEgressCommandHandler(egressRequests),
+                new RecordContextPackCommandHandler(runs, contextPacks),
                 new SweepToolCallsCommandHandler(toolCalls),
                 new CheckBudgetCommandHandler(budgets, costs, defaultBudgets),
                 new SetBudgetCommandHandler(budgets, workItemApi),
@@ -336,7 +341,8 @@ class BusConfiguration {
             @Lazy ChangeDeliveryApi changeDelivery,
             @Lazy RunHistory runHistoryApi,
             AuditEntryRepository auditEntries,
-            @Lazy VerificationHistory verificationHistory) {
+            @Lazy VerificationHistory verificationHistory,
+            ContextPackRepository contextPacks) {
         var stageReports = new StageReports(artifactStore);
         var provenance = new ProvenanceComposer(
                 workItemApi, runHistoryApi, changeDelivery, assessments, gates, auditEntries);
@@ -362,6 +368,7 @@ class BusConfiguration {
                 new FindProvenanceByCommitQueryHandler(changeDelivery, provenance),
                 new FindAuditEntriesQueryHandler(auditEntries),
                 new FindUsageQueryHandler(modelCalls, agentPins),
+                new FindContextPacksQueryHandler(contextPacks),
                 new FindTranscriptQueryHandler(runs, transcripts, clock, retention.value()),
                 new FindRunCostQueryHandler(runs, modelCalls),
                 new FindWorkItemCostQueryHandler(modelCalls),

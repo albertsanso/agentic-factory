@@ -20,6 +20,7 @@ import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
@@ -27,6 +28,7 @@ import java.util.stream.Collectors;
 public class McpToolbox implements Toolbox {
 
     private static final String TRACE = "trace";
+    private static final String CONTEXT_PACK = "context-pack";
     /** Tells the gateway which call of the model this is, so that a repeated request runs nothing again. */
     private static final String CALL_ID = "asf/call-id";
 
@@ -68,7 +70,8 @@ public class McpToolbox implements Toolbox {
             var tools = guard(client::listTools).tools().stream()
                     .map(tool -> new ToolSpec(tool.name(), tool.description(), tool.inputSchema()))
                     .toList();
-            return new McpSession(client, tools);
+            var capabilities = client.getServerCapabilities();
+            return new McpSession(client, tools, capabilities != null && capabilities.prompts() != null);
         } catch (RuntimeException e) {
             client.close();
             throw e;
@@ -81,7 +84,24 @@ public class McpToolbox implements Toolbox {
         return headers;
     }
 
-    private record McpSession(McpSyncClient client, List<ToolSpec> tools) implements Session {
+    private record McpSession(McpSyncClient client, List<ToolSpec> tools, boolean prompts) implements Session {
+
+        @Override
+        public Optional<String> contextPack(String task) {
+            // A gateway of an older release has no prompts, and asking it for one would look as if it had failed.
+            if (!prompts) {
+                return Optional.empty();
+            }
+            var result = guard(() -> client.getPrompt(McpSchema.GetPromptRequest.builder(CONTEXT_PACK)
+                    .arguments(Map.of("task", task))
+                    .build()));
+            var text = result.messages().stream()
+                    .map(McpSchema.PromptMessage::content)
+                    .filter(TextContent.class::isInstance)
+                    .map(content -> ((TextContent) content).text())
+                    .collect(Collectors.joining("\n"));
+            return text.isEmpty() ? Optional.empty() : Optional.of(text);
+        }
 
         @Override
         public ToolOutput call(ToolCall call) {

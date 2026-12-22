@@ -141,7 +141,7 @@ class SandboxToolsTest {
             }
         };
         var grant = new RunGrant(
-                new RunId(new UUID(0, 1)), 1, "coder", "demo", start, opened, List.of(), 500, List.of(), "token");
+                new RunId(new UUID(0, 1)), 1, "coder", "demo", start, opened, List.of(), 500, List.of(), 0, "token");
         try {
             return new SandboxTools(new Workspace(runs, sandbox))
                     .all().stream()

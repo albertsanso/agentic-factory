@@ -14,7 +14,10 @@ import dev.asf.execution.api.SandboxId;
 import dev.asf.execution.api.SandboxSpec;
 import java.util.Optional;
 
-/** Runs commands in the sandbox of a run, and creates that sandbox when the run uses its first tool. */
+/**
+ * Runs commands in the sandbox of a run, and creates that sandbox when the run first needs it: for its context
+ * pack or for its first tool.
+ */
 public class Workspace {
 
     private final RunAccess runs;
@@ -34,8 +37,22 @@ public class Workspace {
     }
 
     CommandResult run(RunGrant grant, Command command) {
+        open(grant);
+        return execute(grant, command);
+    }
+
+    /** Runs a command in the sandbox that {@link #open} ensured. */
+    CommandResult execute(RunGrant grant, Command command) {
+        return sandboxes.run(new SandboxId(grant.runId(), grant.attempt()), command);
+    }
+
+    /**
+     * Creates the sandbox unless the grant says that the run has it. The grant does not change, so call this once
+     * for each request, and then {@link #execute}.
+     */
+    void open(RunGrant grant) {
         var id = new SandboxId(grant.runId(), grant.attempt());
-        // Only the first call creates it. A sandbox that disappears later took the agent's work with it, so
+        // Only the first request creates it. A sandbox that disappears later took the agent's work with it, so
         // a fresh one must not silently take its place.
         if (!grant.workspaceOpened()) {
             // Fetched here and only here: the grant of every other call holds no content.
@@ -50,6 +67,5 @@ public class Workspace {
                 throw new SandboxException(Reason.LOST, "The run has ended or moved to another worker");
             }
         }
-        return sandboxes.run(id, command);
     }
 }

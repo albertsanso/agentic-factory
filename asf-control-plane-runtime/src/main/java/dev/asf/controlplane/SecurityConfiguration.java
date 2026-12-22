@@ -68,6 +68,7 @@ class SecurityConfiguration {
                 .requestMatchers(HttpMethod.POST, "/runs/*/attempts/*/start").hasAuthority(toolGateway)
                 .requestMatchers(HttpMethod.POST, "/runs/*/attempts/*/tool-calls").hasAuthority(toolGateway)
                 .requestMatchers(HttpMethod.PUT, "/runs/*/attempts/*/tool-calls/*/outcome").hasAuthority(toolGateway)
+                .requestMatchers(HttpMethod.POST, "/runs/*/attempts/*/context-pack").hasAuthority(toolGateway)
                 .requestMatchers(HttpMethod.PUT, "/runs/*/model-calls/*").hasAuthority(llmGateway)
                 .requestMatchers(HttpMethod.POST, "/runs/*/budget-checks").hasAuthority(llmGateway)
                 // The public API.
@@ -88,10 +89,11 @@ class SecurityConfiguration {
                 .hasAnyAuthority(requester, operator, auditor)
                 // Content of conversations: operators and auditors only.
                 .requestMatchers(HttpMethod.GET, "/runs/*/transcript").hasAnyAuthority(operator, auditor)
-                // Where a change came from, and who did what: operators and auditors only.
+                // Where a change came from, what its agents were given, and who did what: operators and auditors only.
                 .requestMatchers(
                         HttpMethod.GET,
                         "/work-items/*/provenance",
+                        "/work-items/*/context-packs",
                         "/commits/*/provenance",
                         "/audit-entries")
                 .hasAnyAuthority(operator, auditor)

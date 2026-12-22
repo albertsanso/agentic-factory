@@ -8,12 +8,16 @@ import dev.asf.llmgateway.api.ToolSpec;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 class FakeToolbox implements Toolbox {
 
     final List<ToolCall> calls = new ArrayList<>();
     boolean broken;
     boolean closed;
+    String pack;
+    boolean packBroken;
+    final List<String> packRequests = new ArrayList<>();
     /** How many more times opening fails. */
     int failuresToOpen;
 
@@ -30,6 +34,15 @@ class FakeToolbox implements Toolbox {
             @Override
             public List<ToolSpec> tools() {
                 return List.of(new ToolSpec("read_file", "Reads", Map.of("type", "object")));
+            }
+
+            @Override
+            public Optional<String> contextPack(String task) {
+                packRequests.add(task);
+                if (packBroken) {
+                    throw new ToolsUnavailableException("control plane down", null);
+                }
+                return Optional.ofNullable(pack);
             }
 
             @Override

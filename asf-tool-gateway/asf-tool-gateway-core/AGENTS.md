@@ -7,11 +7,18 @@ Tool registry, the policy of a run, and the way of each call through the ledger.
 - Package `domain.model`: `ArgumentRule`, `GlobPattern`, `ToolDefinition`, `ToolPolicy`, `ToolResult` (entities and value objects)
 - `CallToolCommand`, `ListToolsQuery`, `MayUseToolQuery`: the way in, each with its handler; each pair in its own `application.<use case>` package
 - `ToolGateway`: checks, has the call admitted, calls, reports and marks the output; used only by the handlers
+- `ContextSelection`: which files of a repository matter for a run, by rank (standards of the root, of the directories that the change touches or the task names, map, decision records); `ContextPacker`: cuts them to the limit, lists what was left out and marks the pack
+- `BuildContextPackCommand` and its handler: reads through `RunSources`, selects, records through `ContextPackLedger` and answers with the pack; `ContextUnreadableException` means no pack, recorded with its reason
+- `RunSources` and `RunSource`: outbound ports, in package `domain.port`; `SourceFile` in `domain.model`
 - `CanonicalJson`: arguments with sorted keys, for their digest
 - `Tool`: outbound port, in package `domain.port`
 - `ToolPolicy`: of one run, as its `RunGrant` says: the allow-list of tools, the calls that an attempt may make and the rules on arguments
 
 ## Rules
+
+- The same files, change and task give the same parts in the same order. Only the instructions and the change count, never the reports of earlier agents.
+- A token is three bytes of UTF-8, and a pack with its marker never exceeds its limit. The marker holds 128 random bits.
+- Nothing is answered unless the ledger recorded the pack. A grant without a limit does not touch the sandbox.
 
 - A new handler must be registered in `ToolGatewayApplication`.
 - A run may use only the tools of its grant; the gateway has no agent settings of its own.

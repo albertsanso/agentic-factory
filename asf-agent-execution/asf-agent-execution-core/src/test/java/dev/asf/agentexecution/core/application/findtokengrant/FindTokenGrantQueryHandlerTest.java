@@ -32,6 +32,7 @@ class FindTokenGrantQueryHandlerTest {
     private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC);
 
     private final FakeArtifacts artifacts = new FakeArtifacts();
+    private final FakeAgents agents = new FakeAgents();
     private final FindTokenGrantQueryHandler handler = new FindTokenGrantQueryHandler(
             new FakeRuns(Run.createExisting(
                     RUN,
@@ -43,7 +44,7 @@ class FindTokenGrantQueryHandlerTest {
                     RunToken.hash("token"),
                     false,
                     null)),
-            new FakeAgents(),
+            agents,
             new StageReports(artifacts),
             CLOCK);
 
@@ -64,6 +65,15 @@ class FindTokenGrantQueryHandlerTest {
     @Test
     void hasNoStartWhenNoStageProducedChanges() {
         assertNull(grant().start());
+    }
+
+    @Test
+    void namesTheContextLimitOfTheVersionOfTheRun() {
+        assertEquals(0, grant().contextTokens());
+
+        agents.contextTokens = 8_000;
+
+        assertEquals(8_000, grant().contextTokens());
     }
 
     private TokenGrant grant() {

@@ -69,6 +69,11 @@ class AgentPublicationTest {
                 .hasStackTraceContaining(settings.getParent() + ": changes must be collect or discard");
         assertThat(publishedIfMigrated()).isEmpty();
 
+        Files.writeString(settings, "model: claude-opus-5-5\ntools: [read_file]\ncontext: { tokens: 999 }\n");
+        assertThatThrownBy(this::start).hasStackTraceContaining(
+                settings.getParent() + ": context.tokens must be a whole number from 1000 to 50000");
+        assertThat(publishedIfMigrated()).isEmpty();
+
         Files.writeString(settings, """
                 model: claude-opus-5-5
                 tools: [read_file]

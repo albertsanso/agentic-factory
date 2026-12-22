@@ -8,6 +8,7 @@ Contract of runs, one interface per kind of caller.
 - `RunQueue`: for agent workers (claim, renew, finish)
 - `RunAccess`: for the tool gateway (who is behind a token, and the content of its starting change set, fetched once with `startingChange`)
 - `ToolCallLedger` with `ToolCallRequest`, `ToolCallAnswer`, `ToolCallReport` (with `EgressRequestReport`s: the requests that left the sandbox while the tool ran): for the tool gateway (may a call run, and how did it end)
+- `ContextPackLedger` with `ContextPackReport`: for the tool gateway (which parts of which commit an attempt is given, or why none; never the content). Only the first report of an attempt counts
 - `RunModels`: for governance (the model and effort of a run, which it answers the LLM gateway with)
 - `RunCosts`: for governance (what a run and a work item cost so far)
 - `StageResults`: for governance (the changes, the latest report of each stage and the highest `RiskClaim`)
@@ -21,7 +22,7 @@ Contract of runs, one interface per kind of caller.
 - Content of model calls (`ModelCallUsage.Content`) is stored as bytes and never read or validated on the way: no event, log or trace may hold it.
 - `RunCompleted`, `RunFailed` and `DefectsFound` carry the agent role and the number of attempts; both are null in an event of an older release.
 - The risk of a `RunResult` is optional: workers of an older release do not send it.
-- `AgentTask.prompt` is set only in a claim; `RunGrant` holds the tools, limit and rules of the run's agent version.
+- `AgentTask.prompt` is set only in a claim; `RunGrant` holds the tools, limit, rules and context limit (`contextTokens`, 0 for none, also from an older control plane) of the run's agent version.
 - A `RunGrant` holds no change content, only a `ChangeReference`. Its `token` is set by the receiver from the token it asked with, never sent by the control plane, and left out of `toString()`.
 - `ClaimedRun.report` and `RunResult.report` are null in a message of an older release. Without a `report`, the control plane makes it from `output` (`{"output": ..., "defectsFound": ...}`).
 - `CodeChange.digest()` identifies a change. Approvals name it, so never change how it is computed. `threeWay` marks an imported change that a sandbox applies with a three-way merge, and is no part of the digest. It is a `Boolean` that the record turns into `false` when it is missing, as older releases send no such field: Jackson refuses a missing primitive.

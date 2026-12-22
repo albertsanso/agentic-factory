@@ -79,6 +79,9 @@ import dev.asf.projectworkflow.api.CompiledWorkflow.Rework;
 import dev.asf.projectworkflow.api.CompiledWorkflow.Stage;
 import dev.asf.projectworkflow.api.Workflows;
 import dev.asf.agentexecution.rest.UsageController;
+import dev.asf.agentexecution.api.ContextPackLedger;
+import dev.asf.agentexecution.api.ContextPackReport;
+import dev.asf.agentexecution.client.HttpContextPackLedger;
 import dev.asf.workmanagement.api.IntentReceived;
 import dev.asf.workmanagement.api.WorkItemApi;
 import dev.asf.workmanagement.rest.WorkItemController.AnswerRequest;
@@ -626,6 +629,7 @@ class FirstSliceTest {
     private RunAccess access;
     private UsageLedger ledger;
     private ToolCallLedger toolCalls;
+    private ContextPackLedger contextPacks;
     private BudgetGuard guard;
 
     @BeforeEach
@@ -638,6 +642,7 @@ class FirstSliceTest {
         access = new HttpRunAccess(as(ServiceName.TOOL_GATEWAY));
         ledger = new HttpUsageLedger(as(ServiceName.LLM_GATEWAY));
         toolCalls = new HttpToolCallLedger(as(ServiceName.TOOL_GATEWAY));
+        contextPacks = new HttpContextPackLedger(as(ServiceName.TOOL_GATEWAY));
         guard = new HttpBudgetGuard(as(ServiceName.LLM_GATEWAY));
     }
 
@@ -689,6 +694,8 @@ class FirstSliceTest {
                 Map.entry("POST /runs/{id}/attempts/{attempt}/failed", worker),
                 Map.entry("POST /runs/{id}/attempts/{attempt}/defects-found", worker),
                 Map.entry("POST /run-grants", tools),
+                Map.entry("POST /runs/{id}/attempts/{attempt}/context-pack", tools),
+                Map.entry("GET /work-items/{id}/context-packs", transcripts),
                 Map.entry("PUT /runs/{id}/attempts/{attempt}/workspace", tools),
                 Map.entry("POST /runs/{id}/attempts/{attempt}/start", tools),
                 Map.entry("PUT /runs/{id}/model-calls/{callId}", model),
@@ -1147,8 +1154,9 @@ class FirstSliceTest {
         assertThat(access.find(first.token()).orElseThrow())
                 .isEqualTo(new RunGrant(
                         first.runId(), 1, "coder", "demo", null, false,
-                        List.of("read_file", "write_file", "edit_file", "run_command"), 500, List.of())
-                        .withToken(first.token()));
+                        List.of("read_file", "write_file", "edit_file", "run_command"), 500, List.of(),
+                        // Of the version of the run: the shipped one asks for a context pack.
+                        8_000, first.token()));
 
         Thread.sleep(LEASE);
         assertThat(access.find(first.token())).isEmpty();
@@ -1906,6 +1914,87 @@ class FirstSliceTest {
         awaitStatus(dying, "BLOCKED");
     }
 
+    private static ContextPackReport pack(ClaimedRun run, String commit, String reason) {
+        var parts = reason != null
+                ? List.<ContextPackReport.Part>of()
+                : List.of(
+                        new ContextPackReport.Part(
+                                "AGENTS.md", 1, 42, "ab".repeat(32), ContextPackReport.Inclusion.CUT),
+                        new ContextPackReport.Part(
+                                "(map)", 3, 7, "cd".repeat(32), ContextPackReport.Inclusion.INCLUDED),
+                        new ContextPackReport.Part(
+                                "docs/adr/1.md", 4, 9, "ef".repeat(32), ContextPackReport.Inclusion.LEFT_OUT));
+        return new ContextPackReport(run.runId(), run.attempt(), commit, reason == null ? 120 : 0, parts, reason);
+    }
+
+    private JsonNode contextPacksOf(String token, UUID workItem) {
+        return JsonMapper.shared().readTree(
+                reply(asUser(token).get().uri("/work-items/{id}/context-packs", workItem)).body()).get("attempts");
+    }
+
+    @Test
+    void recordsTheContextOfEachAttemptOnceAndWithoutContent() {
+        var id = submit("Know the repository");
+        var first = claim(id);
+
+        assertThat(contextPacks.record(pack(first, "abc123", null))).isTrue();
+        // The answer was lost and the pack asked for again.
+        assertThat(contextPacks.record(pack(first, "other", "later"))).isTrue();
+        awaitLeaseExpiry();
+        var second = claim(id);
+        assertThat(contextPacks.record(pack(first, "abc123", null))).as("the attempt has ended").isFalse();
+        assertThat(contextPacks.record(pack(second, null, "reading the repository took too long"))).isTrue();
+
+        for (var token : List.of(operatorToken, auditorToken)) {
+            var attempts = contextPacksOf(token, id);
+            assertThat(attempts).hasSize(2);
+            var one = attempts.get(0);
+            assertThat(one.get("runId").asString()).isEqualTo(first.runId().value().toString());
+            assertThat(one.get("agentRole").asString()).isEqualTo("coder");
+            assertThat(one.get("stage").asString()).isEqualTo("implement");
+            assertThat(one.get("attempt").asInt()).isEqualTo(1);
+            assertThat(one.get("commit").asString()).isEqualTo("abc123");
+            assertThat(one.get("estimatedTokens").asInt()).isEqualTo(120);
+            assertThat(one.get("reason").isNull()).isTrue();
+            assertThat(one.get("parts")).hasSize(3);
+            assertThat(one.get("parts").get(0).get("path").asString()).isEqualTo("AGENTS.md");
+            assertThat(one.get("parts").get(0).get("rank").asInt()).isEqualTo(1);
+            assertThat(one.get("parts").get(0).get("size").asInt()).isEqualTo(42);
+            assertThat(one.get("parts").get(0).get("sha256").asString()).isEqualTo("ab".repeat(32));
+            assertThat(one.get("parts").get(0).get("inclusion").asString()).isEqualTo("CUT");
+            var two = attempts.get(1);
+            assertThat(two.get("attempt").asInt()).isEqualTo(2);
+            assertThat(two.get("commit").isNull()).isTrue();
+            assertThat(two.get("reason").asString()).contains("too long");
+            assertThat(two.get("parts")).isEmpty();
+        }
+        assertThat(reply(asUser(requesterToken).get().uri("/work-items/{id}/context-packs", id)).status())
+                .isEqualTo(403);
+        assertThat(reply(as(ServiceName.TOOL_GATEWAY).get().uri("/work-items/{id}/context-packs", id)).status())
+                .isEqualTo(403);
+        assertThat(jdbc.sql("""
+                        select column_name from information_schema.columns
+                        where table_schema = 'agent_execution' and table_name = 'context_pack'""")
+                        .query(String.class)
+                        .list())
+                .containsExactlyInAnyOrder(
+                        "run_id", "attempt", "base_commit", "estimated_tokens", "parts", "reason", "recorded_at");
+
+        // The record outlives the transcripts.
+        ledger.record(withContent(second, UUID.randomUUID(), Instant.now(), 2, 0, null, "{\"turns\":[]}"));
+        http.post().uri("/work-items/{id}/cancel", id).retrieve().toBodilessEntity();
+        await().atMost(Duration.ofSeconds(20)).until(() -> jdbc.sql(
+                                "select count(*) from agent_execution.ended_work_item where work_item_id = ?")
+                        .param(id)
+                        .query(Long.class)
+                        .single()
+                == 1);
+        setEnd(id, Duration.ofDays(91));
+        commands.push(new DeleteExpiredTranscriptsCommand());
+        assertThat(storedContent(second)).isZero();
+        assertThat(contextPacksOf(operatorToken, id)).hasSize(2);
+    }
+
     @Test
     void recordsACallThatWasNeverFinishedAsUnknownOnce() {
         var id = submit("Lose a tool gateway");
@@ -2077,15 +2166,15 @@ class FirstSliceTest {
                     "models": ["claude-opus-5-5"]
                   },
                   "agents": [
-                    {"role": "coder", "version": "1.1.0"},
-                    {"role": "tester", "version": "1.1.0"}
+                    {"role": "coder", "version": "1.2.0"},
+                    {"role": "tester", "version": "1.2.0"}
                   ],
                   "runs": [
                     {
                       "runId": "5f0c6a7e-2b1d-4c53-9a0e-3d2f8b6c1a90",
                       "stage": "implement",
                       "agentRole": "coder",
-                      "agentVersion": "1.1.0",
+                      "agentVersion": "1.2.0",
                       "status": "SUCCEEDED",
                       "attempts": 1,
                       "calls": 1,
@@ -2101,7 +2190,7 @@ class FirstSliceTest {
                       "runId": "c7a4d1e2-8f63-4b0a-b5d9-1e6a2c4f7b38",
                       "stage": "test",
                       "agentRole": "tester",
-                      "agentVersion": "1.1.0",
+                      "agentVersion": "1.2.0",
                       "status": "RUNNING",
                       "attempts": 1,
                       "calls": 1,
@@ -2129,15 +2218,15 @@ class FirstSliceTest {
         var first = claim(before);
         assertThat(first.task().prompt()).contains("You are the Coder agent");
         var newer = new DeclaredAgent(
-                "agents/coder/1.2.0",
+                "agents/coder/1.3.0",
                 "coder",
-                "1.2.0",
+                "1.3.0",
                 Map.of("model", "claude-opus-5", "tools", List.of("read_file")),
                 "You code better.",
-                "1.2.0");
+                "1.3.0");
         assertThat(commands.push(new PublishAgentVersionsCommand(List.of(newer))).isSuccess())
                 .isTrue();
-        agents.newest = new AgentVersionNumber(1, 2, 0);
+        agents.newest = new AgentVersionNumber(1, 3, 0);
         try {
             runs.finish(first.runId(), first.attempt(), new RunResult.Succeeded("", ""));
             var tester = claim(before);
@@ -2147,11 +2236,11 @@ class FirstSliceTest {
             assertThat(again.task().prompt()).contains("You are the Coder agent");
             assertThat(usage(before).agents())
                     .containsExactly(
-                            new UsageController.Agent("coder", "1.1.0"),
-                            new UsageController.Agent("tester", "1.1.0"));
+                            new UsageController.Agent("coder", "1.2.0"),
+                            new UsageController.Agent("tester", "1.2.0"));
             assertThat(usage(before).runs())
                     .extracting(UsageController.Run::agentVersion)
-                    .containsOnly("1.1.0");
+                    .containsOnly("1.2.0");
             assertThat(guard.check(again.runId()).orElseThrow().model()).isEqualTo("claude-opus-5-5");
             runs.finish(again.runId(), again.attempt(), new RunResult.Failed("Enough"));
             awaitStatus(before, "BLOCKED");
@@ -2160,7 +2249,7 @@ class FirstSliceTest {
             var claimed = claim(after);
 
             assertThat(claimed.task().prompt()).isEqualTo("You code better.");
-            assertThat(usage(after).agents()).containsExactly(new UsageController.Agent("coder", "1.2.0"));
+            assertThat(usage(after).agents()).containsExactly(new UsageController.Agent("coder", "1.3.0"));
             assertThat(guard.check(claimed.runId()).orElseThrow().model()).isEqualTo("claude-opus-5");
             runs.finish(claimed.runId(), claimed.attempt(), new RunResult.Failed("Enough"));
             awaitStatus(after, "BLOCKED");

@@ -1,6 +1,6 @@
 # asf-tool-gateway
 
-The only way an agent can act: an MCP server that offers tools, checked against the agent version of the run, limited, run at most once per call ID, recorded, and with their output marked as untrusted.
+The only way an agent can act: an MCP server that offers tools, checked against the agent version of the run, limited, run at most once per call ID, recorded, and with their output marked as untrusted. It also builds the context pack that a run starts with.
 
 ## Submodules
 
@@ -17,6 +17,8 @@ The only way an agent can act: an MCP server that offers tools, checked against 
 The grant of a run names the change set it starts from and holds none of it; `Workspace` fetches the content once, when the first tool call opens the sandbox.
 
 Request path: MCP request with a run token → `McpEndpoint` → `ToolGateway` (tools and argument rules of the run's grant, `ToolCallLedger.admit`) → `SandboxTools` → execution service → `ToolCallLedger.finish`. The requests that left the sandbox through its egress proxy while a tool ran (`CommandResult.egress`) travel in the `ToolResult` to the report of that call; the agent never sees them.
+
+Context pack: MCP prompt `context-pack` (argument `task`) → `McpEndpoint` → `BuildContextPackCommand` → `RunSources` (`SandboxRunSources`, on the Git objects of `HEAD`) → `ContextSelection` and `ContextPacker` → `ContextPackLedger` → the pack. It is no tool: it is in no allow-list and counts as no call.
 
 The gateway is stateless: the state of tool calls is in the control plane (`asf-agent-execution`), which also publishes `ToolInvoked`. So it has no `-persistence` module; its `-api` holds only the names of the tools.
 

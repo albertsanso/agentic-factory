@@ -7,7 +7,8 @@ import java.util.List;
 
 /**
  * What a run token stands for. {@code start} names the changes of the earlier stages, or is null; it holds none
- * of their content. {@code tools}, {@code callLimit} and {@code rules} are those of the agent version of the run.
+ * of their content. {@code tools}, {@code callLimit} and {@code rules} are those of the agent version of the run,
+ * as is {@code contextTokens}.
  */
 public record TokenGrant(
         RunId runId,
@@ -18,4 +19,5 @@ public record TokenGrant(
         boolean workspaceOpened,
         List<String> tools,
         int callLimit,
-        List<AgentRule> rules) {}
+        List<AgentRule> rules,
+        int contextTokens) {}

@@ -48,6 +48,7 @@ public class FindTokenGrantQueryHandler extends DomainQueryHandler<FindTokenGran
                 run.workspaceOpened(),
                 agent.tools(),
                 agent.callLimit(),
-                agent.rules());
+                agent.rules(),
+                agent.contextTokens());
     }
 }

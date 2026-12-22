@@ -25,6 +25,7 @@ class AgentVersionToAgentVersionJPAMapper implements Function<AgentVersion, Agen
                 new AgentSettings(version.tools(), version.callLimit(), version.rules(), version.produces()));
         row.contentHash = version.contentHash();
         row.changes = version.changes().name();
+        row.contextTokens = version.contextTokens();
         return row;
     }
 }

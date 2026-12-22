@@ -11,6 +11,7 @@ HTTP side of the run interfaces, plus the patch download and the usage report.
 - `UsageController`: `GET /work-items/{id}/usage`, which also shows the agent versions of the work item and of each run
 - `TranscriptController`: `GET /runs/{runId}/transcript`, for operators and auditors only (rule in `SecurityConfiguration`); it records the read (`TranscriptRead`) before it returns content, and fails without content if that cannot be recorded; an unknown run is 404 and records nothing
 - `ChangesController`: `GET /work-items/{id}/changes`, the raw patch as `text/x-diff`, with `X-Base-Commit` and `X-Change-Digest`; change delivery pushes this same change
+- `ContextPackController`: `POST /runs/{id}/attempts/{attempt}/context-pack` (tool gateway; 409 if the claim has ended), `GET /work-items/{id}/context-packs` (operators and auditors)
 - `Contract`: translates answers to the types in `api`
 
 ## Rules

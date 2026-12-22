@@ -57,6 +57,8 @@ final class Contract {
                 grant.callLimit(),
                 grant.rules().stream()
                         .map(rule -> new ToolRule(rule.tool(), rule.argument(), rule.deny()))
-                        .toList());
+                        .toList(),
+                grant.contextTokens(),
+                null);
     }
 }

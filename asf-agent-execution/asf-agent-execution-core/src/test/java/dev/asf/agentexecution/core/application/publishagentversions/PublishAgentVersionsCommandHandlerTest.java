@@ -98,6 +98,44 @@ class PublishAgentVersionsCommandHandlerTest {
     }
 
     @Test
+    void readsTheContextLimitWhichIsNoneWhenAbsent() {
+        var context = new LinkedHashMap<>(SETTINGS);
+        context.put("context", Map.of("tokens", 1_000));
+        var largest = new LinkedHashMap<>(SETTINGS);
+        largest.put("context", Map.of("tokens", 50_000));
+
+        publish(agent("coder", "1.0.0", SETTINGS), agent("reviewer", "1.0.0", context),
+                agent("tester", "1.0.0", largest));
+
+        assertEquals(
+                List.of(0, 1_000, 50_000),
+                published.stream().map(AgentVersion::contextTokens).toList());
+    }
+
+    @Test
+    void refusesAContextLimitOutOfRangeAndNamesTheFolder() {
+        for (Object context : List.<Object>of(
+                Map.of("tokens", 999),
+                Map.of("tokens", 50_001),
+                Map.of("tokens", 0),
+                Map.of("tokens", 2_000.5),
+                Map.of("tokens", "8000"),
+                Map.of(),
+                Map.of("tokens", 8_000, "files", 3),
+                8_000)) {
+            var settings = new LinkedHashMap<String, Object>(SETTINGS);
+            settings.put("context", context);
+
+            var response = publish(agent("coder", "1.0.0", SETTINGS), agent("reviewer", "1.0.0", settings));
+
+            assertFalse(response.isSuccess(), context.toString());
+            assertTrue(response.getResponse().toString().startsWith("agents/reviewer/1.0.0: "),
+                    response.getResponse().toString());
+            assertTrue(published.isEmpty());
+        }
+    }
+
+    @Test
     void readsTheTypeAVersionProduces() {
         var settings = new LinkedHashMap<>(SETTINGS);
         settings.put("produces", Map.of("type", "report", "version", "2.0.0"));

@@ -192,3 +192,38 @@ All invariants held, including the one on sandboxes. The sequence of faults is t
 
 The [recovery workflow](../.github/workflows/recovery.yml) runs the whole build and `RecoveryIT`, with 100 intents, on Docker every night. Its [first run](https://github.com/albertsanso/agentic-factory/actions/runs/49147705668), started by hand on 2026-12-13 on commit `cb8db48`, passed in 8 minutes 39 seconds.
 
+
+## Comparing two agent versions
+
+To see whether a new version of an agent does better than the one before it, such as one with a [context pack](../README.md#context-packs) against one without, run the same intents with both and compare what each run cost. This measures how much an agent spends to find its way, not whether its change is good: read the patches and reports for that.
+
+**Set up.**
+
+1. Take a repository and three intents whose changes you can judge, and note the commit. Both sides start from that commit: reset the branch in between if pull requests of the first side were merged.
+2. A version is chosen by what is on disk when a work item first runs a role ([agents](../README.md#agents)). For the side without a pack, copy `config/agents` elsewhere, remove the folders of the newer versions from the copy, and start the control plane with `ASF_AGENTS_DIR` set to it. A version that was published stays published, so this does not change it. For the other side, restart without the variable.
+3. Submit the intents. Note the work item of each.
+
+**Measure**, for each run of each work item. [`GET /work-items/<id>/usage`](../README.md#usage-and-cost) lists the runs with their `runId`, `agentRole`, `agentVersion`, totals and cost. Then, as an operator or auditor, fetch the [transcript](../README.md#transcripts) of the run, and the input tokens of each of its model calls from the database, within the 90 days that transcripts are kept:
+
+```bash
+curl -sf -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/runs/$RUN/transcript > transcript.json
+```
+
+```bash
+podman exec asf-db psql -U asf -d asf -At -F ' ' -c "select c.id, sum(u.input_tokens + u.cache_write_5m_tokens + u.cache_write_1h_tokens + u.cache_read_tokens) from agent_execution.model_call c join agent_execution.model_usage u on u.call_id = c.id where c.run_id = '$RUN' group by c.id" > tokens.tsv
+```
+
+```bash
+python3 scripts/measure-run.py transcript.json tokens.tsv
+```
+
+The script prints, for each attempt, the model calls, tool calls and input tokens in all, and up to the call that asks for the first `write_file` or `edit_file`, with the tool calls before it. Input tokens count what came from the cache too. A command can also change files (`run_command`): where a run did that before its first edit, count by hand from the transcript. A run without an edit has no second line. The script stops if an entry has no content or a call has no tokens, so that a gap is not taken for a saving.
+
+**Compare.**
+
+| Agent | Figures |
+| --- | --- |
+| Coder, Tester | tool calls and input tokens before the first edit |
+| Reviewer, Security | tool calls and input tokens in all |
+
+Keep cost and the rounds of rework beside them, from the usage of the work item: a cheaper search that leads to more rounds is no gain. Compare attempts that ended the same way, and note where a side needed more than one. One run of three intents is an observation, as models do not repeat themselves.

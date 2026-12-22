@@ -163,7 +163,12 @@ public class Agent {
         var specs = tools.tools();
         var outputSchema = report == null ? OUTPUT_SCHEMA : outputSchema(report);
         var conversation = new ArrayList<Turn>();
-        conversation.add(Turn.user(prompt(run)));
+        // Asked once, before the first model call: the gateway reads the repository as the run finds it. Unlike
+        // the opening of the tools, a failure is not waited out: the sandbox may exist by now, and a lost one must
+        // not be replaced.
+        var pack = tools.contextPack(run.task().instructions()).orElse(null);
+        var first = prompt(run, pack);
+        conversation.add(Turn.user(first));
         int unusable = 0;
         String problem = null;
         int withoutCompaction = 0;
@@ -199,7 +204,7 @@ public class Agent {
                 // The turns stay in the conversation: the gateway needs every one of them.
                 case COMPACTED -> {
                     conversation.add(Turn.assistant(completion.turn()));
-                    conversation.add(Turn.user(prompt(run)));
+                    conversation.add(Turn.user(first));
                     continue;
                 }
                 case NOT_COMPACTED -> {
@@ -251,8 +256,12 @@ public class Agent {
         }
     }
 
-    private static String prompt(ClaimedRun run) {
+    /** {@code pack} comes marked by the gateway as content of the repository, and is null if there is none. */
+    private static String prompt(ClaimedRun run, String pack) {
         var text = new StringBuilder("<task>\n").append(run.task().instructions()).append("\n</task>\n");
+        if (pack != null) {
+            text.append('\n').append(pack).append('\n');
+        }
         for (var previous : run.previous()) {
             text.append("\n<previous_stage name=\"%s\" agent=\"%s\"%s>\n"
                             .formatted(
