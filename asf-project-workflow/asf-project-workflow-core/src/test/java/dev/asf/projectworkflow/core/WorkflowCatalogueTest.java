@@ -17,7 +17,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class WorkflowCatalogueTest {
 
-    private static final Set<String> ROLES = Set.of("coder", "tester");
+    private static final Set<String> ROLES = Set.of("coder", "tester", "reviewer");
+    private static final Set<String> KEEPING = Set.of("coder", "tester");
     private static final Stage IMPLEMENT = new Stage("implement", "coder");
 
     @Test
@@ -163,6 +164,66 @@ class WorkflowCatalogueTest {
         assertEquals("No file in the-directory defines the workflow 'simple'", refused.getMessage());
     }
 
+    @Test
+    void refusesAReviewWithSomethingToReturnToCriteriaOrAGate() {
+        var first = new Stage("first", "reviewer");
+        var invalid = java.util.Map.of(
+                "rework", new Stage("security", "reviewer", new Rework("first", 3)),
+                "gate", new Stage("security", "reviewer", null, gate("first", Map.of("code-owner", new RiskTier(2)))),
+                "exit", new Stage("security", "reviewer", null, null, new Exit(List.of(), "high", null)));
+        invalid.forEach((setting, stage) -> assertRefused(
+                review("review", first, stage), "b.yaml", "Stage 'security'", setting.equals("exit") ? "cannot have" : setting));
+    }
+
+    @Test
+    void refusesAReviewWithAnAgentThatKeepsItsChanges() {
+        assertRefused(review("review", new Stage("review", "coder")),
+                "b.yaml", "Stage 'review'", "'coder'", "keeps its changes");
+    }
+
+    @Test
+    void refusesAnUnknownResult() {
+        assertRefused(
+                new DeclaredWorkflow("b.yaml", "simple", "1.0.0", List.of(IMPLEMENT), "comment"),
+                "b.yaml", "'result'", "'comment'");
+    }
+
+    @Test
+    void startsReviewsWithTheHighestVersionOfTheirOwnWorkflow() {
+        var catalogue = catalogue(
+                file("1.0.0", IMPLEMENT),
+                review("review", new Stage("review", "reviewer")),
+                new DeclaredWorkflow(
+                        "c.yaml", "review", "1.1.0", List.of(new Stage("review", "reviewer")), "review"));
+
+        assertEquals(new WorkflowRef("simple", "1.0.0"), catalogue.current());
+        assertEquals(new WorkflowRef("review", "1.1.0"), catalogue.currentReview().orElseThrow());
+    }
+
+    @Test
+    void hasNoWorkflowForReviewsWithoutAFile() {
+        assertTrue(catalogue(file("1.0.0", IMPLEMENT)).currentReview().isEmpty());
+    }
+
+    @Test
+    void refusesAWorkflowOfTheWrongKind() {
+        var changing = new DeclaredWorkflow("b.yaml", "review", "1.0.0", List.of(IMPLEMENT));
+        var refused = assertThrows(
+                InvalidWorkflowException.class, () -> catalogue(file("1.0.0", IMPLEMENT), changing));
+        assertTrue(refused.getMessage().contains("'review'")
+                && refused.getMessage().contains("ASF_REVIEW_WORKFLOW"), refused.getMessage());
+
+        var reviewing = new DeclaredWorkflow(
+                "a.yaml", "simple", "1.0.0", List.of(new Stage("review", "reviewer")), "review");
+        refused = assertThrows(InvalidWorkflowException.class, () -> catalogue(reviewing));
+        assertTrue(refused.getMessage().contains("'simple'")
+                && refused.getMessage().contains("ASF_WORKFLOW"), refused.getMessage());
+    }
+
+    private static DeclaredWorkflow review(String name, Stage... stages) {
+        return new DeclaredWorkflow("b.yaml", name, "1.0.0", List.of(stages), "review");
+    }
+
     private static void assertRefused(DeclaredWorkflow declared, String... parts) {
         var refused = assertThrows(InvalidWorkflowException.class, () -> catalogue(declared));
         assertTrue(
@@ -175,6 +236,6 @@ class WorkflowCatalogueTest {
     }
 
     private static WorkflowCatalogue catalogue(DeclaredWorkflow... declared) {
-        return new WorkflowCatalogue(List.of(declared), ROLES, "simple", "the-directory");
+        return new WorkflowCatalogue(List.of(declared), ROLES, KEEPING, "simple", "review", "the-directory");
     }
 }

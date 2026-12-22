@@ -65,6 +65,17 @@ public class AgentCatalogue {
                 .max(AgentVersionNumber::compareTo);
     }
 
+    /** The roles whose highest version collects what the agent changes in its sandbox. */
+    public Set<String> rolesThatKeepChanges() {
+        return roles().stream()
+                .filter(role -> versions.stream()
+                        .filter(version -> version.role().equals(role))
+                        .max(java.util.Comparator.comparing(AgentVersion::number))
+                        .orElseThrow()
+                        .changes() == ChangePolicy.COLLECT)
+                .collect(Collectors.toUnmodifiableSet());
+    }
+
     private static AgentVersion version(DeclaredAgent agent) {
         try {
             if (!ROLE.matcher(agent.role()).matches()) {

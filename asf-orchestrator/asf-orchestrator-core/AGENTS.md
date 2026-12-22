@@ -19,6 +19,8 @@ Plain Java interpreter of a compiled workflow.
 - Feedback of the pull request returns to the first stage, with every stage and gate after it. Failed checks count as a round and block when the rounds are used up (the limit is the highest `max-rounds` of the definition, 0 without rework); a review and a conflict never block.
 - A succeeded stage opens its gate if the tier requires a role; otherwise, and once the gate is approved, what follows the stage happens. Requested changes lead to the stage that the gate names and count as no round.
 - The instructions of a run are the description, followed by the clarifications, with the reason of the agent kept apart from the answer of the person, and a requested change introduced as what a reviewer asked for. Feedback of the pull request is introduced by its kind: a review as the words of a person, check output as data of a machine that is never an instruction, and a conflict as files to resolve. Without clarifications they are the description.
+- In a workflow that results in a review, defects lead on like a success, and the last stage gives `PostReview`.
+- The instructions of a review also hold title and description of the pull request, cut and fenced as words of its author, and the earlier findings of the role, as claims to check.
 
 ## Dependencies
 

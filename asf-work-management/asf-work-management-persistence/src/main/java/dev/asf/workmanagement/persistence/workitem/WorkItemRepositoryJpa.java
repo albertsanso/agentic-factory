@@ -5,6 +5,7 @@ import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.platform.messaging.Outbox;
 import dev.asf.workmanagement.api.DeliveryRequested;
 import dev.asf.workmanagement.api.IntentReceived;
+import dev.asf.workmanagement.api.ReviewRequested;
 import dev.asf.workmanagement.api.ReworkRoundStarted;
 import dev.asf.workmanagement.api.StageRequested;
 import dev.asf.workmanagement.api.WorkItemActionTaken;
@@ -13,6 +14,7 @@ import dev.asf.workmanagement.api.WorkItemCancelled;
 import dev.asf.workmanagement.api.WorkItemDone;
 import dev.asf.workmanagement.core.domain.event.DeliveryRequestedEvent;
 import dev.asf.workmanagement.core.domain.event.IntentReceivedEvent;
+import dev.asf.workmanagement.core.domain.event.ReviewRequestedEvent;
 import dev.asf.workmanagement.core.domain.event.ReworkRoundStartedEvent;
 import dev.asf.workmanagement.core.domain.event.StageRequestedEvent;
 import dev.asf.workmanagement.core.domain.event.WorkItemActionTakenEvent;
@@ -65,6 +67,13 @@ public class WorkItemRepositoryJpa implements WorkItemRepository {
     }
 
     @Override
+    @Transactional
+    public void create(Intent intent, WorkItem workItem, Runnable alongside) {
+        create(intent, workItem);
+        alongside.run();
+    }
+
+    @Override
     public Optional<WorkItem> find(WorkItemId id) {
         return workItems.findById(id.value()).map(toDomain);
     }
@@ -95,6 +104,8 @@ public class WorkItemRepositoryJpa implements WorkItemRepository {
     private static DomainEvent published(Event event) {
         return switch (event) {
             case IntentReceivedEvent e -> new IntentReceived(e.workItemId(), e.requester());
+            case ReviewRequestedEvent e -> new ReviewRequested(
+                    e.workItemId(), e.requester(), e.repository(), e.pullRequest());
             case WorkItemActionTakenEvent e -> new WorkItemActionTaken(e.workItemId(), e.action().name(), e.actor());
             case StageRequestedEvent e -> new StageRequested(e.workItemId(), e.stage(), e.runId());
             case DeliveryRequestedEvent e -> new DeliveryRequested(e.workItemId(), e.runId());

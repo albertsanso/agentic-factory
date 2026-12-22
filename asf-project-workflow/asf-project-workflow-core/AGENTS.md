@@ -17,6 +17,7 @@ Workflow definitions: what makes one valid, and which versions are published.
 - A setting that is not supported must be refused, never ignored.
 - Does not depend on `asf-project-workflow-api`; the adapter translates.
 - A new handler must be registered in `BusConfiguration` (`asf-control-plane-runtime`).
+- A definition has a `result` (`change`, the default, or `review`). A review has no `rework`, `exit` or `gate`, and no agent that keeps its changes. The catalogue also picks the current workflow for reviews, if a file defines it, and refuses a workflow of the wrong kind.
 
 ## Dependencies
 

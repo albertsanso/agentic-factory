@@ -33,6 +33,26 @@ public interface SourceHost {
     /** The commits of the pull request, oldest first. */
     List<Commit> commits(Credential credential, String repository, int number);
 
+    /** The login under which the factory itself appears on the platform. */
+    String ownLogin();
+
+    /**
+     * Posts one review that only comments: it neither approves nor requests changes. {@code commit} is the one the
+     * comments are on. Returns the address of the review.
+     *
+     * @throws dev.asf.changedelivery.core.LinesRefused if the platform refuses the review with its comments
+     */
+    String postReview(
+            Credential credential,
+            String repository,
+            int number,
+            String commit,
+            String body,
+            List<LineComment> comments);
+
+    /** A comment on a line of the file as the pull request leaves it. */
+    record LineComment(String path, int line, String body) {}
+
     /** The reviews of the pull request, oldest first, each with its comments. */
     List<Review> reviews(Credential credential, String repository, int number);
 
@@ -57,6 +77,8 @@ public interface SourceHost {
      * {@code mergeableState} is the platform's own word ({@code dirty} for a conflict with the base branch,
      * {@code unknown} while it computes). {@code mergeCommit} is set only for a merged pull request, and
      * {@code mergedBy} is the login of the account that merged it, null if the platform names none.
+     * {@code headRepository} is the {@code owner/name} of the repository that holds its branch, null if that one is
+     * gone. {@code author}, {@code title} and {@code body} are what the person who opened it wrote.
      */
     record PullRequestState(
             boolean open,
@@ -65,12 +87,35 @@ public interface SourceHost {
             String head,
             String baseBranch,
             String mergeableState,
-            String mergedBy) {}
+            String mergedBy,
+            String headRepository,
+            String author,
+            String title,
+            String body,
+            String url) {
+
+        /** A pull request of which only its state matters. */
+        public PullRequestState(
+                boolean open,
+                boolean merged,
+                String mergeCommit,
+                String head,
+                String baseBranch,
+                String mergeableState,
+                String mergedBy) {
+            this(open, merged, mergeCommit, head, baseBranch, mergeableState, mergedBy, null, null, null, null, null);
+        }
+    }
 
     /** A login is null when the platform could not link the address of the commit to an account. */
     record Commit(String sha, String authorLogin, String authorName, String committerLogin, String committerName) {}
 
-    record Review(long id, String login, String state, String body, List<ReviewComment> comments) {}
+    record Review(long id, String login, String state, String body, List<ReviewComment> comments, String url) {
+
+        public Review(long id, String login, String state, String body, List<ReviewComment> comments) {
+            this(id, login, state, body, comments, null);
+        }
+    }
 
     record ReviewComment(String path, Integer line, String body) {}
 

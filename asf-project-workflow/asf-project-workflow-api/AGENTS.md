@@ -6,6 +6,7 @@ Contract of the workflow definitions.
 
 - `CompiledWorkflow`: name, version and ordered `Stage`s (id, agent role, optional `Rework`: the earlier stage that defects lead back to, and the most rounds; optional `Gate`: the stage that requested changes return to, and the lowest risk tier at which each approver role is required), ready to interpret
 - `Workflows`: the version that new work starts with, and any published version by its `WorkflowRef`
+- `CompiledWorkflow.Result`; `Workflows.currentReview`, empty if reviews are not available
 
 ## Rules
 

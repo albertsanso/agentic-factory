@@ -67,6 +67,42 @@ public final class ArtifactContents {
         return text.toString();
     }
 
+    /** A report taken apart; content that is no report of this shape gives its text alone. */
+    public static ReportDetails agentReport(String stage, String agentRole, byte[] content) {
+        var report = JSON.readTree(new String(content, StandardCharsets.UTF_8));
+        var output = report.get("output");
+        var tests = new ArrayList<String>();
+        report.path("suggestedTests").forEach(test -> {
+            if (test.isString() && !test.asString().isBlank()) {
+                tests.add(test.asString());
+            }
+        });
+        var earlier = new ArrayList<ReportDetails.EarlierFinding>();
+        report.path("earlierFindings").forEach(entry -> {
+            if (entry.path("id").isInt()) {
+                earlier.add(new ReportDetails.EarlierFinding(
+                        entry.path("id").asInt(),
+                        "fixed".equals(entry.path("state").asString("")),
+                        entry.path("reason").asString("")));
+            }
+        });
+        return new ReportDetails(
+                stage,
+                agentRole,
+                output != null && output.isString() ? output.asString() : report.toString(),
+                findings(report).stream()
+                        .map(finding -> new ReportDetails.Finding(
+                                finding.path("severity").asString(""),
+                                finding.path("category").asString(""),
+                                finding.path("path").asString(""),
+                                finding.path("line").asInt(0),
+                                finding.path("problem").asString(""),
+                                finding.path("consequence").asString("")))
+                        .toList(),
+                tests,
+                earlier);
+    }
+
     /**
      * What the schema of a report cannot say about its findings, as the model's output format has no limits of numbers
      * or lengths.

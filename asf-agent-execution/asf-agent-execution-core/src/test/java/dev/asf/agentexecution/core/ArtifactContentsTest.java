@@ -72,6 +72,13 @@ class ArtifactContentsTest {
     }
 
     @Test
+    void readsBothOlderReportVersionsAsBeforeAndTheFindingsOfAReview() {
+        // The fields that version 3.0.0 added are not part of the text.
+        assertEquals("# Done", text("{\"output\":\"# Done\",\"defectsFound\":false,\"findings\":[],"
+                + "\"suggestedTests\":[\"a test\"],\"earlierFindings\":[{\"id\":1,\"state\":\"open\",\"reason\":\"r\"}]}"));
+    }
+
+    @Test
     void refusesALineBelowZeroAndAFindingWithoutAProblem() {
         var finding = "{\"findings\":[{\"severity\":\"low\",\"line\":%d,\"problem\":\"%s\"}]}";
 

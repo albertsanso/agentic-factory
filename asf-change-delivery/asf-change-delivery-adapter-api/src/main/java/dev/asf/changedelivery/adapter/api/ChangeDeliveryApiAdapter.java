@@ -4,6 +4,13 @@ import dev.asf.changedelivery.api.ChangeDeliveryApi;
 import dev.asf.changedelivery.api.DeliveryStatus;
 import dev.asf.changedelivery.api.FeedbackKind;
 import dev.asf.changedelivery.api.PullRequestView;
+import dev.asf.changedelivery.api.ReviewView;
+import dev.asf.changedelivery.api.Reviewability;
+import dev.asf.changedelivery.core.ReviewCheck;
+import dev.asf.changedelivery.core.ReviewDetails;
+import dev.asf.changedelivery.core.application.findreview.FindReviewQuery;
+import dev.asf.changedelivery.core.application.findreviewability.FindReviewabilityQuery;
+import dev.asf.changedelivery.core.application.openreview.OpenReviewCommand;
 import dev.asf.changedelivery.core.PullRequestDetails;
 import dev.asf.changedelivery.core.application.finddelivers.FindDeliversQuery;
 import dev.asf.changedelivery.core.application.findauthors.FindAuthorsQuery;
@@ -58,6 +65,52 @@ public class ChangeDeliveryApiAdapter implements ChangeDeliveryApi {
     public Optional<WorkItemId> findByCommit(String commit) {
         DomainQueryResponse<WorkItemId> response = queries.push(new FindByCommitQuery(commit));
         return response.isSuccess() ? Optional.of(response.getResponse()) : Optional.empty();
+    }
+
+    @Override
+    public Reviewability reviewability(String repository, int number) {
+        DomainQueryResponse<ReviewCheck> response = queries.push(new FindReviewabilityQuery(repository, number));
+        if (!response.isSuccess()) {
+            throw new IllegalStateException(String.valueOf(response.getResponse()));
+        }
+        return switch (response.getResponse()) {
+            case ReviewCheck.Reviewable(var url) -> new Reviewability.Reviewable(url);
+            case ReviewCheck.Refused(var kind, var reason) ->
+                new Reviewability.Refused(Reviewability.Kind.valueOf(kind.name()), reason);
+            case ReviewCheck.Unavailable() -> new Reviewability.Unavailable();
+        };
+    }
+
+    @Override
+    public Optional<WorkItemId> openReview(WorkItemId workItemId, String repository, int number, String url) {
+        var response = commands.push(new OpenReviewCommand(workItemId, repository, number, url));
+        if (response.isSuccess()) {
+            return Optional.empty();
+        }
+        if (response.getResponse() instanceof WorkItemId other) {
+            return Optional.of(other);
+        }
+        throw new IllegalStateException(String.valueOf(response.getResponse()));
+    }
+
+    @Override
+    public Optional<ReviewView> review(WorkItemId workItemId) {
+        DomainQueryResponse<ReviewDetails> response = queries.push(new FindReviewQuery(workItemId));
+        if (!response.isSuccess()) {
+            return Optional.empty();
+        }
+        var review = response.getResponse();
+        var imported = review.imported();
+        return Optional.of(new ReviewView(
+                review.repository(),
+                review.number(),
+                review.url(),
+                imported == null ? null : imported.title(),
+                imported == null ? null : imported.description(),
+                review.earlier().stream()
+                        .map(f -> new ReviewView.EarlierFinding(
+                                f.id(), f.agentRole(), f.severity(), f.category(), f.path(), f.line(), f.problem()))
+                        .toList()));
     }
 
     @Override

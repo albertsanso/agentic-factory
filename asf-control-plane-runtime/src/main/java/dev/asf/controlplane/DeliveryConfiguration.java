@@ -191,6 +191,22 @@ class DeliveryConfiguration {
         }
 
         @Override
+        public String ownLogin() {
+            throw none();
+        }
+
+        @Override
+        public String postReview(
+                Credential credential,
+                String repository,
+                int number,
+                String commit,
+                String body,
+                List<LineComment> comments) {
+            throw none();
+        }
+
+        @Override
         public boolean canWrite(Credential credential, String repository, String login) {
             throw none();
         }

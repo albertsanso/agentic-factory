@@ -11,6 +11,8 @@ The domain of delivery. Plain Java, no framework.
 - `application.checkpullrequest`: `CheckPullRequestCommand` and its handler, the look at a pull request
 - `application.withdrawchangeset`, `findpullrequest`, `finddelivers`, `findauthors`, `findfollowed`
 - `FeedbackText`: the text of the feedback, with its fences and limits; `Withdrawal`: closes the pull request and keeps a branch that holds commits of people; `PullRequestDescription`: title, commit message and body; `DeliveryRefused`: a failure that repeating cannot fix
+- `PullRequestReview` (states `REQUESTED`, `IMPORTED`, `POSTED`, `FAILED`, `WITHDRAWN`) with `ReviewFinding`, and the port `ReviewRepository`
+- `application.findreviewability`, `openreview`, `importpullrequest`, `findreview`; the services `ReviewPosting` and `ReviewText`, and `DiffLines` (the lines that accept a comment)
 
 ## Rules
 
@@ -24,6 +26,10 @@ The domain of delivery. Plain Java, no framework.
 - Text from the platform is data: reviews name the reviewer, logs are in fences that nothing inside can close, and all of it is cut at `ASF_FEEDBACK_MAX_CHARS`.
 - A cancel marks the set withdrawn first and then cleans up on the host; a delivery that finds it withdrawn cleans up after itself.
 - Never put a token in a message, a log or a command line.
+- A review never pushes, approves or merges: `SourceHost.postReview` has no way to say anything but `COMMENT`.
+- A finding is `FIXED` only if the agent of its role says so; new ones are numbered after the last posted review. `assess` is a function of the earlier findings and the reports, so a retry posts the same review.
+- One review of a pull request at a time: a unique partial index, not only the check. A review with the marker of the work item by the App counts as posted.
+- Text of agents in a review goes through `ReviewText.safe`: no mentions, references, closing keywords or HTML comments.
 
 ## Dependencies
 

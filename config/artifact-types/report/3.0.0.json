@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Report",
+  "description": "What an agent that reviews a pull request reports at the end of its run: its findings, the tests it suggests and what became of earlier findings.",
+  "type": "object",
+  "properties": {
+    "output": {
+      "type": "string",
+      "description": "The report, in Markdown: what was checked and what the next stage needs to know. The findings go in findings."
+    },
+    "defectsFound": {
+      "type": "boolean",
+      "description": "True if the agent found the work it checked wrong."
+    },
+    "findings": {
+      "type": "array",
+      "description": "The problems of the change, one entry each. Empty if there are none.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "severity": {
+            "type": "string",
+            "enum": ["low", "medium", "high"]
+          },
+          "category": {
+            "type": "string",
+            "description": "What kind of problem it is, in a word or two, such as correctness or security."
+          },
+          "path": {
+            "type": "string",
+            "description": "The file, relative to the repository. Empty if the finding is about no file."
+          },
+          "line": {
+            "type": "integer",
+            "description": "The line in the file as the change leaves it, or 0 for the whole file."
+          },
+          "problem": {
+            "type": "string",
+            "description": "What is wrong."
+          },
+          "consequence": {
+            "type": "string",
+            "description": "What goes wrong because of it."
+          }
+        },
+        "required": ["severity", "category", "path", "line", "problem", "consequence"],
+        "additionalProperties": false
+      }
+    },
+    "suggestedTests": {
+      "type": "array",
+      "description": "Tests that would show whether the change is right, one each, in a sentence. Empty if there are none.",
+      "items": {"type": "string"}
+    },
+    "earlierFindings": {
+      "type": "array",
+      "description": "What became of each earlier finding that the task gives, one entry for each. Empty if it gives none.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "The number that the task gives for the finding."
+          },
+          "state": {
+            "type": "string",
+            "enum": ["fixed", "open"]
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why, in a sentence."
+          }
+        },
+        "required": ["id", "state", "reason"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["output", "defectsFound", "findings", "suggestedTests", "earlierFindings"],
+  "additionalProperties": false
+}

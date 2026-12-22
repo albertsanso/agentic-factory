@@ -37,14 +37,25 @@ class WorkflowConfiguration {
     WorkflowCatalogue workflowCatalogue(
             @Value("${asf.workflows-dir}") String workflowsDir,
             @Value("${asf.workflow}") String workflow,
+            @Value("${asf.review-workflow}") String reviewWorkflow,
             AgentCatalogue agents)
             throws IOException {
         var workflows = Path.of(workflowsDir);
-        return new WorkflowCatalogue(
+        var catalogue = new WorkflowCatalogue(
                 WorkflowFiles.read(workflows),
                 agents.roles(),
+                agents.rolesThatKeepChanges(),
                 workflow,
+                reviewWorkflow,
                 workflows.toAbsolutePath().toString());
+        if (catalogue.currentReview().isEmpty()) {
+            LoggerFactory.getLogger(WorkflowConfiguration.class)
+                    .info(
+                            "Reviews of pull requests are not available: no file in {} defines the workflow '{}'",
+                            workflows.toAbsolutePath(),
+                            reviewWorkflow);
+        }
+        return catalogue;
     }
 
     /**

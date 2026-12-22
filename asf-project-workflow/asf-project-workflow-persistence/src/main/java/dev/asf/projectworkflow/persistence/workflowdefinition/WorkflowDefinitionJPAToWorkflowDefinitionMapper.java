@@ -7,6 +7,7 @@ import dev.asf.projectworkflow.core.domain.model.Gate;
 import dev.asf.projectworkflow.core.domain.model.Rework;
 import dev.asf.projectworkflow.core.domain.model.Stage;
 import dev.asf.projectworkflow.core.domain.model.WorkflowDefinition;
+import dev.asf.projectworkflow.core.domain.model.WorkflowResult;
 import java.util.function.Function;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -23,7 +24,8 @@ class WorkflowDefinitionJPAToWorkflowDefinitionMapper
                 new WorkflowRef(row.key.name(), row.key.version()),
                 IntStream.range(0, row.stages.size())
                         .mapToObj(position -> stage(row, position))
-                        .toList());
+                        .toList(),
+                WorkflowResult.of(row.result).orElseThrow());
     }
 
     private static Stage stage(WorkflowDefinitionJPA row, int position) {

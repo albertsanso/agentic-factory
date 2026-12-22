@@ -80,6 +80,15 @@ final class InMemoryChangeSets implements ChangeSetRepository {
     }
 
     @Override
+    public List<String> repositoriesWithPullRequest(int number) {
+        return rows.values().stream()
+                .filter(row -> row.number() != null && row.number() == number)
+                .map(ChangeSet::repository)
+                .distinct()
+                .toList();
+    }
+
+    @Override
     public List<WorkItemId> findFollowed() {
         return rows.values().stream().filter(ChangeSet::isFollowed).map(ChangeSet::workItemId).toList();
     }

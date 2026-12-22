@@ -38,6 +38,8 @@ public class GitHubApp {
     private final JsonMapper json;
     private final Clock clock;
 
+    private volatile String login;
+
     GitHubApp(String appId, PrivateKey key, GitHubHttp http, JsonMapper json, Clock clock) {
         this.appId = appId;
         this.key = key;
@@ -63,6 +65,25 @@ public class GitHubApp {
         } catch (GeneralSecurityException e) {
             throw new IllegalStateException("The JWT of the GitHub App cannot be signed", e);
         }
+    }
+
+    /** The login of the account under which the App acts, asked for once. */
+    String botLogin() {
+        var known = login;
+        if (known != null) {
+            return known;
+        }
+        var jwt = jwt();
+        var response = http.send("GET", "/app", jwt, null);
+        if (!response.ok()) {
+            throw http.failure(response, "read the GitHub App", jwt);
+        }
+        var slug = response.body().path("slug").asString(null);
+        if (slug == null) {
+            throw new TransientDeliveryException("GitHub answered without the name of the App");
+        }
+        login = slug + "[bot]";
+        return login;
     }
 
     /** A credential for {@code repository} ({@code owner/name}) alone. */

@@ -20,7 +20,9 @@ public record WorkItemDetails(
         WorkflowRef workflow,
         String requester,
         boolean delivering,
-        boolean inReview) {
+        boolean inReview,
+        Integer reviewNumber,
+        String reviewUrl) {
 
     public static WorkItemDetails from(WorkItem workItem, String requester) {
         return new WorkItemDetails(
@@ -35,6 +37,8 @@ public record WorkItemDetails(
                 workItem.workflow(),
                 requester,
                 workItem.delivering(),
-                workItem.inReview());
+                workItem.inReview(),
+                workItem.reviewNumber(),
+                workItem.reviewUrl());
     }
 }

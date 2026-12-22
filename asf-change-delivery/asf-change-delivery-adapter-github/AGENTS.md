@@ -18,6 +18,8 @@ Implements the ports with the REST API of GitHub, a GitHub App and the Git comma
 - 5xx, 429 and rate-limit 403 are transient; 401, 403, 404 and 422 are `DeliveryRefused`.
 - Force-push only `HEAD:refs/heads/asf/<id>`, and only for the first delivery; a round pushes without force, and a branch that moved makes the push transient, so that the round starts again from the branch. The temporary directory is always deleted.
 - Git runs on the host of the control plane: no templates, hooks or system configuration.
+- `postReview` sends the event `COMMENT` only. A 422 on a review with comments is `LinesRefused`, so that everything goes into the summary.
+- The login of the App (`GET /app`, `<slug>[bot]`) tells its reviews apart.
 
 ## Dependencies
 

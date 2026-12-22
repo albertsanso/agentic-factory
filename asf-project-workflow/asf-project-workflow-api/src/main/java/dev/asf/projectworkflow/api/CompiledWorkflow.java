@@ -7,12 +7,20 @@ import dev.asf.platform.kernel.WorkflowRef;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 /** A workflow definition after inheritance and validation, ready for the orchestrator to interpret. */
-public record CompiledWorkflow(String name, String version, List<Stage> stages) {
+public record CompiledWorkflow(String name, String version, List<Stage> stages, Result result) {
+
+    /** What work that follows a workflow ends with. */
+    public enum Result {
+        CHANGE,
+        REVIEW
+    }
 
     public CompiledWorkflow {
+        Objects.requireNonNull(result, "result must not be null");
         stages = List.copyOf(stages);
         if (stages.isEmpty()) {
             throw new IllegalArgumentException("A workflow needs at least one stage");
@@ -28,7 +36,17 @@ public record CompiledWorkflow(String name, String version, List<Stage> stages) 
                 throw new IllegalArgumentException(
                         "Stage '%s': exit criteria need a rework stage".formatted(stages.get(i).id()));
             }
+            if (result == Result.REVIEW
+                    && (stages.get(i).rework() != null || stages.get(i).gate() != null)) {
+                throw new IllegalArgumentException("Stage '%s': a review has no rework, exit criteria or gate"
+                        .formatted(stages.get(i).id()));
+            }
         }
+    }
+
+    /** A workflow that results in a change. */
+    public CompiledWorkflow(String name, String version, List<Stage> stages) {
+        this(name, version, stages, Result.CHANGE);
     }
 
     public WorkflowRef ref() {

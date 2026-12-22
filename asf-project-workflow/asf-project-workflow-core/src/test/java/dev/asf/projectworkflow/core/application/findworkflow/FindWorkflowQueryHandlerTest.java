@@ -8,6 +8,7 @@ import dev.asf.projectworkflow.core.application.findcurrentworkflow.FindCurrentW
 import dev.asf.projectworkflow.core.application.findcurrentworkflow.FindCurrentWorkflowQueryHandler;
 import dev.asf.projectworkflow.core.domain.model.Stage;
 import dev.asf.projectworkflow.core.domain.model.WorkflowDefinition;
+import dev.asf.projectworkflow.core.domain.model.WorkflowResult;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
@@ -27,15 +28,20 @@ class FindWorkflowQueryHandlerTest {
         var catalogue = new WorkflowCatalogue(
                 List.of(new DeclaredWorkflow("a.yaml", "simple", "1.0.0", present.stages())),
                 Set.of("coder"),
+                Set.of("coder"),
                 "simple",
+                "review",
                 "the-directory");
 
         var found = new FindWorkflowQueryHandler(repository).handle(new FindWorkflowQuery(removed.ref()));
         var current = new FindCurrentWorkflowQueryHandler(catalogue, repository)
-                .handle(new FindCurrentWorkflowQuery());
+                .handle(new FindCurrentWorkflowQuery(WorkflowResult.CHANGE));
 
         assertEquals(removed, found.getResponse());
         assertEquals(present, current.getResponse());
+        assertFalse(new FindCurrentWorkflowQueryHandler(catalogue, repository)
+                .handle(new FindCurrentWorkflowQuery(WorkflowResult.REVIEW))
+                .isSuccess());
     }
 
     @Test

@@ -5,8 +5,11 @@ import dev.asf.changedelivery.api.ChangeDeliveryApi;
 import dev.asf.changedelivery.api.DeliveryFailed;
 import dev.asf.changedelivery.api.PullRequestClosed;
 import dev.asf.changedelivery.api.PullRequestFeedback;
+import dev.asf.changedelivery.api.PullRequestImported;
 import dev.asf.changedelivery.api.PullRequestMerged;
 import dev.asf.changedelivery.api.PullRequestOpened;
+import dev.asf.changedelivery.api.ReviewPosted;
+import dev.asf.changedelivery.core.application.importpullrequest.ImportPullRequestCommand;
 import dev.asf.changedelivery.core.application.deliverchange.DeliverChangeCommand;
 import dev.asf.agentexecution.api.RunApi;
 import dev.asf.agentexecution.api.RunCompleted;
@@ -23,6 +26,7 @@ import dev.asf.platform.observability.Telemetry;
 import dev.asf.projectworkflow.api.Workflows;
 import dev.asf.workmanagement.api.DeliveryRequested;
 import dev.asf.workmanagement.api.IntentReceived;
+import dev.asf.workmanagement.api.ReviewRequested;
 import dev.asf.workmanagement.api.StageRequested;
 import dev.asf.workmanagement.api.WorkItemApi;
 import dev.asf.workmanagement.api.WorkItemCancelled;
@@ -58,6 +62,34 @@ class OrchestratorConfiguration {
     @Bean
     Subscription<IntentReceived> onIntentReceived(WorkflowStarter starter) {
         return new Subscription<>(IntentReceived.class, starter::on);
+    }
+
+    /**
+     * The pull request of a review is imported outside any workflow, as cloning is slow: a handler that throws is
+     * retried by the outbox with growing delays.
+     */
+    @Bean
+    Subscription<ReviewRequested> onReviewRequested(CommandBus commands, Spans spans) {
+        return new Subscription<>(ReviewRequested.class, (_, event) -> {
+            try (var span = spans.open(Telemetry.DELIVERY_SPAN)) {
+                span.set(Telemetry.WORK_ITEM_ID, event.workItemId().value().toString());
+                var response = commands.push(new ImportPullRequestCommand(event.workItemId()));
+                if (!response.isSuccess()) {
+                    span.fail();
+                    throw new IllegalStateException(String.valueOf(response.getResponse()));
+                }
+            }
+        });
+    }
+
+    @Bean
+    Subscription<PullRequestImported> onPullRequestImported(WorkflowStarter starter) {
+        return new Subscription<>(PullRequestImported.class, starter::on);
+    }
+
+    @Bean
+    Subscription<ReviewPosted> onReviewPosted(WorkflowStarter starter) {
+        return new Subscription<>(ReviewPosted.class, starter::on);
     }
 
     @Bean

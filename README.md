@@ -162,11 +162,12 @@ stages:
 - `rework` is optional. Its `stage` is an earlier stage, to which the defects that this stage finds return, at most `max-rounds` times. Without it, defects block the work item.
 - `gate` is optional and keeps the work item waiting for people after the stage has succeeded. Each entry of `approvers` names an approver role and the lowest [risk tier](#risk-tiers) at which its approval is needed; below every tier in the list the stage passes without a person. If a person asks for changes instead, the work returns to `return-to`, which is this stage or an earlier one. See [gates and approvals](#gates-and-approvals).
 - `exit` is optional and holds the stage until its criteria are met, before its gate opens: see [checks of a change](#checks-of-a-change). It needs `rework`, as unmet criteria must lead somewhere. `fail-on` is `low`, `medium` or `high`; `checks` (`secrets`, `code`, `dependencies`, `tests`) and `min-coverage` (a percentage) are optional.
+- `result` is optional, `change` or `review`, and `change` if it is left out. `review` is for [reviews of pull requests that people wrote](#review-a-pull-request-of-a-person): its stages report findings and never send work back, so none of them may have `rework`, `exit` or `gate`, and their agents must have `changes: discard`.
 - No other settings are supported. A definition that uses one, also within `gate` or `exit`, is rejected and not run without it.
 
 **A change needs a new version.** Add a file with a higher one, such as `simple-1.3.0.yaml`, and restart the control plane; the file name is only a convention. The control plane stores every version when it first sees it, and a stored version never changes: changing only comments or formatting is accepted, anything else stops the start.
 
-**New work starts with the highest version** of the workflow `simple`, or the one that `ASF_WORKFLOW` names, among the files. Versions compare by number, so 1.10.0 is higher than 1.9.0. To go back, remove the newest file and restart.
+**New work starts with the highest version** of the workflow `simple`, or the one that `ASF_WORKFLOW` names, among the files; a [review](#review-a-pull-request-of-a-person) with the highest version of `review`, or the one that `ASF_REVIEW_WORKFLOW` names. The control plane does not start if the workflow for intents results in a review, or the one for reviews in a change. Versions compare by number, so 1.10.0 is higher than 1.9.0. To go back, remove the newest file and restart.
 
 **Running work keeps its version**, also after you answer, retry or resume it, and after the file of its version is gone. `GET /work-items/{id}` shows it in `workflow`, such as `simple@1.1.0`. It cannot be moved to another version: to run it with a corrected one, cancel it and submit the intent again. You can [fetch its changes](#run) first.
 
@@ -321,7 +322,7 @@ Each artifact has a type, and each version of a type is a [JSON Schema](https://
 }
 ```
 
-The shipped types are `report` (the text of a report and whether the agent found defects; `2.0.0` adds a list of findings, each with its severity, category, file, line, problem and consequence), `check-report` (what the [checks of the factory](#checks-of-a-change) found; no agent produces it), `change-set` (the patch, byte for byte, with its base commit and whether it applies with a three-way merge) and `legacy-report`, which has no schema and holds the reports of runs from before types existed.
+The shipped types are `report` (the text of a report and whether the agent found defects; `2.0.0` adds a list of findings, each with its severity, category, file, line, problem and consequence, and `3.0.0`, for [reviews of pull requests](#review-a-pull-request-of-a-person), suggested tests and what became of earlier findings), `check-report` (what the [checks of the factory](#checks-of-a-change) found; no agent produces it), `change-set` (the patch, byte for byte, with its base commit and whether it applies with a three-way merge) and `legacy-report`, which has no schema and holds the reports of runs from before types existed.
 
 - **Content that is not JSON.** A type whose schema has the keyword `x-content-media-type`, as `change-set` `2.0.0` has with `text/x-diff`, holds the content as it is. Its schema then describes the attributes stored next to the content, which are all strings. Change sets stored as `1.0.0`, JSON that holds the patch as text, stay readable.
 - **Publish a type** by adding a file and restarting the control plane, which reads the folder (`ASF_ARTIFACT_TYPES_DIR`) before the agents, as agents name their type with [`produces`](#agents). To change a type, add a higher version and let an agent version produce it.
@@ -540,7 +541,7 @@ The run IDs are in the [usage](#usage-and-cost) of the work item. The answer has
 
 The factory keeps an append-only journal of what people did and of the milestones of work, and answers "why was this line written" from it and from the records that already exist. Only **operators and auditors** may read it; requesters, also of their own work, and the processes are refused.
 
-**What the journal holds.** One entry for each event of work items, runs, gates and pull requests (it leaves out `ToolInvoked`, which `tool_call` keeps), written in the transaction of the event. Each entry has the time, the type, the work item and run, and the named fields of the event. For people it has their name: who submitted an intent, answered, retried, cancelled, paused or resumed a work item, changed a budget, decided a gate, replayed an event and read a transcript, taken from their token, and who merged the pull request, taken from the platform (the GitHub login, marked as such in `actorSource`). It also keeps the SHA-256 of the content of each model call, and the agent version of each attempt. It never holds content: no intent, answer, comment, finding, reason, prompt, tool argument or result. An action that did not take effect, such as a refused resume or a second cancel, leaves no entry. **An action whose entry cannot be written does not happen**, and a transcript is not returned unless its read is recorded.
+**What the journal holds.** One entry for each event of work items, runs, gates and pull requests (it leaves out `ToolInvoked`, which `tool_call` keeps), written in the transaction of the event. Each entry has the time, the type, the work item and run, and the named fields of the event. For people it has their name: who submitted an intent, requested a review (with repository and pull request; a posted review is recorded with the reviewed commit and none of its findings), answered, retried, cancelled, paused or resumed a work item, changed a budget, decided a gate, replayed an event and read a transcript, taken from their token, and who merged the pull request, taken from the platform (the GitHub login, marked as such in `actorSource`). It also keeps the SHA-256 of the content of each model call, and the agent version of each attempt. It never holds content: no intent, answer, comment, finding, reason, prompt, tool argument or result. An action that did not take effect, such as a refused resume or a second cancel, leaves no entry. **An action whose entry cannot be written does not happen**, and a transcript is not returned unless its read is recorded.
 
 **Provenance.** The trail of one change, composed from the journal and from the records of each context (the runs with their agent versions, models and tool calls, the reports, the risk, the gates and who decided, and the pull request with who merged it). It holds no content. Ask by work item, or by the full SHA of a commit:
 
@@ -789,6 +790,48 @@ A review, a comment or check output may tell the agents what to do, but it is da
 ```bash
 podman exec asf-db psql -U asf -d asf -c "select count(*) from work_management.work_item where status in ('DELIVERING', 'IN_REVIEW') or in_review"
 podman exec asf-db psql -U asf -d asf -c "select count(*) from change_delivery.change_set where status in ('REVISING')"
+```
+
+## Review a pull request of a person
+
+The factory also reviews pull requests that people wrote, on a repository that is configured for [pull requests](#pull-requests). Nothing starts a review by itself: no label, no webhook, and not the opening of a pull request. A requester or operator asks:
+
+```bash
+curl -i localhost:8080/pull-request-reviews -H "Authorization: Bearer $ASF_TOKEN" -H 'Content-Type: application/json' -d '{"repository": "my-service", "pullRequest": 7}'
+```
+
+The answer is 202 with the work item, whose `pullRequest` names what it reviews. A request is checked at once, and a refused one creates nothing:
+
+| Status | When |
+| --- | --- |
+| 400 | The repository is not configured with `github`, or GitHub has no such pull request (or the App cannot read it) |
+| 409 | The pull request comes from a fork or from a repository that is gone, is closed or merged, was opened by the factory, or has a review that has not ended (the answer names its work item); or no workflow for reviews is configured |
+| 503 | GitHub does not answer: try again |
+
+**What happens.** The control plane fetches the pull request and takes its changes against the commit where its branch parted from the base branch, as of its latest commit then. Two agents look at them in a sandbox, `pull-request-reviewer` for correctness and `pull-request-security` for security. Neither can change the pull request: what they do in their sandbox is thrown away, and no token that they or their sandbox see can write to GitHub. They get the title and description, marked as the words of the author, and no comments of people. A change over `ASF_MAX_CHANGE_SIZE` blocks the work item.
+
+**What is posted.** One review that only comments: it never approves, requests changes, merges or pushes, and no person is asked before it is posted, whatever the tier. It has a comment beside the code for each new finding on a line that the diff shows, and a summary with the other findings, the [risk tier](#risk-tiers) with its reasons, suggested tests, what the agents checked and the reviewed commit. It says that agents wrote it. Mentions, issue numbers and closing keywords in it are in code spans, so that nobody is notified and nothing is closed. At most 50 comments are posted; what the limits of GitHub cut is counted in the summary and stays readable at the work item. If newer commits arrived meanwhile the review says so; if the pull request was merged or closed, nothing is posted and the work item is `CANCELLED` with that reason.
+
+**What it does not check.** The factory's own [scans](#checks-of-a-change) for secrets, unsafe code, dependencies and weakened tests do not run on a pull request: such a problem is found only if an agent notices it. The review says so. Forks are not reviewed, and nothing answers replies to a review.
+
+**What it costs.** Two agent runs, about what the last two stages of an intent cost, within the [budgets](#budgets) of the work item. The cost of one real review has not been measured yet.
+
+**Asking again.** Request the review again after new commits. The agents then get the findings that the previous posted review left open, as claims to check, and report only new ones on their lines; open ones are listed in the summary, fixed ones only counted. A finding that an agent does not mention stays open.
+
+**Looking it up.** The work item goes `RECEIVED`, `IN_PROGRESS`, `DELIVERING` (while the review is posted) and `DONE`:
+
+```bash
+curl -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/work-items/<id>/review
+```
+
+It gives the `status` (`REQUESTED`, `IMPORTED`, `POSTED`, `FAILED` with a `reason`, `WITHDRAWN`), the pull request, the reviewed `commit`, the address of the posted review and the `findings` with their `state` (`NEW`, `OPEN` or `FIXED`). For the work item of an intent the answer is 404.
+
+**When it fails.** A failure that may pass is retried by itself. One that repeating cannot fix blocks the work item: a [retry](#blocked-paused-and-unwanted-work) imports the pull request again if it was not imported, and otherwise posts the same review without running an agent. An `answer` is refused before the first stage, as no agent would read it. Posting is safe to repeat: there is one review on the pull request for a work item. Cancel a work item to stop a review; one that GitHub has accepted already stays, as GitHub does not delete submitted reviews.
+
+**Upgrade and going back.** Let the old control plane [finish its open workflows](#open-workflows), as `dbos.application.version` changes, and deploy `config/workflows/review-1.0.0.yaml`, `config/agents/pull-request-reviewer` and `pull-request-security` and `config/artifact-types/report/3.0.0.json` with the control plane; replace all five processes together. The first start adds a table and two columns and publishes the workflow, the agents and the report type. The GitHub App needs no new permission. An installation with its own `config/workflows` and no `review` workflow starts as before and refuses requests. One with its own `ASF_AGENTS_DIR` that uses the shipped workflows must add the two roles first: a workflow that names an unknown role stops the start. To go back, first let every review end or cancel it, so that this counts 0; then remove `review-1.0.0.yaml` and the two roles and replace the processes with the old release, which does not know the setting `result` of a workflow.
+
+```bash
+podman exec asf-db psql -U asf -d asf -c "select count(*) from change_delivery.pull_request_review where state not in ('POSTED', 'WITHDRAWN')"
 ```
 
 ## Run
@@ -1150,6 +1193,8 @@ podman exec asf-db psql -U asf -d asf -c "select count(*) from work_management.w
 
 To a release with authentication, create the [keys and users](#keys-and-users) first; a process does not start without what it needs. Upgrade the callers before their receivers, as an old receiver ignores the tokens: agent workers, tool gateway, LLM gateway, control plane, execution. From the upgrade of the control plane on, people and systems need their API token, and `requester` in the body of an intent is ignored. No workflow has to finish first, as the database and `dbos.application.version` stay the same. To go back, replace the processes in the opposite order: the old releases ignore tokens, keys and users, but need `requester` in the body again.
 
+To a release that reviews pull requests of people, see [reviews](#review-a-pull-request-of-a-person).
+
 To a release with the audit trail, see [audit trail](#audit-trail): replace the control plane only.
 
 To a release that retries and removes events, **the first start deletes the events that were delivered more than 30 days ago**. To keep them longer, set `ASF_OUTBOX_RETENTION`, such as `365d`, before that start. No workflow has to finish first, as `dbos.application.version` stays the same, and events that are pending are delivered at once. Going back needs no preparation: the old release ignores what was added to the database. It retries the events that were set aside, for ever, as it did before. Deleted events do not come back.
@@ -1267,7 +1312,8 @@ Every call is authenticated with [keys and API tokens](#keys-and-users), and the
 | `ASF_OUTBOX_RETENTION` | Control plane | `30d` | How long [delivered events](#events-that-could-not-be-delivered) are kept, above zero |
 | `ASF_TRANSCRIPT_RETENTION` | Control plane | `90d` | How long after its work item ended a [transcript](#transcripts) is kept, above zero |
 | `ASF_WORKFLOWS_DIR` | Control plane | `config/workflows` | [Workflow definitions](#change-the-workflow), read at startup |
-| `ASF_WORKFLOW` | Control plane | `simple` | The workflow that new work follows |
+| `ASF_WORKFLOW` | Control plane | `simple` | The workflow that intents follow |
+| `ASF_REVIEW_WORKFLOW` | Control plane | `review` | The workflow that [reviews of pull requests](#review-a-pull-request-of-a-person) follow |
 | `ASF_QUALITY_FILE` | Control plane | `config/quality.yaml` | The policy of the [checks of a change](#checks-of-a-change), read at startup |
 | `ASF_VERIFICATION_PARALLELISM` | Control plane | `2` | How many verifications run at a time |
 | `ASF_SANDBOX_SCANNER_IMAGE` | Execution | none | The [scanner image](#the-scanner-image); without it scans are rejected |

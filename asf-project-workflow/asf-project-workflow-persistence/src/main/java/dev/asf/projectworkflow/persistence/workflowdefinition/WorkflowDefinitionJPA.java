@@ -22,6 +22,8 @@ class WorkflowDefinitionJPA implements Persistable<WorkflowDefinitionKey> {
     @EmbeddedId
     WorkflowDefinitionKey key;
 
+    String result;
+
     /** Eager: the row is mapped after the persistence context is gone. */
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(

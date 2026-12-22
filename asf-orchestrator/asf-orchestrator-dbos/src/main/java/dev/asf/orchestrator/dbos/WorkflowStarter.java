@@ -7,8 +7,10 @@ import dev.asf.changedelivery.api.DeliveryFailed;
 import dev.asf.changedelivery.api.FeedbackKind;
 import dev.asf.changedelivery.api.PullRequestClosed;
 import dev.asf.changedelivery.api.PullRequestFeedback;
+import dev.asf.changedelivery.api.PullRequestImported;
 import dev.asf.changedelivery.api.PullRequestMerged;
 import dev.asf.changedelivery.api.PullRequestOpened;
+import dev.asf.changedelivery.api.ReviewPosted;
 import dev.asf.governance.api.GateDecided;
 import dev.asf.quality.api.StageVerified;
 import dev.asf.workmanagement.api.IntentReceived;
@@ -33,6 +35,16 @@ public class WorkflowStarter {
 
     public void on(UUID eventId, IntentReceived event) {
         start(eventId, id -> delivery.started(id, event.workItemId().toString()));
+    }
+
+    /** The pull request of a review is imported: its first stage starts, as for an intent. */
+    public void on(UUID eventId, PullRequestImported event) {
+        start(eventId, id -> delivery.started(id, event.workItemId().toString()));
+    }
+
+    public void on(UUID eventId, ReviewPosted event) {
+        start(eventId, id -> delivery.reviewPosted(
+                id, event.workItemId().toString(), event.runId().value().toString()));
     }
 
     public void on(UUID eventId, RunCompleted event) {

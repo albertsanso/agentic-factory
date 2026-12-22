@@ -4,6 +4,7 @@ import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.workmanagement.core.IntentRejection;
 import dev.asf.workmanagement.core.IntentRejection.RepositoriesUnavailable;
 import dev.asf.workmanagement.core.IntentRejection.UnknownRepository;
+import dev.asf.workmanagement.core.ReviewRejection;
 import dev.asf.workmanagement.core.WorkItemDetails;
 import dev.asf.workmanagement.core.WorkItemRejection;
 import dev.asf.workmanagement.core.WorkItemRejection.NotAllowed;
@@ -13,6 +14,7 @@ import dev.asf.workmanagement.core.application.cancelworkitem.CancelWorkItemComm
 import dev.asf.workmanagement.core.application.findrepositories.FindRepositoriesQuery;
 import dev.asf.workmanagement.core.application.findworkitem.FindWorkItemQuery;
 import dev.asf.workmanagement.core.application.pauseworkitem.PauseWorkItemCommand;
+import dev.asf.workmanagement.core.application.requestreview.RequestReviewCommand;
 import dev.asf.workmanagement.core.application.resumeworkitem.ResumeWorkItemCommand;
 import dev.asf.workmanagement.core.application.retryworkitem.RetryWorkItemCommand;
 import dev.asf.workmanagement.core.application.submitintent.SubmitIntentCommand;
@@ -60,6 +62,31 @@ public class WorkItemController {
         return ResponseEntity.accepted().location(URI.create("/work-items/" + id)).body(get(id.value()));
     }
 
+    /** Nothing but this request starts a review. */
+    @PostMapping("/pull-request-reviews")
+    public ResponseEntity<?> review(@RequestBody ReviewRequest request, Principal requester) {
+        if (isBlank(request.repository()) || request.pullRequest() == null || request.pullRequest() < 1) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "repository and pullRequest, a number above 0, are required");
+        }
+        var response = commands.push(new RequestReviewCommand(
+                "api", requester.getName(), request.repository(), request.pullRequest()));
+        if (!response.isSuccess()) {
+            var problem = switch ((ReviewRejection) response.getResponse()) {
+                case ReviewRejection.Invalid(var reason) -> ProblemDetail.forStatusAndDetail(
+                        HttpStatus.BAD_REQUEST, reason);
+                case ReviewRejection.Refused(var reason) -> ProblemDetail.forStatusAndDetail(
+                        HttpStatus.CONFLICT, reason);
+                case ReviewRejection.Unavailable() -> ProblemDetail.forStatusAndDetail(
+                        HttpStatus.SERVICE_UNAVAILABLE,
+                        "The pull request cannot be read at the moment. Try again later.");
+            };
+            return ResponseEntity.of(problem).build();
+        }
+        var id = (WorkItemId) response.getResponse();
+        return ResponseEntity.accepted().location(URI.create("/work-items/" + id)).body(get(id.value()));
+    }
+
     /** The names that {@code repository} of an intent can have. */
     @GetMapping("/repositories")
     public ResponseEntity<?> repositories() {
@@ -86,7 +113,10 @@ public class WorkItemController {
                 workItem.blockedReason(),
                 workItem.workflow().toString(),
                 workItem.delivering(),
-                workItem.inReview());
+                workItem.inReview(),
+                workItem.reviewNumber() == null
+                        ? null
+                        : new ReviewedPullRequest(workItem.reviewNumber(), workItem.reviewUrl()));
     }
 
     @PostMapping("/work-items/{id}/answer")
@@ -150,6 +180,11 @@ public class WorkItemController {
 
     public record AnswerRequest(String answer) {}
 
+    public record ReviewRequest(String repository, Integer pullRequest) {}
+
+    /** The pull request that a work item reviews. */
+    public record ReviewedPullRequest(int number, String url) {}
+
     public record WorkItemResponse(
             UUID id,
             String repository,
@@ -159,5 +194,6 @@ public class WorkItemController {
             String blockedReason,
             String workflow,
             boolean delivering,
-            boolean inReview) {}
+            boolean inReview,
+            ReviewedPullRequest pullRequest) {}
 }

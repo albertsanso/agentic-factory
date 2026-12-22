@@ -33,6 +33,9 @@ interface ChangeSetRepositoryHelper extends JpaRepository<ChangeSetJPA, UUID> {
     @Query("select c from ChangeSetJPA c where c.workItemId = :id")
     Optional<ChangeSetJPA> findByIdForUpdate(UUID id);
 
+    @Query("select distinct c.repository from ChangeSetJPA c where c.number = :number")
+    List<String> findRepositoriesWithNumber(int number);
+
     /** The work items whose pull request is on the platform and not finished. */
     @Query(nativeQuery = true, value = """
             select work_item_id from change_delivery.change_set

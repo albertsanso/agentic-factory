@@ -48,6 +48,7 @@ Spring Boot process, port 8080: all authoritative state and the orchestrator.
 - An attempt limit, retry delay, retention or cleanup interval under `asf.outbox` that is not above zero also stops the start.
 - The cleanup runs at a fixed rate, so on a thread of its own: with a fixed delay it would hold up the relay.
 - `ASF_WORK_ITEM_BUDGET_USD` and `ASF_RUN_BUDGET_USD` set the default budgets; with one that is not above zero the process does not start.
+- `asf.review-workflow` (`ASF_REVIEW_WORKFLOW`) names the workflow for reviews; without its file the process starts and says so. `ReviewRequested` is handled outside any workflow (`ImportPullRequestCommand`).
 
 ## Dependencies
 

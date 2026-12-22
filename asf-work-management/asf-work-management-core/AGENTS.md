@@ -15,6 +15,7 @@ Domain model and use cases of work items.
 - `IntentRejection`: why an intent was refused
 - `WorkItemActions`: carries out an action of a person and turns `ActionNotAllowedException` into a `WorkItemRejection`
 - `WorkItemRepository`: outbound port, in package `domain.port`
+- `RequestReviewCommand` (a person asks for a review) with `ReviewRejection`; `WorkItem.createReview` and `ReviewRequestedEvent`
 
 ## Rules
 
@@ -33,10 +34,12 @@ Domain model and use cases of work items.
 - A person's action that the status does not allow throws `ActionNotAllowedException`, so the update rolls back. It must not extend `IllegalStateException` or `IllegalArgumentException`, which Spring translates on the way out of the repository.
 - `createNew` records events, `createExisting` (loading from storage) does not.
 - The repository contract is transactional: `create` stores intent, work item and recorded events together; `update` locks the row.
+- A review is checked with `ChangeDeliveryApi` and uses the current workflow for reviews. The work item and the review are stored in one transaction (`WorkItemRepository.create` with `alongside`).
+- A work item blocked before its first stage (only a review, when the import failed) records `ReviewRequested` again on a retry, and refuses an answer.
 
 ## Dependencies
 
-- Uses: `asf-platform-kernel`, `asf-execution-api`, `asf-project-workflow-api`, `commons-core`
+- Uses: `asf-platform-kernel`, `asf-execution-api`, `asf-project-workflow-api`, `asf-change-delivery-api`, `commons-core`
 - Used by: `asf-work-management-adapter-api`, `asf-work-management-persistence`, `asf-work-management-rest-api`
 
 ## Tests

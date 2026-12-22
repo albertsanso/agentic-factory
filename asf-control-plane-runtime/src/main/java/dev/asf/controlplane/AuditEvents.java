@@ -11,7 +11,9 @@ import dev.asf.changedelivery.api.DeliveryFailed;
 import dev.asf.changedelivery.api.PullRequestClosed;
 import dev.asf.changedelivery.api.PullRequestFeedback;
 import dev.asf.changedelivery.api.PullRequestMerged;
+import dev.asf.changedelivery.api.PullRequestImported;
 import dev.asf.changedelivery.api.PullRequestOpened;
+import dev.asf.changedelivery.api.ReviewPosted;
 import dev.asf.governance.api.BudgetChanged;
 import dev.asf.governance.api.BudgetExceeded;
 import dev.asf.governance.api.GateDecided;
@@ -26,6 +28,7 @@ import dev.asf.quality.api.StageVerified;
 import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.workmanagement.api.DeliveryRequested;
 import dev.asf.workmanagement.api.IntentReceived;
+import dev.asf.workmanagement.api.ReviewRequested;
 import dev.asf.workmanagement.api.ReworkRoundStarted;
 import dev.asf.workmanagement.api.StageRequested;
 import dev.asf.workmanagement.api.WorkItemActionTaken;
@@ -59,6 +62,13 @@ final class AuditEvents {
     static {
         map(IntentReceived.class, e -> entry(
                 e, e.workItemId(), null, e.requester(), e.requester() == null ? null : ActorSource.API));
+        map(ReviewRequested.class, e -> entry(
+                e, e.workItemId(), null, e.requester(), e.requester() == null ? null : ActorSource.API,
+                "repository", e.repository(), "pullRequest", e.pullRequest()));
+        map(PullRequestImported.class, e -> entry(e, e.workItemId(), null, null, null));
+        map(ReviewPosted.class, e -> entry(
+                e, e.workItemId(), e.runId(), null, null,
+                "number", e.number(), "url", e.url(), "commit", e.commit()));
         map(WorkItemActionTaken.class, e -> entry(
                 e, e.workItemId(), null, e.actor(), ActorSource.API, "action", e.action()));
         map(StageRequested.class, e -> entry(e, e.workItemId(), e.runId(), null, null, "stage", e.stage()));

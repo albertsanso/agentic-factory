@@ -31,6 +31,8 @@ class WorkItemToWorkItemJPAMapper implements Function<WorkItem, WorkItemJPA> {
         jpa.awaitingApproval = workItem.awaitingApproval();
         jpa.delivering = workItem.delivering();
         jpa.inReview = workItem.inReview();
+        jpa.reviewNumber = workItem.reviewNumber();
+        jpa.reviewUrl = workItem.reviewUrl();
         // A mutable list: merging it into the loaded row changes its content.
         jpa.clarifications = workItem.clarifications().stream()
                 .map(WorkItemToWorkItemJPAMapper::row)

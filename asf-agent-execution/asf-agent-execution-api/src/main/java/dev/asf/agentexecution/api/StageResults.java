@@ -18,6 +18,11 @@ public interface StageResults {
         throw new UnsupportedOperationException();
     }
 
+    /** The latest report of each stage, taken apart, in the order in which these were written. */
+    default List<AgentReport> agentReports(WorkItemId workItemId) {
+        throw new UnsupportedOperationException();
+    }
+
     /**
      * {@code changes} are those after the last finished stage that had any. {@code reports} holds the latest
      * report of each stage, in the order in which these were written. {@code claim} is the highest that any

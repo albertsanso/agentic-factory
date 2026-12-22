@@ -96,6 +96,63 @@ class DeliveryWorkflowTest {
                 .runStep(any(ThrowingRunnable.class), any(StepOptions.class));
     }
 
+    private static final CompiledWorkflow REVIEW = new CompiledWorkflow(
+            "review",
+            "1.0.0",
+            List.of(new Stage("review", "pull-request-reviewer"), new Stage("security", "pull-request-security")),
+            CompiledWorkflow.Result.REVIEW);
+
+    private void reviewing(WorkItemStatus status) {
+        var item = view(status, 0, REVIEW.ref());
+        when(workItems.find(ID)).thenReturn(item);
+        when(workflows.find(REVIEW.ref())).thenReturn(Optional.of(REVIEW));
+        when(changeDelivery.review(ID)).thenReturn(Optional.empty());
+    }
+
+    @Test
+    void aRepeatedStartOfAReviewRequestsTheSameRunAgain() {
+        reviewing(WorkItemStatus.IN_PROGRESS);
+        when(workItems.enterStage(ID, "review", RUN, null)).thenReturn(true);
+
+        delivery.started(EVENT.toString(), ID.toString());
+        delivery.started(EVENT.toString(), ID.toString());
+
+        // The run has the ID of the event, so the second request queues nothing.
+        verify(runs, times(2)).request(eq(RUN), any());
+    }
+
+    @Test
+    void findingsOfAReviewAreAssessedForTheirRiskAndLeadToTheNextStage() {
+        reviewing(WorkItemStatus.IN_PROGRESS);
+        when(workItems.enterStage(ID, "security", RUN, TESTED)).thenReturn(true);
+
+        delivery.defectsFound(EVENT.toString(), ID.toString(), "review", "a bug", TESTED.value().toString());
+
+        verify(gates).assess(ID, TESTED);
+        verify(runs).request(eq(RUN), any());
+        verify(workItems, never()).rework(any(), any(), any(), any());
+        verify(workItems, never()).block(any(), any(), any());
+    }
+
+    @Test
+    void theEndOfAReviewAwaitsItsPostingWhateverTheRepositoryDeliversAndCreatesNoChange() {
+        reviewing(WorkItemStatus.IN_PROGRESS);
+
+        delivery.defectsFound(EVENT.toString(), ID.toString(), "security", "a hole", TESTED.value().toString());
+        delivery.defectsFound(EVENT.toString(), ID.toString(), "security", "a hole", TESTED.value().toString());
+
+        verify(workItems, times(2)).awaitDelivery(ID, TESTED);
+        verify(changeDelivery, never()).delivers(any());
+        verify(workItems, never()).complete(any(), any());
+    }
+
+    @Test
+    void aPostedReviewCompletesTheWorkItemForTheRunItWaitsFor() {
+        delivery.reviewPosted(EVENT.toString(), ID.toString(), TESTED.value().toString());
+
+        verify(workItems).complete(ID, TESTED);
+    }
+
     @Test
     void cancelsTheRunWhenTheWorkItemWasCancelledAfterEnteringTheStage() {
         when(workItems.enterStage(ID, "implement", RUN, null)).thenReturn(true);

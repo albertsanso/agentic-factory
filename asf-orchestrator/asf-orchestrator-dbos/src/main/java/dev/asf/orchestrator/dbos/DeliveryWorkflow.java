@@ -3,11 +3,13 @@ package dev.asf.orchestrator.dbos;
 import dev.asf.agentexecution.api.AgentTask;
 import dev.asf.agentexecution.api.RunApi;
 import dev.asf.changedelivery.api.ChangeDeliveryApi;
+import dev.asf.changedelivery.api.ReviewView;
 import dev.asf.governance.api.GateApi;
 import dev.asf.orchestrator.core.application.chooseaction.ChooseActionQuery;
 import dev.asf.orchestrator.core.application.composeinstructions.ComposeInstructionsQuery;
 import dev.asf.orchestrator.core.domain.model.Action;
 import dev.asf.orchestrator.core.domain.model.Clarification;
+import dev.asf.orchestrator.core.domain.model.ReviewedPullRequest;
 import dev.asf.orchestrator.core.domain.model.Trigger;
 import dev.asf.quality.api.Criteria;
 import dev.asf.quality.api.VerificationApi;
@@ -108,6 +110,14 @@ public class DeliveryWorkflow {
         });
     }
 
+    /** The review is on the pull request: the work is done. */
+    @Workflow(name = "reviewPosted")
+    public void reviewPosted(String eventId, String workItemId, String runId) {
+        transition("reviewPosted", workItemId, () -> {
+            step("complete", () -> workItems.complete(WorkItemId.parse(workItemId), runId(runId)));
+        });
+    }
+
     /**
      * The count of rounds is read in a step of its own: a repeated workflow then decides with the count from
      * before its own {@code rework}.
@@ -116,9 +126,15 @@ public class DeliveryWorkflow {
     public void defectsFound(String eventId, String workItemId, String stage, String findings, String runId) {
         transition("defectsFound", workItemId, () -> {
             var id = WorkItemId.parse(workItemId);
+            var run = runId(runId);
+            // In a review, findings are the result and the work goes on: the change needs its tier as after a
+            // success.
+            if (findWorkflow(id).result() == CompiledWorkflow.Result.REVIEW) {
+                dbos.runStep(() -> gates.assess(id, run), options("assessRisk"));
+            }
             int roundsUsed = dbos.runStep(
                     () -> workItems.find(id).orElseThrow().reworkRounds(), options("countReworkRounds"));
-            perform(new Trigger.DefectsFound(stage, findings, roundsUsed), runId(eventId), runId(runId), workItemId);
+            perform(new Trigger.DefectsFound(stage, findings, roundsUsed), runId(eventId), run, workItemId);
         });
     }
 
@@ -329,6 +345,8 @@ public class DeliveryWorkflow {
                     step("complete", () -> workItems.complete(id, run));
                 }
             }
+            // Whatever the repository is configured for: a review is never pushed, only posted.
+            case Action.PostReview _ -> step("awaitDelivery", () -> workItems.awaitDelivery(id, run));
             case Action.Block(var reason) -> step("block", () -> workItems.block(id, run, reason));
         }
     }
@@ -338,6 +356,18 @@ public class DeliveryWorkflow {
         return dbos.runStep(
                 () -> workflows.find(workItems.find(id).orElseThrow().workflow()).orElseThrow(),
                 options("findWorkflow"));
+    }
+
+    /** What the agent of {@code role} is told of the pull request: its own earlier findings, not the others'. */
+    private static ReviewedPullRequest reviewed(ReviewView review, String role) {
+        return new ReviewedPullRequest(
+                review.title(),
+                review.description(),
+                review.earlier().stream()
+                        .filter(finding -> finding.agentRole().equals(role))
+                        .map(f -> new ReviewedPullRequest.EarlierFinding(
+                                f.id(), f.severity(), f.category(), f.path(), f.line(), f.problem()))
+                        .toList());
     }
 
     private static Clarification.Kind kind(WorkItemView.Clarification.Kind kind) {
@@ -350,7 +380,8 @@ public class DeliveryWorkflow {
                 workItem.description(),
                 workItem.clarifications().stream()
                         .map(c -> new Clarification(c.question(), c.answer(), kind(c.kind())))
-                        .toList()));
+                        .toList(),
+                changeDelivery.review(id).map(review -> reviewed(review, stage.agentRole())).orElse(null)));
         runs.request(
                 runId,
                 new AgentTask(

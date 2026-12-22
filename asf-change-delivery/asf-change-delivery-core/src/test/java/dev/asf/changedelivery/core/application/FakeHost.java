@@ -78,6 +78,41 @@ final class FakeHost implements SourceHost {
         return reviews;
     }
 
+    final List<PostedReview> posted = new ArrayList<>();
+    RuntimeException refuseLines;
+    RuntimeException refusePosting;
+    Runnable afterPosting = () -> {};
+
+    record PostedReview(int number, String commit, String body, List<LineComment> comments) {}
+
+    @Override
+    public String ownLogin() {
+        return "asf[bot]";
+    }
+
+    @Override
+    public String postReview(
+            Credential credential,
+            String repository,
+            int number,
+            String commit,
+            String body,
+            List<LineComment> comments) {
+        fail();
+        if (refusePosting != null) {
+            throw refusePosting;
+        }
+        if (refuseLines != null && !comments.isEmpty()) {
+            throw refuseLines;
+        }
+        posted.add(new PostedReview(number, commit, body, comments));
+        var url = "https://example.test/pull/" + number + "#review-" + posted.size();
+        reviews = new ArrayList<>(reviews);
+        reviews.add(new Review(posted.size(), ownLogin(), "COMMENTED", body, List.of(), url));
+        afterPosting.run();
+        return url;
+    }
+
     @Override
     public boolean canWrite(Credential credential, String repository, String login) {
         permissionLookups.add(login);

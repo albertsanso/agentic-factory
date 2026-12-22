@@ -13,6 +13,9 @@ public interface WorkItemRepository {
     /** Stores the intent and its work item in one transaction. */
     void create(Intent intent, WorkItem workItem);
 
+    /** As {@link #create}, with {@code alongside} in the same transaction: if it fails, nothing is stored. */
+    void create(Intent intent, WorkItem workItem, Runnable alongside);
+
     Optional<WorkItem> find(WorkItemId id);
 
     /** Who submitted the intent {@code intentId}. */

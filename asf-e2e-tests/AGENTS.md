@@ -44,3 +44,5 @@ Depends on the five `-runtime` modules and `asf-execution-egress-proxy` only to 
 `./mvnw clean verify -pl asf-e2e-tests -am`; needs Docker or Podman (`UpgradeIT`: `-Pupgrade`, which builds images and takes about five minutes). `MeteredClaudeTest` and `SignInCheckTest` run against a local server and need neither.
 
 - `VerificationIT`: the review stages and checks of `simple@1.2.0`, with a stub of the scanner image that `Factory` builds. `ScannerIT` (profile `scanner`, nightly with the upgrade test): the real image of the scanners.
+
+`ReviewIT` reviews pull requests of people on the fake GitHub, which opens them (also from forks) and records the reviews that are posted; `FakeClaude` plays the two agents of a review.

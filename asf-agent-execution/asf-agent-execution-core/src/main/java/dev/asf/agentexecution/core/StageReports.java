@@ -33,6 +33,16 @@ public class StageReports {
         return report(artifacts.latestPerStage(workItemId, ArtifactNames.REPORTS));
     }
 
+    /** The latest report of each stage, taken apart, in the order in which these were written. */
+    public List<ReportDetails> agentReports(WorkItemId workItemId) {
+        return artifacts.latestPerStage(workItemId, ArtifactNames.REPORTS).stream()
+                .map(artifact -> ArtifactContents.agentReport(
+                        artifact.record().stage(),
+                        artifact.record().attributes().getOrDefault(AGENT_ROLE, ""),
+                        artifact.content()))
+                .toList();
+    }
+
     /**
      * Every report and check report of every round, oldest first: what a run is given of the work before it. A check
      * report is that of {@code factory-checks}; it is not the latest report of its stage.

@@ -139,6 +139,12 @@ public class ChangeSetRepositoryJpa implements ChangeSetRepository {
 
     @Override
     @Transactional(propagation = Propagation.REQUIRES_NEW, readOnly = true)
+    public List<String> repositoriesWithPullRequest(int number) {
+        return changeSets.findRepositoriesWithNumber(number);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.REQUIRES_NEW, readOnly = true)
     public List<WorkItemId> findFollowed() {
         return changeSets.findFollowed().stream().map(WorkItemId::new).toList();
     }

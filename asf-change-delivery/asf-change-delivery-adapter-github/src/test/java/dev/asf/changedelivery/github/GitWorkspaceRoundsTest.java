@@ -434,4 +434,32 @@ class GitWorkspaceRoundsTest {
 
         assertFalse(String.valueOf(failure.getMessage()).contains("ghs_secretToken123"));
     }
+
+    @Test
+    void theChangeOfAPullRequestIsTakenAgainstTheCommitWhereItParted() throws Exception {
+        // The base branch moves on after the branch of the pull request was made.
+        git(work, "checkout", "--quiet", "--detach", base);
+        write("C.txt", "later\n");
+        git(work, "add", "--all");
+        commit("main moves");
+        var moved = rev("HEAD");
+        git(work, "push", "--quiet", bare.toString(), "HEAD:refs/heads/main");
+
+        var imported = workspace.importBranch(TOKEN, "acme/demo", head, moved, base, false);
+
+        var patch = new String(imported.patch().bytes(), StandardCharsets.UTF_8);
+        assertEquals(base, imported.baseCommit());
+        assertTrue(patch.contains("+first"), patch);
+        assertFalse(patch.contains("C.txt"), patch);
+    }
+
+    @Test
+    void aChangeOverTheLimitIsRefusedWithTheLimit() throws Exception {
+        var small = new GitWorkspace("file://" + root.resolve("remote"), 10);
+
+        var refused = assertThrows(
+                DeliveryRefused.class, () -> small.importBranch(TOKEN, "acme/demo", head, base, base, false));
+
+        assertTrue(refused.getMessage().contains("10 bytes"), refused.getMessage());
+    }
 }

@@ -5,6 +5,7 @@ JPA implementation of `ChangeSetRepository`.
 ## Contents
 
 - Package `changeset`: `ChangeSetRepositoryJpa`, `ChangeSetJPA` and its Spring Data helper
+- Package `pullrequestreview`: `PullRequestReviewRepositoryJpa` with its rows of the review and its earlier and new findings (`V4`)
 
 ## Rules
 
@@ -13,6 +14,7 @@ JPA implementation of `ChangeSetRepository`.
 - Events are appended in the same transaction as the state change, translated to the types in `api`.
 - `update(…, alongside)` runs the work of another context (the import of a branch) in the same transaction: the repositories of the other contexts join the one that is running.
 - `V2` adds what is known of a followed pull request, `change_set_author`, `change_set_factory_commit` and `feedback`.
+- `insertUnlessInProgress` joins the transaction of the caller, so that a review and its work item are stored together or not at all.
 
 ## Dependencies
 

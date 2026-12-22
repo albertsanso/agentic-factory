@@ -94,4 +94,17 @@ class AuditEventsTest {
         assertThat(mapped.actor()).isEqualTo("bob");
         assertThat(mapped.detail()).containsEntry("approved", false);
     }
+
+    @Test
+    void theRequestAndThePostingOfAReviewNameThePersonAndTheCommit() {
+        var requested = AuditEvents.of(new dev.asf.workmanagement.api.ReviewRequested(WORK_ITEM, "ann", "demo", 7))
+                .orElseThrow();
+        var posted = AuditEvents.of(
+                        new dev.asf.changedelivery.api.ReviewPosted(WORK_ITEM, RUN, 7, "url", "abc123"))
+                .orElseThrow();
+
+        assertThat(requested.actor()).isEqualTo("ann");
+        assertThat(requested.detail()).containsEntry("repository", "demo").containsEntry("pullRequest", 7);
+        assertThat(posted.detail()).containsEntry("commit", "abc123").containsOnlyKeys("number", "url", "commit");
+    }
 }

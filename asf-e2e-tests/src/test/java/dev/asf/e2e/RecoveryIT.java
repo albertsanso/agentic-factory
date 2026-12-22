@@ -270,6 +270,50 @@ class RecoveryIT {
     }
 
     @Test
+    void aKillBetweenThePostingOfAReviewAndItsEventStillGivesOneReview() throws Exception {
+        var before = sandboxes(Factory.containerCli());
+
+        try (var claude = new FakeClaude();
+                var factory = factory(claude, "10s")) {
+            try {
+                factory.start();
+                var http = factory.api();
+                var github = factory.github();
+                github.createBranch("acme/pr", "feature");
+                github.commit("acme/pr", "feature", "Feature.java", "class Feature {\n}\n", "someone");
+                var number = github.openByPerson("acme/pr", "feature", "Add it", "Please", "someone", "acme/pr");
+                github.holdReviewReached = new java.util.concurrent.CountDownLatch(1);
+                github.holdReviewRelease = new java.util.concurrent.CountDownLatch(1);
+                var id = http.post()
+                        .uri("/pull-request-reviews")
+                        .body(Map.of("repository", "pr", "pullRequest", number))
+                        .retrieve()
+                        .body(JsonNode.class)
+                        .path("id")
+                        .asString();
+                assertThat(github.holdReviewReached.await(3, TimeUnit.MINUTES)).isTrue();
+                // GitHub has the review, and the control plane has not recorded it.
+                assertThat(github.posted).hasSize(1);
+
+                factory.kill(Service.CONTROL_PLANE);
+                var release = github.holdReviewRelease;
+                github.holdReviewRelease = null;
+                release.countDown();
+                factory.start(Service.CONTROL_PLANE);
+
+                var item = await().atMost(Duration.ofSeconds(90))
+                        .until(() -> workItems(http, Map.of(id, "")).get(id), RecoveryIT::ended);
+                assertThat(item.path("status").asString()).isEqualTo("DONE");
+                assertThat(github.posted).hasSize(1);
+                assertThat(query(factory, "select state from change_delivery.pull_request_review"))
+                        .containsExactly("POSTED");
+            } finally {
+                removeNewSandboxes(factory, before);
+            }
+        }
+    }
+
+    @Test
     void aKillBetweenThePushOfARoundAndItsEventGivesOneNewCommit() throws Exception {
         var before = sandboxes(Factory.containerCli());
 

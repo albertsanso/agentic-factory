@@ -8,6 +8,7 @@ import dev.asf.projectworkflow.api.Workflows;
 import dev.asf.projectworkflow.core.application.findcurrentworkflow.FindCurrentWorkflowQuery;
 import dev.asf.projectworkflow.core.application.findworkflow.FindWorkflowQuery;
 import dev.asf.projectworkflow.core.domain.model.WorkflowDefinition;
+import dev.asf.projectworkflow.core.domain.model.WorkflowResult;
 import java.util.Optional;
 import java.util.stream.Collectors;
 import org.albertsanso.commons.query.DomainQueryResponse;
@@ -24,11 +25,19 @@ public class WorkflowsAdapter implements Workflows {
 
     @Override
     public CompiledWorkflow current() {
-        DomainQueryResponse<WorkflowDefinition> response = queries.push(new FindCurrentWorkflowQuery());
+        DomainQueryResponse<WorkflowDefinition> response =
+                queries.push(new FindCurrentWorkflowQuery(WorkflowResult.CHANGE));
         if (!response.isSuccess()) {
             throw new IllegalStateException("The current workflow is not published");
         }
         return compiled(response.getResponse());
+    }
+
+    @Override
+    public Optional<CompiledWorkflow> currentReview() {
+        DomainQueryResponse<WorkflowDefinition> response =
+                queries.push(new FindCurrentWorkflowQuery(WorkflowResult.REVIEW));
+        return response.isSuccess() ? Optional.of(compiled(response.getResponse())) : Optional.empty();
     }
 
     @Override
@@ -63,6 +72,7 @@ public class WorkflowsAdapter implements Workflows {
                                                         .collect(Collectors.toUnmodifiableSet()),
                                                 Severity.of(stage.exit().failOn()).orElseThrow(),
                                                 stage.exit().minCoverage())))
-                        .toList());
+                        .toList(),
+                CompiledWorkflow.Result.valueOf(definition.result().name()));
     }
 }

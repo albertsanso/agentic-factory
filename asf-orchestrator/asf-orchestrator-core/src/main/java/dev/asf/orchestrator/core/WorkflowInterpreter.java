@@ -37,6 +37,10 @@ public final class WorkflowInterpreter {
     }
 
     private Action afterDefects(String stageId, String findings, int roundsUsed) {
+        // Findings are the result of a review: it goes on as after a success.
+        if (workflow.result() == CompiledWorkflow.Result.REVIEW) {
+            return after(stageId);
+        }
         return rework(stageId, findings, roundsUsed, "found defects", "still found defects");
     }
 
@@ -98,7 +102,10 @@ public final class WorkflowInterpreter {
     private Action after(String stageId) {
         var stages = workflow.stages();
         var next = indexOf(stageId) + 1;
-        return next < stages.size() ? new Action.StartStage(stages.get(next)) : new Action.Complete();
+        if (next < stages.size()) {
+            return new Action.StartStage(stages.get(next));
+        }
+        return workflow.result() == CompiledWorkflow.Result.REVIEW ? new Action.PostReview() : new Action.Complete();
     }
 
     private int indexOf(String stageId) {
