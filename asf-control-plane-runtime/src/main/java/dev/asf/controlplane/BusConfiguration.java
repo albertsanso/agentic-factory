@@ -274,7 +274,7 @@ class BusConfiguration {
                 new PublishAgentVersionsCommandHandler(agentVersions, pricedModels.names(), artifactTypeApi),
                 new RequestRunCommandHandler(runs, agentPins, agents),
                 new ClaimRunCommandHandler(
-                        runs, agentVersions, toolCalls, cleaner, stageReports, artifactTypeApi, clock, lease,
+                        runs, agentVersions, toolCalls, stageReports, artifactTypeApi, clock, lease,
                         maxAttempts, timeline),
                 new FailExhaustedRunsCommandHandler(runs, toolCalls, cleaner, timeline, clock, maxAttempts),
                 new RemoveSandboxesCommandHandler(sandboxRemovals, cleaner),

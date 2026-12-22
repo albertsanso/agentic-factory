@@ -2693,7 +2693,14 @@ class FirstSliceTest {
         Thread.sleep(LEASE);
         claim(id);
         var removed = first.runId() + "/1";
-        assertThat(java.util.Collections.frequency(DESTROYED, removed)).isEqualTo(1);
+        // Not within the claim, which would spend the new lease before the worker holds it.
+        assertThat(DESTROYED).doesNotContain(removed);
+        assertThat(removalAttempts(first.runId().value())).containsExactly(1);
+
+        makeDue(first.runId().value());
+
+        await().atMost(Duration.ofSeconds(10))
+                .untilAsserted(() -> assertThat(java.util.Collections.frequency(DESTROYED, removed)).isEqualTo(1));
         assertThat(removalAttempts(first.runId().value())).containsExactly(1);
 
         jdbc.sql("""
