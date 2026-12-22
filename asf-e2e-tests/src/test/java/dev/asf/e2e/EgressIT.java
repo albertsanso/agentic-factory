@@ -67,8 +67,7 @@ class EgressIT {
                             "example.org 443 REFUSED NOT_LISTED run_command");
             // The sandboxes and their proxies and networks are gone once the work is done.
             await().atMost(Duration.ofSeconds(30))
-                    .until(() -> containers(factory, "ps", "--all", "--filter", "name=asf-", "--format", "{{.Names}}")
-                            .isBlank());
+                    .until(() -> factory.sandboxes("--all").isEmpty());
         }
     }
 

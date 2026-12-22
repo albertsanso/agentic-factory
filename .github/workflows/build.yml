@@ -33,22 +33,29 @@ jobs:
             exit 1
           fi
 
-  # The end-to-end tests take most of the time and one machine runs them one after another, so they are split over
+  # The parts are defined by scripts/verify.sh, so that a local run and CI have the same ones.
+  parts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      list: ${{ steps.list.outputs.list }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - id: list
+        run: echo "list=$(scripts/verify.sh --list)" >> "$GITHUB_OUTPUT"
+
+  # The end-to-end tests take most of the time and one runner runs them one after another, so they are split over
   # jobs. Each job builds everything for itself, which takes less than a minute.
   tests:
     name: tests (${{ matrix.part }})
+    needs: parts
     strategy:
       fail-fast: false
       matrix:
-        include:
-          # Every test outside the end-to-end tests, and the unit tests of their helpers.
-          - part: modules
-          # The longest end-to-end tests, one class each. Name each one under "except" below too.
-          - part: ContainmentIT
-          - part: DeliveryIT
-          # All other end-to-end tests: a new class runs here without being named.
-          - part: other-e2e
-            except: ContainmentIT DeliveryIT
+        part: ${{ fromJSON(needs.parts.outputs.list) }}
     runs-on: ubuntu-24.04
     # Each takes about 8 minutes; the limit leaves room for a slow runner.
     timeout-minutes: 25
@@ -78,28 +85,7 @@ jobs:
         shell: bash
         env:
           PART: ${{ matrix.part }}
-          EXCEPT: ${{ matrix.except }}
-        run: |
-          if [ "$PART" = modules ]; then
-            ./mvnw -B -ntp verify '-Dasf.exclude.e2e=**/*IT.java'
-            exit
-          fi
-          tests=asf-e2e-tests/src/test/java/dev/asf/e2e
-          # A name without a class would test nothing and pass.
-          for name in $EXCEPT $([ "$PART" = other-e2e ] || echo "$PART"); do
-            [ -f "$tests/$name.java" ] || { echo "::error::There is no $tests/$name.java"; exit 1; }
-          done
-          classes=$PART
-          if [ "$PART" = other-e2e ]; then
-            # -Dit.test overrides the exclusions of the POM, so what they leave out is left out here too:
-            # RecoveryIT and UpgradeIT run at night, and *SmokeIT calls the real, billed API.
-            classes=$(find "$tests" -name '*IT.java' ! -name RecoveryIT.java ! -name UpgradeIT.java ! -name '*SmokeIT.java' \
-              -exec basename {} .java \; | grep -vxF "$(tr ' ' '\n' <<< "$EXCEPT")" | sort | paste -sd,)
-          fi
-          echo "Running $classes"
-          # No unit test has the name "none": the job "modules" runs them.
-          ./mvnw -B -ntp verify -pl asf-e2e-tests -am -Dtest=none -Dsurefire.failIfNoSpecifiedTests=false \
-            "-Dit.test=$classes" -Dfailsafe.failIfNoSpecifiedTests=false
+        run: scripts/verify.sh "$PART"
 
       # The processes of an end-to-end test that hung outlive the cancelled build. On SIGQUIT each writes the stack of
       # its threads to its log, which shows where it is stuck.

@@ -395,6 +395,28 @@ final class Factory implements AutoCloseable {
         return DriverManager.getConnection(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
     }
 
+    /**
+     * The names of the containers of this factory's runs, sandboxes and their proxies, sorted. Other tests use the
+     * same container tool at the same time, so a test counts and removes only these. {@code options} go to
+     * {@code ps}.
+     */
+    List<String> sandboxes(String... options) throws Exception {
+        var command = new ArrayList<>(List.of(cli, "ps", "--filter", "name=asf-", "--format", "{{.Names}}"));
+        command.addAll(List.of(options));
+        var process = new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.INHERIT).start();
+        var names = new String(process.getInputStream().readAllBytes()).lines().sorted().toList();
+        assertThat(process.waitFor()).isZero();
+        var runs = new ArrayList<String>();
+        try (var connection = database();
+                var statement = connection.createStatement();
+                var rows = statement.executeQuery("select id::text from agent_execution.run")) {
+            while (rows.next()) {
+                runs.add("asf-" + rows.getString(1) + "-");
+            }
+        }
+        return names.stream().filter(name -> runs.stream().anyMatch(name::startsWith)).toList();
+    }
+
     /** The command line of Docker or Podman that the sandboxes are created with. */
     String cli() {
         return cli;

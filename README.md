@@ -25,8 +25,10 @@ The factory never changes your repository: it works on a clone. Only for a repos
 ## Build and test
 
 ```bash
-./mvnw verify
+scripts/verify.sh all
 ```
+
+This runs the same tests as CI, in the same four parts side by side, which takes much less time than `./mvnw verify` but needs about 4 GB of free memory for each part that runs at once; with less, fewer run. It builds each part in `target/verify/<part>`, where its logs stay, and writes its output to `target/verify/<part>.log`. `scripts/verify.sh RecoveryIT` runs the recovery test, alone. `./mvnw verify` runs everything one after another and works too.
 
 The Maven wrapper downloads Maven 3.9 on first use, so you do not need to install it. The tests start PostgreSQL and real sandboxes, and use a fake Claude endpoint, so they cost nothing. The first run downloads the sandbox image. With rootless Podman, start its service without an idle timeout and point Testcontainers to it first. Do not use `podman.socket` for the tests: it stops the service after 5 idle seconds, and Testcontainers then fails with "Broken pipe" on its next call after a long test.
 
@@ -35,6 +37,8 @@ systemctl --user stop podman.socket podman.service
 podman system service --time=0 &
 export DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock TESTCONTAINERS_RYUK_DISABLED=true
 ```
+
+`scripts/verify.sh` does these Podman steps itself when `DOCKER_HOST` is not set: it starts a service of its own and stops it at the end.
 
 The sandbox and end-to-end tests use `docker` if it is installed, otherwise `podman`. Set `ASF_CONTAINER_CLI` to force one of them.
 
