@@ -12,7 +12,6 @@ Phases are those of the [technical overview](../docs/requirements/initial/techni
 | [connect-external-mcp-tools](changes/connect-external-mcp-tools/proposal.md) | 1 | nothing |
 | [isolate-sandboxes-with-microvms](changes/isolate-sandboxes-with-microvms/proposal.md) | 1 | nothing |
 | [assist-on-pull-requests](changes/assist-on-pull-requests/proposal.md) | 0 | nothing |
-| [build-context-packs](changes/build-context-packs/proposal.md) | 0 | nothing |
 | [provide-preview-environments](changes/provide-preview-environments/proposal.md) | 0 | `isolate-sandboxes-with-microvms` |
 | [replicate-control-plane](changes/replicate-control-plane/proposal.md) | 0 | nothing |
 
