@@ -15,6 +15,16 @@ export DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock TESTCONTAINERS_RYU
 ```
 
 ```bash
+scripts/verify.sh all            # what CI runs for a change, its parts side by side: the fastest full run
+scripts/verify.sh DeliveryIT     # one part: modules, DeliveryIT, ContainmentIT or other-e2e
+scripts/verify.sh all RecoveryIT # then RecoveryIT, which runs alone, as UpgradeIT does
+```
+
+`scripts/verify.sh` is the only definition of the parts: `build.yml` takes its list of jobs from `verify.sh --list` and runs one part in each. With Podman it starts a service of its own, whatever `DOCKER_HOST` says, whose containers log to files (journald drops messages under load) and, where there is a tmpfs, live in a store in memory that reads the images of the usual one. That store is several times as fast with many containers, and is removed with what is left in it when the script ends; `podman ps` without its configuration does not show these containers. `all` needs bash 5.1. It goes further than CI: it builds once, then runs `modules` (with `-T 2`) and shards of the parts with end-to-end tests side by side, each in its own copy of the build, `target/verify/<shard>`, with its logs and reports, and its output in `target/verify/<shard>.log`. A shard is a share of the test methods (`-Dasf.shard=2/5`, `ShardFilter` in `asf-e2e-tests`), and the number of shards per part is in the script. Each shard has its own ports (`ASF_E2E_PORTS`). It runs one shard for every 4 GB of free memory, at most one for every two processors; `ASF_VERIFY_JOBS` sets the number. The shards share the container engine, so a test must count, inspect and remove only containers of its own (`Factory.sandboxes` in the end-to-end tests), and a test method must not depend on another one of its class. Runs of the script on one machine lock each other so that `RecoveryIT` and `UpgradeIT` are alone; `./mvnw` run directly does not, and `RecoveryIT` removes every sandbox created after it started.
+
+Maven itself runs everything in one process:
+
+```bash
 ./mvnw verify                 # everything: unit tests (*Test) and integration tests (*IT)
 ./mvnw verify -DskipITs       # without the integration tests, which take most of the time
 ./mvnw clean verify -Precovery   # adds RecoveryIT, which kills and freezes processes
@@ -33,11 +43,12 @@ Pass `-am` when building one module. Without it Maven cannot resolve the sibling
 ./mvnw package -pl asf-execution/asf-execution-runtime -am -DskipTests
 ```
 
+- `-DskipTests` does not skip the integration tests of every module: to build without running any test, use `-Dmaven.test.skip.exec=true`.
 - Use `clean` with `-Dit.test`: otherwise a failure report left in `target/` by an earlier run can fail a module that runs no test this time.
 - `-Dit.test` overrides the profile exclusions. Never select `SmokeIT` or `CompactionSmokeIT` or use `-Psmoke` without being asked: those tests call the real, billed Claude API. All other tests use `FakeClaude`.
 - `ASF_CONTAINER_CLI=docker|podman` forces the container tool in `SandboxIT` and `DeliveryIT`. Without it, `docker` wins if installed.
 - The end-to-end tests run the five jars through `Factory`; each process logs to `asf-e2e-tests/target/<module>.log`.
-- CI (`build.yml`) splits `verify` into parallel jobs: `ContainmentIT` and `DeliveryIT` have one each, every other end-to-end test runs in `other-e2e` without being listed, and `modules` runs the rest. The job `verify`, which `main` requires, passes only if all of them do.
+- CI (`build.yml`) runs the parts of `scripts/verify.sh` in parallel jobs: `ContainmentIT` and `DeliveryIT` have one each, every other end-to-end test runs in `other-e2e` without being listed, and `modules` runs the rest. The job `verify`, which `main` requires, passes only if all of them do.
 - There is no linter. The static checks are a Maven Enforcer rule that bans frameworks from `api`, `core` and kernel modules, and the ArchUnit rules of `asf-architecture-tests` on packages and access. Building one module does not run the rules; `./mvnw test`, and so `verify`, does.
 
 ## Architecture

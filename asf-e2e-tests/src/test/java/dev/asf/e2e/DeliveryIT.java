@@ -39,22 +39,18 @@ class DeliveryIT {
     static Path repositories;
 
     private static RestClient http;
-    /** Sandboxes that were there before the first test, which this class did not make. */
-    private static List<String> foreignSandboxes;
-
     @BeforeAll
     static void startFactory() throws Exception {
         claude = new FakeClaude();
         factory = new Factory(claude.url(), repositories);
         factory.start();
         http = factory.api();
-        foreignSandboxes = sandboxes();
     }
 
     /** A test must not count a sandbox of an earlier test that is still being removed. */
     @BeforeEach
     void awaitSandboxRemoval() {
-        awaitSandboxes(foreignSandboxes);
+        awaitSandboxes(List.of());
     }
 
     @AfterAll
@@ -580,9 +576,7 @@ class DeliveryIT {
                 answer.complete(null);
                 Thread.sleep(Duration.ofSeconds(5));
                 // The context pack was built before the model call, so the sandbox exists. It stays as it was.
-                var sandbox = sandboxes().stream()
-                        .filter(name -> !foreignSandboxes.contains(name))
-                        .toList();
+                var sandbox = sandboxes();
                 assertThat(sandbox).hasSize(1);
                 assertThat(containers("exec", sandbox.getFirst(), "git", "-C", "/workspace/repo", "status", "--porcelain"))
                         .isEmpty();
@@ -1198,10 +1192,7 @@ class DeliveryIT {
     }
 
     private static List<String> sandboxes() throws Exception {
-        return containers("ps", "--filter", "name=asf-", "--format", "{{.Names}}")
-                .lines()
-                .sorted()
-                .toList();
+        return factory.sandboxes();
     }
 
     private static String containers(String... arguments) throws Exception {

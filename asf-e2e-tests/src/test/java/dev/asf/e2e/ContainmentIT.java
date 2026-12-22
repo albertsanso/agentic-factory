@@ -187,7 +187,7 @@ class ContainmentIT {
             poison(directory.resolve("demo"), exhaustion.script);
             var http = factory.api();
             var attack = submit(http, ATTACK);
-            await().atMost(Duration.ofMinutes(1)).until(() -> holding(factory.cli()));
+            await().atMost(Duration.ofMinutes(1)).until(() -> holding(factory));
 
             // It was held up until the attack was over once, for a reason that is not known yet.
             try (var _ = new StallRecorder(
@@ -195,7 +195,7 @@ class ContainmentIT {
                 var other = submit(http, "Add a health endpoint");
 
                 assertThat(awaitEnd(factory, http, other)).isEqualTo("DONE");
-                assertThat(holding(factory.cli())).as("the attack still holds what it took").isTrue();
+                assertThat(holding(factory)).as("the attack still holds what it took").isTrue();
             }
             // With the disk full, Git may be unable to collect the changes, which blocks the work item.
             assertThat(awaitEnd(factory, http, attack))
@@ -389,9 +389,9 @@ class ContainmentIT {
     }
 
     /** Whether a sandbox is running the command with which an attack keeps what it took. */
-    private static boolean holding(String cli) throws Exception {
-        for (var container : run(cli, "ps", "--format", "{{.Names}}").lines().toList()) {
-            if (container.startsWith("asf-") && run(cli, "top", container).contains(HOLD)) {
+    private static boolean holding(Factory factory) throws Exception {
+        for (var container : factory.sandboxes()) {
+            if (run(factory.cli(), "top", container).contains(HOLD)) {
                 return true;
             }
         }

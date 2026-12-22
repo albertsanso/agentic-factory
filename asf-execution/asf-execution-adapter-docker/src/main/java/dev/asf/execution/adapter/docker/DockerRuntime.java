@@ -43,6 +43,7 @@ public class DockerRuntime implements ContainerRuntime {
     /** The network that proxies reach the outside through; sandboxes are never on it. */
     static final String OUTBOUND_NETWORK = "asf-sandbox-egress";
     private static final int PROXY_PORT = 3128;
+    private static final int NETWORK_ATTEMPTS = 3;
     private static final Pattern RECORD = Pattern.compile(
             "\\{\"sequence\":(\\d+),\"time\":\"([^\"]+)\",\"host\":\"((?:[^\"\\\\]|\\\\.)*)\",\"port\":(\\d+),"
                     + "\"decision\":\"(\\w+)\",\"reason\":\"(\\w+)\"\\}");
@@ -88,32 +89,50 @@ public class DockerRuntime implements ContainerRuntime {
             throw new SandboxFailure(Reason.UNAVAILABLE, "No image is set for the egress proxy");
         }
         sweepNetworks();
+        for (var attempt = 1; ; attempt++) {
+            try {
+                startWithProxy(name, image, baseCommit, egress);
+                return;
+            } catch (RuntimeException e) {
+                // Another execution process on this machine sweeps a network that has no container yet, which this
+                // one has not until its proxy is connected.
+                var swept = attempt < NETWORK_ATTEMPTS && networkIsGone(name);
+                remove(name);
+                if (!swept) {
+                    throw e;
+                }
+                LOG.info("The network of {} was removed while it was being set up; starting again", name);
+            }
+        }
+    }
+
+    private void startWithProxy(String name, String image, String baseCommit, List<String> egress) {
         var network = name;
         var proxy = proxyName(name);
-        try {
-            must(MARGIN, "network", "create", "--internal", "--label", NETWORK_LABEL + "=true", network);
-            ensureOutboundNetwork();
-            startProxy(proxy, network, egress);
-            var address = must(
-                            MARGIN, "inspect", "--type", "container",
-                            "--format", "{{(index .NetworkSettings.Networks \"" + network + "\").IPAddress}}", proxy)
-                    .strip();
-            if (address.isEmpty()) {
-                throw new SandboxFailure(Reason.UNAVAILABLE, "The egress proxy has no address");
-            }
-            var url = "http://" + address + ":" + PROXY_PORT;
-            var options = new ArrayList<String>(List.of("--network", network, "--dns", "127.0.0.1"));
-            for (var variable : List.of("HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy")) {
-                options.addAll(List.of("--env", variable + "=" + url));
-            }
-            options.addAll(List.of("--env", "NO_PROXY=", "--env", "no_proxy="));
-            sandbox(name, image, baseCommit, options);
-            proxied.put(name, true);
-            cursors.put(name, 0L);
-        } catch (RuntimeException e) {
-            remove(name);
-            throw e;
+        must(MARGIN, "network", "create", "--internal", "--label", NETWORK_LABEL + "=true", network);
+        ensureOutboundNetwork();
+        startProxy(proxy, network, egress);
+        var address = must(
+                        MARGIN, "inspect", "--type", "container",
+                        "--format", "{{(index .NetworkSettings.Networks \"" + network + "\").IPAddress}}", proxy)
+                .strip();
+        if (address.isEmpty()) {
+            throw new SandboxFailure(Reason.UNAVAILABLE, "The egress proxy has no address");
         }
+        var url = "http://" + address + ":" + PROXY_PORT;
+        var options = new ArrayList<String>(List.of("--network", network, "--dns", "127.0.0.1"));
+        for (var variable : List.of("HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy")) {
+            options.addAll(List.of("--env", variable + "=" + url));
+        }
+        options.addAll(List.of("--env", "NO_PROXY=", "--env", "no_proxy="));
+        sandbox(name, image, baseCommit, options);
+        proxied.put(name, true);
+        cursors.put(name, 0L);
+    }
+
+    private boolean networkIsGone(String name) {
+        return must(MARGIN, "network", "ls", "--filter", "name=^" + name + "$", "--format", "{{.Name}}")
+                .isBlank();
     }
 
     private void sandbox(String name, String image, String baseCommit, List<String> network) {
