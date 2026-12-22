@@ -10,15 +10,19 @@
 # one for each of the longest end-to-end tests, and "other-e2e" (every other one, so that a new class runs there
 # without being named). RecoveryIT and UpgradeIT are not in "all": name them. Each runs alone on the machine.
 #
-# "all" builds each part in its own copy of the checkout, target/verify/<part>, where its logs and reports stay;
-# its output is in target/verify/<part>.log. ASF_VERIFY_JOBS sets how many parts run at once; by default one for
-# every 4 GB of free memory, at most all of them.
+# "all" also splits the parts with end-to-end tests into shards of test methods (-Dasf.shard, see ShardFilter), so
+# that the tests of one class run side by side. It builds once, in target/verify/build, and runs each shard in its own
+# copy of that, target/verify/<shard>, where its logs and reports stay; its output is in target/verify/<shard>.log.
+# ASF_VERIFY_JOBS sets how many shards run at once; by default one for every 2.5 GB of free memory, and no more than
+# one for every two processors.
 set -euo pipefail
 
 # The longest end-to-end tests, one part each.
 long_tests=(DeliveryIT ContainmentIT)
-# In the order in which "all" starts them: the longest first.
 parts=(other-e2e "${long_tests[@]}" modules)
+# The shards that "all" runs, as <part>:<count>, the longest first. "modules" holds most unit tests, which Maven runs
+# module by module side by side.
+shards=(modules:1 other-e2e:5 DeliveryIT:5 ContainmentIT:2)
 tests=asf-e2e-tests/src/test/java/dev/asf/e2e
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -52,25 +56,29 @@ other_tests() {
         -exec basename {} .java \; | grep -vxF "$excluded" | sort | paste -sd, -
 }
 
-# Runs one part in the current directory.
+# Runs one part, or one shard of it given as <number>/<count>, in the current directory.
 build() {
-    local part=$1 goals=(clean verify) classes profiles=()
-    # A runner of CI is new, and has built already while it downloaded the dependencies.
-    [ "${CI:-}" != true ] || goals=(verify)
+    local part=$1 shard=${2:-} goals=(clean verify) classes options=()
+    # A runner of CI is new, and has built already while it downloaded the dependencies; a shard is a copy of a
+    # fresh build.
+    if [ "${CI:-}" = true ] || [ -n "$shard" ]; then goals=(verify); fi
+    [ -z "$shard" ] || options=("-Dasf.shard=$shard")
     if [ "$part" = modules ]; then
-        ./mvnw -B -ntp "${goals[@]}" '-Dasf.exclude.e2e=**/*IT.java'
+        # Side by side only here: on a runner of CI there is little to gain and the log is harder to read.
+        [ -z "$shard" ] || options=(-T 1C)
+        ./mvnw -B -ntp "${goals[@]}" "${options[@]}" '-Dasf.exclude.e2e=**/*IT.java'
         return
     fi
     classes=$part
     case $part in
         other-e2e) classes=$(other_tests) ;;
-        RecoveryIT) profiles=(-Precovery) ;;
+        RecoveryIT) options=(-Precovery) ;;
         # As the nightly workflow does: ScannerIT checks the image of the scanners, which the deployment has.
-        UpgradeIT) profiles=(-Pupgrade,scanner) classes=UpgradeIT,ScannerIT ;;
+        UpgradeIT) options=(-Pupgrade,scanner) classes=UpgradeIT,ScannerIT ;;
     esac
     echo "Running $classes"
     # No unit test has the name "none": the part "modules" runs them.
-    ./mvnw -B -ntp "${goals[@]}" "${profiles[@]}" -pl asf-e2e-tests -am -Dtest=none -Dsurefire.failIfNoSpecifiedTests=false \
+    ./mvnw -B -ntp "${goals[@]}" "${options[@]}" -pl asf-e2e-tests -am -Dtest=none -Dsurefire.failIfNoSpecifiedTests=false \
         "-Dit.test=$classes" -Dfailsafe.failIfNoSpecifiedTests=false
 }
 
@@ -154,11 +162,13 @@ copy_checkout() {
 }
 
 jobs_at_once() {
-    local jobs=${ASF_VERIFY_JOBS:-} available
+    local most=$1 jobs=${ASF_VERIFY_JOBS:-} available processors
     if [ -z "$jobs" ]; then
-        jobs=${#parts[@]}
+        jobs=$most
+        processors=$(getconf _NPROCESSORS_ONLN)
+        [ $((processors / 2)) -ge "$jobs" ] || jobs=$((processors / 2))
         if [ -r /proc/meminfo ]; then
-            available=$(awk '/^MemAvailable:/ { print int($2 / 1024 / 1024 / 4) }' /proc/meminfo)
+            available=$(awk '/^MemAvailable:/ { print int($2 / 1024 / 1024 / 2.5) }' /proc/meminfo)
             [ "$available" -ge "$jobs" ] || jobs=$available
         fi
         [ "$jobs" -ge 1 ] || jobs=1
@@ -167,52 +177,77 @@ jobs_at_once() {
     echo "$jobs"
 }
 
+# Runs one shard in its copy. Many processes of the end-to-end tests run at once, so each JVM gets a small heap, a
+# collector without threads of its own and only the quick compiler, which also lets it start sooner.
+run_shard() {
+    local part=$1 shard=$2 directory=$3
+    cd "$directory"
+    if [ "$part" != modules ]; then
+        export JDK_JAVA_OPTIONS="-XX:+UseSerialGC -XX:TieredStopAtLevel=1 -Xmx512m ${JDK_JAVA_OPTIONS:-}"
+    fi
+    build "$part" "$shard"
+}
+
 duration() {
     printf '%dm%02ds' $(($1 / 60)) $(($1 % 60))
 }
 
 all() {
-    local jobs started=$SECONDS running=0 failed=() part pid done_pid status
-    local -A part_of=() started_at=()
-    jobs=$(jobs_at_once)
-    local waiting=("${parts[@]}")
-    echo "Running ${#parts[@]} parts, $jobs at once"
-    mkdir -p target/verify
-    # Copied before anything runs, so that all parts test the same files.
-    for part in "${parts[@]}"; do
-        copy_checkout "target/verify/$part"
+    local jobs started=$SECONDS running=0 failed=() waiting=() entry part count number name pid done_pid status
+    local -A name_of=() started_at=()
+    for entry in "${shards[@]}"; do
+        part=${entry%:*}
+        count=${entry#*:}
+        for number in $(seq "$count"); do
+            waiting+=("$part $number/$count")
+        done
     done
+    jobs=$(jobs_at_once ${#waiting[@]})
+
+    echo "Building, then running ${#waiting[@]} shards, $jobs at once"
+    mkdir -p target/verify
+    # Removes what an earlier run left, also shards that are no longer run.
+    find target/verify -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+    # One copy, built before anything runs, so that all shards test the same files.
+    copy_checkout target/verify/build
+    (cd target/verify/build && ./mvnw -B -ntp -T 1C package -Dmaven.test.skip.exec=true) \
+        > target/verify/build.log 2>&1 9>&- || fail "The build failed, see target/verify/build.log"
+    echo "Built in $(duration $((SECONDS - started)))"
     # Each part gets a process group of its own, which stop() ends.
     set -m
     while [ ${#waiting[@]} -gt 0 ] || [ "$running" -gt 0 ]; do
         while [ ${#waiting[@]} -gt 0 ] && [ "$running" -lt "$jobs" ]; do
-            part=${waiting[0]}
+            read -r part number <<< "${waiting[0]}"
             waiting=("${waiting[@]:1}")
-            (cd "target/verify/$part" && build "$part") > "target/verify/$part.log" 2>&1 < /dev/null 9>&- &
+            name=$part
+            [ "${number#*/}" = 1 ] || name=$part-${number%/*}of${number#*/}
+            # Times are kept, so that Maven finds the copy built.
+            cp -a target/verify/build "target/verify/$name"
+            (run_shard "$part" "$number" "target/verify/$name") > "target/verify/$name.log" 2>&1 < /dev/null 9>&- &
             pid=$!
             pids+=("$pid")
-            part_of[$pid]=$part
+            name_of[$pid]=$name
             started_at[$pid]=$SECONDS
             running=$((running + 1))
-            echo "$part: started, see target/verify/$part.log"
+            echo "$name: started, see target/verify/$name.log"
         done
         status=0
         done_pid=
-        # The Podman service is a child too, so the parts are named.
-        wait -n -p done_pid "${!part_of[@]}" || status=$?
-        part=${part_of[$done_pid]}
-        unset "part_of[$done_pid]"
+        # The Podman service is a child too, so the shards are named.
+        wait -n -p done_pid "${!name_of[@]}" || status=$?
+        name=${name_of[$done_pid]}
+        unset "name_of[$done_pid]"
         running=$((running - 1))
         if [ "$status" = 0 ]; then
-            echo "$part: passed in $(duration $((SECONDS - started_at[$done_pid])))"
+            echo "$name: passed in $(duration $((SECONDS - started_at[$done_pid])))"
         else
-            failed+=("$part")
-            echo "$part: FAILED after $(duration $((SECONDS - started_at[$done_pid])))"
+            failed+=("$name")
+            echo "$name: FAILED after $(duration $((SECONDS - started_at[$done_pid])))"
         fi
     done
     set +m
     pids=()
-    echo "All parts took $(duration $((SECONDS - started)))"
+    echo "Everything took $(duration $((SECONDS - started)))"
     if [ ${#failed[@]} -gt 0 ]; then
         echo "Failed: ${failed[*]}" >&2
         return 1

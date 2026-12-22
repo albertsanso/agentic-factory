@@ -20,7 +20,7 @@ scripts/verify.sh DeliveryIT     # one part: modules, DeliveryIT, ContainmentIT 
 scripts/verify.sh all RecoveryIT # then RecoveryIT, which runs alone, as UpgradeIT does
 ```
 
-`scripts/verify.sh` is the only definition of the parts: `build.yml` takes its list of jobs from `verify.sh --list` and runs one part in each. With Podman and no `DOCKER_HOST` it starts a Podman service of its own. `all` needs bash 5.1; it builds each part in a copy of the checkout, `target/verify/<part>`, with its logs and reports, and writes the output to `target/verify/<part>.log`. It runs one part for every 4 GB of free memory, at most all four; `ASF_VERIFY_JOBS` sets the number. The parts share the container engine, so a test must count, inspect and remove only containers of its own (`Factory.sandboxes` in the end-to-end tests). Runs of the script on one machine lock each other so that `RecoveryIT` and `UpgradeIT` are alone; `./mvnw` run directly does not, and `RecoveryIT` removes every sandbox created after it started.
+`scripts/verify.sh` is the only definition of the parts: `build.yml` takes its list of jobs from `verify.sh --list` and runs one part in each. With Podman and no `DOCKER_HOST` it starts a Podman service of its own. `all` needs bash 5.1. It goes further than CI: it builds once, then runs `modules` (with `-T 1C`) and shards of the parts with end-to-end tests side by side, each in its own copy of the build, `target/verify/<shard>`, with its logs and reports, and its output in `target/verify/<shard>.log`. A shard is a share of the test methods (`-Dasf.shard=2/5`, `ShardFilter` in `asf-e2e-tests`), and the number of shards per part is in the script. It runs one shard for every 2.5 GB of free memory, at most one for every two processors; `ASF_VERIFY_JOBS` sets the number. The shards share the container engine, so a test must count, inspect and remove only containers of its own (`Factory.sandboxes` in the end-to-end tests), and a test method must not depend on another one of its class. Runs of the script on one machine lock each other so that `RecoveryIT` and `UpgradeIT` are alone; `./mvnw` run directly does not, and `RecoveryIT` removes every sandbox created after it started.
 
 Maven itself runs everything in one process:
 
@@ -43,6 +43,7 @@ Pass `-am` when building one module. Without it Maven cannot resolve the sibling
 ./mvnw package -pl asf-execution/asf-execution-runtime -am -DskipTests
 ```
 
+- `-DskipTests` does not skip the integration tests of every module: to build without running any test, use `-Dmaven.test.skip.exec=true`.
 - Use `clean` with `-Dit.test`: otherwise a failure report left in `target/` by an earlier run can fail a module that runs no test this time.
 - `-Dit.test` overrides the profile exclusions. Never select `SmokeIT` or `CompactionSmokeIT` or use `-Psmoke` without being asked: those tests call the real, billed Claude API. All other tests use `FakeClaude`.
 - `ASF_CONTAINER_CLI=docker|podman` forces the container tool in `SandboxIT` and `DeliveryIT`. Without it, `docker` wins if installed.
