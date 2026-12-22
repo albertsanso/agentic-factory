@@ -818,7 +818,7 @@ The answer is 202 with the work item, whose `pullRequest` names what it reviews.
 
 **What it does not check.** The factory's own [scans](#checks-of-a-change) for secrets, unsafe code, dependencies and weakened tests do not run on a pull request: such a problem is found only if an agent notices it. The review says so. Forks are not reviewed, and nothing answers replies to a review.
 
-**What it costs.** Two agent runs, about what the last two stages of an intent cost, within the [budgets](#budgets) of the work item. The cost of one real review has not been measured yet.
+**What it costs.** Two agent runs, about what the last two stages of an intent cost, within the [budgets](#budgets) of the work item. On 23 December 2026, with `claude-opus-5-5`, two real reviews of a change to one small script cost **$0.18** and, after a fix, **$0.21**, in 8 model calls each. A larger change costs more.
 
 **Asking again.** Request the review again after new commits. The agents then get the findings that the previous posted review left open, as claims to check, and report only new ones on their lines; open ones are listed in the summary, fixed ones only counted. A finding that an agent does not mention stays open.
 

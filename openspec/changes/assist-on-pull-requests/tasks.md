@@ -84,7 +84,7 @@ Read the `java-ddd-toolkit` skill and the `AGENTS.md` of each module before chan
 
 - [x] 8.1 Run `./mvnw clean verify -Precovery` and `openspec validate --all --strict`, and verify that both pass. (Run in parts with `scripts/verify.sh`: all parts, RecoveryIT and UpgradeIT. `ObservabilityIT` in the parallel run and `UpgradeIT` after `RecoveryIT` each had one failure, and passed when run again alone.)
 - [x] 8.2 Verify in `UpgradeIT` that work which started with `simple@1.2.0` before the upgrade finishes as before, and that an installation without a workflow for reviews starts.
-- [ ] 8.3 **(owner)** Request the review of a small pull request in a real repository with real Claude, which is billed, push a fix and request it again. Verify that both reviews read well on GitHub and notify nobody by mention, and note the cost in the README.
+- [x] 8.3 **(owner)** Request the review of a small pull request in a real repository with real Claude, which is billed, push a fix and request it again. Verify that both reviews read well on GitHub and notify nobody by mention, and note the cost in the README. (Done on albertsanso/demo-app-1-repository#7: $0.18 and $0.21. The second review counted 5 findings fixed and 1 open. GitHub renders no mention or issue link in them, though neither quoted the mention in the script.)
 
 ## Workflow follow-up
 
