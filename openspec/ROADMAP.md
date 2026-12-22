@@ -9,11 +9,13 @@ Phases are those of the [technical overview](../docs/requirements/initial/techni
 | Change | Unblocks | Waits for |
 | --- | --- | --- |
 | [evaluate-agents](changes/evaluate-agents/proposal.md) | 3 | nothing |
+| [assist-on-pull-requests](changes/assist-on-pull-requests/proposal.md) | 2 | nothing |
 | [connect-external-mcp-tools](changes/connect-external-mcp-tools/proposal.md) | 1 | nothing |
 | [isolate-sandboxes-with-microvms](changes/isolate-sandboxes-with-microvms/proposal.md) | 1 | nothing |
-| [assist-on-pull-requests](changes/assist-on-pull-requests/proposal.md) | 0 | nothing |
+| [generate-tests](changes/generate-tests/proposal.md) | 0 | `assist-on-pull-requests` |
 | [provide-preview-environments](changes/provide-preview-environments/proposal.md) | 0 | `isolate-sandboxes-with-microvms` |
 | [replicate-control-plane](changes/replicate-control-plane/proposal.md) | 0 | nothing |
+| [triage-builds](changes/triage-builds/proposal.md) | 0 | `assist-on-pull-requests` |
 
 ## Phase 3: Supervised delivery
 
