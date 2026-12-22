@@ -14,6 +14,8 @@ The agent loop and the handling of one claimed run.
 
 ## Rules
 
+- The context pack (`Toolbox.Session.contextPack`, with the instructions of the run) is asked for once, before the first model call, and placed after the task and before the earlier reports. If the request fails, no model call is made and the run is left for another attempt; unlike the opening of the tools, it is not waited out.
+
 - The claim names the type of the report (`ClaimedRun.report`). The answer then has a `report` that follows its schema, in place of the `output` text: one that breaks it, or that contradicts the outcome through a `defectsFound` field, is answered with a request to repair it and counts as an unusable answer against `MAX_UNUSABLE_ANSWERS`; the run fails with the schema error in its reason after the second. A `blocked` answer needs no valid report. The control plane checks the report again. Without a type in the claim (an older control plane) the answer has `output`, as before.
 - `defects` needs findings: a blank report text makes the answer unusable. The report of an earlier run that found defects is marked `defects_found="true"` in the prompt.
 - The answer may raise the risk tier (`risk_tier` 1 to 3 with a `risk_reason`); `none` claims nothing. A claim without a reason makes the answer unusable.
@@ -22,7 +24,7 @@ The agent loop and the handling of one claimed run.
 - A temporary model failure that outlasts the retries, or tools lost during the work, is not reported as a result: the run is left for another attempt.
 - Every request to the LLM gateway names the attempt of the claim, so that the transcript of the call lands in the right attempt.
 - Tools that cannot be opened cost no attempt: `Agent` keeps the run and tries again until they open or the thread is interrupted, so that an outage does not use up the queue.
-- Every request says `mayCompact`. After `COMPACTED` the summary is appended, then the same user message with which the conversation started (task, reports of earlier stages, stage); nothing is removed, as the gateway needs every turn. After `NOT_COMPACTED` nothing is appended, and the next ten calls do not allow a summary. Both count as model calls, neither as an unusable answer.
+- Every request says `mayCompact`. After `COMPACTED` the summary is appended, then the same user message with which the conversation started (task, context pack, reports of earlier stages, stage); nothing is removed, as the gateway needs every turn. After `NOT_COMPACTED` nothing is appended, and the next ten calls do not allow a summary. Both count as model calls, neither as an unusable answer.
 - Every loop stays bounded by `AgentLimits`, which limits the cost of a run. The wait for the tools is the exception: it has no limit, as it makes no model calls.
 
 ## Dependencies

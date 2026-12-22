@@ -26,6 +26,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
@@ -80,6 +81,65 @@ class McpToolboxTest {
             }
 
             assertEquals(List.of("toolu_1", "toolu_1"), ids);
+        } finally {
+            gateway.stop(0);
+        }
+    }
+
+    @Test
+    void asksForTheContextPackOnlyFromAGatewayWithPrompts() throws IOException {
+        // A gateway of an older release, one without a pack for the run, and one with a pack.
+        assertEquals(Optional.empty(), pack(null));
+        assertEquals(Optional.empty(), pack("[]"));
+        assertEquals(Optional.of("the pack"), pack("""
+                [{"role": "user", "content": {"type": "text", "text": "the pack"}}]"""));
+        assertThrows(ToolsUnavailableException.class, () -> pack("broken"));
+    }
+
+    /** The pack from a gateway that answers with these messages; null: it has no prompts. */
+    private static Optional<String> pack(String messages) throws IOException {
+        var json = new JsonMapper();
+        var tasks = new CopyOnWriteArrayList<String>();
+        var gateway = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        gateway.createContext("/", exchange -> {
+            var bytes = exchange.getRequestBody().readAllBytes();
+            var request = bytes.length == 0 ? null : json.readTree(bytes);
+            if (request == null || !request.has("id")) {
+                exchange.sendResponseHeaders(request == null ? 405 : 202, -1);
+                exchange.close();
+                return;
+            }
+            String answer = switch (request.get("method").asString()) {
+                case "initialize" -> """
+                        "result": {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}%s},\
+                         "serverInfo": {"name": "gateway", "version": "1"}}"""
+                        .formatted(messages == null ? "" : ", \"prompts\": {}");
+                case "tools/list" -> "\"result\": {\"tools\": []}";
+                default -> {
+                    tasks.add(request.get("params").get("name").asString() + " "
+                            + request.get("params").get("arguments").get("task").asString());
+                    yield messages.equals("broken")
+                            ? "\"error\": {\"code\": -32603, \"message\": \"down\"}"
+                            : "\"result\": {\"messages\": %s}".formatted(messages);
+                }
+            };
+            var body = "{\"jsonrpc\": \"2.0\", \"id\": %s, %s}"
+                    .formatted(request.get("id"), answer)
+                    .getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        gateway.start();
+        try {
+            var toolbox = new McpToolbox(
+                    URI.create("http://127.0.0.1:" + gateway.getAddress().getPort()), Duration.ofSeconds(5));
+            try (var tools = toolbox.open(run())) {
+                var pack = tools.contextPack("Do it");
+                assertEquals(messages == null ? List.of() : List.of("context-pack Do it"), tasks);
+                return pack;
+            }
         } finally {
             gateway.stop(0);
         }

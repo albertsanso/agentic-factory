@@ -53,7 +53,17 @@ class AgentFilesTest {
         var versions = read(Path.of("../config/agents"));
 
         assertThat(versions).extracting(AgentVersion::toString).containsExactly(
-                "coder@1.0.0", "coder@1.1.0", "reviewer@1.0.0", "security@1.0.0", "tester@1.0.0", "tester@1.1.0");
+                "coder@1.0.0", "coder@1.1.0", "coder@1.2.0", "reviewer@1.0.0", "reviewer@1.1.0", "security@1.0.0",
+                "security@1.1.0", "tester@1.0.0", "tester@1.1.0", "tester@1.2.0");
+        // The versions that ask for a context pack; those before them stay as they were published.
+        assertThat(versions)
+                .filteredOn(version -> version.contextTokens() != 0)
+                .allSatisfy(version -> {
+                    assertThat(version.contextTokens()).isEqualTo(8_000);
+                    assertThat(version.prompt()).contains("<repository-context-");
+                })
+                .extracting(AgentVersion::toString)
+                .containsExactly("coder@1.2.0", "reviewer@1.1.0", "security@1.1.0", "tester@1.2.0");
         assertThat(versions).allSatisfy(version -> {
             assertThat(version.model()).isEqualTo("claude-opus-5-5");
             assertThat(version.effort()).isEqualTo("high");

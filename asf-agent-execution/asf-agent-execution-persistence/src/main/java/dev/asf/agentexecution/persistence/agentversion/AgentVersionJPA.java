@@ -33,6 +33,9 @@ class AgentVersionJPA implements Persistable<AgentVersionKey> {
     @Column(name = "changes", nullable = false)
     String changes;
 
+    @Column(name = "context_tokens", nullable = false)
+    int contextTokens;
+
     @Override
     public AgentVersionKey getId() {
         return key;

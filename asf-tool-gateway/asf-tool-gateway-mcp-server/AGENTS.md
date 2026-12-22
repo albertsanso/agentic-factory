@@ -4,7 +4,7 @@ MCP over HTTP at `/mcp`; takes the place of a `rest-api` module.
 
 ## Contents
 
-- `McpEndpoint`: the servlet and the authentication filter
+- `McpEndpoint`: the servlet and the authentication filter; also serves the prompt `context-pack`, with no messages for a run without a pack
 
 ## Rules
 

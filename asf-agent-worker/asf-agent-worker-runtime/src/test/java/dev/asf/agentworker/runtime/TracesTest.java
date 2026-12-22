@@ -26,6 +26,7 @@ import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -67,6 +68,11 @@ class TracesTest {
             @Override
             public List<ToolSpec> tools() {
                 return List.of(new ToolSpec("read_file", "Reads", Map.of("type", "object")));
+            }
+
+            @Override
+            public Optional<String> contextPack(String task) {
+                return Optional.empty();
             }
 
             @Override

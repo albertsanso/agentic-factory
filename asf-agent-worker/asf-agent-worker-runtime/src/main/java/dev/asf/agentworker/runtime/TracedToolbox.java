@@ -10,6 +10,7 @@ import dev.asf.platform.observability.RunIdentity;
 import dev.asf.platform.observability.Spans;
 import dev.asf.platform.observability.Telemetry;
 import java.util.List;
+import java.util.Optional;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -54,6 +55,11 @@ class TracedToolbox implements Toolbox {
         @Override
         public List<ToolSpec> tools() {
             return session.tools();
+        }
+
+        @Override
+        public Optional<String> contextPack(String task) {
+            return session.contextPack(task);
         }
 
         @Override

@@ -1,6 +1,8 @@
 package dev.asf.toolgateway.runtime;
 
+import dev.asf.agentexecution.api.ContextPackLedger;
 import dev.asf.agentexecution.api.RunAccess;
+import dev.asf.agentexecution.client.HttpContextPackLedger;
 import dev.asf.agentexecution.api.ToolCallLedger;
 import dev.asf.agentexecution.client.HttpRunAccess;
 import dev.asf.agentexecution.client.HttpToolCallLedger;
@@ -11,10 +13,12 @@ import dev.asf.platform.security.BearerTokenInterceptor;
 import dev.asf.platform.security.Exposure;
 import dev.asf.platform.security.ServiceName;
 import dev.asf.platform.security.TokenIssuer;
+import dev.asf.toolgateway.adapter.sandbox.SandboxRunSources;
 import dev.asf.toolgateway.adapter.sandbox.SandboxTools;
 import dev.asf.toolgateway.adapter.sandbox.Workspace;
 import dev.asf.toolgateway.api.ToolCatalogue;
 import dev.asf.toolgateway.core.ToolGateway;
+import dev.asf.toolgateway.core.application.buildcontextpack.BuildContextPackCommandHandler;
 import dev.asf.toolgateway.core.application.calltool.CallToolCommandHandler;
 import dev.asf.toolgateway.core.application.listtools.ListToolsQueryHandler;
 import dev.asf.toolgateway.core.application.mayusetool.MayUseToolQueryHandler;
@@ -74,18 +78,27 @@ public class ToolGatewayApplication {
     }
 
     @Bean
-    ToolGateway toolGateway(
+    ContextPackLedger contextPackLedger(
+            @Value("${asf.control-plane-url}") URI url, TokenIssuer identity, ObservationRegistry observations) {
+        return new HttpContextPackLedger(
+                http(url, Duration.ofSeconds(10), identity, ServiceName.CONTROL_PLANE, observations));
+    }
+
+    @Bean
+    Workspace workspace(
             RunAccess runs,
-            ToolCallLedger ledger,
             TokenIssuer identity,
             @Value("${asf.execution-url}") URI url,
-            Spans spans,
             ObservationRegistry observations) {
         // Longer than the slowest command and the first download of a sandbox image.
-        var sandboxes = new HttpSandboxClient(
-                http(url, Duration.ofMinutes(25), identity, ServiceName.EXECUTION, observations));
+        return new Workspace(runs, new HttpSandboxClient(
+                http(url, Duration.ofMinutes(25), identity, ServiceName.EXECUTION, observations)));
+    }
+
+    @Bean
+    ToolGateway toolGateway(Workspace workspace, ToolCallLedger ledger, Spans spans) {
         return new ToolGateway(
-                new SandboxTools(new Workspace(runs, sandboxes)).all().stream()
+                new SandboxTools(workspace).all().stream()
                         .<Tool>map(tool -> new TracedTool(tool, spans))
                         .toList(),
                 ToolCatalogue.ARGUMENTS,
@@ -93,8 +106,10 @@ public class ToolGatewayApplication {
     }
 
     @Bean
-    CommandBus commandBus(ToolGateway gateway) {
-        return new SynchronousCommandBus(List.of(new CallToolCommandHandler(gateway)));
+    CommandBus commandBus(ToolGateway gateway, Workspace workspace, ContextPackLedger contextPacks) {
+        return new SynchronousCommandBus(List.of(
+                new CallToolCommandHandler(gateway),
+                new BuildContextPackCommandHandler(new SandboxRunSources(workspace), contextPacks)));
     }
 
     @Bean

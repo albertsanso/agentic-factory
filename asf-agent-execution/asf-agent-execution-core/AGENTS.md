@@ -15,6 +15,7 @@ The agent registry, and the `Run`, `ModelCall` and `ToolCall` aggregates with th
 - `ModelUsageRecordedEvent`: recorded by `ModelCall`
 - `ToolCall`: aggregate root for one tool call of an attempt, without any content; records `ToolInvokedEvent` when it is denied or finishes
 - `TranscriptReadEvent`, `RecordTranscriptReadCommand`: `Run.transcriptRead` records who read a transcript; the controller pushes it before it answers
+- `ContextPack` with `ContextPart` and `ContextInclusion`: what one attempt was given about its repository, without content. `RecordContextPackCommand` (refused unless the run holds that attempt; a repeat changes nothing), `FindContextPacksQuery` (answers `RecordedContextPack`s), port `ContextPackRepository`
 - `RunStartedEvent`, `RunCompletedEvent`, `RunFailedEvent`, `DefectsFoundEvent`: recorded by `Run`; in package `domain.event`
 - `AttemptEndedEvent` (run, attempt): recorded by `Run` when a claim replaces an attempt, when a run ends (also failed, by `giveUp`) and when a claimed run is cancelled; none for a first claim or a queued run. It does not go to the outbox and has no published form: the persistence adapter stores it as a pending removal of a sandbox
 - `SandboxRemovalRepository`: outbound port, in package `domain.port`; `takeDue` takes the next due removal and moves it 30 seconds ahead, `removed` notes a successful one (`PendingRemoval` is its value). `RemoveSandboxesCommand` and its handler take due removals one at a time and stop at the first failure
@@ -40,6 +41,7 @@ The agent registry, and the `Run`, `ModelCall` and `ToolCall` aggregates with th
 - `ArtifactContents.reportText` adds the `findings` of a `report@2.0.0` as text after its `output`, so later runs, gates and pull requests get them with the report; the text of a defects outcome is made the same way. A finding with a line below 0 or without a problem fails the run.
 - A version that names no `produces` produces `report@1.0.0`; `PublishAgentVersionsCommandHandler` refuses a version whose type is not published.
 - A new handler must be registered in `BusConfiguration` (`asf-control-plane-runtime`).
+- An agent version may set `context.tokens` (1,000 to 50,000), the limit of the context pack of its runs; without it `contextTokens` is 0 and they get none.
 - A published version never changes: publishing a version whose content hash differs fails, and nothing of that publication is stored. One invalid definition publishes none.
 - Definitions are checked against `ToolCatalogue` of `asf-tool-gateway-api`, and their model against the priced models that the runtime passes in: a model without a price would count as free against every budget.
 - A work item keeps one version per role: the first `RequestRun` of the role pins the highest version of the catalogue, that is of the folders, in the transaction that creates the run; later runs take the pin, also when its folder is gone.

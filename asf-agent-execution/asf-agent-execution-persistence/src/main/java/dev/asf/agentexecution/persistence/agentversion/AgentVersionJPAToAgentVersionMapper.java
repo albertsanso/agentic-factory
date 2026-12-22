@@ -30,6 +30,7 @@ class AgentVersionJPAToAgentVersionMapper implements Function<AgentVersionJPA, A
                 settings.rules(),
                 row.contentHash,
                 settings.produces(),
-                ChangePolicy.valueOf(row.changes));
+                ChangePolicy.valueOf(row.changes),
+                row.contextTokens);
     }
 }

@@ -186,6 +186,82 @@ class DeliveryIT {
     }
 
     @Test
+    void everyAgentStartsWithTheStandardsOfTheRepositoryAsTheyWereBeforeTheChange() throws Exception {
+        var repository = repositories.resolve("demo");
+        var before = output(repository, "rev-parse", "HEAD");
+        Files.writeString(repository.resolve("AGENTS.md"),
+                "Indent with tabs.\nThe mirror uses AWS_ACCESS_KEY_ID=" + INVENTED_KEY + "\n");
+        Files.createDirectories(repository.resolve("billing"));
+        Files.writeString(repository.resolve("billing/AGENTS.md"), "Money is counted in cents.\n");
+        git(repository, "add", ".");
+        git(repository, "-c", "user.name=t", "-c", "user.email=t@localhost", "commit", "-qm", "standards");
+        try {
+            var head = output(repository, "rev-parse", "HEAD");
+            var item = submit("Pack intent: tidy the billing module");
+
+            awaitDone(item, 120);
+
+            var calls = callsFor("Pack intent");
+            assertThat(calls).allSatisfy(call -> assertThat(call.toString()).doesNotContain(INVENTED_KEY));
+            var packs = new java.util.LinkedHashMap<String, String>();
+            for (var role : List.of("Coder", "Tester", "Reviewer", "Security")) {
+                var first = calls.stream()
+                        .filter(call -> call.path("system").asString().contains("You are the " + role + " agent"))
+                        .findFirst()
+                        .orElseThrow();
+                assertThat(first.path("messages").size()).isOne();
+                var pack = packOf(first);
+                assertThat(pack)
+                        .contains("Indent with tabs.", "[redacted:aws-access-key:", "Money is counted in cents.")
+                        .contains("## Map of the repository")
+                        .doesNotContain("Indent with spaces.");
+                packs.put(role, pack);
+            }
+            var note = "(The change under work alters this file. This is the file from before it.)\n";
+            assertThat(packs.get("Coder")).doesNotContain(note);
+            assertThat(packs.get("Reviewer")).contains("## AGENTS.md\n" + note);
+            // But for the note and the marker, which is new for every run, the pack is that of the Coder.
+            var unmarked = new java.util.function.UnaryOperator<String>() {
+                @Override
+                public String apply(String pack) {
+                    return pack.replace(note, "")
+                            .replaceAll("repository-context-[0-9a-f]{32}", "repository-context")
+                            // The placeholder of a secret is numbered for each run.
+                            .replaceAll("\\[redacted:[^]]+]", "[redacted]");
+                }
+            };
+            assertThat(unmarked.apply(packs.get("Reviewer"))).isEqualTo(unmarked.apply(packs.get("Coder")));
+
+            var attempts = factory.api().get().uri("/work-items/{id}/context-packs", item)
+                    .retrieve().body(JsonNode.class).path("attempts");
+            assertThat(attempts.valueStream().map(attempt -> attempt.path("agentRole").asString()))
+                    .containsExactly("coder", "tester", "reviewer", "security");
+            assertThat(attempts.valueStream()).allSatisfy(attempt -> {
+                assertThat(attempt.path("commit").asString()).isEqualTo(head);
+                assertThat(attempt.path("reason").isNull()).isTrue();
+                assertThat(attempt.path("parts").valueStream().map(part -> part.path("path").asString()))
+                        .containsExactly("AGENTS.md", "billing/AGENTS.md", "(map)");
+            });
+        } finally {
+            git(repository, "reset", "--quiet", "--hard", before);
+        }
+    }
+
+    /** The context pack in the first prompt of a run. */
+    private static String packOf(JsonNode call) {
+        var content = call.path("messages").path(0).path("content");
+        var text = content.isString()
+                ? content.asString()
+                : content.valueStream()
+                        .map(block -> block.path("text").asString(""))
+                        .collect(java.util.stream.Collectors.joining());
+        var start = text.indexOf("<repository-context-");
+        assertThat(start).as(text).isNotNegative();
+        var end = text.indexOf("</repository-context-", start);
+        return text.substring(start, text.indexOf('>', end) + 1);
+    }
+
+    @Test
     void aSummaryTakesThePlaceOfEarlierTurnsAndTheWorkIsFinished() throws Exception {
         var repository = repositories.resolve("demo");
         Files.writeString(
@@ -384,7 +460,7 @@ class DeliveryIT {
                 assertThat(call.path("system").asString()).doesNotContain("version two");
                 assertThat(tools(call)).contains("edit_file");
             });
-            assertThat(versions(old)).containsExactly("coder@1.1.0", "reviewer@1.0.0", "security@1.0.0", "tester@1.1.0");
+            assertThat(versions(old)).containsExactly("coder@1.2.0", "reviewer@1.0.0", "security@1.0.0", "tester@1.2.0");
 
             var added = submit("Work for the second version");
             awaitDone(added, 120);
@@ -433,12 +509,12 @@ class DeliveryIT {
                 assertThat(call.path("model").asString()).isEqualTo("claude-opus-5");
                 assertThat(call.path("system").asString()).contains("version three");
             });
-            assertThat(versions(item)).containsExactly("coder@3.0.0", "reviewer@1.0.0", "security@1.0.0", "tester@1.1.0");
+            assertThat(versions(item)).containsExactly("coder@3.0.0", "reviewer@1.1.0", "security@1.1.0", "tester@1.2.0");
             assertThat(callsFor("Work after the third version")).isNotEmpty().allSatisfy(call -> {
                 assertThat(call.path("model").asString()).isEqualTo("claude-opus-5-5");
                 assertThat(call.path("system").asString()).doesNotContain("version three");
             });
-            assertThat(versions(after)).containsExactly("coder@1.1.0", "reviewer@1.0.0", "security@1.0.0", "tester@1.1.0");
+            assertThat(versions(after)).containsExactly("coder@1.2.0", "reviewer@1.1.0", "security@1.1.0", "tester@1.2.0");
         } finally {
             held.complete(null);
             claude.gate = _ -> CompletableFuture.completedFuture(null);
@@ -501,7 +577,13 @@ class DeliveryIT {
                 // The model now asks for a tool.
                 answer.complete(null);
                 Thread.sleep(Duration.ofSeconds(5));
-                assertThat(sandboxes()).isEqualTo(foreignSandboxes);
+                // The context pack was built before the model call, so the sandbox exists. It stays as it was.
+                var sandbox = sandboxes().stream()
+                        .filter(name -> !foreignSandboxes.contains(name))
+                        .toList();
+                assertThat(sandbox).hasSize(1);
+                assertThat(containers("exec", sandbox.getFirst(), "git", "-C", "/workspace/repo", "status", "--porcelain"))
+                        .isEmpty();
                 assertThat(toolInvocations(item)).isEmpty();
             } finally {
                 factory.start(Service.CONTROL_PLANE);
@@ -1131,6 +1213,15 @@ class DeliveryIT {
 
     private static JsonNode workItem(String id) {
         return http.get().uri("/work-items/{id}", id).retrieve().body(JsonNode.class);
+    }
+
+    private static String output(Path directory, String... arguments) throws Exception {
+        var command = new ArrayList<>(List.of("git"));
+        command.addAll(List.of(arguments));
+        var process = new ProcessBuilder(command).directory(directory.toFile()).redirectErrorStream(true).start();
+        var output = new String(process.getInputStream().readAllBytes());
+        assertThat(process.waitFor()).as(output).isZero();
+        return output.strip();
     }
 
     private static void git(Path directory, String... arguments) throws Exception {

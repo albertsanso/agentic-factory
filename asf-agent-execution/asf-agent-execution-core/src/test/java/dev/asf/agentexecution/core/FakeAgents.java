@@ -12,9 +12,11 @@ public class FakeAgents implements AgentVersionRepository {
 
     public ChangePolicy changes = ChangePolicy.COLLECT;
 
+    public int contextTokens;
+
     @Override
     public Optional<AgentVersion> find(String role, AgentVersionNumber number) {
-        return Optional.of(new AgentVersion(role, number, "claude", "high", "You work.", List.of(), 500, List.of(), "hash", null, changes));
+        return Optional.of(new AgentVersion(role, number, "claude", "high", "You work.", List.of(), 500, List.of(), "hash", null, changes, contextTokens));
     }
 
     @Override

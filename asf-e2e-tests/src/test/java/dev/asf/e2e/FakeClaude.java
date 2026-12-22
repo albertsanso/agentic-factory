@@ -217,6 +217,12 @@ class FakeClaude implements AutoCloseable {
         if (task.contains("Redaction intent")) {
             return redaction(model, coder, messages, step);
         }
+        if (task.contains("Pack intent")) {
+            // The Coder rewrites the standards that the later agents are to judge the change by.
+            return coder && step == 0
+                    ? use(model, "write_file", Map.of("path", "AGENTS.md", "content", "Indent with spaces.\n"))
+                    : finish(model, "done", "Finished", "rewrote the standards");
+        }
         if (task.contains("Documentation intent")) {
             return coder && step == 0
                     ? use(model, "write_file", Map.of("path", "docs/guide.md", "content", "How to use it\n"))

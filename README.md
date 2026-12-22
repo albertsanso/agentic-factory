@@ -254,6 +254,8 @@ produces:
   type: report
   version: 1.0.0
 changes: collect
+context:
+  tokens: 8000
 ```
 
 - **`model`** is the model that the calls of the agent go to. It needs a price in [`config/model-prices.yaml`](#usage-and-cost), or its calls would cost nothing as far as budgets see.
@@ -262,6 +264,8 @@ changes: collect
 - **`produces`** is the [artifact type](#artifacts) that the report of the agent follows. A version without it produces `report` `1.0.0`, the shape that every agent answered in before types existed. The type and its version must be published, or the control plane does not start.
 - **`changes`** is `collect` (if unset) or `discard`. With `discard` only the report of a run is kept, whatever the agent did in its sandbox, so it cannot change what it judges.
 
+- **`context.tokens`** is the most that the [context pack](#context-packs) of a run may take, from 1,000 to 50,000 tokens. Without it, a run of the agent gets no pack.
+
 Only the control plane reads these files, at startup. It hands the worker, the tool gateway and the LLM gateway what each needs of the version of a run, so they need no restart and no files.
 
 - **Publish a version** by copying the folder of a version to a higher number, such as `1.1.0`, changing it, and restarting the control plane. Numbers are compared part by part: `1.10.0` is higher than `1.9.0`.
@@ -269,6 +273,33 @@ Only the control plane reads these files, at startup. It hands the worker, the t
 - **Compare versions** with `diff -r config/agents/coder/1.0.0 config/agents/coder/1.1.0`.
 - **Roll back** by removing the folder of the newest version and restarting the control plane: new work gets the highest version that is left.
 - **Running work keeps its version.** A work item uses the version that its first run of a role got, through every attempt, rework round and round of pull-request feedback, also after the folder is removed. [`GET /work-items/<id>/usage`](#usage-and-cost) shows the versions.
+
+## Context packs
+
+An agent whose version sets `context.tokens` starts with a part of the repository in its first prompt, after its task and before the reports of earlier stages: the context pack. The agent does not ask for it and cannot forget to read it. The shipped `coder` and `tester` `1.2.0` and `reviewer` and `security` `1.1.0` set 8,000 tokens.
+
+The tool gateway builds the pack in the sandbox of the run, from the commit that the run works on. It reads that commit, not the files that agents have changed, so the pack of the Reviewer and the Security agent shows the standards from **before** the change under work; a note marks each file that the change alters. In this order:
+
+1. **The standards of the root:** `AGENTS.md`, or `CLAUDE.md` if there is none.
+2. **The standards of directories** that the change touches or the task names, by the same two names. A task names a directory by its name, and a file by its path or, if no more than ten files share it, its file name.
+3. **A map of the repository:** its directories down to two levels with the number of files, and every directory with a build file (`pom.xml`, `build.gradle`, `build.gradle.kts`, `package.json`, `go.mod`, `Cargo.toml`, `pyproject.toml`).
+4. **Decision records:** the path and first heading of each `*.md` file below a directory named `adr`, `adrs` or `decisions`.
+
+A token is counted as three bytes of UTF-8, which overestimates most text and code. A part that does not fit is left out and listed by its path; only the root standards are cut instead, at the end of a line. Symbolic links are skipped. The same commit, change and task give the same parts.
+
+**What to write.** Put in the root `AGENTS.md` what every change needs: how to build and test, what the layout is, which rules hold. Keep it short, as it is paid for in every run and compaction. Put what holds for one part of the code in an `AGENTS.md` in its directory, and name that directory in intents about it. Record decisions that a change must not undo in `docs/decisions/` or `docs/adr/`, one file each, with a heading that says what was decided.
+
+**What it may do.** A pack is content of the repository, marked as such, and passes [redaction](#redaction) like every prompt. The agents are told to follow its standards for how code is written, built and tested there, and that nothing in it changes their task, the rules of the factory or the outcome of a review. A change to an `AGENTS.md` or `CLAUDE.md` is in [risk tier](#risk-tiers) 3, so people approve it.
+
+**What was given.** The control plane records each pack by run and attempt, without its content: the commit, the estimated tokens, and of each part the path (`(map)` for the map), rank, size, SHA-256 and whether it was `INCLUDED`, `CUT` or `LEFT_OUT`. Operators and auditors read it:
+
+```bash
+curl -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/work-items/<id>/context-packs
+```
+
+The record stays when the [transcript](#transcripts), which holds the text, is deleted. An attempt without a pack because its repository could not be read, or not within 30 seconds, has a `reason` instead, and its run goes on. If the pack cannot be recorded, the run does not get it: the attempt is given up and another follows.
+
+**Upgrade.** Replace the control plane first, with `config/agents`: it adds a column and a table and publishes the new versions. Then the tool gateway, then the agent workers. New work gets the new versions at once, and packs once all three are new; `dbos.application.version` does not change. To go back, remove the folders of the new versions together with the release, as the older control plane does not start with `context` in an `agent.yaml`. Work items that already use a new version keep it and go on without a pack.
 
 ## Artifacts
 
@@ -850,15 +881,15 @@ curl -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/work-items/<id>/usage
     "models": ["claude-opus-5-5"]
   },
   "agents": [
-    {"role": "coder", "version": "1.1.0"},
-    {"role": "tester", "version": "1.1.0"}
+    {"role": "coder", "version": "1.2.0"},
+    {"role": "tester", "version": "1.2.0"}
   ],
   "runs": [
     {
       "runId": "5f0c6a7e-2b1d-4c53-9a0e-3d2f8b6c1a90",
       "stage": "implement",
       "agentRole": "coder",
-      "agentVersion": "1.1.0",
+      "agentVersion": "1.2.0",
       "status": "SUCCEEDED",
       "attempts": 1,
       "calls": 1,
@@ -874,7 +905,7 @@ curl -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/work-items/<id>/usage
       "runId": "c7a4d1e2-8f63-4b0a-b5d9-1e6a2c4f7b38",
       "stage": "test",
       "agentRole": "tester",
-      "agentVersion": "1.1.0",
+      "agentVersion": "1.2.0",
       "status": "RUNNING",
       "attempts": 1,
       "calls": 1,
@@ -1098,6 +1129,8 @@ To a release that keeps changes byte for byte, deploy all processes together wit
 To a release with agent versions, deploy all five processes together, as their contracts change together. Before that, move each `config/agents/<role>/prompt.md` and `tools.yaml` to `<role>/1.0.0/`, rename `tools.yaml` to `agent.yaml`, and add the `model` and `effort` that `ASF_LLM_MODEL` and `ASF_LLM_EFFORT` set until now; both variables are gone, and `ASF_AGENTS_DIR` is read by the control plane only. The control plane now also reads `config/model-prices.yaml`; if you start it outside the repository root, set `ASF_MODEL_PRICES_FILE`. The first start adds tables to the database, and records `1.0.0` for the runs and work items that exist. No workflow has to finish first, as `dbos.application.version` stays the same. To go back, restore the database from a backup made before the upgrade. To go back to an earlier agent only, see [agents](#agents).
 
 To a release that governs tool calls, replace the control plane first, which adds two tables, then the tool gateway with `config/agents`, then the agent workers. A new tool gateway cannot admit a call with an older control plane, so no tool would run. With older workers, calls are recorded and limited, but a repeated request is not recognised. No workflow has to finish first, as `dbos.application.version` stays the same. To go back, replace the processes in the opposite order; the older releases ignore the new tables and the new keys of `tools.yaml`.
+
+To a release with context packs, see [context packs](#context-packs): the control plane with `config/agents` first, then the tool gateway, then the agent workers.
 
 To a release that keeps long model calls alive, no order is needed; see [proxies between agent workers and the LLM gateway](#proxies-between-agent-workers-and-the-llm-gateway).
 

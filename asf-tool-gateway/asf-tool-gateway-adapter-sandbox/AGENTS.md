@@ -5,9 +5,13 @@ The file and command tools, run inside the sandbox of the run.
 ## Contents
 
 - `SandboxTools`: `read_file`, `write_file`, `edit_file`, `run_command`; every result carries the egress requests of the commands it ran (`ToolResult.egress`)
-- `Workspace`: creates the sandbox on the first tool use, and only then fetches the change set that the run starts from (`RunAccess.startingChange`)
+- `SandboxRunSources`: reads the commit, the files, the paths of the staged change and file contents for a context pack
+- `Workspace`: creates the sandbox on its first use (context pack or tool), and only then fetches the change set that the run starts from (`RunAccess.startingChange`)
 
 ## Rules
+
+- A context pack is read from the Git objects of `HEAD`, never from the working tree, and nothing there is written. It has 30 seconds in all. A rejected request is `ContextUnreadableException`; a lost or unreachable sandbox stays a `SandboxException`.
+- `Workspace.open` is called once for each request, as the grant of a request does not change when the sandbox is created.
 
 - The container is the security boundary. Still pass paths and values as arguments, never into a shell script; only `run_command` runs agent text in a shell.
 - Never silently recreate a lost sandbox: the work in it is gone.
@@ -21,4 +25,4 @@ The file and command tools, run inside the sandbox of the run.
 
 ## Tests
 
-`./mvnw test -pl asf-tool-gateway/asf-tool-gateway-adapter-sandbox -am` (`SandboxToolsTest`: the first call fetches the change set once and creates the sandbox with it, later calls fetch none).
+`./mvnw test -pl asf-tool-gateway/asf-tool-gateway-adapter-sandbox -am` (`SandboxToolsTest`: the first call fetches the change set once and creates the sandbox with it, later calls fetch none; `SandboxRunSourcesTest`; `SandboxRunSourcesIT`, against a real container, for which `asf-execution-adapter-docker` is a test dependency).

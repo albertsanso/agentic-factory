@@ -24,6 +24,9 @@ public class AgentCatalogue {
     /** The limit of a definition that sets none. */
     public static final int DEFAULT_CALL_LIMIT = 500;
 
+    private static final int MIN_CONTEXT_TOKENS = 1_000;
+    private static final int MAX_CONTEXT_TOKENS = 50_000;
+
     private static final String DEFAULT_EFFORT = "high";
     private static final List<String> EFFORTS = List.of("low", "medium", "high", "xhigh", "max");
     private static final Pattern ROLE = Pattern.compile("[a-z0-9]+([-_][a-z0-9]+)*");
@@ -75,7 +78,8 @@ public class AgentCatalogue {
             if (agent.settings() == null) {
                 throw new IllegalArgumentException("There are no settings, so no model");
             }
-            var settings = map(agent.settings(), "model", "effort", "tools", "limits", "rules", "produces", "changes");
+            var settings = map(agent.settings(), "model", "effort", "tools", "limits", "rules", "produces", "changes",
+                    "context");
             if (!(settings.get("model") instanceof String model && !model.isBlank())) {
                 throw new IllegalArgumentException("There is no model");
             }
@@ -91,12 +95,23 @@ public class AgentCatalogue {
                     : List.<AgentRule>of();
             var produces = settings.containsKey("produces") ? produces(settings.get("produces")) : null;
             var changes = settings.containsKey("changes") ? changes(settings.get("changes")) : ChangePolicy.COLLECT;
+            var context = settings.containsKey("context") ? contextTokens(settings.get("context")) : 0;
             return new AgentVersion(
                     agent.role(), number, model, level, agent.prompt(), tools, limit, rules, agent.contentHash(),
-                    produces, changes);
+                    produces, changes, context);
         } catch (IllegalArgumentException e) {
             throw new InvalidAgentException("%s: %s".formatted(agent.folder(), e.getMessage()));
         }
+    }
+
+    private static int contextTokens(Object context) {
+        if (map(context, "tokens").get("tokens") instanceof Integer tokens
+                && tokens >= MIN_CONTEXT_TOKENS
+                && tokens <= MAX_CONTEXT_TOKENS) {
+            return tokens;
+        }
+        throw new IllegalArgumentException("context.tokens must be a whole number from %d to %d"
+                .formatted(MIN_CONTEXT_TOKENS, MAX_CONTEXT_TOKENS));
     }
 
     private static ChangePolicy changes(Object value) {

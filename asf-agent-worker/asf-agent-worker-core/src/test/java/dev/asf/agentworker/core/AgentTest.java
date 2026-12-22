@@ -392,6 +392,52 @@ class AgentTest {
     }
 
     @Test
+    void putsTheContextPackAfterTheTaskAndBeforeTheEarlierReports() {
+        toolbox.pack = "<repository-context-1>\nUse tabs.\n</repository-context-1>";
+        answers.add(completed(DONE));
+
+        perform(run("tester"));
+
+        var prompt = requests.getFirst().conversation().getFirst().user();
+        assertTrue(prompt.contains("</task>\n\n" + toolbox.pack + "\n\n<previous_stage"), prompt);
+        assertEquals(List.of("Add a health endpoint"), toolbox.packRequests);
+    }
+
+    @Test
+    void sendsTheSamePromptAsBeforeForARunWithoutAPack() {
+        answers.add(completed(DONE));
+
+        perform(run("tester"));
+
+        var prompt = requests.getFirst().conversation().getFirst().user();
+        assertTrue(prompt.startsWith("<task>\nAdd a health endpoint\n</task>\n\n<previous_stage"), prompt);
+    }
+
+    @Test
+    void repeatsThePackAfterACompactionWithoutAskingAgain() {
+        toolbox.pack = "the pack";
+        answers.add(compacted("first"));
+        answers.add(completed(DONE));
+
+        perform(run("tester"));
+
+        var conversation = requests.getLast().conversation();
+        assertEquals(conversation.getFirst(), conversation.getLast());
+        assertTrue(conversation.getLast().user().contains("the pack"));
+        assertEquals(1, toolbox.packRequests.size());
+    }
+
+    @Test
+    void makesNoModelCallWhenTheRequestForThePackFails() {
+        toolbox.packBroken = true;
+
+        assertThrows(ToolsUnavailableException.class, () -> perform(run("tester")));
+
+        assertEquals(List.of(), requests);
+        assertTrue(toolbox.closed);
+    }
+
+    @Test
     void asksForNoSummaryInTheTenCallsAfterAFailedOne() {
         answers.add(new Completion("", List.of(), "no summary", Completion.Outcome.NOT_COMPACTED, "m", 1, 1));
         for (int i = 0; i < 11; i++) {

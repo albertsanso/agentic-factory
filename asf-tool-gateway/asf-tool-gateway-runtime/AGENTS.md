@@ -22,4 +22,4 @@ Spring Boot process, port 8082.
 
 ## Tests
 
-`./mvnw test -pl asf-tool-gateway/asf-tool-gateway-runtime -am` (`IdentityTest`: no start without its key; `ShippedToolsTest`: the tools are those of the catalogue; `RunPolicyTest`: each run sees and may call the tools of its grant; `UnadmittedCallTest`: a call that cannot be admitted fails the request and runs nothing; `TracesTest`); the rest is covered by `DeliveryIT` (`asf-e2e-tests`).
+`./mvnw test -pl asf-tool-gateway/asf-tool-gateway-runtime -am` (`IdentityTest`: no start without its key; `ShippedToolsTest`: the tools are those of the catalogue; `RunPolicyTest`: each run sees and may call the tools of its grant; `UnadmittedCallTest`: a call that cannot be admitted fails the request and runs nothing; `TracesTest`; `ContextPackPromptTest`); the rest is covered by `DeliveryIT` (`asf-e2e-tests`).
