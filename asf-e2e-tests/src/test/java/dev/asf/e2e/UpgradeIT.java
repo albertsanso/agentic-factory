@@ -135,8 +135,13 @@ class UpgradeIT {
     static void remove() throws Exception {
         if (install != null) {
             dumpContainers();
-            for (var sandbox : sandboxes()) {
-                new ProcessBuilder(cli, "rm", "--force", sandbox).start().waitFor();
+            try {
+                for (var sandbox : sandboxes()) {
+                    new ProcessBuilder(cli, "rm", "--force", sandbox).start().waitFor();
+                }
+            } catch (Exception | AssertionError e) {
+                // Without its database, the deployment cannot name its sandboxes; they end with their lifetime.
+                System.err.println("Sandboxes were not removed: " + e);
             }
             // Removed one by one, dependents first: podman-compose does not manage that in "down".
             for (var service : List.of("agent-worker", "tool-gateway", "llm-gateway", "execution", "control-plane", "postgres")) {
@@ -236,7 +241,9 @@ class UpgradeIT {
         assertThat(api.get().uri("/work-items/{id}/verifications", checked).retrieve().body(JsonNode.class))
                 .hasSize(3)
                 .allSatisfy(verification -> assertThat(verification.path("status").asString()).isEqualTo("PASSED"));
-        assertThat(sandboxes()).isEmpty();
+        // A run is stored before its sandbox is removed, so the work item can be done while a removal is under way. A
+        // removal is repeated two minutes after its claim ended, for a sandbox that was still being created.
+        await().atMost(Duration.ofMinutes(3)).untilAsserted(() -> assertThat(sandboxes()).isEmpty());
         assertSeparation();
     }
 
@@ -306,6 +313,13 @@ class UpgradeIT {
                     "State {{json .State}} RestartPolicy {{json .HostConfig.RestartPolicy}} RestartCount {{.RestartCount}}"));
             dump.append(capture(cli, "logs", "--tail", "300", name));
         }
+        // Sandboxes that are left over: what they are, and which runs the factory knows them by.
+        dump.append(capture(cli, "ps", "-a", "--filter", "name=^asf-[0-9a-f]{8}-",
+                "--format", "{{.Names}} | {{.Image}} | {{.Status}} | {{.CreatedAt}}"));
+        dump.append(capture(cli, "exec", project + "_postgres_1", "sh", "-c",
+                "psql -U \"$POSTGRES_USER\" -d \"${POSTGRES_DB:-$POSTGRES_USER}\" -c \""
+                        + "select r.id, r.stage, r.status, r.attempt, s.attempt as removal_of, s.due_at "
+                        + "from agent_execution.run r left join agent_execution.sandbox_removal s on s.run_id = r.id\""));
         // Who holds the published ports, and why a container that Podman failed to restart does not start.
         dump.append(capture("ss", "-ltnp"));
         for (var name : names) {
@@ -478,9 +492,16 @@ class UpgradeIT {
                 .until(() -> sandboxes().stream().findFirst(), java.util.Optional::isPresent).get();
     }
 
+    /**
+     * The sandboxes of the runs of this deployment. Other tests use the same container tool, and may have left
+     * theirs behind, so a test counts and removes only these.
+     */
     private static List<String> sandboxes() throws Exception {
+        var runs = run(ROOT, Map.of(), cli, "exec", container("postgres"), "psql", "-U", "asf", "-d", "asf", "-tA", "-c",
+                "select 'asf-' || id || '-' from agent_execution.run").strip().lines().toList();
         return run(ROOT, Map.of(), cli, "ps", "--filter", "name=^asf-[0-9a-f]{8}-", "--format", "{{.Names}}")
-                .lines().filter(name -> !name.isBlank()).sorted().toList();
+                .lines().filter(name -> runs.stream().anyMatch(run -> !run.isBlank() && name.startsWith(run))).sorted()
+                .toList();
     }
 
     private static List<String> images(String service) throws Exception {

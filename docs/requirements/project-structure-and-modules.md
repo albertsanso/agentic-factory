@@ -348,7 +348,7 @@ sequenceDiagram
 - **A run token belongs to one attempt.** It is checked on every call and stops working when the run ends or another worker takes it over. The database stores only its hash.
 - **The control plane collects the changes, not the worker.** What is stored is what is in the sandbox, whatever the agent claims.
 - **Every attempt gets its own sandbox.** The next stage starts from a fresh one with the collected changes applied. If a sandbox is lost, the work in it is lost too, and the run starts over in a new attempt.
-- **Sandboxes clean up after themselves.** Each container ends when its lifetime is over, and a new attempt removes the sandbox of the previous one. The execution process therefore needs no database.
+- **Sandboxes clean up after themselves.** Each container ends when its lifetime is over, and the control plane removes the sandbox of a replaced attempt shortly after the new one is claimed. The execution process therefore needs no database.
 
 ## Orchestrator design
 

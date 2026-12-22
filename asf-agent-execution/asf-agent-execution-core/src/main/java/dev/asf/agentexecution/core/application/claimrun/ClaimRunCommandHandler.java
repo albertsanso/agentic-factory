@@ -3,7 +3,6 @@ package dev.asf.agentexecution.core.application.claimrun;
 import dev.asf.agentexecution.core.ReportShape;
 import dev.asf.agentexecution.core.RunClaim;
 import dev.asf.agentexecution.core.RunToken;
-import dev.asf.agentexecution.core.SandboxCleaner;
 import dev.asf.agentexecution.core.StageReports;
 import dev.asf.agentexecution.core.domain.model.AttemptOutcome;
 import dev.asf.agentexecution.core.domain.model.Run;
@@ -11,7 +10,6 @@ import dev.asf.agentexecution.core.domain.port.AgentVersionRepository;
 import dev.asf.agentexecution.core.domain.port.RunRepository;
 import dev.asf.agentexecution.core.domain.port.RunTimeline;
 import dev.asf.agentexecution.core.domain.port.ToolCallRepository;
-import dev.asf.execution.api.SandboxId;
 import dev.asf.knowledge.api.ArtifactTypes;
 import java.time.Clock;
 import java.time.Duration;
@@ -23,7 +21,6 @@ import org.albertsanso.commons.command.DomainCommandResponse;
 public class ClaimRunCommandHandler extends DomainCommandHandler<ClaimRunCommand> {
 
     private final RunRepository repository;
-    private final SandboxCleaner sandboxes;
     private final Clock clock;
     private final Duration lease;
     private final int maxAttempts;
@@ -38,13 +35,12 @@ public class ClaimRunCommandHandler extends DomainCommandHandler<ClaimRunCommand
             RunRepository repository,
             AgentVersionRepository agents,
             ToolCallRepository toolCalls,
-            SandboxCleaner sandboxes,
             StageReports reports,
             ArtifactTypes artifactTypes,
             Clock clock,
             Duration lease,
             int maxAttempts) {
-        this(repository, agents, toolCalls, sandboxes, reports, artifactTypes, clock, lease, maxAttempts,
+        this(repository, agents, toolCalls, reports, artifactTypes, clock, lease, maxAttempts,
                 RunTimeline.NONE);
     }
 
@@ -52,7 +48,6 @@ public class ClaimRunCommandHandler extends DomainCommandHandler<ClaimRunCommand
             RunRepository repository,
             AgentVersionRepository agents,
             ToolCallRepository toolCalls,
-            SandboxCleaner sandboxes,
             StageReports reports,
             ArtifactTypes artifactTypes,
             Clock clock,
@@ -65,7 +60,6 @@ public class ClaimRunCommandHandler extends DomainCommandHandler<ClaimRunCommand
         this.toolCalls = toolCalls;
         this.timeline = timeline;
         this.repository = repository;
-        this.sandboxes = sandboxes;
         this.clock = clock;
         this.lease = lease;
         this.maxAttempts = maxAttempts;
@@ -88,16 +82,16 @@ public class ClaimRunCommandHandler extends DomainCommandHandler<ClaimRunCommand
                 .orElseGet(() -> DomainCommandResponse.failResponse("No run is waiting"));
     }
 
-    /** The attempt is over and another one follows. */
+    /**
+     * The attempt is over and another one follows. Its sandbox is left to the sweep of pending removals: removing it
+     * here would spend the lease of the new attempt before its worker holds the claim.
+     */
     private void report(Lost lost) {
         toolCalls.deleteResults(lost.run().id(), lost.attempt());
         timeline.attemptEnded(lost.run(), lost.attempt(), lost.claimedAt(), lost.leaseUntil(), AttemptOutcome.LEASE_LOST);
     }
 
     private RunClaim claim(Run run, String token) {
-        if (run.attempt() > 1) {
-            sandboxes.destroy(new SandboxId(run.id(), run.attempt() - 1));
-        }
         var agent = agents.find(run.task().agentRole(), run.agentVersion())
                 .orElseThrow(() -> new IllegalStateException("No published version %s of the agent role '%s'"
                         .formatted(run.agentVersion(), run.task().agentRole())));
