@@ -38,7 +38,7 @@ podman system service --time=0 &
 export DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock TESTCONTAINERS_RYUK_DISABLED=true
 ```
 
-`scripts/verify.sh` does these Podman steps itself when `DOCKER_HOST` is not set: it starts a service of its own and stops it at the end.
+`scripts/verify.sh` needs none of this: it starts a Podman service of its own, whose containers log to files, and stops it at the end.
 
 The sandbox and end-to-end tests use `docker` if it is installed, otherwise `podman`. Set `ASF_CONTAINER_CLI` to force one of them.
 

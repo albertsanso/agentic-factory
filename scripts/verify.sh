@@ -130,13 +130,16 @@ container_tool() {
     export ASF_CONTAINER_CLI
 }
 
-# Testcontainers needs a socket, which Podman does not have by itself. Its podman.socket stops the service after 5
-# idle seconds, so a service without an idle timeout runs for as long as this script, unless DOCKER_HOST names one.
-podman_socket() {
+# Testcontainers needs a socket, which Podman does not have by itself, so a service runs for as long as this script.
+# Not the one that DOCKER_HOST may name: podman.socket stops after 5 idle seconds, and its containers log to journald,
+# which drops messages when many containers run at once; the tests then wait for lines that never come.
+podman_service() {
     [ "$ASF_CONTAINER_CLI" = podman ] || return 0
     export TESTCONTAINERS_RYUK_DISABLED="${TESTCONTAINERS_RYUK_DISABLED:-true}"
-    [ -z "${DOCKER_HOST:-}" ] || return 0
     socket_directory=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/asf-verify.XXXXXX")
+    # For the service and for the sandboxes, which the tests create with the command line.
+    printf '[containers]\nlog_driver = "k8s-file"\n' > "$socket_directory/containers.conf"
+    export CONTAINERS_CONF_OVERRIDE="${CONTAINERS_CONF_OVERRIDE:-$socket_directory/containers.conf}"
     podman system service --time=0 "unix://$socket_directory/podman.sock" 9>&- &
     service_pid=$!
     local attempt
@@ -278,7 +281,7 @@ trap stop EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 container_tool
-podman_socket
+podman_service
 
 for argument in "$@"; do
     case $argument in
