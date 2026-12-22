@@ -358,7 +358,7 @@ public class DockerRuntime implements ContainerRuntime {
                 MARGIN, "network", "ls", "--filter", "label=" + NETWORK_LABEL, "--filter", "name=^" + name + "$",
                 "--format", "{{.Name}}");
         if (!network.isBlank()) {
-            must(MARGIN, "network", "rm", name);
+            removeNetwork(name);
         }
         cursors.remove(name);
         proxied.remove(name);
@@ -374,6 +374,15 @@ public class DockerRuntime implements ContainerRuntime {
                 && !must(MARGIN, "ps", "--all", "--filter", "name=^" + name + "$", "--format", "{{.Names}}")
                         .isBlank()) {
             throw new SandboxFailure(Reason.UNAVAILABLE, "%s rm failed: %s".formatted(cli, removed.stderr().strip()));
+        }
+    }
+
+    /** Another process may sweep the network meanwhile, so what counts is that it is gone. */
+    private void removeNetwork(String name) {
+        var removed = Processes.run(command("network", "rm", name), Map.of(), (byte[]) null, MARGIN, 100_000);
+        if (removed.exitCode() != 0 && !networkIsGone(name)) {
+            throw new SandboxFailure(
+                    Reason.UNAVAILABLE, "%s network rm failed: %s".formatted(cli, removed.stderr().strip()));
         }
     }
 
