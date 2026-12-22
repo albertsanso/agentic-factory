@@ -101,6 +101,7 @@ unlock() {
 pids=()
 service_pid=
 socket_directory=
+store_directory=
 
 # Stops what this script started, and nothing else.
 stop() {
@@ -108,10 +109,13 @@ stop() {
     for pid in "${pids[@]}"; do
         # The whole process group of a part, so that Maven and the processes of its tests end too.
         kill -TERM -- "-$pid" 2> /dev/null || true
+        wait "$pid" 2> /dev/null || true
     done
     if [ -n "$service_pid" ]; then
         kill "$service_pid" 2> /dev/null || true
+        wait "$service_pid" 2> /dev/null || true
     fi
+    remove_store
     if [ -n "$socket_directory" ]; then
         rm -rf "$socket_directory"
     fi
@@ -130,6 +134,39 @@ container_tool() {
     export ASF_CONTAINER_CLI
 }
 
+# The images that the tests use, which the store in memory reads from the usual one.
+test_images=(docker.io/library/postgres:17-alpine docker.io/library/maven:3-eclipse-temurin-25)
+
+# Gives Podman a store of its own in memory, where many containers at once do not wait for the disk: it is several
+# times as fast, and nothing else on the machine sees these containers. Images are read from the usual store, and
+# what the tests build or write stays in memory until the script ends. Without a tmpfs the usual store is used.
+memory_store() {
+    [ -z "${CONTAINERS_STORAGE_CONF:-}" ] || return 0
+    local directory images image
+    for directory in /tmp /dev/shm; do
+        [ "$(stat -f -c %T "$directory" 2> /dev/null)" != tmpfs ] || break
+        directory=
+    done
+    [ -n "$directory" ] || return 0
+    for image in "${test_images[@]}"; do
+        podman image exists "$image" || podman pull -q "$image" > /dev/null || fail "Could not download $image"
+    done
+    images=$(podman info --format '{{.Store.GraphRoot}}')
+    store_directory=$(mktemp -d "$directory/asf-verify.XXXXXX")
+    printf '[storage]\ndriver = "overlay"\ngraphroot = "%s/root"\nrunroot = "%s/run"\n[storage.options]\nadditionalimagestores = ["%s"]\n' \
+        "$store_directory" "$store_directory" "$images" > "$store_directory/storage.conf"
+    export CONTAINERS_STORAGE_CONF="$store_directory/storage.conf"
+}
+
+# Removes the containers that the tests left and the store itself; only ever the one that memory_store made.
+remove_store() {
+    [ -n "$store_directory" ] || return 0
+    podman rm --all --force --time 0 > /dev/null 2>&1 || true
+    unset CONTAINERS_STORAGE_CONF
+    # The files of the containers belong to users that only this namespace may remove.
+    podman unshare rm -rf "$store_directory" || echo "Could not remove $store_directory" >&2
+}
+
 # Testcontainers needs a socket, which Podman does not have by itself, so a service runs for as long as this script.
 # Not the one that DOCKER_HOST may name: podman.socket stops after 5 idle seconds, and its containers log to journald,
 # which drops messages when many containers run at once; the tests then wait for lines that never come.
@@ -138,8 +175,10 @@ podman_service() {
     export TESTCONTAINERS_RYUK_DISABLED="${TESTCONTAINERS_RYUK_DISABLED:-true}"
     socket_directory=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/asf-verify.XXXXXX")
     # For the service and for the sandboxes, which the tests create with the command line.
-    printf '[containers]\nlog_driver = "k8s-file"\n' > "$socket_directory/containers.conf"
+    printf '[containers]\nlog_driver = "k8s-file"\n[engine]\nevents_logger = "file"\n' > "$socket_directory/containers.conf"
     export CONTAINERS_CONF_OVERRIDE="${CONTAINERS_CONF_OVERRIDE:-$socket_directory/containers.conf}"
+    # UpgradeIT builds the images of a whole deployment, which is too much to keep in memory.
+    [[ " $* " == *" UpgradeIT "* ]] || memory_store
     podman system service --time=0 "unix://$socket_directory/podman.sock" 9>&- &
     service_pid=$!
     local attempt
@@ -281,7 +320,7 @@ trap stop EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 container_tool
-podman_service
+podman_service "$@"
 
 for argument in "$@"; do
     case $argument in
