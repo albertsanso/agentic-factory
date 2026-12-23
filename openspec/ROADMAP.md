@@ -18,8 +18,7 @@ Phases are those of the [technical overview](../docs/requirements/initial/techni
 
 | Change | Unblocks | Waits for |
 | --- | --- | --- |
-| [manage-policies-as-code](changes/manage-policies-as-code/proposal.md) | 6 | nothing |
-| [set-up-projects](changes/set-up-projects/proposal.md) | 5 | `manage-policies-as-code` |
+| [set-up-projects](changes/set-up-projects/proposal.md) | 5 | nothing |
 | [run-tasks-in-parallel](changes/run-tasks-in-parallel/proposal.md) | 4 | nothing |
 | [plan-iterations](changes/plan-iterations/proposal.md) | 2 | `set-up-projects`, `run-tasks-in-parallel` |
 | [add-chat-notifications](changes/add-chat-notifications/proposal.md) | 1 | nothing |
