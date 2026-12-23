@@ -247,6 +247,8 @@ To have it changed, send the same with a `comment` to `/gates/<gate>/request-cha
 
 `approvedBy` is null for a version that was not approved. `coverage` is null for such a version, and until the Tester has finished; its `state` is `COVERED`, `NOT_COVERED` with the `reason`, or `NOT_REPORTED` when the Tester said nothing about it. Testers before `1.3.0` cannot report on criteria. The answer is an empty list for work without a specification, such as a [request for tests](#raise-the-test-coverage-of-a-path) or work that follows an older workflow.
 
+**What it cost.** On 23 December 2026, `claude-opus-5-5` was given two intents for a repository with one small script. For a vague one it asked four numbered questions, for $0.064 in 4 calls; for a clear one it wrote a specification with four criteria, for $0.063 in 3 calls. Each took 23 seconds. Every answer and every request for changes runs the Analyst again, and a larger repository takes more reading.
+
 **To work without specifications**, do not deploy `config/workflows/simple-2.0.0.yaml`. New work then follows `simple@1.2.0`.
 
 ## Checks of a change
