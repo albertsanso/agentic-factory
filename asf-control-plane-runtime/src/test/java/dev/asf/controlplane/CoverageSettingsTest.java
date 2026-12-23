@@ -56,6 +56,19 @@ class CoverageSettingsTest {
         settings.requireMeasurable(workflow(null));
     }
 
+    @Test
+    void doesNotStartWhenTheNewWorkAsksForAGainThatARepositoryCannotMeasure() {
+        var settings = CoverageSettings.read(environment);
+        var gain = new CompiledWorkflow("simple", "1.2.0", List.of(
+                new Stage("implement", "coder"),
+                new Stage("test", "tester", new Rework("implement", 3), null,
+                        new Exit(Set.of(QualityCheck.COVERAGE_GAIN), Severity.HIGH, null))));
+
+        assertThatThrownBy(() -> settings.requireMeasurable(gain))
+                .hasMessageContaining("a gain in coverage")
+                .hasMessageContaining("[bare]");
+    }
+
     private static CompiledWorkflow workflow(Integer coverage) {
         return new CompiledWorkflow("simple", "1.2.0", List.of(
                 new Stage("implement", "coder"),

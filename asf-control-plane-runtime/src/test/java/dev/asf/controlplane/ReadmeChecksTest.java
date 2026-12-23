@@ -39,6 +39,7 @@ class ReadmeChecksTest {
 
         assertThat(example.dependencies()).isEqualTo(shipped.dependencies());
         assertThat(example.maxVulnerabilityDataAge()).isEqualTo(shipped.maxVulnerabilityDataAge());
+        assertThat(example.testCode()).isEqualTo(shipped.testCode());
         // Patterns have no equality of their own.
         assertThat(example.tests().toString()).isEqualTo(shipped.tests().toString());
     }

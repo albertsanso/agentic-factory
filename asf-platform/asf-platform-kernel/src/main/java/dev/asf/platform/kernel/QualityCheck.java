@@ -8,11 +8,13 @@ public enum QualityCheck {
     SECRETS,
     CODE,
     DEPENDENCIES,
-    TESTS;
+    TESTS,
+    TEST_ONLY,
+    COVERAGE_GAIN;
 
     /** As files and documents write it. */
     public String label() {
-        return name().toLowerCase(Locale.ROOT);
+        return name().toLowerCase(Locale.ROOT).replace('_', '-');
     }
 
     public static Optional<QualityCheck> of(String label) {

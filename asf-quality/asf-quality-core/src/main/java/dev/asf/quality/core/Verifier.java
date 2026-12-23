@@ -18,6 +18,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -82,7 +83,12 @@ public class Verifier {
                 .filter(finding -> finding.severity().atLeast(failOn))
                 .toList();
         all.add(findingsCriterion("report of the agent", failOn.label(), ofAgent.size()));
-        for (var check : Arrays.stream(QualityCheck.values()).filter(criteria.checks()::contains).toList()) {
+        // The criteria that no finding can stand for, so that nobody can accept what they refuse.
+        var withoutFindings = Set.of(QualityCheck.TEST_ONLY, QualityCheck.COVERAGE_GAIN);
+        for (var check : Arrays.stream(QualityCheck.values())
+                .filter(criteria.checks()::contains)
+                .filter(check -> !withoutFindings.contains(check))
+                .toList()) {
             var open = findings.stream()
                     .filter(f -> f.category().equals(check.label()) && f.accepted() == null)
                     .filter(f -> f.severity().atLeast(failOn))

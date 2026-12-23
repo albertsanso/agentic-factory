@@ -125,4 +125,23 @@ class PullRequestDescriptionTest {
         assertTrue(body.contains("licence MIT, see `@bob`"), body);
         assertTrue(body.contains("- high `secrets` `A.java:3`: A credential — accepted by `guard`: `fixes #4`"), body);
     }
+
+    @Test
+    void showsTheCoverageOnlyIfAGainWasChecked() {
+        var gain = new dev.asf.quality.api.CriterionRecord(
+                "coverage-gain", "higher", "50.0% (1 of 2 lines) before, 100.0% (2 of 2 lines) with the change", true);
+        var other = new dev.asf.quality.api.CriterionRecord("coverage", "at least 80%", "90.0%", true);
+
+        var with = PullRequestDescription.body(
+                "x", null, List.of(), List.of(new VerificationRecord("check", Verdict.PASSED, List.of(), List.of(gain))),
+                ID, null);
+        var without = PullRequestDescription.body(
+                "x", null, List.of(), List.of(new VerificationRecord("test", Verdict.PASSED, List.of(), List.of(other))),
+                ID, null);
+
+        assertTrue(with.contains("## Coverage") && with.contains("50.0% (1 of 2 lines) before"), with);
+        assertTrue(!without.contains("Coverage"), without);
+        assertTrue(without.equals(PullRequestDescription.body(
+                "x", null, List.of(), List.of(new VerificationRecord("test", Verdict.PASSED, List.of())), ID, null)));
+    }
 }

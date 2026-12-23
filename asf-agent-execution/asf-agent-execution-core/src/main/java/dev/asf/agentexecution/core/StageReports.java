@@ -67,6 +67,14 @@ public class StageReports {
                 .map(ArtifactContents::changeSet);
     }
 
+    /** The change set that delivery imported last. */
+    public Optional<RunChanges> importedChanges(WorkItemId workItemId) {
+        return artifacts.all(workItemId, List.of(ArtifactNames.CHANGE_SET)).stream()
+                .filter(artifact -> artifact.record().stage().equals(ArtifactNames.DELIVERY_STAGE))
+                .reduce((_, later) -> later)
+                .map(ArtifactContents::changeSet);
+    }
+
     /** The change set of the latest run of {@code stage} other than {@code current}. */
     public Optional<RunChanges> previousChanges(WorkItemId workItemId, String stage, RunId current) {
         return artifacts.all(workItemId, List.of(ArtifactNames.CHANGE_SET)).stream()

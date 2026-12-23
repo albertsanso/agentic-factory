@@ -4,11 +4,11 @@ import dev.asf.platform.kernel.QualityCheck;
 import dev.asf.platform.kernel.Severity;
 import dev.asf.platform.kernel.WorkflowRef;
 import dev.asf.projectworkflow.api.CompiledWorkflow;
+import dev.asf.projectworkflow.api.WorkKind;
 import dev.asf.projectworkflow.api.Workflows;
 import dev.asf.projectworkflow.core.application.findcurrentworkflow.FindCurrentWorkflowQuery;
 import dev.asf.projectworkflow.core.application.findworkflow.FindWorkflowQuery;
 import dev.asf.projectworkflow.core.domain.model.WorkflowDefinition;
-import dev.asf.projectworkflow.core.domain.model.WorkflowResult;
 import java.util.Optional;
 import java.util.stream.Collectors;
 import org.albertsanso.commons.query.DomainQueryResponse;
@@ -25,18 +25,14 @@ public class WorkflowsAdapter implements Workflows {
 
     @Override
     public CompiledWorkflow current() {
-        DomainQueryResponse<WorkflowDefinition> response =
-                queries.push(new FindCurrentWorkflowQuery(WorkflowResult.CHANGE));
-        if (!response.isSuccess()) {
-            throw new IllegalStateException("The current workflow is not published");
-        }
-        return compiled(response.getResponse());
+        return current(WorkKind.INTENT)
+                .orElseThrow(() -> new IllegalStateException("The current workflow is not published"));
     }
 
     @Override
-    public Optional<CompiledWorkflow> currentReview() {
-        DomainQueryResponse<WorkflowDefinition> response =
-                queries.push(new FindCurrentWorkflowQuery(WorkflowResult.REVIEW));
+    public Optional<CompiledWorkflow> current(WorkKind kind) {
+        DomainQueryResponse<WorkflowDefinition> response = queries.push(new FindCurrentWorkflowQuery(
+                dev.asf.projectworkflow.core.domain.model.WorkKind.valueOf(kind.name())));
         return response.isSuccess() ? Optional.of(compiled(response.getResponse())) : Optional.empty();
     }
 

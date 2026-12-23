@@ -9,9 +9,12 @@ import dev.asf.projectworkflow.api.CompiledWorkflow;
 import dev.asf.projectworkflow.api.Workflows;
 import dev.asf.projectworkflow.core.WorkflowCatalogue;
 import dev.asf.projectworkflow.core.application.publishworkflows.PublishWorkflowsCommand;
+import dev.asf.projectworkflow.core.domain.model.WorkKind;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.albertsanso.commons.command.CommandBus;
 import org.albertsanso.commons.command.DomainCommand;
@@ -38,22 +41,30 @@ class WorkflowConfiguration {
             @Value("${asf.workflows-dir}") String workflowsDir,
             @Value("${asf.workflow}") String workflow,
             @Value("${asf.review-workflow}") String reviewWorkflow,
+            @Value("${asf.tests-workflow}") String testsWorkflow,
             AgentCatalogue agents)
             throws IOException {
         var workflows = Path.of(workflowsDir);
+        var names = Map.of(
+                WorkKind.INTENT, workflow, WorkKind.REVIEW, reviewWorkflow, WorkKind.TESTS, testsWorkflow);
         var catalogue = new WorkflowCatalogue(
                 WorkflowFiles.read(workflows),
                 agents.roles(),
                 agents.rolesThatKeepChanges(),
-                workflow,
-                reviewWorkflow,
+                names,
                 workflows.toAbsolutePath().toString());
-        if (catalogue.currentReview().isEmpty()) {
-            LoggerFactory.getLogger(WorkflowConfiguration.class)
-                    .info(
-                            "Reviews of pull requests are not available: no file in {} defines the workflow '{}'",
-                            workflows.toAbsolutePath(),
-                            reviewWorkflow);
+        var unavailable = Map.of(
+                WorkKind.REVIEW, "Reviews of pull requests are not available",
+                WorkKind.TESTS, "Tests cannot be requested");
+        for (var kind : new WorkKind[] {WorkKind.REVIEW, WorkKind.TESTS}) {
+            if (catalogue.current(kind).isEmpty()) {
+                LoggerFactory.getLogger(WorkflowConfiguration.class)
+                        .info(
+                                "{}: no file in {} defines the workflow '{}'",
+                                unavailable.get(kind),
+                                workflows.toAbsolutePath(),
+                                names.get(kind));
+            }
         }
         return catalogue;
     }
@@ -86,7 +97,10 @@ class WorkflowConfiguration {
     /** Nobody could decide such a gate. It is no reason not to start: work below its tier is not affected. */
     @Bean
     ApplicationRunner warnAboutRolesNobodyHas(Workflows workflows, ApiUsers users) {
-        return _ -> rolesNobodyHas(workflows.current(), users.approverRoles())
+        return _ -> Arrays.stream(dev.asf.projectworkflow.api.WorkKind.values())
+                .flatMap(kind -> workflows.current(kind).stream())
+                .distinct()
+                .flatMap(workflow -> rolesNobodyHas(workflow, users.approverRoles()).stream())
                 .forEach(LoggerFactory.getLogger(WorkflowConfiguration.class)::warn);
     }
 

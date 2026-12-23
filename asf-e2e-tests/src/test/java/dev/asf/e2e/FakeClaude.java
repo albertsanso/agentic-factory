@@ -175,6 +175,12 @@ class FakeClaude implements AutoCloseable {
                 .filter(m -> m.path("role").asString().equals("assistant"))
                 .count();
         var model = request.path("model").asString();
+        if (request.path("system").asString().contains("You are the Test Writer agent")) {
+            return writeTests(model, task, step);
+        }
+        if (request.path("system").asString().contains("You are the Test Reviewer agent")) {
+            return reviewed(model, "done", List.of());
+        }
         if (request.path("system").asString().contains("pull request that a person wrote")) {
             var correctness = request.path("system").asString().contains("You are the Reviewer agent");
             return reviewPullRequest(model, correctness, task, messages, step);
@@ -381,11 +387,51 @@ class FakeClaude implements AutoCloseable {
         return reviewed(model, "done", List.of());
     }
 
+    /** The test file of the agents of the tests for tests, and the product file that one of them changes. */
+    static final String GENERATED_TEST = "src/test/java/GreetingTest.java";
+
+    static final String PRODUCT = "src/main/java/Greeting.java";
+
+    static final String DEFECT = "An empty name greets nobody";
+
+    /**
+     * The Test Writer, told what to do by the notes of the request: "Tests raise" adds two assertions, "Tests
+     * product" changes the product code, "Tests failing" adds a test that fails until it is told so, and "Tests
+     * defect" reports a defect, with a test for the rest or, with "only", without any.
+     */
+    private String writeTests(String model, String task, long step) {
+        var defect = task.contains("Tests defect");
+        var findings = defect
+                ? List.<Map<String, Object>>of(Map.of(
+                        "severity", "medium",
+                        "category", "correctness",
+                        "path", PRODUCT,
+                        "line", 1,
+                        "problem", DEFECT,
+                        "consequence", "Users are not greeted"))
+                : List.<Map<String, Object>>of();
+        if (step == 0 && !task.contains("Tests defect only")) {
+            if (task.contains("Tests product")) {
+                return use(model, "write_file", Map.of("path", PRODUCT, "content", "class Greeting { int x; }\n"));
+            }
+            var failing = task.contains("Tests failing") && !task.contains("not met") ? "// FAILING-TEST\n" : "";
+            return use(model, "write_file", Map.of("path", GENERATED_TEST, "content", failing
+                    + "// " + Integer.toHexString(task.hashCode()) + "\n"
+                    + "class GreetingTest {\n    @Test\n    void greets() {\n"
+                    + "        assertTrue(true);\n        assertFalse(false);\n    }\n}\n"));
+        }
+        return reviewed(model, "done", "wrote tests", findings);
+    }
+
     private String reviewed(String model, String outcome, List<Map<String, Object>> findings) {
+        return reviewed(model, outcome, "reviewed", findings);
+    }
+
+    private String reviewed(String model, String outcome, String output, List<Map<String, Object>> findings) {
         var text = json.writeValueAsString(Map.of(
                 "outcome", outcome,
                 "summary", "Reviewed",
-                "report", Map.of("output", "reviewed", "defectsFound", outcome.equals("defects"), "findings", findings),
+                "report", Map.of("output", output, "defectsFound", outcome.equals("defects"), "findings", findings),
                 "risk_tier", "none",
                 "risk_reason", ""));
         return stream(

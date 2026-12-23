@@ -6,6 +6,7 @@ import dev.asf.projectworkflow.core.domain.model.Exit;
 import dev.asf.projectworkflow.core.domain.model.Gate;
 import dev.asf.projectworkflow.core.domain.model.Rework;
 import dev.asf.projectworkflow.core.domain.model.Stage;
+import dev.asf.projectworkflow.core.domain.model.WorkKind;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -144,7 +145,7 @@ class WorkflowCatalogueTest {
                 new DeclaredWorkflow("b.yaml", "simple", "1.10.0", List.of(IMPLEMENT)),
                 new DeclaredWorkflow("c.yaml", "simple", "1.2.0", List.of(IMPLEMENT)));
 
-        assertEquals(new WorkflowRef("simple", "1.10.0"), catalogue.current());
+        assertEquals(new WorkflowRef("simple", "1.10.0"), catalogue.current(WorkKind.INTENT).orElseThrow());
         assertEquals(3, catalogue.definitions().size());
     }
 
@@ -152,7 +153,8 @@ class WorkflowCatalogueTest {
     void countsOnlyTheConfiguredWorkflow() {
         var other = new DeclaredWorkflow("b.yaml", "strict", "9.0.0", List.of(IMPLEMENT));
 
-        assertEquals(new WorkflowRef("simple", "1.0.0"), catalogue(file("1.0.0", IMPLEMENT), other).current());
+        assertEquals(new WorkflowRef("simple", "1.0.0"), catalogue(file("1.0.0", IMPLEMENT), other)
+                .current(WorkKind.INTENT).orElseThrow());
     }
 
     @Test
@@ -196,13 +198,13 @@ class WorkflowCatalogueTest {
                 new DeclaredWorkflow(
                         "c.yaml", "review", "1.1.0", List.of(new Stage("review", "reviewer")), "review"));
 
-        assertEquals(new WorkflowRef("simple", "1.0.0"), catalogue.current());
-        assertEquals(new WorkflowRef("review", "1.1.0"), catalogue.currentReview().orElseThrow());
+        assertEquals(new WorkflowRef("simple", "1.0.0"), catalogue.current(WorkKind.INTENT).orElseThrow());
+        assertEquals(new WorkflowRef("review", "1.1.0"), catalogue.current(WorkKind.REVIEW).orElseThrow());
     }
 
     @Test
     void hasNoWorkflowForReviewsWithoutAFile() {
-        assertTrue(catalogue(file("1.0.0", IMPLEMENT)).currentReview().isEmpty());
+        assertTrue(catalogue(file("1.0.0", IMPLEMENT)).current(WorkKind.REVIEW).isEmpty());
     }
 
     @Test
@@ -218,6 +220,42 @@ class WorkflowCatalogueTest {
         refused = assertThrows(InvalidWorkflowException.class, () -> catalogue(reviewing));
         assertTrue(refused.getMessage().contains("'simple'")
                 && refused.getMessage().contains("ASF_WORKFLOW"), refused.getMessage());
+    }
+
+    @Test
+    void refusesAWorkflowForTestsThatDoesNotHoldItsWorkToTestCode() {
+        var unchecked = new DeclaredWorkflow("b.yaml", "tests", "1.0.0", List.of(IMPLEMENT));
+        assertTestsRefused(unchecked, "no stage of it requires the check 'test-only'");
+
+        var changedLater = new DeclaredWorkflow(
+                "b.yaml", "tests", "1.0.0", List.of(IMPLEMENT, heldToTests("check", "reviewer"),
+                        new Stage("finish", "coder")));
+        assertTestsRefused(changedLater, "the agent 'coder' of stage 'finish' keeps its changes");
+    }
+
+    @Test
+    void startsWorkForTestsWithItsOwnWorkflow() {
+        var tests = new DeclaredWorkflow(
+                "b.yaml", "tests", "1.0.0", List.of(IMPLEMENT, heldToTests("check", "reviewer"),
+                        new Stage("last", "reviewer")));
+
+        var catalogue = catalogue(file("1.0.0", IMPLEMENT), tests);
+
+        assertEquals(new WorkflowRef("tests", "1.0.0"), catalogue.current(WorkKind.TESTS).orElseThrow());
+        assertEquals(new WorkflowRef("simple", "1.0.0"), catalogue.current(WorkKind.INTENT).orElseThrow());
+        assertTrue(catalogue(file("1.0.0", IMPLEMENT)).current(WorkKind.TESTS).isEmpty());
+    }
+
+    private static void assertTestsRefused(DeclaredWorkflow declared, String problem) {
+        var refused = assertThrows(
+                InvalidWorkflowException.class, () -> catalogue(file("1.0.0", IMPLEMENT), declared));
+        assertTrue(refused.getMessage().contains("'tests'")
+                && refused.getMessage().contains("ASF_TESTS_WORKFLOW")
+                && refused.getMessage().contains(problem), refused.getMessage());
+    }
+
+    private static Stage heldToTests(String id, String agent) {
+        return new Stage(id, agent, new Rework("implement", 3), null, new Exit(List.of("test-only"), "high", null));
     }
 
     private static DeclaredWorkflow review(String name, Stage... stages) {
@@ -236,6 +274,9 @@ class WorkflowCatalogueTest {
     }
 
     private static WorkflowCatalogue catalogue(DeclaredWorkflow... declared) {
-        return new WorkflowCatalogue(List.of(declared), ROLES, KEEPING, "simple", "review", "the-directory");
+        return new WorkflowCatalogue(
+                List.of(declared), ROLES, KEEPING,
+                Map.of(WorkKind.INTENT, "simple", WorkKind.REVIEW, "review", WorkKind.TESTS, "tests"),
+                "the-directory");
     }
 }

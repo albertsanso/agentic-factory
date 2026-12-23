@@ -30,6 +30,7 @@ The agent registry, and the `Run`, `ModelCall` and `ToolCall` aggregates with th
 - `RunToken`: creates and hashes run tokens
 - `ProducedType`, `ReportShape`, `ChangeRef`: the type that an agent version produces (default `report@1.0.0`), the type of a claim with its schema, and a reference to a change set
 - `StageReports`, `RunArtifacts`, `ArtifactContents`, `ArtifactNames`: read and write the artifacts of runs and their JSON
+- `FindImportedChangesQuery`: the change that delivery imported last
 - `ReportDetails` and `FindAgentReportsQuery`: the latest reports with findings, suggested tests and verdicts on earlier findings
 
 ## Rules
@@ -64,7 +65,7 @@ The agent registry, and the `Run`, `ModelCall` and `ToolCall` aggregates with th
 
 ## Dependencies
 
-- Uses: `asf-platform-kernel`, `asf-knowledge-api`, `asf-execution-api`, `asf-tool-gateway-api`, `commons-core`, `jackson-databind`
+- Uses: `asf-platform-kernel`, `asf-knowledge-api`, `asf-work-management-api`, `asf-execution-api`, `asf-tool-gateway-api`, `commons-core`, `jackson-databind`
 - Used by: `asf-agent-execution-adapter-api`, `asf-agent-execution-persistence`, `asf-agent-execution-rest-api`
 
 ## Tests

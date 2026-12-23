@@ -4,7 +4,10 @@ import dev.asf.platform.kernel.RiskTier;
 import dev.asf.platform.kernel.WorkflowRef;
 import dev.asf.projectworkflow.core.DeclaredWorkflow;
 import dev.asf.projectworkflow.core.InvalidWorkflowException;
+import dev.asf.platform.kernel.WorkflowRef;
 import dev.asf.projectworkflow.core.domain.model.Exit;
+import dev.asf.projectworkflow.core.domain.model.WorkflowDefinition;
+import dev.asf.projectworkflow.core.domain.model.WorkflowResult;
 import dev.asf.projectworkflow.core.domain.model.Gate;
 import dev.asf.projectworkflow.core.domain.model.Rework;
 import dev.asf.projectworkflow.core.domain.model.Stage;
@@ -76,7 +79,7 @@ class WorkflowFilesTest {
             assertThat(shipped)
                     .contains(new DeclaredWorkflow("simple-1.0.0.yaml", "simple", "1.0.0", stored))
                     .extracting(d -> d.name() + "@" + d.version())
-                    .containsExactly("review@1.0.0", "simple@1.0.0", "simple@1.1.0", "simple@1.2.0");
+                    .containsExactly("review@1.0.0", "simple@1.0.0", "simple@1.1.0", "simple@1.2.0", "tests@1.0.0");
         }
     }
 
@@ -154,6 +157,16 @@ class WorkflowFilesTest {
 
         assertThat(WorkflowFiles.read(directory).getFirst().stages().getLast().exit())
                 .isEqualTo(new Exit(List.of("secrets", "tests"), "high", 80));
+    }
+
+    @Test
+    void readsTheChecksOfWorkForTests() throws IOException {
+        Files.writeString(directory.resolve("a.yaml"), CHECKED.replace("[secrets, tests]", "[test-only, coverage-gain]"));
+
+        var file = WorkflowFiles.read(directory).getFirst();
+
+        assertThat(file.stages().getLast().exit().checks()).containsExactly("coverage-gain", "test-only");
+        new WorkflowDefinition(new WorkflowRef("simple", "1.0.0"), file.stages(), WorkflowResult.CHANGE);
     }
 
     @Test

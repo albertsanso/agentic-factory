@@ -15,6 +15,7 @@ Domain model and use cases of work items.
 - `IntentRejection`: why an intent was refused
 - `WorkItemActions`: carries out an action of a person and turns `ActionNotAllowedException` into a `WorkItemRejection`
 - `WorkItemRepository`: outbound port, in package `domain.port`
+- `RequestTestsCommand` (a person asks for tests) with `TestsRejection`: refuses a path outside the repository, an unconfigured repository, a missing workflow for tests and coverage that cannot be measured (`CoverageSupport`); the accepted request is an intent like any other
 - `RequestReviewCommand` (a person asks for a review) with `ReviewRejection`; `WorkItem.createReview` and `ReviewRequestedEvent`
 
 ## Rules
@@ -39,7 +40,7 @@ Domain model and use cases of work items.
 
 ## Dependencies
 
-- Uses: `asf-platform-kernel`, `asf-execution-api`, `asf-project-workflow-api`, `asf-change-delivery-api`, `commons-core`
+- Uses: `asf-platform-kernel`, `asf-execution-api`, `asf-project-workflow-api`, `asf-change-delivery-api`, `asf-quality-api`, `commons-core`
 - Used by: `asf-work-management-adapter-api`, `asf-work-management-persistence`, `asf-work-management-rest-api`
 
 ## Tests

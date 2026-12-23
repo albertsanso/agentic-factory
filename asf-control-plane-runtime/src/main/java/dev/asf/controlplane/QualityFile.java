@@ -29,7 +29,8 @@ final class QualityFile {
     static QualityRules read(Path file) {
         var where = file.toAbsolutePath().toString();
         var content = mapping(
-                load(file, where), where, Set.of("max-vulnerability-data-age", "dependencies", "tests"));
+                load(file, where), where, Set.of("max-vulnerability-data-age", "dependencies", "tests"),
+                Set.of("test-code"));
         var age = content.get("max-vulnerability-data-age") instanceof String text ? DAYS.matcher(text) : null;
         if (age == null || !age.matches()) {
             throw invalid(where, "'max-vulnerability-data-age' must be a number of days, such as 30d");
@@ -48,19 +49,25 @@ final class QualityFile {
                 new QualityRules.Dependencies(
                         new LinkedHashSet<>(texts(dependencies.get("registries"), where, "registries")),
                         new LinkedHashSet<>(texts(dependencies.get("licences"), where, "licences"))),
-                tests);
+                tests,
+                content.containsKey("test-code") ? patterns(content.get("test-code"), where, "test-code") : List.of());
+    }
+
+    private static List<PathPattern> patterns(Object value, String where, String key) {
+        var patterns = new ArrayList<PathPattern>();
+        for (var text : texts(value, where, key)) {
+            try {
+                patterns.add(new PathPattern(text));
+            } catch (IllegalArgumentException e) {
+                throw invalid(where, "'%s': %s".formatted(key, e.getMessage()));
+            }
+        }
+        return patterns;
     }
 
     private static QualityRules.TestRule testRule(String where, Object value) {
         var content = mapping(value, where, Set.of("paths", "test", "disabled", "assertion"));
-        var paths = new ArrayList<PathPattern>();
-        for (var text : texts(content.get("paths"), where, "paths")) {
-            try {
-                paths.add(new PathPattern(text));
-            } catch (IllegalArgumentException e) {
-                throw invalid(where, e.getMessage());
-            }
-        }
+        var paths = patterns(content.get("paths"), where, "paths");
         if (paths.isEmpty()) {
             throw invalid(where, "'paths' must name at least one pattern");
         }
@@ -115,11 +122,15 @@ final class QualityFile {
     }
 
     private static Map<?, ?> mapping(Object value, String where, Set<String> keys) {
+        return mapping(value, where, keys, Set.of());
+    }
+
+    private static Map<?, ?> mapping(Object value, String where, Set<String> keys, Set<String> optional) {
         if (!(value instanceof Map<?, ?> mapping)) {
             throw invalid(where, "expected the keys " + String.join(", ", keys.stream().sorted().toList()));
         }
         for (var key : mapping.keySet()) {
-            if (!keys.contains(key)) {
+            if (!keys.contains(key) && !optional.contains(key)) {
                 throw invalid(where, "unknown setting '%s'".formatted(key));
             }
         }

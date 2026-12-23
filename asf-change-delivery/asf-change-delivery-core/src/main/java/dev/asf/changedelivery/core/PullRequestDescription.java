@@ -2,6 +2,7 @@ package dev.asf.changedelivery.core;
 
 import dev.asf.agentexecution.api.StageOutput;
 import dev.asf.governance.api.GateRecord;
+import dev.asf.platform.kernel.QualityCheck;
 import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.quality.api.VerificationRecord;
 import java.util.List;
@@ -95,6 +96,7 @@ public final class PullRequestDescription {
             body.append('\n');
         }
         findings(body, verifications);
+        coverage(body, verifications);
         body.append("## Reports of the agents\n\n");
         if (reports.isEmpty()) {
             body.append("None.\n\n");
@@ -138,6 +140,17 @@ public final class PullRequestDescription {
             }
         }
         body.append(none ? "None.\n\n" : "\n");
+    }
+
+    /** What the factory measured, if a stage required a gain in coverage; nothing for other work. */
+    private static void coverage(StringBuilder body, List<VerificationRecord> verifications) {
+        verifications.stream()
+                .flatMap(verification -> verification.criteria().stream())
+                .filter(criterion -> criterion.name().equals(QualityCheck.COVERAGE_GAIN.label()))
+                .reduce((_, later) -> later)
+                .ifPresent(criterion -> body.append("## Coverage\n\nMeasured by the factory, over the whole repository: ")
+                        .append(criterion.measured())
+                        .append(".\n\n"));
     }
 
     /** Puts what the platform would act on in code spans. */

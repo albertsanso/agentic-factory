@@ -3,7 +3,6 @@ package dev.asf.projectworkflow.core.application.findcurrentworkflow;
 import dev.asf.projectworkflow.core.WorkflowCatalogue;
 import dev.asf.projectworkflow.core.domain.model.WorkflowDefinition;
 import dev.asf.projectworkflow.core.domain.port.WorkflowDefinitionRepository;
-import java.util.Optional;
 import org.albertsanso.commons.query.DomainQueryHandler;
 import org.albertsanso.commons.query.DomainQueryResponse;
 
@@ -20,11 +19,7 @@ public class FindCurrentWorkflowQueryHandler
 
     @Override
     public DomainQueryResponse<WorkflowDefinition> handle(FindCurrentWorkflowQuery query) {
-        var ref = switch (query.result()) {
-            case CHANGE -> Optional.of(catalogue.current());
-            case REVIEW -> catalogue.currentReview();
-        };
-        return ref.flatMap(repository::find)
+        return catalogue.current(query.kind()).flatMap(repository::find)
                 .map(DomainQueryResponse::sucessResponse)
                 .orElseGet(() -> DomainQueryResponse.failResponse(null));
     }

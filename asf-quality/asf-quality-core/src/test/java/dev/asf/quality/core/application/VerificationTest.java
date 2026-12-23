@@ -183,6 +183,49 @@ class VerificationTest {
         assertTrue(artifacts.stored.isEmpty());
     }
 
+    @Test
+    void theChecksThatAreNoFindingsHaveNoLineAboutFindings() {
+        assertEquals("test-only", QualityCheck.TEST_ONLY.label());
+        assertEquals("coverage-gain", QualityCheck.COVERAGE_GAIN.label());
+        assertEquals(Optional.of(QualityCheck.TEST_ONLY), QualityCheck.of("test-only"));
+        assertEquals(
+                List.of("secrets", "code", "dependencies", "tests"),
+                List.of(QualityCheck.SECRETS, QualityCheck.CODE, QualityCheck.DEPENDENCIES, QualityCheck.TESTS).stream()
+                        .map(QualityCheck::label)
+                        .toList());
+        report("done", "");
+        checks.add(new FactoryCheck() {
+            @Override
+            public Set<QualityCheck> covers() {
+                return Set.of(QualityCheck.TEST_ONLY);
+            }
+
+            @Override
+            public CheckResult run(CheckContext context) {
+                return new CheckResult(List.of());
+            }
+        });
+        request(Set.of(QualityCheck.TEST_ONLY));
+
+        evaluate();
+
+        var output = CheckReports.read(artifacts.find(verifications.stored.get(ID).artifactId())
+                        .orElseThrow()
+                        .content())
+                .output();
+        assertTrue(!output.contains("test-only"), output);
+    }
+
+    @Test
+    void aGainThatNothingMeasuresCannotPass() {
+        request(Set.of(QualityCheck.COVERAGE_GAIN));
+
+        evaluate();
+
+        assertEquals(VerificationStatus.BROKEN, status());
+        assertTrue(verifications.published.getFirst().text().contains("coverage-gain"));
+    }
+
     private void request(Set<QualityCheck> requested) {
         new RequestVerificationCommandHandler(verifications, clock)
                 .handle(new RequestVerificationCommand(
