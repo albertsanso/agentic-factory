@@ -2,13 +2,16 @@ package dev.asf.quality.adapter.api;
 
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
+import dev.asf.quality.api.CoverageSupport;
 import dev.asf.quality.api.Criteria;
+import dev.asf.quality.api.CriterionRecord;
 import dev.asf.quality.api.FindingRecord;
 import dev.asf.quality.api.Verdict;
 import dev.asf.quality.api.VerificationApi;
 import dev.asf.quality.api.VerificationRecord;
 import dev.asf.quality.api.VerificationRecords;
 import dev.asf.quality.core.VerificationDetails;
+import dev.asf.quality.core.application.findcoveragesupport.FindCoverageSupportQuery;
 import dev.asf.quality.core.application.findlatestverifications.FindLatestVerificationsQuery;
 import dev.asf.quality.core.application.requestverification.RequestVerificationCommand;
 import dev.asf.quality.core.application.withdrawverifications.WithdrawVerificationsCommand;
@@ -21,8 +24,11 @@ import org.albertsanso.commons.command.DomainCommand;
 import org.albertsanso.commons.query.DomainQueryResponse;
 import org.albertsanso.commons.query.QueryBus;
 
-/** Serves {@link VerificationApi} and {@link VerificationRecords} to other contexts in the same process. */
-public class VerificationAdapter implements VerificationApi, VerificationRecords {
+/**
+ * Serves {@link VerificationApi}, {@link VerificationRecords} and {@link CoverageSupport} to other contexts in the
+ * same process.
+ */
+public class VerificationAdapter implements VerificationApi, VerificationRecords, CoverageSupport {
 
     private final CommandBus commands;
     private final QueryBus queries;
@@ -49,6 +55,12 @@ public class VerificationAdapter implements VerificationApi, VerificationRecords
     }
 
     @Override
+    public boolean measures(String repository) {
+        DomainQueryResponse<Boolean> response = queries.push(new FindCoverageSupportQuery(repository));
+        return response.getResponse();
+    }
+
+    @Override
     public List<VerificationRecord> latest(WorkItemId workItemId) {
         DomainQueryResponse<List<VerificationDetails>> response =
                 queries.push(new FindLatestVerificationsQuery(workItemId));
@@ -56,7 +68,10 @@ public class VerificationAdapter implements VerificationApi, VerificationRecords
                 .map(v -> new VerificationRecord(
                         v.stage(),
                         v.status() == VerificationStatus.PASSED ? Verdict.PASSED : Verdict.FAILED,
-                        v.findings().stream().map(VerificationAdapter::record).toList()))
+                        v.findings().stream().map(VerificationAdapter::record).toList(),
+                        v.criteria().stream()
+                                .map(c -> new CriterionRecord(c.name(), c.required(), c.measured(), c.met()))
+                                .toList()))
                 .toList();
     }
 

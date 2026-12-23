@@ -1,6 +1,7 @@
 package dev.asf.controlplane;
 
 import dev.asf.controlplane.DeliveryConfiguration.RepositoryFile;
+import dev.asf.platform.kernel.QualityCheck;
 import dev.asf.projectworkflow.api.CompiledWorkflow;
 import dev.asf.quality.core.domain.model.CoverageRule;
 import dev.asf.quality.core.domain.port.CoverageRules;
@@ -86,10 +87,14 @@ record CoverageSettings(Set<String> repositories, Map<String, CoverageRule> rule
         return new CoverageRule(declared.command, declared.report, format);
     }
 
-    /** Work that starts now could never meet a minimum coverage in a repository that cannot be measured. */
+    /** Work that starts now could never meet what a workflow asks about coverage in a repository that cannot be measured. */
     void requireMeasurable(CompiledWorkflow current) {
+        var minimum = current.stages().stream()
+                .anyMatch(stage -> stage.exit() != null && stage.exit().minCoverage() != null);
         var asking = current.stages().stream()
-                .filter(stage -> stage.exit() != null && stage.exit().minCoverage() != null)
+                .filter(stage -> stage.exit() != null
+                        && (stage.exit().minCoverage() != null
+                                || stage.exit().checks().contains(QualityCheck.COVERAGE_GAIN)))
                 .map(CompiledWorkflow.Stage::id)
                 .toList();
         if (asking.isEmpty()) {
@@ -98,8 +103,9 @@ record CoverageSettings(Set<String> repositories, Map<String, CoverageRule> rule
         var without = repositories.stream().filter(name -> !rules.containsKey(name)).sorted().toList();
         if (!without.isEmpty()) {
             throw new IllegalStateException(
-                    "The workflow %s asks for a minimum coverage in stage %s, but the repositories %s say not how to "
-                                    .formatted(current.ref(), asking, without)
+                    "The workflow %s asks for %s in stage %s, but the repositories %s say not how to "
+                                    .formatted(current.ref(), minimum ? "a minimum coverage" : "a gain in coverage",
+                                            asking, without)
                             + "measure it: set asf.sandbox.repositories.<name>.coverage.");
         }
     }

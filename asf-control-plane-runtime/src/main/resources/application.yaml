@@ -45,6 +45,8 @@ asf:
   workflow: ${ASF_WORKFLOW:simple}
   # The one that reviews of pull requests follow. Without a file for it, reviews are refused.
   review-workflow: ${ASF_REVIEW_WORKFLOW:review}
+  # The one that requests for tests follow. Without a file for it, they are refused.
+  tests-workflow: ${ASF_TESTS_WORKFLOW:tests}
   # One folder per artifact type with a JSON Schema file per version, such as report/1.0.0.json. Published before the agents.
   artifact-types-dir: ${ASF_ARTIFACT_TYPES_DIR:config/artifact-types}
   # One folder per role and version, with agent.yaml and prompt.md. A role uses the highest version.

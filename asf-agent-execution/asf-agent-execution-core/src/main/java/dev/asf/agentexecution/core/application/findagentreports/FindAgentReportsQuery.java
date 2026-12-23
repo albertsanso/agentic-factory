@@ -5,7 +5,9 @@ import java.time.ZonedDateTime;
 import java.util.UUID;
 import org.albertsanso.commons.query.DomainQuery;
 
-/** Answers with the {@code ReportDetails} of a work item: the latest of each stage. */
+/**
+ * Answers with the {@code ReportDetails} of a work item, the latest of each stage; fails if there is no such work item.
+ */
 public class FindAgentReportsQuery extends DomainQuery {
 
     private final WorkItemId workItemId;

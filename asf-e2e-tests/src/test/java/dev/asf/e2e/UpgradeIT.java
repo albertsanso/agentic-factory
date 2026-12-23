@@ -115,6 +115,13 @@ class UpgradeIT {
         Files.delete(install.resolve("config/workflows/simple-1.2.0.yaml"));
         // And an installation may have no workflow for reviews, as one with its own definitions has none.
         Files.delete(install.resolve("config/workflows/review-1.0.0.yaml"));
+        // Nor one for requests for tests, nor the key of the quality rules that came with them.
+        Files.delete(install.resolve("config/workflows/tests-1.0.0.yaml"));
+        var quality = install.resolve("config/quality.yaml");
+        var rules = Files.readString(quality);
+        var older = rules.replaceAll("(?m)^test-code:.*\n", "");
+        assertThat(older).isNotEqualTo(rules);
+        Files.writeString(quality, older);
         for (var service : SERVICES) {
             run(ROOT, Map.of(), cli, "tag", "asf/" + service + ":" + OLD, "asf/" + service + ":" + NEW);
         }
@@ -273,6 +280,36 @@ class UpgradeIT {
         assertThat(attempts(List.of(item))).hasSize(4).containsOnly("1");
         // Reviews are available now; this repository has no pull requests.
         assertThat(reviewRequest().get(0)).isEqualTo("400");
+    }
+
+    @Test
+    @Order(6)
+    void requestsForTestsAreRefusedUntilTheirWorkflowIsThere() throws Exception {
+        assertThat(testsRequest()).satisfies(answer -> {
+            assertThat(answer.get(0)).isEqualTo("409");
+            assertThat(answer.get(1)).contains("no workflow");
+        });
+
+        Files.copy(
+                ROOT.resolve("config/workflows/tests-1.0.0.yaml"),
+                install.resolve("config/workflows/tests-1.0.0.yaml"));
+        compose("restart", "control-plane");
+        await().atMost(Duration.ofMinutes(3)).pollInterval(Duration.ofSeconds(2)).until(() -> ready("control-plane"));
+
+        // Now the repository is what is missing something: it says not how to measure its coverage.
+        assertThat(testsRequest()).satisfies(answer -> {
+            assertThat(answer.get(0)).isEqualTo("409");
+            assertThat(answer.get(1)).contains("asf.sandbox.repositories.demo.coverage");
+        });
+    }
+
+    private static List<String> testsRequest() {
+        return api.post()
+                .uri("/test-generations")
+                .body(Map.of("repository", "demo", "path", "."))
+                .exchange((_, response) -> List.of(
+                        String.valueOf(response.getStatusCode().value()),
+                        new String(response.getBody().readAllBytes(), StandardCharsets.UTF_8)));
     }
 
     /** The status and body of a request for a review of a pull request of the repository without pull requests. */

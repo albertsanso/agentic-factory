@@ -8,9 +8,10 @@ import dev.asf.projectworkflow.core.application.findcurrentworkflow.FindCurrentW
 import dev.asf.projectworkflow.core.application.findcurrentworkflow.FindCurrentWorkflowQueryHandler;
 import dev.asf.projectworkflow.core.domain.model.Stage;
 import dev.asf.projectworkflow.core.domain.model.WorkflowDefinition;
-import dev.asf.projectworkflow.core.domain.model.WorkflowResult;
+import dev.asf.projectworkflow.core.domain.model.WorkKind;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -29,18 +30,17 @@ class FindWorkflowQueryHandlerTest {
                 List.of(new DeclaredWorkflow("a.yaml", "simple", "1.0.0", present.stages())),
                 Set.of("coder"),
                 Set.of("coder"),
-                "simple",
-                "review",
+                Map.of(WorkKind.INTENT, "simple", WorkKind.REVIEW, "review", WorkKind.TESTS, "tests"),
                 "the-directory");
 
         var found = new FindWorkflowQueryHandler(repository).handle(new FindWorkflowQuery(removed.ref()));
         var current = new FindCurrentWorkflowQueryHandler(catalogue, repository)
-                .handle(new FindCurrentWorkflowQuery(WorkflowResult.CHANGE));
+                .handle(new FindCurrentWorkflowQuery(WorkKind.INTENT));
 
         assertEquals(removed, found.getResponse());
         assertEquals(present, current.getResponse());
         assertFalse(new FindCurrentWorkflowQueryHandler(catalogue, repository)
-                .handle(new FindCurrentWorkflowQuery(WorkflowResult.REVIEW))
+                .handle(new FindCurrentWorkflowQuery(WorkKind.REVIEW))
                 .isSuccess());
     }
 

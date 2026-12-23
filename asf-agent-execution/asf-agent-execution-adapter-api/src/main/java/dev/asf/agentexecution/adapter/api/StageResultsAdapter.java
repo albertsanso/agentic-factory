@@ -8,6 +8,7 @@ import dev.asf.agentexecution.api.StageResults;
 import dev.asf.agentexecution.core.ReportDetails;
 import dev.asf.agentexecution.core.StageResultsReport;
 import dev.asf.agentexecution.core.application.findagentreports.FindAgentReportsQuery;
+import dev.asf.agentexecution.core.application.findimportedchanges.FindImportedChangesQuery;
 import dev.asf.agentexecution.core.application.findpreviouschanges.FindPreviousChangesQuery;
 import dev.asf.agentexecution.core.application.findstageresults.FindStageResultsQuery;
 import dev.asf.agentexecution.core.domain.model.RunChanges;
@@ -31,6 +32,16 @@ public class StageResultsAdapter implements StageResults {
     public Optional<CodeChange> previousChange(WorkItemId workItemId, String stage, RunId current) {
         DomainQueryResponse<RunChanges> response =
                 queries.push(new FindPreviousChangesQuery(workItemId, stage, current));
+        return Optional.ofNullable(response.getResponse())
+                .map(changes -> new CodeChange(changes.baseCommit(), changes.patch(), changes.threeWay()));
+    }
+
+    @Override
+    public Optional<CodeChange> importedChange(WorkItemId workItemId) {
+        DomainQueryResponse<RunChanges> response = queries.push(new FindImportedChangesQuery(workItemId));
+        if (!response.isSuccess()) {
+            throw new IllegalStateException("The changes of work item " + workItemId.value() + " cannot be read");
+        }
         return Optional.ofNullable(response.getResponse())
                 .map(changes -> new CodeChange(changes.baseCommit(), changes.patch(), changes.threeWay()));
     }

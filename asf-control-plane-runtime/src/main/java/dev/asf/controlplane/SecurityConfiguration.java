@@ -72,13 +72,14 @@ class SecurityConfiguration {
                 .requestMatchers(HttpMethod.PUT, "/runs/*/model-calls/*").hasAuthority(llmGateway)
                 .requestMatchers(HttpMethod.POST, "/runs/*/budget-checks").hasAuthority(llmGateway)
                 // The public API.
-                .requestMatchers(HttpMethod.POST, "/intents", "/pull-request-reviews")
+                .requestMatchers(HttpMethod.POST, "/intents", "/pull-request-reviews", "/test-generations")
                 .hasAnyAuthority(requester, operator)
                 .requestMatchers(
                         HttpMethod.GET,
                         "/repositories",
                         "/work-items/*",
                         "/work-items/*/changes",
+                        "/work-items/*/reports",
                         "/work-items/*/usage",
                         "/work-items/*/budget",
                         "/work-items/*/risk",

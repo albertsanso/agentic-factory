@@ -142,6 +142,10 @@ import tools.jackson.databind.json.JsonMapper;
             // The repository 'pr' ends with a pull request; 'demo' with the patch.
             "asf.sandbox.repositories.pr.github=acme/pr",
             "asf.sandbox.repositories.pr.base=main",
+            // Its coverage can be measured; that of 'demo' cannot.
+            "asf.sandbox.repositories.pr.coverage.command[0]=mvn",
+            "asf.sandbox.repositories.pr.coverage.report=target/jacoco.xml",
+            "asf.sandbox.repositories.pr.coverage.format=jacoco",
             "asf.github.app-id=1234",
             // Checked by the tests themselves, which call the check at once.
             "asf.github.poll-interval=PT10M",
@@ -591,6 +595,23 @@ class FirstSliceTest {
         }
     }
 
+    /** With agents that exist: what matters here is that requests for tests follow their own workflow. */
+    private static final String TESTS_WORKFLOW = """
+            workflow: tests
+            version: 1.0.0
+            stages:
+              - id: write
+                agent: coder
+              - id: check
+                agent: reviewer
+                rework:
+                  stage: write
+                  max-rounds: 3
+                exit:
+                  checks: [test-only]
+                  fail-on: high
+            """;
+
     static final Platform PLATFORM = new Platform();
 
     @TestConfiguration
@@ -611,6 +632,7 @@ class FirstSliceTest {
                 Files.copy(
                         Path.of("../config/workflows/review-1.0.0.yaml"), workflows.resolve("review-1.0.0.yaml"),
                         java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                Files.writeString(workflows.resolve("tests-1.0.0.yaml"), TESTS_WORKFLOW);
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
             }
@@ -746,10 +768,12 @@ class FirstSliceTest {
                 Map.entry("POST /runs/{id}/budget-checks", model),
                 Map.entry("POST /intents", users),
                 Map.entry("POST /pull-request-reviews", users),
+                Map.entry("POST /test-generations", users),
                 Map.entry("GET /work-items/{id}/review", readers),
                 Map.entry("GET /repositories", readers),
                 Map.entry("GET /work-items/{id}", readers),
                 Map.entry("GET /work-items/{id}/changes", readers),
+                Map.entry("GET /work-items/{id}/reports", readers),
                 Map.entry("GET /work-items/{id}/usage", readers),
                 Map.entry("GET /work-items/{id}/budget", readers),
                 Map.entry("POST /work-items/{id}/answer", users),
@@ -835,6 +859,73 @@ class FirstSliceTest {
             assertThat(submitted.status()).isEqualTo(401);
         }
         assertThat(countWorkItems()).isEqualTo(before);
+    }
+
+    @Test
+    void answersARequestForTestsWithWhatIsWrongWithIt() {
+        var accepted = requestTests(Map.of("repository", "pr", "path", "src/main/java"));
+        assertThat(accepted.getStatusCode().value()).as(accepted.getBody()).isEqualTo(202);
+        var body = json.readTree(accepted.getBody());
+        var id = UUID.fromString(body.path("id").asString());
+        assertThat(body.path("workflow").asString()).isEqualTo("tests@1.0.0");
+        assertThat(body.path("description").asString()).isEqualTo("Raise the test coverage of src/main/java");
+        // So that no later test claims its run.
+        claim(id);
+        act(id, "cancel");
+
+        var before = countWorkItems();
+        assertThat(requestTests(Map.of("repository", "pr")).getStatusCode().value()).isEqualTo(400);
+        assertThat(requestTests(Map.of("repository", "pr", "path", "../x")).getStatusCode().value()).isEqualTo(400);
+        assertThat(requestTests(Map.of("repository", "nowhere", "path", ".")).getStatusCode().value())
+                .isEqualTo(400);
+        var unmeasured = requestTests(Map.of("repository", "demo", "path", "."));
+        assertThat(unmeasured.getStatusCode().value()).isEqualTo(409);
+        assertThat(unmeasured.getBody()).contains("asf.sandbox.repositories.demo.coverage");
+        executionDown = true;
+        try {
+            assertThat(requestTests(Map.of("repository", "pr", "path", ".")).getStatusCode().value()).isEqualTo(503);
+        } finally {
+            executionDown = false;
+        }
+        assertThat(countWorkItems()).isEqualTo(before);
+    }
+
+    private ResponseEntity<String> requestTests(Map<String, String> request) {
+        return http.post()
+                .uri("/test-generations")
+                .body(request)
+                .exchange((_, response) -> ResponseEntity.status(response.getStatusCode())
+                        .body(new String(response.getBody().readAllBytes(), StandardCharsets.UTF_8)));
+    }
+
+    @Test
+    void showsTheLatestReportOfEachStage() {
+        var accepted = requestTests(Map.of("repository", "pr", "path", "."));
+        var id = UUID.fromString(json.readTree(accepted.getBody()).path("id").asString());
+        assertThat(reports(id)).isEmpty();
+
+        var writer = claim(id);
+        PATCHES.put(writer.runId().value().toString(), new byte[0]);
+        runs.finish(writer.runId(), writer.attempt(), new RunResult.Succeeded("Wrote it", "Wrote the tests"));
+        var judge = claim(id);
+        PATCHES.put(judge.runId().value().toString(), new byte[0]);
+        var report = "{\"output\":\"Checked\",\"defectsFound\":false,\"findings\":[" + finding("off by one") + "]}";
+        runs.finish(judge.runId(), judge.attempt(), new RunResult.Succeeded("", "Checked", null, report));
+
+        var shown = reports(id);
+        assertThat(shown).hasSize(2);
+        assertThat(shown.get(0).path("stage").asString()).isEqualTo("write");
+        assertThat(shown.get(0).path("role").asString()).isEqualTo("coder");
+        assertThat(shown.get(0).path("writtenBy").asString()).isEqualTo("agent");
+        assertThat(shown.get(0).path("text").asString()).isEqualTo("Wrote the tests");
+        assertThat(shown.get(1).path("findings").get(0).path("problem").asString()).isEqualTo("off by one");
+        var unknown = reply(http.get().uri("/work-items/{id}/reports", UUID.randomUUID()));
+        assertThat(unknown.status()).isEqualTo(404);
+        act(id, "cancel");
+    }
+
+    private JsonNode reports(UUID id) {
+        return json.readTree(http.get().uri("/work-items/{id}/reports", id).retrieve().body(String.class));
     }
 
     @Test

@@ -9,6 +9,10 @@ dependencies:
   registries: [repo.maven.apache.org, registry.npmjs.org]
   licences: [Apache-2.0, MIT, BSD-2-Clause, BSD-3-Clause, ISC, EPL-2.0]
 
+# What counts as test code, apart from the files that match "paths" below: test data and helpers. The check
+# "test-only" of a workflow holds a change that touches anything else.
+test-code: ["**/src/test/**"]
+
 # How tests are recognized in the change: the files, the marker of a test, a marker that disables one, and an
 # assertion. Java ships; add an entry for another language.
 tests:

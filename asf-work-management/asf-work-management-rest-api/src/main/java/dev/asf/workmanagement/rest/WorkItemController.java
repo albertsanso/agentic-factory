@@ -5,6 +5,7 @@ import dev.asf.workmanagement.core.IntentRejection;
 import dev.asf.workmanagement.core.IntentRejection.RepositoriesUnavailable;
 import dev.asf.workmanagement.core.IntentRejection.UnknownRepository;
 import dev.asf.workmanagement.core.ReviewRejection;
+import dev.asf.workmanagement.core.TestsRejection;
 import dev.asf.workmanagement.core.WorkItemDetails;
 import dev.asf.workmanagement.core.WorkItemRejection;
 import dev.asf.workmanagement.core.WorkItemRejection.NotAllowed;
@@ -15,6 +16,7 @@ import dev.asf.workmanagement.core.application.findrepositories.FindRepositories
 import dev.asf.workmanagement.core.application.findworkitem.FindWorkItemQuery;
 import dev.asf.workmanagement.core.application.pauseworkitem.PauseWorkItemCommand;
 import dev.asf.workmanagement.core.application.requestreview.RequestReviewCommand;
+import dev.asf.workmanagement.core.application.requesttests.RequestTestsCommand;
 import dev.asf.workmanagement.core.application.resumeworkitem.ResumeWorkItemCommand;
 import dev.asf.workmanagement.core.application.retryworkitem.RetryWorkItemCommand;
 import dev.asf.workmanagement.core.application.submitintent.SubmitIntentCommand;
@@ -80,6 +82,30 @@ public class WorkItemController {
                 case ReviewRejection.Unavailable() -> ProblemDetail.forStatusAndDetail(
                         HttpStatus.SERVICE_UNAVAILABLE,
                         "The pull request cannot be read at the moment. Try again later.");
+            };
+            return ResponseEntity.of(problem).build();
+        }
+        var id = (WorkItemId) response.getResponse();
+        return ResponseEntity.accepted().location(URI.create("/work-items/" + id)).body(get(id.value()));
+    }
+
+    /** Nothing but this request starts work that only writes tests. */
+    @PostMapping("/test-generations")
+    public ResponseEntity<?> generateTests(@RequestBody TestsRequest request, Principal requester) {
+        if (isBlank(request.repository()) || isBlank(request.path())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "repository and path are required");
+        }
+        var response = commands.push(new RequestTestsCommand(
+                "api", requester.getName(), request.repository(), request.path(), request.notes()));
+        if (!response.isSuccess()) {
+            var problem = switch ((TestsRejection) response.getResponse()) {
+                case TestsRejection.Invalid(var reason) -> ProblemDetail.forStatusAndDetail(
+                        HttpStatus.BAD_REQUEST, reason);
+                case TestsRejection.Refused(var reason) -> ProblemDetail.forStatusAndDetail(
+                        HttpStatus.CONFLICT, reason);
+                case TestsRejection.Unavailable() -> ProblemDetail.forStatusAndDetail(
+                        HttpStatus.SERVICE_UNAVAILABLE,
+                        "The configured repositories cannot be read at the moment. Try again later.");
             };
             return ResponseEntity.of(problem).build();
         }
@@ -181,6 +207,9 @@ public class WorkItemController {
     public record AnswerRequest(String answer) {}
 
     public record ReviewRequest(String repository, Integer pullRequest) {}
+
+    /** {@code path} is inside the repository; {@code notes} may be left out. */
+    public record TestsRequest(String repository, String path, String notes) {}
 
     /** The pull request that a work item reviews. */
     public record ReviewedPullRequest(int number, String url) {}

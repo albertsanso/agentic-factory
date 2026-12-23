@@ -1,24 +1,24 @@
 package dev.asf.projectworkflow.core.application.findcurrentworkflow;
 
-import dev.asf.projectworkflow.core.domain.model.WorkflowResult;
+import dev.asf.projectworkflow.core.domain.model.WorkKind;
 import java.time.ZonedDateTime;
 import java.util.UUID;
 import org.albertsanso.commons.query.DomainQuery;
 
 /**
- * Answers with the {@code WorkflowDefinition} that new work of this result starts with, or fails if there is no
+ * Answers with the {@code WorkflowDefinition} that new work of this kind starts with, or fails if there is no
  * workflow for it.
  */
 public class FindCurrentWorkflowQuery extends DomainQuery {
 
-    private final WorkflowResult result;
+    private final WorkKind kind;
 
-    public FindCurrentWorkflowQuery(WorkflowResult result) {
+    public FindCurrentWorkflowQuery(WorkKind kind) {
         super(ZonedDateTime.now(), UUID.randomUUID().toString());
-        this.result = result;
+        this.kind = kind;
     }
 
-    public WorkflowResult result() {
-        return result;
+    public WorkKind kind() {
+        return kind;
     }
 }

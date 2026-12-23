@@ -15,6 +15,7 @@ import dev.asf.execution.api.SandboxSpec;
 import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.platform.kernel.WorkflowRef;
 import dev.asf.projectworkflow.api.CompiledWorkflow;
+import dev.asf.projectworkflow.api.WorkKind;
 import dev.asf.projectworkflow.api.Workflows;
 import dev.asf.workmanagement.core.IntentRejection.RepositoriesUnavailable;
 import dev.asf.workmanagement.core.IntentRejection.UnknownRepository;
@@ -72,7 +73,7 @@ class SubmitIntentCommandHandlerTest {
         }
 
         @Override
-        public Optional<CompiledWorkflow> currentReview() {
+        public Optional<CompiledWorkflow> current(WorkKind kind) {
             return Optional.empty();
         }
 

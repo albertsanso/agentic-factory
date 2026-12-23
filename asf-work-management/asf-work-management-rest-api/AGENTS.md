@@ -5,6 +5,7 @@ Public HTTP entry point of the factory.
 ## Contents
 
 - `WorkItemController`: `POST /intents` (202 with `Location`), `GET /work-items/{id}`, `GET /repositories`, and `POST /work-items/{id}/answer`, `/retry`, `/cancel`, `/pause`, `/resume` (200, 404, 409 with the status; 400 for an empty answer). `GET` shows `inReview`; answers and retries of work in review are 409
+- `POST /test-generations` (`repository`, `path`, optional `notes`; 202; 400, 409 or 503 with the reason)
 - `POST /pull-request-reviews` (202; 400, 409 or 503 with the reason), and `pullRequest` of a work item that reviews one
 
 ## Rules

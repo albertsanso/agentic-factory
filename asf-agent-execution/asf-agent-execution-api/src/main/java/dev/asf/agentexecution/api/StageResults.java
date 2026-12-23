@@ -18,6 +18,14 @@ public interface StageResults {
         throw new UnsupportedOperationException();
     }
 
+    /**
+     * The change that was imported last from the branch of the pull request, with what people committed there.
+     * Empty if none was imported.
+     */
+    default Optional<CodeChange> importedChange(WorkItemId workItemId) {
+        throw new UnsupportedOperationException();
+    }
+
     /** The latest report of each stage, taken apart, in the order in which these were written. */
     default List<AgentReport> agentReports(WorkItemId workItemId) {
         throw new UnsupportedOperationException();

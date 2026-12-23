@@ -146,7 +146,90 @@ class CoverageCheckTest {
         assertThrows(CheckBrokenException.class, () -> run(80));
     }
 
+    @Test
+    void aGainIsMetWhenMoreLinesRunAndShowsBothValues() {
+        sandboxes.base = jacoco(9000, 1000);
+        sandboxes.report = jacoco(9001, 999);
+
+        var criterion = runGain().criteria().getFirst();
+
+        assertEquals("coverage-gain", criterion.name());
+        assertTrue(criterion.met());
+        assertEquals("90.0% (9000 of 10000 lines) before, 90.0% (9001 of 10000 lines) with the change",
+                criterion.measured());
+        assertEquals(0, sandboxes.started.getFirst().start().patch().size(), "the base comes first");
+    }
+
+    @Test
+    void noGainIsNotMet() {
+        sandboxes.base = jacoco(9, 1);
+        sandboxes.report = jacoco(9, 1);
+
+        var criterion = runGain().criteria().getFirst();
+
+        assertTrue(!criterion.met());
+        assertEquals("90.0% (9 of 10 lines) before, 90.0% (9 of 10 lines) with the change", criterion.measured());
+    }
+
+    @Test
+    void aBaseThatDoesNotBuildCannotBeChecked() {
+        sandboxes.exit = 1;
+        assertThrows(CheckBrokenException.class, this::runGain);
+
+        assertEquals(1, sandboxes.started.size(), "the change was not built");
+    }
+
+    @Test
+    void aChangeThatDoesNotBuildDoesNotMeetTheGain() {
+        sandboxes.base = jacoco(9, 1);
+        sandboxes.changeExit = 1;
+
+        var failed = runGain().criteria().getFirst();
+
+        assertTrue(!failed.met());
+        assertTrue(failed.measured().contains("90.0%") && failed.measured().contains("exit code 1"),
+                failed.measured());
+
+        sandboxes.changeExit = 0;
+        sandboxes.changeTimesOut = true;
+        var late = runGain().criteria().getFirst();
+
+        assertTrue(!late.met());
+        assertTrue(late.measured().contains("longer than 10 minutes"), late.measured());
+    }
+
+    @Test
+    void anEmptyChangeMeetsTheGain() {
+        var verification = verification(Set.of(QualityCheck.COVERAGE_GAIN), null);
+
+        var result = check().run(
+                new CheckContext(verification, verification.workItemId(), "demo", Optional.empty()));
+
+        assertTrue(result.criteria().getFirst().met());
+        assertTrue(sandboxes.started.isEmpty());
+    }
+
+    private CheckResult runGain() {
+        return run(Set.of(QualityCheck.COVERAGE_GAIN), null);
+    }
+
     private CheckResult run(Integer minimum) {
+        return run(Set.of(QualityCheck.TESTS), minimum);
+    }
+
+    private CheckResult run(Set<QualityCheck> checks, Integer minimum) {
+        var verification = verification(checks, minimum);
+        var change = new CodeChange("base", Patch.of(PATCH.getBytes(StandardCharsets.UTF_8)));
+        return check().run(new CheckContext(verification, verification.workItemId(), "demo", Optional.of(change)));
+    }
+
+    private static Verification verification(Set<QualityCheck> checks, Integer minimum) {
+        return Verification.request(
+                new UUID(0, 1), new WorkItemId(new UUID(0, 2)), new RunId(new UUID(0, 3)), "test",
+                new Criteria(checks, Severity.HIGH, minimum), Instant.EPOCH);
+    }
+
+    private CoverageCheck check() {
         var store = new CoverageBaselines() {
             @Override
             public Optional<LineCount> find(String repository, String commit, String command) {
@@ -160,12 +243,9 @@ class CoverageCheckTest {
         };
         var quality = new QualityRules(
                 Duration.ofDays(30), new QualityRules.Dependencies(Set.of(), Set.of()), List.of());
-        var verification = Verification.request(
-                new UUID(0, 1), new WorkItemId(new UUID(0, 2)), new RunId(new UUID(0, 3)), "test",
-                new Criteria(Set.of(QualityCheck.TESTS), Severity.HIGH, minimum), Instant.EPOCH);
-        var change = new CodeChange("base", Patch.of(PATCH.getBytes(StandardCharsets.UTF_8)));
-        return new CoverageCheck(_ -> Optional.ofNullable(rule), quality, sandboxes, store, new SandboxCleanup(sandboxes, new NoRemovals()))
-                .run(new CheckContext(verification, verification.workItemId(), "demo", Optional.of(change)));
+        return new CoverageCheck(
+                _ -> Optional.ofNullable(rule), quality, sandboxes, store,
+                new SandboxCleanup(sandboxes, new NoRemovals()));
     }
 
     private static class NoRemovals implements dev.asf.quality.core.domain.port.SandboxRemovals {
@@ -198,6 +278,9 @@ class CoverageCheckTest {
         String base = "";
         int exit;
         boolean timedOut;
+        /** As {@code exit} and {@code timedOut}, for a sandbox with a change only. */
+        int changeExit;
+        boolean changeTimesOut;
         SandboxException failure;
         int destroyed;
 
@@ -212,7 +295,10 @@ class CoverageCheckTest {
 
         @Override
         public CommandResult run(SandboxId id, Command command) {
-            return new CommandResult(exit, "", "", false, timedOut, List.of());
+            var changed = starts.get(id).patch().size() > 0;
+            return new CommandResult(
+                    changed && changeExit != 0 ? changeExit : exit, "", "", false,
+                    timedOut || changed && changeTimesOut, List.of());
         }
 
         @Override

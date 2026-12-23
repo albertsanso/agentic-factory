@@ -120,7 +120,7 @@ asf:
           format: jacoco
 ```
 
-`command` runs without a shell in a fresh sandbox of the repository, with the change applied, and has 10 minutes. `report` is a path inside the repository, and `format` is `jacoco` or `lcov`. Only the control plane reads `coverage`. It is used by the check `tests` and by [`min-coverage`](#checks-of-a-change).
+`command` runs without a shell in a fresh sandbox of the repository, with the change applied (and once without it, for each base commit), and has 10 minutes. `report` is a path inside the repository, and `format` is `jacoco` or `lcov`. Only the control plane reads `coverage`. It is used by the checks `tests` and `coverage-gain` and by [`min-coverage`](#checks-of-a-change), and [requests for tests](#raise-the-test-coverage-of-a-path) need it.
 
 ## Change the workflow
 
@@ -165,13 +165,13 @@ stages:
 - Stages run from top to bottom. `agent` is a role: a directory in `config/agents` with at least one [version](#agents).
 - `rework` is optional. Its `stage` is an earlier stage, to which the defects that this stage finds return, at most `max-rounds` times. Without it, defects block the work item.
 - `gate` is optional and keeps the work item waiting for people after the stage has succeeded. Each entry of `approvers` names an approver role and the lowest [risk tier](#risk-tiers) at which its approval is needed; below every tier in the list the stage passes without a person. If a person asks for changes instead, the work returns to `return-to`, which is this stage or an earlier one. See [gates and approvals](#gates-and-approvals).
-- `exit` is optional and holds the stage until its criteria are met, before its gate opens: see [checks of a change](#checks-of-a-change). It needs `rework`, as unmet criteria must lead somewhere. `fail-on` is `low`, `medium` or `high`; `checks` (`secrets`, `code`, `dependencies`, `tests`) and `min-coverage` (a percentage) are optional.
+- `exit` is optional and holds the stage until its criteria are met, before its gate opens: see [checks of a change](#checks-of-a-change). It needs `rework`, as unmet criteria must lead somewhere. `fail-on` is `low`, `medium` or `high`; `checks` (`secrets`, `code`, `dependencies`, `tests`, `test-only`, `coverage-gain`) and `min-coverage` (a percentage) are optional.
 - `result` is optional, `change` or `review`, and `change` if it is left out. `review` is for [reviews of pull requests that people wrote](#review-a-pull-request-of-a-person): its stages report findings and never send work back, so none of them may have `rework`, `exit` or `gate`, and their agents must have `changes: discard`.
 - No other settings are supported. A definition that uses one, also within `gate` or `exit`, is rejected and not run without it.
 
 **A change needs a new version.** Add a file with a higher one, such as `simple-1.3.0.yaml`, and restart the control plane; the file name is only a convention. The control plane stores every version when it first sees it, and a stored version never changes: changing only comments or formatting is accepted, anything else stops the start.
 
-**New work starts with the highest version** of the workflow `simple`, or the one that `ASF_WORKFLOW` names, among the files; a [review](#review-a-pull-request-of-a-person) with the highest version of `review`, or the one that `ASF_REVIEW_WORKFLOW` names. The control plane does not start if the workflow for intents results in a review, or the one for reviews in a change. Versions compare by number, so 1.10.0 is higher than 1.9.0. To go back, remove the newest file and restart.
+**New work starts with the highest version** of the workflow `simple`, or the one that `ASF_WORKFLOW` names, among the files; a [review](#review-a-pull-request-of-a-person) with the highest version of `review`, or the one that `ASF_REVIEW_WORKFLOW` names; a [request for tests](#raise-the-test-coverage-of-a-path) with the highest version of `tests`, or the one that `ASF_TESTS_WORKFLOW` names. The control plane does not start if the workflow for intents or for tests results in a review, or the one for reviews in a change, or if the one for tests can deliver a change that was not held to test code. Versions compare by number, so 1.10.0 is higher than 1.9.0. To go back, remove the newest file and restart.
 
 **Running work keeps its version**, also after you answer, retry or resume it, and after the file of its version is gone. `GET /work-items/{id}` shows it in `workflow`, such as `simple@1.1.0`. It cannot be moved to another version: to run it with a corrected one, cancel it and submit the intent again. You can [fetch its changes](#run) first.
 
@@ -194,8 +194,10 @@ Each finding has a severity, `low`, `medium` or `high`. A finding from `fail-on`
 | `code` | Unsafe code, by [Opengrep rules](https://github.com/opengrep/opengrep-rules) of the category security | as the rule says |
 | `dependencies` | A known vulnerability of a new or updated package; each new package with its source and licence | `high` for a severe vulnerability or a source that is not allowed; `medium` for an unknown source or licence; `low` otherwise |
 | `tests` | A deleted test, a removed test or assertion, a new marker that disables one, also against what the previous round left; lower coverage, where the repository says how to [measure it](#add-a-repository) | `medium` |
+| `test-only` | A changed file that is not test code. It is a criterion and not a finding, so nobody can accept it | holds the stage |
+| `coverage-gain` | Total line coverage that is not higher with the change than without it. A criterion too, with both values | holds the stage |
 
-`min-coverage` in `exit` asks for that share of the lines of the changed files that the coverage report names. The control plane does not start if the workflow for new work has it and a repository has no `coverage`.
+`min-coverage` in `exit` asks for that share of the lines of the changed files that the coverage report names. The control plane does not start if the workflow for intents has it or `coverage-gain` and a repository has no `coverage`.
 
 [config/quality.yaml](config/quality.yaml) holds the policy (`ASF_QUALITY_FILE` names another file). With an unknown key, an invalid pattern or no file the control plane does not start:
 
@@ -204,6 +206,7 @@ max-vulnerability-data-age: 30d
 dependencies:
   registries: [repo.maven.apache.org, registry.npmjs.org]
   licences: [Apache-2.0, MIT, BSD-2-Clause, BSD-3-Clause, ISC, EPL-2.0]
+test-code: ["**/src/test/**"]
 tests:
   - paths: ["**/src/test/**/*.java"]
     test: '@(Test|ParameterizedTest|RepeatedTest|TestFactory)\b'
@@ -838,6 +841,40 @@ It gives the `status` (`REQUESTED`, `IMPORTED`, `POSTED`, `FAILED` with a `reaso
 podman exec asf-db psql -U asf -d asf -c "select count(*) from change_delivery.pull_request_review where state not in ('POSTED', 'WITHDRAWN')"
 ```
 
+## Raise the test coverage of a path
+
+A requester or operator asks for tests for a path of a configured repository, with optional `notes`. Nothing else starts this work: there is no schedule.
+
+```bash
+curl -i localhost:8080/test-generations -H "Authorization: Bearer $ASF_TOKEN" -H 'Content-Type: application/json' -d '{"repository": "my-service", "path": "src/main/java/com/example/orders", "notes": "Mind the rounding"}'
+```
+
+The answer is 202 with the work item. `path` is relative to the repository, without `..` or control characters, at most 200 characters; `.` is the whole repository. A request is checked at once, and a refused one creates nothing:
+
+| Status | When |
+| --- | --- |
+| 400 | `repository` or `path` is missing, the repository is not configured, or the path is not inside it |
+| 409 | No workflow for tests is configured, or the repository does not say how its [coverage is measured](#add-a-repository) |
+| 503 | The repositories cannot be read: try again |
+
+Whether the path exists is not checked there: the agent that looks blocks the work item with the reason.
+
+**What a repository needs.** `coverage` in `config/repositories.yaml`, and test code that the factory recognizes: the files that match `paths` of a rule in `tests` of [config/quality.yaml](#checks-of-a-change), and those of `test-code`, which names test data and helpers. Only Java ships. For another language add a rule to `tests` or a pattern to `test-code`, together with the coverage settings; otherwise no file is test code and the work blocks after its rounds. Without `test-code` the paths of the rules decide alone.
+
+**What happens.** The shipped `tests@1.0.0` has two stages. The `test-writer` writes the tests. The `test-reviewer`, which cannot change them, judges whether they would fail if the code were wrong. Before that stage passes, the factory checks itself that only test code changed (`test-only`) and that the line coverage of the whole repository rose (`coverage-gain`), besides the usual [checks of a change](#checks-of-a-change). An unmet criterion or a defect of the tests returns the work to the writer, at most 3 times; then the work item is `BLOCKED`. A build that fails or does not end in 10 minutes without the change blocks the work item at once; one that fails only with the change is an unmet criterion. The gain is that of the whole repository, not of the requested path alone, and there is no target to reach.
+
+Tests are tier 0 in `config/risk.yaml`, so normally nobody is asked before the pull request. The pull request shows the coverage before and after in covered lines and percent, as the factory measured it. A commit that a person pushed to its branch does not count against `test-only`; a change of product code by an agent still does.
+
+**Defects.** A test that shows a defect in the product code is not delivered, and the product code is not repaired. The writer reports the defect with the test that shows it. It is in the pull request, and it can be read from the work item, also when there is no pull request because no passing test was left (the work item is then `DONE`):
+
+```bash
+curl -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/work-items/<id>/reports
+```
+
+It gives the latest report of each stage with its `stage`, `role`, `text` and `findings`, all written by an agent. Anyone who may read the work item may read them.
+
+**Upgrade and going back.** Deploy `config/workflows/tests-1.0.0.yaml`, `config/agents/test-writer` and `test-reviewer` and `config/quality.yaml` with the control plane; the first start publishes the workflow and the agents. There is no database migration and `dbos.application.version` stays the same. An installation with its own `config/workflows` and no `tests` workflow starts as before and refuses requests; one with its own `ASF_AGENTS_DIR` that uses the shipped workflows must add the two roles first. To go back, first let such work end or cancel it, as the old release does not know the two checks; then remove `tests-1.0.0.yaml`, the two roles and the key `test-code`, and deploy the old release.
+
 ## Run
 
 Create the [keys and a user](#keys-and-users) first. Run these from the repository root, each process in its own terminal.
@@ -1318,6 +1355,7 @@ Every call is authenticated with [keys and API tokens](#keys-and-users), and the
 | `ASF_WORKFLOWS_DIR` | Control plane | `config/workflows` | [Workflow definitions](#change-the-workflow), read at startup |
 | `ASF_WORKFLOW` | Control plane | `simple` | The workflow that intents follow |
 | `ASF_REVIEW_WORKFLOW` | Control plane | `review` | The workflow that [reviews of pull requests](#review-a-pull-request-of-a-person) follow |
+| `ASF_TESTS_WORKFLOW` | Control plane | `tests` | The workflow that [requests for tests](#raise-the-test-coverage-of-a-path) follow |
 | `ASF_QUALITY_FILE` | Control plane | `config/quality.yaml` | The policy of the [checks of a change](#checks-of-a-change), read at startup |
 | `ASF_VERIFICATION_PARALLELISM` | Control plane | `2` | How many verifications run at a time |
 | `ASF_SANDBOX_SCANNER_IMAGE` | Execution | none | The [scanner image](#the-scanner-image); without it scans are rejected |

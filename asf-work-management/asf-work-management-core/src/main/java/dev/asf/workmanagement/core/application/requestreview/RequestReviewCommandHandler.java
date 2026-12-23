@@ -3,6 +3,7 @@ package dev.asf.workmanagement.core.application.requestreview;
 import dev.asf.changedelivery.api.ChangeDeliveryApi;
 import dev.asf.changedelivery.api.Reviewability;
 import dev.asf.platform.kernel.WorkItemId;
+import dev.asf.projectworkflow.api.WorkKind;
 import dev.asf.projectworkflow.api.Workflows;
 import dev.asf.workmanagement.core.ReviewRejection;
 import dev.asf.workmanagement.core.domain.model.Intent;
@@ -33,7 +34,7 @@ public class RequestReviewCommandHandler extends DomainCommandHandler<RequestRev
 
     @Override
     public DomainCommandResponse handle(RequestReviewCommand command) {
-        var workflow = workflows.currentReview().orElse(null);
+        var workflow = workflows.current(WorkKind.REVIEW).orElse(null);
         if (workflow == null) {
             return refused(new ReviewRejection.Refused(
                     "Reviews of pull requests are not available: no workflow for them is configured."));

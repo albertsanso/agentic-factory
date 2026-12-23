@@ -36,8 +36,9 @@ import java.util.function.Supplier;
 
 /**
  * Measures the line coverage in a fresh sandbox of the repository, as a claim of an agent is no proof. It runs when a
- * stage asks for a minimum coverage, or for the check {@code tests} of a repository that says how to measure it: it
- * then also compares the total with that of the base commit.
+ * stage asks for a minimum coverage or a gain in coverage, or for the check {@code tests} of a repository that says
+ * how to measure it: it then also compares the total with that of the base commit. For a gain, a build that succeeds
+ * without the change and not with it is a result, not a check that could not run.
  */
 public class CoverageCheck implements FactoryCheck {
 
@@ -65,10 +66,10 @@ public class CoverageCheck implements FactoryCheck {
         this.baselines = baselines;
     }
 
-    /** It adds to the check {@code tests}, which {@code TestsCheck} provides. */
+    /** Apart from this, it adds to the check {@code tests}, which {@code TestsCheck} provides. */
     @Override
     public Set<QualityCheck> covers() {
-        return Set.of();
+        return Set.of(QualityCheck.COVERAGE_GAIN);
     }
 
     @Override
@@ -78,25 +79,50 @@ public class CoverageCheck implements FactoryCheck {
 
     @Override
     public boolean applies(Criteria criteria) {
-        return criteria.minCoverage() != null || criteria.checks().contains(QualityCheck.TESTS);
+        return criteria.minCoverage() != null
+                || criteria.checks().contains(QualityCheck.TESTS)
+                || criteria.checks().contains(QualityCheck.COVERAGE_GAIN);
     }
 
     @Override
     public CheckResult run(CheckContext context) {
         var minimum = context.criteria().minCoverage();
+        var gain = context.criteria().checks().contains(QualityCheck.COVERAGE_GAIN);
         var rule = rules.of(context.repository()).orElse(null);
         if (rule == null) {
-            if (minimum != null) {
+            if (minimum != null || gain) {
                 throw new CheckBrokenException("The check 'coverage' cannot run: the repository '%s' has no coverage"
                         .formatted(context.repository()));
             }
             return new CheckResult(List.of());
         }
         if (context.change().isEmpty() || context.change().get().patch().size() == 0) {
-            return new CheckResult(List.of(), met(minimum, "no change"), null);
+            var criteria = new ArrayList<>(met(minimum, "no change"));
+            if (gain) {
+                criteria.add(gained("no change", true));
+            }
+            return new CheckResult(List.of(), criteria, null);
         }
         var change = context.change().get();
-        var files = measure(context, rule, new ChangeSet(change.baseCommit(), change.patch(), change.threeWay()), "change");
+        // Before the change for a gain: without a base that builds, a build with the change says nothing.
+        var before = gain ? baseline(context, rule, change) : null;
+        Map<String, LineCount> files;
+        try {
+            files = measure(context, rule, new ChangeSet(change.baseCommit(), change.patch(), change.threeWay()),
+                    "change");
+        } catch (BuildFailedException e) {
+            if (!gain) {
+                throw e;
+            }
+            var criteria = new ArrayList<Criterion>();
+            if (minimum != null) {
+                criteria.add(new Criterion(
+                        "coverage", "at least %d%% of the lines of the changed files".formatted(minimum),
+                        "not measured", false));
+            }
+            criteria.add(gained("%s before, with the change %s".formatted(lines(before), e.what), false));
+            return new CheckResult(List.of(), criteria, null);
+        }
 
         var findings = new ArrayList<Finding>();
         var changed = new LineCount(0, 0);
@@ -120,7 +146,7 @@ public class CoverageCheck implements FactoryCheck {
         }
 
         var total = files.values().stream().reduce(new LineCount(0, 0), LineCount::plus);
-        var base = baseline(context, rule, change);
+        var base = before != null ? before : baseline(context, rule, change);
         if (total.percent() < base.percent()) {
             findings.add(finding(Severity.MEDIUM, "coverage-lower", "",
                     "The total line coverage fell from %s to %s".formatted(percent(base), percent(total)),
@@ -134,7 +160,21 @@ public class CoverageCheck implements FactoryCheck {
                     ? new Criterion("coverage", required, "no measurable changed file", true)
                     : new Criterion("coverage", required, percent(changed), changed.percent() >= minimum));
         }
+        if (gain) {
+            criteria.add(gained("%s before, %s with the change".formatted(lines(base), lines(total)),
+                    total.percent() > base.percent()));
+        }
         return new CheckResult(findings, criteria, null);
+    }
+
+    private static Criterion gained(String measured, boolean met) {
+        return new Criterion(
+                QualityCheck.COVERAGE_GAIN.label(), "higher line coverage than without the change", measured, met);
+    }
+
+    /** A small gain disappears in the rounded percentage of a large repository, so the lines are named too. */
+    private static String lines(LineCount count) {
+        return "%s (%d of %d lines)".formatted(percent(count), count.covered(), count.total());
     }
 
     private static List<Criterion> met(Integer minimum, String measured) {
@@ -169,12 +209,13 @@ public class CoverageCheck implements FactoryCheck {
             sandboxes.create(new SandboxSpec(id, context.repository(), start));
             var result = sandboxes.run(id, new Command(rule.command(), null, TIMEOUT, 100_000));
             if (result.timedOut()) {
-                throw new CheckBrokenException("The check 'coverage' took longer than 10 minutes");
+                throw new BuildFailedException(
+                        "The check 'coverage' took longer than 10 minutes", "the build took longer than 10 minutes");
             }
             if (result.exitCode() != 0) {
                 // Without its output, which may hold secrets.
-                throw new CheckBrokenException(
-                        "The check 'coverage' failed: the build ended with exit code " + result.exitCode());
+                var ended = "the build ended with exit code " + result.exitCode();
+                throw new BuildFailedException("The check 'coverage' failed: " + ended, ended);
             }
             var report = sandboxes.readFile(id, rule.report()).orElseThrow(() -> new CheckBrokenException(
                     "The check 'coverage' found no report at " + rule.report()));
@@ -222,5 +263,16 @@ public class CoverageCheck implements FactoryCheck {
         var category = QualityCheck.TESTS.label();
         return new Finding(severity, category, rule, path, 0, problem, consequence,
                 Fingerprints.of(category, rule, path, text));
+    }
+
+    /** The build ran and did not succeed; {@code what} says how, without its output. */
+    private static class BuildFailedException extends CheckBrokenException {
+
+        private final transient String what;
+
+        BuildFailedException(String message, String what) {
+            super(message);
+            this.what = what;
+        }
     }
 }

@@ -7,6 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -36,6 +37,7 @@ public final class PatchReader {
 
     private final String[] lines;
     private int next;
+    private final Map<String, String> results = new LinkedHashMap<>();
 
     private PatchReader(String[] lines) {
         this.lines = lines;
@@ -43,9 +45,39 @@ public final class PatchReader {
 
     /** The files in the order of the patch, each once, or empty if the patch cannot be read completely. */
     public static Optional<List<ChangedFile>> read(Patch bytes) {
+        return parse(bytes).map(Parsed::files);
+    }
+
+    /**
+     * Whether the two patches leave the file at {@code path} with the same content and mode. The lines of a
+     * {@link ChangedFile} cannot say that for a binary file. False if a patch cannot be read or leaves the file out.
+     */
+    public static boolean sameResult(Patch first, Patch second, String path) {
+        var one = parse(first).map(parsed -> parsed.results().get(path));
+        var other = parse(second).map(parsed -> parsed.results().get(path));
+        if (one.isEmpty() || other.isEmpty()) {
+            return false;
+        }
+        var left = one.get().split(" ", -1);
+        var right = other.get().split(" ", -1);
+        if (left.length != right.length) {
+            return false;
+        }
+        for (int i = 0; i < left.length; i++) {
+            // Git abbreviates the name of a blob to a length that depends on the repository.
+            if (!left[i].startsWith(right[i]) && !right[i].startsWith(left[i])) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private record Parsed(List<ChangedFile> files, Map<String, String> results) {}
+
+    private static Optional<Parsed> parse(Patch bytes) {
         var patch = new String(bytes.bytes(), StandardCharsets.ISO_8859_1);
         if (patch.isEmpty()) {
-            return Optional.of(List.of());
+            return Optional.of(new Parsed(List.of(), Map.of()));
         }
         // Git ends its output with a line break: without one, the end is missing.
         if (!patch.endsWith("\n")) {
@@ -58,7 +90,7 @@ public final class PatchReader {
                 var file = reader.file();
                 files.merge(file.path(), file, PatchReader::combine);
             }
-            return Optional.of(List.copyOf(files.values()));
+            return Optional.of(new Parsed(List.copyOf(files.values()), reader.results));
         } catch (Unreadable _) {
             return Optional.empty();
         }
@@ -84,22 +116,29 @@ public final class PatchReader {
         var added = false;
         var deleted = false;
         var modeChanges = 0;
+        var result = new StringBuilder();
         for (var mode = MODE.matcher(peek()); mode.matches(); mode = MODE.matcher(peek())) {
             take();
             added |= mode.group(1).equals("new file mode");
             deleted |= mode.group(1).equals("deleted file mode");
             modeChanges += mode.group(1).endsWith(" mode") && !mode.group(1).contains("file") ? 1 : 0;
             ordinary &= isOrdinary(mode.group(2));
+            if (!mode.group(1).startsWith("old") && !mode.group(1).startsWith("deleted")) {
+                result.append(mode.group(2)).append(' ');
+            }
         }
         var index = INDEX.matcher(peek());
         if (!index.matches()) {
             // Only a change of the mode has no content to name.
             require(modeChanges == 2);
             requireEndOfFile();
+            results.merge(path, result.toString().strip(), (first, second) -> first + " " + second);
             return new ChangedFile(path, false, false, false, ordinary, List.of(), List.of());
         }
         take();
+        result.append(index.group(2));
         if (index.group(3) != null) {
+            result.append(' ').append(index.group(3));
             ordinary &= isOrdinary(index.group(3));
         }
         var binary = false;
@@ -154,6 +193,7 @@ public final class PatchReader {
             require(added && isEmptyBlob(index.group(2)) || deleted && isEmptyBlob(index.group(1)));
         }
         requireEndOfFile();
+        results.merge(path, result.toString().strip(), (first, second) -> first + " " + second);
         return new ChangedFile(path, deleted, added, binary, ordinary, addedLines, removedLines);
     }
 

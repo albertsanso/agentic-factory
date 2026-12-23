@@ -1,0 +1,21 @@
+# Requests for tests (POST /test-generations). The Test Writer writes tests, the factory checks that only test code
+# changed and that the coverage rose, and the Test Reviewer judges the tests without being able to change them.
+# Defects and unmet criteria return the work to the Test Writer, at most three times.
+workflow: tests
+version: 1.0.0
+stages:
+  - id: write
+    agent: test-writer
+  - id: check
+    agent: test-reviewer
+    rework:
+      stage: write
+      max-rounds: 3
+    exit:
+      checks: [secrets, code, dependencies, tests, test-only, coverage-gain]
+      fail-on: high
+    gate:
+      return-to: write
+      approvers:
+        code-owner: 2
+        security: 3

@@ -165,7 +165,7 @@ public class ScanCheck implements FactoryCheck {
                 case CODE -> document.code() == null;
                 case DEPENDENCIES -> document.vulnerabilities() == null || document.base() == null
                         || document.vulnerabilityData() == null;
-                case TESTS -> false;
+                case TESTS, TEST_ONLY, COVERAGE_GAIN -> false;
             };
             if (missing) {
                 throw new CheckBrokenException("The check '%s' of the scanner did not run".formatted(check.label()));

@@ -9,8 +9,8 @@ public interface Workflows {
     /** The version that intents start with. */
     CompiledWorkflow current();
 
-    /** The version that reviews of pull requests start with; empty if reviews are not available. */
-    Optional<CompiledWorkflow> currentReview();
+    /** The version that new work of this kind starts with; empty if that kind has no workflow. */
+    Optional<CompiledWorkflow> current(WorkKind kind);
 
     /** A published version, also one whose file is gone. */
     Optional<CompiledWorkflow> find(WorkflowRef ref);

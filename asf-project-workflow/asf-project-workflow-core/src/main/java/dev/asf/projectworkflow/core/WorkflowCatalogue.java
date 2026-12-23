@@ -1,37 +1,38 @@
 package dev.asf.projectworkflow.core;
 
+import dev.asf.platform.kernel.QualityCheck;
 import dev.asf.platform.kernel.WorkflowRef;
+import dev.asf.projectworkflow.core.domain.model.WorkKind;
 import dev.asf.projectworkflow.core.domain.model.WorkflowDefinition;
 import dev.asf.projectworkflow.core.domain.model.WorkflowResult;
+import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.IntStream;
 
 /**
  * The definitions that the files of this process declare, all of them valid. New work starts with the
- * highest version among them of the workflow that is configured for its kind: one for intents, one for reviews
- * of pull requests.
+ * highest version among them of the workflow that is configured for its kind.
  */
 public class WorkflowCatalogue {
 
     private final List<WorkflowDefinition> definitions;
-    private final WorkflowRef current;
-    private final WorkflowRef currentReview;
+    private final Map<WorkKind, WorkflowRef> current = new EnumMap<>(WorkKind.class);
 
     /**
      * @param roles the configured agent roles
      * @param keeping the roles whose changes are collected, so that they cannot review
-     * @param workflow the name of the workflow that intents follow
-     * @param reviewWorkflow the name of the workflow that reviews follow; it may have no file
-     * @param source where the files were read from, for the message if that workflow is not among them
+     * @param workflows the name of the workflow of each kind of work; only that of intents must have a file
+     * @param source where the files were read from, for the message if that of intents is not among them
      */
     public WorkflowCatalogue(
             List<DeclaredWorkflow> declared,
             Set<String> roles,
             Set<String> keeping,
-            String workflow,
-            String reviewWorkflow,
+            Map<WorkKind, String> workflows,
             String source) {
         var files = new LinkedHashMap<WorkflowRef, String>();
         this.definitions = declared.stream()
@@ -45,29 +46,27 @@ public class WorkflowCatalogue {
                     return definition;
                 })
                 .toList();
-        this.current = highest(workflow)
-                .map(definition -> resulting(
-                        definition, WorkflowResult.CHANGE, "intents", "asf.workflow (ASF_WORKFLOW)"))
-                .orElseThrow(() -> new InvalidWorkflowException(
-                        "No file in %s defines the workflow '%s'".formatted(source, workflow)));
-        this.currentReview = highest(reviewWorkflow)
-                .map(definition -> resulting(definition, WorkflowResult.REVIEW, "reviews",
-                        "asf.review-workflow (ASF_REVIEW_WORKFLOW)"))
-                .orElse(null);
+        for (var kind : WorkKind.values()) {
+            var name = workflows.get(kind);
+            highest(name).ifPresent(definition -> {
+                current.put(kind, resulting(definition, kind));
+                if (kind == WorkKind.TESTS) {
+                    heldToTestCode(definition, keeping);
+                }
+            });
+            if (kind == WorkKind.INTENT && !current.containsKey(kind)) {
+                throw new InvalidWorkflowException("No file in %s defines the workflow '%s'".formatted(source, name));
+            }
+        }
     }
 
     public List<WorkflowDefinition> definitions() {
         return definitions;
     }
 
-    /** The version that intents start with. */
-    public WorkflowRef current() {
-        return current;
-    }
-
-    /** The version that reviews start with; empty if no file defines the workflow for them. */
-    public Optional<WorkflowRef> currentReview() {
-        return Optional.ofNullable(currentReview);
+    /** The version that work of this kind starts with; empty if no file defines the workflow for it. */
+    public Optional<WorkflowRef> current(WorkKind kind) {
+        return Optional.ofNullable(current.get(kind));
     }
 
     private Optional<WorkflowDefinition> highest(String workflow) {
@@ -76,15 +75,34 @@ public class WorkflowCatalogue {
                 .max(WorkflowDefinition::compareVersion);
     }
 
-    private static WorkflowRef resulting(
-            WorkflowDefinition definition, WorkflowResult result, String kind, String setting) {
-        if (definition.result() != result) {
+    private static WorkflowRef resulting(WorkflowDefinition definition, WorkKind kind) {
+        if (definition.result() != kind.result()) {
             throw new InvalidWorkflowException(
                     "The workflow '%s' that %s names for %s results in a %s, not in a %s"
-                            .formatted(definition.ref().name(), setting, kind, definition.result().text(),
-                                    result.text()));
+                            .formatted(definition.ref().name(), kind.setting(), kind.text(),
+                                    definition.result().text(), kind.result().text()));
         }
         return definition.ref();
+    }
+
+    /** Work for tests must not deliver what was not held to test code, so no agent may change it afterwards. */
+    private static void heldToTestCode(WorkflowDefinition definition, Set<String> keeping) {
+        var stages = definition.stages();
+        var check = QualityCheck.TEST_ONLY.label();
+        var refused = "The workflow '%s' that %s names for %s "
+                .formatted(definition.ref().name(), WorkKind.TESTS.setting(), WorkKind.TESTS.text());
+        var checked = IntStream.range(0, stages.size())
+                .filter(i -> stages.get(i).exit() != null && stages.get(i).exit().checks().contains(check))
+                .max()
+                .orElseThrow(() -> new InvalidWorkflowException(
+                        refused + "cannot be used: no stage of it requires the check '%s'".formatted(check)));
+        for (var stage : stages.subList(checked + 1, stages.size())) {
+            if (keeping.contains(stage.agentRole())) {
+                throw new InvalidWorkflowException(refused
+                        + "cannot be used: the agent '%s' of stage '%s' keeps its changes, after the check '%s'"
+                                .formatted(stage.agentRole(), stage.id(), check));
+            }
+        }
     }
 
     private static WorkflowDefinition definition(DeclaredWorkflow declared, Set<String> roles, Set<String> keeping) {

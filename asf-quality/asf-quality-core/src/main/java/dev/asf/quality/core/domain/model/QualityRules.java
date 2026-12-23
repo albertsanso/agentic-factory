@@ -8,12 +8,24 @@ import java.util.regex.Pattern;
 
 /**
  * The policy of {@code config/quality.yaml}: from which age on the vulnerability data is old, which registries and
- * licences new dependencies may come from, and how tests are recognized.
+ * licences new dependencies may come from, and how tests are recognized. {@code testCode} names what is test code
+ * without being a test, such as test data.
  */
-public record QualityRules(Duration maxVulnerabilityDataAge, Dependencies dependencies, List<TestRule> tests) {
+public record QualityRules(
+        Duration maxVulnerabilityDataAge, Dependencies dependencies, List<TestRule> tests, List<PathPattern> testCode) {
 
     public QualityRules {
         tests = List.copyOf(tests);
+        testCode = List.copyOf(testCode);
+    }
+
+    public QualityRules(Duration maxVulnerabilityDataAge, Dependencies dependencies, List<TestRule> tests) {
+        this(maxVulnerabilityDataAge, dependencies, tests, List.of());
+    }
+
+    public boolean isTestCode(String path) {
+        return tests.stream().anyMatch(rule -> rule.matches(path))
+                || testCode.stream().anyMatch(pattern -> pattern.matches(path));
     }
 
     /** Registries are host names; licences are SPDX identifiers. */

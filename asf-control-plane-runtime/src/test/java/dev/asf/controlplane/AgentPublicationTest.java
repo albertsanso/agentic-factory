@@ -97,17 +97,32 @@ class AgentPublicationTest {
         assertThat(published()).containsExactly("coder@1.0.0", "coder@1.1.0", "tester@1.0.0");
     }
 
+    @Test
+    void publishesTheShippedAgents() throws Exception {
+        POSTGRES.execInContainer("createdb", "-U", POSTGRES.getUsername(), "shipped");
+        var url = POSTGRES.getJdbcUrl().replace("/" + POSTGRES.getDatabaseName(), "/shipped");
+
+        start(url, Path.of("../config/agents"));
+
+        assertThat(published(url)).contains(
+                "coder@1.2.0", "test-reviewer@1.0.0", "test-writer@1.0.0", "tester@1.2.0");
+    }
+
     private void start() {
+        start(POSTGRES.getJdbcUrl(), directory);
+    }
+
+    private void start(String url, Path agents) {
         ApplicationListener<WebServerInitializedEvent> listener = _ -> ports++;
         new SpringApplicationBuilder(ControlPlaneApplication.class)
                 .listeners(listener)
                 .run(Identities.in(identities).and(
                         "--server.port=0",
-                        "--spring.datasource.url=" + POSTGRES.getJdbcUrl(),
+                        "--spring.datasource.url=" + url,
                         "--spring.datasource.username=" + POSTGRES.getUsername(),
                         "--spring.datasource.password=" + POSTGRES.getPassword(),
                         "--asf.workflows-dir=" + TwoStageWorkflows.in(identities),
-                        "--asf.agents-dir=" + directory,
+                        "--asf.agents-dir=" + agents,
                         "--asf.risk-file=../config/risk.yaml",
                         "--asf.quality-file=../config/quality.yaml"))
                 .close();
@@ -128,8 +143,12 @@ class AgentPublicationTest {
     }
 
     private static List<String> published() throws SQLException {
+        return published(POSTGRES.getJdbcUrl());
+    }
+
+    private static List<String> published(String url) throws SQLException {
         try (var connection = DriverManager.getConnection(
-                        POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+                        url, POSTGRES.getUsername(), POSTGRES.getPassword());
                 var statement = connection.createStatement();
                 var rows = statement.executeQuery(
                         "select role || '@' || version from agent_execution.agent_version order by role, version")) {

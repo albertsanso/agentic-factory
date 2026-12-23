@@ -213,6 +213,18 @@ class WorkflowPublicationTest {
                 .hasStackTraceContaining("The workflow 'simple' that asf.review-workflow (ASF_REVIEW_WORKFLOW)");
     }
 
+    @Test
+    void refusesRequestsForTestsOnlyWithoutTheirWorkflow(CapturedOutput output) throws Exception {
+        write("simple-1.0.0.yaml", Files.readString(Path.of("../config/workflows/simple-1.0.0.yaml")));
+
+        start();
+        assertThat(output).contains("Tests cannot be requested", "workflow 'tests'");
+
+        write("tests-1.0.0.yaml", review("reviewer", "").replace("workflow: review", "workflow: tests"));
+        assertThatThrownBy(this::start)
+                .hasStackTraceContaining("The workflow 'tests' that asf.tests-workflow (ASF_TESTS_WORKFLOW)");
+    }
+
     private static String review(String agent, String more) {
         return "workflow: review\nversion: 1.0.0\nresult: review\nstages:\n  - id: review\n    agent: " + agent + "\n" + more;
     }

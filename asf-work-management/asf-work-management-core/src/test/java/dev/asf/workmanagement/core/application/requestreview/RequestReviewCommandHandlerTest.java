@@ -12,6 +12,7 @@ import dev.asf.changedelivery.api.Reviewability.Kind;
 import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.platform.kernel.WorkflowRef;
 import dev.asf.projectworkflow.api.CompiledWorkflow;
+import dev.asf.projectworkflow.api.WorkKind;
 import dev.asf.projectworkflow.api.Workflows;
 import dev.asf.workmanagement.core.ReviewRejection;
 import dev.asf.workmanagement.core.domain.model.Intent;
@@ -165,7 +166,7 @@ class RequestReviewCommandHandlerTest {
         }
 
         @Override
-        public Optional<CompiledWorkflow> currentReview() {
+        public Optional<CompiledWorkflow> current(WorkKind kind) {
             return available
                     ? Optional.of(new CompiledWorkflow(
                             "review", "1.0.0", List.of(new CompiledWorkflow.Stage("review", "pull-request-reviewer")),

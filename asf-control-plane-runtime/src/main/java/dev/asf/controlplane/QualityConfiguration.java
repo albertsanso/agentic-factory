@@ -5,6 +5,7 @@ import dev.asf.knowledge.api.ArtifactStore;
 import dev.asf.quality.adapter.api.VerificationAdapter;
 import dev.asf.quality.core.domain.port.FactoryCheck;
 import dev.asf.quality.core.TestsCheck;
+import dev.asf.quality.core.TestOnlyCheck;
 import dev.asf.quality.core.VerificationHistory;
 import dev.asf.quality.core.Verifier;
 import dev.asf.quality.core.domain.model.QualityRules;
@@ -43,6 +44,11 @@ class QualityConfiguration {
     @Bean
     FactoryCheck testsCheck(QualityRules rules, @Lazy StageResults results) {
         return new TestsCheck(rules, results);
+    }
+
+    @Bean
+    FactoryCheck testOnlyCheck(QualityRules rules, @Lazy StageResults results) {
+        return new TestOnlyCheck(rules, results);
     }
 
     @Bean
@@ -94,7 +100,7 @@ class QualityConfiguration {
         return new VerificationHistory(verifications, artifacts, accepted);
     }
 
-    /** Both {@code VerificationApi} and {@code VerificationRecords}. */
+    /** {@code VerificationApi}, {@code VerificationRecords} and {@code CoverageSupport}. */
     @Bean
     VerificationAdapter verificationAdapter(CommandBus commands, QueryBus queries) {
         return new VerificationAdapter(commands, queries);

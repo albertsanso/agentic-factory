@@ -44,6 +44,7 @@ import dev.asf.agentexecution.core.application.findruncost.FindRunCostQueryHandl
 import dev.asf.agentexecution.core.application.findrunhistory.FindRunHistoryQueryHandler;
 import dev.asf.agentexecution.core.application.findpreviouschanges.FindPreviousChangesQueryHandler;
 import dev.asf.agentexecution.core.application.findstageresults.FindStageResultsQueryHandler;
+import dev.asf.agentexecution.core.application.findimportedchanges.FindImportedChangesQueryHandler;
 import dev.asf.agentexecution.core.application.findstartingchange.FindStartingChangeQueryHandler;
 import dev.asf.agentexecution.core.application.findtokengrant.FindTokenGrantQueryHandler;
 import dev.asf.agentexecution.core.application.deleteexpiredtranscripts.DeleteExpiredTranscriptsCommandHandler;
@@ -89,6 +90,10 @@ import dev.asf.changedelivery.core.application.importpullrequest.ImportPullReque
 import dev.asf.changedelivery.core.application.openreview.OpenReviewCommandHandler;
 import dev.asf.changedelivery.core.domain.port.ReviewRepository;
 import dev.asf.workmanagement.core.application.requestreview.RequestReviewCommandHandler;
+import dev.asf.workmanagement.core.application.requesttests.RequestTestsCommandHandler;
+import dev.asf.quality.api.CoverageSupport;
+import dev.asf.quality.core.domain.port.CoverageRules;
+import dev.asf.quality.core.application.findcoveragesupport.FindCoverageSupportQueryHandler;
 import dev.asf.changedelivery.core.domain.port.DeliveryTargets;
 import dev.asf.changedelivery.core.domain.port.SourceHost;
 import dev.asf.changedelivery.core.domain.port.Workspace;
@@ -232,6 +237,7 @@ class BusConfiguration {
             @Lazy ChangeDeliveryApi changeDelivery,
             @Lazy RunApi runApi,
             @Lazy VerificationRecords verificationRecords,
+            @Lazy CoverageSupport coverageSupport,
             VerificationRepository verifications,
             AcceptedFindingRepository acceptedFindings,
             SecurityApprovers securityApprovers,
@@ -253,6 +259,7 @@ class BusConfiguration {
                 new PublishWorkflowsCommandHandler(definitions),
                 new SubmitIntentCommandHandler(workItems, sandboxes, workflows, clock),
                 new RequestReviewCommandHandler(workItems, changeDelivery, workflows, clock),
+                new RequestTestsCommandHandler(workItems, sandboxes, workflows, coverageSupport, clock),
                 new EnterStageCommandHandler(workItems),
                 new ReworkCommandHandler(workItems),
                 new AwaitApprovalCommandHandler(workItems),
@@ -342,6 +349,7 @@ class BusConfiguration {
             AgentPinRepository agentPins,
             SandboxApi sandboxes,
             Clock clock,
+            CoverageRules coverageRules,
             WorkflowCatalogue catalogue,
             WorkflowDefinitionRepository definitions,
             BudgetRepository budgets,
@@ -378,7 +386,8 @@ class BusConfiguration {
                 new FindRunModelQueryHandler(runs, agentVersions),
                 new FindChangesQueryHandler(stageReports),
                 new FindStageResultsQueryHandler(runs, stageReports),
-                new FindAgentReportsQueryHandler(stageReports),
+                new FindImportedChangesQueryHandler(stageReports),
+                new FindAgentReportsQueryHandler(stageReports, workItemApi),
                 new FindPreviousChangesQueryHandler(stageReports),
                 new FindRunHistoryQueryHandler(runHistory, artifactStore),
                 new FindByCommitQueryHandler(changeSets),
@@ -390,6 +399,7 @@ class BusConfiguration {
                 new FindTranscriptQueryHandler(runs, transcripts, clock, retention.value()),
                 new FindRunCostQueryHandler(runs, modelCalls),
                 new FindWorkItemCostQueryHandler(modelCalls),
+                new FindCoverageSupportQueryHandler(coverageRules),
                 new FindCurrentWorkflowQueryHandler(catalogue, definitions),
                 new FindWorkflowQueryHandler(definitions),
                 new ChooseActionQueryHandler(),
