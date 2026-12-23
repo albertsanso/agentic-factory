@@ -409,6 +409,7 @@ class DeliveryIT {
                 "1.0.1", settings -> settings.replace("calls: 500", "calls: 1"), prompt -> prompt);
         factory.restart(Service.CONTROL_PLANE, Map.of("ASF_AGENTS_DIR", agents.toString()));
         try {
+            release("coder", "1.0.1");
             var item = submit("Make one tool call only");
 
             awaitDone(item, 120);
@@ -424,6 +425,7 @@ class DeliveryIT {
                     .containsExactly("write_file ALLOWED", "edit_file DENIED", "run_command DENIED");
         } finally {
             factory.restart(Service.CONTROL_PLANE, Map.of());
+            release("coder", "1.2.0");
         }
     }
 
@@ -444,6 +446,7 @@ class DeliveryIT {
             await().atMost(Duration.ofSeconds(60))
                     .until(() -> callsFor(work).stream().anyMatch(DeliveryIT::isTester));
             factory.restart(Service.CONTROL_PLANE, Map.of("ASF_AGENTS_DIR", agents.toString()));
+            release("coder", "2.0.0");
             held.complete(null);
             awaitDone(old, 120);
 
@@ -456,7 +459,7 @@ class DeliveryIT {
                 assertThat(call.path("system").asString()).doesNotContain("version two");
                 assertThat(tools(call)).contains("edit_file");
             });
-            assertThat(versions(old)).containsExactly("coder@1.2.0", "reviewer@1.0.0", "security@1.0.0", "tester@1.2.0");
+            assertThat(versions(old)).containsExactly("coder@1.2.0", "reviewer@1.1.0", "security@1.1.0", "tester@1.2.0");
 
             var added = submit("Work for the second version");
             awaitDone(added, 120);
@@ -470,11 +473,12 @@ class DeliveryIT {
             assertThat(calls.stream().filter(DeliveryIT::isTester))
                     .isNotEmpty()
                     .allSatisfy(call -> assertThat(call.path("model").asString()).isEqualTo("claude-opus-5-5"));
-            assertThat(versions(added)).containsExactly("coder@2.0.0", "reviewer@1.0.0", "security@1.0.0", "tester@1.0.0");
+            assertThat(versions(added)).containsExactly("coder@2.0.0", "reviewer@1.1.0", "security@1.1.0", "tester@1.2.0");
         } finally {
             held.complete(null);
             claude.gate = _ -> CompletableFuture.completedFuture(null);
             factory.restart(Service.CONTROL_PLANE, Map.of());
+            release("coder", "1.2.0");
         }
     }
 
@@ -491,6 +495,7 @@ class DeliveryIT {
                 prompt -> prompt + "This is version three.\n");
         try {
             factory.restart(Service.CONTROL_PLANE, Map.of("ASF_AGENTS_DIR", agents.toString()));
+            release("coder", "3.0.0");
             var item = submit(work);
             await().atMost(Duration.ofSeconds(60)).until(() -> !callsFor(work).isEmpty());
 
@@ -498,6 +503,11 @@ class DeliveryIT {
             factory.restart(Service.CONTROL_PLANE, Map.of());
             held.complete(null);
             awaitDone(item, 120);
+            // The removed version stays released until a person releases another one.
+            var still = submit("Work while the third version is released");
+            awaitDone(still, 120);
+            assertThat(versions(still)).contains("coder@3.0.0");
+            release("coder", "1.2.0");
             var after = submit("Work after the third version");
             awaitDone(after, 120);
 
@@ -515,6 +525,7 @@ class DeliveryIT {
             held.complete(null);
             claude.gate = _ -> CompletableFuture.completedFuture(null);
             factory.restart(Service.CONTROL_PLANE, Map.of());
+            release("coder", "1.2.0");
         }
     }
 
@@ -537,6 +548,14 @@ class DeliveryIT {
         Files.writeString(added.resolve("agent.yaml"), settings.apply(Files.readString(first.resolve("agent.yaml"))));
         Files.writeString(added.resolve("prompt.md"), prompt.apply(Files.readString(first.resolve("prompt.md"))));
         return agents;
+    }
+
+    private static void release(String role, String version) {
+        http.post()
+                .uri("/agents/{role}/releases", role)
+                .body(Map.of("version", version, "reason", "A test"))
+                .retrieve()
+                .toBodilessEntity();
     }
 
     private static boolean isCoder(JsonNode call) {

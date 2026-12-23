@@ -1,10 +1,12 @@
 package dev.asf.controlplane;
 
+import dev.asf.agentexecution.adapter.api.AgentReleasesAdapter;
 import dev.asf.agentexecution.adapter.api.RunApiAdapter;
 import dev.asf.agentexecution.adapter.api.RunCostsAdapter;
 import dev.asf.agentexecution.adapter.api.RunModelsAdapter;
 import dev.asf.agentexecution.adapter.api.RunHistoryAdapter;
 import dev.asf.agentexecution.adapter.api.StageResultsAdapter;
+import dev.asf.agentexecution.api.AgentReleases;
 import dev.asf.agentexecution.api.RunApi;
 import dev.asf.agentexecution.api.RunCosts;
 import dev.asf.agentexecution.api.RunModels;
@@ -63,6 +65,11 @@ class ContextConfiguration {
     @Bean
     RunApi runApi(CommandBus commands, QueryBus queries) {
         return new RunApiAdapter(commands, queries);
+    }
+
+    @Bean
+    AgentReleases agentReleases(QueryBus queries) {
+        return new AgentReleasesAdapter(queries);
     }
 
     @Bean

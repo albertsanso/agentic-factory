@@ -1,5 +1,25 @@
 package dev.asf.controlplane;
 
+import dev.asf.agentexecution.api.AgentReleases;
+import dev.asf.quality.api.AgentEvaluations;
+import dev.asf.quality.core.EvaluationReports;
+import dev.asf.quality.core.SuiteCatalogue;
+import dev.asf.quality.core.TrialGrader;
+import dev.asf.quality.core.domain.port.EvaluationRepository;
+import dev.asf.quality.core.domain.port.SuiteVersions;
+import dev.asf.quality.core.domain.port.TrialStages;
+import dev.asf.quality.core.application.publishsuiteversions.PublishSuiteVersionsCommandHandler;
+import dev.asf.quality.core.application.requestevaluation.RequestEvaluationCommandHandler;
+import dev.asf.quality.core.application.stopevaluation.StopEvaluationCommandHandler;
+import dev.asf.quality.core.application.recordtrialend.RecordTrialEndCommandHandler;
+import dev.asf.quality.core.application.starttrials.StartTrialsCommandHandler;
+import dev.asf.quality.core.application.claimtrialgrading.ClaimTrialGradingCommandHandler;
+import dev.asf.quality.core.application.renewtrialgrading.RenewTrialGradingCommandHandler;
+import dev.asf.quality.core.application.gradetrial.GradeTrialCommandHandler;
+import dev.asf.quality.core.application.endevaluations.EndEvaluationsCommandHandler;
+import dev.asf.quality.core.application.findevaluations.FindEvaluationsQueryHandler;
+import dev.asf.quality.core.application.findevaluation.FindEvaluationQueryHandler;
+import dev.asf.quality.core.application.findstanding.FindStandingQueryHandler;
 import dev.asf.quality.api.VerificationRecords;
 import dev.asf.quality.core.SandboxCleanup;
 import dev.asf.quality.core.VerificationHistory;
@@ -17,7 +37,6 @@ import dev.asf.quality.core.domain.port.AcceptedFindingRepository;
 import dev.asf.quality.core.domain.port.SecurityApprovers;
 import dev.asf.quality.core.domain.port.VerificationRepository;
 import dev.asf.controlplane.AgentConfiguration.PricedModels;
-import dev.asf.agentexecution.core.AgentCatalogue;
 import dev.asf.agentexecution.core.RunArtifacts;
 import dev.asf.agentexecution.core.application.findagentreports.FindAgentReportsQueryHandler;
 import dev.asf.agentexecution.core.SandboxCleaner;
@@ -58,8 +77,13 @@ import dev.asf.agentexecution.core.application.finishrun.FinishRunCommandHandler
 import dev.asf.agentexecution.core.application.importchange.ImportChangeCommandHandler;
 import dev.asf.agentexecution.core.application.openworkspace.OpenWorkspaceCommandHandler;
 import dev.asf.agentexecution.core.application.recordmodelcall.RecordModelCallCommandHandler;
+import dev.asf.agentexecution.core.application.releaseagentversion.ReleaseAgentVersionCommandHandler;
+import dev.asf.agentexecution.core.application.findagentreleases.FindAgentReleasesQueryHandler;
+import dev.asf.agentexecution.core.application.findagents.FindAgentsQueryHandler;
+import dev.asf.agentexecution.core.domain.port.ReleasedVersions;
 import dev.asf.agentexecution.core.application.renewlease.RenewLeaseCommandHandler;
 import dev.asf.agentexecution.core.application.requestrun.RequestRunCommandHandler;
+import dev.asf.agentexecution.core.application.requesttrial.RequestTrialCommandHandler;
 import dev.asf.agentexecution.core.domain.port.ModelCallRepository;
 import dev.asf.agentexecution.core.domain.port.RunHistoryReader;
 import dev.asf.agentexecution.core.domain.port.RunRepository;
@@ -207,7 +231,7 @@ class BusConfiguration {
             ToolCallRepository toolCalls,
             AgentVersionRepository agentVersions,
             AgentPinRepository agentPins,
-            AgentCatalogue agents,
+            ReleasedVersions releases,
             PricedModels pricedModels,
             @Lazy ArtifactTypes artifactTypeApi,
             @Lazy ArtifactStore artifactStore,
@@ -248,6 +272,13 @@ class BusConfiguration {
             @Value("${asf.verification.retry-delay}") Duration verificationRetryDelay,
             @Value("${asf.feedback.max-chars}") int feedbackMaxChars,
             @Value("${asf.public-url:}") String publicUrl,
+            EvaluationRepository evaluations,
+            SuiteVersions suiteVersions,
+            SuiteCatalogue suites,
+            @Lazy AgentReleases agentReleases,
+            @Lazy AgentEvaluations agentEvaluations,
+            @Lazy TrialStages trialStages,
+            @Lazy TrialGrader trialGrader,
             @Value("${asf.run-lease}") Duration lease,
             @Value("${asf.run-max-attempts}") int maxAttempts) {
         var cleaner = new SandboxCleaner(sandboxes, sandboxRemovals, egressRequests);
@@ -278,8 +309,10 @@ class BusConfiguration {
                 new PauseWorkItemCommandHandler(workItems),
                 new ResumeWorkItemCommandHandler(workItems),
                 new CancelRunsCommandHandler(runs, toolCalls, cleaner, timeline, clock),
-                new PublishAgentVersionsCommandHandler(agentVersions, pricedModels.names(), artifactTypeApi),
-                new RequestRunCommandHandler(runs, agentPins, agents),
+                new PublishAgentVersionsCommandHandler(
+                        agentVersions, releases, pricedModels.names(), artifactTypeApi, clock),
+                new ReleaseAgentVersionCommandHandler(agentVersions, releases, agentEvaluations, clock),
+                new RequestRunCommandHandler(runs, agentPins, releases),
                 new ClaimRunCommandHandler(
                         runs, agentVersions, toolCalls, stageReports, artifactTypeApi, clock, lease,
                         maxAttempts, timeline),
@@ -288,6 +321,7 @@ class BusConfiguration {
                 new RenewLeaseCommandHandler(runs, clock, lease),
                 new OpenWorkspaceCommandHandler(runs),
                 new ImportChangeCommandHandler(runArtifacts),
+                new RequestTrialCommandHandler(agentVersions, runs, runArtifacts),
                 new RecordModelCallCommandHandler(runs, modelCalls),
                 new RecordTranscriptReadCommandHandler(runs),
                 new RecordWorkItemEndCommandHandler(transcripts, clock),
@@ -323,6 +357,15 @@ class BusConfiguration {
                         clock, publicUrl.isBlank() ? null : publicUrl,
                         new ReviewPosting(
                                 reviews, deliveryTargets, workItemApi, stageResults, gateRecords, sourceHost)),
+                new PublishSuiteVersionsCommandHandler(suiteVersions),
+                new RequestEvaluationCommandHandler(evaluations, suites, agentReleases, sandboxes, clock),
+                new StopEvaluationCommandHandler(evaluations, runApi, clock),
+                new RecordTrialEndCommandHandler(evaluations),
+                new StartTrialsCommandHandler(evaluations, suites, runApi, costs, trialStages, clock),
+                new ClaimTrialGradingCommandHandler(evaluations, Duration.ofMinutes(1), clock),
+                new RenewTrialGradingCommandHandler(evaluations, Duration.ofMinutes(1), clock),
+                new GradeTrialCommandHandler(evaluations, suites, runApi, trialGrader),
+                new EndEvaluationsCommandHandler(evaluations, costs, clock),
                 new WithdrawChangeSetCommandHandler(changeSets, deliveryTargets, sourceHost, reviews),
                 new OpenReviewCommandHandler(reviews, deliveryTargets, clock),
                 new ImportPullRequestCommandHandler(
@@ -347,6 +390,7 @@ class BusConfiguration {
             TranscriptRetention retention,
             AgentVersionRepository agentVersions,
             AgentPinRepository agentPins,
+            ReleasedVersions releases,
             SandboxApi sandboxes,
             Clock clock,
             CoverageRules coverageRules,
@@ -367,7 +411,11 @@ class BusConfiguration {
             @Lazy RunHistory runHistoryApi,
             AuditEntryRepository auditEntries,
             @Lazy VerificationHistory verificationHistory,
-            ContextPackRepository contextPacks) {
+            ContextPackRepository contextPacks,
+            EvaluationRepository evaluations,
+            SuiteCatalogue suites,
+            @Lazy AgentEvaluations agentEvaluations,
+            @Lazy EvaluationReports evaluationReports) {
         var stageReports = new StageReports(artifactStore);
         var provenance = new ProvenanceComposer(
                 workItemApi, runHistoryApi, changeDelivery, assessments, gates, auditEntries);
@@ -398,6 +446,11 @@ class BusConfiguration {
                 new FindContextPacksQueryHandler(contextPacks),
                 new FindTranscriptQueryHandler(runs, transcripts, clock, retention.value()),
                 new FindRunCostQueryHandler(runs, modelCalls),
+                new FindAgentsQueryHandler(agentVersions, releases, agentEvaluations),
+                new FindEvaluationsQueryHandler(evaluations, evaluationReports),
+                new FindEvaluationQueryHandler(evaluations, evaluationReports),
+                new FindStandingQueryHandler(evaluations, suites),
+                new FindAgentReleasesQueryHandler(releases),
                 new FindWorkItemCostQueryHandler(modelCalls),
                 new FindCoverageSupportQueryHandler(coverageRules),
                 new FindCurrentWorkflowQueryHandler(catalogue, definitions),

@@ -90,6 +90,12 @@ class SecurityConfiguration {
                         "/gates",
                         "/gates/*")
                 .hasAnyAuthority(requester, operator, auditor)
+                // Which version of each agent new work gets.
+                .requestMatchers(HttpMethod.GET, "/agents").hasAnyAuthority(requester, operator, auditor)
+                .requestMatchers(HttpMethod.GET, "/agents/*/releases").hasAnyAuthority(operator, auditor)
+                .requestMatchers(HttpMethod.POST, "/agents/*/releases").hasAuthority(operator)
+                .requestMatchers(HttpMethod.POST, "/evaluations", "/evaluations/*/stop").hasAuthority(operator)
+                .requestMatchers(HttpMethod.GET, "/evaluations", "/evaluations/*").hasAnyAuthority(operator, auditor)
                 // Content of conversations: operators and auditors only.
                 .requestMatchers(HttpMethod.GET, "/runs/*/transcript").hasAnyAuthority(operator, auditor)
                 // Where a change came from, what its agents were given, and who did what: operators and auditors only.

@@ -403,7 +403,7 @@ It also sets three rules:
 - **Executor IDs.** Without the paid Conductor service, a process recovers only the workflows of its own executor ID, when it restarts. Give every replica a unique, stable ID, for example with a Kubernetes StatefulSet. After removing a replica for good, recover its workflows from another one. The Compose deployment keeps `ASF_EXECUTOR_ID` (`asf-1`) through upgrades and replaces the control plane only when no workflow is open (`deploy/upgrade.sh`), so a new release never has workflows of an older application version to recover; the same ID after a crash recovers its own.
 - **Application version.** Set `dbos.application.version` explicitly and change it only when the steps of a workflow change. Before such a release, let running workflows finish.
 
-Eval suites also run here, as workflows on a separate queue. They need the same sandboxes, agent workers and retries as delivery work. Suites, grading and scores stay in `asf-quality`.
+Eval suites are to run here too, as workflows on a separate queue. They need the same sandboxes, agent workers and retries as delivery work. Suites, grading and scores stay in `asf-quality`. The first slice runs them without workflows: each run of a task is a run without a work item, and a sweep of the control plane requests, grades and ends them, as nothing here waits inside a workflow.
 
 ## Event ownership
 
@@ -618,7 +618,7 @@ Phases follow the roadmap in the overview.
 | 3. Supervised delivery | Jira, intent classifier, OPA, Slack, second model provider, project setup API | 76 | Bug fixes and features with human gates; campaigns |
 | 4. Autonomous lanes | None planned; new workflows, policies and adapters where needed | 76 | Auto-merge, incidents, migrations |
 
-Some dependencies listed under [Dependencies between projects](#dependencies-between-projects) only appear when their target does. For example, `asf-agent-execution-core` gains its dependency on `asf-quality-api` in phase 2, together with eval-based promotion.
+Some dependencies listed under [Dependencies between projects](#dependencies-between-projects) only appear when their target does. For example, `asf-agent-execution-core` gains its dependency on `asf-quality-api` with eval-based promotion, which the first slice has.
 
 ### First slice
 
@@ -632,7 +632,7 @@ The first slice of phase 1 is implemented: 70 modules, packaged as five processe
 | `asf-agent-execution` | api, core, adapter-api, persistence, rest-api, client |
 | `asf-knowledge` | api, core, adapter-api, persistence; the artifact store, with the types and schemas of artifacts, inside the control plane |
 | `asf-governance` | api, core, adapter-api, persistence, rest-api, client; budgets, risk tiers and gates |
-| `asf-quality` | api, core, adapter-api, persistence, rest-api, scanner; findings, exit criteria and accepted findings, inside the control plane, and the program of the scanner image. Not present yet: evals |
+| `asf-quality` | api, core, adapter-api, persistence, rest-api, scanner; findings, exit criteria and accepted findings, and the suites, trials, grading and comparison of agent evaluations, inside the control plane, and the program of the scanner image |
 | `asf-change-delivery` | api, core, adapter-api, persistence, rest-api, adapter-github; a pull request for an approved change |
 | `asf-orchestrator` | core, dbos |
 | `asf-llm-gateway` | api, core, rest-api, client, adapter-anthropic, runtime |
@@ -653,7 +653,7 @@ What is still simplified, to be replaced as phase 1 continues:
 - **The audit trail is small.** `governance.audit_entry` is an append-only journal, written in the transaction of each event and refused changes by triggers, and `GET /work-items/{id}/provenance` and `GET /commits/{sha}/provenance` compose the trail of a change from it and from the records of the contexts. There is no separate audit context, no store that only the journal may write to, no chain of hashes, no retention, and no screen or export: an administrator of the database can change it, and audit packs of releases come later.
 - **Long conversations are summarised, in one way only.** From 150,000 input tokens (`ASF_LLM_COMPACT_AT_TOKENS`, `0` for never) the model writes a summary that takes the place of the earlier turns, by the compaction of the Claude API (beta); the worker repeats the task and goes on. The size is one for all agents, the latest turns are not kept word for word, and another provider would need its own way. A run still ends after 100 model calls, a summary included.
 - **The LLM gateway redacts, forwards and meters.** It holds the credentials, sends each call to the model and effort of the agent version of its run, and reports the usage and cost of each call, which agent execution stores with the run. Before each call it checks the budgets with governance. It replaces secrets in the prompts and tool results, and optionally email addresses, IBANs and payment card numbers, with placeholders, by known formats only; see the README. Caching is missing.
-- **The agent registry is small.** Each version of a role is a folder `config/agents/<role>/<version>/` with a prompt and its model, effort, tools, limit and rules, which the control plane publishes at startup and hands to the other processes run by run. A work item keeps the versions it started with. New work always gets the highest version: there are no canaries, no evaluation before a promotion and no editing without a pull request.
+- **The agent registry is small.** Each version of a role is a folder `config/agents/<role>/<version>/` with a prompt and its model, effort, tools, limit and rules, which the control plane publishes at startup and hands to the other processes run by run. A work item keeps the versions it started with. New work gets the version that a person released. For a role with a suite of golden tasks (`config/suites`, only the Coder so far) a new version must pass an evaluation against the released one; there are no canaries, no shadow runs and no editing without a pull request.
 - **Identities are keys and tokens in files.** Each process signs its calls with its own key and API users have a token with the role `requester` or `operator` and, to decide at gates, the approver roles `code-owner` and `security`; every receiver refuses what its rules do not allow. All agent workers share one identity, any API user sees all work, keys and users are read at startup, and there is no sign-in with an identity provider. TLS is left to configuration; the processes listen only on the local machine by default.
 - **Only the Tester sends work back.** Defects it finds return to the Coder for at most 3 rounds. A person can answer or retry blocked work, which runs the blocked stage again; who did so, and every other action of a person, is in the audit journal, as are the decisions at gates.
 - **Budgets are in US dollars**, per work item and per run. There are no budgets per role or project, no limits on tokens or time, and nothing reacts to `BudgetExceeded`.

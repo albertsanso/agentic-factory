@@ -3,8 +3,8 @@ package dev.asf.agentexecution.core.application.requestrun;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
-import dev.asf.agentexecution.core.AgentCatalogue;
-import dev.asf.agentexecution.core.DeclaredAgent;
+import dev.asf.agentexecution.core.InMemoryReleases;
+import dev.asf.agentexecution.core.domain.model.AgentRelease;
 import dev.asf.agentexecution.core.domain.model.AgentPin;
 import dev.asf.agentexecution.core.domain.model.AgentVersionNumber;
 import dev.asf.agentexecution.core.domain.model.Run;
@@ -65,16 +65,19 @@ class RequestRunCommandHandlerTest {
         }
     };
 
-    @Test
-    void theFirstRunTakesTheHighestVersionAndLaterOnesKeepIt() {
-        var first = new RunId(UUID.randomUUID());
-        assertEquals(true, request(catalogue("1.0.0"), first, "coder"));
+    private final InMemoryReleases releases = new InMemoryReleases();
 
-        var newer = catalogue("1.0.0", "1.1.0");
+    @Test
+    void theFirstRunTakesTheReleasedVersionAndLaterOnesKeepIt() {
+        release(FIRST);
+        var first = new RunId(UUID.randomUUID());
+        assertEquals(true, request(first, "coder"));
+
+        release(SECOND);
         var later = new RunId(UUID.randomUUID());
-        request(newer, later, "coder");
+        request(later, "coder");
         // The same run again, as a repeated step requests it.
-        request(newer, first, "coder");
+        request(first, "coder");
 
         assertEquals(List.of(FIRST, FIRST), runs.values().stream().map(Run::agentVersion).toList());
         assertEquals(List.of(new AgentPin(ITEM, "coder", FIRST)), pins);
@@ -86,46 +89,35 @@ class RequestRunCommandHandlerTest {
     }
 
     @Test
-    void aRoleThatIsNewToTheWorkItemTakesTheHighestVersion() {
-        request(catalogue("1.0.0", "1.1.0"), new RunId(UUID.randomUUID()), "coder");
+    void aRoleThatIsNewToTheWorkItemTakesTheReleasedVersion() {
+        release(SECOND);
+        release(FIRST);
 
-        assertEquals(List.of(new AgentPin(ITEM, "coder", SECOND)), pins);
+        request(new RunId(UUID.randomUUID()), "coder");
+
+        assertEquals(List.of(new AgentPin(ITEM, "coder", FIRST)), pins);
     }
 
     @Test
-    void keepsAVersionWhoseFolderIsGone() {
-        request(catalogue("1.0.0", "1.1.0"), new RunId(UUID.randomUUID()), "coder");
+    void requestsNothingForARoleWithoutARelease() {
+        release(FIRST);
 
-        request(catalogue("1.0.0"), new RunId(UUID.randomUUID()), "coder");
-
-        assertEquals(List.of(SECOND, SECOND), runs.values().stream().map(Run::agentVersion).toList());
-    }
-
-    @Test
-    void requestsNothingForARoleWithoutAVersion() {
-        assertFalse(request(catalogue("1.0.0"), new RunId(UUID.randomUUID()), "reviewer"));
+        assertFalse(request(new RunId(UUID.randomUUID()), "reviewer"));
 
         assertEquals(Map.of(), runs);
         assertEquals(List.of(), pins);
     }
 
-    private boolean request(AgentCatalogue agents, RunId id, String role) {
-        var task = new RunTask(ITEM, "implement", role, "demo", "Do it");
-        return new RequestRunCommandHandler(repository, pinned, agents)
-                .handle(new RequestRunCommand(id, task))
-                .isSuccess();
+    private void release(AgentVersionNumber version) {
+        releases.add(releases.latest("coder")
+                .map(latest -> latest.followedBy(version, "ann", "why", false, Instant.EPOCH))
+                .orElseGet(() -> AgentRelease.initial("coder", version, Instant.EPOCH)));
     }
 
-    private static AgentCatalogue catalogue(String... versions) {
-        return new AgentCatalogue(java.util.Arrays.stream(versions)
-                .map(version -> new DeclaredAgent(
-                        "coder/" + version,
-                        "coder",
-                        version,
-                        Map.of("model", "claude", "tools", List.of()),
-                        "You code.",
-                        "hash"))
-                .toList(),
-                java.util.Set.of("claude"));
+    private boolean request(RunId id, String role) {
+        var task = new RunTask(ITEM, "implement", role, "demo", "Do it");
+        return new RequestRunCommandHandler(repository, pinned, releases)
+                .handle(new RequestRunCommand(id, task))
+                .isSuccess();
     }
 }

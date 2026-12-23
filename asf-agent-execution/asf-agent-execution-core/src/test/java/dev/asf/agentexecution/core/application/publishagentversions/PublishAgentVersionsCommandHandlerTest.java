@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.asf.agentexecution.core.AgentCatalogue;
 import dev.asf.agentexecution.core.DeclaredAgent;
+import dev.asf.agentexecution.core.InMemoryReleases;
 import dev.asf.agentexecution.core.domain.model.AgentRule;
 import dev.asf.agentexecution.core.domain.model.AgentVersion;
 import dev.asf.agentexecution.core.domain.model.AgentVersionNumber;
@@ -14,6 +15,7 @@ import dev.asf.agentexecution.core.domain.port.AgentVersionRepository;
 import dev.asf.agentexecution.core.domain.model.ProducedType;
 import dev.asf.knowledge.api.ArtifactType;
 import dev.asf.knowledge.api.ArtifactTypes;
+import java.time.Clock;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -42,7 +44,14 @@ class PublishAgentVersionsCommandHandlerTest {
         public void add(List<AgentVersion> versions) {
             published.addAll(versions);
         }
+
+        @Override
+        public List<AgentVersion> all() {
+            return published;
+        }
     };
+
+    private final InMemoryReleases releases = new InMemoryReleases();
 
     /** The artifact types that are published. */
     private final Set<String> publishedTypes = new java.util.HashSet<>(Set.of("report@1.0.0", "report@2.0.0"));
@@ -51,7 +60,8 @@ class PublishAgentVersionsCommandHandlerTest {
             ? Optional.of(new ArtifactType(type, version, "{}"))
             : Optional.empty();
 
-    private final PublishAgentVersionsCommandHandler handler = new PublishAgentVersionsCommandHandler(repository, PRICED, types);
+    private final PublishAgentVersionsCommandHandler handler = new PublishAgentVersionsCommandHandler(
+            repository, releases, PRICED, types, Clock.systemUTC());
 
     @Test
     void publishesWithTheDefaultLimitAndEffort() {
@@ -273,6 +283,35 @@ class PublishAgentVersionsCommandHandlerTest {
         assertEquals(
                 "coder@1.0.0 is published with other content. A change needs a new version.",
                 changed.getResponse());
+        assertEquals(1, published.size());
+    }
+
+    @Test
+    void releasesTheHighestVersionOfARoleThatHasNoneAndNoLaterOne() {
+        publish(agent("coder", "1.9.0", SETTINGS), agent("coder", "1.10.0", SETTINGS));
+
+        publish(agent("coder", "1.9.0", SETTINGS), agent("coder", "1.10.0", SETTINGS),
+                agent("coder", "1.11.0", SETTINGS));
+
+        var release = releases.releases.getFirst();
+        assertEquals(1, releases.releases.size());
+        assertEquals(new AgentVersionNumber(1, 10, 0), release.version());
+        assertEquals(null, release.releasedBy());
+        assertEquals(3, published.size());
+    }
+
+    @Test
+    void refusesANewVersionThatDisagreesWithTheReleasedOneAboutTheChanges() {
+        var discards = new LinkedHashMap<>(SETTINGS);
+        discards.put("changes", "discard");
+        publish(agent("reviewer", "1.0.0", discards));
+
+        var response = publish(agent("reviewer", "1.0.0", discards), agent("reviewer", "1.1.0", SETTINGS));
+
+        assertFalse(response.isSuccess());
+        assertEquals(
+                "reviewer@1.1.0: changes is collect, but discard in the released version 1.0.0 of the role reviewer",
+                response.getResponse());
         assertEquals(1, published.size());
     }
 

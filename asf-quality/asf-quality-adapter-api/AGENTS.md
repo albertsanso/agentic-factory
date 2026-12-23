@@ -5,3 +5,5 @@
 ## Tests
 
 No tests of its own. Covered by `VerificationSliceTest` (`asf-control-plane-runtime`).
+
+`EvaluationAdapter` serves `AgentEvaluations`.

@@ -59,14 +59,16 @@ public class HttpLlmClient implements LlmApi {
         } catch (RestClientResponseException e) {
             var problem = e.getResponseBodyAs(ProblemDetail.class);
             var message = problem == null || problem.getDetail() == null ? e.getMessage() : problem.getDetail();
-            throw new LlmException(message, isRetryable(e.getStatusCode().value()), e);
+            throw failure(message, e.getStatusCode().value(), e);
         } catch (ResourceAccessException e) {
             throw new LlmException("LLM gateway not reachable: " + e.getMessage(), true, e);
         }
     }
 
-    private static boolean isRetryable(int status) {
-        return status == HttpStatus.SERVICE_UNAVAILABLE.value();
+    private static LlmException failure(String message, int status, Throwable cause) {
+        return status == HttpStatus.PAYMENT_REQUIRED.value()
+                ? LlmException.budgetUsedUp(message, cause)
+                : new LlmException(message, status == HttpStatus.SERVICE_UNAVAILABLE.value(), cause);
     }
 
     /** Reads up to the last event, which holds the answer or the failure. */
@@ -139,7 +141,7 @@ public class HttpLlmClient implements LlmApi {
                 var problem = JsonMapper.shared().readTree(data);
                 var status = problem.path("status").asInt();
                 var message = problem.path("detail").asString("The LLM gateway answered " + status);
-                throw new LlmException(message, isRetryable(status), null);
+                throw failure(message, status, null);
             }
         } catch (JacksonException e) {
             throw new LlmException("The answer of the LLM gateway cannot be read", true, e);

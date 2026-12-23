@@ -25,6 +25,7 @@ The agent loop and the handling of one claimed run.
 - Every request to the LLM gateway names the attempt of the claim, so that the transcript of the call lands in the right attempt.
 - Tools that cannot be opened cost no attempt: `Agent` keeps the run and tries again until they open or the thread is interrupted, so that an outage does not use up the queue.
 - Every request says `mayCompact`. After `COMPACTED` the summary is appended, then the same user message with which the conversation started (task, context pack, reports of earlier stages, stage); nothing is removed, as the gateway needs every turn. After `NOT_COMPACTED` nothing is appended, and the next ten calls do not allow a summary. Both count as model calls, neither as an unusable answer.
+- A failed run says whose failure it is (`FailureCause`): `AGENT` when the agent is blocked, the model declines, the answers stay unusable, the model calls are used up or the gateway answers that the budget is used up; `FACTORY` for a claim without a prompt, any other failure of the model and errors of the worker.
 - Every loop stays bounded by `AgentLimits`, which limits the cost of a run. The wait for the tools is the exception: it has no limit, as it makes no model calls.
 
 ## Dependencies

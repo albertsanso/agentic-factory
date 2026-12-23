@@ -81,6 +81,17 @@ class RunWorkerTest {
     }
 
     @Test
+    void blamesTheFactoryForAnUnexpectedError() throws Exception {
+        work(_ -> {
+            throw new IllegalStateException("broke");
+        });
+
+        var failed = (RunResult.Failed) queue.results.getFirst();
+        assertEquals(dev.asf.agentexecution.api.FailureCause.FACTORY, failed.cause());
+        assertTrue(failed.reason().contains("broke"), failed.reason());
+    }
+
+    @Test
     void keepsTheRunAndReportsNothingWhileTheToolsAreDown() throws Exception {
         var toolbox = new FakeToolbox();
         var reportedWhileDown = new AtomicInteger();

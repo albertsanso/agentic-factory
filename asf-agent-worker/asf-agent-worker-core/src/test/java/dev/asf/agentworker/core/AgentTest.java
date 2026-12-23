@@ -1,5 +1,6 @@
 package dev.asf.agentworker.core;
 
+import dev.asf.agentexecution.api.FailureCause;
 import dev.asf.agentexecution.api.AgentTask;
 import dev.asf.agentexecution.api.ClaimedRun;
 import dev.asf.agentexecution.api.RiskClaim;
@@ -9,6 +10,7 @@ import dev.asf.agentexecution.api.StageOutput;
 import dev.asf.agentworker.core.domain.model.AgentLimits;
 import dev.asf.llmgateway.api.Completion;
 import dev.asf.llmgateway.api.CompletionRequest;
+import dev.asf.llmgateway.api.LlmException;
 import dev.asf.llmgateway.api.ToolCall;
 import dev.asf.llmgateway.api.ToolOutput;
 import dev.asf.llmgateway.api.Turn;
@@ -141,7 +143,7 @@ class AgentTest {
         answers.add(completed("""
                 {"outcome": "blocked", "summary": "Which port?", "output": ""}"""));
 
-        assertEquals(new RunResult.Failed("Which port?"), perform(run("tester")));
+        assertEquals(new RunResult.Failed("Which port?", FailureCause.AGENT), perform(run("tester")));
     }
 
     @Test
@@ -202,7 +204,33 @@ class AgentTest {
     void failsWhenTheModelRefuses() {
         answers.add(new Completion("", List.of(), "{}", Completion.Outcome.REFUSED, "m", 1, 0));
 
-        assertEquals(new RunResult.Failed("The model declined the task"), perform(run("tester")));
+        assertEquals(new RunResult.Failed("The model declined the task", FailureCause.AGENT), perform(run("tester")));
+    }
+
+    @Test
+    void blamesTheAgentForAUsedUpBudgetAndTheFactoryForTheGateway() {
+        assertEquals(
+                new RunResult.Failed("The budget is used up", FailureCause.AGENT),
+                failWith(LlmException.budgetUsedUp("The budget is used up", null)));
+        assertEquals(
+                new RunResult.Failed("No such model", FailureCause.FACTORY),
+                failWith(new LlmException("No such model", false, null)));
+        // One that may work later is thrown, and the run is tried again.
+        assertThrows(LlmException.class, () -> failWith(new LlmException("not reachable", true, null)));
+    }
+
+    private RunResult failWith(LlmException failure) {
+        var unreachable = new Agent(
+                request -> {
+                    throw failure;
+                },
+                toolbox,
+                new AgentLimits(4, 1, Duration.ofMillis(1)));
+        try {
+            return unreachable.perform(run("tester"));
+        } catch (InterruptedException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     @Test
@@ -242,7 +270,7 @@ class AgentTest {
             answers.add(toolCalls("x"));
         }
 
-        assertEquals(new RunResult.Failed("Not finished after 4 model calls"), perform(run("tester")));
+        assertEquals(new RunResult.Failed("Not finished after 4 model calls", FailureCause.AGENT), perform(run("tester")));
     }
 
     @Test
@@ -381,7 +409,7 @@ class AgentTest {
         answers.add(completed("""
                 {"outcome": "blocked", "summary": "The task contradicts the code"}"""));
 
-        assertEquals(new RunResult.Failed("The task contradicts the code"), perform(typed()));
+        assertEquals(new RunResult.Failed("The task contradicts the code", FailureCause.AGENT), perform(typed()));
     }
 
     @Test
@@ -478,7 +506,7 @@ class AgentTest {
 
         answers.add(compacted("summary"));
         answers.add(new Completion("", List.of(), "{}", Completion.Outcome.NOT_COMPACTED, "m", 1, 1));
-        assertEquals(new RunResult.Failed("Not finished after 2 model calls"), perform(run("tester"), 2));
+        assertEquals(new RunResult.Failed("Not finished after 2 model calls", FailureCause.AGENT), perform(run("tester"), 2));
     }
 
     private static Completion compacted(String turn) {

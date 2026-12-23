@@ -215,6 +215,14 @@ class UpgradeIT {
         awaitDone(item, Duration.ofMinutes(5));
     }
 
+    private static List<String> agentVersions(String item) {
+        return api.get().uri("/work-items/{id}/usage", item).retrieve().body(JsonNode.class)
+                .path("agents")
+                .valueStream()
+                .map(agent -> agent.path("role").asString() + "@" + agent.path("version").asString())
+                .toList();
+    }
+
     @Test
     @Order(4)
     void anUpgradeUnderLoadLosesAndRepeatsNoWork() throws Exception {
@@ -250,6 +258,8 @@ class UpgradeIT {
         var checked = submit("Checked after the upgrade");
         awaitDone(checked, Duration.ofMinutes(8));
         assertThat(attempts(List.of(checked))).hasSize(4);
+        // The upgrade releases nothing new: new work gets the agents that it got before.
+        assertThat(agentVersions(checked)).containsAll(agentVersions(items.getFirst()));
         assertThat(api.get().uri("/work-items/{id}/verifications", checked).retrieve().body(JsonNode.class))
                 .hasSize(3)
                 .allSatisfy(verification -> assertThat(verification.path("status").asString()).isEqualTo("PASSED"));

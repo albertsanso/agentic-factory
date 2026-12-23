@@ -8,7 +8,6 @@ Phases are those of the [technical overview](../docs/requirements/initial/techni
 
 | Change | Unblocks | Waits for |
 | --- | --- | --- |
-| [evaluate-agents](changes/evaluate-agents/proposal.md) | 3 | nothing |
 | [connect-external-mcp-tools](changes/connect-external-mcp-tools/proposal.md) | 1 | nothing |
 | [isolate-sandboxes-with-microvms](changes/isolate-sandboxes-with-microvms/proposal.md) | 1 | nothing |
 | [provide-preview-environments](changes/provide-preview-environments/proposal.md) | 0 | `isolate-sandboxes-with-microvms` |
@@ -26,9 +25,10 @@ Phases are those of the [technical overview](../docs/requirements/initial/techni
 | [run-tasks-in-parallel](changes/run-tasks-in-parallel/proposal.md) | 4 | `specify-intents` |
 | [plan-iterations](changes/plan-iterations/proposal.md) | 2 | `set-up-projects`, `specify-intents`, `run-tasks-in-parallel`, `add-web-portal` |
 | [add-chat-notifications](changes/add-chat-notifications/proposal.md) | 1 | nothing |
-| [add-agent-console](changes/add-agent-console/proposal.md) | 0 | `add-web-portal`, `evaluate-agents` |
+| [release-agents-gradually](changes/release-agents-gradually/proposal.md) | 1 | nothing |
+| [add-agent-console](changes/add-agent-console/proposal.md) | 0 | `add-web-portal`, `release-agents-gradually` |
 | [add-factory-dashboard](changes/add-factory-dashboard/proposal.md) | 0 | `add-web-portal`, `set-up-projects`, `plan-iterations` |
-| [edit-workflow-definitions](changes/edit-workflow-definitions/proposal.md) | 0 | `set-up-projects`, `evaluate-agents`, `add-web-portal` |
+| [edit-workflow-definitions](changes/edit-workflow-definitions/proposal.md) | 0 | `set-up-projects`, `add-web-portal` |
 | [run-maintenance-campaigns](changes/run-maintenance-campaigns/proposal.md) | 0 | `set-up-projects` |
 | [sign-off-releases](changes/sign-off-releases/proposal.md) | 0 | `plan-iterations`, `add-web-portal` |
 | [sync-issue-trackers](changes/sync-issue-trackers/proposal.md) | 0 | `specify-intents` |
@@ -38,6 +38,6 @@ Phases are those of the [technical overview](../docs/requirements/initial/techni
 
 | Change | Unblocks | Waits for |
 | --- | --- | --- |
-| [merge-low-risk-changes](changes/merge-low-risk-changes/proposal.md) | 0 | `evaluate-agents` |
+| [merge-low-risk-changes](changes/merge-low-risk-changes/proposal.md) | 0 | nothing |
 | [modernise-legacy-code](changes/modernise-legacy-code/proposal.md) | 0 | `run-tasks-in-parallel` |
 | [respond-to-incidents](changes/respond-to-incidents/proposal.md) | 0 | `connect-external-mcp-tools`, `add-chat-notifications` |

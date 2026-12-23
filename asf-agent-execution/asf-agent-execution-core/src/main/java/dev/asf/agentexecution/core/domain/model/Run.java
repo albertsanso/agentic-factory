@@ -6,7 +6,9 @@ import dev.asf.agentexecution.core.domain.event.RunCompletedEvent;
 import dev.asf.agentexecution.core.domain.event.RunFailedEvent;
 import dev.asf.agentexecution.core.domain.event.RunStartedEvent;
 import dev.asf.agentexecution.core.domain.event.TranscriptReadEvent;
+import dev.asf.agentexecution.core.domain.event.TrialEndedEvent;
 import dev.asf.platform.kernel.RunId;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
 import org.albertsanso.commons.model.Entity;
@@ -29,6 +31,7 @@ public class Run extends Entity {
     private RunOutcome result;
     private final Instant queuedAt;
     private Instant claimedAt;
+    private boolean trial;
 
     private Run(
             RunId id,
@@ -61,6 +64,16 @@ public class Run extends Entity {
     /** A run that waits for a worker. It announces itself only when one claims it. */
     public static Run createNew(RunId id, RunTask task, AgentVersionNumber agentVersion) {
         return new Run(id, task, agentVersion, RunStatus.QUEUED, 0, null, null, false, null, null, null);
+    }
+
+    /**
+     * A run of an agent evaluation, without a work item: its task names a trial in place of one. It ends with
+     * {@code TrialEnded} in place of the events of a run.
+     */
+    public static Run createTrial(RunId id, RunTask task, AgentVersionNumber agentVersion) {
+        var run = createNew(id, task, agentVersion);
+        run.trial = true;
+        return run;
     }
 
     /** A run loaded from storage whose times are not needed or not known. */
@@ -96,6 +109,27 @@ public class Run extends Entity {
                 queuedAt, claimedAt);
     }
 
+    /** As {@link #createExisting}, of a trial if {@code trial}. */
+    public static Run createExisting(
+            RunId id,
+            RunTask task,
+            AgentVersionNumber agentVersion,
+            RunStatus status,
+            int attempt,
+            Instant leaseUntil,
+            String tokenHash,
+            boolean workspaceOpened,
+            RunOutcome result,
+            Instant queuedAt,
+            Instant claimedAt,
+            boolean trial) {
+        var run = createExisting(
+                id, task, agentVersion, status, attempt, leaseUntil, tokenHash, workspaceOpened, result,
+                queuedAt, claimedAt);
+        run.trial = trial;
+        return run;
+    }
+
     /** Starts the next attempt. The token and workspace of the previous one no longer count. */
     public void claim(Instant now, Instant leaseUntil, int maxAttempts, String tokenHash) {
         if (status != RunStatus.QUEUED && !(leaseExpired(now) && attempt < maxAttempts)) {
@@ -120,7 +154,8 @@ public class Run extends Entity {
             throw new IllegalStateException("Run " + id + " still has a chance to finish");
         }
         end(new RunOutcome.Failed(
-                "The agent worker stopped responding on all %d attempts".formatted(maxAttempts)));
+                "The agent worker stopped responding on all %d attempts".formatted(maxAttempts),
+                FailureCause.FACTORY));
     }
 
     /** Somebody read the transcript of this run. It changes nothing about the run, and is recorded. */
@@ -190,22 +225,28 @@ public class Run extends Entity {
         this.result = result;
         leaseUntil = null;
         publishEvent(AttemptEndedEvent.of(id, attempt));
+        status = switch (result) {
+            case RunOutcome.Succeeded _ -> RunStatus.SUCCEEDED;
+            case RunOutcome.DefectsFound _ -> RunStatus.DEFECTS_FOUND;
+            case RunOutcome.Failed _ -> RunStatus.FAILED;
+        };
+        if (trial) {
+            publishEvent(TrialEndedEvent.of(
+                    id,
+                    task.workItemId(),
+                    status.name(),
+                    result instanceof RunOutcome.Failed failed ? failed.cause() : null,
+                    attempt,
+                    claimedAt == null ? Duration.ZERO : Duration.between(claimedAt, Instant.now())));
+            return;
+        }
         switch (result) {
-            case RunOutcome.Succeeded _ -> {
-                status = RunStatus.SUCCEEDED;
-                publishEvent(RunCompletedEvent.of(
-                        id, task.workItemId(), task.stage(), task.agentRole(), attempt));
-            }
-            case RunOutcome.DefectsFound(_, var findings, _, _) -> {
-                status = RunStatus.DEFECTS_FOUND;
-                publishEvent(DefectsFoundEvent.of(
-                        id, task.workItemId(), task.stage(), findings, task.agentRole(), attempt));
-            }
-            case RunOutcome.Failed(var reason) -> {
-                status = RunStatus.FAILED;
-                publishEvent(RunFailedEvent.of(
-                        id, task.workItemId(), task.stage(), reason, task.agentRole(), attempt));
-            }
+            case RunOutcome.Succeeded _ -> publishEvent(RunCompletedEvent.of(
+                    id, task.workItemId(), task.stage(), task.agentRole(), attempt));
+            case RunOutcome.DefectsFound(_, var findings, _, _) -> publishEvent(DefectsFoundEvent.of(
+                    id, task.workItemId(), task.stage(), findings, task.agentRole(), attempt));
+            case RunOutcome.Failed(var reason, _) -> publishEvent(RunFailedEvent.of(
+                    id, task.workItemId(), task.stage(), reason, task.agentRole(), attempt));
         }
     }
 
@@ -253,6 +294,11 @@ public class Run extends Entity {
     /** When the current claim was made; null before the first one. */
     public Instant claimedAt() {
         return claimedAt;
+    }
+
+    /** Whether this run is that of an evaluation, without a work item. */
+    public boolean trial() {
+        return trial;
     }
 
     /** Null until the run ends, and if it was cancelled. */

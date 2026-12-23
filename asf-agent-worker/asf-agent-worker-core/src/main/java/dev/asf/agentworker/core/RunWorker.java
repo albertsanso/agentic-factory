@@ -1,6 +1,7 @@
 package dev.asf.agentworker.core;
 
 import dev.asf.agentexecution.api.ClaimedRun;
+import dev.asf.agentexecution.api.FailureCause;
 import dev.asf.agentexecution.api.RunQueue;
 import dev.asf.agentexecution.api.RunResult;
 import dev.asf.llmgateway.api.LlmException;
@@ -73,7 +74,7 @@ public class RunWorker {
                     return Optional.empty();
                 }
                 log.error("Run {} attempt {} broke", run.runId(), run.attempt(), e.getCause());
-                return Optional.of(new RunResult.Failed("Agent worker error: " + e.getCause()));
+                return Optional.of(new RunResult.Failed("Agent worker error: " + e.getCause(), FailureCause.FACTORY));
             }
         }
     }

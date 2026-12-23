@@ -98,6 +98,38 @@ class AgentPublicationTest {
     }
 
     @Test
+    void releasesTheHighestVersionOfARoleOnlyWhenItHasNone() throws Exception {
+        POSTGRES.execInContainer("createdb", "-U", POSTGRES.getUsername(), "released");
+        var url = POSTGRES.getJdbcUrl().replace("/" + POSTGRES.getDatabaseName(), "/released");
+        var agents = directory.resolve("released");
+        definition(agents, "coder/1.9.0", "");
+        definition(agents, "coder/1.10.0", "");
+        definition(agents, "reviewer/1.0.0", "changes: discard\n");
+        definition(agents, "tester/1.0.0", "");
+
+        start(url, agents);
+        assertThat(releases(url)).containsExactly("coder@1.10.0 null", "reviewer@1.0.0 null", "tester@1.0.0 null");
+
+        // As the previous release leaves a database: versions, and nothing released.
+        try (var connection = DriverManager.getConnection(url, POSTGRES.getUsername(), POSTGRES.getPassword());
+                var statement = connection.createStatement()) {
+            statement.execute("delete from agent_execution.agent_release");
+        }
+        start(url, agents);
+        assertThat(releases(url)).containsExactly("coder@1.10.0 null", "reviewer@1.0.0 null", "tester@1.0.0 null");
+
+        definition(agents, "coder/1.11.0", "");
+        start(url, agents);
+        assertThat(published(url)).contains("coder@1.11.0");
+        assertThat(releases(url)).containsExactly("coder@1.10.0 null", "reviewer@1.0.0 null", "tester@1.0.0 null");
+
+        definition(agents, "reviewer/1.1.0", "");
+        assertThatThrownBy(() -> start(url, agents)).hasStackTraceContaining(
+                "reviewer@1.1.0: changes is collect, but discard in the released version 1.0.0 of the role reviewer");
+        assertThat(published(url)).doesNotContain("reviewer@1.1.0");
+    }
+
+    @Test
     void publishesTheShippedAgents() throws Exception {
         POSTGRES.execInContainer("createdb", "-U", POSTGRES.getUsername(), "shipped");
         var url = POSTGRES.getJdbcUrl().replace("/" + POSTGRES.getDatabaseName(), "/shipped");
@@ -106,6 +138,26 @@ class AgentPublicationTest {
 
         assertThat(published(url)).contains(
                 "coder@1.2.0", "test-reviewer@1.0.0", "test-writer@1.0.0", "tester@1.2.0");
+    }
+
+    private static void definition(Path agents, String version, String settings) throws IOException {
+        var folder = Files.createDirectories(agents.resolve(version));
+        Files.writeString(folder.resolve("agent.yaml"), "model: claude-opus-5-5\ntools: [read_file]\n" + settings);
+        Files.writeString(folder.resolve("prompt.md"), "You work.\n");
+    }
+
+    private static List<String> releases(String url) throws SQLException {
+        try (var connection = DriverManager.getConnection(url, POSTGRES.getUsername(), POSTGRES.getPassword());
+                var statement = connection.createStatement();
+                var rows = statement.executeQuery("""
+                        select role || '@' || version || ' ' || coalesce(released_by, 'null')
+                        from agent_execution.agent_release order by role, sequence""")) {
+            var releases = new ArrayList<String>();
+            while (rows.next()) {
+                releases.add(rows.getString(1));
+            }
+            return releases;
+        }
     }
 
     private void start() {

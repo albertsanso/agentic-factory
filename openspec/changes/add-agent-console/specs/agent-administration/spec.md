@@ -45,7 +45,7 @@ The system SHALL let an authorised person, and never an agent, create a version 
 
 ### Requirement: Published versions wait for their evaluation
 
-The system SHALL give no work to a published version until it has passed its evaluation.
+The system SHALL give no work to a published version until it has passed its evaluation or, if its role has no suite, until an authorised person released it with a reason.
 
 #### Scenario: Not evaluated yet
 
@@ -63,11 +63,11 @@ The system SHALL let an authorised person run the evaluation suites for a versio
 
 ### Requirement: People promote versions
 
-The system SHALL give all work to a canary only when an authorised person promotes it, and only if it reached the baseline on every suite.
+The system SHALL give all work to a canary only when an authorised person promotes it, and only if it passed its evaluation on every suite of its role.
 
 #### Scenario: One suite below baseline
 
-- **WHEN** a version scores below the baseline on one suite
+- **WHEN** a version failed its evaluation on one suite
 - **THEN** it cannot be promoted, and the suite is named
 
 ### Requirement: Versions can be rolled back

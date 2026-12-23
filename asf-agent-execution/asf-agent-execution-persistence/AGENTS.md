@@ -1,14 +1,15 @@
 # asf-agent-execution-persistence
 
-JPA implementation of `RunRepository`, `ModelCallRepository`, `ToolCallRepository`, `EgressRequestRepository`, `AgentVersionRepository` and `AgentPinRepository`; the run queue is a table.
+JPA implementation of `RunRepository`, `ModelCallRepository`, `ToolCallRepository`, `EgressRequestRepository`, `AgentVersionRepository`, `AgentPinRepository` and `ReleasedVersions`; the run queue is a table.
 
 ## Contents
 
 - Package `agentversion`: `AgentVersionRepositoryJpa`, `AgentVersionJPA`, mappers and helper; versions are only inserted; tools, limit and rules are one JSON column (`AgentSettings`), `changes` (V14) and `context_tokens` (V15) columns of their own
 - Package `agentpin`: `AgentPinRepositoryJpa`, `AgentPinJPA`, mapper and helper; a pin is inserted only if there is none, in the transaction of the caller's action
+- Package `agentrelease`: `ReleasedVersionsJdbc` (plain JDBC) on table `agent_release` (V17); it appends `AgentVersionReleased` to the outbox in the same transaction, and inserts nothing if the sequence is taken
 - Package `run`: all of the classes below
 - `RunRepositoryJpa`: implements the port; translates recorded events to the records in `api` and appends them to the outbox, except `AttemptEndedEvent`, which it stores as a row of `sandbox_removal` in the same transaction and which never reaches the outbox
-- `RunJPA`, `RunJPAToRunMapper`, `RunToRunJPAMapper`: the row and its mapping
+- `RunJPA`, `RunJPAToRunMapper`, `RunToRunJPAMapper`: the row and its mapping (`failure_cause` V18, `trial` V19)
 - `RunRepositoryHelper`: Spring Data and native queries, used only here
 - Package `modelcall` (also `model_redaction`, keyed by run, place and kind, so that a conversation sent again leaves one row): `ModelCallRepositoryJpa`, `ModelCallJPA`, `ModelUsageJPA` and their helper; the repository inserts a call only if its ID is new, reads the usage of a work item in one query, and adds up the cost of a run or work item in SQL
 - `model_call_content` (V11) holds the content with a hash, work item and attempt, and `ended_work_item` when work items ended; `TranscriptRepositoryJdbc` (plain JDBC, in package `modelcall`) reads, marks and deletes them

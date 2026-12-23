@@ -18,7 +18,17 @@ public sealed interface RunResult {
         }
     }
 
-    record Failed(String reason) implements RunResult {}
+    /** {@code cause} is {@code FACTORY} from a worker of an older release, which sends none. */
+    record Failed(String reason, FailureCause cause) implements RunResult {
+
+        public Failed {
+            cause = cause == null ? FailureCause.FACTORY : cause;
+        }
+
+        public Failed(String reason) {
+            this(reason, FailureCause.FACTORY);
+        }
+    }
 
     /** The agent did its job and the work it checked is wrong: {@code findings} says where. {@code report} as above. */
     record DefectsFound(String summary, String findings, RiskClaim risk, String report) implements RunResult {

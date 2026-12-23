@@ -1,0 +1,6 @@
+repository: golden-tasks
+commit: 265a4d5c61f1964b3d2eb0ba09127d35cc2c0c53
+instructions: |
+  Implement Ignore.ignored so that it decides as Git does for a .gitignore file at the top of a repository.
+  README.md says what the method gets.
+test: [java, HiddenTest.java]

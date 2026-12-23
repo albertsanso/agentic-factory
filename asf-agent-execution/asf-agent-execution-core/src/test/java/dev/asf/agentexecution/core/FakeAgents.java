@@ -23,4 +23,9 @@ public class FakeAgents implements AgentVersionRepository {
     public void add(List<AgentVersion> versions) {
         throw new UnsupportedOperationException();
     }
+
+    @Override
+    public List<AgentVersion> all() {
+        throw new UnsupportedOperationException();
+    }
 }

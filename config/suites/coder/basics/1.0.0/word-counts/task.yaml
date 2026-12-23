@@ -1,0 +1,7 @@
+repository: golden-tasks
+commit: b5c823a690dc1d85059caf1ff5ffe9bdde9db8c2
+instructions: |
+  Add a method Words.top(String text, int n) that returns the n most frequent words of the text, most frequent first,
+  and words that are equally frequent in alphabetical order. A word is a run of letters; upper and lower case are the
+  same word, and the result is in lower case.
+test: [java, HiddenTest.java]
