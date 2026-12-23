@@ -15,9 +15,10 @@ import dev.asf.workmanagement.core.domain.event.WorkItemCancelledEvent;
 import dev.asf.workmanagement.core.domain.event.WorkItemDoneEvent;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import org.albertsanso.commons.model.Entity;
 
@@ -452,7 +453,7 @@ public class WorkItem extends Entity {
      * blocked in delivery requests delivery again, with the same run and no agent.
      */
     public void retry(String actor) {
-        requireStatus(WorkItemStatus.BLOCKED);
+        requireAllowed(WorkItemAction.RETRY);
         acted(WorkItemAction.RETRY, actor);
         runAgain();
     }
@@ -479,11 +480,7 @@ public class WorkItem extends Entity {
 
     /** Keeps what a person says about the block, and runs the blocked stage again. */
     public void answer(String answer, String actor) {
-        requireStatus(WorkItemStatus.BLOCKED);
-        if (delivering || stage == null) {
-            // No agent would read it.
-            throw new ActionNotAllowedException(status);
-        }
+        requireAllowed(WorkItemAction.ANSWER);
         clarifications.add(new Clarification(stage, blockedReason, answer));
         acted(WorkItemAction.ANSWER, actor);
         runAgain();
@@ -494,9 +491,7 @@ public class WorkItem extends Entity {
         if (status == WorkItemStatus.CANCELLED) {
             return;
         }
-        if (status == WorkItemStatus.DONE) {
-            throw new ActionNotAllowedException(status);
-        }
+        requireAllowed(WorkItemAction.CANCEL);
         acted(WorkItemAction.CANCEL, actor);
         endCancelled();
     }
@@ -520,18 +515,14 @@ public class WorkItem extends Entity {
 
     /** Holds back the next stage. A run that was already requested goes on. */
     public void pause(String actor) {
-        requireStatus(
-                WorkItemStatus.RECEIVED,
-                WorkItemStatus.IN_PROGRESS,
-                WorkItemStatus.AWAITING_APPROVAL,
-                WorkItemStatus.IN_REVIEW);
+        requireAllowed(WorkItemAction.PAUSE);
         acted(WorkItemAction.PAUSE, actor);
         status = WorkItemStatus.PAUSED;
     }
 
     /** Requests the stage that became due during the pause, if there is one. */
     public void resume(String actor) {
-        requireStatus(WorkItemStatus.PAUSED);
+        requireAllowed(WorkItemAction.RESUME);
         acted(WorkItemAction.RESUME, actor);
         if (dueStage == null) {
             if (awaitingApproval) {
@@ -567,10 +558,38 @@ public class WorkItem extends Entity {
         return runId == null || runId.equals(run);
     }
 
-    private void requireStatus(WorkItemStatus... allowed) {
-        if (!Arrays.asList(allowed).contains(status)) {
+    /**
+     * What a person can do now, whoever asks. The methods that carry out an action refuse every other one. A
+     * repeated {@link #cancel} is not refused, but it does nothing, so it is not among them.
+     */
+    public Set<WorkItemAction> allowedActions() {
+        return switch (status) {
+            case RECEIVED, IN_PROGRESS, AWAITING_APPROVAL, IN_REVIEW ->
+                EnumSet.of(WorkItemAction.CANCEL, WorkItemAction.PAUSE);
+            // In delivery and before the first stage, no agent would read an answer.
+            case BLOCKED -> delivering || stage == null
+                    ? EnumSet.of(WorkItemAction.RETRY, WorkItemAction.CANCEL)
+                    : EnumSet.of(WorkItemAction.ANSWER, WorkItemAction.RETRY, WorkItemAction.CANCEL);
+            case PAUSED -> EnumSet.of(WorkItemAction.CANCEL, WorkItemAction.RESUME);
+            case DELIVERING -> EnumSet.of(WorkItemAction.CANCEL);
+            case DONE, CANCELLED -> EnumSet.noneOf(WorkItemAction.class);
+        };
+    }
+
+    private void requireAllowed(WorkItemAction action) {
+        if (!allowedActions().contains(action)) {
             throw new ActionNotAllowedException(status);
         }
+    }
+
+    /** Whether every stage and gate has passed: in delivery, also while blocked or paused there, and afterwards. */
+    public boolean passedAllStages() {
+        return status == WorkItemStatus.DONE || delivering || inReview;
+    }
+
+    /** When the intent arrived. */
+    public Instant receivedAt() {
+        return receivedAt;
     }
 
     private void requireOpen() {

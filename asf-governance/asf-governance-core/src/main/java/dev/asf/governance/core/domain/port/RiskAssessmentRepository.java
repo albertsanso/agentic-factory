@@ -3,6 +3,8 @@ package dev.asf.governance.core.domain.port;
 import dev.asf.governance.core.domain.model.RiskAssessment;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 
 public interface RiskAssessmentRepository {
@@ -14,4 +16,7 @@ public interface RiskAssessmentRepository {
 
     /** The latest assessment of a work item. */
     Optional<RiskAssessment> latest(WorkItemId workItemId);
+
+    /** The latest assessment of each of these work items that has one, in one query. */
+    List<RiskAssessment> latest(Collection<WorkItemId> workItemIds);
 }

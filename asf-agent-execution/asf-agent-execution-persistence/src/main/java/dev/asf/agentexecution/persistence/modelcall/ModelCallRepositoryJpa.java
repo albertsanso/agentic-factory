@@ -14,7 +14,10 @@ import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.platform.messaging.Outbox;
 import java.math.BigDecimal;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 import org.albertsanso.commons.event.Event;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -76,6 +79,14 @@ public class ModelCallRepositoryJpa implements ModelCallRepository {
     @Override
     public Cost costOfWorkItem(WorkItemId workItemId) {
         return cost(helper.costOfWorkItem(workItemId.value()));
+    }
+
+    @Override
+    public Map<WorkItemId, Cost> costOfWorkItems(Collection<WorkItemId> workItemIds) {
+        return helper.costOfWorkItems(workItemIds.stream().map(WorkItemId::value).toList()).stream()
+                .collect(Collectors.toMap(
+                        row -> new WorkItemId(row.workItemId()),
+                        row -> cost(new CostRow(row.costUsd(), row.unpriced()))));
     }
 
     private static Cost cost(CostRow row) {

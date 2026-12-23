@@ -116,6 +116,20 @@ class SecurityConfigurationTest {
     }
 
     @Test
+    void theCookieOfThePortalIsNoCredentialHere() {
+        ALLOWED.keySet().forEach(operation -> {
+            var parts = operation.split(" ");
+            var status = RestClient.create("http://localhost:" + port)
+                    .method(HttpMethod.valueOf(parts[0]))
+                    .uri(parts[1].replaceAll("\\{[a-zA-Z]+}", "1"))
+                    .header("Cookie", "asf_session=asfs_" + "0".repeat(64))
+                    .header("X-Asf-Portal", "1")
+                    .exchange((_, response) -> response.getStatusCode().value());
+            assertThat(status).as(operation).isEqualTo(401);
+        });
+    }
+
+    @Test
     void doesNotStartWithoutThePublicKeyOfACaller() throws IOException {
         var keys = Identities.in(Files.createTempDirectory(directory, "other")).resolve("public-keys");
         var missing = keys.resolve("agent-worker.pub");

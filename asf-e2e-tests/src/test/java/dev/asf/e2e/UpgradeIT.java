@@ -7,6 +7,10 @@ import java.io.IOException;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.http.HttpClient;
+import java.util.regex.Pattern;
+import java.net.http.HttpResponse;
+import java.net.http.HttpRequest;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -316,6 +320,50 @@ class UpgradeIT {
             assertThat(answer.get(0)).isEqualTo("409");
             assertThat(answer.get(1)).contains("asf.sandbox.repositories.demo.coverage");
         });
+    }
+
+    @Test
+    @Order(7)
+    void thePortalIsServedAndASessionOutlivesARestart() throws Exception {
+        var browser = HttpClient.newHttpClient();
+        var root = "http://127.0.0.1:" + apiPort;
+        var login = browser.send(
+                HttpRequest.newBuilder(URI.create(root + "/portal/login")).build(), HttpResponse.BodyHandlers.ofString());
+        assertThat(login.statusCode()).isEqualTo(200);
+        assertThat(login.headers().firstValue("Content-Security-Policy").orElse("")).contains("script-src 'self'");
+        var script = Pattern.compile("src=\"(/portal/assets/[^\"]+\\.js)\"").matcher(login.body());
+        assertThat(script.find()).as(login.body()).isTrue();
+        assertThat(browser.send(HttpRequest.newBuilder(URI.create(root + script.group(1))).build(),
+                                HttpResponse.BodyHandlers.discarding())
+                        .statusCode())
+                .isEqualTo(200);
+
+        var signedIn = browser.send(
+                HttpRequest.newBuilder(URI.create(root + "/session"))
+                        .header("X-Asf-Portal", "1")
+                        .header("Content-Type", "application/json")
+                        .POST(HttpRequest.BodyPublishers.ofString("{\"token\":\"" + operatorToken + "\"}"))
+                        .build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertThat(signedIn.statusCode()).isEqualTo(200);
+        var cookie = signedIn.headers().firstValue("Set-Cookie").orElseThrow().split(";")[0];
+        compose("restart", "control-plane");
+        await().atMost(Duration.ofMinutes(3)).pollInterval(Duration.ofSeconds(2)).until(() -> ready("control-plane"));
+        var session = browser.send(
+                HttpRequest.newBuilder(URI.create(root + "/session")).header("Cookie", cookie).build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertThat(session.statusCode()).isEqualTo(200);
+        assertThat(session.body()).contains("\"name\":\"it\"");
+
+        for (var service : SERVICES) {
+            var files = run(ROOT, Map.of(), cli, "run", "--rm", "--entrypoint", "sh", "asf/" + service + ":" + NEW,
+                    "-c", "find / -xdev -path '*/portal/index.html' 2>/dev/null; true");
+            if (service.equals("control-plane")) {
+                assertThat(files.strip()).isEqualTo("/app/portal/index.html");
+            } else {
+                assertThat(files.strip()).as(service).isEmpty();
+            }
+        }
     }
 
     private static List<String> testsRequest() {

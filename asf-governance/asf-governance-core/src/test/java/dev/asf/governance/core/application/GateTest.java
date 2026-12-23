@@ -6,6 +6,7 @@ import dev.asf.agentexecution.api.StageOutput;
 import dev.asf.agentexecution.api.StageResults;
 import dev.asf.changedelivery.api.ChangeDeliveryApi;
 import dev.asf.governance.core.GateDetails;
+import dev.asf.governance.core.GateReader;
 import dev.asf.governance.core.GateRejection;
 import dev.asf.governance.core.application.approvegate.ApproveGateCommand;
 import dev.asf.governance.core.application.approvegate.ApproveGateCommandHandler;
@@ -176,8 +177,8 @@ class GateTest {
         var id = open("code-owner");
 
         assertEquals(List.of("alice-gh", "Carol Unlinked"), find(id).authors());
-        var response = new FindWorkItemGatesQueryHandler(gates, workItems(), delivery())
-                .handle(new FindWorkItemGatesQuery(WORK_ITEM));
+        var response = new FindWorkItemGatesQueryHandler(gates, workItems(), reader())
+                .handle(new FindWorkItemGatesQuery(WORK_ITEM, "anybody"));
         @SuppressWarnings("unchecked")
         var shown = (List<GateDetails>) response.getResponse();
         assertEquals(List.of("alice-gh", "Carol Unlinked"), shown.getFirst().authors());
@@ -344,14 +345,47 @@ class GateTest {
         var first = open("code-owner");
         var second = open("security");
 
-        var response = new FindWorkItemGatesQueryHandler(gates, workItems(), delivery())
-                .handle(new FindWorkItemGatesQuery(WORK_ITEM));
+        var response = new FindWorkItemGatesQueryHandler(gates, workItems(), reader())
+                .handle(new FindWorkItemGatesQuery(WORK_ITEM, "anybody"));
 
         @SuppressWarnings("unchecked")
         var shown = (List<GateDetails>) response.getResponse();
         assertEquals(List.of(second, first), shown.stream().map(GateDetails::id).toList());
         assertEquals("demo", shown.getFirst().repository());
         assertEquals("Do it", shown.getFirst().description());
+    }
+
+    /** Whatever keeps a person from deciding, the list, the gate itself and the decision say the same. */
+    @Test
+    void theListTheGateAndTheDecisionAgreeForEveryRejection() {
+        roles.put("dave", Set.of("code-owner"));
+        logins.put("dave", "dave-gh");
+        authors = List.of("alice-gh");
+        var id = open("code-owner", "security");
+        agreeOn(id, "requester", "code-owner", GateRejection.REQUESTER);
+        agreeOn(id, "auditor", "code-owner", GateRejection.NOT_AN_APPROVER);
+        agreeOn(id, "alice", "code-owner", GateRejection.OWN_COMMIT);
+        agreeOn(id, "carol", "code-owner", GateRejection.UNKNOWN_LOGIN);
+        assertEquals(Set.of("security"), find(id, "bob").decidable().roles());
+        assertEquals(List.of(id), decidable("bob"));
+
+        authors = List.of();
+        assertEquals(Set.of("code-owner", "security"), find(id, "carol").decidable().roles());
+        assertEquals(Optional.empty(), approve(id, "alice", "code-owner"));
+        agreeOn(id, "alice", "code-owner", GateRejection.ALREADY_APPROVED);
+        agreeOn(id, "dave", "code-owner", GateRejection.ROLE_NOT_MISSING);
+        assertEquals(Set.of("security"), find(id, "carol").decidable().roles());
+
+        assertEquals(Optional.empty(), approve(id, "bob", "security"));
+        agreeOn(id, "carol", "security", GateRejection.CLOSED);
+    }
+
+    private void agreeOn(UUID id, String user, String role, GateRejection rejection) {
+        assertEquals(Optional.of(rejection), approve(id, user, role), user);
+        assertEquals(Optional.of(rejection), requestChanges(id, user, role, "no"), user);
+        assertEquals(rejection, find(id, user).decidable().rejection(), user);
+        assertTrue(find(id, user).decidable().roles().isEmpty(), user);
+        assertTrue(decidable(user).isEmpty(), user);
     }
 
     private UUID open(String... required) {
@@ -362,6 +396,11 @@ class GateTest {
 
     private void openWithId(UUID id, String... required) {
         var assessments = new RiskAssessmentRepository() {
+            @Override
+            public List<RiskAssessment> latest(java.util.Collection<WorkItemId> workItemIds) {
+                throw new UnsupportedOperationException();
+            }
+
             @Override
             public Optional<RiskAssessment> find(RunId runId) {
                 return Optional.of(new RiskAssessment(RUN, WORK_ITEM, risk, clock.instant()));
@@ -435,15 +474,23 @@ class GateTest {
         return response.isSuccess() ? Optional.empty() : Optional.of((GateRejection) response.getResponse());
     }
 
+    private GateReader reader() {
+        return new GateReader(approvers(), workItems(), delivery());
+    }
+
     private GateDetails find(UUID id) {
-        return (GateDetails) new FindGateQueryHandler(gates, workItems(), delivery())
-                .handle(new FindGateQuery(id))
+        return find(id, "anybody");
+    }
+
+    private GateDetails find(UUID id, String user) {
+        return (GateDetails) new FindGateQueryHandler(gates, reader())
+                .handle(new FindGateQuery(id, user))
                 .getResponse();
     }
 
     @SuppressWarnings("unchecked")
     private List<UUID> decidable(String user) {
-        var response = new FindDecidableGatesQueryHandler(gates, this::rolesOf, workItems())
+        var response = new FindDecidableGatesQueryHandler(gates, reader())
                 .handle(new FindDecidableGatesQuery(user));
         return ((List<GateDetails>) response.getResponse()).stream().map(GateDetails::id).toList();
     }

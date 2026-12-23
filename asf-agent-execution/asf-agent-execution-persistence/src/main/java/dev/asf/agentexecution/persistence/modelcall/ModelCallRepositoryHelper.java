@@ -2,6 +2,7 @@ package dev.asf.agentexecution.persistence.modelcall;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -76,6 +77,17 @@ interface ModelCallRepositoryHelper extends JpaRepository<ModelCallJPA, UUID> {
             join ModelUsageJPA u on u.callId = c.id
             where r.workItemId = :workItemId""")
     CostRow costOfWorkItem(UUID workItemId);
+
+    /** A row for each work item that has a run, also if no run called a model. */
+    @Query("""
+            select new dev.asf.agentexecution.persistence.modelcall.WorkItemCostRow(
+                r.workItemId, sum(u.costUsd), count(u.callId) - count(u.costUsd))
+            from RunJPA r
+            left join ModelCallJPA c on c.runId = r.id
+            left join ModelUsageJPA u on u.callId = c.id
+            where r.workItemId in :workItemIds
+            group by r.workItemId""")
+    List<WorkItemCostRow> costOfWorkItems(Collection<UUID> workItemIds);
 
     @Query("""
             select new dev.asf.agentexecution.persistence.modelcall.UsageRow(

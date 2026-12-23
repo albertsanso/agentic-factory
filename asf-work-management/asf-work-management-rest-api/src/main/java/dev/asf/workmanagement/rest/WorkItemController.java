@@ -6,22 +6,25 @@ import dev.asf.workmanagement.core.IntentRejection.RepositoriesUnavailable;
 import dev.asf.workmanagement.core.IntentRejection.UnknownRepository;
 import dev.asf.workmanagement.core.ReviewRejection;
 import dev.asf.workmanagement.core.TestsRejection;
-import dev.asf.workmanagement.core.WorkItemDetails;
+import dev.asf.workmanagement.core.StagePosition;
+import dev.asf.workmanagement.core.WorkItemProgress;
 import dev.asf.workmanagement.core.WorkItemRejection;
 import dev.asf.workmanagement.core.WorkItemRejection.NotAllowed;
 import dev.asf.workmanagement.core.WorkItemRejection.NotFound;
 import dev.asf.workmanagement.core.application.answerworkitem.AnswerWorkItemCommand;
 import dev.asf.workmanagement.core.application.cancelworkitem.CancelWorkItemCommand;
 import dev.asf.workmanagement.core.application.findrepositories.FindRepositoriesQuery;
-import dev.asf.workmanagement.core.application.findworkitem.FindWorkItemQuery;
+import dev.asf.workmanagement.core.application.findworkitemprogress.FindWorkItemProgressQuery;
 import dev.asf.workmanagement.core.application.pauseworkitem.PauseWorkItemCommand;
 import dev.asf.workmanagement.core.application.requestreview.RequestReviewCommand;
 import dev.asf.workmanagement.core.application.requesttests.RequestTestsCommand;
 import dev.asf.workmanagement.core.application.resumeworkitem.ResumeWorkItemCommand;
 import dev.asf.workmanagement.core.application.retryworkitem.RetryWorkItemCommand;
 import dev.asf.workmanagement.core.application.submitintent.SubmitIntentCommand;
+import dev.asf.workmanagement.core.domain.model.Clarification;
 import java.net.URI;
 import java.security.Principal;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import org.albertsanso.commons.command.CommandBus;
@@ -125,11 +128,13 @@ public class WorkItemController {
 
     @GetMapping("/work-items/{id}")
     public WorkItemResponse get(@PathVariable UUID id) {
-        DomainQueryResponse<WorkItemDetails> response = queries.push(new FindWorkItemQuery(new WorkItemId(id)));
+        DomainQueryResponse<WorkItemProgress> response =
+                queries.push(new FindWorkItemProgressQuery(new WorkItemId(id)));
         if (!response.isSuccess()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
-        var workItem = response.getResponse();
+        var progress = response.getResponse();
+        var workItem = progress.workItem();
         return new WorkItemResponse(
                 id,
                 workItem.repository(),
@@ -142,7 +147,14 @@ public class WorkItemController {
                 workItem.inReview(),
                 workItem.reviewNumber() == null
                         ? null
-                        : new ReviewedPullRequest(workItem.reviewNumber(), workItem.reviewUrl()));
+                        : new ReviewedPullRequest(workItem.reviewNumber(), workItem.reviewUrl()),
+                workItem.requester(),
+                progress.receivedAt(),
+                progress.kind().name(),
+                workItem.reworkRounds(),
+                workItem.clarifications().stream().map(ClarificationResponse::of).toList(),
+                progress.actions().stream().map(Enum::name).toList(),
+                progress.stages().stream().map(StageResponse::of).toList());
     }
 
     @PostMapping("/work-items/{id}/answer")
@@ -224,5 +236,43 @@ public class WorkItemController {
             String workflow,
             boolean delivering,
             boolean inReview,
-            ReviewedPullRequest pullRequest) {}
+            ReviewedPullRequest pullRequest,
+            String requester,
+            Instant receivedAt,
+            String kind,
+            int reworkRounds,
+            List<ClarificationResponse> clarifications,
+            List<String> actions,
+            List<StageResponse> stages) {}
+
+    /**
+     * What a person or the pull request said to the work item. {@code question} is the reason of the block that an
+     * answer ended, and empty for the other kinds.
+     */
+    public record ClarificationResponse(String stage, String kind, String question, String answer) {
+
+        static ClarificationResponse of(Clarification clarification) {
+            return new ClarificationResponse(
+                    clarification.stage(),
+                    clarification.kind().name(),
+                    clarification.question(),
+                    clarification.answer());
+        }
+    }
+
+    /** A stage of the workflow version of the work item; {@code approvers} is empty if it has no gate. */
+    public record StageResponse(String stage, String state, List<ApproverResponse> approvers) {
+
+        static StageResponse of(StagePosition position) {
+            return new StageResponse(
+                    position.stage(),
+                    position.state().name(),
+                    position.approvers().entrySet().stream()
+                            .map(entry -> new ApproverResponse(entry.getKey(), entry.getValue().level()))
+                            .toList());
+        }
+    }
+
+    /** {@code role} must approve changes from {@code fromTier} on. */
+    public record ApproverResponse(String role, int fromTier) {}
 }

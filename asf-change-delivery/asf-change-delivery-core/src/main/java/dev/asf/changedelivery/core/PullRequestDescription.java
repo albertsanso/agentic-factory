@@ -49,8 +49,8 @@ public final class PullRequestDescription {
     }
 
     /**
-     * {@code gates} is null for work without any. {@code publicUrl} is the address of the factory, or null: then
-     * the description names the work item without a link.
+     * {@code gates} is null for work without any. {@code factory} is where people reach the factory: without an
+     * address, the description names the work item without a link.
      */
     public static String body(
             String intent,
@@ -58,7 +58,7 @@ public final class PullRequestDescription {
             List<StageOutput> reports,
             List<VerificationRecord> verifications,
             WorkItemId workItemId,
-            String publicUrl) {
+            FactoryAddress factory) {
         var body = new StringBuilder();
         body.append("## Intent\n\n").append(intent == null ? "" : intent.strip()).append("\n\n");
         body.append("## Risk\n\n");
@@ -108,11 +108,11 @@ public final class PullRequestDescription {
                     .append("\n\n");
         }
         body.append("---\nWork item ");
-        if (publicUrl == null || publicUrl.isBlank()) {
+        var address = factory.of(workItemId);
+        if (address == null) {
             body.append('`').append(workItemId).append('`');
         } else {
-            body.append('[').append(workItemId).append("](")
-                    .append(publicUrl.replaceAll("/+$", "")).append("/work-items/").append(workItemId).append(')');
+            body.append('[').append(workItemId).append("](").append(address).append(')');
         }
         body.append('\n');
         return cut(body.toString());

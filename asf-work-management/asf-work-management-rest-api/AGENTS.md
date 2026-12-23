@@ -5,6 +5,8 @@ Public HTTP entry point of the factory.
 ## Contents
 
 - `WorkItemController`: `POST /intents` (202 with `Location`), `GET /work-items/{id}`, `GET /repositories`, and `POST /work-items/{id}/answer`, `/retry`, `/cancel`, `/pause`, `/resume` (200, 404, 409 with the status; 400 for an empty answer). `GET` shows `inReview`; answers and retries of work in review are 409
+- `WorkItemListController`: `GET /work-items` with `repository`, `stage`, `status` (repeatable), `before` and `limit`; its `next` is opaque
+- `GET /work-items/{id}` also answers requester, time, kind, rework rounds, clarifications, `actions` and `stages`
 - `POST /test-generations` (`repository`, `path`, optional `notes`; 202; 400, 409 or 503 with the reason)
 - `POST /pull-request-reviews` (202; 400, 409 or 503 with the reason), and `pullRequest` of a work item that reviews one
 
@@ -14,6 +16,8 @@ Public HTTP entry point of the factory.
 - `repository` is a name from the configuration of the execution service, never a URL. An unknown one answers 400, and 503 when the names cannot be asked for.
 - The requester of an intent is the authenticated caller, taken from `java.security.Principal`; `requester` in a body is ignored. The control plane decides who may call what, so this module has no Spring Security, and a new endpoint needs a rule there.
 - `GET /work-items/{id}/changes` lives in `asf-agent-execution-rest-api`.
+
+- A changed answer needs its example in `portal/src/api/examples` changed too (`PortalExamplesTest`).
 
 ## Dependencies
 

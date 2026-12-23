@@ -111,7 +111,7 @@ Open pages ask again every 5 seconds, only while the tab is visible, and at once
 | --- | --- |
 | Routes | React Router: `/portal/login`, `/work-items`, `/work-items/{id}`, `/approvals`, `/approvals/{id}`, `/new` |
 | Data, polling, repeated requests | TanStack Query |
-| Diffs | `gitdiff-parser` and `react-diff-view` |
+| Diffs | A strict reader of our own for the files of a patch, and `react-diff-view` for the lines of an opened file: its parser reads paths with blanks or quotes wrongly |
 | Style | CSS modules, with the colours, sizes and fonts of the mockups as variables; Inter and JetBrains Mono are bundled |
 | Tests | Vitest and Testing Library, axe for accessibility, Playwright for the whole |
 

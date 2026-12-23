@@ -1,0 +1,10 @@
+{
+  "status": "FAILED",
+  "repository": "my-service",
+  "pullRequest": 7,
+  "pullRequestUrl": "https://github.com/acme/my-service/pull/7",
+  "commit": null,
+  "reviewUrl": null,
+  "reason": "The pull request is too large",
+  "findings": []
+}

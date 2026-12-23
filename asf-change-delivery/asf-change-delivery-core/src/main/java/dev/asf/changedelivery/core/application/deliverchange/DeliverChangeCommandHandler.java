@@ -2,6 +2,7 @@ package dev.asf.changedelivery.core.application.deliverchange;
 
 import dev.asf.agentexecution.api.CodeChange;
 import dev.asf.agentexecution.api.StageResults;
+import dev.asf.changedelivery.core.FactoryAddress;
 import dev.asf.changedelivery.core.DeliveryRefused;
 import dev.asf.changedelivery.core.DeliveryTarget;
 import dev.asf.changedelivery.core.Withdrawal;
@@ -43,7 +44,7 @@ public class DeliverChangeCommandHandler extends DomainCommandHandler<DeliverCha
     private final SourceHost host;
     private final Workspace workspace;
     private final Clock clock;
-    private final String publicUrl;
+    private final FactoryAddress factory;
     private final ReviewPosting reviews;
 
     public DeliverChangeCommandHandler(
@@ -56,7 +57,7 @@ public class DeliverChangeCommandHandler extends DomainCommandHandler<DeliverCha
             SourceHost host,
             Workspace workspace,
             Clock clock,
-            String publicUrl,
+            FactoryAddress factory,
             ReviewPosting reviews) {
         this.changeSets = changeSets;
         this.targets = targets;
@@ -67,7 +68,7 @@ public class DeliverChangeCommandHandler extends DomainCommandHandler<DeliverCha
         this.host = host;
         this.workspace = workspace;
         this.clock = clock;
-        this.publicUrl = publicUrl;
+        this.factory = factory;
         this.reviews = reviews;
     }
 
@@ -234,7 +235,7 @@ public class DeliverChangeCommandHandler extends DomainCommandHandler<DeliverCha
                 base,
                 PullRequestDescription.title(workItem.description(), id),
                 PullRequestDescription.body(
-                        workItem.description(), gates, reports, verifications.latest(id), id, publicUrl));
+                        workItem.description(), gates, reports, verifications.latest(id), id, factory));
         var recorded = new AtomicBoolean();
         changeSets.update(id, current -> recorded.set(current.opened(pullRequest.number(), pullRequest.url())));
         if (!recorded.get()) {

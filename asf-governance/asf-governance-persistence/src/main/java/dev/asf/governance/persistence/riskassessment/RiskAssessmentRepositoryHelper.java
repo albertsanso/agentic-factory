@@ -1,6 +1,8 @@
 package dev.asf.governance.persistence.riskassessment;
 
 import java.time.Instant;
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -17,4 +19,11 @@ interface RiskAssessmentRepositoryHelper extends JpaRepository<RiskAssessmentJPA
     void insertIfAbsent(UUID runId, UUID workItemId, Instant assessedAt, String risk);
 
     Optional<RiskAssessmentJPA> findFirstByWorkItemIdOrderByAssessedAtDesc(UUID workItemId);
+
+    @Query(nativeQuery = true, value = """
+            select distinct on (work_item_id) *
+            from governance.risk_assessment
+            where work_item_id in (:workItemIds)
+            order by work_item_id, assessed_at desc""")
+    List<RiskAssessmentJPA> findLatest(Collection<UUID> workItemIds);
 }

@@ -31,6 +31,14 @@
       <artifactId>asf-quality-api</artifactId>
     </dependency>
     <dependency>
+      <groupId>dev.asf</groupId>
+      <artifactId>asf-agent-execution-api</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>dev.asf</groupId>
+      <artifactId>asf-governance-api</artifactId>
+    </dependency>
+    <dependency>
       <groupId>org.albertsanso</groupId>
       <artifactId>commons-core</artifactId>
     </dependency>

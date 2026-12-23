@@ -1,6 +1,7 @@
 package dev.asf.controlplane;
 
 import dev.asf.governance.core.domain.port.Approvers;
+import dev.asf.platform.portal.PortalUsers;
 import dev.asf.platform.security.InvalidTokenException;
 import dev.asf.platform.web.Caller;
 import dev.asf.platform.web.TokenAuthenticator;
@@ -17,6 +18,7 @@ import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -31,7 +33,7 @@ import org.yaml.snakeyaml.error.YAMLException;
  * hashes of their tokens, which is enough for a value of 32 random bytes. No message repeats what the file
  * holds apart from names, in case somebody puts a token into it.
  */
-final class ApiUsers implements TokenAuthenticator, Approvers, SecurityApprovers {
+final class ApiUsers implements TokenAuthenticator, Approvers, SecurityApprovers, PortalUsers {
 
     /** What API tokens start with, which tells them from the tokens of the services. */
     static final String PREFIX = "asf_";
@@ -53,7 +55,16 @@ final class ApiUsers implements TokenAuthenticator, Approvers, SecurityApprovers
         }
     }
 
-    private record User(String name, Role role, byte[] tokenHash, Set<String> approves, String github) {}
+    private record User(String name, Role role, byte[] tokenHash, Set<String> approves, String github) {
+
+        Caller caller() {
+            return new Caller(name, "user " + name, List.of(role.authority()));
+        }
+
+        PortalUser inPortal() {
+            return new PortalUser(caller(), role.id, approves.stream().sorted().toList());
+        }
+    }
 
     private static final Pattern HASH = Pattern.compile("[0-9a-fA-F]{64}");
     /** As the workflow definitions write the roles of their gates. */
@@ -100,7 +111,22 @@ final class ApiUsers implements TokenAuthenticator, Approvers, SecurityApprovers
 
     @Override
     public Caller authenticate(String token) {
-        var hash = sha256(token);
+        return find(sha256(token))
+                .map(User::caller)
+                .orElseThrow(() -> new InvalidTokenException("its API token is unknown"));
+    }
+
+    @Override
+    public Optional<PortalUser> byTokenHash(byte[] sha256) {
+        return find(sha256).map(User::inPortal);
+    }
+
+    @Override
+    public Optional<PortalUser> byName(String name) {
+        return users.stream().filter(user -> user.name().equals(name)).findFirst().map(User::inPortal);
+    }
+
+    private Optional<User> find(byte[] hash) {
         User found = null;
         // Every hash is compared, and each in constant time.
         for (var user : users) {
@@ -108,10 +134,7 @@ final class ApiUsers implements TokenAuthenticator, Approvers, SecurityApprovers
                 found = user;
             }
         }
-        if (found == null) {
-            throw new InvalidTokenException("its API token is unknown");
-        }
-        return new Caller(found.name(), "user " + found.name(), List.of(found.role().authority()));
+        return Optional.ofNullable(found);
     }
 
     @Override

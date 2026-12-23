@@ -279,6 +279,11 @@ class FindProvenanceTest {
     private RiskAssessmentRepository assessments() {
         return new RiskAssessmentRepository() {
             @Override
+            public List<RiskAssessment> latest(java.util.Collection<WorkItemId> workItemIds) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
             public Optional<RiskAssessment> find(RunId runId) {
                 return Optional.empty();
             }

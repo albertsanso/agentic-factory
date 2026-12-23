@@ -1,0 +1,49 @@
+package dev.asf.governance.core;
+
+import dev.asf.changedelivery.api.ChangeDeliveryApi;
+import dev.asf.governance.core.domain.model.Gate;
+import dev.asf.governance.core.domain.port.Approvers;
+import dev.asf.workmanagement.api.WorkItemApi;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+
+/** Shows gates to a person: with the work item, who wrote the change, and whether this person can decide now. */
+public class GateReader {
+
+    private final Approvers approvers;
+    private final WorkItemApi workItems;
+    private final ChangeDeliveryApi delivery;
+
+    public GateReader(Approvers approvers, WorkItemApi workItems, ChangeDeliveryApi delivery) {
+        this.approvers = approvers;
+        this.workItems = workItems;
+        this.delivery = delivery;
+    }
+
+    public GateDetails show(Gate gate, String user) {
+        return details(gate, user, delivery.authors(gate.workItemId()));
+    }
+
+    /** Empty if {@code user} cannot decide the gate now. */
+    public Optional<GateDetails> showDecidable(Gate gate, String user) {
+        var roles = approvers.rolesOf(user);
+        var login = approvers.loginOf(user);
+        // The authors are looked up only for a gate that nothing else keeps from the user.
+        if (!gate.canDecide(user, roles, login, Set.of())) {
+            return Optional.empty();
+        }
+        var authors = delivery.authors(gate.workItemId());
+        return gate.canDecide(user, roles, login, Set.copyOf(authors))
+                ? Optional.of(details(gate, user, authors))
+                : Optional.empty();
+    }
+
+    private GateDetails details(Gate gate, String user, List<String> authors) {
+        return GateDetails.from(
+                gate,
+                workItems.find(gate.workItemId()).orElseThrow(),
+                authors,
+                gate.decidableBy(user, approvers.rolesOf(user), approvers.loginOf(user), Set.copyOf(authors)));
+    }
+}

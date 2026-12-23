@@ -25,14 +25,14 @@ The work item screen fills up as other changes arrive. Until then the portal lea
 
 | Part | Change |
 | --- | --- |
-| Position in the workflow, blocked reason, runs | Exists today, without a list of work items or runs in the API |
-| Pause and resume, answer, retry and cancel | Exists today in the API |
-| Gates, risk tier | `add-risk-gates` |
+| Position in the workflow, blocked reason, runs | Exists today in the portal and the API, with a list of work items; a list of runs over all work comes with `trace-agent-runs` |
+| Pause and resume, answer, retry and cancel | Exists today in the portal and the API |
+| Gates, risk tier | Exists today in the portal and the API, from `add-risk-gates` |
 | Specification and acceptance criteria | `specify-intents` |
 | Tasks | `run-tasks-in-parallel` |
-| Cost and budget | `meter-model-usage`, `add-run-budgets` |
-| Pull request: number, link and status | Exists today in the API (`GET /work-items/{id}/pull-request`), from `deliver-pull-requests` |
-| CI, reviews and merge of the pull request | Exists today in the API (`GET /work-items/{id}/pull-request`: status, head, merge commit, last check and the feedback returned), from `follow-pull-requests` |
+| Cost and budget | Exists today in the portal and the API, from `meter-model-usage` and `add-run-budgets`; changing a budget needs the API |
+| Pull request: number, link and status | Exists today in the portal and the API (`GET /work-items/{id}/pull-request`), from `deliver-pull-requests` |
+| CI, reviews and merge of the pull request | Exists today in the portal and the API (`GET /work-items/{id}/pull-request`: status, head, merge commit, last check and the feedback returned), from `follow-pull-requests` |
 | Requirement and iteration | `plan-iterations` |
 | Deployment | `sign-off-releases` |
 | Check after the deployment | `respond-to-incidents` |

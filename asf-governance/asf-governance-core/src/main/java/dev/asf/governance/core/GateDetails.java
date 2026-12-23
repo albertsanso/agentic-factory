@@ -26,16 +26,15 @@ public record GateDetails(
         Instant openedAt,
         Evidence evidence,
         List<Decision> decisions,
-        List<String> authors) {
+        List<String> authors,
+        Decidability decidable) {
 
-    /** The authors and committers of the commits that people pushed to the change, if any. */
-    public GateDetails withAuthors(List<String> authors) {
-        return new GateDetails(
-                id, workItemId, repository, description, stage, tier, requiredRoles, missingRoles, changeDigest,
-                status, openedAt, evidence, decisions, List.copyOf(authors));
-    }
-
-    public static GateDetails from(Gate gate, WorkItemView workItem) {
+    /**
+     * {@code authors} are the authors and committers of the commits that people pushed to the change, if any, and
+     * {@code decidable} says whether the person who asks can decide.
+     */
+    public static GateDetails from(
+            Gate gate, WorkItemView workItem, List<String> authors, Decidability decidable) {
         return new GateDetails(
                 gate.id(),
                 gate.workItemId(),
@@ -50,6 +49,7 @@ public record GateDetails(
                 gate.openedAt(),
                 gate.evidence(),
                 gate.decisions(),
-                List.of());
+                List.copyOf(authors),
+                decidable);
     }
 }

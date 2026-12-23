@@ -17,7 +17,8 @@ The `Budget` and `Gate` aggregates, the risk assessment and their use cases.
 - `GateRepository`: outbound port; it also publishes the events a gate recorded; `Approvers`: the approver roles of a user, implemented by the runtime
 - `OpenGateCommand`, `WithdrawGatesCommand`, `ApproveGateCommand`, `RequestGateChangesCommand`, `FindGateQuery`, `FindWorkItemGatesQuery`, `FindDecidableGatesQuery`: the way in to gates
 - `FindGateRecordQuery` with `GateHistory`: the assessment and decided gates of a work item
-- `GateDetails` also lists those authors.
+- `GateDetails` also lists those authors and says whether the person who asks can decide (`Decidability`); `GateReader` composes it.
+- `FindTiersQuery`: the latest tier of many work items, in one query
 - `ProvenanceComposer`: composes the `Provenance` of a work item, for both provenance queries
 - `AuditEntry` (with `ActorSource` and `StoredAuditEntry`): one line of the journal, written once; `AuditEntryRepository`: outbound port that can only append and read; `RecordAuditEntryCommand`: the way in. It holds names and fixed fields, never content
 - `BudgetStatus`, `BudgetView`, `BudgetRejection`, `GateDetails`, `GateRejection`, `AuditEntryDetails` (in place of the `AuditEntry` aggregate): values they answer with
@@ -31,6 +32,7 @@ The `Budget` and `Gate` aggregates, the risk assessment and their use cases.
 - A claim of an agent only raises the tier. The order of the rules has no meaning: the highest matching one wins.
 - An assessment is stored under its run and never changes, so that a repeated step of a workflow reads the same tier.
 - The requester of the work never decides its gate, a role needs one approval, and each approval of a gate comes from another person. Nothing switches this off. Neither do those who authored or committed a commit that people pushed to the change (`ChangeDeliveryApi.authors`, compared with the GitHub login that `Approvers.loginOf` gives, without regard to case); an approver without a login cannot decide a change that holds such commits.
+- `Gate.decidableBy` is the one rule of who can decide: the list of gates, `decidable` of a gate and the decisions follow it.
 - A decision must name the digest of the change of its gate. A closed gate takes no decision.
 - The evidence is copied when the gate opens. Later runs do not change it.
 - The handler of a decision asks `Approvers`; it never takes roles from the caller.

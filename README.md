@@ -20,6 +20,7 @@ The factory never changes your repository: it works on a clone. Only for a repos
 - `commons-core` and the in-memory buses from [albertsanso/commons](https://github.com/albertsanso/commons) in the local Maven repository: clone it and run `mvn install`, because they are not on Maven Central
 - Docker or Podman, for PostgreSQL and the sandboxes
 - A UTF-8 locale for the execution process, to run it
+- Node 22.22 or later with npm, only for the [web portal](#web-portal) and its tests; everything else builds and runs without it
 - Claude credentials for the LLM gateway, to run it (not needed for the tests, except the [smoke test](#smoke-test))
 
 ## Build and test
@@ -28,7 +29,7 @@ The factory never changes your repository: it works on a clone. Only for a repos
 scripts/verify.sh all
 ```
 
-This runs the same tests as CI, many of them side by side, which takes much less time than `./mvnw verify`. It runs one shard of the tests for every 3 GB of free memory, at most one for every two processors (`ASF_VERIFY_JOBS` sets the number). Each shard has its copy of the build in `target/verify/<shard>`, where its logs stay, and writes its output to `target/verify/<shard>.log`. `scripts/verify.sh RecoveryIT` runs the recovery test, alone. `./mvnw verify` runs everything one after another and works too.
+This runs the same tests as CI, many of them side by side, which takes much less time than `./mvnw verify`. It runs one shard of the tests for every 3 GB of free memory, at most one for every two processors (`ASF_VERIFY_JOBS` sets the number). Each shard has its copy of the build in `target/verify/<shard>`, where its logs stay, and writes its output to `target/verify/<shard>.log`. `scripts/verify.sh RecoveryIT` runs the recovery test, alone. Its part `portal` needs Node, and downloads the browser that it uses the first time (about 100 MB, into `~/.cache/ms-playwright`). `./mvnw verify` runs everything but the tests of the portal one after another and works too, without Node.
 
 The Maven wrapper downloads Maven 3.9 on first use, so you do not need to install it. The tests start PostgreSQL and real sandboxes, and use a fake Claude endpoint, so they cost nothing. The first run downloads the sandbox image. With rootless Podman, start its service without an idle timeout and point Testcontainers to it first. Do not use `podman.socket` for the tests: it stops the service after 5 idle seconds, and Testcontainers then fails with "Broken pipe" on its next call after a long test.
 
@@ -540,9 +541,12 @@ curl -H "Authorization: Bearer $ASF_APPROVER_TOKEN" localhost:8080/gates/<gate>
     { "check": "REPORT", "mark": "PASSED", "subject": "test", "agentRole": "tester", "detail": "All tests pass." }
   ],
   "decisions": [],
-  "authors": []
+  "authors": [],
+  "decidable": { "roles": ["code-owner"], "reason": null }
 }
 ```
+
+`decidable` is about you: the roles for which you can decide now, or, if there is none, the `reason` with which a decision would be refused. `GET /gates` follows the same rules.
 
 `authors` are those who authored or committed the commits that people pushed to the branch of the [pull request](#pull-requests); they cannot decide about the change, and an approver without a `github` login in the [users file](#keys-and-users) cannot decide about a change that holds such commits. It is empty while only the agents wrote it.
 
@@ -1029,6 +1033,72 @@ Get the result as a patch, with the commit it applies to in the `X-Base-Commit` 
 curl -i -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/work-items/<id>/changes
 ```
 
+### Find work
+
+```bash
+curl -H "Authorization: Bearer $ASF_TOKEN" "localhost:8080/work-items?repository=my-service&status=BLOCKED&status=PAUSED"
+```
+
+lists the work items, newest first, filtered by `repository`, `stage` and `status` if you name them; `status` can be repeated. A page has 25 of them, or as many as `limit` says (1 to 100). `next` is null on the last page; otherwise send it back as `before`, with the same filters, to get the following one. New work that arrives meanwhile moves nothing.
+
+<!-- example: GET /work-items -->
+```json
+{
+  "items": [
+    {
+      "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+      "repository": "my-service",
+      "title": "Validate the IBAN checksum in the payment form",
+      "status": "BLOCKED",
+      "stage": "test",
+      "blockedReason": "Which country codes are allowed?",
+      "requester": "ann",
+      "receivedAt": "2026-12-15T09:10:00Z",
+      "tier": 2,
+      "cost": { "usd": 1.2345, "complete": true }
+    }
+  ],
+  "next": null
+}
+```
+
+`title` is the first line of the description. `tier` is null until a change was assessed, and `cost` until an agent started; with `complete` false, a model call had no known price and is missing in `usd`.
+
+`GET /work-items/<id>` shows one of them:
+
+<!-- example: GET /work-items/{id} -->
+```json
+{
+  "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+  "repository": "my-service",
+  "description": "Validate the IBAN checksum in the payment form",
+  "status": "AWAITING_APPROVAL",
+  "stage": "test",
+  "blockedReason": null,
+  "workflow": "simple@1.1.0",
+  "delivering": false,
+  "inReview": false,
+  "pullRequest": null,
+  "requester": "ann",
+  "receivedAt": "2026-12-15T09:10:00Z",
+  "kind": "CHANGE",
+  "reworkRounds": 0,
+  "clarifications": [
+    { "stage": "implement", "kind": "ANSWER", "question": "Which country codes are allowed?", "answer": "All of SEPA" }
+  ],
+  "actions": ["CANCEL", "PAUSE"],
+  "stages": [
+    { "stage": "implement", "state": "DONE", "approvers": [] },
+    { "stage": "test", "state": "CURRENT", "approvers": [{ "role": "code-owner", "fromTier": 2 }, { "role": "security", "fromTier": 3 }] }
+  ]
+}
+```
+
+- `kind` is `CHANGE`, `REVIEW` ([of a pull request](#review-a-pull-request-of-a-person)) or `TESTS` ([a request for tests](#raise-the-test-coverage-of-a-path)).
+- `actions` are those that the [state allows](#blocked-paused-and-unwanted-work) now, whoever asks. An auditor cannot carry them out.
+- `stages` are those of the workflow version of this work item: `DONE`, `CURRENT` or `UPCOMING`, with the roles that approve after the stage and the tier from which each is needed. After a return to an earlier stage, the later ones are upcoming again. A cancelled work item keeps the stage that it had reached.
+- `clarifications` hold what people and the pull request said, oldest first. Its `kind` is `ANSWER`, `REQUESTED_CHANGE`, `REVIEW`, `CHECKS` or `CONFLICT`.
+
 Review it before you apply it with `git apply`: an agent wrote it. Unless the work item passed a gate and is `DONE`, no person has approved it. For a repository with [pull requests](#pull-requests), the work item is `IN_REVIEW` while the pull request is open, and `DONE` once people merged it. The agents' reports are in the database:
 
 ```bash
@@ -1205,6 +1275,46 @@ curl -s -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/events/failed | gre
 
 Delivered events are removed 30 days after their delivery, or after `ASF_OUTBOX_RETENTION`. Events that are pending or set aside are never removed.
 
+## Web portal
+
+People who do not work with the API use the portal, which the control plane serves under `/portal`: a list of the work items, the page of each one, the approvals that wait for you, and a form for intents. It shows and does what the API lets you do, and the rules stay in the control plane.
+
+Build it once, with Node 22.22 or later, and name the result when you start the control plane:
+
+```bash
+(cd portal && npm ci --ignore-scripts && npm run build)
+```
+
+```bash
+export ASF_PORTAL_DIR=portal/dist
+```
+
+Then open [localhost:8080/portal/](http://localhost:8080/portal/) and sign in with your [API token](#keys-and-users). The [images of the deployment](#deploy-with-containers) bring the portal, and building them needs no Node. Without `ASF_PORTAL_DIR` the API works as before and nobody can sign in; the log says at the start whether the portal is served.
+
+**Signing in.** The page sends the token once and keeps it nowhere. The browser gets a session in a cookie that scripts cannot read and that no other site can use. It lasts 12 hours (`ASF_PORTAL_SESSION`) from the sign-in, also across a restart of the control plane, and ends when you sign out, when you are removed from the users file or when your token there is replaced (read at the next restart). The database holds only hashes of sessions.
+
+**Before you offer it to others**, put a proxy that ends TLS in front of the control plane, as [described above](#between-machines), and set `ASF_PUBLIC_URL` to its `https` address. Without TLS, tokens and sessions can be read on the network. Without the address, the cookie is not restricted to `https`; the log at the start says which it is. With both, [pull requests](#pull-requests) link to the page of their work item.
+
+**What you see.** Pages update by themselves every 5 seconds while their tab is visible, and say since when they are out of date if the factory does not answer. What an agent wrote is marked as its words and shown as plain text, and characters that cannot be seen, or that change how text is read, are shown as marks such as `[U+202E]`. A decision at a gate is offered only next to the change that it is about.
+
+**What still needs the API:**
+
+| To | Use |
+| --- | --- |
+| [Accept a false positive](#checks-of-a-change) | `POST /work-items/<id>/accepted-findings` |
+| [Change a budget](#budgets) | `PUT /work-items/<id>/budget` |
+| [Replay an event](#events-that-could-not-be-delivered) | `POST /events/<id>/replay` |
+| [Ask for a review](#review-a-pull-request-of-a-person) or for [tests](#raise-the-test-coverage-of-a-path) | `POST /pull-request-reviews`, `POST /test-generations` |
+| Read [transcripts](#transcripts), the [audit trail](#audit-trail) and [evaluations](#evaluate-agents) | their `GET` requests |
+
+**To work on the portal**, run it with a control plane on port 8080 (`ASF_CONTROL_PLANE_URL` names another one), which must serve a built portal so that it lets you sign in:
+
+```bash
+(cd portal && npm run dev)
+```
+
+`scripts/verify.sh portal` checks, tests and builds it, and then uses it in a browser against the whole factory. [portal/AGENTS.md](portal/AGENTS.md) has its conventions.
+
 ## Deploy with containers
 
 `deploy/` runs the factory on one host with Compose: PostgreSQL and the five processes, each in a container of its own. It needs rootless Podman 5 or later with `podman-compose`, and Java 25 to build the jars. Podman 4.9, as in Ubuntu 24.04, does not restart a container whose process crashed, despite its restart policy. Docker is not supported: see [the container socket](#the-container-socket).
@@ -1312,6 +1422,8 @@ To a release with context packs, see [context packs](#context-packs): the contro
 To a release that keeps long model calls alive, no order is needed; see [proxies between agent workers and the LLM gateway](#proxies-between-agent-workers-and-the-llm-gateway).
 
 To a release that shortens long conversations, see [long conversations](#long-conversations): the LLM gateway first, then the agent workers.
+
+To a release with the web portal, replace the control plane only. No workflow has to finish first, as `dbos.application.version` stays the same; the first start adds the schema `portal` and two indexes. If others than this machine use the factory, check that `ASF_PUBLIC_URL` is its `https` address. To go back, deploy the old release, which ignores the schema; links to the portal in pull requests that were opened meanwhile then lead nowhere.
 
 To a release that redacts model traffic, see [redaction](#redaction): the control plane first, the gateway and workers while no run is active.
 
@@ -1469,7 +1581,9 @@ Every call is authenticated with [keys and API tokens](#keys-and-users), and the
 | `ASF_GITHUB_API_URL`, `ASF_GITHUB_URL` | Control plane | `https://api.github.com`, `https://github.com` | Where GitHub is; change them for GitHub Enterprise |
 | `ASF_GITHUB_POLL_INTERVAL` | Control plane | `PT2M` | How often the open pull requests are looked at, at least `PT30S` ([review](#review-on-github)) |
 | `ASF_FEEDBACK_MAX_CHARS` | Control plane | `32000` | The most characters of reviews, check output and conflicts that one round of feedback sends to the agents |
-| `ASF_PUBLIC_URL` | Control plane | none | The address of the factory, for the link in a pull request; without it the pull request names the work item only |
+| `ASF_PUBLIC_URL` | Control plane | none | The address of the factory, for the link in a pull request; without it the pull request names the work item only. With an `https` address the cookie of the [portal](#web-portal) is sent over `https` only |
+| `ASF_PORTAL_DIR` | Control plane | none | The directory of the built [portal](#web-portal), read at startup; without it only the API is served |
+| `ASF_PORTAL_SESSION` | Control plane | `12h` | How long somebody stays signed in to the [portal](#web-portal), at least `1s` |
 | `ASF_SANDBOX_MEMORY`, `ASF_SANDBOX_CPUS` | Execution | `4g`, `2` | Limits per sandbox; its files are in memory and count towards the limit |
 | `ASF_MAX_CHANGE_SIZE` | Execution, control plane | `20MB` | The largest [change](#artifacts), from `1KB` to `100MB`; set both processes alike |
 | `ASF_MAX_MODEL_CALLS` | Agent worker | `100` | Ends a run that takes too many steps |

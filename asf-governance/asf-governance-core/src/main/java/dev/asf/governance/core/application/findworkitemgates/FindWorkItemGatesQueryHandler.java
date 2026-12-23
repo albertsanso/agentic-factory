@@ -1,7 +1,7 @@
 package dev.asf.governance.core.application.findworkitemgates;
 
-import dev.asf.changedelivery.api.ChangeDeliveryApi;
 import dev.asf.governance.core.GateDetails;
+import dev.asf.governance.core.GateReader;
 import dev.asf.governance.core.domain.port.GateRepository;
 import dev.asf.workmanagement.api.WorkItemApi;
 import java.util.List;
@@ -14,21 +14,21 @@ public class FindWorkItemGatesQueryHandler
 
     private final GateRepository gates;
     private final WorkItemApi workItems;
-    private final ChangeDeliveryApi delivery;
+    private final GateReader reader;
 
-    public FindWorkItemGatesQueryHandler(GateRepository gates, WorkItemApi workItems, ChangeDeliveryApi delivery) {
+    public FindWorkItemGatesQueryHandler(GateRepository gates, WorkItemApi workItems, GateReader reader) {
         this.gates = gates;
         this.workItems = workItems;
-        this.delivery = delivery;
+        this.reader = reader;
     }
 
     @Override
     public DomainQueryResponse<List<GateDetails>> handle(FindWorkItemGatesQuery query) {
-        return workItems.find(query.workItemId())
-                .map(workItem -> gates.findByWorkItem(query.workItemId()).stream()
-                        .map(gate -> GateDetails.from(gate, workItem).withAuthors(delivery.authors(query.workItemId())))
-                        .toList())
-                .map(DomainQueryResponse::sucessResponse)
-                .orElseGet(() -> DomainQueryResponse.failResponse(null));
+        if (workItems.find(query.workItemId()).isEmpty()) {
+            return DomainQueryResponse.failResponse(null);
+        }
+        return DomainQueryResponse.sucessResponse(gates.findByWorkItem(query.workItemId()).stream()
+                .map(gate -> reader.show(gate, query.user()))
+                .toList());
     }
 }

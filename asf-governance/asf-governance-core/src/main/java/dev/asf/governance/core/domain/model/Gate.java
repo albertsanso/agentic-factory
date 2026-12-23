@@ -1,5 +1,6 @@
 package dev.asf.governance.core.domain.model;
 
+import dev.asf.governance.core.Decidability;
 import dev.asf.governance.core.GateRejectedException;
 import dev.asf.governance.core.GateRejection;
 import dev.asf.governance.core.domain.event.GateDecidedEvent;
@@ -179,12 +180,42 @@ public class Gate extends Entity {
         }
     }
 
-    /** Whether this person could approve now for some role. */
-    public boolean canDecide(String user, Set<String> userRoles) {
-        return status == GateStatus.OPEN
-                && !requester.equals(user)
-                && !hasDecided(user)
-                && !Collections.disjoint(userRoles, missingRoles());
+    /**
+     * For which roles this person could decide now, or why for none. The list of gates and the decisions follow it,
+     * so that they cannot differ. {@code login} and {@code authors} are as in {@link #approve}.
+     */
+    public Decidability decidableBy(String user, Set<String> userRoles, String login, Set<String> authors) {
+        if (status != GateStatus.OPEN) {
+            return Decidability.refused(GateRejection.CLOSED);
+        }
+        if (requester.equals(user)) {
+            return Decidability.refused(GateRejection.REQUESTER);
+        }
+        if (Collections.disjoint(userRoles, requiredRoles)) {
+            return Decidability.refused(GateRejection.NOT_AN_APPROVER);
+        }
+        if (!authors.isEmpty()) {
+            if (login == null) {
+                return Decidability.refused(GateRejection.UNKNOWN_LOGIN);
+            }
+            // Logins on the platform do not differ by case.
+            if (authors.stream().anyMatch(login::equalsIgnoreCase)) {
+                return Decidability.refused(GateRejection.OWN_COMMIT);
+            }
+        }
+        if (hasDecided(user)) {
+            return Decidability.refused(GateRejection.ALREADY_APPROVED);
+        }
+        var roles = new TreeSet<>(missingRoles());
+        roles.retainAll(userRoles);
+        return roles.isEmpty()
+                ? Decidability.refused(GateRejection.ROLE_NOT_MISSING)
+                : new Decidability(roles, null);
+    }
+
+    /** Whether this person could decide now for some role. */
+    public boolean canDecide(String user, Set<String> userRoles, String login, Set<String> authors) {
+        return decidableBy(user, userRoles, login, authors).rejection() == null;
     }
 
     /** The required roles that nobody has approved for. */
@@ -196,32 +227,19 @@ public class Gate extends Entity {
 
     private void requireDecidable(
             String approver, Set<String> approverRoles, String role, String change, String login, Set<String> authors) {
-        if (status != GateStatus.OPEN) {
-            throw new GateRejectedException(GateRejection.CLOSED);
+        var decidable = decidableBy(approver, approverRoles, login, authors);
+        if (decidable.rejection() != null) {
+            throw new GateRejectedException(decidable.rejection());
         }
-        if (requester.equals(approver)) {
-            throw new GateRejectedException(GateRejection.REQUESTER);
-        }
-        if (!authors.isEmpty()) {
-            if (login == null) {
-                throw new GateRejectedException(GateRejection.UNKNOWN_LOGIN);
-            }
-            // Logins on the platform do not differ by case.
-            if (authors.stream().anyMatch(login::equalsIgnoreCase)) {
-                throw new GateRejectedException(GateRejection.OWN_COMMIT);
-            }
-        }
+        // The person can decide for some role: what is left is about the role and the change that they name.
         if (!approverRoles.contains(role)) {
             throw new GateRejectedException(GateRejection.NOT_AN_APPROVER);
         }
         if (!changeDigest.equals(change)) {
             throw new GateRejectedException(GateRejection.OTHER_CHANGE);
         }
-        if (!missingRoles().contains(role)) {
+        if (!decidable.roles().contains(role)) {
             throw new GateRejectedException(GateRejection.ROLE_NOT_MISSING);
-        }
-        if (hasDecided(approver)) {
-            throw new GateRejectedException(GateRejection.ALREADY_APPROVED);
         }
     }
 

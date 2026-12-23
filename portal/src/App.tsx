@@ -1,0 +1,40 @@
+import { type QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { type createBrowserRouter, Navigate, RouterProvider, type RouteObject } from 'react-router';
+import { Approval } from './pages/Approval';
+import { Approvals } from './pages/Approvals';
+import { NewIntent } from './pages/NewIntent';
+import { NotFound } from './pages/NotFound';
+import { WorkItemPage } from './pages/WorkItem';
+import { WorkItems } from './pages/WorkItems';
+import { Login } from './shell/Login';
+import { Shell } from './shell/Shell';
+
+export const routes: RouteObject[] = [
+  { path: '/login', element: <Login /> },
+  {
+    element: <Shell />,
+    children: [
+      { path: '/', element: <Navigate to="/work-items" replace /> },
+      { path: '/work-items', element: <WorkItems /> },
+      { path: '/work-items/:id', element: <WorkItemPage /> },
+      { path: '/approvals', element: <Approvals /> },
+      { path: '/approvals/:id', element: <Approval /> },
+      { path: '/new', element: <NewIntent /> },
+      { path: '*', element: <NotFound /> },
+    ],
+  },
+];
+
+export function App({
+  client,
+  router,
+}: {
+  client: QueryClient;
+  router: ReturnType<typeof createBrowserRouter>;
+}) {
+  return (
+    <QueryClientProvider client={client}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>
+  );
+}

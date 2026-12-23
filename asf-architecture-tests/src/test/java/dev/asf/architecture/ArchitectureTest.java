@@ -5,6 +5,7 @@ import static dev.asf.architecture.Modules.Role.CLIENT;
 import static dev.asf.architecture.Modules.Role.CORE;
 import static dev.asf.architecture.Modules.Role.DBOS;
 import static dev.asf.architecture.Modules.Role.MCP_SERVER;
+import static dev.asf.architecture.Modules.Role.OTHER;
 import static dev.asf.architecture.Modules.Role.PERSISTENCE;
 import static dev.asf.architecture.Modules.Role.REST_API;
 
@@ -53,6 +54,11 @@ class ArchitectureTest {
     @TestFactory
     Stream<DynamicTest> clients() {
         return check(Stream.of(CLIENT), ArchitectureRules.clientsUseNoCore());
+    }
+
+    @TestFactory
+    Stream<DynamicTest> signInOfThePortal() {
+        return check(Stream.of(OTHER), ArchitectureRules.theSignInOfThePortalUsesOnlyThePlatform());
     }
 
     @TestFactory

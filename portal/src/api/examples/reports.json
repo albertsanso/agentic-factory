@@ -1,0 +1,25 @@
+[
+  {
+    "stage": "implement",
+    "role": "coder",
+    "writtenBy": "agent",
+    "text": "Added the check.\nIt covers all SEPA countries.",
+    "findings": []
+  },
+  {
+    "stage": "test",
+    "role": "tester",
+    "writtenBy": "agent",
+    "text": "All tests pass.",
+    "findings": [
+      {
+        "severity": "low",
+        "category": "correctness",
+        "path": "src/main/java/Iban.java",
+        "line": 12,
+        "problem": "Lower case letters are refused",
+        "consequence": "People have to type again"
+      }
+    ]
+  }
+]

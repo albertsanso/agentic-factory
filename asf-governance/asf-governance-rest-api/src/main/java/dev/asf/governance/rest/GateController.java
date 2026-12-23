@@ -1,5 +1,6 @@
 package dev.asf.governance.rest;
 
+import dev.asf.governance.core.Decidability;
 import dev.asf.governance.core.GateDetails;
 import dev.asf.governance.core.GateRejection;
 import dev.asf.governance.core.application.approvegate.ApproveGateCommand;
@@ -50,8 +51,8 @@ public class GateController {
     }
 
     @GetMapping("/gates/{id}")
-    public GateResponse get(@PathVariable UUID id) {
-        DomainQueryResponse<GateDetails> response = queries.push(new FindGateQuery(id));
+    public GateResponse get(@PathVariable UUID id, Principal caller) {
+        DomainQueryResponse<GateDetails> response = queries.push(new FindGateQuery(id, caller.getName()));
         if (!response.isSuccess()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, GateRejection.NOT_FOUND.message());
         }
@@ -60,9 +61,9 @@ public class GateController {
 
     /** All gates of the work item, newest first. */
     @GetMapping("/work-items/{id}/gates")
-    public List<GateResponse> ofWorkItem(@PathVariable UUID id) {
+    public List<GateResponse> ofWorkItem(@PathVariable UUID id, Principal caller) {
         DomainQueryResponse<List<GateDetails>> response =
-                queries.push(new FindWorkItemGatesQuery(new WorkItemId(id)));
+                queries.push(new FindWorkItemGatesQuery(new WorkItemId(id), caller.getName()));
         if (!response.isSuccess()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
@@ -74,7 +75,7 @@ public class GateController {
             @PathVariable UUID id, @RequestBody DecisionRequest request, Principal caller) {
         require(request.role(), "role");
         require(request.change(), "change");
-        return decide(id, new ApproveGateCommand(id, caller.getName(), request.role(), request.change()));
+        return decide(id, caller, new ApproveGateCommand(id, caller.getName(), request.role(), request.change()));
     }
 
     @PostMapping("/gates/{id}/request-changes")
@@ -85,14 +86,15 @@ public class GateController {
         require(request.comment(), "comment");
         return decide(
                 id,
+                caller,
                 new RequestGateChangesCommand(
                         id, caller.getName(), request.role(), request.change(), request.comment()));
     }
 
-    private ResponseEntity<?> decide(UUID id, DomainCommand command) {
+    private ResponseEntity<?> decide(UUID id, Principal caller, DomainCommand command) {
         var response = commands.push(command);
         if (response.isSuccess()) {
-            return ResponseEntity.ok(get(id));
+            return ResponseEntity.ok(get(id, caller));
         }
         var rejection = (GateRejection) response.getResponse();
         var status = switch (rejection) {
@@ -139,7 +141,7 @@ public class GateController {
 
     /**
      * {@code authors} are those who authored or committed the commits that people pushed to the change, and who
-     * therefore do not decide about it.
+     * therefore do not decide about it. {@code decidable} is about the caller.
      */
     public record GateResponse(
             UUID id,
@@ -154,7 +156,8 @@ public class GateController {
             List<Reason> reasons,
             List<Check> evidence,
             List<DecisionResponse> decisions,
-            List<String> authors) {
+            List<String> authors,
+            Decidable decidable) {
 
         static GateResponse of(GateDetails gate) {
             return new GateResponse(
@@ -170,7 +173,18 @@ public class GateController {
                     gate.evidence().reasons().stream().map(Reason::of).toList(),
                     gate.evidence().items().stream().map(Check::of).toList(),
                     gate.decisions().stream().map(DecisionResponse::of).toList(),
-                    gate.authors());
+                    gate.authors(),
+                    Decidable.of(gate.decidable()));
+        }
+    }
+
+    /** The roles for which the caller can decide now, or the {@code reason} why for none. */
+    public record Decidable(List<String> roles, String reason) {
+
+        static Decidable of(Decidability decidable) {
+            return new Decidable(
+                    List.copyOf(decidable.roles()),
+                    decidable.rejection() == null ? null : decidable.rejection().message());
         }
     }
 

@@ -15,7 +15,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 class RulesTest {
 
     private static final JavaClasses SAMPLES =
-            new ClassFileImporter().importPackages("dev.asf.sample", "dev.asf.other");
+            new ClassFileImporter().importPackages("dev.asf.sample", "dev.asf.other", "dev.asf.platform.portal");
 
     /** The rule for clients forbids any use of a core, which most of the other samples make. */
     private static final JavaClasses CLIENT_SAMPLES =
@@ -39,6 +39,8 @@ class RulesTest {
                 violation(ArchitectureRules.inboundAdaptersUseNoDomainEvents(), "UsesEvent"),
                 violation(ArchitectureRules.inboundAdaptersUseNoAggregates(), "UsesAggregate"),
                 violation(ArchitectureRules.inboundAdaptersUseNoDomainServices(), "UsesDomainService"),
+                violation(
+                        ArchitectureRules.theSignInOfThePortalUsesOnlyThePlatform(), "PortalUsesAContext"),
                 violation(ArchitectureRules.clientsUseNoCore(), "UsesCore", CLIENT_SAMPLES),
                 violation(ArchitectureRules.jpaEntitiesAreNamedJpa(), "MisnamedRow"),
                 violation(ArchitectureRules.persistenceClassesAreGroupedByEntity(), "UngroupedJPA"),

@@ -6,6 +6,7 @@ import static org.awaitility.Awaitility.await;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -213,6 +214,9 @@ class PullRequestIT {
                         () -> http.get().uri("/work-items/{id}/gates", item).retrieve().body(JsonNode.class).get(0),
                         g -> g.path("status").asString().equals("OPEN"));
         assertThat(gate.path("authors").get(0).asString()).isEqualTo("committer-gh");
+        // Not on the list of the one who committed, but on that of another approver.
+        assertThat(waitingFor(factory.committerToken())).doesNotContain(item);
+        assertThat(waitingFor(factory.approverToken("code-owner"))).contains(item);
         var refused = factory.client(Factory.Service.CONTROL_PLANE)
                 .build()
                 .post()
@@ -403,5 +407,19 @@ class PullRequestIT {
                 .until(
                         () -> http.get().uri("/work-items/{id}", id).retrieve().body(JsonNode.class),
                         item -> item.path("status").asString().equals(status));
+    }
+
+    /** The work items whose gates the holder of the token can decide now. */
+    private static List<String> waitingFor(String token) {
+        return factory.client(Factory.Service.CONTROL_PLANE)
+                .build()
+                .get()
+                .uri("/gates")
+                .header("Authorization", "Bearer " + token)
+                .retrieve()
+                .body(JsonNode.class)
+                .valueStream()
+                .map(gate -> gate.path("workItemId").asString())
+                .toList();
     }
 }

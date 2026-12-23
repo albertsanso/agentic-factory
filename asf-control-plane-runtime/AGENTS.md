@@ -15,6 +15,7 @@ Spring Boot process, port 8080: all authoritative state and the orchestrator.
 - `EvaluationConfiguration`, `SuiteFiles`: read `config/suites` (`ASF_SUITES_DIR`), published after the agents; `EvaluationSweep` moves evaluations on every `asf.evaluation.sweep-interval`, with `asf.evaluation.parallelism` trials at a time, and records `TrialEnded`
 - `RiskConfiguration`, `RiskFile`: read and check `config/risk.yaml` (`ASF_RISK_FILE`)
 - `SecurityConfiguration`: which service and which role of user may do what
+- `PortalConfiguration` (`asf-platform-portal`), imported by `SecurityConfiguration`: the web portal and `/session`; `ApiUsers` implements its `PortalUsers`
 - `ApiUsers` (roles `requester`, `operator`, `auditor`; an auditor reads what requesters read and transcripts, and with `approves` stops the start): reads and checks `ASF_USERS_FILE` (also the optional `github` login of a user), knows the holder of an API token and implements `Approvers`
 - `RunSpans`: implements `RunTimeline`, writing the run and attempt spans and opening those of claim and report
 - `TranscriptSweep`, `TranscriptRetention`: record when work items end (subscriptions to `WorkItemDone` and `WorkItemCancelled`, next to those of the orchestrator) and delete expired transcript content every `asf.transcripts.sweep-interval` (1h); `ASF_TRANSCRIPT_RETENTION` (`asf.transcripts.retention`, 90d) or the interval at zero or less stops the start
@@ -39,6 +40,7 @@ Spring Boot process, port 8080: all authoritative state and the orchestrator.
 - With `github` on a repository and no valid `ASF_GITHUB_APP_ID` and `ASF_GITHUB_APP_KEY_FILE`, it does not start; the message names the repository and the setting. The key file is read only here.
 - A `DeliveryRequestedEvent` is handled by a subscription that pushes `DeliverChangeCommand` and throws on failure, so that the outbox repeats it.
 - `ASF_GITHUB_POLL_INTERVAL` under 30 seconds (1 second if `ASF_GITHUB_API_URL` is on this machine, as in the end-to-end tests), and a `checks` that is not a list of names, stop the start and name the setting. `ASF_FEEDBACK_MAX_CHARS` limits one round of feedback.
+- `ASF_PORTAL_DIR` without `index.html` and an `ASF_PORTAL_SESSION` under a second stop the start. `ASF_PUBLIC_URL` decides whether the cookie is `Secure`, and with a portal the link in pull requests leads to it.
 - A new database schema must be added to the list in `PlatformConfiguration`.
 - With a missing or invalid risk file it does not start, and the message names the file and the rule.
 - Keep `spring.jpa.open-in-view` off: repositories rely on loading fresh state after they lock a row.
@@ -53,11 +55,13 @@ Spring Boot process, port 8080: all authoritative state and the orchestrator.
 
 ## Dependencies
 
-- Uses: `asf-project-workflow-adapter-api`, `asf-project-workflow-persistence`, `asf-work-management-adapter-api`, `asf-agent-execution-adapter-api`, `asf-work-management-persistence`, `asf-work-management-rest-api`, `asf-agent-execution-persistence`, `asf-agent-execution-rest-api`, `asf-execution-client`, `asf-knowledge-persistence`, `asf-knowledge-adapter-api`, `asf-governance-persistence`, `asf-governance-rest-api`, `asf-governance-adapter-api`, `asf-change-delivery-persistence`, `asf-change-delivery-rest-api`, `asf-change-delivery-adapter-api`, `asf-change-delivery-adapter-github`, `asf-orchestrator-dbos`, `asf-platform-messaging-rest-api`, `asf-platform-security`, `asf-platform-web`, `asf-platform-observability`, `asf-agent-execution-client` (test), `asf-governance-client` (test)
+- Uses: `asf-project-workflow-adapter-api`, `asf-project-workflow-persistence`, `asf-work-management-adapter-api`, `asf-agent-execution-adapter-api`, `asf-work-management-persistence`, `asf-work-management-rest-api`, `asf-agent-execution-persistence`, `asf-agent-execution-rest-api`, `asf-execution-client`, `asf-knowledge-persistence`, `asf-knowledge-adapter-api`, `asf-governance-persistence`, `asf-governance-rest-api`, `asf-governance-adapter-api`, `asf-change-delivery-persistence`, `asf-change-delivery-rest-api`, `asf-change-delivery-adapter-api`, `asf-change-delivery-adapter-github`, `asf-orchestrator-dbos`, `asf-platform-messaging-rest-api`, `asf-platform-security`, `asf-platform-web`, `asf-platform-portal`, `asf-platform-observability`, `asf-agent-execution-client` (test), `asf-governance-client` (test)
 - Used by: `asf-e2e-tests` (test)
 
 ## Tests
 
 `./mvnw test -pl asf-control-plane-runtime -am` (`FirstSliceTest`: the test plays the agent worker over HTTP; `WorkflowFilesTest`; `AgentFilesTest`, which also reads the example of the README and the price list; `AgentPinMigrationTest`; `SuiteFilesTest`, which also reads `deploy/compose.yaml`; `ArtifactTypePublicationTest`, `AgentProducesTest`, `ArtifactTypeFilesTest`, `ArtifactPersistenceTest` and `ArtifactMigrationTest`; `RiskFileTest`; `WorkflowPublicationTest`, `AgentPublicationTest`, `OutboxSettingsTest` and `IdentityTest`: starts that must fail; `ApiUsersTest`; `DeliverySettingsTest`: starts that must fail, and a start without the App; `DeliveryTargetsTest`: the checks of a repository; `OlderReleasesTest`: reading what processes of an older release send; all but the last with PostgreSQL in Testcontainers).
+
+`PortalTest`: starts with and without the portal and with other users. `PortalExamplesTest`: the examples of `portal/src/api/examples` have the fields of the answers.
 
 - Quality runs here: `QualityConfiguration` wires the checks, `VerificationSweep` runs verifications on threads of its own (`asf.verification.*`), `QualityFile` reads `config/quality.yaml` and `CoverageSettings` the `coverage` of the repositories.

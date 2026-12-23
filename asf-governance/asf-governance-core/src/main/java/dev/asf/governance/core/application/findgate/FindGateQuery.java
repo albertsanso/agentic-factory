@@ -8,13 +8,20 @@ import org.albertsanso.commons.query.DomainQuery;
 public class FindGateQuery extends DomainQuery {
 
     private final UUID gateId;
+    private final String user;
 
-    public FindGateQuery(UUID gateId) {
+    public FindGateQuery(UUID gateId, String user) {
         super(ZonedDateTime.now(), UUID.randomUUID().toString());
         this.gateId = gateId;
+        this.user = user;
     }
 
     public UUID gateId() {
         return gateId;
+    }
+
+    /** Who asks: the details say whether they can decide. */
+    public String user() {
+        return user;
     }
 }

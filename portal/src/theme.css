@@ -1,0 +1,30 @@
+:root {
+  --ink: #0f172a;
+  --muted: #475569;
+  --accent: #1d4ed8;
+  --line: #e2e8f0;
+  --line-soft: #eef2f6;
+  --page: #f6f7f9;
+  --sans: Inter, system-ui, sans-serif;
+  --mono: 'JetBrains Mono', ui-monospace, monospace;
+}
+
+*,
+*::before,
+*::after { box-sizing: border-box; }
+
+body { margin: 0; font-family: var(--sans); font-size: 14px; color: var(--ink); background: var(--page); }
+/* The code font joins characters such as -- into one sign. What people approve must look as it is. */
+* { font-variant-ligatures: none; }
+a { color: var(--accent); }
+a:hover { color: #1e3a8a; }
+:focus-visible { outline: 3px solid #2563eb; outline-offset: 2px; border-radius: 4px; }
+/* Moved to by a change of page, not by the user. */
+h1:focus { outline: none; }
+summary { cursor: pointer; }
+
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+@media (prefers-reduced-motion: reduce) {
+  * { animation: none !important; transition: none !important; }
+}
