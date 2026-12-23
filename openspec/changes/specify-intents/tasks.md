@@ -54,13 +54,13 @@ Read the `java-ddd-toolkit` skill and the `AGENTS.md` of each module before chan
   - files that the Analyst writes are not in the change;
   - a failed check of the pull request starts the Coder and opens no gate about the specification;
   - the pull request shows the criteria with their tests.
-- [ ] 7.4 Extend `UpgradeIT`. Verify that work on `simple@1.2.0` finishes without an Analyst, and that new work starts with one.
+- [x] 7.4 Extend `UpgradeIT`. Verify that work on `simple@1.2.0` finishes without an Analyst, and that new work starts with one.
 - [x] 7.5 Describe specifications in the README: asking, approving, criteria, `feedback-to`, `requester`, intents from scripts, keeping `simple@1.2.0`, the upgrade with the release of the Tester, and going back. Update the root `AGENTS.md`, "First slice" in `docs/requirements/project-structure-and-modules.md` and the rows about gates, separation of duties and specifications in `docs/requirements/portal-screens.md`. Verify that `ReadmeChecksTest` passes.
 - [x] 7.6 Extend `PortalIT` with an intent that is submitted, approved and tested in the browser. Verify with `scripts/verify.sh portal`, keyboard and narrow screen included.
 
 ## 8. Final check
 
-- [ ] 8.1 Run `scripts/verify.sh all RecoveryIT UpgradeIT` and `openspec validate --all --strict`, and verify that both pass.
+- [x] 8.1 Run `scripts/verify.sh all RecoveryIT UpgradeIT` and `openspec validate --all --strict`, and verify that both pass.
 - [ ] 8.2 **(owner)** Submit one vague and one clear intent for a real repository with real Claude, which is billed. Verify that the questions are worth answering and the criteria worth approving, and note the cost in the README.
 
 ## Workflow follow-up
