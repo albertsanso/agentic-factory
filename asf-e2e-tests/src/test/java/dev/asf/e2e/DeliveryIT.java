@@ -1186,9 +1186,12 @@ class DeliveryIT {
         }
     }
 
-    /** A run is recorded as finished before its sandbox is removed, so the removal can lag behind the status. */
+    /**
+     * A run is recorded as finished before its sandbox is removed, so the removal can lag behind the status. The
+     * sandbox of a lost attempt waits for the sweep: due 30 seconds after its claim ended, and swept every 15.
+     */
     private static void awaitSandboxes(List<String> expected) {
-        await().atMost(Duration.ofSeconds(30))
+        await().atMost(Duration.ofSeconds(60))
                 .untilAsserted(() -> assertThat(sandboxes()).isEqualTo(expected));
     }
 
