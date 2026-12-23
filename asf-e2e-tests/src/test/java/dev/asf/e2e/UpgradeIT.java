@@ -18,6 +18,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterAll;
@@ -42,6 +43,10 @@ class UpgradeIT {
     private static final String OLD = "it-old";
     private static final String NEW = "it-new";
     private static final String[] SERVICES = {"control-plane", "llm-gateway", "tool-gateway", "execution", "agent-worker"};
+    // Building the images of a release is the longest command.
+    private static final Duration COMMAND_LIMIT = Duration.ofMinutes(30);
+    // "compose up" waits for containers to become healthy without a limit of its own.
+    private static final Duration COMPOSE_LIMIT = Duration.ofMinutes(6);
 
     private static String cli;
     private static Instant started;
@@ -234,7 +239,7 @@ class UpgradeIT {
         });
         // Intents are accepted until the control plane stops, and wait in the queue after that.
         items.forEach(item -> awaitDone(item, Duration.ofMinutes(8)));
-        upgrade.get(2, java.util.concurrent.TimeUnit.MINUTES);
+        upgrade.get(2, TimeUnit.MINUTES);
 
         for (var service : SERVICES) {
             assertThat(images(service)).as(service).allSatisfy(image -> assertThat(image).endsWith(":" + NEW));
@@ -573,19 +578,39 @@ class UpgradeIT {
         command.addAll(List.of(arguments));
         run(install, Map.of("COMPOSE_PROJECT_NAME", project,
                         "ASF_COMPOSE_FILES", install.resolve("deploy/compose.test.yaml").toString()),
-                command.toArray(String[]::new));
+                COMPOSE_LIMIT, command.toArray(String[]::new));
     }
 
     private static String run(Path directory, Map<String, String> environment, String... command) throws Exception {
-        var builder = new ProcessBuilder(command).directory(directory.toFile()).redirectErrorStream(true);
-        builder.environment().putAll(environment);
-        var process = builder.start();
-        var output = new String(process.getInputStream().readAllBytes());
-        var code = process.waitFor();
-        if (code != 0) {
-            throw new IllegalStateException(String.join(" ", command) + " ended with " + code + ":\n" + output);
+        return run(directory, environment, COMMAND_LIMIT, command);
+    }
+
+    /** The output of the command, which fails if it does not end within the limit. */
+    private static String run(Path directory, Map<String, String> environment, Duration limit, String... command)
+            throws Exception {
+        // To a file: a pipe stays open, and reading it waits, as long as any process that the command started lives.
+        var log = Files.createTempFile("asf-command-", ".log");
+        try {
+            var builder = new ProcessBuilder(command).directory(directory.toFile())
+                    .redirectErrorStream(true)
+                    .redirectOutput(log.toFile());
+            builder.environment().putAll(environment);
+            var process = builder.start();
+            var ended = process.waitFor(limit.toSeconds(), TimeUnit.SECONDS);
+            if (!ended) {
+                process.descendants().forEach(ProcessHandle::destroyForcibly);
+                process.destroyForcibly().waitFor();
+            }
+            var output = new String(Files.readAllBytes(log));
+            if (!ended || process.exitValue() != 0) {
+                throw new IllegalStateException(String.join(" ", command)
+                        + (ended ? " ended with " + process.exitValue() : " did not end within " + limit)
+                        + ":\n" + output);
+            }
+            return output;
+        } finally {
+            Files.delete(log);
         }
-        return output;
     }
 
     private static int freePort() throws IOException {

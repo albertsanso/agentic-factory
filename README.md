@@ -1129,7 +1129,7 @@ Delivered events are removed 30 days after their delivery, or after `ASF_OUTBOX_
    deploy/build.sh
    ```
 
-3. Give each process its own secrets, in `deploy/run/`. This writes `deploy/.env`, which names your user ID, the container socket and the directory of local repositories, and a random database password. Add `ASF_GITHUB_APP_KEY=/path/to/key.pem` if you use [pull requests](#pull-requests), and run it again after you change keys, users or that key:
+3. Give each process its own secrets, in `deploy/run/`. This writes `deploy/.env`, which names your user ID, the container socket and the directory of local repositories, and a random database password. Add `ASF_GITHUB_APP_KEY=/path/to/key.pem` if you use [pull requests](#pull-requests), and run it again after you change keys, users or that key. It needs the [socket of Podman](#the-container-socket) and stops without it:
 
    ```bash
    deploy/prepare.sh

@@ -18,6 +18,16 @@ source=${ASF_IDENTITIES_DIR:-.asf}
 [ -d "$source/keys" ] || fail "$source/keys is missing; run scripts/identities.sh init and add a user first"
 [ -f "$source/users.yaml" ] || fail "$source/users.yaml is missing; run scripts/identities.sh init first"
 
+# The socket that deploy/.env names, or will name. Without it, Compose makes a directory in its place, execution never
+# gets healthy and "up" waits for it without end.
+socket=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/podman/podman.sock
+if [ -f deploy/.env ]; then
+    configured=$(sed -n 's/^ASF_CONTAINER_SOCKET=//p' deploy/.env | tail -n 1)
+    socket=${configured:-$socket}
+fi
+[ -S "$socket" ] || fail "$socket is not a socket; start the one of Podman first: \
+systemctl --user enable --now podman.socket (if it is an empty directory, remove it before that)"
+
 run=deploy/run
 secrets=$run/secrets
 
@@ -66,8 +76,7 @@ if [ -n "${ASF_GITHUB_APP_KEY:-}" ] && ! grep -q '^ASF_GITHUB_APP_KEY_FILE=' "$r
 fi
 
 # The processes run as the user who owns the files, so that they can read keys that only that user may read.
-socket=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/podman/podman.sock
-socket_gid=$(stat -c %g "$socket" 2>/dev/null || id -g)
+socket_gid=$(stat -c %g "$socket")
 if [ ! -f deploy/.env ]; then
     cat > deploy/.env <<ENV
 ASF_UID=$(id -u)
