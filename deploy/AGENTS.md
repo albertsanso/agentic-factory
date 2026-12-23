@@ -13,6 +13,8 @@ How the factory is installed on a single host and upgraded there. Not a Maven mo
 
 ## Rules
 
+- `config/suites` is mounted into the control plane alone: it holds the hidden tests of agent evaluations (`SuiteFilesTest` checks it).
+
 - A process mounts only its own secrets and settings, and joins only the networks that it needs. Only execution gets the container socket; only the LLM gateway gets model credentials; only the control plane gets the database password, users and GitHub App key. `UpgradeIT` checks it.
 - Do not give a variable of a service the name of a Compose variable that the file reads (`ASF_REPOSITORIES_FILE` for the process, `ASF_HOST_REPOSITORIES_FILE` for the host): podman-compose interpolates from the service environment too.
 - No pod with Podman (`x-podman: in_pod: false`): a pod shares one network namespace and the networks would keep nothing apart.

@@ -7,6 +7,7 @@ import dev.asf.agentexecution.core.application.cancelruns.CancelRunsCommand;
 import dev.asf.agentexecution.core.application.findchanges.FindChangesQuery;
 import dev.asf.agentexecution.core.application.importchange.ImportChangeCommand;
 import dev.asf.agentexecution.core.application.requestrun.RequestRunCommand;
+import dev.asf.agentexecution.core.application.requesttrial.RequestTrialCommand;
 import dev.asf.agentexecution.core.domain.model.RunChanges;
 import dev.asf.agentexecution.core.domain.model.RunTask;
 import dev.asf.platform.kernel.RunId;
@@ -34,6 +35,19 @@ public class RunApiAdapter implements RunApi {
                 runId,
                 new RunTask(
                         task.workItemId(), task.stage(), task.agentRole(), task.repository(), task.instructions())));
+        if (!response.isSuccess()) {
+            throw new IllegalStateException(String.valueOf(response.getResponse()));
+        }
+    }
+
+    @Override
+    public void requestTrial(RunId runId, AgentTask task, String version, String baseCommit) {
+        var response = commands.push(new RequestTrialCommand(
+                runId,
+                new RunTask(
+                        task.workItemId(), task.stage(), task.agentRole(), task.repository(), task.instructions()),
+                version,
+                baseCommit));
         if (!response.isSuccess()) {
             throw new IllegalStateException(String.valueOf(response.getResponse()));
         }

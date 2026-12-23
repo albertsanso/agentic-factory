@@ -6,7 +6,7 @@ Vendor-neutral contract for one model call.
 
 - `LlmApi`, `CompletionRequest`, `Completion`, `Turn`
 - `ToolSpec`, `ToolCall`, `ToolOutput`
-- `LlmException`: carries whether a retry can help
+- `LlmException`: carries whether a retry can help, and whether the budget is used up (`budgetUsedUp`)
 
 ## Rules
 

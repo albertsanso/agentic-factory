@@ -10,6 +10,8 @@ import dev.asf.projectworkflow.api.Workflows;
 import dev.asf.projectworkflow.core.WorkflowCatalogue;
 import dev.asf.projectworkflow.core.application.publishworkflows.PublishWorkflowsCommand;
 import dev.asf.projectworkflow.core.domain.model.WorkKind;
+import dev.asf.quality.core.SuiteCatalogue;
+import dev.asf.quality.core.application.publishsuiteversions.PublishSuiteVersionsCommand;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Arrays;
@@ -79,10 +81,12 @@ class WorkflowConfiguration {
             CommandBus commands,
             ArtifactTypeDeclarations types,
             AgentDeclarations agents,
+            SuiteCatalogue suites,
             WorkflowCatalogue catalogue) {
         return () -> {
             publish(commands, new PublishArtifactTypesCommand(types.definitions()));
             publish(commands, new PublishAgentVersionsCommand(agents.definitions()));
+            publish(commands, new PublishSuiteVersionsCommand(suites.all()));
             publish(commands, new PublishWorkflowsCommand(catalogue.definitions()));
         };
     }

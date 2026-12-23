@@ -1,0 +1,5 @@
+repository: golden-tasks
+commit: 530e6bcf8ad38a9618f1ebc0c3e6ef4745a3336e
+instructions: |
+  Implement Meetings.firstSlot as README.md describes it.
+test: [java, HiddenTest.java]

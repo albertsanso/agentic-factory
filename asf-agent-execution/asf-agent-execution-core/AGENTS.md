@@ -4,10 +4,11 @@ The agent registry, and the `Run`, `ModelCall` and `ToolCall` aggregates with th
 
 ## Contents
 
-- Package `domain.model`: `AgentPin`, `AgentRule`, `AgentVersion`, `AgentVersionNumber`, `ChangePolicy`, `ContentDigest`, `EgressRequest`, `ModelCall`, `ModelUsage`, `Run`, `RunChanges`, `RunOutcome`, `RunStatus`, `RunTask`, `StageReport`, `ToolCall`, `ToolCallDecision`, `ToolCallOutcome`, `UsageLine` (entities and value objects)
+- Package `domain.model`: `AgentPin`, `AgentRelease` (aggregate: one release of a version of a role, numbered per role; records `AgentVersionReleasedEvent` when a person makes it), `AgentRule`, `AgentVersion`, `AgentVersionNumber`, `ChangePolicy`, `ContentDigest`, `EgressRequest`, `ModelCall`, `ModelUsage`, `Run`, `RunChanges`, `RunOutcome`, `RunStatus`, `RunTask`, `StageReport`, `ToolCall`, `ToolCallDecision`, `ToolCallOutcome`, `UsageLine` (entities and value objects)
 - `AgentCatalogue`: checks the definitions that the folders declare (`DeclaredAgent`) and says which version of a role is the highest; `InvalidAgentException` names the folder
 - `PublishAgentVersionsCommand`, `FindRunModelQuery`: further ways in, each in its own `application.<use case>` package
-- `AgentVersionRepository`, `AgentPinRepository`: outbound ports, in package `domain.port`
+- `AgentVersionRepository`, `AgentPinRepository`, `ReleasedVersions`: outbound ports, in package `domain.port`
+- `ReleaseAgentVersionCommand`, `FindAgentsQuery` (`AgentRoleStatus`), `FindAgentReleasesQuery` (`ReleaseRecord`): releasing versions and reading what is released
 - `Run`, `RunStatus`: aggregate root that owns the lifecycle of a run
 - `ModelCall`: aggregate root for one answered model call, with a `ModelUsage` per model that attempted it and the `Redaction`s (place and kind, once each) of its new turns
 - `ModelCallContent`: what a model call said (JSON bytes, attempt, position of its first turn, work item), or why it is missing; `ModelCall.content()` is null without one, and the event never holds it
@@ -19,7 +20,7 @@ The agent registry, and the `Run`, `ModelCall` and `ToolCall` aggregates with th
 - `RunStartedEvent`, `RunCompletedEvent`, `RunFailedEvent`, `DefectsFoundEvent`: recorded by `Run`; in package `domain.event`
 - `AttemptEndedEvent` (run, attempt): recorded by `Run` when a claim replaces an attempt, when a run ends (also failed, by `giveUp`) and when a claimed run is cancelled; none for a first claim or a queued run. It does not go to the outbox and has no published form: the persistence adapter stores it as a pending removal of a sandbox
 - `SandboxRemovalRepository`: outbound port, in package `domain.port`; `takeDue` takes the next due removal and moves it 30 seconds ahead, `removed` notes a successful one (`PendingRemoval` is its value). `RemoveSandboxesCommand` and its handler take due removals one at a time and stop at the first failure
-- `RequestRunCommand`, `ClaimRunCommand`, `FailExhaustedRunsCommand`, `RenewLeaseCommand`, `OpenWorkspaceCommand`, `FinishRunCommand`, `CancelRunsCommand`, `FindTokenGrantQuery`, `FindChangesQuery`, `ImportChangeCommand`, `RecordModelCallCommand`, `FindUsageQuery`, `FindRunCostQuery`, `FindWorkItemCostQuery`, `FindStageResultsQuery`, `AdmitToolCallCommand`, `FinishToolCallCommand`, `RecordEgressCommand`, `SweepToolCallsCommand`: the way in, each with its handler; each pair in its own `application.<use case>` package
+- `RequestTrialCommand`, `RequestRunCommand`, `ClaimRunCommand`, `FailExhaustedRunsCommand`, `RenewLeaseCommand`, `OpenWorkspaceCommand`, `FinishRunCommand`, `CancelRunsCommand`, `FindTokenGrantQuery`, `FindChangesQuery`, `ImportChangeCommand`, `RecordModelCallCommand`, `FindUsageQuery`, `FindRunCostQuery`, `FindWorkItemCostQuery`, `FindStageResultsQuery`, `AdmitToolCallCommand`, `FinishToolCallCommand`, `RecordEgressCommand`, `SweepToolCallsCommand`: the way in, each with its handler; each pair in its own `application.<use case>` package
 - `RunTask`, `RunOutcome`, `RunChanges`, `StageReport`, `RunClaim`, `TokenGrant`, `UsageReport`, `Cost`, `RunCostReport`, `StageResultsReport`, `RiskClaim`, `ToolCallAdmission`: values they carry
 - `EgressRequestRepository`: outbound port that stores requests that left a sandbox, ignoring a repeated run, attempt and sequence; `RecordEgressCommand` stores them with or without a tool call (the REST adapter pushes it after a tool call finished)
 - `SandboxCleaner`: before it destroys a sandbox, `destroy` stores the requests that its proxy still holds (`drainEgress`, also called by `FinishRunCommandHandler` before the changes are collected; a failed read is logged and blocks nothing). It destroys sandboxes that no claim needs, notes a successful removal with `SandboxRemovalRepository`, and says in its log that a failed one is tried again; `destroy` tells whether it worked and never throws
@@ -35,7 +36,7 @@ The agent registry, and the `Run`, `ModelCall` and `ToolCall` aggregates with th
 
 ## Rules
 
-- Does not depend on `asf-agent-execution-api`; adapters translate. It uses `asf-knowledge-api` (`ArtifactStore`, `ArtifactTypes`) for what runs produce.
+- Does not depend on `asf-agent-execution-api`; adapters translate. It uses `asf-knowledge-api` (`ArtifactStore`, `ArtifactTypes`) for what runs produce, and `asf-quality-api` to ask before a release.
 - A report and a change set are artifacts: `FinishRunCommandHandler` stores them (`RunArtifacts`) before it ends the run, with an ID that follows from run, attempt and type, so a repeated report stores nothing twice. A report that the store rejects fails the run with the schema error as its reason and stores no change set. `ImportChangeCommandHandler` stores an imported change as a change set of the stage `delivery`, without a run. A change set is written as `change-set@2.0.0` (the content is the patch, `baseCommit` and `threeWay` are attributes); `ArtifactContents` also reads `1.0.0`, JSON that earlier releases stored. A `Run` holds no changes.
 - `StageReports` is the one reader of artifacts: `FindStageResultsQuery` (the latest report of each stage), `FindChangesQuery` and `FindTokenGrantQuery` (only the reference) use it, and `ClaimRunCommandHandler` hands the run every report of earlier rounds (`history`) with the schema of the type its agent version produces. Nothing here reads `run.output`.
 - `FindStartingChangeQuery` serves a change set only to the holder of the live token of that attempt of that run.
@@ -46,7 +47,11 @@ The agent registry, and the `Run`, `ModelCall` and `ToolCall` aggregates with th
 - An agent version may set `context.tokens` (1,000 to 50,000), the limit of the context pack of its runs; without it `contextTokens` is 0 and they get none.
 - A published version never changes: publishing a version whose content hash differs fails, and nothing of that publication is stored. One invalid definition publishes none.
 - Definitions are checked against `ToolCatalogue` of `asf-tool-gateway-api`, and their model against the priced models that the runtime passes in: a model without a price would count as free against every budget.
-- A work item keeps one version per role: the first `RequestRun` of the role pins the highest version of the catalogue, that is of the folders, in the transaction that creates the run; later runs take the pin, also when its folder is gone.
+- A work item keeps one version per role: the first `RequestRun` of the role pins the released version of the role in the transaction that creates the run; later runs take the pin, also when its folder is gone.
+- Releases are only added; the highest `sequence` of a role is its released version, and `ReleasedVersions.add` refuses a second release with the same sequence. Publication releases the highest version of a role that has no release, with no person and no event. A version that was never released must pass its evaluation if its role has a suite (`AgentEvaluations` of `asf-quality-api`), and otherwise needs a reason.
+- A new version whose `changes` differs from that of the released version of its role is not published: which roles keep their changes belongs to the role.
+- A trial is a run without a work item: its task names the trial instead. It starts from an imported change with the commit and an empty patch, and ends with `TrialEndedEvent` alone, so that no workflow reacts. Cancelling it ends it without an event.
+- A failed run says whose failure it is (`FailureCause`): `AGENT` for a report that breaks its schema or a change that is refused, and what the worker reports; `FACTORY` for exhausted leases.
 - State changes go through `Run` methods. What a claim asks for is guarded by `Run.isHeldBy` (attempt and status `RUNNING`): keep that guard.
 - Only the hash of a token is stored.
 - Admitting a tool call counts every stored call of the attempt, denied ones too. A repeat of a call ID is answered from the first call and neither counted nor stored: `Replay` if it finished with a result, the same denial if it was denied, `Unknown` otherwise. A call without a call ID is never replayed.
@@ -65,7 +70,7 @@ The agent registry, and the `Run`, `ModelCall` and `ToolCall` aggregates with th
 
 ## Dependencies
 
-- Uses: `asf-platform-kernel`, `asf-knowledge-api`, `asf-work-management-api`, `asf-execution-api`, `asf-tool-gateway-api`, `commons-core`, `jackson-databind`
+- Uses: `asf-platform-kernel`, `asf-knowledge-api`, `asf-quality-api`, `asf-work-management-api`, `asf-execution-api`, `asf-tool-gateway-api`, `commons-core`, `jackson-databind`
 - Used by: `asf-agent-execution-adapter-api`, `asf-agent-execution-persistence`, `asf-agent-execution-rest-api`
 
 ## Tests

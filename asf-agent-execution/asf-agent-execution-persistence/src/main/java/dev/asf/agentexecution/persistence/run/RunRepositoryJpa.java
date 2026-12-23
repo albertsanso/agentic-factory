@@ -4,13 +4,16 @@ import dev.asf.agentexecution.api.DefectsFound;
 import dev.asf.agentexecution.api.RunCompleted;
 import dev.asf.agentexecution.api.RunFailed;
 import dev.asf.agentexecution.api.RunStarted;
+import dev.asf.agentexecution.api.FailureCause;
 import dev.asf.agentexecution.api.TranscriptRead;
+import dev.asf.agentexecution.api.TrialEnded;
 import dev.asf.agentexecution.core.domain.event.AttemptEndedEvent;
 import dev.asf.agentexecution.core.domain.event.DefectsFoundEvent;
 import dev.asf.agentexecution.core.domain.event.RunCompletedEvent;
 import dev.asf.agentexecution.core.domain.event.RunFailedEvent;
 import dev.asf.agentexecution.core.domain.event.RunStartedEvent;
 import dev.asf.agentexecution.core.domain.event.TranscriptReadEvent;
+import dev.asf.agentexecution.core.domain.event.TrialEndedEvent;
 import dev.asf.agentexecution.core.domain.model.RiskClaim;
 import dev.asf.agentexecution.core.domain.model.Run;
 import dev.asf.agentexecution.core.domain.model.RunStatus;
@@ -61,7 +64,8 @@ public class RunRepositoryJpa implements RunRepository {
                 run.agentVersion().toString(),
                 task.repository(),
                 task.instructions(),
-                run.status().name());
+                run.status().name(),
+                run.trial());
     }
 
     @Override
@@ -140,6 +144,13 @@ public class RunRepositoryJpa implements RunRepository {
                     e.runId(), e.workItemId(), e.stage(), e.reason(), e.agentRole(), e.attempts());
             case DefectsFoundEvent e -> new DefectsFound(
                     e.runId(), e.workItemId(), e.stage(), e.findings(), e.agentRole(), e.attempts());
+            case TrialEndedEvent e -> new TrialEnded(
+                    e.runId(),
+                    e.trialId(),
+                    e.outcome(),
+                    e.cause() == null ? null : FailureCause.valueOf(e.cause().name()),
+                    e.attempts(),
+                    e.duration().toMillis());
             default -> throw new IllegalStateException("No published form of " + event.getClass());
         };
     }

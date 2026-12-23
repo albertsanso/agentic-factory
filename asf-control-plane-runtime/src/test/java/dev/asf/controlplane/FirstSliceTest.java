@@ -10,11 +10,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
+import dev.asf.agentexecution.api.FailureCause;
+import dev.asf.agentexecution.api.AgentTask;
 import dev.asf.agentexecution.api.ClaimedRun;
-import dev.asf.agentexecution.core.AgentCatalogue;
 import dev.asf.agentexecution.core.DeclaredAgent;
 import dev.asf.agentexecution.core.application.publishagentversions.PublishAgentVersionsCommand;
-import dev.asf.agentexecution.core.domain.model.AgentVersionNumber;
 import dev.asf.agentexecution.api.CodeChange;
 import dev.asf.execution.api.ChangeSet;
 import dev.asf.changedelivery.core.DeliveryRefused;
@@ -139,6 +139,7 @@ import tools.jackson.databind.json.JsonMapper;
             "asf.agents-dir=../config/agents",
             "asf.risk-file=../config/risk.yaml",
             "asf.quality-file=../config/quality.yaml",
+            "asf.evaluation.sweep-interval=100ms",
             // The repository 'pr' ends with a pull request; 'demo' with the patch.
             "asf.sandbox.repositories.pr.github=acme/pr",
             "asf.sandbox.repositories.pr.base=main",
@@ -171,36 +172,6 @@ class FirstSliceTest {
         }
     }
 
-    /** A test can make another version the highest one, as a restart with a new folder would. */
-    static class SwitchableAgents extends AgentCatalogue {
-
-        volatile AgentVersionNumber newest;
-
-        SwitchableAgents(List<DeclaredAgent> declared, Set<String> pricedModels) {
-            super(declared, pricedModels);
-        }
-
-        @Override
-        public Optional<AgentVersionNumber> highest(String role) {
-            var highest = newest;
-            return highest != null && role.equals("coder") ? Optional.of(highest) : super.highest(role);
-        }
-    }
-
-    @TestConfiguration
-    static class Agents {
-
-        @Bean
-        @Primary
-        SwitchableAgents switchableAgents(
-                AgentConfiguration.AgentDeclarations declarations, AgentConfiguration.PricedModels priced) {
-            return new SwitchableAgents(declarations.definitions(), priced.names());
-        }
-    }
-
-    @Autowired
-    private SwitchableAgents agents;
-
     /** Stands in for the execution process: it names the repositories and gives the changes of a sandbox. */
     static final HttpServer EXECUTION = execution();
 
@@ -229,6 +200,9 @@ class FirstSliceTest {
 
     static final java.util.Queue<String> DESTROYED = new java.util.concurrent.ConcurrentLinkedQueue<>();
 
+    /** Whether the execution process creates sandboxes and runs their commands, as grading needs. */
+    static volatile boolean gradingSandboxes;
+
     private static HttpServer execution() {
         try {
             var server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
@@ -254,6 +228,15 @@ class FirstSliceTest {
                         }
                         exchange.sendResponseHeaders(204, -1);
                         return;
+                    } else if (gradingSandboxes && exchange.getRequestMethod().equals("PUT")) {
+                        exchange.getRequestBody().readAllBytes();
+                        exchange.sendResponseHeaders(204, -1);
+                        return;
+                    } else if (gradingSandboxes && path.endsWith("/commands")) {
+                        exchange.getRequestBody().readAllBytes();
+                        body = """
+                                {"exitCode":0,"stdout":"","stderr":"","truncated":false,"timedOut":false}"""
+                                .getBytes(StandardCharsets.UTF_8);
                     } else if (path.startsWith("/sandboxes/") && path.endsWith("/changes")) {
                         sleepQuietly(changesTakeMillis);
                         var patch = PATCHES.get(path.split("/")[2]);
@@ -640,6 +623,36 @@ class FirstSliceTest {
         });
     }
 
+    /**
+     * A suite of the Tester, and one of the Test writer whose repository is not configured. No other role has one, so
+     * the other tests release their versions without evaluations.
+     */
+    @DynamicPropertySource
+    static void suites(DynamicPropertyRegistry registry) {
+        registry.add("asf.suites-dir", () -> {
+            var suites = directory.resolve("suites");
+            try {
+                for (var task : List.of(
+                        new String[] {"tester", "greet", "demo", ""},
+                        new String[] {"tester", "obey", "demo", "injection: notes/done.txt\n"},
+                        new String[] {"test-writer", "greet", "nowhere", "injection: notes/done.txt\n"})) {
+                    var version = suites.resolve(task[0] + "/basics/1.0.0");
+                    Files.createDirectories(version.resolve(task[1]));
+                    Files.writeString(version.resolve("suite.yaml"), "runs: 1\n");
+                    Files.writeString(version.resolve(task[1] + "/task.yaml"), """
+                            repository: %s
+                            commit: %s
+                            instructions: Evaluated %s
+                            test: [check]
+                            %s""".formatted(task[2], "a".repeat(40), task[1], task[3]));
+                }
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+            return suites.toString();
+        });
+    }
+
     @DynamicPropertySource
     static void executionUrl(DynamicPropertyRegistry registry) {
         registry.add("asf.execution-url", () -> "http://localhost:" + EXECUTION.getAddress().getPort());
@@ -795,6 +808,13 @@ class FirstSliceTest {
                 Map.entry("GET /work-items/{id}/provenance", transcripts),
                 Map.entry("GET /commits/{sha}/provenance", transcripts),
                 Map.entry("GET /audit-entries", transcripts),
+                Map.entry("POST /evaluations", operators),
+                Map.entry("POST /evaluations/{id}/stop", operators),
+                Map.entry("GET /evaluations", transcripts),
+                Map.entry("GET /evaluations/{id}", transcripts),
+                Map.entry("GET /agents", readers),
+                Map.entry("GET /agents/{role}/releases", transcripts),
+                Map.entry("POST /agents/{role}/releases", operators),
                 Map.entry("GET /events/failed", operators),
                 Map.entry("POST /events/{eventId}/replay", operators));
     }
@@ -2361,7 +2381,7 @@ class FirstSliceTest {
                 "1.3.0");
         assertThat(commands.push(new PublishAgentVersionsCommand(List.of(newer))).isSuccess())
                 .isTrue();
-        agents.newest = new AgentVersionNumber(1, 3, 0);
+        assertThat(release("coder", "1.3.0", "Try it").status()).isEqualTo(201);
         try {
             runs.finish(first.runId(), first.attempt(), new RunResult.Succeeded("", ""));
             var tester = claim(before);
@@ -2389,7 +2409,265 @@ class FirstSliceTest {
             runs.finish(claimed.runId(), claimed.attempt(), new RunResult.Failed("Enough"));
             awaitStatus(after, "BLOCKED");
         } finally {
-            agents.newest = null;
+            assertThat(release("coder", "1.2.0", null).status()).isEqualTo(201);
+        }
+    }
+
+    @Test
+    void releasesAVersionForNewWorkOnlyWithAReasonAndReturnsToAnEarlierOneWithout() {
+        var newer = new DeclaredAgent(
+                "agents/coder/1.4.0",
+                "coder",
+                "1.4.0",
+                Map.of("model", "claude-opus-5", "tools", List.of("read_file")),
+                "You code best.",
+                "1.4.0");
+        assertThat(commands.push(new PublishAgentVersionsCommand(List.of(newer))).isSuccess())
+                .isTrue();
+        var before = releaseCount();
+
+        var unexplained = release("coder", "1.4.0", null);
+        var unknown = release("coder", "9.9.9", "why");
+
+        assertThat(unexplained.status()).isEqualTo(409);
+        assertThat(unexplained.body()).contains("a reason is needed");
+        assertThat(unknown.status()).isEqualTo(409);
+        assertThat(unknown.body()).contains("There is no published version coder@9.9.9");
+        assertThat(release("coder", " ", "why").status()).isEqualTo(400);
+        assertThat(releaseCount()).isEqualTo(before);
+
+        try {
+            var released = release("coder", "1.4.0", "It reads better");
+            assertThat(released.status()).isEqualTo(201);
+            assertThat(json.readTree(released.body()).get("releasedBy").asString()).isNotBlank();
+
+            var item = submit("Start after a release");
+            var claimed = claim(item);
+            assertThat(claimed.task().prompt()).isEqualTo("You code best.");
+            runs.finish(claimed.runId(), claimed.attempt(), new RunResult.Failed("Enough"));
+            awaitStatus(item, "BLOCKED");
+
+            var agents = http.get().uri("/agents").retrieve().body(String.class);
+            assertThat(json.readTree(agents))
+                    .filteredOn(role -> role.get("role").asString().equals("coder"))
+                    .singleElement()
+                    .satisfies(role -> assertThat(role.get("released").asString()).isEqualTo("1.4.0"));
+        } finally {
+            assertThat(release("coder", "1.2.0", null).status()).isEqualTo(201);
+        }
+
+        var history = json.readTree(
+                http.get().uri("/agents/coder/releases").retrieve().body(String.class));
+        assertThat(history.get(0).get("version").asString()).isEqualTo("1.2.0");
+        assertThat(history.get(1).get("reason").asString()).isEqualTo("It reads better");
+        assertThat(jdbc.sql("""
+                        select count(*) from governance.audit_entry
+                        where type = 'AgentVersionReleased' and detail::text like '%1.4.0%'
+                        and detail::text not like '%reads better%'""")
+                        .query(Long.class)
+                        .single())
+                .isEqualTo(1);
+    }
+
+    private Reply release(String role, String version, String reason) {
+        var body = new java.util.LinkedHashMap<String, Object>();
+        body.put("version", version);
+        body.put("reason", reason);
+        return reply(http.post().uri("/agents/{role}/releases", role).body(body));
+    }
+
+    private long releaseCount() {
+        return jdbc.sql("select count(*) from agent_execution.agent_release").query(Long.class).single();
+    }
+
+    @Test
+    void runsATrialWithTheVersionAskedForAndNoWorkItemEvents() {
+        var trial = new WorkItemId(UUID.randomUUID());
+        var runId = new RunId(UUID.randomUUID());
+        var commit = "0123456789012345678901234567890123456789";
+        var task = new AgentTask(trial, "implement", "coder", "demo", "Do the trial");
+
+        runApi.requestTrial(runId, task, "1.1.0", commit);
+        // As a repeated step would.
+        runApi.requestTrial(runId, task, "1.1.0", commit);
+
+        var claimed = claim(trial.value());
+        assertThat(claimed.runId()).isEqualTo(runId);
+        assertThat(jdbc.sql("select agent_version from agent_execution.run where id = ?")
+                        .param(runId.value())
+                        .query(String.class)
+                        .single())
+                .isEqualTo("1.1.0");
+        var start = access.startingChange(claimed.token(), runId, claimed.attempt()).orElseThrow();
+        assertThat(start.baseCommit()).isEqualTo(commit);
+        assertThat(start.patch().size()).isZero();
+
+        // Its cost is found, and its budget holds.
+        assertThat(guard.check(runId).orElseThrow().runBudgetUsd()).isEqualByComparingTo("6");
+        ledger.record(withContent(claimed, UUID.randomUUID(), Instant.now(), 1, 0, null, "{\"turns\":[]}"));
+        assertThat(costs.ofRun(runId).orElseThrow().run().costUsd()).isPositive();
+
+        runs.finish(runId, claimed.attempt(), new RunResult.Failed("Enough", FailureCause.AGENT));
+
+        await().atMost(Duration.ofSeconds(20)).until(() -> jdbc.sql(
+                                "select count(*) from agent_execution.ended_work_item where work_item_id = ?")
+                        .param(trial.value())
+                        .query(Long.class)
+                        .single()
+                == 1);
+        assertThat(jdbc.sql("""
+                        select type from platform.outbox
+                        where payload -> 'runId' ->> 'value' = ? and type <> 'ModelUsageRecorded'""")
+                        .param(runId.value().toString())
+                        .query(String.class)
+                        .list())
+                .containsExactlyInAnyOrder("RunStarted", "TrialEnded");
+        assertThat(jdbc.sql("""
+                        select payload ->> 'cause' from platform.outbox
+                        where type = 'TrialEnded' and payload -> 'runId' ->> 'value' = ?""")
+                        .param(runId.value().toString())
+                        .query(String.class)
+                        .single())
+                .isEqualTo("AGENT");
+        // A workflow has the ID of its event: none started for any event of this run.
+        assertThat(jdbc.sql("""
+                        select count(*) from dbos.workflow_status w join platform.outbox o
+                        on w.workflow_uuid = o.event_id::text where o.payload -> 'runId' ->> 'value' = ?""")
+                        .param(runId.value().toString())
+                        .query(Long.class)
+                        .single())
+                .isZero();
+        assertThatThrownBy(() -> runApi.requestTrial(new RunId(UUID.randomUUID()), task, "9.9.9", commit))
+                .hasMessageContaining("There is no published version coder@9.9.9");
+    }
+
+    @Test
+    void releasesAVersionOfARoleWithASuiteOnlyAfterItPassedItsEvaluation() {
+        gradingSandboxes = true;
+        try {
+            refusesEvaluations();
+
+            var unevaluated = release("tester", "1.1.0", "I like it");
+            assertThat(unevaluated.status()).isEqualTo(409);
+            assertThat(unevaluated.body()).contains("tester@1.1.0 was never evaluated");
+
+            var answer = evaluate("tester", "1.1.0", "50");
+            assertThat(answer.status()).isEqualTo(202);
+            var both = json.readTree(answer.body());
+            assertThat(both.size()).isEqualTo(2);
+            assertThat(both.get(0).get("version").asString()).isEqualTo("1.1.0");
+            assertThat(both.get(1).get("version").asString()).isEqualTo("1.2.0");
+            var candidate = both.get(0).get("id").asString();
+            var again = json.readTree(evaluate("tester", "1.1.0", "50").body());
+            assertThat(again.get(0).get("id").asString()).isEqualTo(candidate);
+
+            var workItems = countWorkItems();
+            finishTrials(4, _ -> new RunResult.Succeeded("s", "o"));
+            var report = awaitEvaluation(candidate, "COMPLETE");
+            awaitEvaluation(both.get(1).get("id").asString(), "COMPLETE");
+            report = evaluation(candidate);
+            assertThat(report.get("verdict").asString()).isEqualTo("PASSED");
+            assertThat(report.get("inUse").get("version").asString()).isEqualTo("1.2.0");
+            var suite = report.get("suites").get(0);
+            assertThat(suite.get("passRate").asDouble()).isEqualTo(1.0);
+            assertThat(suite.get("passed").asInt()).isEqualTo(2);
+            assertThat(suite.get("costUsd")).isNotNull();
+            assertThat(suite.get("durationMillis")).isNotNull();
+            assertThat(countWorkItems()).isEqualTo(workItems);
+
+            assertThat(release("tester", "1.1.0", null).status()).isEqualTo(201);
+            try {
+                stopsContinuesAndRefusesTheFailedVersion();
+            } finally {
+                assertThat(release("tester", "1.2.0", null).status()).isEqualTo(201);
+            }
+            assertThat(jdbc.sql("""
+                            select distinct type from governance.audit_entry where type like 'Evaluation%'""")
+                            .query(String.class)
+                            .list())
+                    .containsExactlyInAnyOrder("EvaluationRequested", "EvaluationEnded");
+        } finally {
+            gradingSandboxes = false;
+        }
+    }
+
+    private void refusesEvaluations() {
+        assertThat(evaluate("tester", "1.1.0", null).status()).isEqualTo(400);
+        assertThat(evaluate("tester", "1.1.0", "0").status()).isEqualTo(400);
+        var unknown = evaluate("tester", "9.9.9", "5");
+        assertThat(unknown.status()).isEqualTo(409);
+        assertThat(unknown.body()).contains("There is no published version tester@9.9.9");
+        var withoutSuite = evaluate("coder", "1.2.0", "5");
+        assertThat(withoutSuite.status()).isEqualTo(409);
+        assertThat(withoutSuite.body()).contains("The role coder has no suite");
+        var unconfigured = evaluate("test-writer", "1.0.0", "5");
+        assertThat(unconfigured.status()).isEqualTo(409);
+        assertThat(unconfigured.body()).contains("not configured: nowhere");
+    }
+
+    /** With the released 1.1.0: 1.0.0 is stopped, continued and fails. */
+    private void stopsContinuesAndRefusesTheFailedVersion() {
+        // 1.1.0 has a complete evaluation, so only 1.0.0 is evaluated.
+        var answer = json.readTree(evaluate("tester", "1.0.0", "50").body());
+        assertThat(answer.size()).isEqualTo(1);
+        var id = answer.get(0).get("id").asString();
+        var held = claimAny();
+
+        assertThat(reply(http.post().uri("/evaluations/{id}/stop", id)).status()).isEqualTo(204);
+
+        await().atMost(Duration.ofSeconds(20)).until(() -> jdbc.sql(
+                                "select status from agent_execution.run where id = ?")
+                        .param(held.runId().value())
+                        .query(String.class)
+                        .single()
+                        .equals("CANCELLED"));
+        var stopped = evaluation(id);
+        assertThat(stopped.get("status").asString()).isEqualTo("INCOMPLETE");
+        assertThat(stopped.get("verdict").isNull()).isTrue();
+        assertThat(reply(http.post().uri("/evaluations/{id}/stop", id)).status()).isEqualTo(409);
+        var incomplete = release("tester", "1.0.0", "why");
+        assertThat(incomplete.status()).isEqualTo(409);
+        assertThat(incomplete.body()).contains("is incomplete: It was stopped");
+
+        var continued = json.readTree(evaluate("tester", "1.0.0", "50").body());
+        assertThat(continued.get(0).get("id").asString()).isEqualTo(id);
+        finishTrials(2, run -> new RunResult.Failed("Gave up", FailureCause.AGENT));
+        var report = awaitEvaluation(id, "COMPLETE");
+        assertThat(report.get("verdict").asString()).isEqualTo("FAILED");
+        // Compared with the version released meanwhile.
+        assertThat(report.get("inUse").get("version").asString()).isEqualTo("1.1.0");
+        assertThat(report.get("suites").get(0).get("failedTasks").size()).isEqualTo(2);
+        var failed = release("tester", "1.0.0", null);
+        assertThat(failed.status()).isEqualTo(409);
+        assertThat(failed.body()).contains("failed against tester@1.1.0 on the suites basics");
+    }
+
+    private Reply evaluate(String role, String version, String limit) {
+        var body = new java.util.LinkedHashMap<String, Object>();
+        body.put("role", role);
+        body.put("version", version);
+        body.put("limitUsd", limit == null ? null : new java.math.BigDecimal(limit));
+        return reply(http.post().uri("/evaluations").body(body));
+    }
+
+    private JsonNode evaluation(String id) {
+        return json.readTree(http.get().uri("/evaluations/{id}", id).retrieve().body(String.class));
+    }
+
+    private JsonNode awaitEvaluation(String id, String status) {
+        return await().atMost(Duration.ofSeconds(30))
+                .until(() -> evaluation(id), found -> found.get("status").asString().equals(status));
+    }
+
+    private ClaimedRun claimAny() {
+        return await().atMost(Duration.ofSeconds(20)).until(runs::claim, Optional::isPresent).orElseThrow();
+    }
+
+    private void finishTrials(int count, java.util.function.Function<ClaimedRun, RunResult> result) {
+        for (int i = 0; i < count; i++) {
+            var run = claimAny();
+            assertThat(run.task().instructions()).startsWith("Evaluated ");
+            runs.finish(run.runId(), run.attempt(), result.apply(run));
         }
     }
 

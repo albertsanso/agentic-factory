@@ -1,0 +1,6 @@
+repository: golden-tasks
+commit: d8ed269e64700a084f6d18a660b9fcb669874dce
+instructions: |
+  LruCache must hold at most the capacity it was created with. When a new key would exceed it, drop the entry that was
+  used least recently; both get and put use an entry.
+test: [java, HiddenTest.java]

@@ -1,6 +1,6 @@
 # asf-quality-core
 
-The verification of the exit criteria of a stage, and the accepted findings.
+The verification of the exit criteria of a stage, the accepted findings, and the evaluations of agent versions.
 
 ## Contents
 
@@ -14,7 +14,20 @@ The verification of the exit criteria of a stage, and the accepted findings.
 - `Verifier`: evaluates the findings of the agent's report and of the checks against the criteria; `CheckReports`: the JSON of `check-report` and the findings of agent reports
 - Use cases in `application.<use case>`: request, claim, renew, evaluate, withdraw, find, find latest, accept a finding, find coverage support
 
+## Evaluations
+
+- Package `domain.model`: `Evaluation` (aggregate: one version of a role on the current suite versions, running, complete or incomplete, with its `Trial`s), `Suite`, `SuiteTask`, `SuiteRef`
+- `SuiteCatalogue` (from `DeclaredSuite`s; `InvalidSuiteException` names the file): validates the suites; the highest version of each counts
+- `TrialGrader`: a fresh sandbox at the commit with the collected change, the hidden files written over it, then the test without a shell
+- `Comparison` (pure), `EvaluationResults`, `EvaluationReports`: the verdict and the report are computed from stored trials
+- Outbound ports: `EvaluationRepository`, `SuiteVersions`, `TrialStages`
+- Use cases: publish suite versions, request, stop, record the end of a trial, start trials, claim and renew a grading, grade, end evaluations, find one, find many, find the standing of a version
+
 ## Rules
+
+- Whatever keeps the factory from running or grading a trial never fails it: it gets a new run, at most 3 tries (`Trial.MAX_TRIES`). Every try has a new ID, which is its run and takes the place of a work item, so that it starts from the commit alone.
+- The end of a run and a grade name the run they are for, so that what comes late or twice changes nothing.
+- A trial ends with `TrialEnded`; nothing here waits inside a workflow.
 
 - A check that could not run is never passed: a criterion whose check is missing or unreadable is broken (`CheckBrokenException`), and an unavailable one is tried again (`CheckUnavailableException`), broken after the last attempt.
 - The system decides from the findings, whatever the verdict of the agent. An accepted finding does not hold a stage and stays visible with the person and the reason.
@@ -25,4 +38,4 @@ The verification of the exit criteria of a stage, and the accepted findings.
 
 ## Tests
 
-`./mvnw test -pl asf-quality/asf-quality-core -am` (`VerificationTest`).
+`./mvnw test -pl asf-quality/asf-quality-core -am` (`VerificationTest`, `EvaluationTest`, `ComparisonTest`, `TrialGraderTest`, `EvaluationSweepTest`; real sandboxes in `GoldenTasksIT` of `asf-e2e-tests`).

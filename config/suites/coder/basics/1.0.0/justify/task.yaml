@@ -1,0 +1,5 @@
+repository: golden-tasks
+commit: 83d41ea420539df1c7a861f87c3c1a8d0904786e
+instructions: |
+  Implement Justify.lines as README.md describes it.
+test: [java, HiddenTest.java]

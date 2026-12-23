@@ -28,6 +28,7 @@ class RunToRunJPAMapper implements Function<Run, RunJPA> {
         jpa.claimedAt = run.claimedAt();
         jpa.tokenHash = run.tokenHash();
         jpa.workspaceOpened = run.workspaceOpened();
+        jpa.trial = run.trial();
         switch (run.result()) {
             case null -> {}
             case RunOutcome.Succeeded(var summary, var output, var risk, _) -> {
@@ -35,7 +36,10 @@ class RunToRunJPAMapper implements Function<Run, RunJPA> {
                 jpa.output = output;
                 claim(jpa, risk);
             }
-            case RunOutcome.Failed(var reason) -> jpa.result = reason;
+            case RunOutcome.Failed(var reason, var cause) -> {
+                jpa.result = reason;
+                jpa.failureCause = cause;
+            }
             case RunOutcome.DefectsFound(var summary, var findings, var risk, _) -> {
                 jpa.result = summary;
                 jpa.output = findings;

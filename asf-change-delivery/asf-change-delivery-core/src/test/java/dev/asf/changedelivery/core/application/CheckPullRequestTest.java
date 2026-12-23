@@ -597,6 +597,11 @@ class CheckPullRequestTest {
     private final class Runs implements RunApi {
 
         @Override
+        public void requestTrial(RunId runId, AgentTask task, String version, String baseCommit) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
         public void request(RunId runId, AgentTask task) {
             throw new UnsupportedOperationException();
         }

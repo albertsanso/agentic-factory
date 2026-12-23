@@ -18,7 +18,16 @@ public sealed interface RunOutcome {
         }
     }
 
-    record Failed(String reason) implements RunOutcome {}
+    record Failed(String reason, FailureCause cause) implements RunOutcome {
+
+        public Failed {
+            cause = cause == null ? FailureCause.FACTORY : cause;
+        }
+
+        public Failed(String reason) {
+            this(reason, FailureCause.FACTORY);
+        }
+    }
 
     /** The agent did its job and the work it checked is wrong: {@code findings} says where. */
     record DefectsFound(String summary, String findings, RiskClaim risk, String report) implements RunOutcome {

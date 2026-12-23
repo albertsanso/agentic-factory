@@ -2,6 +2,8 @@ package dev.asf.controlplane;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.asf.agentexecution.api.FailureCause;
+import dev.asf.agentexecution.api.RunResult;
 import dev.asf.governance.api.GateDecided;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
@@ -46,6 +48,12 @@ class OlderReleasesTest {
         var decided = new GateDecided(gate, workItem, "test", run, false, "bob", "No", Instant.now());
         assertThat(json.readValue(json.writeValueAsString(decided), DecidedBefore.class))
                 .isEqualTo(new DecidedBefore(gate, workItem, "test", run, false, "bob", "No"));
+    }
+
+    @Test
+    void aFailureWithoutACauseIsThatOfTheFactory() {
+        assertThat(json.readValue("{\"reason\":\"It broke\"}", RunResult.Failed.class))
+                .isEqualTo(new RunResult.Failed("It broke", FailureCause.FACTORY));
     }
 
     /** The events as the release before recorded and read them. */

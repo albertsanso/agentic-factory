@@ -1,13 +1,14 @@
 # asf-quality-api
 
-Contract of verifications.
+Contract of verifications and evaluations.
 
 ## Contents
 
 - `VerificationApi` (request, withdraw) with `Criteria`, for the orchestrator
 - `VerificationRecords`: the findings of the latest verification of each stage (`VerificationRecord`, `FindingRecord`, `CriterionRecord`), for governance and change delivery
 - `CoverageSupport`: whether the coverage of a repository can be measured, for work management
-- `StageVerified` (with `Verdict`), `FindingAccepted`: published events
+- `AgentEvaluations`: how a version stands against the released one, for agent execution
+- `StageVerified` (with `Verdict`), `FindingAccepted`, `EvaluationRequested`, `EvaluationEnded`: published events
 
 ## Rules
 

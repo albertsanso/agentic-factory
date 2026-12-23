@@ -6,6 +6,7 @@ import dev.asf.agentexecution.core.SandboxCleaner;
 import dev.asf.agentexecution.core.domain.model.AgentVersion;
 import dev.asf.agentexecution.core.domain.model.AttemptOutcome;
 import dev.asf.agentexecution.core.domain.model.ChangePolicy;
+import dev.asf.agentexecution.core.domain.model.FailureCause;
 import dev.asf.agentexecution.core.domain.model.Run;
 import dev.asf.agentexecution.core.domain.model.RunChanges;
 import dev.asf.agentexecution.core.domain.model.RunOutcome;
@@ -118,7 +119,7 @@ public class FinishRunCommandHandler extends DomainCommandHandler<FinishRunComma
                 if (e.reason() != Reason.REJECTED) {
                     throw e;
                 }
-                outcome = new RunOutcome.Failed(e.getMessage());
+                outcome = new RunOutcome.Failed(e.getMessage(), FailureCause.AGENT);
             }
         }
         var checked = withStoredReport(held, attempt, outcome);
@@ -152,7 +153,7 @@ public class FinishRunCommandHandler extends DomainCommandHandler<FinishRunComma
         var produces = version(run).produces();
         var problem = ArtifactContents.findingsProblem(report);
         if (problem.isPresent()) {
-            return new RunOutcome.Failed(problem.get());
+            return new RunOutcome.Failed(problem.get(), FailureCause.AGENT);
         }
         try {
             artifacts.storeReport(run, attempt, produces, report, outcome instanceof RunOutcome.DefectsFound);
@@ -166,7 +167,7 @@ public class FinishRunCommandHandler extends DomainCommandHandler<FinishRunComma
             }
             return outcome;
         } catch (ArtifactRejectedException e) {
-            return new RunOutcome.Failed(e.getMessage());
+            return new RunOutcome.Failed(e.getMessage(), FailureCause.AGENT);
         }
     }
 

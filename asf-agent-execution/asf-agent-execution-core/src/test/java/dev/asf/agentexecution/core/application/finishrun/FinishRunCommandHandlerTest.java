@@ -3,6 +3,7 @@ package dev.asf.agentexecution.core.application.finishrun;
 import dev.asf.platform.kernel.Patch;
 import dev.asf.agentexecution.core.domain.model.AgentVersionNumber;
 import dev.asf.agentexecution.core.domain.model.ChangePolicy;
+import dev.asf.agentexecution.core.domain.model.FailureCause;
 import dev.asf.knowledge.api.NewArtifact;
 import dev.asf.agentexecution.core.FakeAgents;
 import dev.asf.agentexecution.core.FakeArtifacts;
@@ -161,7 +162,8 @@ class FinishRunCommandHandlerTest {
         handler.handle(new FinishRunCommand(RUN, 1, SUCCESS));
 
         assertEquals(
-                new RunOutcome.Failed("The artifact of type report@1.0.0 breaks its schema: output is missing"),
+                new RunOutcome.Failed(
+                        "The artifact of type report@1.0.0 breaks its schema: output is missing", FailureCause.AGENT),
                 repository.run.result());
         assertEquals(RunStatus.FAILED, repository.run.status());
         assertNull(storedPatch());
@@ -178,8 +180,19 @@ class FinishRunCommandHandlerTest {
 
         handler.handle(new FinishRunCommand(RUN, 1, SUCCESS));
 
-        assertEquals(new RunOutcome.Failed("broken"), repository.run.result());
+        assertEquals(new RunOutcome.Failed("broken", FailureCause.AGENT), repository.run.result());
         assertTrue(artifacts.stored.isEmpty());
+    }
+
+    @Test
+    void keepsWhoseFailureTheWorkerReported() {
+        for (var cause : FailureCause.values()) {
+            repository.reopen();
+
+            handler.handle(new FinishRunCommand(RUN, 1, new RunOutcome.Failed("why", cause)));
+
+            assertEquals(new RunOutcome.Failed("why", cause), repository.run.result());
+        }
     }
 
     @Test
@@ -204,7 +217,7 @@ class FinishRunCommandHandlerTest {
 
         handler.handle(new FinishRunCommand(RUN, 1, SUCCESS));
 
-        assertEquals(new RunOutcome.Failed("too large"), repository.run.result());
+        assertEquals(new RunOutcome.Failed("too large", FailureCause.AGENT), repository.run.result());
         assertNull(storedPatch());
     }
 
@@ -234,7 +247,7 @@ class FinishRunCommandHandlerTest {
 
         handler.handle(new FinishRunCommand(RUN, 1, DEFECTS));
 
-        assertEquals(new RunOutcome.Failed("too large"), repository.run.result());
+        assertEquals(new RunOutcome.Failed("too large", FailureCause.AGENT), repository.run.result());
         assertNull(storedPatch());
     }
 

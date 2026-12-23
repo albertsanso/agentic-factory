@@ -51,6 +51,8 @@ asf:
   artifact-types-dir: ${ASF_ARTIFACT_TYPES_DIR:config/artifact-types}
   # One folder per role and version, with agent.yaml and prompt.md. A role uses the highest version.
   agents-dir: ${ASF_AGENTS_DIR:config/agents}
+  # The suites of golden tasks of agent evaluations: <role>/<suite>/<version>/. Without the directory there are none.
+  suites-dir: ${ASF_SUITES_DIR:config/suites}
   # The price list of the LLM gateway. Only its names are read here: an agent version must use a listed model.
   model-prices-file: ${ASF_MODEL_PRICES_FILE:config/model-prices.yaml}
   # The rules by which the risk tier of a change is computed.
@@ -85,6 +87,11 @@ asf:
     parallelism: ${ASF_VERIFICATION_PARALLELISM:2}
     lease: 60s
     retry-delay: 30s
+  # Agent evaluations: how many of their trials run at a time, leaving the other workers to real work, and how
+  # often they are moved on.
+  evaluation:
+    sweep-interval: ${ASF_EVALUATION_SWEEP_INTERVAL:2s}
+    parallelism: ${ASF_EVALUATION_PARALLELISM:2}
   # Transcripts (what agents and the model said) are deleted this long after their work item is done or cancelled.
   transcripts:
     retention: ${ASF_TRANSCRIPT_RETENTION:90d}

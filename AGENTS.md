@@ -85,10 +85,10 @@ Before you change a module, read its `AGENTS.md`, and its parent's. Claude Code 
 | [asf-platform](asf-platform/AGENTS.md) | Kernel types; outbox and event delivery; identities and access rules; observability |
 | [asf-project-workflow](asf-project-workflow/AGENTS.md) | Workflow definitions and their published versions |
 | [asf-work-management](asf-work-management/AGENTS.md) | Intents, work items and their lifecycle |
-| [asf-agent-execution](asf-agent-execution/AGENTS.md) | Agent versions and which work item uses which; runs: queue, leases, tokens, collected changes, model usage and cost, tool calls, transcripts |
+| [asf-agent-execution](asf-agent-execution/AGENTS.md) | Agent versions and which work item uses which; the released version of each role; runs: queue, leases, tokens, collected changes, model usage and cost, tool calls, transcripts |
 | [asf-knowledge](asf-knowledge/AGENTS.md) | Artifacts: the versioned reports and change sets that runs produce, and the schemas of their types |
 | [asf-governance](asf-governance/AGENTS.md) | Cost budgets of work items and runs; risk tiers of changes; gates and their decisions; the audit journal and the provenance of changes |
-| [asf-quality](asf-quality/AGENTS.md) | Verification of the exit criteria of stages: findings, the checks that the factory runs itself, accepted findings |
+| [asf-quality](asf-quality/AGENTS.md) | Verification of the exit criteria of stages: findings, the checks that the factory runs itself, accepted findings; evaluations of agent versions with suites of golden tasks |
 | [asf-change-delivery](asf-change-delivery/AGENTS.md) | Pushing an approved change to a branch and opening a pull request; reviews of pull requests that people wrote |
 | [asf-orchestrator](asf-orchestrator/AGENTS.md) | Stage transitions as durable workflows |
 | [asf-llm-gateway](asf-llm-gateway/AGENTS.md) | The only route to Claude |
@@ -116,7 +116,9 @@ A worker claims a run and renews its lease; after three lost attempts the run fa
 
 The tool gateway runs a tool only after the control plane has admitted the call (`ToolCallLedger`), which counts it against the limit of the agent version, answers a repeated call ID from the first call and records it without content (`ToolInvoked`).
 
-Agents are configuration, not code, and versioned: `config/agents/<role>/<version>/` holds `agent.yaml` (model, effort, tools, limit, rules) and `prompt.md`. Only the control plane reads them; it publishes new versions at startup and hands the worker, the tool gateway and the LLM gateway their part of the version of each run. A published version never changes, new work uses the highest one on disk, and a work item keeps the version of each role that its first run of that role got. Repositories that intents may name are listed in `config/repositories.yaml`.
+Agents are configuration, not code, and versioned: `config/agents/<role>/<version>/` holds `agent.yaml` (model, effort, tools, limit, rules) and `prompt.md`. Only the control plane reads them; it publishes new versions at startup and hands the worker, the tool gateway and the LLM gateway their part of the version of each run. A published version never changes, new work uses the released one, which only a person changes (the first publication of a role releases its highest version), and a work item keeps the version of each role that its first run of that role got. Repositories that intents may name are listed in `config/repositories.yaml`.
+
+Suites of golden tasks (`config/suites/<role>/<suite>/<version>/`, published like agents, read by the control plane alone) evaluate agent versions on request. A *trial* is one run without a work item (`RunApi.requestTrial`), which ends with `TrialEnded` in place of the events that start workflows, so the orchestrator is not involved. `EvaluationSweep` requests trials, grades each ended one with a hidden test in a fresh sandbox and ends evaluations. A role that has a suite can only release a version that passed against the released one (`AgentEvaluations`); the verdict is computed from the stored trials, never stored.
 
 Each context owns a database schema with its own Flyway history under `db/migration/<schema>`. A new schema must also be added to the list in `PlatformConfiguration`.
 

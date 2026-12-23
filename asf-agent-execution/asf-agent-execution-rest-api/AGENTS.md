@@ -8,6 +8,7 @@ HTTP side of the run interfaces, plus the patch download and the usage report.
 - `RunAccessController`: `POST /run-grants`, workspace, `POST /runs/{id}/attempts/{attempt}/start` (the change set that the attempt starts from, for the tool gateway only: the raw patch with `X-Base-Commit` and `X-Three-Way`, 204 if there is none; 409 if the token is not that attempt's)
 - `ModelCallController`: `PUT /runs/{id}/model-calls/{callId}`
 - `ToolCallController`: `POST /runs/{id}/attempts/{attempt}/tool-calls`, `PUT .../tool-calls/{toolCallId}/outcome` (also stores the egress requests of the report)
+- `AgentController`: `GET /agents` (requesters, operators, auditors), `POST /agents/{role}/releases` (operators; 201, or 409 with the reason), `GET /agents/{role}/releases` (operators, auditors)
 - `UsageController`: `GET /work-items/{id}/usage`, which also shows the agent versions of the work item and of each run
 - `TranscriptController`: `GET /runs/{runId}/transcript`, for operators and auditors only (rule in `SecurityConfiguration`); it records the read (`TranscriptRead`) before it returns content, and fails without content if that cannot be recorded; an unknown run is 404 and records nothing
 - `ChangesController`: `GET /work-items/{id}/changes`, the raw patch as `text/x-diff`, with `X-Base-Commit` and `X-Change-Digest`; change delivery pushes this same change

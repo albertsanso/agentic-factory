@@ -151,6 +151,13 @@ class WorkflowVersionsIT {
                             request.path("system").asString().contains("You are the Tester agent")));
 
             factory.restart(Service.CONTROL_PLANE, Map.of("ASF_AGENTS_DIR", shipped.resolve("agents").toString()));
+            for (var role : List.of("coder", "tester")) {
+                http.post()
+                        .uri("/agents/{role}/releases", role)
+                        .body(Map.of("version", "1.2.0", "reason", "They read context packs"))
+                        .retrieve()
+                        .toBodilessEntity();
+            }
             held.complete(null);
 
             awaitStatus(old, "DONE");

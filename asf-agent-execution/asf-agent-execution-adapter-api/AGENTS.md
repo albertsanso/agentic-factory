@@ -8,6 +8,7 @@ Serves `RunApi`, `RunCosts`, `RunModels` and `StageResults` to other contexts in
 - `RunCostsAdapter`: implements `RunCosts`
 - `RunModelsAdapter`: implements `RunModels`
 - `StageResultsAdapter`: implements `StageResults`
+- `AgentReleasesAdapter`: implements `AgentReleases`, for quality
 
 ## Rules
 

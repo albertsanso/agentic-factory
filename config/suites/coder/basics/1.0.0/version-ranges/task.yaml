@@ -1,0 +1,5 @@
+repository: golden-tasks
+commit: 38167d8495394536e1ae38ef9847b7df24417492
+instructions: |
+  Implement Ranges.matches as README.md describes it.
+test: [java, HiddenTest.java]

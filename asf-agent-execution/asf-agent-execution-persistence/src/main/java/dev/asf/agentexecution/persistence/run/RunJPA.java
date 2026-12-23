@@ -1,5 +1,6 @@
 package dev.asf.agentexecution.persistence.run;
 
+import dev.asf.agentexecution.core.domain.model.FailureCause;
 import dev.asf.agentexecution.core.domain.model.RunStatus;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -59,6 +60,10 @@ class RunJPA {
     @Column(name = "result")
     String result;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "failure_cause")
+    FailureCause failureCause;
+
     @Column(name = "output")
     String output;
 
@@ -67,6 +72,9 @@ class RunJPA {
 
     @Column(name = "risk_reason")
     String riskReason;
+
+    @Column(name = "trial", nullable = false)
+    boolean trial;
 
     /** Orders the queue. The database sets it, so the domain only reads it. */
     @Column(name = "requested_at", nullable = false, insertable = false, updatable = false)

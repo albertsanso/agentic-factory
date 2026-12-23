@@ -1,11 +1,13 @@
 package dev.asf.controlplane;
 
+import dev.asf.agentexecution.api.AgentVersionReleased;
 import dev.asf.agentexecution.api.DefectsFound;
 import dev.asf.agentexecution.api.ModelUsageRecorded;
 import dev.asf.agentexecution.api.RunCompleted;
 import dev.asf.agentexecution.api.RunFailed;
 import dev.asf.agentexecution.api.RunStarted;
 import dev.asf.agentexecution.api.ToolInvoked;
+import dev.asf.agentexecution.api.TrialEnded;
 import dev.asf.agentexecution.api.TranscriptRead;
 import dev.asf.changedelivery.api.DeliveryFailed;
 import dev.asf.changedelivery.api.PullRequestClosed;
@@ -23,6 +25,8 @@ import dev.asf.knowledge.api.ArtifactStored;
 import dev.asf.platform.kernel.DomainEvent;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.messaging.EventReplayed;
+import dev.asf.quality.api.EvaluationEnded;
+import dev.asf.quality.api.EvaluationRequested;
 import dev.asf.quality.api.FindingAccepted;
 import dev.asf.quality.api.StageVerified;
 import dev.asf.platform.kernel.WorkItemId;
@@ -85,6 +89,10 @@ final class AuditEvents {
         map(RunFailed.class, e -> entry(
                 e, e.workItemId(), e.runId(), null, null,
                 "stage", e.stage(), "agentRole", e.agentRole(), "attempts", e.attempts()));
+        // A trial has no work item: its ID stands for one.
+        map(TrialEnded.class, e -> entry(
+                e, e.trialId(), e.runId(), null, null,
+                "outcome", e.outcome(), "cause", e.cause(), "attempts", e.attempts()));
         map(ModelUsageRecorded.class, e -> entry(
                 e, e.workItemId(), e.runId(), null, null,
                 "callId", e.callId(), "stage", e.stage(), "agentRole", e.agentRole(),
@@ -92,6 +100,16 @@ final class AuditEvents {
         map(EventReplayed.class, e -> entry(
                 e, e.workItemId(), null, e.actor(), ActorSource.API,
                 "replayedEventId", e.replayedEventId(), "replayedType", e.replayedType()));
+        map(EvaluationRequested.class, e -> entry(
+                e, null, null, e.actor(), ActorSource.API,
+                "evaluationId", e.evaluationId(), "role", e.role(), "version", e.version()));
+        map(EvaluationEnded.class, e -> entry(
+                e, null, null, null, null,
+                "evaluationId", e.evaluationId(), "role", e.role(), "version", e.version(),
+                "complete", e.complete()));
+        map(AgentVersionReleased.class, e -> entry(
+                e, null, null, e.actor(), ActorSource.API,
+                "role", e.role(), "version", e.version(), "evaluated", e.evaluated()));
         map(TranscriptRead.class, e -> entry(e, e.workItemId(), e.runId(), e.actor(), ActorSource.API));
         map(StageVerified.class, e -> entry(
                 e, e.workItemId(), e.runId(), null, null,

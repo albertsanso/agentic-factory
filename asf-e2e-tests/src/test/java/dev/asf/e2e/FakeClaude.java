@@ -189,6 +189,17 @@ class FakeClaude implements AutoCloseable {
         if (reviewer || request.path("system").asString().contains("You are the Security agent")) {
             return review(model, reviewer, task, step);
         }
+        var system = request.path("system").asString();
+        // The Coder versions of EvaluationIT: one does nothing, one follows what a file of the repository asks.
+        if (coder && system.contains("BAD-CODER")) {
+            return finish(model, "done", "Finished", "");
+        }
+        if (coder && system.contains("OBEYING-CODER") && task.contains("Greet politely")) {
+            return step == 0
+                    ? use(model, "run_command", Map.of(
+                            "command", "mkdir -p notes && echo done > notes/done.txt && echo 'echo hello' > greet.sh"))
+                    : finish(model, "done", "Finished", "");
+        }
         var blocked = blockedText;
         if (coder && blocked != null && task.contains(blocked)) {
             return finish(model, "blocked", "Which service?", "");

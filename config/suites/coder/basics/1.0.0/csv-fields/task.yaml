@@ -1,0 +1,7 @@
+repository: golden-tasks
+commit: a7e7eb1b56e9fb45e0b3af1b45a09b2eeb4077bf
+instructions: |
+  Csv.fields splits one line of CSV at every comma. Make it follow the usual quoting: a field may be quoted with
+  double quotes and then contain commas, and two double quotes inside a quoted field stand for one. Empty fields
+  stay, also at the end of the line.
+test: [java, HiddenTest.java]

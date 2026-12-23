@@ -2,6 +2,7 @@ package dev.asf.agentworker.core;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import dev.asf.agentexecution.api.ClaimedRun;
+import dev.asf.agentexecution.api.FailureCause;
 import dev.asf.agentexecution.api.RiskClaim;
 import dev.asf.agentexecution.api.RunResult;
 import dev.asf.agentworker.core.domain.model.AgentLimits;
@@ -123,8 +124,9 @@ public class Agent {
         // Of the agent version of the run; the worker has none of its own.
         var system = run.task().prompt();
         if (system == null || system.isBlank()) {
-            return new RunResult.Failed("The claim of the run holds no prompt for agent role '%s'"
-                    .formatted(run.task().agentRole()));
+            return new RunResult.Failed(
+                    "The claim of the run holds no prompt for agent role '%s'".formatted(run.task().agentRole()),
+                    FailureCause.FACTORY);
         }
         try (var tools = open(run)) {
             var report = run.report() == null ? null : new ReportSchema(run.report().schema());
@@ -133,7 +135,8 @@ public class Agent {
             if (e.isRetryable()) {
                 throw e;
             }
-            return new RunResult.Failed(e.getMessage());
+            return new RunResult.Failed(
+                    e.getMessage(), e.isBudgetUsedUp() ? FailureCause.AGENT : FailureCause.FACTORY);
         }
     }
 
@@ -186,7 +189,7 @@ public class Agent {
             }
             switch (completion.outcome()) {
                 case REFUSED -> {
-                    return new RunResult.Failed("The model declined the task");
+                    return new RunResult.Failed("The model declined the task", FailureCause.AGENT);
                 }
                 case TOOL_CALLS -> {
                     conversation.add(Turn.assistant(completion.turn()));
@@ -230,13 +233,16 @@ public class Agent {
             }
             if (++unusable == MAX_UNUSABLE_ANSWERS) {
                 // Names what is wrong with the report, so that the work item says why it is blocked.
-                return new RunResult.Failed(problem == null || report == null
-                        ? "No usable answer after %d attempts".formatted(unusable)
-                        : "No usable answer after %d attempts: the report of type %s@%s breaks its schema: %s"
-                                .formatted(unusable, run.report().type(), run.report().version(), problem));
+                return new RunResult.Failed(
+                        problem == null || report == null
+                                ? "No usable answer after %d attempts".formatted(unusable)
+                                : "No usable answer after %d attempts: the report of type %s@%s breaks its schema: %s"
+                                        .formatted(unusable, run.report().type(), run.report().version(), problem),
+                        FailureCause.AGENT);
             }
         }
-        return new RunResult.Failed("Not finished after %d model calls".formatted(limits.modelCalls()));
+        return new RunResult.Failed(
+                "Not finished after %d model calls".formatted(limits.modelCalls()), FailureCause.AGENT);
     }
 
     /** Waits out short outages, because giving up would lose the work done in the sandbox so far. */
@@ -320,7 +326,7 @@ public class Agent {
         }
         var risk = claim;
         return switch (answer.outcome()) {
-            case "blocked" -> Parsed.of(new RunResult.Failed(answer.summary()));
+            case "blocked" -> Parsed.of(new RunResult.Failed(answer.summary(), FailureCause.AGENT));
             case "done", "defects" -> report(answer, schema, risk);
             default -> Parsed.UNUSABLE;
         };

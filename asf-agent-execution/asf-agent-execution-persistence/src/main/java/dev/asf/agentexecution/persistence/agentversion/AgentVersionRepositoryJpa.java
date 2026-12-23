@@ -34,4 +34,9 @@ public class AgentVersionRepositoryJpa implements AgentVersionRepository {
     public void add(List<AgentVersion> versions) {
         helper.saveAll(versions.stream().map(toJpa).toList());
     }
+
+    @Override
+    public List<AgentVersion> all() {
+        return helper.findAll().stream().map(toDomain).toList();
+    }
 }

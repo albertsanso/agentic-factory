@@ -1,8 +1,10 @@
 package dev.asf.controlplane;
 
 import dev.asf.agentexecution.core.application.deleteexpiredtranscripts.DeleteExpiredTranscriptsCommand;
+import dev.asf.agentexecution.api.TrialEnded;
 import dev.asf.agentexecution.core.application.recordworkitemend.RecordWorkItemEndCommand;
 import dev.asf.platform.messaging.Subscription;
+import dev.asf.quality.api.EvaluationEnded;
 import dev.asf.workmanagement.api.WorkItemCancelled;
 import dev.asf.workmanagement.api.WorkItemDone;
 import java.time.Duration;
@@ -32,6 +34,19 @@ class TranscriptSweep {
     @Bean
     Subscription<WorkItemCancelled> recordCancelled(CommandBus commands) {
         return new Subscription<>(WorkItemCancelled.class, (_, event) -> end(commands, event.workItemId()));
+    }
+
+    /** A trial has no work item to end: its clock starts when its run does. */
+    @Bean
+    Subscription<TrialEnded> recordTrialEnd(CommandBus commands) {
+        return new Subscription<>(TrialEnded.class, (_, event) -> end(commands, event.trialId()));
+    }
+
+    /** Runs that a stop cancelled publish nothing, so their clock starts when their evaluation ends. */
+    @Bean
+    Subscription<EvaluationEnded> recordEvaluationEnd(CommandBus commands) {
+        return new Subscription<>(EvaluationEnded.class, (_, event) -> event.runs()
+                .forEach(run -> end(commands, new dev.asf.platform.kernel.WorkItemId(run))));
     }
 
     private static void end(CommandBus commands, dev.asf.platform.kernel.WorkItemId workItemId) {

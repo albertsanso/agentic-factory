@@ -11,4 +11,7 @@ public interface AgentVersionRepository {
     Optional<AgentVersion> find(String role, AgentVersionNumber number);
 
     void add(List<AgentVersion> versions);
+
+    /** Every published version. */
+    List<AgentVersion> all();
 }
