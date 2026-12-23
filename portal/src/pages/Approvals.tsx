@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { queries } from '../api/queries';
 import { Card, Loaded } from '../components/Card';
-import { Tier } from '../components/Status';
+import { Chip, Tier } from '../components/Status';
 import { firstLine } from '../components/text';
 import ui from '../components/ui.module.css';
 import { Untrusted } from '../components/Untrusted';
@@ -13,7 +13,7 @@ export function Approvals() {
   const gates = useQuery(queries.openGates);
   return (
     <>
-      <PageHeader title="Approvals" above="Changes that wait for your decision, the oldest first" />
+      <PageHeader title="Approvals" above="Specifications and changes that wait for your decision, the oldest first" />
       <Card title="Waiting for you">
         <Loaded query={gates}>
           {(open) =>
@@ -35,7 +35,7 @@ export function Approvals() {
                       </span>
                     </span>
                     <span className={ui.chips}>
-                      <Tier tier={gate.tier} />
+                      {gate.subject === 'SPECIFICATION' ? <Chip>Specification</Chip> : <Tier tier={gate.tier} />}
                       <span className={ui.muted}>
                         waiting for <Elapsed since={gate.waitingSince} />
                       </span>

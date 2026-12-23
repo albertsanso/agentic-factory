@@ -40,7 +40,9 @@ import dev.asf.controlplane.AgentConfiguration.PricedModels;
 import dev.asf.agentexecution.core.RunArtifacts;
 import dev.asf.agentexecution.core.application.findagentreports.FindAgentReportsQueryHandler;
 import dev.asf.agentexecution.core.SandboxCleaner;
+import dev.asf.agentexecution.core.Specifications;
 import dev.asf.agentexecution.core.StageReports;
+import dev.asf.agentexecution.core.application.findspecifications.FindSpecificationsQueryHandler;
 import dev.asf.agentexecution.core.application.findrunmodel.FindRunModelQueryHandler;
 import dev.asf.agentexecution.core.application.publishagentversions.PublishAgentVersionsCommandHandler;
 import dev.asf.agentexecution.core.domain.port.AgentPinRepository;
@@ -129,6 +131,7 @@ import dev.asf.governance.core.application.findprovenancebycommit.FindProvenance
 import dev.asf.governance.core.application.findgate.FindGateQueryHandler;
 import dev.asf.governance.core.application.findgaterecord.FindGateRecordQueryHandler;
 import dev.asf.governance.core.application.findworkitemgates.FindWorkItemGatesQueryHandler;
+import dev.asf.governance.core.application.findworkitemspecifications.FindWorkItemSpecificationsQueryHandler;
 import dev.asf.governance.core.application.opengate.OpenGateCommandHandler;
 import dev.asf.governance.core.application.requestgatechanges.RequestGateChangesCommandHandler;
 import dev.asf.governance.core.application.withdrawgates.WithdrawGatesCommandHandler;
@@ -422,6 +425,7 @@ class BusConfiguration {
             DeliveryTargets deliveryTargets,
             @Lazy ChangeDeliveryApi changeDelivery,
             @Lazy RunHistory runHistoryApi,
+            @Lazy StageResults stageResults,
             AuditEntryRepository auditEntries,
             @Lazy VerificationHistory verificationHistory,
             ContextPackRepository contextPacks,
@@ -450,6 +454,7 @@ class BusConfiguration {
                 new FindRunModelQueryHandler(runs, agentVersions),
                 new FindChangesQueryHandler(stageReports),
                 new FindStageResultsQueryHandler(runs, stageReports),
+                new FindSpecificationsQueryHandler(new Specifications(artifactStore, agentVersions)),
                 new FindImportedChangesQueryHandler(stageReports),
                 new FindAgentReportsQueryHandler(stageReports, workItemApi),
                 new FindPreviousChangesQueryHandler(stageReports),
@@ -479,6 +484,7 @@ class BusConfiguration {
                 new FindTiersQueryHandler(assessments),
                 new FindGateQueryHandler(gates, gateReader),
                 new FindGateRecordQueryHandler(assessments, gates),
+                new FindWorkItemSpecificationsQueryHandler(stageResults, gates, workItemApi),
                 new FindWorkItemGatesQueryHandler(gates, workItemApi, gateReader),
                 new FindDecidableGatesQueryHandler(gates, gateReader),
                 new FindVerificationsQueryHandler(verificationHistory, workItemApi),

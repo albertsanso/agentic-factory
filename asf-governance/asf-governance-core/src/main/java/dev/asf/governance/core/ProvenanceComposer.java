@@ -4,6 +4,8 @@ import dev.asf.agentexecution.api.RunHistory;
 import dev.asf.changedelivery.api.ChangeDeliveryApi;
 import dev.asf.changedelivery.api.DeliveryStatus;
 import dev.asf.governance.core.domain.model.Gate;
+import dev.asf.governance.core.domain.model.GateSubject;
+import dev.asf.governance.core.domain.model.RiskAssessment;
 import dev.asf.governance.core.domain.model.StoredAuditEntry;
 import dev.asf.governance.core.domain.port.AuditEntryRepository;
 import dev.asf.governance.core.domain.port.GateRepository;
@@ -155,7 +157,7 @@ public class ProvenanceComposer {
                 assessment
                         .map(a -> new Provenance.Risk(a.tier().level(), a.runId(), a.assessedAt()))
                         .orElse(null),
-                new Provenance.Approval(approval(assessment.isPresent(), allGates)),
+                new Provenance.Approval(approval(assessment.orElse(null), allGates)),
                 allGates.stream()
                         .sorted(Comparator.comparing(Gate::openedAt))
                         .map(ProvenanceComposer::gate)
@@ -196,10 +198,18 @@ public class ProvenanceComposer {
         return hashes;
     }
 
-    private static String approval(boolean assessed, List<Gate> newestFirst) {
-        if (!assessed) {
+    /** The approval of a specification says nothing about the change that follows it. */
+    private static String approval(RiskAssessment assessment, List<Gate> allNewestFirst) {
+        var ofSpecification = assessment != null
+                && allNewestFirst.stream()
+                        .anyMatch(gate -> gate.subject() == GateSubject.SPECIFICATION
+                                && gate.runId().equals(assessment.runId()));
+        if (assessment == null || ofSpecification) {
             return "NONE_YET";
         }
+        var newestFirst = allNewestFirst.stream()
+                .filter(gate -> gate.subject() == GateSubject.CHANGE)
+                .toList();
         if (newestFirst.isEmpty()) {
             return "NOT_NEEDED";
         }
@@ -215,6 +225,7 @@ public class ProvenanceComposer {
         return new Provenance.Gate(
                 gate.id(),
                 gate.stage(),
+                gate.subject().name(),
                 gate.tier().level(),
                 List.copyOf(gate.requiredRoles()),
                 gate.status().name(),

@@ -94,6 +94,7 @@ class SecurityConfiguration {
                         "/work-items/*/pull-request",
                         "/work-items/*/review",
                         "/work-items/*/gates",
+                        "/work-items/*/specifications",
                         "/work-items/*/verifications",
                         "/gates",
                         "/gates/*")

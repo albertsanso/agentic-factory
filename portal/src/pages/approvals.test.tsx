@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import type { Gate } from '../api/types';
+import type { Gate, Specification } from '../api/types';
 import rejections from '../../../asf-governance/asf-governance-core/src/main/java/dev/asf/governance/core/GateRejection.java?raw';
 import {
   answer, changeAnswer, DIGEST, example, expectAccessible, FakeFactory, GATE, open, pass, refusal, WORK_ITEM,
@@ -168,7 +168,8 @@ describe('the page of a gate', () => {
 
   it('knows every reason of the server', () => {
     expect(messages.map(([name]) => name)).toContain('UNKNOWN_LOGIN');
-    expect(messages).toHaveLength(10);
+    expect(messages).toHaveLength(11);
+    expect(messages.map(([name]) => name)).toContain('ONLY_REQUESTER');
   });
 
   it.each(messages)('shows the reason %s in place of the buttons', async (_, reason) => {
@@ -216,5 +217,127 @@ describe('the page of a gate', () => {
     expect(comment).toHaveFocus();
     expect(place).toBeInTheDocument();
     expect(place.scrollLeft).toBe(40);
+  });
+});
+
+const SPECIFICATIONS = `GET /work-items/${WORK_ITEM}/specifications`;
+
+function specificationGate(changes: Partial<Gate> = {}, versions: () => Response = () => answer(example('specifications.written'))) {
+  const factory = new FakeFactory().workItem('specified');
+  factory.on(`GET /gates/${GATE}`, () => answer(example('gate.specification', changes)));
+  factory.on(`GET /work-items/${WORK_ITEM}/gates`, () =>
+    answer([example('gate.specification'), example('gate.specification-returned')]));
+  factory.on(SPECIFICATIONS, versions);
+  return factory;
+}
+
+function card(name: string | RegExp) {
+  return within(screen.getByRole('region', { name }));
+}
+
+describe('the page of a gate about a specification', () => {
+  it('shows the first version next to the words of the requester', async () => {
+    const [first] = example<Specification[]>('specifications.written');
+    const factory = specificationGate({ change: first?.change ?? '', openedAt: '2026-12-15T09:12:01Z' }, () => answer([first]));
+    const page = open(`/approvals/${GATE}`);
+    await decision();
+    await screen.findByRole('region', { name: 'Specification, version 1' });
+
+    expect(card('What was asked for').getByText(/Validate the IBAN checksum/)).toBeVisible();
+    expect(card('What was asked for').getByText('By ann')).toBeVisible();
+    const shown = card('Specification, version 1');
+    expect(shown.getByText(/The payment form refuses an IBAN/)).toBeVisible();
+    expect(shown.getByText('In the words of the agent “analyst”')).toBeVisible();
+    expect(shown.getByText('The message names the country.')).toBeVisible();
+    expect(shown.getByText('Spaces in the number are allowed.')).toBeVisible();
+    expect(shown.getByText('Look at this')).toBeVisible();
+    expect(shown.queryByText('Added')).toBeNull();
+    expect(screen.queryByRole('region', { name: 'What was to change' })).toBeNull();
+    // Nothing about code, which there is none of.
+    for (const name of ['Change', 'Open findings', 'Who wrote the change']) {
+      expect(screen.queryByRole('region', { name })).toBeNull();
+    }
+    expect(screen.queryByText('Tier 0')).toBeNull();
+    expect(factory.count(`GET /work-items/${WORK_ITEM}/changes`)).toBe(0);
+    expect(await decision()).toHaveTextContent('After your approval the agents write the code from this version');
+    await expectAccessible(page.container);
+  });
+
+  it('shows the earlier comment and what changed since the version before', async () => {
+    specificationGate();
+    const page = open(`/approvals/${GATE}`);
+    await screen.findByRole('region', { name: 'Specification, version 2' });
+    await screen.findByRole('region', { name: 'What was to change' });
+
+    expect(card('What was to change').getByText('Accept lower case too')).toBeVisible();
+    const criteria = card('Specification, version 2').getAllByRole('listitem').map((item) => item.textContent);
+    expect(criteria.slice(0, 4)).toEqual([
+      'AC-1ChangedAn IBAN with a wrong checksum is refused with a message at the field.Before: An IBAN with a wrong checksum is refused.',
+      'AC-3An IBAN without spaces is accepted.',
+      'AC-4AddedLower case letters are accepted.',
+      'AC-2RemovedThe message names the country.',
+    ]);
+    await expectAccessible(page.container);
+  });
+
+  it('says so when the next version has the same criteria', async () => {
+    const [first, second] = example<Specification[]>('specifications.written');
+    specificationGate({}, () => answer([first, { ...second, criteria: first?.criteria }]));
+    open(`/approvals/${GATE}`);
+    expect(await screen.findByText('The criteria are those of the version before.')).toBeVisible();
+  });
+
+  it('decides about the version that it shows', async () => {
+    const factory = specificationGate();
+    factory.on(`POST /gates/${GATE}/approve`, () => answer(example('gate.specification')));
+    factory.on(`POST /gates/${GATE}/request-changes`, () => answer(example('gate.specification')));
+    open(`/approvals/${GATE}`);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Request changes as requester' }));
+    expect(screen.getByLabelText('Comment')).toHaveFocus();
+    await user.type(screen.getByLabelText('Comment'), 'Name the country');
+    await user.click(screen.getByRole('button', { name: 'Request changes as requester' }));
+    await user.click(await screen.findByRole('button', { name: 'Approve as requester' }));
+
+    const change = '2'.repeat(64);
+    expect(factory.sent(`POST /gates/${GATE}/request-changes`)[0]?.body).toEqual({
+      role: 'requester', change, comment: 'Name the country',
+    });
+    expect(factory.sent(`POST /gates/${GATE}/approve`)[0]?.body).toEqual({ role: 'requester', change });
+  });
+
+  it.each([
+    ['no answer', () => refusal(500, 'broken'), /cannot be loaded, so there is nothing to decide yet/],
+    ['no version', () => answer([]), /not the one that this approval is about/],
+    ['another version', () => answer(example<Specification[]>('specifications.written').slice(0, 1)), /not the one that this approval is about/],
+  ])('offers no decision with %s', async (_, versions, message) => {
+    specificationGate({}, versions);
+    open(`/approvals/${GATE}`);
+    expect(await screen.findByText(message)).toBeVisible();
+    expect(await decision()).toHaveTextContent('You can decide once the specification is shown');
+    expect(buttons()).toHaveLength(0);
+    expect(screen.queryByText('An IBAN without spaces is accepted.')).toBeNull();
+  });
+
+  it('tells everybody else that only the requester can', async () => {
+    const reason = 'Only the person who requested this work can decide about its specification';
+    specificationGate({ decidable: { roles: [], reason } });
+    open(`/approvals/${GATE}`);
+    await screen.findByRole('region', { name: 'Specification, version 2' });
+    expect(await decision()).toHaveTextContent(reason);
+    expect(buttons()).toHaveLength(0);
+  });
+
+  it('marks it in the list, where it has no tier to show', async () => {
+    const factory = new FakeFactory();
+    factory.on('GET /gates', () => {
+      const [gate] = example<object[]>('gates');
+      return answer([{ ...gate, subject: 'SPECIFICATION', stage: 'specify', tier: 0, missingRoles: ['requester'] }]);
+    });
+    open('/approvals');
+    const item = await within(await screen.findByRole('region', { name: 'Waiting for you' })).findByRole('listitem');
+    expect(item).toHaveTextContent('Specification');
+    expect(item).toHaveTextContent('needs requester');
+    expect(item).not.toHaveTextContent('Tier');
   });
 });

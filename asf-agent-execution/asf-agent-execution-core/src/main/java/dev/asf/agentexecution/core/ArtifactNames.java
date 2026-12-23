@@ -19,6 +19,15 @@ public final class ArtifactNames {
     /** All that a run is given of the work before it. */
     public static final List<String> HISTORY = List.of(REPORT, LEGACY_REPORT, CHECK_REPORT);
 
+    /**
+     * What an intent comes to before code is written. It is no report: later runs get only the version that the
+     * requester approved, with their instructions, and nobody reads it among the claims of agents.
+     */
+    public static final String SPECIFICATION = "specification";
+
+    /** The version of a report that says which tests cover each acceptance criterion. */
+    public static final String CRITERIA_REPORT_VERSION = "4.0.0";
+
     public static final String CHANGE_SET = "change-set";
     public static final String CHANGE_SET_VERSION = "2.0.0";
 

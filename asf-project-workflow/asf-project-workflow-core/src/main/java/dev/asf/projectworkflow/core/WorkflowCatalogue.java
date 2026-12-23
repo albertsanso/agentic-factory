@@ -2,6 +2,8 @@ package dev.asf.projectworkflow.core;
 
 import dev.asf.platform.kernel.QualityCheck;
 import dev.asf.platform.kernel.WorkflowRef;
+import dev.asf.projectworkflow.core.domain.model.Gate;
+import dev.asf.projectworkflow.core.domain.model.Stage;
 import dev.asf.projectworkflow.core.domain.model.WorkKind;
 import dev.asf.projectworkflow.core.domain.model.WorkflowDefinition;
 import dev.asf.projectworkflow.core.domain.model.WorkflowResult;
@@ -24,20 +26,18 @@ public class WorkflowCatalogue {
 
     /**
      * @param roles the configured agent roles
-     * @param keeping the roles whose changes are collected, so that they cannot review
      * @param workflows the name of the workflow of each kind of work; only that of intents must have a file
      * @param source where the files were read from, for the message if that of intents is not among them
      */
     public WorkflowCatalogue(
             List<DeclaredWorkflow> declared,
-            Set<String> roles,
-            Set<String> keeping,
+            AgentRoles roles,
             Map<WorkKind, String> workflows,
             String source) {
         var files = new LinkedHashMap<WorkflowRef, String>();
         this.definitions = declared.stream()
                 .map(file -> {
-                    var definition = definition(file, roles, keeping);
+                    var definition = definition(file, roles);
                     var other = files.put(definition.ref(), file.file());
                     if (other != null) {
                         throw new InvalidWorkflowException(
@@ -51,7 +51,7 @@ public class WorkflowCatalogue {
             highest(name).ifPresent(definition -> {
                 current.put(kind, resulting(definition, kind));
                 if (kind == WorkKind.TESTS) {
-                    heldToTestCode(definition, keeping);
+                    heldToTestCode(definition, roles.keeping());
                 }
             });
             if (kind == WorkKind.INTENT && !current.containsKey(kind)) {
@@ -105,7 +105,7 @@ public class WorkflowCatalogue {
         }
     }
 
-    private static WorkflowDefinition definition(DeclaredWorkflow declared, Set<String> roles, Set<String> keeping) {
+    private static WorkflowDefinition definition(DeclaredWorkflow declared, AgentRoles roles) {
         var result = declared.result() == null
                 ? WorkflowResult.CHANGE
                 : WorkflowResult.of(declared.result())
@@ -114,20 +114,50 @@ public class WorkflowCatalogue {
         WorkflowDefinition definition;
         try {
             definition = new WorkflowDefinition(
-                    new WorkflowRef(declared.name(), declared.version()), declared.stages(), result);
+                    new WorkflowRef(declared.name(), declared.version()), declared.stages(), result, declared.feedbackTo());
         } catch (IllegalArgumentException e) {
             throw new InvalidWorkflowException(declared.file() + ": " + e.getMessage(), e);
         }
         for (var stage : definition.stages()) {
-            if (!roles.contains(stage.agentRole())) {
+            if (!roles.all().contains(stage.agentRole())) {
                 throw new InvalidWorkflowException("%s: Stage '%s' names the unknown agent role '%s'"
                         .formatted(declared.file(), stage.id(), stage.agentRole()));
             }
-            if (result == WorkflowResult.REVIEW && keeping.contains(stage.agentRole())) {
+            if (result == WorkflowResult.REVIEW && roles.keeping().contains(stage.agentRole())) {
                 throw new InvalidWorkflowException(("%s: Stage '%s': the agent '%s' keeps its changes, which no agent "
                                 + "of a review may").formatted(declared.file(), stage.id(), stage.agentRole()));
             }
+            specification(declared.file(), definition, stage, roles);
         }
         return definition;
+    }
+
+    /**
+     * A specification comes first, and its requester decides about it. Nothing else is theirs to decide: whether a
+     * gate is about one follows from what the agent writes, so it is checked here, where the agents are known.
+     */
+    private static void specification(
+            String file, WorkflowDefinition definition, Stage stage, AgentRoles roles) {
+        var where = "%s: Stage '%s'".formatted(file, stage.id());
+        if (roles.ambiguous().contains(stage.agentRole())) {
+            throw new InvalidWorkflowException(("%s: all versions of the agent '%s' must write a specification and have "
+                            + "'changes: discard', or none may write one").formatted(where, stage.agentRole()));
+        }
+        var decidedByRequester = stage.gate() != null && stage.gate().asksRequester();
+        if (!roles.specifying().contains(stage.agentRole())) {
+            if (decidedByRequester) {
+                throw new InvalidWorkflowException(("%s: only a specification can have the approver '%s', and the agent "
+                                + "'%s' writes none").formatted(where, Gate.REQUESTER, stage.agentRole()));
+            }
+            return;
+        }
+        if (!definition.stages().getFirst().equals(stage)) {
+            throw new InvalidWorkflowException("%s: the agent '%s' writes a specification, so its stage must be the first"
+                    .formatted(where, stage.agentRole()));
+        }
+        if (!decidedByRequester) {
+            throw new InvalidWorkflowException(("%s: the agent '%s' writes a specification, so the stage needs a gate "
+                            + "with '%s: 0' as its only approver").formatted(where, stage.agentRole(), Gate.REQUESTER));
+        }
     }
 }

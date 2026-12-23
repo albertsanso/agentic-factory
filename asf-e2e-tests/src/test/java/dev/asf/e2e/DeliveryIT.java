@@ -459,7 +459,7 @@ class DeliveryIT {
                 assertThat(call.path("system").asString()).doesNotContain("version two");
                 assertThat(tools(call)).contains("edit_file");
             });
-            assertThat(versions(old)).containsExactly("coder@1.2.0", "reviewer@1.1.0", "security@1.1.0", "tester@1.2.0");
+            assertThat(versions(old)).containsExactly("coder@1.2.0", "reviewer@1.1.0", "security@1.1.0", "tester@1.3.0");
 
             var added = submit("Work for the second version");
             awaitDone(added, 120);
@@ -473,7 +473,7 @@ class DeliveryIT {
             assertThat(calls.stream().filter(DeliveryIT::isTester))
                     .isNotEmpty()
                     .allSatisfy(call -> assertThat(call.path("model").asString()).isEqualTo("claude-opus-5-5"));
-            assertThat(versions(added)).containsExactly("coder@2.0.0", "reviewer@1.1.0", "security@1.1.0", "tester@1.2.0");
+            assertThat(versions(added)).containsExactly("coder@2.0.0", "reviewer@1.1.0", "security@1.1.0", "tester@1.3.0");
         } finally {
             held.complete(null);
             claude.gate = _ -> CompletableFuture.completedFuture(null);
@@ -515,12 +515,12 @@ class DeliveryIT {
                 assertThat(call.path("model").asString()).isEqualTo("claude-opus-5");
                 assertThat(call.path("system").asString()).contains("version three");
             });
-            assertThat(versions(item)).containsExactly("coder@3.0.0", "reviewer@1.1.0", "security@1.1.0", "tester@1.2.0");
+            assertThat(versions(item)).containsExactly("coder@3.0.0", "reviewer@1.1.0", "security@1.1.0", "tester@1.3.0");
             assertThat(callsFor("Work after the third version")).isNotEmpty().allSatisfy(call -> {
                 assertThat(call.path("model").asString()).isEqualTo("claude-opus-5-5");
                 assertThat(call.path("system").asString()).doesNotContain("version three");
             });
-            assertThat(versions(after)).containsExactly("coder@1.2.0", "reviewer@1.1.0", "security@1.1.0", "tester@1.2.0");
+            assertThat(versions(after)).containsExactly("coder@1.2.0", "reviewer@1.1.0", "security@1.1.0", "tester@1.3.0");
         } finally {
             held.complete(null);
             claude.gate = _ -> CompletableFuture.completedFuture(null);

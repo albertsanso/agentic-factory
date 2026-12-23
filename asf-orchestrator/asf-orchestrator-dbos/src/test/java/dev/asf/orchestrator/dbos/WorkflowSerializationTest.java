@@ -37,6 +37,23 @@ class WorkflowSerializationTest {
         assertEquals(workflow, serializer.deserialize(serializer.serialize(workflow)));
     }
 
+    @Test
+    void theStageOfFeedbackSurvivesBeingStoredAndMayBeMissing() {
+        var stages = List.of(new Stage("specify", "analyst"), new Stage("implement", "coder"));
+        var workflow = new CompiledWorkflow("simple", "2.0.0", stages, CompiledWorkflow.Result.CHANGE, "implement");
+        var serializer = DBOSJavaSerializer.INSTANCE;
+        var stored = serializer.serialize(workflow);
+
+        assertEquals(workflow, serializer.deserialize(stored));
+
+        // As an earlier release stored it.
+        var before = stored.replaceAll(",\\\\?\"feedbackTo\\\\?\":\\\\?\"implement\\\\?\"", "");
+        assertEquals(false, before.contains("feedbackTo"), before);
+        assertEquals(
+                new CompiledWorkflow("simple", "2.0.0", stages, CompiledWorkflow.Result.CHANGE),
+                serializer.deserialize(before));
+    }
+
     /** The result of the step {@code assessRisk}. */
     @Test
     void aRiskTierSurvivesBeingStored() {

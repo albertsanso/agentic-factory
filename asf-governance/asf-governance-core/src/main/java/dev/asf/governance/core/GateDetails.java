@@ -4,6 +4,7 @@ import dev.asf.governance.core.domain.model.Decision;
 import dev.asf.governance.core.domain.model.Evidence;
 import dev.asf.governance.core.domain.model.Gate;
 import dev.asf.governance.core.domain.model.GateStatus;
+import dev.asf.governance.core.domain.model.GateSubject;
 import dev.asf.platform.kernel.RiskTier;
 import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.workmanagement.api.WorkItemView;
@@ -21,6 +22,7 @@ public record GateDetails(
         RiskTier tier,
         List<String> requiredRoles,
         List<String> missingRoles,
+        GateSubject subject,
         String changeDigest,
         GateStatus status,
         Instant openedAt,
@@ -44,6 +46,7 @@ public record GateDetails(
                 gate.tier(),
                 List.copyOf(gate.requiredRoles()),
                 List.copyOf(gate.missingRoles()),
+                gate.subject(),
                 gate.changeDigest(),
                 gate.status(),
                 gate.openedAt(),

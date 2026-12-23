@@ -12,6 +12,7 @@ import dev.asf.changedelivery.api.ReviewPosted;
 import dev.asf.changedelivery.core.application.importpullrequest.ImportPullRequestCommand;
 import dev.asf.changedelivery.core.application.deliverchange.DeliverChangeCommand;
 import dev.asf.agentexecution.api.RunApi;
+import dev.asf.agentexecution.api.StageResults;
 import dev.asf.agentexecution.api.RunCompleted;
 import dev.asf.agentexecution.api.RunFailed;
 import dev.asf.governance.api.GateApi;
@@ -49,9 +50,11 @@ class OrchestratorConfiguration {
             GateApi gates,
             ChangeDeliveryApi changeDelivery,
             VerificationApi verifications,
+            StageResults stageResults,
             Spans spans) {
         return new DeliveryWorkflow(
-                dbos, queries, workItems, runs, workflows, gates, changeDelivery, verifications, spans);
+                dbos, queries, workItems, runs, workflows, gates, changeDelivery, verifications, stageResults,
+                spans);
     }
 
     @Bean

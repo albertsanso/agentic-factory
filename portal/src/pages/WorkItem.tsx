@@ -1,11 +1,24 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { ApiProblem } from '../api/client';
 import { queries } from '../api/queries';
-import type { Budget, Clarification, PullRequest, Review, Run, Stage, Usage, Verification, WorkItem } from '../api/types';
+import type {
+  Budget,
+  Clarification,
+  PullRequest,
+  Report,
+  Review,
+  Run,
+  Specification,
+  Stage,
+  Usage,
+  Verification,
+  WorkItem,
+} from '../api/types';
 import { Card, Loaded } from '../components/Card';
 import { Problem } from '../components/Problem';
+import { ComparedCriteria, CoveredCriteria, SpecificationText } from '../components/specification';
 import { Chip, describe, Missing, Status, Tier } from '../components/Status';
 import { firstLine, reveal } from '../components/text';
 import ui from '../components/ui.module.css';
@@ -57,7 +70,8 @@ function Details({ workItem }: { workItem: WorkItem }) {
   const review = useQuery({ ...queries.review(workItem.id), enabled: isReview });
   const title = firstLine(workItem.description);
   const blocked = workItem.status === 'BLOCKED';
-  const change = latestChange(usage.data);
+  const specifications = useQuery(queries.specifications(workItem.id));
+  const change = latestChange(usage.data, workItem.stages);
 
   return (
     <>
@@ -105,6 +119,7 @@ function Details({ workItem }: { workItem: WorkItem }) {
               By {workItem.requester}, <Moment at={workItem.receivedAt} />
             </p>
           </Card>
+          <TheSpecification query={specifications} stages={workItem.stages} reports={reports.data ?? []} />
           {workItem.clarifications.length > 0 && <Clarifications clarifications={workItem.clarifications} />}
           <Card title="Runs">
             <Loaded query={usage}>{(data) => <Runs usage={data} />}</Loaded>
@@ -177,6 +192,9 @@ function Details({ workItem }: { workItem: WorkItem }) {
   );
 }
 
+/** The built-in approver of a specification: whoever submitted the work. */
+const REQUESTER = 'requester';
+
 const STAGE_WORDS: Record<string, string> = { DONE: 'done', CURRENT: 'current', UPCOMING: 'upcoming' };
 
 function Stages({ stages, rounds, status }: { stages: Stage[]; rounds: number; status: string }) {
@@ -202,7 +220,11 @@ function Stages({ stages, rounds, status }: { stages: Stage[]; rounds: number; s
               {stage.approvers.length > 0 && (
                 <span className={styles.gate}>
                   then approval by{' '}
-                  {stage.approvers.map(({ role, fromTier }) => `${role} from tier ${String(fromTier)}`).join(', ')}
+                  {stage.approvers
+                    .map(({ role, fromTier }) =>
+                      role === REQUESTER ? 'the requester' : `${role} from tier ${String(fromTier)}`,
+                    )
+                    .join(', ')}
                 </span>
               )}
             </span>
@@ -300,10 +322,76 @@ function BudgetBar({ budget }: { budget: Budget }) {
   );
 }
 
-/** The last run that left a change, which names it: the change is loaded again only when there is another one. */
-function latestChange(usage: Usage | undefined): string | null {
+/**
+ * The last run that left a change, which names it: the change is loaded again only when there is another one. A stage
+ * whose requester approves what it wrote leaves a specification and no change.
+ */
+function latestChange(usage: Usage | undefined, stages: Stage[]): string | null {
+  const specifying = stages.filter(({ approvers }) => approvers.some(({ role }) => role === REQUESTER));
   return (
-    usage?.runs.filter((run) => ['SUCCEEDED', 'DEFECTS_FOUND'].includes(run.status)).at(-1)?.runId ?? null
+    usage?.runs
+      .filter((run) => ['SUCCEEDED', 'DEFECTS_FOUND'].includes(run.status))
+      .filter((run) => !specifying.some(({ stage }) => stage === run.stage))
+      .at(-1)?.runId ?? null
+  );
+}
+
+/** Nothing for work without one, such as that of a workflow without the stage. */
+function TheSpecification({
+  query,
+  stages,
+  reports,
+}: {
+  query: UseQueryResult<Specification[]>;
+  stages: Stage[];
+  reports: Report[];
+}) {
+  const latest = query.data?.at(-1);
+  if (latest === undefined) {
+    return query.data === undefined && query.error !== null ? (
+      <Card title="Specification">
+        <Problem error={query.error} />
+      </Card>
+    ) : null;
+  }
+  const { approvedBy, approvedAt, coverage } = latest;
+  const tested = reports.find((report) => report.role === coverage?.agentRole);
+  return (
+    <Card title="Specification">
+      <div className={ui.stack}>
+        <div className={ui.chips}>
+          <Chip>Version {latest.version}</Chip>
+          {approvedBy !== null && approvedAt !== null ? (
+            <>
+              <Status kind="gate" value="APPROVED" />
+              <span className={ui.muted}>
+                by {approvedBy}, <Moment at={approvedAt} />
+              </span>
+            </>
+          ) : (
+            <Missing why="Not approved" />
+          )}
+        </div>
+        <SpecificationText
+          specification={latest}
+          criteria={
+            <>
+              {coverage !== null && (
+                <p className={ui.muted}>
+                  Which tests cover a criterion is what the agent “{coverage.agentRole}” says.
+                  {tested !== undefined && isOutdated(stages, tested.stage) && ' It is from an earlier round.'}
+                </p>
+              )}
+              {approvedBy === null ? (
+                <ComparedCriteria now={latest.criteria} before={null} />
+              ) : (
+                <CoveredCriteria criteria={latest.criteria} coverage={coverage} />
+              )}
+            </>
+          }
+        />
+      </div>
+    </Card>
   );
 }
 

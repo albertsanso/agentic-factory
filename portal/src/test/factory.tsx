@@ -75,6 +75,8 @@ export class FakeFactory {
     for (const part of ['usage', 'budget', 'risk', 'reports', 'verifications']) {
       this.on(`GET ${path}/${part}`, () => answer(example(part)));
     }
+    // The workflow of the other examples has no such stage.
+    this.on(`GET ${path}/specifications`, () => answer([]));
     this.on(`GET ${path}/gates`, () => answer([example('gate.changes-requested')]));
     this.on(`GET ${path}/pull-request`, () => refusal(404, 'Delivery was not requested for this work item'));
     return this;

@@ -2,6 +2,7 @@ package dev.asf.orchestrator.dbos;
 
 import dev.asf.agentexecution.api.AgentTask;
 import dev.asf.agentexecution.api.RunApi;
+import dev.asf.agentexecution.api.StageResults;
 import dev.asf.changedelivery.api.ChangeDeliveryApi;
 import dev.asf.changedelivery.api.ReviewView;
 import dev.asf.governance.api.GateApi;
@@ -9,6 +10,7 @@ import dev.asf.orchestrator.core.application.chooseaction.ChooseActionQuery;
 import dev.asf.orchestrator.core.application.composeinstructions.ComposeInstructionsQuery;
 import dev.asf.orchestrator.core.domain.model.Action;
 import dev.asf.orchestrator.core.domain.model.Clarification;
+import dev.asf.orchestrator.core.domain.model.IntentSpecification;
 import dev.asf.orchestrator.core.domain.model.ReviewedPullRequest;
 import dev.asf.orchestrator.core.domain.model.Trigger;
 import dev.asf.quality.api.Criteria;
@@ -46,6 +48,7 @@ public class DeliveryWorkflow {
     private final GateApi gates;
     private final ChangeDeliveryApi changeDelivery;
     private final VerificationApi verifications;
+    private final StageResults stageResults;
     private final Spans spans;
 
     public DeliveryWorkflow(
@@ -56,8 +59,9 @@ public class DeliveryWorkflow {
             Workflows workflows,
             GateApi gates,
             ChangeDeliveryApi changeDelivery,
-            VerificationApi verifications) {
-        this(dbos, queries, workItems, runs, workflows, gates, changeDelivery, verifications, Spans.none());
+            VerificationApi verifications,
+            StageResults stageResults) {
+        this(dbos, queries, workItems, runs, workflows, gates, changeDelivery, verifications, stageResults, Spans.none());
     }
 
     public DeliveryWorkflow(
@@ -69,7 +73,9 @@ public class DeliveryWorkflow {
             GateApi gates,
             ChangeDeliveryApi changeDelivery,
             VerificationApi verifications,
+            StageResults stageResults,
             Spans spans) {
+        this.stageResults = stageResults;
         this.spans = spans;
         this.dbos = dbos;
         this.queries = queries;
@@ -241,7 +247,7 @@ public class DeliveryWorkflow {
                         () -> workItems.blockInReview(
                                 id,
                                 after,
-                                workflow.stages().getFirst().id(),
+                                workflow.feedbackStage().id(),
                                 "The checks of the pull request still fail after the rework rounds:\n\n" + reason,
                                 feedbackKind,
                                 text));
@@ -370,6 +376,27 @@ public class DeliveryWorkflow {
                         .toList());
     }
 
+    /**
+     * The latest version, or null if none was written. For a stage after that of the specification it is the approved
+     * one: only that stage writes one, and its gate comes before anything else.
+     */
+    private IntentSpecification specification(WorkItemId id, CompiledWorkflow.Stage stage) {
+        var versions = stageResults.specifications(id);
+        if (versions.isEmpty()) {
+            return null;
+        }
+        var latest = versions.getLast();
+        return new IntentSpecification(
+                !latest.stage().equals(stage.id()),
+                latest.summary(),
+                latest.criteria().stream()
+                        .map(criterion -> new IntentSpecification.Criterion(criterion.id(), criterion.text()))
+                        .toList(),
+                latest.assumptions(),
+                latest.outOfScope(),
+                latest.designNotes());
+    }
+
     private static Clarification.Kind kind(WorkItemView.Clarification.Kind kind) {
         return Clarification.Kind.valueOf(kind.name());
     }
@@ -381,7 +408,8 @@ public class DeliveryWorkflow {
                 workItem.clarifications().stream()
                         .map(c -> new Clarification(c.question(), c.answer(), kind(c.kind())))
                         .toList(),
-                changeDelivery.review(id).map(review -> reviewed(review, stage.agentRole())).orElse(null)));
+                changeDelivery.review(id).map(review -> reviewed(review, stage.agentRole())).orElse(null),
+                specification(id, stage)));
         runs.request(
                 runId,
                 new AgentTask(

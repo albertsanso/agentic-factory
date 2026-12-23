@@ -1,0 +1,48 @@
+{
+  "id": "0d0f8d2e-6f4a-3b1a-9a57-2f7f0b9d1c10",
+  "workItemId": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+  "stage": "specify",
+  "status": "CHANGES_REQUESTED",
+  "tier": 0,
+  "requiredRoles": [
+    "requester"
+  ],
+  "missingRoles": [
+    "requester"
+  ],
+  "subject": "SPECIFICATION",
+  "change": "1111111111111111111111111111111111111111111111111111111111111111",
+  "openedAt": "2026-12-15T09:12:01Z",
+  "reasons": [],
+  "evidence": [
+    {
+      "check": "SPECIFICATION",
+      "mark": "PASSED",
+      "subject": "specify",
+      "agentRole": "analyst",
+      "detail": "Version 2"
+    },
+    {
+      "check": "ASSUMPTION",
+      "mark": "ATTENTION",
+      "subject": null,
+      "agentRole": "analyst",
+      "detail": "Spaces in the number are allowed."
+    }
+  ],
+  "decisions": [
+    {
+      "role": "requester",
+      "approver": "ann",
+      "decision": "CHANGES_REQUESTED",
+      "comment": "Accept lower case too",
+      "change": "1111111111111111111111111111111111111111111111111111111111111111",
+      "decidedAt": "2026-12-15T09:15:00Z"
+    }
+  ],
+  "authors": [],
+  "decidable": {
+    "roles": [],
+    "reason": "The gate is already decided or withdrawn"
+  }
+}

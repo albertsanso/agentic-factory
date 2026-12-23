@@ -21,9 +21,9 @@ class ReadmeChecksTest {
 
     @Test
     void theExampleWorkflowIsTheShippedOne() throws IOException {
-        Files.writeString(directory.resolve("simple-1.2.0.yaml"), example("\n## Change the workflow\n", "workflow:"));
+        Files.writeString(directory.resolve("simple-2.0.0.yaml"), example("\n## Change the workflow\n", "workflow:"));
         var shipped = Files.createDirectories(directory.resolve("shipped"));
-        Files.copy(Path.of("../config/workflows/simple-1.2.0.yaml"), shipped.resolve("simple-1.2.0.yaml"));
+        Files.copy(Path.of("../config/workflows/simple-2.0.0.yaml"), shipped.resolve("simple-2.0.0.yaml"));
 
         assertThat(WorkflowFiles.read(directory)).isEqualTo(WorkflowFiles.read(shipped));
     }

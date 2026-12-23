@@ -42,7 +42,7 @@ export function Gates({ gates }: { gates: Gate[] }) {
             <Status kind="gate" value={gate.status} />
           </div>
           <div className={ui.muted}>
-            Tier {gate.tier} · opened <Moment at={gate.openedAt} />
+            {gate.subject === 'SPECIFICATION' ? 'Specification' : `Tier ${String(gate.tier)}`} · opened <Moment at={gate.openedAt} />
             {gate.status === 'OPEN' && ` · still needs ${gate.missingRoles.join(' and ')}`}
           </div>
           <Decisions gate={gate} />

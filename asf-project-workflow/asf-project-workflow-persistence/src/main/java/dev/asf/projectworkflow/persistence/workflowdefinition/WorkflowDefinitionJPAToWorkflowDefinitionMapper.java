@@ -25,7 +25,8 @@ class WorkflowDefinitionJPAToWorkflowDefinitionMapper
                 IntStream.range(0, row.stages.size())
                         .mapToObj(position -> stage(row, position))
                         .toList(),
-                WorkflowResult.of(row.result).orElseThrow());
+                WorkflowResult.of(row.result).orElseThrow(),
+                row.feedbackTo);
     }
 
     private static Stage stage(WorkflowDefinitionJPA row, int position) {

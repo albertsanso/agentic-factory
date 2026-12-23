@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Specification",
+  "description": "What an intent comes to before code is written. The requester approves it, and every later agent follows it.",
+  "type": "object",
+  "properties": {
+    "summary": {
+      "type": "string",
+      "description": "What will be different when the work is done, in the words of the requester's domain."
+    },
+    "criteria": {
+      "type": "array",
+      "description": "The acceptance criteria, at least one: how to tell that the work is done.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "A short name that is unique in the specification, such as AC-1. A criterion that stays the same keeps its ID in a later version."
+          },
+          "text": {
+            "type": "string",
+            "description": "Behaviour that a test can show, in a sentence or two."
+          }
+        },
+        "required": ["id", "text"],
+        "additionalProperties": false
+      }
+    },
+    "assumptions": {
+      "type": "array",
+      "description": "What was decided without asking the requester, one each. Empty if nothing was.",
+      "items": {"type": "string"}
+    },
+    "outOfScope": {
+      "type": "array",
+      "description": "What the requester might expect and will not get, one each. Empty if there is nothing.",
+      "items": {"type": "string"}
+    },
+    "designNotes": {
+      "type": "string",
+      "description": "For larger changes, how the work fits into the code, in Markdown. Otherwise empty."
+    }
+  },
+  "required": ["summary", "criteria", "assumptions", "outOfScope", "designNotes"],
+  "additionalProperties": false
+}

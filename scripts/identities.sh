@@ -64,6 +64,7 @@ add_user() {
             continue
         fi
         case $approver in
+            requester) fail "The approver role 'requester' is reserved: it stands for the person who submitted an intent" ;;
             '' | [!a-z]* | *[!a-z0-9-]* | *- | *--*) fail "An approver role is lower-case words with hyphens, not '$approver'" ;;
         esac
         approves=${approves:+$approves, }$approver

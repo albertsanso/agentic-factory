@@ -1,6 +1,8 @@
 package dev.asf.orchestrator.dbos;
 
 import dev.asf.agentexecution.api.RunApi;
+import dev.asf.agentexecution.api.Specification;
+import dev.asf.agentexecution.api.StageResults;
 import dev.asf.changedelivery.api.ChangeDeliveryApi;
 import dev.asf.governance.api.GateApi;
 import dev.asf.platform.kernel.QualityCheck;
@@ -67,6 +69,7 @@ class DeliveryWorkflowTest {
     private final GateApi gates = mock(GateApi.class);
     private final ChangeDeliveryApi changeDelivery = mock(ChangeDeliveryApi.class);
     private final VerificationApi verifications = mock(VerificationApi.class);
+    private final StageResults stageResults = mock(StageResults.class);
     private final DeliveryWorkflow delivery = new DeliveryWorkflow(
             dbos,
             new SynchronousQueryBus(
@@ -76,7 +79,8 @@ class DeliveryWorkflowTest {
             workflows,
             gates,
             changeDelivery,
-            verifications);
+            verifications,
+            stageResults);
 
     @BeforeEach
     void workflowOfTheWorkItem() {
@@ -473,6 +477,91 @@ class DeliveryWorkflowTest {
                         eq(WorkItemView.Clarification.Kind.CHECKS),
                         eq("build red"));
         verify(workItems, never()).revise(any(), any(), any(), any(), any(), any(), org.mockito.ArgumentMatchers.anyBoolean());
+        verifyNoInteractions(runs);
+    }
+
+    private static final CompiledWorkflow SPECIFIED = new CompiledWorkflow(
+            "simple",
+            "2.0.0",
+            List.of(
+                    new Stage("specify", "analyst", null, new Gate("specify", Map.of("requester", RiskTier.LOWEST))),
+                    new Stage("implement", "coder"),
+                    new Stage("test", "tester", new Rework("implement", 3))),
+            CompiledWorkflow.Result.CHANGE,
+            "implement");
+
+    @Test
+    void feedbackReturnsToTheNamedStageInTheSameStepsAsBefore() throws Exception {
+        when(workflows.find(SPECIFIED.ref())).thenReturn(Optional.of(SPECIFIED));
+        for (var kind : List.of("CHECKS", "REVIEW", "CONFLICT")) {
+            org.mockito.Mockito.clearInvocations(dbos, runs);
+            when(workItems.find(ID)).thenReturn(view(WorkItemStatus.IN_REVIEW, 0, SPECIFIED.ref()));
+            when(workItems.revise(ID, "implement", RUN, TESTED, WorkItemView.Clarification.Kind.valueOf(kind), "text", false))
+                    .thenReturn(true);
+
+            delivery.feedbackReceived(EVENT.toString(), ID.toString(), TESTED.value().toString(), kind, "text", false);
+
+            verify(runs).request(eq(RUN), argThat(task -> task.stage().equals("implement")));
+            var order = inOrder(dbos);
+            order.verify(dbos).runStep(any(ThrowingSupplier.class), argThat(named("countReworkRounds")));
+            order.verify(dbos).runStep(any(ThrowingSupplier.class), argThat(named("findWorkflow")));
+            order.verify(dbos).runStep(any(ThrowingSupplier.class), argThat(named("revise")));
+            order.verify(dbos).runStep(any(ThrowingRunnable.class), argThat(named("requestRun")));
+            org.mockito.Mockito.verifyNoMoreInteractions(dbos);
+        }
+    }
+
+    private static Specification specification(int number, String summary) {
+        return new Specification(
+                number, "specify", "analyst", TESTED, java.time.Instant.EPOCH, "sha", summary,
+                List.of(new Specification.Criterion("AC-1", "Halves round up")), List.of(), List.of(), "", null);
+    }
+
+    @Test
+    void tellsLaterStagesTheLatestSpecificationAsApprovedAndItsOwnStageAsItsLast() {
+        when(workflows.find(SPECIFIED.ref())).thenReturn(Optional.of(SPECIFIED));
+        when(workItems.find(ID)).thenReturn(view(WorkItemStatus.IN_PROGRESS, 0, SPECIFIED.ref()));
+        when(stageResults.specifications(ID))
+                .thenReturn(List.of(specification(1, "rejected"), specification(2, "agreed")));
+        when(workItems.enterStage(ID, "implement", RUN, TESTED)).thenReturn(true);
+        when(workItems.requestChanges(ID, "specify", RUN, TESTED, "again")).thenReturn(true);
+
+        delivery.gateDecided(
+                EVENT.toString(), ID.toString(), "specify", TESTED.value().toString(), true, null);
+        verify(runs).request(eq(RUN), argThat(task -> task.stage().equals("implement")
+                && task.instructions().contains("The requester approved this specification")
+                && task.instructions().contains("agreed")
+                && !task.instructions().contains("rejected")));
+
+        delivery.gateDecided(
+                EVENT.toString(), ID.toString(), "specify", TESTED.value().toString(), false, "again");
+        verify(runs).request(eq(RUN), argThat(task -> task.stage().equals("specify")
+                && task.instructions().contains("your last version of the specification")
+                && task.instructions().contains("agreed")
+                && !task.instructions().contains("rejected")));
+    }
+
+    @Test
+    void opensTheGateOfASpecificationWhateverTheTier() {
+        when(workflows.find(SPECIFIED.ref())).thenReturn(Optional.of(SPECIFIED));
+        when(workItems.find(ID)).thenReturn(view(WorkItemStatus.IN_PROGRESS, 0, SPECIFIED.ref()));
+        when(gates.assess(ID, TESTED)).thenReturn(RiskTier.LOWEST);
+        when(workItems.awaitApproval(ID, TESTED)).thenReturn(true);
+
+        delivery.stageSucceeded(EVENT.toString(), ID.toString(), "specify", TESTED.value().toString());
+
+        verify(gates).open(EVENT, ID, "specify", TESTED, List.of("requester"));
+        verifyNoInteractions(runs);
+    }
+
+    @Test
+    void checksBlockAtTheNamedStageWhenTheRoundsAreUsedUp() {
+        when(workflows.find(SPECIFIED.ref())).thenReturn(Optional.of(SPECIFIED));
+        when(workItems.find(ID)).thenReturn(view(WorkItemStatus.IN_REVIEW, 3, SPECIFIED.ref()));
+
+        delivery.feedbackReceived(EVENT.toString(), ID.toString(), TESTED.value().toString(), "CHECKS", "red", true);
+
+        verify(workItems).blockInReview(eq(ID), eq(TESTED), eq("implement"), contains("red"), any(), eq("red"));
         verifyNoInteractions(runs);
     }
 

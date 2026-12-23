@@ -1,0 +1,44 @@
+# The Analyst writes a specification, and the requester approves it before any code is written. From there on it is
+# simple 1.2.0: the Coder implements, the Tester checks, the factory scans the change, and the Reviewer and the
+# Security agent review it without being able to change it. Defects and unmet criteria return the work to the Coder, at
+# most three times in all. So does feedback of the pull request: a failed check starts no Analyst and asks no requester.
+workflow: simple
+version: 2.0.0
+feedback-to: implement
+stages:
+  - id: specify
+    agent: analyst
+    gate:
+      return-to: specify
+      approvers:
+        # The person who submitted the intent, at every tier. Nobody else can decide it, and they decide nothing else.
+        requester: 0
+  - id: implement
+    agent: coder
+  - id: test
+    agent: tester
+    rework:
+      stage: implement
+      max-rounds: 3
+    exit:
+      checks: [secrets, code, dependencies, tests]
+      fail-on: high
+  - id: review
+    agent: reviewer
+    rework:
+      stage: implement
+      max-rounds: 3
+    exit:
+      fail-on: high
+  - id: security
+    agent: security
+    rework:
+      stage: implement
+      max-rounds: 3
+    exit:
+      fail-on: high
+    gate:
+      return-to: implement
+      approvers:
+        code-owner: 2
+        security: 3

@@ -1,6 +1,7 @@
 package dev.asf.governance.core;
 
 import dev.asf.governance.core.domain.model.Decision;
+import dev.asf.governance.core.domain.model.GateSubject;
 import dev.asf.governance.core.domain.model.RiskAssessment;
 import dev.asf.platform.kernel.RiskTier;
 import java.util.List;
@@ -13,7 +14,7 @@ public record GateHistory(RiskAssessment assessment, List<DecidedGate> gates) {
     }
 
     /** A gate with at least one decision. */
-    public record DecidedGate(String stage, RiskTier tier, List<Decision> decisions) {
+    public record DecidedGate(String stage, GateSubject subject, RiskTier tier, List<Decision> decisions) {
 
         public DecidedGate {
             decisions = List.copyOf(decisions);

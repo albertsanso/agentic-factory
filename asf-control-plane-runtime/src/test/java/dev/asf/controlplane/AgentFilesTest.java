@@ -53,10 +53,10 @@ class AgentFilesTest {
         var versions = read(Path.of("../config/agents"));
 
         assertThat(versions).extracting(AgentVersion::toString).containsExactly(
-                "coder@1.0.0", "coder@1.1.0", "coder@1.2.0", "pull-request-reviewer@1.0.0",
+                "analyst@1.0.0", "coder@1.0.0", "coder@1.1.0", "coder@1.2.0", "pull-request-reviewer@1.0.0",
                 "pull-request-security@1.0.0", "reviewer@1.0.0", "reviewer@1.1.0", "security@1.0.0",
                 "security@1.1.0", "test-reviewer@1.0.0", "test-writer@1.0.0", "tester@1.0.0", "tester@1.1.0",
-                "tester@1.2.0");
+                "tester@1.2.0", "tester@1.3.0");
         // The versions that ask for a context pack; those before them stay as they were published.
         assertThat(versions)
                 .filteredOn(version -> version.contextTokens() != 0)
@@ -65,26 +65,56 @@ class AgentFilesTest {
                     assertThat(version.prompt()).contains("<repository-context-");
                 })
                 .extracting(AgentVersion::toString)
-                .containsExactly("coder@1.2.0", "pull-request-reviewer@1.0.0", "pull-request-security@1.0.0",
-                        "reviewer@1.1.0", "security@1.1.0", "test-reviewer@1.0.0", "test-writer@1.0.0", "tester@1.2.0");
+                .containsExactly("analyst@1.0.0", "coder@1.2.0", "pull-request-reviewer@1.0.0",
+                        "pull-request-security@1.0.0",
+                        "reviewer@1.1.0", "security@1.1.0", "test-reviewer@1.0.0", "test-writer@1.0.0", "tester@1.2.0",
+                        "tester@1.3.0");
         assertThat(versions).allSatisfy(version -> {
             assertThat(version.model()).isEqualTo("claude-opus-5-5");
             assertThat(version.effort()).isEqualTo("high");
             assertThat(version.callLimit()).isEqualTo(500);
             assertThat(version.rules()).isEmpty();
             var ofPullRequests = version.role().startsWith("pull-request-");
+            // The Analyst does not review, but it cannot keep a change either.
             var reviews = ofPullRequests
+                    || version.role().equals("analyst")
                     || version.role().equals("reviewer")
                     || version.role().equals("security")
                     || version.role().equals("test-reviewer");
             assertThat(version.changes()).isEqualTo(reviews ? ChangePolicy.DISCARD : ChangePolicy.COLLECT);
             assertThat(version.produces().toString())
-                    .isEqualTo(ofPullRequests ? "report@3.0.0"
+                    .isEqualTo(version.role().equals("analyst") ? "specification@1.0.0"
+                            : version.toString().equals("tester@1.3.0") ? "report@4.0.0"
+                            : ofPullRequests ? "report@3.0.0"
                             : reviews || version.role().equals("test-writer") ? "report@2.0.0" : "report@1.0.0");
             assertThat(version.tools()).isEqualTo(reviews
                     ? List.of("read_file", "run_command")
                     : List.of("read_file", "write_file", "edit_file", "run_command"));
         });
+    }
+
+    @Test
+    void theAgentsOfSpecificationsKeepTheRulesOfTheOthers() throws IOException {
+        var versions = read(Path.of("../config/agents"));
+        var coder = prompt(versions, "coder@1.2.0");
+
+        for (var version : List.of("analyst@1.0.0", "tester@1.3.0")) {
+            for (var rule : List.of("A tool returns what it found", "Your first message may hold")) {
+                var paragraph = coder.lines().filter(line -> line.startsWith(rule)).findFirst().orElseThrow();
+                assertThat(prompt(versions, version)).as(version).contains(paragraph);
+            }
+        }
+        // A new version of the Tester adds to the last one and takes nothing away.
+        assertThat(prompt(versions, "tester@1.3.0").lines().toList())
+                .containsAll(prompt(versions, "tester@1.2.0").lines().toList());
+    }
+
+    private static String prompt(List<AgentVersion> versions, String name) {
+        return versions.stream()
+                .filter(version -> version.toString().equals(name))
+                .findFirst()
+                .orElseThrow()
+                .prompt();
     }
 
     @Test

@@ -7,6 +7,7 @@ import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -223,6 +224,79 @@ class WorkflowPublicationTest {
         write("tests-1.0.0.yaml", review("reviewer", "").replace("workflow: review", "workflow: tests"));
         assertThatThrownBy(this::start)
                 .hasStackTraceContaining("The workflow 'tests' that asf.tests-workflow (ASF_TESTS_WORKFLOW)");
+    }
+
+    @Test
+    void letsOnlyTheRequesterDecideAboutASpecificationAndNothingElse() throws Exception {
+        write("simple-1.0.0.yaml", Files.readString(Path.of("../config/workflows/simple-1.0.0.yaml")));
+        var shipped = Files.readString(Path.of("../config/workflows/simple-2.0.0.yaml"));
+        var file = write("simple-2.0.0.yaml", shipped);
+        for (var wrong : Map.of(
+                        shipped.replace("requester: 0", "code-owner: 0"),
+                        "simple-2.0.0.yaml: Stage 'specify': the agent 'analyst' writes a specification, so the stage "
+                                + "needs a gate with 'requester: 0' as its only approver",
+                        shipped.replace("requester: 0", "requester: 1"),
+                        "simple-2.0.0.yaml: Stage 'specify': the approver 'requester' must be asked from tier 0",
+                        shipped.replace("requester: 0", "requester: 0\n        security: 3"),
+                        "simple-2.0.0.yaml: Stage 'specify': 'requester' must be the only approver of a gate",
+                        shipped.replace("code-owner: 2", "requester: 0"),
+                        "simple-2.0.0.yaml: Stage 'security': only the gate of the first stage",
+                        shipped.replace("agent: analyst", "agent: reviewer"),
+                        "simple-2.0.0.yaml: Stage 'specify': only a specification can have the approver 'requester'")
+                .entrySet()) {
+            Files.writeString(file, wrong.getKey());
+            assertThatThrownBy(this::start).hasStackTraceContaining(wrong.getValue());
+        }
+        assertThat(ports).isZero();
+
+        Files.writeString(file, shipped);
+        start();
+        // The same content again, read back from the database and compared.
+        start();
+        assertThat(feedbackTo("simple", "2.0.0")).isEqualTo("implement");
+    }
+
+    @Test
+    void namesTheFileAndTheSettingOfAWrongStageForFeedback() throws Exception {
+        var simple = Files.readString(Path.of("../config/workflows/simple-1.0.0.yaml"));
+        write("simple-1.0.0.yaml", simple);
+        start();
+
+        // Published before the setting existed, it is the same version with the same content.
+        start();
+        assertThat(feedbackTo("simple", "1.0.0")).isNull();
+
+        var named = simple.replace("workflow: simple", "workflow: returning");
+        var file = write("returning-1.0.0.yaml", named + "feedback-to: deploy\n");
+        assertThatThrownBy(this::start)
+                .hasStackTraceContaining("returning-1.0.0.yaml: 'feedback-to' names the unknown stage 'deploy'");
+
+        Files.writeString(file, review("reviewer", "feedback-to: review\n"));
+        assertThatThrownBy(this::start)
+                .hasStackTraceContaining("returning-1.0.0.yaml: 'feedback-to': a workflow that results in a review");
+
+        Files.writeString(file, named + "feedback-to: test\n");
+        start();
+        // The same content again, read back from the database and compared.
+        start();
+        assertThat(feedbackTo("returning", "1.0.0")).isEqualTo("test");
+
+        Files.writeString(file, named);
+        assertThatThrownBy(this::start).hasStackTraceContaining("returning@1.0.0 is published with other content");
+    }
+
+    private static String feedbackTo(String name, String version) throws SQLException {
+        try (var connection = DriverManager.getConnection(
+                        POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+                var query = connection.prepareStatement("select feedback_to from project_workflow.workflow_definition "
+                        + "where name = ? and version = ?")) {
+            query.setString(1, name);
+            query.setString(2, version);
+            try (var rows = query.executeQuery()) {
+                assertThat(rows.next()).isTrue();
+                return rows.getString(1);
+            }
+        }
     }
 
     private static String review(String agent, String more) {

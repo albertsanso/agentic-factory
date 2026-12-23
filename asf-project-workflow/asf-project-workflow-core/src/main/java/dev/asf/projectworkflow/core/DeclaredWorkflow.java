@@ -5,9 +5,14 @@ import java.util.List;
 
 /**
  * What one file declares, before anything about its content is checked. {@code result} is null if the file does
- * not name one.
+ * not name one, and so is {@code feedbackTo}.
  */
-public record DeclaredWorkflow(String file, String name, String version, List<Stage> stages, String result) {
+public record DeclaredWorkflow(
+        String file, String name, String version, List<Stage> stages, String result, String feedbackTo) {
+
+    public DeclaredWorkflow(String file, String name, String version, List<Stage> stages, String result) {
+        this(file, name, version, stages, result, null);
+    }
 
     public DeclaredWorkflow(String file, String name, String version, List<Stage> stages) {
         this(file, name, version, stages, null);

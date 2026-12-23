@@ -10,6 +10,7 @@ import dev.asf.governance.rest.BudgetController.BudgetResponse;
 import dev.asf.governance.rest.GateController.GateResponse;
 import dev.asf.governance.rest.GateController.OpenGate;
 import dev.asf.governance.rest.RiskController.RiskResponse;
+import dev.asf.governance.rest.SpecificationController.SpecificationResponse;
 import dev.asf.platform.portal.SessionController.SessionResponse;
 import dev.asf.quality.rest.VerificationController.VerificationResponse;
 import dev.asf.workmanagement.rest.WorkItemController.WorkItemResponse;
@@ -43,6 +44,7 @@ class PortalExamplesTest {
             Map.entry("work-item", WorkItemResponse.class),
             Map.entry("gates", OpenGate.class),
             Map.entry("gate", GateResponse.class),
+            Map.entry("specifications", SpecificationResponse.class),
             Map.entry("usage", UsageResponse.class),
             Map.entry("budget", BudgetResponse.class),
             Map.entry("risk", RiskResponse.class),

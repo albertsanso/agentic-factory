@@ -79,7 +79,8 @@ class WorkflowFilesTest {
             assertThat(shipped)
                     .contains(new DeclaredWorkflow("simple-1.0.0.yaml", "simple", "1.0.0", stored))
                     .extracting(d -> d.name() + "@" + d.version())
-                    .containsExactly("review@1.0.0", "simple@1.0.0", "simple@1.1.0", "simple@1.2.0", "tests@1.0.0");
+                    .containsExactly("review@1.0.0", "simple@1.0.0", "simple@1.1.0", "simple@1.2.0", "simple@2.0.0",
+                            "tests@1.0.0");
         }
     }
 
@@ -110,6 +111,17 @@ class WorkflowFilesTest {
                 .extracting(DeclaredWorkflow::result)
                 .containsExactly(null, "review");
         assertRefused(VALID + "result: [review]\n", "a.yaml: 'result' must be a text");
+    }
+
+    @Test
+    void readsTheStageOfFeedback() throws IOException {
+        Files.writeString(directory.resolve("a.yaml"), VALID);
+        Files.writeString(directory.resolve("b.yaml"), VALID + "feedback-to: implement\n");
+
+        assertThat(WorkflowFiles.read(directory))
+                .extracting(DeclaredWorkflow::feedbackTo)
+                .containsExactly(null, "implement");
+        assertRefused(VALID + "feedback-to: [implement]\n", "a.yaml: 'feedback-to' must be a text");
     }
 
     private static final String GATED = VALID + """

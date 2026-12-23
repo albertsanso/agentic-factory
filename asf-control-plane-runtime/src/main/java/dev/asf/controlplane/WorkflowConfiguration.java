@@ -7,8 +7,10 @@ import dev.asf.controlplane.ArtifactTypeConfiguration.ArtifactTypeDeclarations;
 import dev.asf.knowledge.core.application.publishartifacttypes.PublishArtifactTypesCommand;
 import dev.asf.projectworkflow.api.CompiledWorkflow;
 import dev.asf.projectworkflow.api.Workflows;
+import dev.asf.projectworkflow.core.AgentRoles;
 import dev.asf.projectworkflow.core.WorkflowCatalogue;
 import dev.asf.projectworkflow.core.application.publishworkflows.PublishWorkflowsCommand;
+import dev.asf.projectworkflow.core.domain.model.Gate;
 import dev.asf.projectworkflow.core.domain.model.WorkKind;
 import dev.asf.quality.core.SuiteCatalogue;
 import dev.asf.quality.core.application.publishsuiteversions.PublishSuiteVersionsCommand;
@@ -51,8 +53,11 @@ class WorkflowConfiguration {
                 WorkKind.INTENT, workflow, WorkKind.REVIEW, reviewWorkflow, WorkKind.TESTS, testsWorkflow);
         var catalogue = new WorkflowCatalogue(
                 WorkflowFiles.read(workflows),
-                agents.roles(),
-                agents.rolesThatKeepChanges(),
+                new AgentRoles(
+                        agents.roles(),
+                        agents.rolesThatKeepChanges(),
+                        agents.rolesThatSpecify(),
+                        agents.rolesThatSometimesSpecify()),
                 names,
                 workflows.toAbsolutePath().toString());
         var unavailable = Map.of(
@@ -113,6 +118,8 @@ class WorkflowConfiguration {
                 .filter(stage -> stage.gate() != null)
                 .flatMap(stage -> stage.gate().approvers().keySet().stream()
                         .sorted()
+                        // Every work item has a requester; it is no role that a user could have.
+                        .filter(role -> !role.equals(Gate.REQUESTER))
                         .filter(role -> !held.contains(role))
                         .map(role -> "No user has the approver role '%s' that the gate of stage '%s' of workflow %s "
                                         .formatted(role, stage.id(), workflow.ref())

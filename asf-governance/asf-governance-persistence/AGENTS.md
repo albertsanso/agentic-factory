@@ -10,6 +10,8 @@ JPA implementation of `BudgetRepository`, `RiskAssessmentRepository` and `GateRe
 
 - Package `auditentry`: `AuditEntryRepositoryJdbc`, the append-only journal (plain JDBC, `V4`)
 
+- `V5` adds `gate.subject`, `CHANGE` for rows from before
+
 ## Rules
 
 - Owns the `governance` schema. Add a new `V<n>__*.sql`; never edit an applied migration.

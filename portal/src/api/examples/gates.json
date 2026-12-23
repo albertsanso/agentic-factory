@@ -5,6 +5,7 @@
     "repository": "my-service",
     "description": "Validate the IBAN checksum in the payment form\n\nReject a wrong one with a message.",
     "stage": "security",
+    "subject": "CHANGE",
     "tier": 3,
     "missingRoles": [
       "code-owner",

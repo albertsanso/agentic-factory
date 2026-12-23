@@ -3,10 +3,13 @@ package dev.asf.agentexecution.adapter.api;
 import dev.asf.agentexecution.api.AgentReport;
 import dev.asf.agentexecution.api.CodeChange;
 import dev.asf.agentexecution.api.RiskClaim;
+import dev.asf.agentexecution.api.Specification;
 import dev.asf.agentexecution.api.StageOutput;
 import dev.asf.agentexecution.api.StageResults;
 import dev.asf.agentexecution.core.ReportDetails;
+import dev.asf.agentexecution.core.SpecificationDetails;
 import dev.asf.agentexecution.core.StageResultsReport;
+import dev.asf.agentexecution.core.application.findspecifications.FindSpecificationsQuery;
 import dev.asf.agentexecution.core.application.findagentreports.FindAgentReportsQuery;
 import dev.asf.agentexecution.core.application.findimportedchanges.FindImportedChangesQuery;
 import dev.asf.agentexecution.core.application.findpreviouschanges.FindPreviousChangesQuery;
@@ -68,6 +71,46 @@ public class StageResultsAdapter implements StageResults {
                 report.earlierFindings().stream()
                         .map(e -> new AgentReport.EarlierFinding(e.id(), e.fixed(), e.reason()))
                         .toList());
+    }
+
+    @Override
+    public List<Specification> specifications(WorkItemId workItemId) {
+        DomainQueryResponse<List<SpecificationDetails>> response =
+                queries.push(new FindSpecificationsQuery(workItemId));
+        if (!response.isSuccess()) {
+            throw new IllegalStateException(
+                    "The specifications of work item " + workItemId.value() + " cannot be read");
+        }
+        return response.getResponse().stream().map(StageResultsAdapter::specification).toList();
+    }
+
+    private static Specification specification(SpecificationDetails version) {
+        var content = version.content();
+        return new Specification(
+                version.number(),
+                version.stage(),
+                version.agentRole(),
+                version.runId(),
+                version.createdAt(),
+                version.sha256(),
+                content.summary(),
+                content.criteria().stream()
+                        .map(c -> new Specification.Criterion(c.id(), c.text()))
+                        .toList(),
+                content.assumptions(),
+                content.outOfScope(),
+                content.designNotes(),
+                version.coverage() == null
+                        ? null
+                        : new Specification.Coverage(
+                                version.coverage().agentRole(),
+                                version.coverage().criteria().stream()
+                                        .map(c -> new Specification.CriterionCoverage(
+                                                c.id(),
+                                                Specification.State.valueOf(c.state().name()),
+                                                c.tests(),
+                                                c.reason()))
+                                        .toList()));
     }
 
     @Override

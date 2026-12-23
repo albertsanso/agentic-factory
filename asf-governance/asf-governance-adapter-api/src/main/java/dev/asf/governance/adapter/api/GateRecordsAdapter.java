@@ -37,6 +37,7 @@ public class GateRecordsAdapter implements GateRecords {
                 history.gates().stream()
                         .map(gate -> new GateRecord.DecidedGate(
                                 gate.stage(),
+                                GateRecord.Subject.valueOf(gate.subject().name()),
                                 gate.tier(),
                                 gate.decisions().stream()
                                         .map(d -> new GateRecord.Decision(

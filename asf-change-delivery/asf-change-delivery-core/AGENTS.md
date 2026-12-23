@@ -17,7 +17,8 @@ The domain of delivery. Plain Java, no framework.
 ## Rules
 
 - `DeliveryRefused` is permanent and becomes `DeliveryFailed`; any other exception is transient and the outbox repeats the event.
-- Deliver only the change that was approved: refuse one whose digest differs from the stored one or from the approved one of the last gate.
+- Deliver only the change that was approved: refuse one whose digest differs from the stored one or from the approved one of the last gate about a change. The approval of a specification approves no change.
+- The description holds the approved specification with the coverage of its criteria. Agents wrote both, so mentions and closing keywords in them are put in code spans.
 - Everything agents wrote goes into the description in code spans, so that mentions, issue numbers and closing keywords do nothing. The body is cut at 65,536 characters.
 - The commit is deterministic (author `asf[bot]`, date `createdAt`), so a repeated push changes nothing. So is the commit of a round: its date is `Follow.roundAt`, fixed when the round is first delivered, and its message names the run.
 - A check runs under the lock of its work item. It records a merge or a closing in every followed status, and feedback only for an `OPEN` change set whose work item is in review (`WorkItemView.inReview`): during a round, feedback stays on the platform until the next push. Each review returns once (`lastReviewId`), a head with failed checks once (`lastChecksHead`), a conflict once per head of the base branch (`lastConflictBase`). An error of the platform skips the check and changes nothing.

@@ -17,6 +17,7 @@ import dev.asf.governance.core.domain.model.Decision;
 import dev.asf.governance.core.domain.model.Evidence;
 import dev.asf.governance.core.domain.model.Gate;
 import dev.asf.governance.core.domain.model.GateStatus;
+import dev.asf.governance.core.domain.model.GateSubject;
 import dev.asf.governance.core.domain.model.Risk;
 import dev.asf.governance.core.domain.model.RiskAssessment;
 import dev.asf.governance.core.domain.model.StoredAuditEntry;
@@ -109,6 +110,27 @@ class FindProvenanceTest {
         assertEquals("NOT_NEEDED", provenance.approval().state());
         assertTrue(provenance.gates().isEmpty());
         assertTrue(provenance.missing().isEmpty());
+    }
+
+    @Test
+    void theApprovalOfASpecificationSaysNothingAboutTheChange() {
+        complete();
+        gates.clear();
+        var specified = new RunId(new UUID(0, 8));
+        gates.add(gate(
+                GateStatus.APPROVED,
+                GateSubject.SPECIFICATION,
+                specified,
+                List.of(new Decision("requester", "ann", true, null, "digest", T))));
+        assessment = new RiskAssessment(specified, ID, new Risk(new RiskTier(0), List.of(), List.of()), T);
+        assertEquals("NONE_YET", ask().approval().state());
+
+        assessment = new RiskAssessment(RUN, ID, new Risk(new RiskTier(0), List.of(), List.of()), T);
+        var provenance = ask();
+
+        assertEquals("NOT_NEEDED", provenance.approval().state());
+        assertEquals("SPECIFICATION", provenance.gates().getFirst().subject());
+        assertEquals("ann", provenance.gates().getFirst().decisions().getFirst().approver());
     }
 
     @Test
@@ -219,19 +241,24 @@ class FindProvenanceTest {
     }
 
     private static Gate gate(GateStatus gateStatus, Decision decision) {
+        return gate(gateStatus, GateSubject.CHANGE, TEST_RUN, List.of(decision));
+    }
+
+    private static Gate gate(GateStatus gateStatus, GateSubject subject, RunId run, List<Decision> decisions) {
         return Gate.createExisting(
                 UUID.randomUUID(),
                 ID,
                 "test",
-                TEST_RUN,
+                run,
                 "ann",
                 new RiskTier(2),
                 List.of("code-owner"),
+                subject,
                 "digest",
                 new Evidence(new RiskTier(2), List.of(), List.of()),
                 T,
                 gateStatus,
-                List.of(decision));
+                decisions);
     }
 
     private void add(String type, String actor, ActorSource source, Map<String, String> detail) {

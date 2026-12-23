@@ -49,6 +49,11 @@ const STATUSES = {
     PASSED: ['Passed', 'green'],
     ATTENTION: ['Look at this', 'red'],
   },
+  coverage: {
+    COVERED: ['Covered by a test', 'green'],
+    NOT_COVERED: ['No test covers it', 'red'],
+    NOT_REPORTED: ['Not reported', 'neutral'],
+  },
   pullRequest: {
     REQUESTED: ['Being opened', 'blue'],
     OPEN: ['Open', 'amber'],

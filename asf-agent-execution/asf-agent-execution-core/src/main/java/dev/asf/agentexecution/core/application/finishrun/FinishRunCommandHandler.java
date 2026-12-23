@@ -1,6 +1,7 @@
 package dev.asf.agentexecution.core.application.finishrun;
 
 import dev.asf.agentexecution.core.ArtifactContents;
+import dev.asf.agentexecution.core.ArtifactNames;
 import dev.asf.agentexecution.core.RunArtifacts;
 import dev.asf.agentexecution.core.SandboxCleaner;
 import dev.asf.agentexecution.core.domain.model.AgentVersion;
@@ -151,7 +152,9 @@ public class FinishRunCommandHandler extends DomainCommandHandler<FinishRunComma
             return outcome;
         }
         var produces = version(run).produces();
-        var problem = ArtifactContents.findingsProblem(report);
+        var problem = produces.type().equals(ArtifactNames.SPECIFICATION)
+                ? specificationProblem(report, outcome)
+                : ArtifactContents.findingsProblem(report);
         if (problem.isPresent()) {
             return new RunOutcome.Failed(problem.get(), FailureCause.AGENT);
         }
@@ -169,6 +172,13 @@ public class FinishRunCommandHandler extends DomainCommandHandler<FinishRunComma
         } catch (ArtifactRejectedException e) {
             return new RunOutcome.Failed(e.getMessage(), FailureCause.AGENT);
         }
+    }
+
+    /** Nothing was built yet that could have defects; a version that nobody can approve must not be stored. */
+    private static Optional<String> specificationProblem(String report, RunOutcome outcome) {
+        return outcome instanceof RunOutcome.DefectsFound
+                ? Optional.of("An agent that writes a specification cannot report defects")
+                : ArtifactContents.specificationProblem(report);
     }
 
     private AgentVersion version(Run run) {

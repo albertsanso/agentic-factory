@@ -2,6 +2,7 @@ package dev.asf.governance.core.application;
 
 import dev.asf.platform.kernel.Patch;
 import dev.asf.agentexecution.api.CodeChange;
+import dev.asf.agentexecution.api.Specification;
 import dev.asf.agentexecution.api.StageOutput;
 import dev.asf.agentexecution.api.StageResults;
 import dev.asf.changedelivery.api.ChangeDeliveryApi;
@@ -27,6 +28,10 @@ import dev.asf.platform.kernel.ChangedFile;
 import dev.asf.governance.core.domain.model.Evidence;
 import dev.asf.governance.core.domain.model.Gate;
 import dev.asf.governance.core.domain.model.GateStatus;
+import dev.asf.governance.core.domain.model.GateSubject;
+import dev.asf.governance.core.SpecificationVersion;
+import dev.asf.governance.core.application.findworkitemspecifications.FindWorkItemSpecificationsQuery;
+import dev.asf.governance.core.application.findworkitemspecifications.FindWorkItemSpecificationsQueryHandler;
 import dev.asf.governance.core.domain.model.Risk;
 import dev.asf.governance.core.domain.model.RiskAssessment;
 import dev.asf.governance.core.domain.model.RiskReason;
@@ -58,6 +63,7 @@ import java.util.function.Consumer;
 import org.albertsanso.commons.command.DomainCommandResponse;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Every scenario of the decisions of the spec {@code human-gates}, without storage. */
@@ -416,8 +422,17 @@ class GateTest {
                 throw new UnsupportedOperationException();
             }
         };
-        StageResults results =
-                workItem -> new StageResults.Results(Optional.of(CHANGE), reports, Optional.empty());
+        StageResults results = new StageResults() {
+            @Override
+            public Results of(WorkItemId workItem) {
+                return new Results(Optional.of(CHANGE), reports, Optional.empty());
+            }
+
+            @Override
+            public List<Specification> specifications(WorkItemId workItem) {
+                return specifications;
+            }
+        };
         new OpenGateCommandHandler(gates, assessments, results, workItems(), _ -> verifications, clock)
                 .handle(new OpenGateCommand(id, WORK_ITEM, "test", RUN, List.of(required)));
     }
@@ -581,6 +596,202 @@ class GateTest {
         assertEquals(List.of("ATest.java", "A.java:3"), items.stream().map(Evidence.Item::subject).toList());
         assertTrue(items.stream().allMatch(item -> item.mark() == Evidence.Mark.ATTENTION));
         assertTrue(items.getLast().detail().contains("accepted by guard: example value"), items.getLast().detail());
+    }
+
+    private List<Specification> specifications = List.of();
+
+    private static final RunId EARLIER_RUN = new RunId(new UUID(2, 0));
+
+    private static Specification specification(int number, RunId run, Specification.Coverage coverage) {
+        return new Specification(
+                number, "specify", "analyst", run, Instant.EPOCH, "sha-" + number, "Totals are rounded",
+                List.of(new Specification.Criterion("AC-1", "Halves round up"),
+                        new Specification.Criterion("AC-2", "Zero stays zero"),
+                        new Specification.Criterion("AC-3", "Negative totals round too")),
+                List.of("Totals are in euros"), List.of(), "", coverage);
+    }
+
+    /** A gate about the second version, which its run wrote. */
+    private UUID openForSpecification() {
+        specifications = List.of(specification(1, EARLIER_RUN, null), specification(2, RUN, null));
+        return open("requester");
+    }
+
+    @Test
+    void onlyTheRequesterDecidesAboutASpecification() {
+        // Neither roles nor commits on the branch matter here.
+        authors = List.of("alice-gh", "requester-gh");
+        roles.put("requester", Set.of());
+        var id = openForSpecification();
+
+        assertEquals(GateSubject.SPECIFICATION, find(id).subject());
+        assertEquals("sha-2", find(id).changeDigest());
+        assertEquals(List.of(), find(id).authors());
+        for (var user : List.of("alice", "carol", "operator")) {
+            for (var role : List.of("requester", "code-owner")) {
+                assertEquals(Optional.of(GateRejection.ONLY_REQUESTER), approve(id, user, role, "sha-2"), user);
+            }
+            assertEquals(GateRejection.ONLY_REQUESTER, find(id, user).decidable().rejection());
+            assertTrue(decidable(user).isEmpty());
+        }
+        assertEquals(Set.of("requester"), find(id, "requester").decidable().roles());
+        assertEquals(List.of(id), decidable("requester"));
+
+        assertEquals(Optional.empty(), approve(id, "requester", "requester", "sha-2"));
+
+        assertEquals(GateStatus.APPROVED, gates.gate(id).status());
+        assertEquals("requester", gates.decided.getFirst().approver());
+        assertEquals("sha-2", find(id).decisions().getFirst().changeDigest());
+        agreeOnClosed(id);
+    }
+
+    private void agreeOnClosed(UUID id) {
+        assertEquals(Optional.of(GateRejection.CLOSED), approve(id, "requester", "requester", "sha-2"));
+        assertTrue(decidable("requester").isEmpty());
+    }
+
+    @Test
+    void aDecisionAboutASpecificationNamesItsVersionAndTheRoleOfTheRequester() {
+        var id = openForSpecification();
+
+        assertEquals(Optional.of(GateRejection.OTHER_CHANGE), approve(id, "requester", "requester", "sha-1"));
+        assertEquals(Optional.of(GateRejection.OTHER_CHANGE), approve(id, "requester", "requester", CHANGE.digest()));
+        // Also with that role in the users file: it is not asked here.
+        assertEquals(Optional.of(GateRejection.ROLE_NOT_MISSING), approve(id, "requester", "code-owner", "sha-2"));
+        assertEquals(GateStatus.OPEN, gates.gate(id).status());
+        assertTrue(gates.gate(id).decisions().isEmpty());
+    }
+
+    @Test
+    void theRequesterAsksForAnotherVersionWithAComment() {
+        var id = openForSpecification();
+        var handler = new RequestGateChangesCommandHandler(gates, approvers(), delivery(), clock);
+
+        assertEquals(
+                Optional.of(GateRejection.NO_COMMENT),
+                rejection(handler.handle(
+                        new RequestGateChangesCommand(id, "requester", "requester", "sha-2", " "))));
+        assertEquals(
+                Optional.empty(),
+                rejection(handler.handle(
+                        new RequestGateChangesCommand(id, "requester", "requester", "sha-2", "Round down"))));
+
+        assertEquals(GateStatus.CHANGES_REQUESTED, gates.gate(id).status());
+        assertEquals("Round down", gates.decided.getFirst().comment());
+    }
+
+    /** Whatever a definition says: the exception rests on what the run of the gate wrote. */
+    @Test
+    void theRequesterNeverDecidesAboutAChangeThatAsksForThem() {
+        // The specification was written by an earlier run, so this gate is about the change.
+        specifications = List.of(specification(1, EARLIER_RUN, null));
+        roles.put("alice", Set.of("requester"));
+        var id = open("requester");
+
+        assertEquals(GateSubject.CHANGE, find(id).subject());
+        assertEquals(CHANGE.digest(), find(id).changeDigest());
+        assertEquals(Optional.of(GateRejection.REQUESTER), approve(id, "requester", "requester"));
+        assertEquals(Optional.of(GateRejection.REQUESTER), requestChanges(id, "requester", "requester", "x"));
+        assertEquals(Optional.of(GateRejection.NOT_AN_APPROVER), approve(id, "carol", "requester"));
+        assertTrue(decidable("requester").isEmpty());
+        assertEquals(GateStatus.OPEN, gates.gate(id).status());
+    }
+
+    @Test
+    void theEvidenceOfASpecificationIsItsVersionAndItsAssumptions() {
+        var items = find(openForSpecification()).evidence().items();
+
+        assertEquals(
+                List.of(
+                        new Evidence.Item(
+                                Evidence.Check.SPECIFICATION, Evidence.Mark.PASSED, "specify", "analyst", "Version 2"),
+                        new Evidence.Item(
+                                Evidence.Check.ASSUMPTION, Evidence.Mark.ATTENTION, null, "analyst",
+                                "Totals are in euros")),
+                items);
+    }
+
+    @Test
+    void anOpenCriterionNeedsAttentionAndHoldsNothing() {
+        specifications = List.of(specification(1, EARLIER_RUN, new Specification.Coverage("tester", List.of(
+                new Specification.CriterionCoverage("AC-1", Specification.State.COVERED, List.of("A", "B"), ""),
+                new Specification.CriterionCoverage("AC-2", Specification.State.NOT_COVERED, List.of(), "no fixture"),
+                new Specification.CriterionCoverage("AC-3", Specification.State.NOT_REPORTED, List.of(), "")))));
+        var id = open("code-owner");
+
+        assertEquals(
+                List.of(
+                        new Evidence.Item(Evidence.Check.CRITERION, Evidence.Mark.PASSED, "AC-1", "tester",
+                                "Halves round up\nCovered by A, B"),
+                        new Evidence.Item(Evidence.Check.CRITERION, Evidence.Mark.ATTENTION, "AC-2", "tester",
+                                "Zero stays zero\nNot covered: no fixture"),
+                        new Evidence.Item(Evidence.Check.CRITERION, Evidence.Mark.ATTENTION, "AC-3", "tester",
+                                "Negative totals round too\nNot reported")),
+                criteria(id));
+        assertEquals(Optional.empty(), approve(id, "alice", "code-owner"));
+        assertEquals(GateStatus.APPROVED, gates.gate(id).status());
+    }
+
+    @Test
+    void criteriaThatNobodyTestedAreNotShownAsCovered() {
+        specifications = List.of(specification(1, EARLIER_RUN, null));
+
+        assertTrue(criteria(open("code-owner")).stream().allMatch(item -> item.mark() == Evidence.Mark.ATTENTION
+                && item.detail().endsWith("Not reported")));
+    }
+
+    private List<Evidence.Item> criteria(UUID id) {
+        return find(id).evidence().items().stream()
+                .filter(item -> item.check() == Evidence.Check.CRITERION)
+                .toList();
+    }
+
+    @Test
+    void eachVersionSaysWhoApprovedItAlsoWhenTwoHaveTheSameText() {
+        // Both versions have the text, and so the digest, of the first.
+        var first = specification(1, EARLIER_RUN, null);
+        var second = new Specification(
+                2, "specify", "analyst", RUN, Instant.EPOCH, first.sha256(), first.summary(), first.criteria(),
+                first.assumptions(), first.outOfScope(), "", null);
+        specifications = List.of(first, second);
+        var id = open("requester");
+        approve(id, "requester", "requester", first.sha256());
+
+        var versions = versions();
+
+        assertEquals(List.of(first, second), versions.stream().map(SpecificationVersion::specification).toList());
+        assertFalse(versions.getFirst().approved());
+        assertEquals("requester", versions.getLast().approvedBy());
+        assertEquals(clock.instant(), versions.getLast().approvedAt());
+    }
+
+    @Test
+    void aVersionThatItsRequesterSentBackIsNotApproved() {
+        var id = openForSpecification();
+        new RequestGateChangesCommandHandler(gates, approvers(), delivery(), clock)
+                .handle(new RequestGateChangesCommand(id, "requester", "requester", "sha-2", "Round down"));
+
+        assertTrue(versions().stream().noneMatch(SpecificationVersion::approved));
+        specifications = List.of();
+        assertEquals(List.of(), versions());
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<SpecificationVersion> versions() {
+        StageResults results = new StageResults() {
+            @Override
+            public Results of(WorkItemId workItem) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public List<Specification> specifications(WorkItemId workItem) {
+                return specifications;
+            }
+        };
+        return (List<SpecificationVersion>) new FindWorkItemSpecificationsQueryHandler(results, gates, workItems())
+                .handle(new FindWorkItemSpecificationsQuery(WORK_ITEM))
+                .getResponse();
     }
 
     private static List<ChangedFile.Line> lines(int count) {

@@ -179,6 +179,25 @@ class ApiUsersTest {
     }
 
     @Test
+    void saysNothingAboutTheRequesterWhoIsNoRoleOfAUser() {
+        var gate = new CompiledWorkflow.Gate("specify", Map.of("requester", RiskTier.LOWEST));
+        var workflow = new CompiledWorkflow(
+                "simple", "2.0.0", List.of(new CompiledWorkflow.Stage("specify", "analyst", null, gate)));
+
+        assertThat(WorkflowConfiguration.rolesNobodyHas(workflow, Set.of())).isEmpty();
+    }
+
+    @Test
+    void refusesTheReservedApproverRoleRequester() throws IOException {
+        var content = "users:\n" + user("heidi", "operator", HASH) + "    approves: [code-owner, requester]\n";
+
+        assertThatThrownBy(() -> ApiUsers.read(file(content)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("user 'heidi' (entry 1)")
+                .hasMessageContaining("reserved");
+    }
+
+    @Test
     void readsWhatTheScriptWrites() {
         var identities = Identities.in(directory);
         identities.addUser("alice", "requester", "code-owner", "security");

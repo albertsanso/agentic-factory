@@ -1,21 +1,23 @@
 import { useQuery } from '@tanstack/react-query';
-import { useMemo, useRef, useState } from 'react';
+import { useMemo } from 'react';
 import { Link, useParams } from 'react-router';
 import { ApiProblem } from '../api/client';
-import { queries, useSend } from '../api/queries';
-import type { Evidence, Gate } from '../api/types';
+import { queries } from '../api/queries';
+import type { Evidence, Gate, WorkItem } from '../api/types';
 import { Card, Loaded } from '../components/Card';
 import { Findings } from '../components/findings';
 import { Problem } from '../components/Problem';
-import { Missing, Status, Tier } from '../components/Status';
+import { Chip, Missing, Status, Tier } from '../components/Status';
 import { firstLine, reveal } from '../components/text';
 import ui from '../components/ui.module.css';
 import { Untrusted, Words } from '../components/Untrusted';
 import { Elapsed, Moment } from '../components/values';
 import { Changes, DownloadChange, readChange } from '../diff/Changes';
 import { PageHeader } from '../shell/Page';
+import { Decide } from './Decide';
 import { Decisions, RiskReasons } from './Gates';
 import { latestOfEachStage } from './Results';
+import { SpecificationApproval } from './SpecificationApproval';
 
 export function Approval() {
   const id = useParams().id ?? '';
@@ -42,15 +44,9 @@ export function Approval() {
 
 function Details({ gate }: { gate: Gate }) {
   const workItem = useQuery(queries.workItem(gate.workItemId));
-  const reports = useQuery(queries.reports(gate.workItemId));
-  const verifications = useQuery(queries.verifications(gate.workItemId));
-  // Only of this gate and of the digest it names, so polling does not load it again.
-  const change = useQuery(queries.change(gate.workItemId, `${gate.id} ${gate.change}`));
-  const read = useMemo(() => (change.data === undefined ? null : readChange(change.data)), [change.data]);
-  const isOther = change.data !== undefined && change.data.digest !== gate.change;
-  const files = isOther ? null : (read?.files ?? null);
   const title = workItem.data === undefined ? 'Approval' : firstLine(workItem.data.description);
   const open = gate.status === 'OPEN';
+  const specification = gate.subject === 'SPECIFICATION';
 
   return (
     <>
@@ -65,7 +61,7 @@ function Details({ gate }: { gate: Gate }) {
         below={
           <div className={ui.chips}>
             <Status kind="gate" value={gate.status} />
-            <Tier tier={gate.tier} />
+            {specification ? <Chip>Specification</Chip> : <Tier tier={gate.tier} />}
             <span className={ui.muted}>
               {open ? (
                 <>
@@ -84,10 +80,30 @@ function Details({ gate }: { gate: Gate }) {
           Open the work item
         </Link>
       </PageHeader>
-      {workItem.data !== undefined && (
+      {specification ? (
+        <SpecificationApproval gate={gate} workItem={workItem.data} />
+      ) : (
+        <ChangeApproval gate={gate} workItem={workItem.data} />
+      )}
+    </>
+  );
+}
+
+function ChangeApproval({ gate, workItem }: { gate: Gate; workItem: WorkItem | undefined }) {
+  const reports = useQuery(queries.reports(gate.workItemId));
+  const verifications = useQuery(queries.verifications(gate.workItemId));
+  // Only of this gate and of the digest it names, so polling does not load it again.
+  const change = useQuery(queries.change(gate.workItemId, `${gate.id} ${gate.change}`));
+  const read = useMemo(() => (change.data === undefined ? null : readChange(change.data)), [change.data]);
+  const isOther = change.data !== undefined && change.data.digest !== gate.change;
+  const files = isOther ? null : (read?.files ?? null);
+
+  return (
+    <>
+      {workItem !== undefined && (
         <Card title="What was asked for">
-          <Words text={workItem.data.description} />
-          <p className={ui.muted}>By {workItem.data.requester}</p>
+          <Words text={workItem.description} />
+          <p className={ui.muted}>By {workItem.requester}</p>
         </Card>
       )}
       <Card title="Change">
@@ -182,6 +198,9 @@ const CHECKS: Record<string, string> = {
   BINARY_FILE: 'Binary file, which cannot be read here',
   REPORT: 'Report',
   FINDING: 'Finding',
+  CRITERION: 'Acceptance criterion',
+  SPECIFICATION: 'Specification',
+  ASSUMPTION: 'Assumption',
 };
 
 function EvidenceList({ evidence }: { evidence: Evidence[] }) {
@@ -204,128 +223,5 @@ function EvidenceList({ evidence }: { evidence: Evidence[] }) {
         </li>
       ))}
     </ul>
-  );
-}
-
-/** {@code shown} is the digest that came with the change on this page, or null while none is shown. */
-function Decide({ gate, shown }: { gate: Gate; shown: string | null }) {
-  const [role, setRole] = useState<string | null>(null);
-  const [comment, setComment] = useState('');
-  const [missing, setMissing] = useState(false);
-  const field = useRef<HTMLTextAreaElement>(null);
-  const decision = useSend<{ decision: string; role: string; change: string; comment?: string }, Gate>(
-    (input) => `/gates/${gate.id}/${input.decision}`,
-    ({ role: as, change, comment: said }) => ({ role: as, change, comment: said }),
-  );
-  const roles = gate.decidable.roles;
-  const chosen = role !== null && roles.includes(role) ? role : roles[0];
-
-  if (chosen === undefined) {
-    return (
-      <Card title="Your decision">
-        <p className={ui.notice}>{gate.decidable.reason ?? 'You cannot decide this'}.</p>
-        <Problem error={decision.problem} doing="Your decision was not accepted." />
-      </Card>
-    );
-  }
-  if (shown === null) {
-    return (
-      <Card title="Your decision">
-        <p className={ui.notice}>You can decide once the change is shown on this page.</p>
-        <Problem error={decision.problem} />
-      </Card>
-    );
-  }
-  const others = gate.missingRoles.filter((missingRole) => missingRole !== chosen);
-  return (
-    <Card title="Your decision" waiting>
-      <form
-        className={ui.form}
-        noValidate
-        onSubmit={(event) => {
-          event.preventDefault();
-        }}
-      >
-        {roles.length > 1 && (
-          <div className={ui.field}>
-            <label htmlFor="decide-as">Decide as</label>
-            <select
-              id="decide-as"
-              aria-describedby="decide-as-hint"
-              value={chosen}
-              onChange={(event) => {
-                setRole(event.target.value);
-              }}
-            >
-              {roles.map((name) => (
-                <option key={name}>{name}</option>
-              ))}
-            </select>
-            <span id="decide-as-hint" className={ui.hint}>
-              Each role needs another person, so you decide for one of them.
-            </span>
-          </div>
-        )}
-        <div className={ui.field}>
-          <label htmlFor="comment">Comment</label>
-          <textarea
-            id="comment"
-            ref={field}
-            value={comment}
-            aria-invalid={missing}
-            aria-describedby="comment-missing comment-hint"
-            onChange={(event) => {
-              setComment(event.target.value);
-            }}
-          />
-          <span id="comment-missing" className={ui.wrong} aria-live="polite">
-            {missing && 'Say what should change: the agents work from your comment.'}
-          </span>
-          <span id="comment-hint" className={ui.hint}>
-            Needed to request changes. An approval is sent without it.
-          </span>
-        </div>
-        <p id="effect" className={ui.muted}>
-          {others.length === 0
-            ? 'This is the last approval that is missing: after it the work goes on.'
-            : `${others.join(' and ')} must approve too: the work goes on only after that.`}{' '}
-          Requested changes send the work back to the agents, and all approvals are needed again.
-        </p>
-        <div className={ui.actions}>
-          <button
-            type="button"
-            className={ui.primary}
-            aria-describedby="effect"
-            disabled={decision.pending}
-            onClick={() => {
-              setMissing(false);
-              decision.send({ decision: 'approve', role: chosen, change: shown });
-            }}
-          >
-            Approve as {chosen}
-          </button>
-          <button
-            type="button"
-            className={ui.button}
-            aria-describedby="effect"
-            disabled={decision.pending}
-            onClick={() => {
-              if (comment.trim() === '') {
-                setMissing(true);
-                field.current?.focus();
-                return;
-              }
-              setMissing(false);
-              decision.send({ decision: 'request-changes', role: chosen, change: shown, comment }, () => {
-                setComment('');
-              });
-            }}
-          >
-            Request changes as {chosen}
-          </button>
-        </div>
-        <Problem error={decision.problem} doing="Your decision was not accepted." />
-      </form>
-    </Card>
   );
 }
