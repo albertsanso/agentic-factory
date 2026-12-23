@@ -3,7 +3,9 @@ package dev.asf.agentexecution.core;
 import dev.asf.agentexecution.core.domain.model.AgentVersion;
 import dev.asf.agentexecution.core.domain.model.AgentVersionNumber;
 import dev.asf.agentexecution.core.domain.model.ChangePolicy;
+import dev.asf.agentexecution.core.domain.model.ProducedType;
 import dev.asf.agentexecution.core.domain.port.AgentVersionRepository;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -14,9 +16,14 @@ public class FakeAgents implements AgentVersionRepository {
 
     public int contextTokens;
 
+    /** Null for the default report. */
+    public ProducedType produces;
+
+    public final List<AgentVersion> published = new ArrayList<>();
+
     @Override
     public Optional<AgentVersion> find(String role, AgentVersionNumber number) {
-        return Optional.of(new AgentVersion(role, number, "claude", "high", "You work.", List.of(), 500, List.of(), "hash", null, changes, contextTokens));
+        return Optional.of(new AgentVersion(role, number, "claude", "high", "You work.", List.of(), 500, List.of(), "hash", produces, changes, contextTokens));
     }
 
     @Override
@@ -26,6 +33,6 @@ public class FakeAgents implements AgentVersionRepository {
 
     @Override
     public List<AgentVersion> all() {
-        throw new UnsupportedOperationException();
+        return List.copyOf(published);
     }
 }

@@ -21,11 +21,17 @@ import java.util.UUID;
 import org.albertsanso.commons.model.Entity;
 
 /**
- * Aggregate root: one place where the work on a change waits for people. It passes when each required role has
- * approved, each through another person, and it closes with the first request for changes. {@code runId} is the
- * run that the work item still waits for.
+ * Aggregate root: one place where the work waits for people. It passes when each required role has approved, each
+ * through another person, and it closes with the first request for changes. {@code runId} is the run that the work item
+ * still waits for.
+ *
+ * <p>The {@link GateSubject} says who may decide. About a change, never its requester. About a specification, only its
+ * requester, for the built-in role {@link #REQUESTER}. {@code changeDigest} is that of either.
  */
 public class Gate extends Entity {
+
+    /** Nobody has this role: it stands for the person who asked for the work. */
+    public static final String REQUESTER = "requester";
 
     private final UUID id;
     private final WorkItemId workItemId;
@@ -34,6 +40,7 @@ public class Gate extends Entity {
     private final String requester;
     private final RiskTier tier;
     private final SortedSet<String> requiredRoles;
+    private final GateSubject subject;
     private final String changeDigest;
     private final Evidence evidence;
     private final Instant openedAt;
@@ -48,6 +55,7 @@ public class Gate extends Entity {
             String requester,
             RiskTier tier,
             Collection<String> requiredRoles,
+            GateSubject subject,
             String changeDigest,
             Evidence evidence,
             Instant openedAt,
@@ -63,6 +71,7 @@ public class Gate extends Entity {
         if (this.requiredRoles.isEmpty()) {
             throw new IllegalArgumentException("A gate needs at least one approver role");
         }
+        this.subject = Objects.requireNonNull(subject, "subject must not be null");
         this.changeDigest = Objects.requireNonNull(changeDigest, "changeDigest must not be null");
         this.evidence = Objects.requireNonNull(evidence, "evidence must not be null");
         this.openedAt = Objects.requireNonNull(openedAt, "openedAt must not be null");
@@ -78,6 +87,7 @@ public class Gate extends Entity {
             String requester,
             RiskTier tier,
             Collection<String> requiredRoles,
+            GateSubject subject,
             String changeDigest,
             Evidence evidence,
             Instant now) {
@@ -89,6 +99,7 @@ public class Gate extends Entity {
                 requester,
                 tier,
                 requiredRoles,
+                subject,
                 changeDigest,
                 evidence,
                 now,
@@ -107,6 +118,7 @@ public class Gate extends Entity {
             String requester,
             RiskTier tier,
             Collection<String> requiredRoles,
+            GateSubject subject,
             String changeDigest,
             Evidence evidence,
             Instant openedAt,
@@ -120,6 +132,7 @@ public class Gate extends Entity {
                 requester,
                 tier,
                 requiredRoles,
+                subject,
                 changeDigest,
                 evidence,
                 openedAt,
@@ -188,6 +201,9 @@ public class Gate extends Entity {
         if (status != GateStatus.OPEN) {
             return Decidability.refused(GateRejection.CLOSED);
         }
+        if (subject == GateSubject.SPECIFICATION) {
+            return specificationDecidableBy(user);
+        }
         if (requester.equals(user)) {
             return Decidability.refused(GateRejection.REQUESTER);
         }
@@ -213,6 +229,16 @@ public class Gate extends Entity {
                 : new Decidability(roles, null);
     }
 
+    /** Neither roles nor commits matter: a specification says what the requester asked for, and holds no code. */
+    private Decidability specificationDecidableBy(String user) {
+        if (!requester.equals(user)) {
+            return Decidability.refused(GateRejection.ONLY_REQUESTER);
+        }
+        return missingRoles().contains(REQUESTER)
+                ? new Decidability(new TreeSet<>(Set.of(REQUESTER)), null)
+                : Decidability.refused(GateRejection.ROLE_NOT_MISSING);
+    }
+
     /** Whether this person could decide now for some role. */
     public boolean canDecide(String user, Set<String> userRoles, String login, Set<String> authors) {
         return decidableBy(user, userRoles, login, authors).rejection() == null;
@@ -232,7 +258,7 @@ public class Gate extends Entity {
             throw new GateRejectedException(decidable.rejection());
         }
         // The person can decide for some role: what is left is about the role and the change that they name.
-        if (!approverRoles.contains(role)) {
+        if (subject == GateSubject.CHANGE && !approverRoles.contains(role)) {
             throw new GateRejectedException(GateRejection.NOT_AN_APPROVER);
         }
         if (!changeDigest.equals(change)) {
@@ -281,6 +307,11 @@ public class Gate extends Entity {
         return Collections.unmodifiableSortedSet(requiredRoles);
     }
 
+    public GateSubject subject() {
+        return subject;
+    }
+
+    /** The digest of the change, or the SHA-256 of the specification, that a decision must name. */
     public String changeDigest() {
         return changeDigest;
     }

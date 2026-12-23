@@ -5,6 +5,7 @@ import dev.asf.platform.portal.PortalUsers;
 import dev.asf.platform.security.InvalidTokenException;
 import dev.asf.platform.web.Caller;
 import dev.asf.platform.web.TokenAuthenticator;
+import dev.asf.projectworkflow.core.domain.model.Gate;
 import dev.asf.quality.core.domain.port.SecurityApprovers;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -242,6 +243,10 @@ final class ApiUsers implements TokenAuthenticator, Approvers, SecurityApprovers
         for (var value : list) {
             if (!(value instanceof String role) || !APPROVER_ROLE.matcher(role).matches()) {
                 throw invalid(where, problem);
+            }
+            if (role.equals(Gate.REQUESTER)) {
+                throw invalid(where, named + " cannot have the approver role requester: this name is reserved for the "
+                        + "person who submitted an intent");
             }
             roles.add(role);
         }

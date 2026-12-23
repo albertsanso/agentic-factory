@@ -3,6 +3,7 @@ package dev.asf.governance.core.application.approvegate;
 import dev.asf.changedelivery.api.ChangeDeliveryApi;
 import dev.asf.governance.core.GateRejectedException;
 import dev.asf.governance.core.GateRejection;
+import dev.asf.governance.core.domain.model.GateSubject;
 import dev.asf.governance.core.domain.port.Approvers;
 import dev.asf.governance.core.domain.port.GateRepository;
 import java.time.Clock;
@@ -34,7 +35,10 @@ public class ApproveGateCommandHandler extends DomainCommandHandler<ApproveGateC
             return DomainCommandResponse.failResponse(GateRejection.NOT_FOUND);
         }
         // Those who wrote the commits that people pushed to this change: they do not decide about it.
-        var authors = Set.copyOf(delivery.authors(gate.workItemId()));
+        // About a specification, nobody asks for them.
+        var authors = gate.subject() == GateSubject.CHANGE
+                ? Set.copyOf(delivery.authors(gate.workItemId()))
+                : Set.<String>of();
         try {
             return gates.update(
                             command.gateId(),

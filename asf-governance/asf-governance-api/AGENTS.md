@@ -6,7 +6,7 @@ Contracts of the budget check, the risk assessment and the gates.
 
 - `BudgetGuard`: for the LLM gateway, asked before each model call
 - `GateApi`: for the orchestrator; assesses the change after a stage, opens a gate and withdraws those of a work item
-- `GateRecords`, `GateRecord`: for change delivery; the assessment and the decided gates of a work item, with who decided
+- `GateRecords`, `GateRecord`: for change delivery; the assessment and the decided gates of a work item, with who decided and about what (`Subject`); `aboutTheChange()` leaves out those about a specification, which approve no change
 - `RiskTiers`: the latest tier of many work items, for their list
 - `BudgetCheck`: the budgets that apply to a run and what was spent of them, and the model and effort of its agent version
 - `BudgetChanged`: a person set the budgets, with both amounts and their name

@@ -34,6 +34,8 @@ The agent registry, and the `Run`, `ModelCall` and `ToolCall` aggregates with th
 - `FindImportedChangesQuery`: the change that delivery imported last
 - `ReportDetails` and `FindAgentReportsQuery`: the latest reports with findings, suggested tests and verdicts on earlier findings
 
+- `Specifications`, `SpecificationDetails`, `CriteriaCoverage` and `FindSpecificationsQuery`: the versions of a specification, and which tests cover each criterion according to the Tester
+
 ## Rules
 
 - Does not depend on `asf-agent-execution-api`; adapters translate. It uses `asf-knowledge-api` (`ArtifactStore`, `ArtifactTypes`) for what runs produce, and `asf-quality-api` to ask before a release.
@@ -42,6 +44,8 @@ The agent registry, and the `Run`, `ModelCall` and `ToolCall` aggregates with th
 - `FindStartingChangeQuery` serves a change set only to the holder of the live token of that attempt of that run.
 - A version with `changes: discard` (`ChangePolicy`, `collect` when absent) has only its report kept: `FinishRunCommandHandler` never asks its sandbox for changes, so the next stage starts from the change that the run started from.
 - `ArtifactContents.reportText` adds the `findings` of a `report@2.0.0` as text after its `output`, so later runs, gates and pull requests get them with the report; the text of a defects outcome is made the same way. A finding with a line below 0 or without a problem fails the run.
+- A `specification` is no report: `ArtifactNames.HISTORY` leaves it out, so no later run finds it among the claims of agents. What its schema cannot say (a summary, at least one criterion, texts, unique IDs) is checked in `ArtifactContents.specificationProblem`; a run that breaks it, or that reports defects in place of a specification, fails and stores nothing.
+- The coverage of a version comes from the latest report after it and before the next one, by a `report@4.0.0` or by a role of which some version reports on criteria. It is null before that. Unknown IDs count for nothing, a claim without a test is not covered, and of two claims the worse counts. It is a claim of an agent and holds nothing.
 - A version that names no `produces` produces `report@1.0.0`; `PublishAgentVersionsCommandHandler` refuses a version whose type is not published.
 - A new handler must be registered in `BusConfiguration` (`asf-control-plane-runtime`).
 - An agent version may set `context.tokens` (1,000 to 50,000), the limit of the context pack of its runs; without it `contextTokens` is 0 and they get none.
@@ -75,4 +79,4 @@ The agent registry, and the `Run`, `ModelCall` and `ToolCall` aggregates with th
 
 ## Tests
 
-`./mvnw test -pl asf-agent-execution/asf-agent-execution-core -am` (`RunTest`, `SandboxCleanerTest`, `RemoveSandboxesCommandHandlerTest`, `FinishRunCommandHandlerTest`, `CancelRunsCommandHandlerTest`, `RecordModelCallCommandHandlerTest`, `AdmitToolCallCommandHandlerTest`, which also covers finishing, `SweepToolCallsCommandHandlerTest`, `PublishAgentVersionsCommandHandlerTest`, `RequestRunCommandHandlerTest`, `FindTokenGrantQueryHandlerTest`, `FindStartingChangeQueryHandlerTest`, `ImportChangeCommandHandlerTest`).
+`./mvnw test -pl asf-agent-execution/asf-agent-execution-core -am` (`RunTest`, `SandboxCleanerTest`, `RemoveSandboxesCommandHandlerTest`, `FinishRunCommandHandlerTest`, `CancelRunsCommandHandlerTest`, `RecordModelCallCommandHandlerTest`, `AdmitToolCallCommandHandlerTest`, which also covers finishing, `SweepToolCallsCommandHandlerTest`, `PublishAgentVersionsCommandHandlerTest`, `RequestRunCommandHandlerTest`, `FindTokenGrantQueryHandlerTest`, `FindStartingChangeQueryHandlerTest`, `ImportChangeCommandHandlerTest`, `SpecificationsTest`, `ArtifactContentsTest`).

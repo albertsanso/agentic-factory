@@ -1,6 +1,7 @@
 package dev.asf.governance.persistence.gate;
 
 import dev.asf.governance.core.domain.model.GateStatus;
+import dev.asf.governance.core.domain.model.GateSubject;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -35,6 +36,10 @@ class GateJPA {
 
     @Column(name = "required_roles", nullable = false)
     String requiredRoles;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "subject", nullable = false)
+    GateSubject subject;
 
     @Column(name = "change_digest", nullable = false)
     String changeDigest;

@@ -1,6 +1,7 @@
 package dev.asf.projectworkflow.core.domain.model;
 
 import dev.asf.platform.kernel.QualityCheck;
+import dev.asf.platform.kernel.RiskTier;
 import dev.asf.platform.kernel.Severity;
 import dev.asf.platform.kernel.WorkflowRef;
 import java.math.BigInteger;
@@ -13,9 +14,10 @@ import java.util.regex.Pattern;
 
 /**
  * One version of a workflow. It never changes: two definitions with the same content are equal, however
- * their files are written.
+ * their files are written. {@code feedbackTo} is the stage to which feedback from the pull request returns, or null
+ * if the definition names none; then it is the first one.
  */
-public record WorkflowDefinition(WorkflowRef ref, List<Stage> stages, WorkflowResult result) {
+public record WorkflowDefinition(WorkflowRef ref, List<Stage> stages, WorkflowResult result, String feedbackTo) {
 
     private static final Pattern NAME = Pattern.compile("[a-z][a-z0-9]*(-[a-z0-9]+)*");
     private static final Pattern VERSION = Pattern.compile("(0|[1-9][0-9]*)(\\.(0|[1-9][0-9]*)){2}");
@@ -44,6 +46,17 @@ public record WorkflowDefinition(WorkflowRef ref, List<Stage> stages, WorkflowRe
             validate(stage, earlier);
             earlier.add(stage.id());
         }
+        if (feedbackTo != null && result == WorkflowResult.REVIEW) {
+            throw new IllegalArgumentException(
+                    "'feedback-to': a workflow that results in a review gets no feedback to return");
+        }
+        if (feedbackTo != null && !earlier.contains(feedbackTo)) {
+            throw new IllegalArgumentException("'feedback-to' names the unknown stage '%s'".formatted(feedbackTo));
+        }
+    }
+
+    public WorkflowDefinition(WorkflowRef ref, List<Stage> stages, WorkflowResult result) {
+        this(ref, stages, result, null);
     }
 
     /** A definition that says nothing about its result. */
@@ -122,6 +135,23 @@ public record WorkflowDefinition(WorkflowRef ref, List<Stage> stages, WorkflowRe
         }
     }
 
+    /** What a definition alone can show; whether the agent writes a specification is known to the catalogue. */
+    private static void validateRequester(Stage stage, Set<String> earlier) {
+        if (!earlier.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "Stage '%s': only the gate of the first stage can have the approver '%s'"
+                            .formatted(stage.id(), Gate.REQUESTER));
+        }
+        if (stage.gate().approvers().size() > 1) {
+            throw new IllegalArgumentException("Stage '%s': '%s' must be the only approver of a gate"
+                    .formatted(stage.id(), Gate.REQUESTER));
+        }
+        if (!stage.gate().approvers().get(Gate.REQUESTER).equals(RiskTier.LOWEST)) {
+            throw new IllegalArgumentException("Stage '%s': the approver '%s' must be asked from tier 0"
+                    .formatted(stage.id(), Gate.REQUESTER));
+        }
+    }
+
     private static void validateGate(Stage stage, Set<String> earlier) {
         var gate = stage.gate();
         if (gate == null) {
@@ -135,6 +165,9 @@ public record WorkflowDefinition(WorkflowRef ref, List<Stage> stages, WorkflowRe
                 throw new IllegalArgumentException("Stage '%s': the approver role '%s' must be lower-case words"
                         .formatted(stage.id(), role) + " with hyphens");
             }
+        }
+        if (gate.asksRequester()) {
+            validateRequester(stage, earlier);
         }
         if (!stage.id().equals(gate.returnTo()) && !earlier.contains(gate.returnTo())) {
             throw new IllegalArgumentException(

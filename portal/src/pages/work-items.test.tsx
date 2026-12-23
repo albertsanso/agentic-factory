@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import type { Budget, PullRequest, Session, Usage, Verification, WorkItem, WorkItemPage } from '../api/types';
+import type { Budget, PullRequest, Session, Specification, Usage, Verification, WorkItem, WorkItemPage } from '../api/types';
 import {
   answer, changeAnswer, example, expectAccessible, FakeFactory, open, pass, refusal, WORK_ITEM,
 } from '../test/factory';
@@ -391,5 +391,73 @@ describe('acting', () => {
     expect(screen.queryByRole('textbox')).toBeNull();
     expect(screen.getByRole('button', { name: 'Try to open the pull request again' })).toBeVisible();
     expect(card('From the intent to the result').getByText('GitHub refused the push')).toBeVisible();
+  });
+});
+
+describe('the specification of a work item', () => {
+  async function specified(versions: unknown, work = 'awaiting-approval') {
+    const factory = new FakeFactory().workItem(work);
+    factory.on(`GET ${PAGE}/specifications`, () => answer(versions));
+    return { factory, page: await openWorkItem() };
+  }
+
+  it('shows the latest version, and that nobody approved it yet', async () => {
+    const { page } = await specified(example('specifications.written'), 'specified');
+
+    const shown = card('Specification');
+    expect(shown.getByText('Version 2')).toBeVisible();
+    expect(shown.getByText('Not approved')).toBeVisible();
+    expect(shown.getByText('Lower case letters are accepted.')).toBeVisible();
+    expect(shown.queryByText('The message names the country.')).toBeNull();
+    expect(shown.queryByText(/tested|test covers/)).toBeNull();
+    expect(screen.getByRole('region', { name: 'Stages' })).toHaveTextContent('then approval by the requester');
+    await expectAccessible(page.container);
+  });
+
+  it('shows criteria that nobody tested as that, not as open or passed', async () => {
+    await specified(example('specifications.approved'));
+
+    const shown = card('Specification');
+    expect(shown.getByText('Approved')).toBeVisible();
+    expect(shown.getByText(/by ann/)).toBeVisible();
+    expect(shown.getAllByText('Not tested yet')).toHaveLength(3);
+    expect(shown.queryByText(/No test covers it|Covered by a test|Not reported/)).toBeNull();
+  });
+
+  it('shows for each criterion the tests that an agent says cover it', async () => {
+    const { page } = await specified(example('specifications.tested'));
+
+    const shown = card('Specification');
+    expect(shown.getByText(/is what the agent “tester” says/)).toBeVisible();
+    const criteria = shown.getAllByRole('listitem').slice(0, 3).map((item) => item.textContent);
+    expect(criteria).toEqual([
+      'AC-1Covered by a testAn IBAN with a wrong checksum is refused with a message at the field.IbanTest.refusesAWrongChecksum',
+      'AC-3No test covers itAn IBAN without spaces is accepted.The form has no test bench.',
+      'AC-4Not reportedLower case letters are accepted.',
+    ]);
+    expect(shown.queryByText('Not tested yet')).toBeNull();
+    await expectAccessible(page.container);
+  });
+
+  it('shows no section for work without the stage', async () => {
+    await specified([]);
+    expect(screen.queryByRole('region', { name: 'Specification' })).toBeNull();
+  });
+
+  it('says when it cannot be loaded', async () => {
+    const factory = new FakeFactory().workItem('awaiting-approval');
+    factory.on(`GET ${PAGE}/specifications`, () => refusal(500, 'broken'));
+    await openWorkItem();
+    expect(card('Specification').getByRole('alert')).toBeVisible();
+  });
+
+  it('knows that a run that wrote a specification left no change', async () => {
+    const factory = new FakeFactory().workItem('specified');
+    factory.on(`GET ${PAGE}/specifications`, () => answer(example<Specification[]>('specifications.written')));
+    const usage = example<Usage>('usage');
+    factory.on(`GET ${PAGE}/usage`, () =>
+      answer({ ...usage, runs: [{ ...usage.runs[0], stage: 'specify', agentRole: 'analyst', status: 'SUCCEEDED' }] }));
+    await openWorkItem();
+    expect(card('Change').getByText('There is no change yet.')).toBeVisible();
   });
 });

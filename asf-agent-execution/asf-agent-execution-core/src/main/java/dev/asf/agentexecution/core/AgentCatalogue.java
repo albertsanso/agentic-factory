@@ -13,6 +13,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * The definitions that the folders of this process declare, all of them valid. A work item that runs a role for
@@ -74,6 +75,34 @@ public class AgentCatalogue {
                         .orElseThrow()
                         .changes() == ChangePolicy.COLLECT)
                 .collect(Collectors.toUnmodifiableSet());
+    }
+
+    /** The roles of which every version writes a specification and has its changes discarded. */
+    public Set<String> rolesThatSpecify() {
+        return roles().stream()
+                .filter(role -> ofRole(role).allMatch(AgentCatalogue::specifies))
+                .collect(Collectors.toUnmodifiableSet());
+    }
+
+    /** The roles of which some version writes a specification, but which are not {@link #rolesThatSpecify}. */
+    public Set<String> rolesThatSometimesSpecify() {
+        var always = rolesThatSpecify();
+        return roles().stream()
+                .filter(role -> !always.contains(role))
+                .filter(role -> ofRole(role).anyMatch(AgentCatalogue::writesSpecification))
+                .collect(Collectors.toUnmodifiableSet());
+    }
+
+    private Stream<AgentVersion> ofRole(String role) {
+        return versions.stream().filter(version -> version.role().equals(role));
+    }
+
+    private static boolean specifies(AgentVersion version) {
+        return writesSpecification(version) && version.changes() == ChangePolicy.DISCARD;
+    }
+
+    private static boolean writesSpecification(AgentVersion version) {
+        return version.produces().type().equals(ArtifactNames.SPECIFICATION);
     }
 
     private static AgentVersion version(DeclaredAgent agent) {

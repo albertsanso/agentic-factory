@@ -13,13 +13,17 @@ import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class WorkflowCatalogueTest {
 
-    private static final Set<String> ROLES = Set.of("coder", "tester", "reviewer");
-    private static final Set<String> KEEPING = Set.of("coder", "tester");
+    private static final AgentRoles ROLES = new AgentRoles(
+            Set.of("coder", "tester", "reviewer", "analyst", "drafter"),
+            Set.of("coder", "tester"),
+            Set.of("analyst"),
+            Set.of("drafter"));
     private static final Stage IMPLEMENT = new Stage("implement", "coder");
 
     @Test
@@ -246,6 +250,86 @@ class WorkflowCatalogueTest {
         assertTrue(catalogue(file("1.0.0", IMPLEMENT)).current(WorkKind.TESTS).isEmpty());
     }
 
+    @Test
+    void acceptsASpecificationThatItsRequesterDecidesAbout() {
+        var specify = new Stage("specify", "analyst", null, requesterOnly("specify"));
+
+        var definition = catalogue(file("2.0.0", specify, IMPLEMENT)).definitions().getFirst();
+
+        assertEquals(specify, definition.stages().getFirst());
+    }
+
+    @Test
+    void refusesASpecificationWithoutTheGateOfItsRequester() {
+        assertRefused(file("2.0.0", new Stage("specify", "analyst"), IMPLEMENT),
+                "a.yaml", "Stage 'specify'", "'requester: 0'");
+        assertRefused(
+                file("2.0.0",
+                        new Stage("specify", "analyst", null, gate("specify", Map.of("code-owner", RiskTier.LOWEST))),
+                        IMPLEMENT),
+                "a.yaml", "Stage 'specify'", "'requester: 0'");
+    }
+
+    @Test
+    void refusesASpecificationAfterTheFirstStage() {
+        assertRefused(file("2.0.0", IMPLEMENT, new Stage("specify", "analyst")),
+                "a.yaml", "Stage 'specify'", "must be the first");
+    }
+
+    @Test
+    void refusesTheRequesterForAnythingButASpecification() {
+        assertRefused(file("2.0.0", new Stage("implement", "coder", null, requesterOnly("implement"))),
+                "a.yaml", "Stage 'implement'", "'coder' writes none");
+        assertRefused(
+                file("2.0.0", IMPLEMENT, new Stage("test", "tester", null, requesterOnly("implement"))),
+                "a.yaml", "Stage 'test'", "only the gate of the first stage");
+    }
+
+    @Test
+    void refusesTheRequesterAmongOthersOrFromAHigherTier() {
+        assertRefused(
+                file("2.0.0",
+                        new Stage("specify", "analyst", null,
+                                gate("specify", Map.of("requester", RiskTier.LOWEST, "code-owner", new RiskTier(2)))),
+                        IMPLEMENT),
+                "a.yaml", "Stage 'specify'", "only approver");
+        assertRefused(
+                file("2.0.0",
+                        new Stage("specify", "analyst", null, gate("specify", Map.of("requester", new RiskTier(1)))),
+                        IMPLEMENT),
+                "a.yaml", "Stage 'specify'", "from tier 0");
+    }
+
+    @Test
+    void refusesAnAgentOfWhichOnlySomeVersionsWriteASpecification() {
+        assertRefused(
+                file("2.0.0", new Stage("specify", "drafter", null, requesterOnly("specify")), IMPLEMENT),
+                "a.yaml", "Stage 'specify'", "all versions of the agent 'drafter'");
+    }
+
+    private static Gate requesterOnly(String returnTo) {
+        return gate(returnTo, Map.of("requester", RiskTier.LOWEST));
+    }
+
+    @Test
+    void namesTheStageOfFeedbackOrNone() {
+        var named = catalogue(feedback("implement", null, new Stage("plan", "reviewer"), IMPLEMENT));
+
+        assertEquals("implement", named.definitions().getFirst().feedbackTo());
+        assertNull(catalogue(file("1.0.0", IMPLEMENT)).definitions().getFirst().feedbackTo());
+    }
+
+    @Test
+    void refusesFeedbackToAnUnknownStageOrInAReview() {
+        assertRefused(feedback("deploy", null, IMPLEMENT), "a.yaml", "'feedback-to'", "'deploy'");
+        assertRefused(feedback("review", "review", new Stage("review", "reviewer")),
+                "a.yaml", "'feedback-to'", "results in a review");
+    }
+
+    private static DeclaredWorkflow feedback(String stage, String result, Stage... stages) {
+        return new DeclaredWorkflow("a.yaml", "simple", "1.0.0", List.of(stages), result, stage);
+    }
+
     private static void assertTestsRefused(DeclaredWorkflow declared, String problem) {
         var refused = assertThrows(
                 InvalidWorkflowException.class, () -> catalogue(file("1.0.0", IMPLEMENT), declared));
@@ -275,7 +359,7 @@ class WorkflowCatalogueTest {
 
     private static WorkflowCatalogue catalogue(DeclaredWorkflow... declared) {
         return new WorkflowCatalogue(
-                List.of(declared), ROLES, KEEPING,
+                List.of(declared), ROLES,
                 Map.of(WorkKind.INTENT, "simple", WorkKind.REVIEW, "review", WorkKind.TESTS, "tests"),
                 "the-directory");
     }

@@ -9,6 +9,7 @@ import static org.mockito.Mockito.when;
 import dev.asf.governance.api.GateDecided;
 import dev.asf.governance.core.domain.model.Evidence;
 import dev.asf.governance.core.domain.model.GateStatus;
+import dev.asf.governance.core.domain.model.GateSubject;
 import dev.asf.platform.kernel.DomainEvent;
 import dev.asf.platform.kernel.RiskTier;
 import dev.asf.platform.messaging.Outbox;
@@ -38,6 +39,7 @@ class GateRepositoryJpaTest {
         row.requester = "ann";
         row.tier = 2;
         row.requiredRoles = "code-owner";
+        row.subject = GateSubject.CHANGE;
         row.changeDigest = "digest";
         row.evidence = json.writeValueAsString(new Evidence(new RiskTier(2), List.of(), List.of()));
         row.openedAt = Instant.parse("2026-12-15T09:30:00Z");

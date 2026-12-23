@@ -80,15 +80,17 @@ public record Provenance(
     public record Risk(int tier, RunId runId, Instant assessedAt) {}
 
     /**
-     * {@code NONE_YET} before the change was assessed, {@code NOT_NEEDED} when its tier opened no gate,
+     * About the change, not its specification. {@code NONE_YET} before the change was assessed, {@code NOT_NEEDED} when its tier opened no gate,
      * {@code PENDING} while a gate is open, {@code APPROVED} or {@code CHANGES_REQUESTED} after the decision of the
      * latest gate, and {@code WITHDRAWN} when it was withdrawn.
      */
     public record Approval(String state) {}
 
+    /** {@code subject} is {@code CHANGE} or {@code SPECIFICATION}. */
     public record Gate(
             UUID gateId,
             String stage,
+            String subject,
             int tier,
             List<String> requiredRoles,
             String status,

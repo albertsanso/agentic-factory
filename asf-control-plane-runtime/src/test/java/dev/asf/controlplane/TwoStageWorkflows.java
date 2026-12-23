@@ -14,6 +14,27 @@ final class TwoStageWorkflows {
 
     private TwoStageWorkflows() {}
 
+    /**
+     * The shipped agents as they were before specifications: the Tester reports as text, which those who play it by hand
+     * send, and says nothing about criteria.
+     */
+    static String agentsIn(Path directory) {
+        var from = Path.of("../config/agents");
+        var to = directory.resolve("agents-without-criteria");
+        try (var files = Files.walk(from)) {
+            for (var file : files.filter(Files::isRegularFile).toList()) {
+                var name = from.relativize(file);
+                if (!name.startsWith("analyst") && !name.startsWith("tester/1.3.0")) {
+                    Files.createDirectories(to.resolve(name).getParent());
+                    Files.copy(file, to.resolve(name), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                }
+            }
+            return to.toString();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
     /** A folder below {@code directory} that holds the two versions. */
     static String in(Path directory) {
         try {

@@ -184,6 +184,66 @@ class FinishRunCommandHandlerTest {
         assertTrue(artifacts.stored.isEmpty());
     }
 
+    private static final String SPECIFICATION = """
+            {"summary":"Totals are rounded","criteria":[{"id":"AC-1","text":"Halves round up"},
+             {"id":"AC-2","text":"Negative totals round too"}],"assumptions":[],"outOfScope":[],"designNotes":""}""";
+
+    private void specifying() {
+        agents.produces = new dev.asf.agentexecution.core.domain.model.ProducedType("specification", "1.0.0");
+        agents.changes = dev.asf.agentexecution.core.domain.model.ChangePolicy.DISCARD;
+    }
+
+    @Test
+    void storesASpecificationOnceWhenTheWorkerReportsAgain() {
+        specifying();
+        var outcome = new RunOutcome.Succeeded("s", SPECIFICATION, null, SPECIFICATION);
+
+        handler.handle(new FinishRunCommand(RUN, 1, outcome));
+        repository.reopen();
+        handler.handle(new FinishRunCommand(RUN, 1, outcome));
+
+        assertEquals(outcome, repository.run.result());
+        var stored = artifacts.stored.values().stream().map(a -> a.type() + "@" + a.schemaVersion()).toList();
+        assertEquals(List.of("specification@1.0.0"), stored);
+    }
+
+    @Test
+    void failsARunWhoseSpecificationNobodyCouldApproveAndStoresNothing() {
+        specifying();
+        var wrong = java.util.Map.of(
+                SPECIFICATION.replaceAll("(?s)\"criteria\":\\[.*?\\]", "\"criteria\":[]"),
+                "The specification has no acceptance criterion",
+                SPECIFICATION.replace("Totals are rounded", " "),
+                "The specification has no summary",
+                SPECIFICATION.replace("Halves round up", "  "),
+                "The criterion AC-1 of the specification has no text",
+                SPECIFICATION.replace("\"AC-1\"", "\"\""),
+                "The specification has a criterion without an ID",
+                SPECIFICATION.replace("AC-2", "AC-1 "),
+                "The specification has two criteria with the ID AC-1");
+        wrong.forEach((report, problem) -> {
+            repository.reopen();
+
+            handler.handle(new FinishRunCommand(RUN, 1, new RunOutcome.Succeeded("s", report, null, report)));
+
+            assertEquals(new RunOutcome.Failed(problem, FailureCause.AGENT), repository.run.result());
+            assertTrue(artifacts.stored.isEmpty());
+        });
+    }
+
+    @Test
+    void failsARunThatFindsDefectsWhereASpecificationIsAsked() {
+        specifying();
+
+        handler.handle(new FinishRunCommand(
+                RUN, 1, new RunOutcome.DefectsFound("s", SPECIFICATION, null, SPECIFICATION)));
+
+        assertEquals(
+                new RunOutcome.Failed("An agent that writes a specification cannot report defects", FailureCause.AGENT),
+                repository.run.result());
+        assertTrue(artifacts.stored.isEmpty());
+    }
+
     @Test
     void keepsWhoseFailureTheWorkerReported() {
         for (var cause : FailureCause.values()) {

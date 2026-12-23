@@ -2,6 +2,7 @@ package dev.asf.changedelivery.core.application;
 
 import dev.asf.platform.kernel.Patch;
 import dev.asf.agentexecution.api.CodeChange;
+import dev.asf.agentexecution.api.Specification;
 import dev.asf.agentexecution.api.StageOutput;
 import dev.asf.agentexecution.api.StageResults;
 import dev.asf.changedelivery.core.FactoryAddress;
@@ -58,14 +59,18 @@ class DeliverChangeTest {
     private Optional<GateRecord> gates = Optional.empty();
     private Optional<DeliveryTarget> target = Optional.of(new DeliveryTarget("acme/demo", "main"));
 
+    private List<Specification> specifications = List.of();
+
     private DeliverChangeCommandHandler deliver;
     private WithdrawChangeSetCommandHandler withdraw;
 
     @BeforeEach
     void handlers() {
         WorkItemApi workItems = new WorkItems(() -> status);
-        StageResults results = _ -> new StageResults.Results(
-                change, List.of(new StageOutput("implement", "coder", "Changed it", false)), Optional.empty());
+        var results = results(
+                () -> new StageResults.Results(
+                        change, List.of(new StageOutput("implement", "coder", "Changed it", false)), Optional.empty()),
+                () -> specifications);
         GateRecords records = _ -> gates;
         DeliveryTargets targets = _ -> target;
         deliver = new DeliverChangeCommandHandler(
@@ -242,8 +247,8 @@ class DeliverChangeTest {
         var other = new FakeWorkspace();
         other.transientFailure = true;
         var again = new DeliverChangeCommandHandler(
-                new InMemoryChangeSets(ID), _ -> target, new WorkItems(() -> status), _ -> new StageResults.Results(
-                        change, List.of(), Optional.empty()), _ -> Optional.empty(), _ -> List.of(), host, other, CLOCK, new FactoryAddress(null, false), new ReviewPosting(new InMemoryReviews(), _ -> Optional.empty(), null, null, null, host));
+                new InMemoryChangeSets(ID), _ -> target, new WorkItems(() -> status), results(
+                        () -> new StageResults.Results(change, List.of(), Optional.empty()), List::of), _ -> Optional.empty(), _ -> List.of(), host, other, CLOCK, new FactoryAddress(null, false), new ReviewPosting(new InMemoryReviews(), _ -> Optional.empty(), null, null, null, host));
         assertThrows(IllegalStateException.class, () -> again.handle(new DeliverChangeCommand(ID, RUN)));
     }
 
@@ -284,11 +289,49 @@ class DeliverChangeTest {
         assertEquals("open asf/" + ID + " trunk", host.calls.getLast());
     }
 
+    static StageResults results(
+            java.util.function.Supplier<StageResults.Results> results,
+            java.util.function.Supplier<List<Specification>> specifications) {
+        return new StageResults() {
+            @Override
+            public Results of(WorkItemId workItemId) {
+                return results.get();
+            }
+
+            @Override
+            public List<Specification> specifications(WorkItemId workItemId) {
+                return specifications.get();
+            }
+        };
+    }
+
+    /** The requester approved what to build, and the tier of the change asked nobody about the code. */
+    @Test
+    void anApprovedSpecificationIsNoApprovalOfAnotherChange() {
+        specifications = List.of(new Specification(
+                1, "specify", "analyst", new RunId(new UUID(0, 7)), Instant.EPOCH, "of-the-specification", "Health",
+                List.of(new Specification.Criterion("AC-1", "It answers")), List.of(), List.of(), "", null));
+        gates = Optional.of(new GateRecord(
+                new GateRecord.Assessment(new RiskTier(0), List.of()),
+                List.of(new GateRecord.DecidedGate(
+                        "specify",
+                        GateRecord.Subject.SPECIFICATION,
+                        new RiskTier(0),
+                        List.of(new GateRecord.Decision(
+                                "requester", "ann", true, null, "of-the-specification", Instant.EPOCH))))));
+
+        request();
+
+        assertEquals(ChangeSetStatus.OPEN, changeSets.stored().status());
+        assertEquals(CHANGE.digest(), changeSets.stored().digest());
+    }
+
     private static GateRecord approved(String digest) {
         return new GateRecord(
                 new GateRecord.Assessment(new RiskTier(2), List.of()),
                 List.of(new GateRecord.DecidedGate(
                         "test",
+                        GateRecord.Subject.CHANGE,
                         new RiskTier(2),
                         List.of(new GateRecord.Decision(
                                 "code-owner", "owner", true, null, digest, Instant.EPOCH)))));

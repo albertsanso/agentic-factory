@@ -63,7 +63,7 @@ public final class WorkflowInterpreter {
     }
 
     /**
-     * Feedback returns to the first stage, with all stages and gates after it. Failed checks count as a round, and
+     * Feedback returns to the stage that the definition names, with all stages and gates after it. Failed checks count as a round, and
      * block when the rounds are used up; the limit is the highest in the definition, or 0 without any rework.
      */
     private Action afterFeedback(boolean countsAsRound, int roundsUsed, String text) {
@@ -76,7 +76,7 @@ public final class WorkflowInterpreter {
         if (countsAsRound && roundsUsed >= limit) {
             return new Action.Block(text);
         }
-        return new Action.Revise(workflow.stages().getFirst(), countsAsRound);
+        return new Action.Revise(workflow.feedbackStage(), countsAsRound);
     }
 
     /** Exit criteria come before the gate: nobody is asked about a change that does not meet them. */

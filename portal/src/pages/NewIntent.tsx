@@ -104,7 +104,8 @@ export function NewIntent() {
           <button type="submit" className={ui.primary} disabled={submission.pending}>
             {submission.pending ? 'Submitting…' : 'Submit'}
           </button>
-          <span className={ui.muted}>Work starts at once, under your name.</span>
+          <span className={ui.muted}>Work starts at once, under your name. If its workflow begins with a specification, you approve that before any
+            code is written.</span>
         </div>
       </form>
     </>

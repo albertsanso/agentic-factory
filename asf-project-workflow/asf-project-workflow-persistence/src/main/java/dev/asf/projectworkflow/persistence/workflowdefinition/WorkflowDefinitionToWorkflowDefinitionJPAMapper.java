@@ -16,6 +16,7 @@ class WorkflowDefinitionToWorkflowDefinitionJPAMapper
         var row = new WorkflowDefinitionJPA();
         row.key = new WorkflowDefinitionKey(definition.ref().name(), definition.ref().version());
         row.result = definition.result().text();
+        row.feedbackTo = definition.feedbackTo();
         row.stages = definition.stages().stream()
                 .map(WorkflowDefinitionToWorkflowDefinitionJPAMapper::row)
                 .collect(Collectors.toCollection(ArrayList::new));

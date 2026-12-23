@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Report",
+  "description": "What an agent that tests a change reports at the end of its run: its report, and which tests cover each acceptance criterion of the specification.",
+  "type": "object",
+  "properties": {
+    "output": {
+      "type": "string",
+      "description": "The report, in Markdown: what was done, what was found, and what the next stage needs to know. The coverage of the criteria goes in criteria."
+    },
+    "defectsFound": {
+      "type": "boolean",
+      "description": "True if the agent found the work it checked wrong, and output says where."
+    },
+    "criteria": {
+      "type": "array",
+      "description": "One entry for each acceptance criterion of the specification that the task gives. Empty if it gives none.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The ID of the criterion, as the specification gives it."
+          },
+          "covered": {
+            "type": "boolean",
+            "description": "True only if a test shows the criterion, and that test ran and passed."
+          },
+          "tests": {
+            "type": "array",
+            "description": "The tests that show it, by name. Empty if none does.",
+            "items": {"type": "string"}
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why no test covers it, in a sentence. Empty if one does."
+          }
+        },
+        "required": ["id", "covered", "tests", "reason"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["output", "defectsFound", "criteria"],
+  "additionalProperties": false
+}

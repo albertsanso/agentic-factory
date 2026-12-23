@@ -19,6 +19,8 @@ Durable workflows with DBOS, started by domain events.
 - When the steps of a workflow change, change `dbos.application.version` in `asf-control-plane-runtime`.
 - `PullRequestImported` starts the first stage as `IntentReceived` does; `PostReview` awaits delivery whatever `delivers` says; `ReviewPosted` completes the work item. In a review the risk is assessed also after defects.
 
+- `requestRun` reads the latest specification (`StageResults`) inside its step. It is the approved one for every stage but the one that wrote it.
+
 ## Dependencies
 
 - Uses: `asf-orchestrator-core`, `asf-project-workflow-api`, `asf-work-management-api`, `asf-agent-execution-api`, `asf-governance-api`, `asf-change-delivery-api`, `asf-platform-observability`, `commons-core`

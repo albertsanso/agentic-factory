@@ -228,6 +228,7 @@ public class DeliverChangeCommandHandler extends DomainCommandHandler<DeliverCha
                 PullRequestDescription.commitMessage(workItem.description(), id),
                 changeSet.createdAt());
         changeSets.update(id, current -> current.pushed(commit));
+        var specifications = stageResults.specifications(id);
         var pullRequest = host.openPullRequest(
                 credential,
                 target.github(),
@@ -235,7 +236,13 @@ public class DeliverChangeCommandHandler extends DomainCommandHandler<DeliverCha
                 base,
                 PullRequestDescription.title(workItem.description(), id),
                 PullRequestDescription.body(
-                        workItem.description(), gates, reports, verifications.latest(id), id, factory));
+                        workItem.description(),
+                        specifications.isEmpty() ? null : specifications.getLast(),
+                        gates,
+                        reports,
+                        verifications.latest(id),
+                        id,
+                        factory));
         var recorded = new AtomicBoolean();
         changeSets.update(id, current -> recorded.set(current.opened(pullRequest.number(), pullRequest.url())));
         if (!recorded.get()) {
@@ -244,12 +251,12 @@ public class DeliverChangeCommandHandler extends DomainCommandHandler<DeliverCha
         }
     }
 
-    /** The decision at the last gate names the change that is delivered. */
+    /** The decision at the last gate about a change names the change that is delivered. */
     private static void requireApproved(GateRecord gates, CodeChange change) {
-        if (gates == null || gates.gates().isEmpty()) {
+        if (gates == null || gates.aboutTheChange().isEmpty()) {
             return;
         }
-        var last = gates.gates().getLast();
+        var last = gates.aboutTheChange().getLast();
         for (var decision : last.decisions()) {
             if (decision.approved() && !decision.change().equals(change.digest())) {
                 throw new DeliveryRefused(

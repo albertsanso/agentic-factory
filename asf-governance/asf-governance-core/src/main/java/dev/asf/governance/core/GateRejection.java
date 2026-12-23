@@ -4,6 +4,7 @@ package dev.asf.governance.core;
 public enum GateRejection {
     NOT_FOUND("There is no such gate"),
     REQUESTER("You requested this work, so somebody else must decide about it"),
+    ONLY_REQUESTER("Only the person who requested this work can decide about its specification"),
     OWN_COMMIT("You wrote or committed a commit of this change, so somebody else must decide about it"),
     UNKNOWN_LOGIN("The change holds commits that people pushed, and your GitHub login is not known, so it cannot "
             + "be checked that you did not write them"),

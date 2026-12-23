@@ -27,8 +27,8 @@ The work item screen fills up as other changes arrive. Until then the portal lea
 | --- | --- |
 | Position in the workflow, blocked reason, runs | Exists today in the portal and the API, with a list of work items; a list of runs over all work comes with `trace-agent-runs` |
 | Pause and resume, answer, retry and cancel | Exists today in the portal and the API |
-| Gates, risk tier | Exists today in the portal and the API, from `add-risk-gates` |
-| Specification and acceptance criteria | `specify-intents` |
+| Gates, risk tier | Exists today in the portal and the API, from `add-risk-gates`; gates about a specification from `specify-intents` |
+| Specification and acceptance criteria | Exists today in the portal and the API (`GET /work-items/{id}/specifications`), from `specify-intents`, with the tests that cover each criterion according to the Tester |
 | Tasks | `run-tasks-in-parallel` |
 | Cost and budget | Exists today in the portal and the API, from `meter-model-usage` and `add-run-budgets`; changing a budget needs the API |
 | Pull request: number, link and status | Exists today in the portal and the API (`GET /work-items/{id}/pull-request`), from `deliver-pull-requests` |
@@ -46,14 +46,14 @@ The specs follow the third column. Rows marked **open** are also open questions 
 | 02, 03, 05 | The Regulated template has 12 stages on its card, 10 in the editor and 9 in the work item, where Design is missing | **Open**, `set-up-projects` |
 | 02, 03 | The card promises a signature at every stage; the editor has 3 signed gates, 2 unsigned ones and 5 automatic stages | **Open**, `set-up-projects` |
 | 07, overview | At tier 3 the overview asks for a code owner and security; one code owner approves here | Decided: a code owner at tier 2, a code owner and security at tier 3, each another person. The shipped `simple@1.1.0` says so |
-| 03, 07 | Separation of duties is a setting per gate and off for the Standard template at tier 2; the existing spec always enforces it | Decided: always on. The requester cannot decide, and each role needs another person |
+| 03, 07 | Separation of duties is a setting per gate and off for the Standard template at tier 2; the existing spec always enforces it | Decided: always on for a change. The requester cannot decide, and each role needs another person. The one exception is the specification of their own intent, which only the requester decides |
 | 08, overview | The overview lets the registry promote a canary; the screen has a button | Decided: people promote (`evaluate-agents`), falling back is automatic (`release-agents-gradually`) |
 | 03, 08, overview | Workflows and agents are configuration that is reviewed like code; the screens publish with a button | Decided: the portal publishes directly. Agent versions still need an evaluation before they get work, or a recorded reason if their role has no suite |
 | 01, 05, 07 | WI-2391 has waited three hours for its merge approval while it is still being verified and a test run is in progress | A gate opens only when its stage is reached |
 | 04, 05, 07 | WI-2391 and WI-2394 are being worked on, although iteration 14 is not approved and REQ-124 is still in the backlog | Work starts when its iteration does, if the template requires iterations |
-| 07 | Gates are filtered by kind and some are signed; today every gate approves a change, and nothing is signed | Decided: no filter by kind until there is a second one (`specify-intents`), and no mention of signatures until `sign-off-releases` |
+| 07 | Gates are filtered by kind and some are signed; a gate approves a specification or a change, and nothing is signed | Decided: the list marks what is about a specification and has no filter, as only the requester sees those, and there is no mention of signatures until `sign-off-releases` |
 | 01, 07 | 7 is both the number of all waiting gates and of those assigned to the user | Two different numbers |
-| 07 | The merge can be approved while an acceptance criterion has pending tests | Allowed and shown as evidence; the release waits |
+| 07 | The merge can be approved while an acceptance criterion has pending tests | Allowed: a criterion that no test covers needs attention in the evidence and holds nothing; the release waits |
 | 06 | 10 steps are listed, but 34 tool calls and 19 model calls are counted | All steps are listed |
 
 ## What the mockups leave out

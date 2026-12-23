@@ -73,6 +73,8 @@ export interface OpenGate {
   repository: string;
   description: string;
   stage: string;
+  /** SPECIFICATION or CHANGE. */
+  subject: string;
   tier: number;
   missingRoles: string[];
   waitingSince: string;
@@ -110,6 +112,9 @@ export interface Gate {
   tier: number;
   requiredRoles: string[];
   missingRoles: string[];
+  /** SPECIFICATION or CHANGE. */
+  subject: string;
+  /** The digest of either, which a decision names. */
   change: string;
   openedAt: string;
   reasons: RiskReason[];
@@ -117,6 +122,41 @@ export interface Gate {
   decisions: GateDecision[];
   authors: string[];
   decidable: { roles: string[]; reason: string | null };
+}
+
+export interface Criterion {
+  id: string;
+  text: string;
+}
+
+export interface CriterionCoverage {
+  id: string;
+  state: string;
+  tests: string[];
+  reason: string;
+}
+
+export interface Coverage {
+  agentRole: string;
+  criteria: CriterionCoverage[];
+}
+
+/** One version, written by an agent. {@code coverage} is null until it was approved and tested. */
+export interface Specification {
+  version: number;
+  stage: string;
+  agentRole: string;
+  runId: string;
+  createdAt: string;
+  change: string;
+  summary: string;
+  criteria: Criterion[];
+  assumptions: string[];
+  outOfScope: string[];
+  designNotes: string;
+  approvedBy: string | null;
+  approvedAt: string | null;
+  coverage: Coverage | null;
 }
 
 interface UsageFigures {

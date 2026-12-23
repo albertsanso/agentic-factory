@@ -1,0 +1,20 @@
+# A published version never changes: to change the agent, copy this folder to a higher version.
+model: claude-opus-5-5
+effort: high
+# Enforced by the tool gateway. A tool that is not listed does not exist for this agent.
+tools:
+  - read_file
+  - write_file
+  - edit_file
+  - run_command
+limits:
+  # Tool calls of one attempt of a run; a further one returns an error.
+  calls: 500
+# The size of the context pack that a run starts with: standards, map and decision records of the repository.
+context:
+  tokens: 8000
+# The type that the report follows, published from config/artifact-types. Version 4 says which tests cover each
+# acceptance criterion of the specification.
+produces:
+  type: report
+  version: 4.0.0

@@ -61,8 +61,10 @@ class UpdatePullRequestTest {
 
     @BeforeEach
     void handlers() {
-        StageResults results = _ -> new StageResults.Results(
-                change, List.of(new StageOutput("implement", "coder", "Changed it", false)), Optional.empty());
+        var results = DeliverChangeTest.results(
+                () -> new StageResults.Results(
+                        change, List.of(new StageOutput("implement", "coder", "Changed it", false)), Optional.empty()),
+                List::of);
         GateRecords records = _ -> gates;
         var items = new DeliverChangeTest.WorkItems(() -> status);
         deliver = new DeliverChangeCommandHandler(
@@ -334,6 +336,7 @@ class UpdatePullRequestTest {
                 new GateRecord.Assessment(new RiskTier(2), List.of()),
                 List.of(new GateRecord.DecidedGate(
                         "test",
+                        GateRecord.Subject.CHANGE,
                         new RiskTier(2),
                         List.of(new GateRecord.Decision("code-owner", "owner", true, null, digest, Instant.EPOCH)))));
     }

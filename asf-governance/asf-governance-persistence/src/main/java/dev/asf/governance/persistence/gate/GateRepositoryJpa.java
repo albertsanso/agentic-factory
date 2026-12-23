@@ -50,6 +50,7 @@ public class GateRepositoryJpa implements GateRepository {
                 gate.requester(),
                 gate.tier().level(),
                 String.join(",", gate.requiredRoles()),
+                gate.subject().name(),
                 gate.changeDigest(),
                 json.writeValueAsString(gate.evidence()),
                 gate.openedAt());
@@ -114,6 +115,7 @@ public class GateRepositoryJpa implements GateRepository {
                 jpa.requester,
                 new RiskTier(jpa.tier),
                 List.of(jpa.requiredRoles.split(",")),
+                jpa.subject,
                 jpa.changeDigest,
                 json.readValue(jpa.evidence, Evidence.class),
                 jpa.openedAt,

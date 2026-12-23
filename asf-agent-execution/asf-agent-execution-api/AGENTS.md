@@ -20,6 +20,8 @@ Contract of runs, one interface per kind of caller.
 - `FailureCause` (`AGENT`, `FACTORY`): whose failure a `RunResult.Failed` is; a worker of an older release sends none, which is `FACTORY`
 - `StageResults.agentReports` with `AgentReport`: the latest report of each stage taken apart, for change delivery
 
+- `StageResults.specifications` with `Specification`: every version of the specification of a work item, numbered from 1, with the coverage of its criteria, for governance, the orchestrator and change delivery
+
 ## Rules
 
 - Content of model calls (`ModelCallUsage.Content`) is stored as bytes and never read or validated on the way: no event, log or trace may hold it.

@@ -9,7 +9,14 @@ import java.util.Map;
  */
 public record Gate(String returnTo, Map<String, RiskTier> approvers) {
 
+    /** The built-in approver: the person who asked for the work. They decide about its specification only. */
+    public static final String REQUESTER = "requester";
+
     public Gate {
         approvers = Map.copyOf(approvers);
+    }
+
+    public boolean asksRequester() {
+        return approvers.containsKey(REQUESTER);
     }
 }

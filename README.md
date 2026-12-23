@@ -1,6 +1,6 @@
 # Agentic software factory
 
-First slice of the factory described in [project structure and modules](docs/requirements/project-structure-and-modules.md). An intent goes through the outbox and durable DBOS workflows to two agents, a Coder and a Tester. They work on a Git repository inside a sandbox, and the result is a patch that you can review and apply. A change that is risky enough first waits for people to [approve it](#gates-and-approvals). For a repository on GitHub, the approved change also becomes a [pull request](#pull-requests).
+First slice of the factory described in [project structure and modules](docs/requirements/project-structure-and-modules.md). An intent goes through the outbox and durable DBOS workflows to agents. An Analyst turns it into a [specification](#specifications), which you approve before any code is written; a Coder, a Tester and two reviewers then work on a Git repository inside a sandbox, and the result is a patch that you can review and apply. A change that is risky enough first waits for people to [approve it](#gates-and-approvals). For a repository on GitHub, the approved change also becomes a [pull request](#pull-requests).
 
 | Process | Port | [Health](#health) | Role |
 | --- | --- | --- | --- |
@@ -68,7 +68,7 @@ The smoke test lets the agents finish a small demo program with the real Claude 
    ./mvnw clean verify -Psmoke -pl asf-e2e-tests -am -Dit.test=SmokeIT -Dfailsafe.failIfNoSpecifiedTests=false
    ```
 
-**What it cost.** On 22 December 2026, with the workflow `simple@1.2.0` (Coder, Tester, Reviewer and Security agent), `claude-opus-5-5` finished the demo task in one round, all four stages, in 2 minutes and 14 seconds: 20 calls and **$0.49**, of which 75% of the input came from the cache. The [default budgets](#budgets) are $40 for a work item and $6 for a run, so one round used about 1% of the first. A work item whose defects are never solved takes up to 16 runs before a person is asked, so budget for several times this amount where the tasks are larger than the demo.
+**What it cost.** On 22 December 2026, with the workflow `simple@1.2.0` (Coder, Tester, Reviewer and Security agent), `claude-opus-5-5` finished the demo task in one round, all four stages, in 2 minutes and 14 seconds: 20 calls and **$0.49**, of which 75% of the input came from the cache. The [default budgets](#budgets) are $40 for a work item and $6 for a run, so one round used about 1% of the first. A work item whose defects are never solved takes up to 17 runs before a person is asked, so budget for several times this amount where the tasks are larger than the demo.
 
 Without working credentials it stops at once and says so. Otherwise it writes `asf-e2e-tests/target/smoke-report.json` with the result, the cost, the tokens and the models that answered. The test stops sending requests before they could cost more than $2 in total; a request that a fallback model takes over is billed for both attempts, so a run can end above that by about the cost of one answer.
 
@@ -125,12 +125,19 @@ asf:
 
 ## Change the workflow
 
-Which stages an intent goes through, with which agent, and how often defects may send the work back, is configuration. [config/workflows](config/workflows) holds one file per version of a workflow. The newest one that ships is [simple-1.2.0.yaml](config/workflows/simple-1.2.0.yaml); [simple-1.1.0.yaml](config/workflows/simple-1.1.0.yaml) has no checks and no review, and [simple-1.0.0.yaml](config/workflows/simple-1.0.0.yaml) no gate either:
+Which stages an intent goes through, with which agent, and how often defects may send the work back, is configuration. [config/workflows](config/workflows) holds one file per version of a workflow. The newest one that ships is [simple-2.0.0.yaml](config/workflows/simple-2.0.0.yaml). [simple-1.2.0.yaml](config/workflows/simple-1.2.0.yaml) is the same without a [specification](#specifications); [simple-1.1.0.yaml](config/workflows/simple-1.1.0.yaml) has no checks and no review, and [simple-1.0.0.yaml](config/workflows/simple-1.0.0.yaml) no gate either:
 
 ```yaml
 workflow: simple
-version: 1.2.0
+version: 2.0.0
+feedback-to: implement
 stages:
+  - id: specify
+    agent: analyst
+    gate:
+      return-to: specify
+      approvers:
+        requester: 0
   - id: implement
     agent: coder
   - id: test
@@ -166,11 +173,13 @@ stages:
 - Stages run from top to bottom. `agent` is a role: a directory in `config/agents` with at least one [version](#agents).
 - `rework` is optional. Its `stage` is an earlier stage, to which the defects that this stage finds return, at most `max-rounds` times. Without it, defects block the work item.
 - `gate` is optional and keeps the work item waiting for people after the stage has succeeded. Each entry of `approvers` names an approver role and the lowest [risk tier](#risk-tiers) at which its approval is needed; below every tier in the list the stage passes without a person. If a person asks for changes instead, the work returns to `return-to`, which is this stage or an earlier one. See [gates and approvals](#gates-and-approvals).
+- `requester` is a built-in approver, the person who submitted the intent. It can only be the single approver, from tier 0, of the first stage, whose agent writes a [specification](#specifications); and a stage with such an agent must be the first and have exactly this gate. No other gate can name it.
+- `feedback-to` is optional and names the stage to which [feedback from the pull request](#review-on-github) returns. Without it, that is the first stage.
 - `exit` is optional and holds the stage until its criteria are met, before its gate opens: see [checks of a change](#checks-of-a-change). It needs `rework`, as unmet criteria must lead somewhere. `fail-on` is `low`, `medium` or `high`; `checks` (`secrets`, `code`, `dependencies`, `tests`, `test-only`, `coverage-gain`) and `min-coverage` (a percentage) are optional.
-- `result` is optional, `change` or `review`, and `change` if it is left out. `review` is for [reviews of pull requests that people wrote](#review-a-pull-request-of-a-person): its stages report findings and never send work back, so none of them may have `rework`, `exit` or `gate`, and their agents must have `changes: discard`.
+- `result` is optional, `change` or `review`, and `change` if it is left out. `review` is for [reviews of pull requests that people wrote](#review-a-pull-request-of-a-person): its stages report findings and never send work back, so none of them may have `rework`, `exit` or `gate`, their agents must have `changes: discard`, and there is no `feedback-to`.
 - No other settings are supported. A definition that uses one, also within `gate` or `exit`, is rejected and not run without it.
 
-**A change needs a new version.** Add a file with a higher one, such as `simple-1.3.0.yaml`, and restart the control plane; the file name is only a convention. The control plane stores every version when it first sees it, and a stored version never changes: changing only comments or formatting is accepted, anything else stops the start.
+**A change needs a new version.** Add a file with a higher one, such as `simple-2.1.0.yaml`, and restart the control plane; the file name is only a convention. The control plane stores every version when it first sees it, and a stored version never changes: changing only comments or formatting is accepted, anything else stops the start.
 
 **New work starts with the highest version** of the workflow `simple`, or the one that `ASF_WORKFLOW` names, among the files; a [review](#review-a-pull-request-of-a-person) with the highest version of `review`, or the one that `ASF_REVIEW_WORKFLOW` names; a [request for tests](#raise-the-test-coverage-of-a-path) with the highest version of `tests`, or the one that `ASF_TESTS_WORKFLOW` names. The control plane does not start if the workflow for intents or for tests results in a review, or the one for reviews in a change, or if the one for tests can deliver a change that was not held to test code. Versions compare by number, so 1.10.0 is higher than 1.9.0. To go back, remove the newest file and restart.
 
@@ -180,9 +189,69 @@ stages:
 
 **A new agent role** needs its [folder](#agents) in `config/agents` and a restart of the control plane, which reads both.
 
+## Specifications
+
+Before any code is written, the Analyst of the shipped `simple@2.0.0` reads the repository and turns the intent into a specification, and **the person who submitted the intent approves it**. So a misunderstanding costs one short page and not a pull request.
+
+**When the intent is unclear**, the work item is `BLOCKED` and `blockedReason` holds all questions of the Analyst, numbered, each with a suggestion. [Answer](#blocked-paused-and-unwanted-work) them in one text, and the Analyst runs again. Smaller gaps it fills itself and lists as assumptions.
+
+**What a specification holds:** a summary, acceptance criteria with an ID each, such as `AC-1`, assumptions, what is out of scope, and design notes for larger changes. A specification without a summary or a criterion, or with the same ID twice, is not accepted.
+
+**To approve it**, find the gate, read the specification, and name its digest, `change`:
+
+```bash
+curl -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/gates
+```
+
+```bash
+curl -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/work-items/<id>/specifications
+```
+
+```bash
+curl -i localhost:8080/gates/<gate>/approve -H "Authorization: Bearer $ASF_TOKEN" -H 'Content-Type: application/json' -d '{"role": "requester", "change": "<change>"}'
+```
+
+To have it changed, send the same with a `comment` to `/gates/<gate>/request-changes`: the Analyst gets its version with your comment and writes the next one, which needs its own approval. You comment, and the Analyst writes; nobody edits a specification by hand. The [portal](#web-portal) shows all of this on one page, with what changed since the version before.
+
+- **Only the requester decides**, at every [tier](#risk-tiers). No approver role and no operator can stand in. If the requester is not there, the work waits until somebody [cancels](#blocked-paused-and-unwanted-work) it.
+- **The requester still never approves code.** The gate after the last stage needs [other people](#gates-and-approvals), as before.
+- **Every later agent gets the approved version**, with the intent, and is told that it wins where the two differ. No agent gets a version that was not approved. If it turns out to be wrong later, cancel the work and submit it again.
+- **An intent from a script** must be approved with the token that submitted it, or it waits for ever.
+
+**The criteria are followed to the tests.** The Tester says for each criterion which tests that it ran cover it. This is what an agent claims, and nothing proves it. A criterion without a test needs attention at the gate about the change and holds nothing. `GET /work-items/<id>/specifications` shows every version, oldest first, to everybody who may read the work item; the [pull request](#pull-requests) describes the approved one with its criteria, and the [provenance](#audit-trail) names each version with the run that wrote it:
+
+<!-- example: GET /work-items/{id}/specifications -->
+```json
+[
+  {
+    "version": 1,
+    "stage": "specify",
+    "agentRole": "analyst",
+    "runId": "3f0c1c0e-52a5-4a39-9a55-1f3f6f0f8c11",
+    "createdAt": "2026-12-23T09:12:00Z",
+    "change": "5b2a4a0d6a1f3e7b8c5d2e1f0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b",
+    "summary": "The payment form refuses an IBAN whose checksum is wrong.",
+    "criteria": [{ "id": "AC-1", "text": "An IBAN with a wrong checksum is refused with a message at the field." }],
+    "assumptions": ["Spaces in the number are allowed."],
+    "outOfScope": ["Whether the account exists."],
+    "designNotes": "",
+    "approvedBy": "ann",
+    "approvedAt": "2026-12-23T09:15:00Z",
+    "coverage": {
+      "agentRole": "tester",
+      "criteria": [{ "id": "AC-1", "state": "COVERED", "tests": ["IbanTest.refusesAWrongChecksum"], "reason": "" }]
+    }
+  }
+]
+```
+
+`approvedBy` is null for a version that was not approved. `coverage` is null for such a version, and until the Tester has finished; its `state` is `COVERED`, `NOT_COVERED` with the `reason`, or `NOT_REPORTED` when the Tester said nothing about it. Testers before `1.3.0` cannot report on criteria. The answer is an empty list for work without a specification, such as a [request for tests](#raise-the-test-coverage-of-a-path) or work that follows an older workflow.
+
+**To work without specifications**, do not deploy `config/workflows/simple-2.0.0.yaml`. New work then follows `simple@1.2.0`.
+
 ## Checks of a change
 
-The shipped `simple@1.2.0` has a change checked and reviewed before anybody is asked to approve it:
+Since `simple@1.2.0`, the shipped workflow has a change checked and reviewed before anybody is asked to approve it:
 
 - **The checks of the factory** run after the Tester, without an agent: scans for credentials, unsafe code and vulnerable or unwanted dependencies, and a search for weakened tests. Only what the change added counts.
 - **The Reviewer and the Security agent** then review it. What they do in their sandboxes is thrown away (`changes: discard` in [`agent.yaml`](#agents)), so what the checks saw is what the gate approves.
@@ -419,7 +488,7 @@ Each artifact has a type, and each version of a type is a [JSON Schema](https://
 }
 ```
 
-The shipped types are `report` (the text of a report and whether the agent found defects; `2.0.0` adds a list of findings, each with its severity, category, file, line, problem and consequence, and `3.0.0`, for [reviews of pull requests](#review-a-pull-request-of-a-person), suggested tests and what became of earlier findings), `check-report` (what the [checks of the factory](#checks-of-a-change) found; no agent produces it), `change-set` (the patch, byte for byte, with its base commit and whether it applies with a three-way merge) and `legacy-report`, which has no schema and holds the reports of runs from before types existed.
+The shipped types are `report` (the text of a report and whether the agent found defects; `2.0.0` adds a list of findings, each with its severity, category, file, line, problem and consequence, and `3.0.0`, for [reviews of pull requests](#review-a-pull-request-of-a-person), suggested tests and what became of earlier findings, and `4.0.0`, for the Tester, which tests cover each acceptance criterion), `specification` (what an intent comes to, see [specifications](#specifications)), `check-report` (what the [checks of the factory](#checks-of-a-change) found; no agent produces it), `change-set` (the patch, byte for byte, with its base commit and whether it applies with a three-way merge) and `legacy-report`, which has no schema and holds the reports of runs from before types existed.
 
 - **Content that is not JSON.** A type whose schema has the keyword `x-content-media-type`, as `change-set` `2.0.0` has with `text/x-diff`, holds the content as it is. Its schema then describes the attributes stored next to the content, which are all strings. Change sets stored as `1.0.0`, JSON that holds the patch as text, stay readable.
 - **Publish a type** by adding a file and restarting the control plane, which reads the folder (`ASF_ARTIFACT_TYPES_DIR`) before the agents, as agents name their type with [`produces`](#agents). To change a type, add a higher version and let an agent version produce it.
@@ -473,13 +542,13 @@ Before the first stage has succeeded the answer is 404.
 
 ## Gates and approvals
 
-A stage of a workflow can have a [gate](#change-the-workflow). In the shipped `simple@1.2.0` it is after the Security agent: at [tier](#risk-tiers) 2 a change waits for a `code-owner`, at tier 3 also for `security`, and below tier 2 the work item goes on without a person: it is `DONE`, or for a repository with [pull requests](#pull-requests) it is `DELIVERING` first, and then `IN_REVIEW`. While it waits its status is `AWAITING_APPROVAL`, and nothing runs. Keep the gate after the last stage that changes code: nothing asks again about what a later stage changes.
+A stage of a workflow can have a [gate](#change-the-workflow). The shipped `simple@2.0.0` has two. The first is about the [specification](#specifications), and only the requester decides it. The rest of this section is about the other one, which is about the code. It is after the Security agent: at [tier](#risk-tiers) 2 a change waits for a `code-owner`, at tier 3 also for `security`, and below tier 2 the work item goes on without a person: it is `DONE`, or for a repository with [pull requests](#pull-requests) it is `DELIVERING` first, and then `IN_REVIEW`. While it waits its status is `AWAITING_APPROVAL`, and nothing runs. Keep the gate after the last stage that changes code: nothing asks again about what a later stage changes.
 
-**To work without gates**, do not deploy `config/workflows/simple-1.1.0.yaml` and `simple-1.2.0.yaml`. New work then follows `simple@1.0.0` and ends without approval.
+**To work without gates**, do not deploy `config/workflows/simple-1.1.0.yaml`, `simple-1.2.0.yaml` and `simple-2.0.0.yaml`. New work then follows `simple@1.0.0` and ends without approval.
 
 The people who decide are API users with [approver roles](#approvers). These rules have no setting:
 
-- The requester of the work cannot decide about it, whatever their roles.
+- The requester of the work cannot decide about the change, whatever their roles.
 - Each required role needs an approval, each from another person.
 - A decision names the change that it is about, so nobody approves something that they did not see.
 - A decided gate stays decided. Every decision is kept with who, when, for which role and about which change, and the database refuses to change or delete it. Whoever administers the database can still remove that protection.
@@ -502,6 +571,7 @@ curl -H "Authorization: Bearer $ASF_APPROVER_TOKEN" localhost:8080/gates
     "repository": "my-service",
     "description": "Validate the IBAN checksum in the payment form",
     "stage": "test",
+    "subject": "CHANGE",
     "tier": 2,
     "missingRoles": ["code-owner"],
     "waitingSince": "2026-12-15T09:30:00Z"
@@ -515,7 +585,7 @@ curl -H "Authorization: Bearer $ASF_APPROVER_TOKEN" localhost:8080/gates
 curl -i -H "Authorization: Bearer $ASF_APPROVER_TOKEN" localhost:8080/work-items/<id>/changes
 ```
 
-**Look at the evidence.** It was copied when the gate opened and does not change. `mark` is `ATTENTION` for tier 3, a tier that an agent raised, each deleted file, each binary file (which you cannot review as text) and a stage that reported defects. The `detail` of a `REPORT` is in the words of the agent with that role.
+**Look at the evidence.** It was copied when the gate opened and does not change. `mark` is `ATTENTION` for tier 3, a tier that an agent raised, each deleted file, each binary file (which you cannot review as text) a stage that reported defects, and an [acceptance criterion](#specifications) that no test covers. The `detail` of a `REPORT` is in the words of the agent with that role.
 
 ```bash
 curl -H "Authorization: Bearer $ASF_APPROVER_TOKEN" localhost:8080/gates/<gate>
@@ -531,6 +601,7 @@ curl -H "Authorization: Bearer $ASF_APPROVER_TOKEN" localhost:8080/gates/<gate>
   "tier": 2,
   "requiredRoles": ["code-owner"],
   "missingRoles": ["code-owner"],
+  "subject": "CHANGE",
   "change": "9f2c4a0d6a1f3e7b8c5d2e1f0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b",
   "openedAt": "2026-12-15T09:30:00Z",
   "reasons": [
@@ -545,6 +616,8 @@ curl -H "Authorization: Bearer $ASF_APPROVER_TOKEN" localhost:8080/gates/<gate>
   "decidable": { "roles": ["code-owner"], "reason": null }
 }
 ```
+
+`subject` is `CHANGE` or `SPECIFICATION`, and `change` is the digest of either.
 
 `decidable` is about you: the roles for which you can decide now, or, if there is none, the `reason` with which a decision would be refused. `GET /gates` follows the same rules.
 
@@ -567,7 +640,7 @@ The answer is the gate with 200, or:
 | Status | Because |
 | --- | --- |
 | 400 | `role`, `change` or, when asking for changes, `comment` is missing |
-| 403 | you requested the work, you do not have the role, you wrote or committed a commit of the change, or the change holds commits of people and your `github` login is not known |
+| 403 | you requested the work, or you did not and the gate is about its specification; you do not have the role, you wrote or committed a commit of the change, or the change holds commits of people and your `github` login is not known |
 | 404 | there is no such gate |
 | 409 | the gate is decided or withdrawn, the change is another one, the role has approved already, or you have |
 
@@ -724,7 +797,7 @@ Deciding a [gate](#gates-and-approvals) takes an approver role, which any user c
 export ASF_APPROVER_TOKEN=$(scripts/identities.sh add-user alice requester code-owner)
 ```
 
-It is `approves: [code-owner]` in the entry of the user. Nobody can approve what they submitted, so **working alone needs a second user**: submit with one token and approve with the other. A change of tier 3 needs two different approvers besides the requester. The factory cannot know that two users are one person, so whoever adds users must see to that.
+It is `approves: [code-owner]` in the entry of the user. `requester` is no approver role that a user can have: it stands for whoever submitted the work, and with it in the file the control plane does not start. Nobody can approve the code of what they submitted, so **working alone needs a second user**: submit and approve the [specification](#specifications) with one token, and approve the code with the other. A change of tier 3 needs two different approvers besides the requester. The factory cannot know that two users are one person, so whoever adds users must see to that.
 
 At startup the control plane warns about each approver role of the current workflow that no user has. Work that reaches such a gate waits until you have added one, or cancel it.
 
@@ -834,7 +907,7 @@ asf:
 
 For each delivery the control plane signs a token of the App, trades it for an installation token that is limited to that one repository, and pushes with it. The token lasts an hour at most, reaches Git only in its environment, and is never in a command line, a file, a log or the sandbox. Agents never see it.
 
-**What people see.** The branch is `asf/<work item id>`. It has one commit, by `asf[bot]`, whose message is the first line of the intent and the work item as a trailer, on top of that commit; its tree is the change that the control plane collected from the sandbox, the same that `/work-items/<id>/changes` gives. The pull request has the intent, the risk tier and its reasons, who approved the change and with which role, and the reports of the agents. What the agents wrote is put in code spans, so that a mention, an issue number or a closing keyword in it does nothing. The description is cut at the limit of GitHub.
+**What people see.** The branch is `asf/<work item id>`. It has one commit, by `asf[bot]`, whose message is the first line of the intent and the work item as a trailer, on top of that commit; its tree is the change that the control plane collected from the sandbox, the same that `/work-items/<id>/changes` gives. The pull request has the intent, the approved [specification](#specifications) with the tests that cover each criterion, the risk tier and its reasons, who approved the change and with which role, and the reports of the agents. What the agents wrote is put in code spans, so that a mention, an issue number or a closing keyword in it does nothing. The description is cut at the limit of GitHub.
 
 While the control plane pushes and opens it, the work item is `DELIVERING`. Then it is `IN_REVIEW`, which waits for people on GitHub (see [Review](#review-on-github)), and:
 
@@ -869,11 +942,11 @@ After the pull request opens, the control plane looks at it every `ASF_GITHUB_PO
 
 `ASF_FEEDBACK_MAX_CHARS` (default 32000) limits what one round of feedback sends to the agents; each log keeps its last 200 lines and 8 KB.
 
-The work item is `IN_REVIEW` and waits. Each of these sends it back to the first stage of its workflow, and every stage and gate after it runs again, so that people approve the new change:
+The work item is `IN_REVIEW` and waits. Each of these sends it back to the stage that its workflow names as [`feedback-to`](#change-the-workflow), the Coder in the shipped one, or else to the first stage, and every stage and gate after it runs again, so that people approve the new change:
 
 | Feedback | What the Coder gets | Rework round |
 | --- | --- | --- |
-| Failed checks of the latest commit, once all checks of that commit have finished | The names of the failed checks, their summaries and the end of their logs, as output of a machine | Counts as one. When the [rounds](#change-the-workflow) are used up, the work item is `BLOCKED` with the failed checks at the first stage; retry or answer runs it again |
+| Failed checks of the latest commit, once all checks of that commit have finished | The names of the failed checks, their summaries and the end of their logs, as output of a machine | Counts as one. When the [rounds](#change-the-workflow) are used up, the work item is `BLOCKED` with the failed checks at that stage; retry or answer runs it again |
 | A review that requests changes, from someone with *write*, *maintain* or *admin* on the repository | The review and its comments with file and line, as the words of a person, naming the reviewer. Each review returns once | Counts as none, and allows the full number of rounds again, as a request for changes at a gate |
 | A conflict between the branch and the base branch | The files in conflict. The sandbox holds the change applied to the head of the base branch with conflict markers, and the commit that follows merges the base branch into the branch | Counts as none |
 
@@ -1019,7 +1092,7 @@ Create the [keys and a user](#keys-and-users) first. Run these from the reposito
 
 An intent must name one of the configured repositories. `curl -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/repositories` lists their names. An unknown name is rejected with 400, and while the execution process is unreachable, intents are refused with 503.
 
-Submit an intent, then follow the `Location` header until the status is `DONE`, `AWAITING_APPROVAL` when [people must decide](#gates-and-approvals), or `BLOCKED` when it [needs you](#blocked-paused-and-unwanted-work). Each intent makes many billed calls to Claude: one for every step an agent takes, up to 100 per run and within its [budgets](#budgets).
+Submit an intent, then follow the `Location` header until the status is `DONE`, `AWAITING_APPROVAL` when [people must decide](#gates-and-approvals), at first you about the [specification](#specifications), or `BLOCKED` when it [needs you](#blocked-paused-and-unwanted-work). Each intent makes many billed calls to Claude: one for every step an agent takes, up to 100 per run and within its [budgets](#budgets).
 
 ```bash
 curl -i localhost:8080/intents -H "Authorization: Bearer $ASF_TOKEN" -H 'Content-Type: application/json' -d '{"repository": "my-service", "text": "Validate the IBAN checksum in the payment form"}'
@@ -1215,7 +1288,7 @@ Both amounts are required and above zero, otherwise the answer is 400. An unknow
 
 ### Rework rounds
 
-When the Tester, the Reviewer or the Security agent finds a defect, or a stage does not meet its [exit criteria](#checks-of-a-change), the work goes back to the Coder, who gets the findings and, from the Tester, the tests that show them. The stages from there on then run again on the new change. One return is a rework round, and all stages of a work item share them: the workflow that ships allows 3, so with it an intent whose defects are never solved takes up to 16 runs, each billed, before a person is asked, unless its [budget](#budgets) ends it sooner. After the last round the work item is `BLOCKED` with the open findings. Answer it to say that a finding is wrong or how to solve it, or retry it: either runs the blocked stage again and allows the full number of rounds again, as does a request for changes at a [gate](#gates-and-approvals), which itself counts as no round.
+When the Tester, the Reviewer or the Security agent finds a defect, or a stage does not meet its [exit criteria](#checks-of-a-change), the work goes back to the Coder, who gets the findings and, from the Tester, the tests that show them. The stages from there on then run again on the new change. One return is a rework round, and all stages of a work item share them: the workflow that ships allows 3, so with it an intent whose defects are never solved takes up to 17 runs, each billed, before a person is asked, unless its [budget](#budgets) ends it sooner. After the last round the work item is `BLOCKED` with the open findings. Answer it to say that a finding is wrong or how to solve it, or retry it: either runs the blocked stage again and allows the full number of rounds again, as does a request for changes at a [gate](#gates-and-approvals), which itself counts as no round.
 
 ### Blocked, paused and unwanted work
 
@@ -1277,7 +1350,7 @@ Delivered events are removed 30 days after their delivery, or after `ASF_OUTBOX_
 
 ## Web portal
 
-People who do not work with the API use the portal, which the control plane serves under `/portal`: a list of the work items, the page of each one, the approvals that wait for you, and a form for intents. It shows and does what the API lets you do, and the rules stay in the control plane.
+People who do not work with the API use the portal, which the control plane serves under `/portal`: a list of the work items, the page of each one, the approvals that wait for you, a form for intents, and the [specification](#specifications) that they become. It shows and does what the API lets you do, and the rules stay in the control plane.
 
 Build it once, with Node 22.22 or later, and name the result when you start the control plane:
 
@@ -1398,6 +1471,20 @@ It builds the images while the old release works. It then stops the agent worker
 If a workflow stays open, the script ends with an error that names it, and the factory runs on with the old release. From the replacement of the control plane on it does not go back by itself, because the database may have been migrated: read the notes of the release, and go back as they say, by `deploy/upgrade.sh` with the old tag when they allow it.
 
 To a release that changes `config/`, change the files first; the control plane reads them at its start. The notes below say what else a release needs, and apply to the processes started by hand as well.
+
+To a release with [specifications](#specifications), first tell everybody who submits intents: **each new intent waits for its requester once**, also one from a script. To stay without that, do not deploy `config/workflows/simple-2.0.0.yaml`. Replace the control plane and the agent workers, with the new `config/artifact-types`, `config/agents` and `config/workflows`. The users file may not give anybody the approver role `requester`. No workflow has to finish first, as `dbos.application.version` stays the same. The first start adds two columns, publishes the types, the agents and `simple@2.0.0`, and releases the Analyst. It does not release `tester@1.3.0`: until an operator [does](#release-a-version), with a reason, criteria are shown as not reported. Work that has started keeps its workflow and its agents.
+
+```bash
+curl -s -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' localhost:8080/agents/tester/releases -d '{"version": "1.3.0", "reason": "Reports on acceptance criteria"}'
+```
+
+To go back, let the work on `simple@2.0.0` end or cancel it, as the old release does not know its settings; this must count 0:
+
+```bash
+podman exec asf-db psql -U asf -d asf -c "select count(*) from work_management.work_item where status not in ('DONE', 'CANCELLED') and (workflow_name, workflow_version) = ('simple', '2.0.0')"
+```
+
+Then release `tester@1.2.0`, remove `config/workflows/simple-2.0.0.yaml`, `config/agents/analyst` and `config/agents/tester/1.3.0`, and deploy the old release. The columns can stay. The old release cannot show the gates of work that had a specification; they come back with the next upgrade.
 
 To a release with released agent versions, **a new version on disk no longer gets work at the next restart: a person has to [release](#release-a-version) it**, and removing a folder no longer rolls back. Replace the control plane, with `config/suites`, and see [evaluating agents](#evaluate-agents): a new Coder version needs the task repository. The first start records the highest version of each role as released, so new work gets the same agents as before. No workflow has to finish first, as `dbos.application.version` stays the same. To go back, first remove the folders of versions above the released ones, as the old release gives new work the highest version on disk, and then deploy it.
 

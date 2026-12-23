@@ -5,6 +5,7 @@ import dev.asf.platform.kernel.Patch;
 import dev.asf.agentexecution.core.domain.model.RunChanges;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import tools.jackson.core.JacksonException;
@@ -28,7 +29,8 @@ public final class ArtifactContents {
 
     /**
      * The text of a report: its {@code output} if it has one, else all of it, followed by its findings if it has some
-     * of the shape of {@code report@2.0.0}.
+     * of the shape of {@code report@2.0.0}, and by what it says about the acceptance criteria if it is a
+     * {@code report@4.0.0}.
      */
     public static String reportText(byte[] content) {
         var report = JSON.readTree(new String(content, StandardCharsets.UTF_8));
@@ -37,14 +39,44 @@ public final class ArtifactContents {
             return report.toString();
         }
         var findings = findings(report);
-        if (findings.isEmpty()) {
+        var criteria = claims(report);
+        if (findings.isEmpty() && criteria.isEmpty()) {
             return output.asString();
         }
         var text = new StringBuilder(output.asString().strip());
+        if (!findings.isEmpty()) {
+            findings(text, findings);
+        }
+        if (!criteria.isEmpty()) {
+            criteria(text, criteria);
+        }
+        return text.toString();
+    }
+
+    private static void criteria(StringBuilder text, List<CriteriaCoverage.Claim> criteria) {
+        heading(text, "## Acceptance criteria\n");
+        for (var criterion : criteria) {
+            text.append("\n- ").append(criterion.id()).append(": ");
+            if (criterion.holds()) {
+                text.append("covered by `").append(String.join("`, `", criterion.tests())).append('`');
+            } else {
+                text.append("not covered");
+                if (!criterion.reason().isBlank()) {
+                    text.append(": ").append(criterion.reason());
+                }
+            }
+        }
+    }
+
+    private static void heading(StringBuilder text, String heading) {
         if (!text.isEmpty()) {
             text.append("\n\n");
         }
-        text.append("## Findings\n");
+        text.append(heading);
+    }
+
+    private static void findings(StringBuilder text, List<JsonNode> findings) {
+        heading(text, "## Findings\n");
         for (var finding : findings) {
             var path = finding.path("path").asString("");
             var line = finding.path("line").asInt(0);
@@ -64,7 +96,86 @@ public final class ArtifactContents {
                 text.append("\n  Consequence: ").append(consequence);
             }
         }
-        return text.toString();
+    }
+
+    /** What a report says about the acceptance criteria; none if it is of a type that cannot say it. */
+    static List<CriteriaCoverage.Claim> criteria(byte[] content) {
+        return claims(JSON.readTree(new String(content, StandardCharsets.UTF_8)));
+    }
+
+    /** The entries of {@code criteria} that have {@code covered}; a check report uses the field for something else. */
+    private static List<CriteriaCoverage.Claim> claims(JsonNode report) {
+        var claims = new ArrayList<CriteriaCoverage.Claim>();
+        report.path("criteria").forEach(entry -> {
+            if (entry.isObject() && entry.has("covered")) {
+                claims.add(new CriteriaCoverage.Claim(
+                        entry.path("id").asString(""),
+                        entry.path("covered").asBoolean(false),
+                        texts(entry.path("tests")),
+                        entry.path("reason").asString("")));
+            }
+        });
+        return claims;
+    }
+
+    static SpecificationDetails.Content specification(byte[] content) {
+        return specification(JSON.readTree(new String(content, StandardCharsets.UTF_8)));
+    }
+
+    private static SpecificationDetails.Content specification(JsonNode specification) {
+        var criteria = new ArrayList<SpecificationDetails.Criterion>();
+        specification.path("criteria").forEach(criterion -> criteria.add(new SpecificationDetails.Criterion(
+                criterion.path("id").asString("").strip(), criterion.path("text").asString(""))));
+        return new SpecificationDetails.Content(
+                specification.path("summary").asString(""),
+                criteria,
+                texts(specification.path("assumptions")),
+                texts(specification.path("outOfScope")),
+                specification.path("designNotes").asString(""));
+    }
+
+    private static List<String> texts(JsonNode list) {
+        var texts = new ArrayList<String>();
+        list.forEach(entry -> {
+            if (entry.isString() && !entry.asString().isBlank()) {
+                texts.add(entry.asString());
+            }
+        });
+        return texts;
+    }
+
+    /**
+     * What the schema of a specification cannot say about it, for the same reason as with findings.
+     *
+     * @return what is wrong with it, or empty
+     */
+    public static Optional<String> specificationProblem(String report) {
+        SpecificationDetails.Content specification;
+        try {
+            specification = specification(JSON.readTree(report));
+        } catch (JacksonException e) {
+            // The store rejects it against its schema.
+            return Optional.empty();
+        }
+        if (specification.summary().isBlank()) {
+            return Optional.of("The specification has no summary");
+        }
+        if (specification.criteria().isEmpty()) {
+            return Optional.of("The specification has no acceptance criterion");
+        }
+        var ids = new HashSet<String>();
+        for (var criterion : specification.criteria()) {
+            if (criterion.id().isEmpty()) {
+                return Optional.of("The specification has a criterion without an ID");
+            }
+            if (criterion.text().isBlank()) {
+                return Optional.of("The criterion %s of the specification has no text".formatted(criterion.id()));
+            }
+            if (!ids.add(criterion.id())) {
+                return Optional.of("The specification has two criteria with the ID " + criterion.id());
+            }
+        }
+        return Optional.empty();
     }
 
     /** A report taken apart; content that is no report of this shape gives its text alone. */

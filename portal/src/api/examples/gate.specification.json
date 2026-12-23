@@ -1,0 +1,41 @@
+{
+  "id": "0d0f8d2e-6f4a-3b1a-9a57-2f7f0b9d1c11",
+  "workItemId": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+  "stage": "specify",
+  "status": "OPEN",
+  "tier": 0,
+  "requiredRoles": [
+    "requester"
+  ],
+  "missingRoles": [
+    "requester"
+  ],
+  "subject": "SPECIFICATION",
+  "change": "2222222222222222222222222222222222222222222222222222222222222222",
+  "openedAt": "2026-12-15T09:20:01Z",
+  "reasons": [],
+  "evidence": [
+    {
+      "check": "SPECIFICATION",
+      "mark": "PASSED",
+      "subject": "specify",
+      "agentRole": "analyst",
+      "detail": "Version 2"
+    },
+    {
+      "check": "ASSUMPTION",
+      "mark": "ATTENTION",
+      "subject": null,
+      "agentRole": "analyst",
+      "detail": "Spaces in the number are allowed."
+    }
+  ],
+  "decisions": [],
+  "authors": [],
+  "decidable": {
+    "roles": [
+      "requester"
+    ],
+    "reason": null
+  }
+}

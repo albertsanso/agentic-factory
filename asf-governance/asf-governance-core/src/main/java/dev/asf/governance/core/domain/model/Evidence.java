@@ -1,5 +1,6 @@
 package dev.asf.governance.core.domain.model;
 
+import dev.asf.agentexecution.api.Specification;
 import dev.asf.agentexecution.api.StageOutput;
 import dev.asf.platform.kernel.RiskTier;
 import dev.asf.quality.api.VerificationRecord;
@@ -19,7 +20,13 @@ public record Evidence(RiskTier tier, List<RiskReason> reasons, List<Item> items
         BINARY_FILE,
         REPORT,
         /** A finding of a check that the factory ran. */
-        FINDING
+        FINDING,
+        /** An acceptance criterion of the approved specification, with the tests that an agent says cover it. */
+        CRITERION,
+        /** The version of the specification that the gate is about. */
+        SPECIFICATION,
+        /** What the agent that wrote the specification decided without asking. */
+        ASSUMPTION
     }
 
     public enum Mark {
@@ -40,9 +47,14 @@ public record Evidence(RiskTier tier, List<RiskReason> reasons, List<Item> items
 
     /**
      * {@code reports} holds the latest report of each stage, {@code verifications} the findings of the latest
-     * verification of each.
+     * verification of each. {@code specification} is the approved one, or null for work without any: its criteria
+     * need attention unless a test covers them, and hold nothing.
      */
-    public static Evidence of(Risk risk, List<StageOutput> reports, List<VerificationRecord> verifications) {
+    public static Evidence of(
+            Risk risk,
+            List<StageOutput> reports,
+            List<VerificationRecord> verifications,
+            Specification specification) {
         var items = new ArrayList<Item>();
         var highest = risk.tier().equals(RiskTier.HIGHEST);
         items.add(new Item(Check.TIER, highest ? Mark.ATTENTION : Mark.PASSED, null, null, null));
@@ -75,6 +87,48 @@ public record Evidence(RiskTier tier, List<RiskReason> reasons, List<Item> items
                 items.add(new Item(Check.FINDING, Mark.ATTENTION, subject, null, detail));
             }
         }
+        if (specification != null) {
+            criteria(specification, items);
+        }
         return new Evidence(risk.tier(), risk.reasons(), items);
+    }
+
+    /** What the requester decides on: the version, and what was assumed. There is no change yet to say more about. */
+    public static Evidence of(Risk risk, Specification specification) {
+        var items = new ArrayList<Item>();
+        items.add(new Item(
+                Check.SPECIFICATION,
+                Mark.PASSED,
+                specification.stage(),
+                specification.agentRole(),
+                "Version " + specification.number()));
+        for (var assumption : specification.assumptions()) {
+            items.add(new Item(Check.ASSUMPTION, Mark.ATTENTION, null, specification.agentRole(), assumption));
+        }
+        return new Evidence(risk.tier(), risk.reasons(), items);
+    }
+
+    private static void criteria(Specification specification, List<Item> items) {
+        var coverage = specification.coverage();
+        for (var criterion : specification.criteria()) {
+            var covered = coverage == null
+                    ? null
+                    : coverage.criteria().stream()
+                            .filter(entry -> entry.id().equals(criterion.id()))
+                            .findFirst()
+                            .orElse(null);
+            var state = covered == null ? Specification.State.NOT_REPORTED : covered.state();
+            var detail = switch (state) {
+                case COVERED -> "Covered by " + String.join(", ", covered.tests());
+                case NOT_COVERED -> covered.reason().isBlank() ? "Not covered" : "Not covered: " + covered.reason();
+                case NOT_REPORTED -> "Not reported";
+            };
+            items.add(new Item(
+                    Check.CRITERION,
+                    state == Specification.State.COVERED ? Mark.PASSED : Mark.ATTENTION,
+                    criterion.id(),
+                    coverage == null ? null : coverage.agentRole(),
+                    criterion.text() + "\n" + detail));
+        }
     }
 }

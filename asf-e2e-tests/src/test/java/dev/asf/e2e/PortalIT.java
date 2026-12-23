@@ -258,6 +258,77 @@ class PortalIT {
         factory.api().post().uri("/work-items/{id}/cancel", item).retrieve().toBodilessEntity();
     }
 
+    @Test
+    void anIntentIsSpecifiedApprovedAndTestedWithoutAMouseAndOnANarrowScreen() throws Exception {
+        // The other tests of this class start with the Coder.
+        factory.restart(Service.CONTROL_PLANE, Map.of("ASF_WORKFLOWS_DIR", Factory.shippedWorkflows().toString()));
+        var title = "Greet people, as specified";
+        String item;
+        try (var wide = context(1280); var narrow = context(360)) {
+            var page = signedIn(wide, factory.requesterToken(), "/portal/new");
+            page.getByLabel("Repository").selectOption("demo");
+            page.getByLabel("What should change?").fill(title);
+            button(page, "Submit").click();
+            assertThat(heading(page, title)).isVisible();
+            assertThat(page).hasURL(Pattern.compile("/work-items/[0-9a-f-]{36}$"));
+            item = page.url().substring(page.url().lastIndexOf('/') + 1);
+            assertThat(page.getByRole(AriaRole.REGION, new Page.GetByRoleOptions().setName("Stages")))
+                    .containsText("then approval by the requester");
+
+            // The first version, on a phone. An operator who did not ask for the work cannot decide about it.
+            var phone = signedIn(narrow, factory.requesterToken(), "/portal/approvals");
+            assertThat(link(phone, title)).isVisible(slow());
+            fits(phone);
+            link(phone, title).click();
+            assertThat(heading(phone, "Specification, version 1")).isVisible();
+            assertThat(phone.getByText("First draft: people are greeted")).isVisible();
+            assertThat(phone.getByText("The greeting is in English")).isVisible();
+            fits(phone);
+            accessible(phone);
+            var gate = phone.url().substring(phone.url().lastIndexOf('/') + 1);
+            try (var other = context(1280)) {
+                var operator = signedIn(other, factory.operatorToken(), "/portal/approvals/" + gate);
+                assertThat(operator.getByText("Only the person who requested this work")).isVisible();
+                assertThat(button(operator, "Approve as requester")).hasCount(0);
+            }
+            button(phone, "Request changes as requester").click();
+            assertThat(phone.getByLabel("Comment")).isFocused();
+            phone.getByLabel("Comment").fill("Greet them by name");
+            button(phone, "Request changes as requester").click();
+            assertThat(phone.getByText("The gate is already decided or withdrawn")).isVisible();
+
+            // The second one without a mouse, from the list to the decision.
+            link(page.getByRole(AriaRole.NAVIGATION), "Approvals").click();
+            assertThat(link(page, title)).isVisible(slow());
+            tabTo(page, link(page, title));
+            page.keyboard().press("Enter");
+            assertThat(heading(page, "Specification, version 2")).isVisible();
+            assertThat(page.getByText("Greet them by name")).isVisible();
+            assertThat(page.getByText("Before: The greeting exists")).isVisible();
+            assertThat(page.getByText("The greeting names the person")).isVisible();
+            accessible(page);
+            tabTo(page, button(page, "Approve as requester"));
+            page.keyboard().press("Enter");
+            assertThat(page.getByText("The gate is already decided or withdrawn")).isVisible();
+
+            // The page of the work follows the criteria to the tests.
+            link(page, "Open the work item").click();
+            var specification =
+                    page.getByRole(AriaRole.REGION, new Page.GetByRoleOptions().setName("Specification").setExact(true));
+            assertThat(specification.getByText("Version 2")).isVisible();
+            assertThat(specification.getByText("Covered by a test").first()).isVisible(slow());
+            assertThat(specification.getByText("No test covers it")).isVisible();
+            assertThat(specification.getByText(FakeClaude.COVERING_TEST).first()).isVisible();
+            accessible(page);
+            phone.navigate("/portal/work-items/" + item);
+            assertThat(phone.getByText("No test covers it")).isVisible();
+            fits(phone);
+        } finally {
+            factory.restart(Service.CONTROL_PLANE, Map.of());
+        }
+        factory.api().post().uri("/work-items/{id}/cancel", item).retrieve().toBodilessEntity();
+    }
+
     private static BrowserContext context(int width) {
         return browser.newContext(new Browser.NewContextOptions()
                 .setBaseURL(factory.url(Service.CONTROL_PLANE))

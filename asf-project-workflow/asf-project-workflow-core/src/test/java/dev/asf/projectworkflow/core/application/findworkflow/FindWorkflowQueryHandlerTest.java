@@ -1,6 +1,7 @@
 package dev.asf.projectworkflow.core.application.findworkflow;
 
 import dev.asf.platform.kernel.WorkflowRef;
+import dev.asf.projectworkflow.core.AgentRoles;
 import dev.asf.projectworkflow.core.DeclaredWorkflow;
 import dev.asf.projectworkflow.core.WorkflowCatalogue;
 import dev.asf.projectworkflow.core.application.InMemoryWorkflowDefinitions;
@@ -28,8 +29,7 @@ class FindWorkflowQueryHandlerTest {
         repository.add(List.of(removed, present));
         var catalogue = new WorkflowCatalogue(
                 List.of(new DeclaredWorkflow("a.yaml", "simple", "1.0.0", present.stages())),
-                Set.of("coder"),
-                Set.of("coder"),
+                new AgentRoles(Set.of("coder"), Set.of("coder")),
                 Map.of(WorkKind.INTENT, "simple", WorkKind.REVIEW, "review", WorkKind.TESTS, "tests"),
                 "the-directory");
 

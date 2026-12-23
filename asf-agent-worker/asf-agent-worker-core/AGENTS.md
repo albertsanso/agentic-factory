@@ -28,6 +28,8 @@ The agent loop and the handling of one claimed run.
 - A failed run says whose failure it is (`FailureCause`): `AGENT` when the agent is blocked, the model declines, the answers stay unusable, the model calls are used up or the gateway answers that the budget is used up; `FACTORY` for a claim without a prompt, any other failure of the model and errors of the worker.
 - Every loop stays bounded by `AgentLimits`, which limits the cost of a run. The wait for the tools is the exception: it has no limit, as it makes no model calls.
 
+- The rules ask for a `summary` of one or two sentences, except for questions: a blocked run gives them in full there, as a person answers that text.
+
 ## Dependencies
 
 - Uses: `asf-agent-execution-api`, `asf-llm-gateway-api`, `commons-core`, `json-schema-validator`

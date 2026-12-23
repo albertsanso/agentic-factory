@@ -99,7 +99,7 @@ public class GateController {
         var rejection = (GateRejection) response.getResponse();
         var status = switch (rejection) {
             case NOT_FOUND -> HttpStatus.NOT_FOUND;
-            case REQUESTER, NOT_AN_APPROVER, OWN_COMMIT, UNKNOWN_LOGIN -> HttpStatus.FORBIDDEN;
+            case REQUESTER, ONLY_REQUESTER, NOT_AN_APPROVER, OWN_COMMIT, UNKNOWN_LOGIN -> HttpStatus.FORBIDDEN;
             case NO_COMMENT -> HttpStatus.BAD_REQUEST;
             case CLOSED, OTHER_CHANGE, ROLE_NOT_MISSING, ALREADY_APPROVED -> HttpStatus.CONFLICT;
         };
@@ -113,7 +113,7 @@ public class GateController {
         }
     }
 
-    /** {@code change} is the digest of the change that the caller decides about. */
+    /** {@code change} is the digest of the change, or the SHA-256 of the specification, that the caller decides about. */
     public record DecisionRequest(String role, String change, String comment) {}
 
     public record OpenGate(
@@ -122,6 +122,7 @@ public class GateController {
             String repository,
             String description,
             String stage,
+            String subject,
             int tier,
             List<String> missingRoles,
             Instant waitingSince) {
@@ -133,6 +134,7 @@ public class GateController {
                     gate.repository(),
                     gate.description(),
                     gate.stage(),
+                    gate.subject().name(),
                     gate.tier().level(),
                     gate.missingRoles(),
                     gate.openedAt());
@@ -140,6 +142,7 @@ public class GateController {
     }
 
     /**
+     * {@code subject} is {@code CHANGE} or {@code SPECIFICATION}, and {@code change} the digest of either.
      * {@code authors} are those who authored or committed the commits that people pushed to the change, and who
      * therefore do not decide about it. {@code decidable} is about the caller.
      */
@@ -151,6 +154,7 @@ public class GateController {
             int tier,
             List<String> requiredRoles,
             List<String> missingRoles,
+            String subject,
             String change,
             Instant openedAt,
             List<Reason> reasons,
@@ -168,6 +172,7 @@ public class GateController {
                     gate.tier().level(),
                     gate.requiredRoles(),
                     gate.missingRoles(),
+                    gate.subject().name(),
                     gate.changeDigest(),
                     gate.openedAt(),
                     gate.evidence().reasons().stream().map(Reason::of).toList(),

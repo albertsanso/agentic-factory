@@ -126,6 +126,10 @@ class UpgradeIT {
         Files.delete(install.resolve("config/workflows/review-1.0.0.yaml"));
         // Nor one for requests for tests, nor the key of the quality rules that came with them.
         Files.delete(install.resolve("config/workflows/tests-1.0.0.yaml"));
+        // Nor the specifications, with the Analyst that writes them and the Tester that reports on their criteria.
+        Files.delete(install.resolve("config/workflows/simple-2.0.0.yaml"));
+        deleteTree(install.resolve("config/agents/analyst"));
+        deleteTree(install.resolve("config/agents/tester/1.3.0"));
         var quality = install.resolve("config/quality.yaml");
         var rules = Files.readString(quality);
         var older = rules.replaceAll("(?m)^test-code:.*\n", "");
@@ -366,6 +370,48 @@ class UpgradeIT {
         }
     }
 
+    @Test
+    @Order(8)
+    void workInFlightFinishesWithoutAnAnalystWhenNewWorkStartsWithOne() throws Exception {
+        claude.delayMillis = 3000;
+        // Follows simple@1.2.0.
+        var item = submit("In flight when specifications arrive");
+        await().atMost(Duration.ofSeconds(60)).until(() -> !callsFor("In flight when specifications arrive").isEmpty());
+
+        copy(ROOT.resolve("config/agents/analyst"), install.resolve("config/agents/analyst"));
+        copy(ROOT.resolve("config/agents/tester/1.3.0"), install.resolve("config/agents/tester/1.3.0"));
+        Files.copy(
+                ROOT.resolve("config/workflows/simple-2.0.0.yaml"),
+                install.resolve("config/workflows/simple-2.0.0.yaml"));
+        // As deploy/upgrade.sh does it: the workers finish their runs before the control plane is replaced.
+        compose("stop", "agent-worker");
+        compose("restart", "control-plane");
+        await().atMost(Duration.ofMinutes(3)).pollInterval(Duration.ofSeconds(2)).until(() -> ready("control-plane"));
+        claude.delayMillis = 0;
+        compose("start", "agent-worker");
+
+        awaitDone(item, Duration.ofMinutes(8));
+        assertThat(attempts(List.of(item))).hasSize(4).containsOnly("1");
+        assertThat(agentVersions(item)).noneMatch(agent -> agent.startsWith("analyst"));
+        assertThat(specifications(item)).isEmpty();
+
+        var specified = submit("Specified after the upgrade");
+        awaitDone(specified, Duration.ofMinutes(8));
+        assertThat(attempts(List.of(specified))).hasSize(5);
+        // The Analyst is new and released by itself. The Tester stays the one that people released, which says nothing
+        // about criteria, and that is not taken for covered.
+        assertThat(agentVersions(specified)).contains("analyst@1.0.0", "tester@1.2.0");
+        var version = specifications(specified).get(0);
+        assertThat(version.path("approvedBy").asString()).isEqualTo("it");
+        assertThat(version.path("coverage").path("criteria"))
+                .isNotEmpty()
+                .allSatisfy(criterion -> assertThat(criterion.path("state").asString()).isEqualTo("NOT_REPORTED"));
+    }
+
+    private static JsonNode specifications(String item) {
+        return api.get().uri("/work-items/{id}/specifications", item).retrieve().body(JsonNode.class);
+    }
+
     private static List<String> testsRequest() {
         return api.post()
                 .uri("/test-generations")
@@ -567,7 +613,9 @@ class UpgradeIT {
                     body.put("change", gate.path("change").asString());
                     body.put("comment", null);
                     api.post().uri("/gates/{id}/approve", gate.path("id").asString())
-                            .header("Authorization", "Bearer " + approverToken)
+                            // Whoever submitted the work decides about its specification, and about nothing else.
+                            .header("Authorization", "Bearer "
+                                    + (role.asString().equals("requester") ? operatorToken : approverToken))
                             .body(body)
                             .retrieve().toBodilessEntity();
                 }

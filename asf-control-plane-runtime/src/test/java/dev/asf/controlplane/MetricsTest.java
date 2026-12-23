@@ -43,7 +43,6 @@ import tools.jackson.databind.JsonNode;
         webEnvironment = WebEnvironment.RANDOM_PORT,
         properties = {
             "asf.outbox.poll-interval=50ms",
-            "asf.agents-dir=../config/agents",
             "asf.risk-file=../config/risk.yaml",
             "asf.quality-file=../config/quality.yaml"
         })
@@ -83,6 +82,8 @@ class MetricsTest {
         registry.add("asf.service-public-keys-dir", () -> identities().publicKeys().toString());
         registry.add("asf.users-file", () -> identities().users().toString());
         registry.add("asf.execution-url", () -> "http://127.0.0.1:" + EXECUTION.getAddress().getPort());
+        // Whose Tester reports as text, which is what this test sends.
+        registry.add("asf.agents-dir", () -> TwoStageWorkflows.agentsIn(directory));
         // Without a gate, the work item is done when its last stage is.
         registry.add("asf.workflows-dir", () -> {
             try {

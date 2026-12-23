@@ -140,7 +140,6 @@ import tools.jackson.databind.json.JsonMapper;
             "asf.outbox.cleanup-interval=100ms",
             "asf.run-lease=1s",
             "asf.run-max-attempts=2",
-            "asf.agents-dir=../config/agents",
             "asf.risk-file=../config/risk.yaml",
             "asf.quality-file=../config/quality.yaml",
             "asf.evaluation.sweep-interval=100ms",
@@ -623,6 +622,7 @@ class FirstSliceTest {
 
     @DynamicPropertySource
     static void workflows(DynamicPropertyRegistry registry) {
+        registry.add("asf.agents-dir", () -> TwoStageWorkflows.agentsIn(directory));
         registry.add("asf.workflows-dir", () -> {
             var workflows = Path.of(TwoStageWorkflows.in(directory));
             try {
@@ -816,6 +816,7 @@ class FirstSliceTest {
                 Map.entry("GET /work-items/{id}/risk", readers),
                 Map.entry("GET /work-items/{id}/pull-request", readers),
                 Map.entry("GET /work-items/{id}/gates", readers),
+                Map.entry("GET /work-items/{id}/specifications", readers),
                 Map.entry("GET /work-items/{id}/verifications", readers),
                 Map.entry("POST /work-items/{id}/accepted-findings", users),
                 Map.entry("GET /gates", readers),
@@ -3388,6 +3389,7 @@ class FirstSliceTest {
         var gate = openGate(id);
 
         assertThat(gate.path("stage").asString()).isEqualTo("test");
+        assertThat(gate.path("subject").asString()).isEqualTo("CHANGE");
         assertThat(gate.path("tier").asInt()).isEqualTo(2);
         assertThat(gate.path("requiredRoles").toString()).isEqualTo("[\"code-owner\"]");
         assertThat(gate.path("change").asString()).isEqualTo(changeDigest(id));

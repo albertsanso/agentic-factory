@@ -24,7 +24,8 @@ class ArtifactTypeFilesTest {
         var types = ArtifactTypeFiles.read(Path.of("../config/artifact-types"));
 
         assertThat(types).extracting(type -> type.type() + "@" + type.version())
-                .containsExactly("change-set@1.0.0", "change-set@2.0.0", "check-report@1.0.0", "legacy-report@1.0.0", "report@1.0.0", "report@2.0.0", "report@3.0.0");
+                .containsExactly("change-set@1.0.0", "change-set@2.0.0", "check-report@1.0.0", "legacy-report@1.0.0", "report@1.0.0", "report@2.0.0", "report@3.0.0",
+                        "report@4.0.0", "specification@1.0.0");
         types.forEach(type -> ArtifactSchemas.requireValid(type.schema()));
     }
 

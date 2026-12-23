@@ -105,12 +105,41 @@ class FakeClaude implements AutoCloseable {
     /** Whether the request that is answered asks for summaries of the thinking, as the provider leaves them out otherwise. */
     private static final ThreadLocal<Boolean> SUMMARIZED = ThreadLocal.withInitial(() -> false);
 
+    /** What the report must say about the acceptance criteria, or null if its schema does not ask for them. */
+    private static final ThreadLocal<List<Map<String, Object>>> ON_CRITERIA = new ThreadLocal<>();
+
+    /** In the JSON of a request, a line of the specification that the task holds. */
+    private static final Pattern CRITERION = Pattern.compile("- (AC-[0-9]+): (.*?)\\\\n");
+
+    /** The text of a criterion that no test covers, whatever the Tester does. */
+    static final String UNCOVERED = "Nobody is greeted twice";
+
+    /** The test that covers the others. */
+    static final String COVERING_TEST = "greet.sh says hello";
+
+    private static List<Map<String, Object>> criteria(String task) {
+        return CRITERION.matcher(task).results()
+                .map(match -> {
+                    var covered = !match.group(2).contains(UNCOVERED);
+                    return Map.<String, Object>of(
+                            "id", match.group(1),
+                            "covered", covered,
+                            "tests", covered ? List.of(COVERING_TEST) : List.of(),
+                            "reason", covered ? "" : "no test can show it");
+                })
+                .toList();
+    }
+
     static final String REASONING = "I look at the task and decide what to do next";
 
     private void handle(HttpExchange exchange) throws IOException {
         try (exchange) {
             var request = json.readTree(exchange.getRequestBody());
             requests.add(request);
+            // Such as the schema of report@4.0.0, which the Tester of the later versions answers with.
+            ON_CRITERIA.set(request.path("output_config").toString().contains("\"covered\"")
+                    ? criteria(request.path("messages").path(0).path("content").toString())
+                    : null);
             SUMMARIZED.set("summarized".equals(request.path("thinking").path("display").asString()));
             if (overloaded) {
                 respond(exchange, 529, "application/json", """
@@ -175,6 +204,9 @@ class FakeClaude implements AutoCloseable {
                 .filter(m -> m.path("role").asString().equals("assistant"))
                 .count();
         var model = request.path("model").asString();
+        if (request.path("system").asString().contains("You are the Analyst agent")) {
+            return specify(model, task, step);
+        }
         if (request.path("system").asString().contains("You are the Test Writer agent")) {
             return writeTests(model, task, step);
         }
@@ -303,6 +335,44 @@ class FakeClaude implements AutoCloseable {
             return use(model, "run_command", Map.of("command", "sh greet.sh && cat README.md"));
         }
         return finish(model, "done", "Finished", "report of the " + (coder ? "coder" : "tester"));
+    }
+
+    /** What only the Analyst writes, into its sandbox. */
+    static final String ANALYST_FILE = "analyst-notes.txt";
+
+    /**
+     * The Analyst. It asks two questions about an "Unclear intent" until a person has answered, and writes a file that
+     * nobody may see later. A comment on its first version leads to a second one.
+     */
+    private String specify(String model, String task, long step) {
+        if (task.contains("Unclear intent") && !task.contains("Answer of the person")) {
+            return finish(model, "blocked", "1. Whom do we greet? I suggest: everybody.\n2. In which language?", "");
+        }
+        if (step == 0) {
+            return use(model, "run_command", Map.of("command", "echo notes > " + ANALYST_FILE + " && cat README.md"));
+        }
+        var second = task.contains("asked for this change");
+        var criteria = second
+                ? List.of(
+                        Map.of("id", "AC-1", "text", "The greeting is polite"),
+                        Map.of("id", "AC-2", "text", UNCOVERED),
+                        Map.of("id", "AC-3", "text", "The greeting names the person"))
+                : List.of(Map.of("id", "AC-1", "text", "The greeting exists"), Map.of("id", "AC-2", "text", UNCOVERED));
+        return stream(
+                model,
+                "end_turn",
+                Map.of("type", "text", "text", ""),
+                Map.of("type", "text_delta", "text", json.writeValueAsString(Map.of(
+                        "outcome", "done",
+                        "summary", "Specified",
+                        "report", Map.of(
+                                "summary", second ? "Second draft: people are greeted by name" : "First draft: people are greeted",
+                                "criteria", criteria,
+                                "assumptions", List.of("The greeting is in English"),
+                                "outOfScope", List.of("Saying goodbye"),
+                                "designNotes", ""),
+                        "risk_tier", "none",
+                        "risk_reason", ""))));
     }
 
     /**
@@ -728,10 +798,14 @@ class FakeClaude implements AutoCloseable {
     }
 
     private String finish(String model, String outcome, String summary, String output) {
+        var report = new HashMap<String, Object>(Map.of("output", output, "defectsFound", outcome.equals("defects")));
+        if (ON_CRITERIA.get() != null) {
+            report.put("criteria", ON_CRITERIA.get());
+        }
         var text = json.writeValueAsString(Map.of(
                 "outcome", outcome,
                 "summary", summary,
-                "report", Map.of("output", output, "defectsFound", outcome.equals("defects")),
+                "report", report,
                 "risk_tier", "none",
                 "risk_reason", ""));
         return stream(

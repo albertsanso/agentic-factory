@@ -13,6 +13,8 @@ The `Budget` and `Gate` aggregates, the risk assessment and their use cases.
 - `AssessRiskCommand`, `FindRiskQuery`: the way in to assessments
 - `CheckBudgetCommand`, `SetBudgetCommand`, `FindBudgetQuery`: the way in, each with its handler in its own `application.<use case>` package
 - `Gate`: aggregate root for one wait on people, with its `Decision`s, `GateStatus` and `Evidence`; in package `domain.model`
+- `GateSubject`: whether a gate is about a change or a specification; in package `domain.model`
+- `FindWorkItemSpecificationsQuery` (`SpecificationVersion`): every version of a specification with who approved it
 - `GateRequestedEvent`, `GateDecidedEvent`: recorded by `Gate`; in package `domain.event`
 - `GateRepository`: outbound port; it also publishes the events a gate recorded; `Approvers`: the approver roles of a user, implemented by the runtime
 - `OpenGateCommand`, `WithdrawGatesCommand`, `ApproveGateCommand`, `RequestGateChangesCommand`, `FindGateQuery`, `FindWorkItemGatesQuery`, `FindDecidableGatesQuery`: the way in to gates
@@ -31,9 +33,12 @@ The `Budget` and `Gate` aggregates, the risk assessment and their use cases.
 - The tier rests on the patch that people approve, not on a second source. A patch that does not parse completely is tier 3; never let the reader leave a file out.
 - A claim of an agent only raises the tier. The order of the rules has no meaning: the highest matching one wins.
 - An assessment is stored under its run and never changes, so that a repeated step of a workflow reads the same tier.
-- The requester of the work never decides its gate, a role needs one approval, and each approval of a gate comes from another person. Nothing switches this off. Neither do those who authored or committed a commit that people pushed to the change (`ChangeDeliveryApi.authors`, compared with the GitHub login that `Approvers.loginOf` gives, without regard to case); an approver without a login cannot decide a change that holds such commits.
+- A gate is about a specification if its run stored one (`OpenGateCommandHandler`), whatever the workflow definition says. Then only the requester decides, for the built-in role `requester`; roles and commits do not matter. This is the one exception to the next rule, and it must never rest on configuration.
+- The requester of the work never decides a gate about its change, a role needs one approval, and each approval of a gate comes from another person. Nothing switches this off. Neither do those who authored or committed a commit that people pushed to the change (`ChangeDeliveryApi.authors`, compared with the GitHub login that `Approvers.loginOf` gives, without regard to case); an approver without a login cannot decide a change that holds such commits.
 - `Gate.decidableBy` is the one rule of who can decide: the list of gates, `decidable` of a gate and the decisions follow it.
-- A decision must name the digest of the change of its gate. A closed gate takes no decision.
+- A decision must name the digest of its gate: that of the change, or the SHA-256 of the specification. A closed gate takes no decision.
+- Decisions belong to a version of a specification by its run and not by its digest: two versions can have the same text.
+- The approval in the provenance is that of the change; gates about a specification are listed with their subject.
 - The evidence is copied when the gate opens. Later runs do not change it.
 - The handler of a decision asks `Approvers`; it never takes roles from the caller.
 - The journal is appended in the transaction of what it records (`OutboxRecorder` of the control plane); `append` is `MANDATORY` and repeating an event ID writes nothing.

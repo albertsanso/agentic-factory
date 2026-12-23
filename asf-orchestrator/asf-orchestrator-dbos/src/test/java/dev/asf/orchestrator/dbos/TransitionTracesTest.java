@@ -41,6 +41,7 @@ class TransitionTracesTest {
                 mock(GateApi.class),
                 mock(ChangeDeliveryApi.class),
                 mock(dev.asf.quality.api.VerificationApi.class),
+                mock(dev.asf.agentexecution.api.StageResults.class),
                 spans);
         var workItem = UUID.randomUUID().toString();
 

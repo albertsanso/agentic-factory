@@ -324,6 +324,8 @@ final class Factory implements AutoCloseable {
         return switch (role) {
             case "code-owner" -> codeOwnerToken;
             case "security" -> securityToken;
+            // Whoever calls api() submitted the work, and decides about its specification.
+            case "requester" -> operatorToken;
             default -> throw new IllegalArgumentException("No approver with the role " + role);
         };
     }
@@ -474,14 +476,35 @@ final class Factory implements AutoCloseable {
         }
     }
 
-    private void configure() {
+    /** The shipped workflows, for a test about specifications: {@code simple@2.0.0} begins with one. */
+    static Path shippedWorkflows() {
+        return ROOT.resolve("config/workflows");
+    }
+
+    /**
+     * The shipped workflows up to {@code simple@1.2.0}, so that the work of a test starts with the Coder. A test about
+     * specifications sets {@code ASF_WORKFLOWS_DIR} to {@link #shippedWorkflows()}.
+     */
+    private Path workflowsWithoutSpecification() throws IOException {
+        var workflows = Files.createDirectory(directory.resolve("shipped-workflows"));
+        try (var files = Files.newDirectoryStream(shippedWorkflows(), "*.yaml")) {
+            for (var file : files) {
+                if (!file.endsWith("simple-2.0.0.yaml")) {
+                    Files.copy(file, workflows.resolve(file.getFileName()));
+                }
+            }
+        }
+        return workflows;
+    }
+
+    private void configure() throws IOException {
         environments.put(Service.CONTROL_PLANE, Map.ofEntries(
                 Map.entry("SERVER_PORT", "" + ports.get(Service.CONTROL_PLANE)),
                 Map.entry("ASF_DB_URL", postgres.getJdbcUrl()),
                 Map.entry("ASF_DB_USER", postgres.getUsername()),
                 Map.entry("ASF_DB_PASSWORD", postgres.getPassword()),
                 Map.entry("ASF_EXECUTION_URL", url(Service.EXECUTION)),
-                Map.entry("ASF_WORKFLOWS_DIR", ROOT.resolve("config/workflows").toString()),
+                Map.entry("ASF_WORKFLOWS_DIR", workflowsWithoutSpecification().toString()),
                 Map.entry("ASF_WORKFLOW", "simple"),
                 Map.entry("ASF_AGENTS_DIR", ROOT.resolve("config/agents").toString()),
                 Map.entry("ASF_ARTIFACT_TYPES_DIR", ROOT.resolve("config/artifact-types").toString()),

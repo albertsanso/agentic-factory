@@ -53,6 +53,27 @@ class ArtifactContentsTest {
     }
 
     @Test
+    void addsWhatAReportSaysAboutTheCriteriaToTheText() {
+        assertEquals(
+                """
+                Tested.
+
+                ## Acceptance criteria
+
+                - AC-1: covered by `RoundingTest.halves`, `RoundingTest.zero`
+                - AC-2: not covered: no fixture
+                - AC-3: not covered""",
+                text("""
+                        {"output":"Tested.","defectsFound":false,"criteria":[
+                          {"id":"AC-1","covered":true,"tests":["RoundingTest.halves","RoundingTest.zero"],"reason":""},
+                          {"id":"AC-2","covered":false,"tests":[],"reason":"no fixture"},
+                          {"id":"AC-3","covered":true,"tests":[" "],"reason":""}]}"""));
+        assertEquals("Tested.", text("{\"output\":\"Tested.\",\"defectsFound\":false,\"criteria\":[]}"));
+        // The criteria of a check report are measurements of the factory.
+        assertEquals("x", text("{\"output\":\"x\",\"criteria\":[{\"name\":\"tests\",\"met\":true}]}"));
+    }
+
+    @Test
     void addsTheFindingsToTheText() {
         var report = """
                 {"output":"Reviewed.","defectsFound":true,"findings":[

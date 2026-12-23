@@ -17,9 +17,9 @@ interface GateRepositoryHelper extends JpaRepository<GateJPA, UUID> {
     @Modifying
     @Query(nativeQuery = true, value = """
             insert into governance.gate
-                (id, work_item_id, stage, run_id, requester, tier, required_roles, change_digest, evidence,
+                (id, work_item_id, stage, run_id, requester, tier, required_roles, subject, change_digest, evidence,
                  opened_at, status)
-            values (:id, :workItemId, :stage, :runId, :requester, :tier, :requiredRoles, :changeDigest, :evidence,
+            values (:id, :workItemId, :stage, :runId, :requester, :tier, :requiredRoles, :subject, :changeDigest, :evidence,
                     :openedAt, 'OPEN')
             on conflict (id) do nothing""")
     int insertIfAbsent(
@@ -30,6 +30,7 @@ interface GateRepositoryHelper extends JpaRepository<GateJPA, UUID> {
             String requester,
             int tier,
             String requiredRoles,
+            String subject,
             String changeDigest,
             String evidence,
             Instant openedAt);

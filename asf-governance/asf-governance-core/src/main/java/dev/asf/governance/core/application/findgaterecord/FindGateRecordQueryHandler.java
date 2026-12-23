@@ -24,7 +24,7 @@ public class FindGateRecordQueryHandler extends DomainQueryHandler<FindGateRecor
         var decided = gates.findByWorkItem(query.workItemId()).stream()
                 .filter(gate -> !gate.decisions().isEmpty())
                 .sorted(Comparator.comparing(gate -> gate.openedAt()))
-                .map(gate -> new DecidedGate(gate.stage(), gate.tier(), gate.decisions()))
+                .map(gate -> new DecidedGate(gate.stage(), gate.subject(), gate.tier(), gate.decisions()))
                 .toList();
         return assessment == null && decided.isEmpty()
                 ? DomainQueryResponse.failResponse(null)

@@ -1,6 +1,7 @@
 package dev.asf.projectworkflow.persistence.workflowdefinition;
 
 import jakarta.persistence.CollectionTable;
+import jakarta.persistence.Column;
 import jakarta.persistence.ElementCollection;
 import jakarta.persistence.EmbeddedId;
 import jakarta.persistence.Entity;
@@ -23,6 +24,10 @@ class WorkflowDefinitionJPA implements Persistable<WorkflowDefinitionKey> {
     WorkflowDefinitionKey key;
 
     String result;
+
+    /** Null if the definition names no stage for feedback. */
+    @Column(name = "feedback_to")
+    String feedbackTo;
 
     /** Eager: the row is mapped after the persistence context is gone. */
     @ElementCollection(fetch = FetchType.EAGER)

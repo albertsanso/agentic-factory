@@ -69,6 +69,7 @@ public class WorkflowsAdapter implements Workflows {
                                                 Severity.of(stage.exit().failOn()).orElseThrow(),
                                                 stage.exit().minCoverage())))
                         .toList(),
-                CompiledWorkflow.Result.valueOf(definition.result().name()));
+                CompiledWorkflow.Result.valueOf(definition.result().name()),
+                definition.feedbackTo());
     }
 }

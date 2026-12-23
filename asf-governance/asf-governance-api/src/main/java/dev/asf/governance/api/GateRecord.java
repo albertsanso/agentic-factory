@@ -28,14 +28,28 @@ public record GateRecord(Assessment assessment, List<DecidedGate> gates) {
         }
     }
 
-    public record DecidedGate(String stage, RiskTier tier, List<Decision> decisions) {
+    /** What was decided about at a gate. */
+    public enum Subject {
+        CHANGE,
+        SPECIFICATION
+    }
+
+    public record DecidedGate(String stage, Subject subject, RiskTier tier, List<Decision> decisions) {
 
         public DecidedGate {
             decisions = List.copyOf(decisions);
         }
     }
 
-    /** {@code change} is the digest of the change that was decided; {@code comment} is null for an approval. */
+    /** The decided gates about the change, oldest first: those that the delivery of it rests on. */
+    public List<DecidedGate> aboutTheChange() {
+        return gates.stream().filter(gate -> gate.subject() == Subject.CHANGE).toList();
+    }
+
+    /**
+     * {@code change} is the digest of the change or specification that was decided; {@code comment} is null for an
+     * approval.
+     */
     public record Decision(
             String role, String approver, boolean approved, String comment, String change, Instant decidedAt) {}
 }

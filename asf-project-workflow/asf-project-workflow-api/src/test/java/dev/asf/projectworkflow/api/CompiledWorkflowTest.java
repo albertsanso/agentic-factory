@@ -39,6 +39,20 @@ class CompiledWorkflowTest {
         assertEquals("Stage 'implement' is declared twice", refused.getMessage());
     }
 
+    @Test
+    void returnsFeedbackToTheNamedStageOrElseTheFirst() {
+        var test = new Stage("test", "tester");
+        var named = new CompiledWorkflow(
+                "simple", "2.0.0", List.of(IMPLEMENT, test), CompiledWorkflow.Result.CHANGE, "test");
+
+        assertEquals(test, named.feedbackStage());
+        assertEquals(IMPLEMENT, workflow(IMPLEMENT, test).feedbackStage());
+        assertThrows(IllegalArgumentException.class, () -> new CompiledWorkflow(
+                "simple", "2.0.0", List.of(IMPLEMENT), CompiledWorkflow.Result.CHANGE, "deploy"));
+        assertThrows(IllegalArgumentException.class, () -> new CompiledWorkflow(
+                "review", "1.0.0", List.of(IMPLEMENT), CompiledWorkflow.Result.REVIEW, "implement"));
+    }
+
     private static Stage testReturningTo(String stage, int maxRounds) {
         return new Stage("test", "tester", new Rework(stage, maxRounds));
     }

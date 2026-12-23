@@ -1,0 +1,68 @@
+[
+  {
+    "version": 1,
+    "stage": "specify",
+    "agentRole": "analyst",
+    "runId": "3f0c1c0e-52a5-4a39-9a55-1f3f6f0f8c11",
+    "createdAt": "2026-12-15T09:12:00Z",
+    "change": "1111111111111111111111111111111111111111111111111111111111111111",
+    "summary": "The payment form refuses an IBAN whose checksum is wrong, with a message at the field.",
+    "criteria": [
+      {
+        "id": "AC-1",
+        "text": "An IBAN with a wrong checksum is refused."
+      },
+      {
+        "id": "AC-2",
+        "text": "The message names the country."
+      },
+      {
+        "id": "AC-3",
+        "text": "An IBAN without spaces is accepted."
+      }
+    ],
+    "assumptions": [
+      "Spaces in the number are allowed."
+    ],
+    "outOfScope": [
+      "Whether the account exists."
+    ],
+    "designNotes": "",
+    "approvedBy": null,
+    "approvedAt": null,
+    "coverage": null
+  },
+  {
+    "version": 2,
+    "stage": "specify",
+    "agentRole": "analyst",
+    "runId": "3f0c1c0e-52a5-4a39-9a55-1f3f6f0f8c12",
+    "createdAt": "2026-12-15T09:20:00Z",
+    "change": "2222222222222222222222222222222222222222222222222222222222222222",
+    "summary": "The payment form refuses an IBAN whose checksum is wrong, with a message at the field.",
+    "criteria": [
+      {
+        "id": "AC-1",
+        "text": "An IBAN with a wrong checksum is refused with a message at the field."
+      },
+      {
+        "id": "AC-3",
+        "text": "An IBAN without spaces is accepted."
+      },
+      {
+        "id": "AC-4",
+        "text": "Lower case letters are accepted."
+      }
+    ],
+    "assumptions": [
+      "Spaces in the number are allowed."
+    ],
+    "outOfScope": [
+      "Whether the account exists."
+    ],
+    "designNotes": "The check belongs next to the form.",
+    "approvedBy": null,
+    "approvedAt": null,
+    "coverage": null
+  }
+]

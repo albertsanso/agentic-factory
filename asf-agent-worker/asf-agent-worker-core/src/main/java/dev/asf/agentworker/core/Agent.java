@@ -61,7 +61,9 @@ public class Agent {
             When you are finished, answer with five fields:
             - outcome: "done" if you completed the task, "blocked" if you cannot, "defects" if your task was to
               check work and that work is wrong.
-            - summary: one or two sentences on what you did, on what blocks you, or on what you found.
+            - summary: one or two sentences on what you did, on what blocks you, or on what you found. If you are
+              blocked because you have questions, put every question here in full, as a numbered list if there is
+              more than one: a person reads and answers exactly this text.
             """;
 
     /** The report as plain text, for a control plane that names no type. */

@@ -1,11 +1,13 @@
 package dev.asf.changedelivery.core;
 
+import dev.asf.agentexecution.api.Specification;
 import dev.asf.agentexecution.api.StageOutput;
 import dev.asf.governance.api.GateRecord;
 import dev.asf.platform.kernel.QualityCheck;
 import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.quality.api.VerificationRecord;
 import java.util.List;
+import java.util.Optional;
 import java.util.regex.Pattern;
 
 /**
@@ -49,11 +51,12 @@ public final class PullRequestDescription {
     }
 
     /**
-     * {@code gates} is null for work without any. {@code factory} is where people reach the factory: without an
+     * {@code specification} is the approved one, and null for work without any, and so is {@code gates}. {@code factory} is where people reach the factory: without an
      * address, the description names the work item without a link.
      */
     public static String body(
             String intent,
+            Specification specification,
             GateRecord gates,
             List<StageOutput> reports,
             List<VerificationRecord> verifications,
@@ -61,6 +64,9 @@ public final class PullRequestDescription {
             FactoryAddress factory) {
         var body = new StringBuilder();
         body.append("## Intent\n\n").append(intent == null ? "" : intent.strip()).append("\n\n");
+        if (specification != null) {
+            specification(body, specification, gates);
+        }
         body.append("## Risk\n\n");
         if (gates == null || gates.assessment() == null) {
             body.append("Not assessed.\n\n");
@@ -79,7 +85,7 @@ public final class PullRequestDescription {
             body.append('\n');
         }
         body.append("## Approvals\n\n");
-        var decided = gates == null ? List.<GateRecord.DecidedGate>of() : gates.gates();
+        var decided = gates == null ? List.<GateRecord.DecidedGate>of() : gates.aboutTheChange();
         if (decided.isEmpty()) {
             body.append("No gate: the tier needs no approval.\n\n");
         } else {
@@ -116,6 +122,70 @@ public final class PullRequestDescription {
         }
         body.append('\n');
         return cut(body.toString());
+    }
+
+    /** What the requester approved, and which tests cover it. An agent wrote all of it, so nothing in it acts. */
+    private static void specification(StringBuilder body, Specification specification, GateRecord gates) {
+        body.append("## Specification\n\n_Version ").append(specification.number()).append(", written by the agent `")
+                .append(specification.agentRole()).append('`');
+        approval(specification, gates).ifPresent(decision -> body.append(" and approved by `")
+                .append(decision.approver()).append("` at ").append(decision.decidedAt()));
+        body.append("._\n\n").append(disarm(specification.summary().strip())).append("\n\n### Acceptance criteria\n\n");
+        var coverage = specification.coverage();
+        for (var criterion : specification.criteria()) {
+            body.append("- ").append(codeList(List.of(criterion.id()))).append(' ').append(line(criterion.text()));
+            var covered = coverage == null
+                    ? null
+                    : coverage.criteria().stream()
+                            .filter(entry -> entry.id().equals(criterion.id()))
+                            .findFirst()
+                            .orElse(null);
+            body.append("\n  - ");
+            if (covered == null || covered.state() == Specification.State.NOT_REPORTED) {
+                body.append("**Not reported:** no agent said whether a test covers it");
+            } else if (covered.state() == Specification.State.COVERED) {
+                body.append("Covered by ").append(codeList(covered.tests()));
+            } else {
+                body.append("**No test covers it**");
+                if (!covered.reason().isBlank()) {
+                    body.append(": ").append(line(covered.reason()));
+                }
+            }
+            body.append('\n');
+        }
+        body.append('\n');
+        if (coverage != null) {
+            body.append("_The coverage is what the agent `").append(coverage.agentRole()).append("` reports._\n\n");
+        }
+        list(body, "### Assumptions", specification.assumptions());
+        list(body, "### Out of scope", specification.outOfScope());
+        if (!specification.designNotes().isBlank()) {
+            body.append("### Design notes\n\n").append(disarm(specification.designNotes().strip())).append("\n\n");
+        }
+    }
+
+    private static Optional<GateRecord.Decision> approval(Specification specification, GateRecord gates) {
+        return gates == null
+                ? Optional.empty()
+                : gates.gates().stream()
+                        .filter(gate -> gate.subject() == GateRecord.Subject.SPECIFICATION)
+                        .flatMap(gate -> gate.decisions().stream())
+                        .filter(decision -> decision.approved() && decision.change().equals(specification.sha256()))
+                        .reduce((_, later) -> later);
+    }
+
+    private static void list(StringBuilder body, String heading, List<String> entries) {
+        if (entries.isEmpty()) {
+            return;
+        }
+        body.append(heading).append("\n\n");
+        entries.forEach(entry -> body.append("- ").append(line(entry)).append('\n'));
+        body.append('\n');
+    }
+
+    /** Text that stays in its entry of a list. */
+    private static String line(String text) {
+        return disarm(text.strip().replaceAll("\\s+", " "));
     }
 
     /** The open and the accepted findings of the checks. Their words come from the change and are untrusted. */

@@ -87,6 +87,22 @@ class WorkflowInterpreterTest {
     }
 
     @Test
+    void feedbackReturnsToTheStageThatTheDefinitionNames() {
+        var specified = new WorkflowInterpreter(new CompiledWorkflow(
+                "simple",
+                "2.0.0",
+                List.of(new Stage("specify", "analyst"), IMPLEMENT, TEST),
+                CompiledWorkflow.Result.CHANGE,
+                "implement"));
+
+        assertEquals(
+                new Action.Revise(IMPLEMENT, true), specified.next(new Trigger.FeedbackReceived(true, 0, "red")));
+        assertEquals(
+                new Action.Revise(IMPLEMENT, false), specified.next(new Trigger.FeedbackReceived(false, 9, "review")));
+        assertEquals(new Action.Block("red"), specified.next(new Trigger.FeedbackReceived(true, 3, "red")));
+    }
+
+    @Test
     void failedChecksBlockOnceTheRoundsAreUsedUp() {
         assertEquals(
                 new Action.Revise(IMPLEMENT, true), interpreter.next(new Trigger.FeedbackReceived(true, 2, "red")));

@@ -8,6 +8,8 @@ HTTP side of budgets, risk and gates.
 - `RiskController`: `GET /work-items/{id}/risk`; 404 before the first assessment
 - `GateController`: `GET /gates`, `GET /gates/{id}`, `GET /work-items/{id}/gates`, `POST /gates/{id}/approve` and `/request-changes`; `decidable` of a gate is about the caller
 
+- `SpecificationController`: `GET /work-items/{id}/specifications`; empty for work without any, 404 for an unknown work item
+
 ## Rules
 
 - Reaches the domain only by pushing commands and queries.

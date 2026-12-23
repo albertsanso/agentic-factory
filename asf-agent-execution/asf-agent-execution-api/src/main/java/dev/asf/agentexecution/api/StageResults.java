@@ -32,6 +32,15 @@ public interface StageResults {
     }
 
     /**
+     * Every version of the specification of the work item, oldest first; empty if no run wrote one. The last is the
+     * approved one whenever a stage after that of the specification runs: only that stage writes one, and its gate comes
+     * before anything else.
+     */
+    default List<Specification> specifications(WorkItemId workItemId) {
+        throw new UnsupportedOperationException();
+    }
+
+    /**
      * {@code changes} are those after the last finished stage that had any. {@code reports} holds the latest
      * report of each stage, in the order in which these were written. {@code claim} is the highest that any
      * finished run made.

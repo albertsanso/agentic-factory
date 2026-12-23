@@ -10,8 +10,11 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
-/** A workflow definition after inheritance and validation, ready for the orchestrator to interpret. */
-public record CompiledWorkflow(String name, String version, List<Stage> stages, Result result) {
+/**
+ * A workflow definition after inheritance and validation, ready for the orchestrator to interpret.
+ * {@code feedbackTo} is the stage to which feedback from the pull request returns, or null for the first one.
+ */
+public record CompiledWorkflow(String name, String version, List<Stage> stages, Result result, String feedbackTo) {
 
     /** What work that follows a workflow ends with. */
     public enum Result {
@@ -42,11 +45,27 @@ public record CompiledWorkflow(String name, String version, List<Stage> stages, 
                         .formatted(stages.get(i).id()));
             }
         }
+        if (feedbackTo != null && result == Result.REVIEW) {
+            throw new IllegalArgumentException("A review gets no feedback to return");
+        }
+        if (feedbackTo != null && !ids.contains(feedbackTo)) {
+            throw new IllegalArgumentException("Feedback cannot return to the unknown stage '%s'".formatted(feedbackTo));
+        }
+    }
+
+    /** A workflow whose feedback returns to its first stage. */
+    public CompiledWorkflow(String name, String version, List<Stage> stages, Result result) {
+        this(name, version, stages, result, null);
     }
 
     /** A workflow that results in a change. */
     public CompiledWorkflow(String name, String version, List<Stage> stages) {
         this(name, version, stages, Result.CHANGE);
+    }
+
+    /** Where feedback from the pull request returns, with every stage and gate after it. */
+    public Stage feedbackStage() {
+        return stages.stream().filter(stage -> stage.id().equals(feedbackTo)).findFirst().orElseGet(stages::getFirst);
     }
 
     public WorkflowRef ref() {
