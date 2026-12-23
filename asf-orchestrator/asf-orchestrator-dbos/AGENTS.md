@@ -5,7 +5,7 @@ Durable workflows with DBOS, started by domain events.
 ## Contents
 
 - `WorkflowStarter`: one workflow per event; the event ID is the workflow ID
-- `DeliveryWorkflow`: performs one transition (after reading the workflow of the work item in a step, for a success also the risk tier that `GateApi` assesses, and for defects the rework rounds), or cancels the runs and withdraws the gate and the change set of a cancelled work item, then ends. `gateDecided` moves on after an approval or returns with the comment. `delivered` puts the work item in review when a pull request is open (`inReview`), and completes it for an empty change. `feedbackReceived` revises or blocks it, `pullRequestMerged` finishes it and cancels its runs and gates, `pullRequestClosed` cancels it with the reason. After the last stage, `findDelivery` and then `awaitDelivery` or `complete`; `delivered` and `deliveryFailed` complete or block the work item once change delivery has answered. Delivery itself never runs here
+- `DeliveryWorkflow`: performs one transition (after reading the workflow of the work item in a step, for a success also the risk tier and the roles of the policy that `GateApi` assesses, and for defects the rework rounds), or cancels the runs and withdraws the gate and the change set of a cancelled work item, then ends. `gateDecided` moves on after an approval or returns with the comment. `delivered` puts the work item in review when a pull request is open (`inReview`), and completes it for an empty change. `feedbackReceived` revises or blocks it, `pullRequestMerged` finishes it and cancels its runs and gates, `pullRequestClosed` cancels it with the reason. After the last stage, `findDelivery` and then `awaitDelivery` or `complete`; `delivered` and `deliveryFailed` complete or block the work item once change delivery has answered. Delivery itself never runs here
 
 ## Rules
 
@@ -14,6 +14,7 @@ Durable workflows with DBOS, started by domain events.
 - Each workflow runs in a short trace of its own that names the work item (`asf-platform-observability`). A span is not a step.
 - Side effects go inside steps, and steps can repeat: every call must be idempotent. The event ID is also the new run ID, except for `StageRequested`, which names it.
 - Read what a decision depends on in a step before the transition that changes it, so that a repeated workflow decides the same.
+- When `GateApi` gives no decision after the attempts of its step (`NoDecisionException`), the work item is blocked with the reason and nothing follows; a retry runs the stage again. Every way to a next stage, a gate or a delivery after a run must go through `assess`. Only this exception means that: one of DBOS itself must reach DBOS.
 - A gate opens in two steps, `awaitApproval` and then `open`, under the event ID; the work item is read again, and the gate withdrawn after a cancel in between.
 - Request a run only if `enterStage`, `rework` or `requestChanges` allows it, and read the work item again afterwards: a cancel in between must still stop the run.
 - When the steps of a workflow change, change `dbos.application.version` in `asf-control-plane-runtime`.

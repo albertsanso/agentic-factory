@@ -40,12 +40,12 @@ class WorkflowInterpreterTest {
 
     @Test
     void movesToTheNextStage() {
-        assertEquals(new Action.StartStage(TEST), interpreter.next(new Trigger.StageSucceeded("implement", TIER)));
+        assertEquals(new Action.StartStage(TEST), interpreter.next(succeeded("implement", TIER)));
     }
 
     @Test
     void completesAfterTheLastStage() {
-        assertEquals(new Action.Complete(), interpreter.next(new Trigger.StageSucceeded("test", TIER)));
+        assertEquals(new Action.Complete(), interpreter.next(succeeded("test", TIER)));
     }
 
     @Test
@@ -142,7 +142,7 @@ class WorkflowInterpreterTest {
     @Test
     void rejectsAnUnknownStage() {
         assertThrows(
-                IllegalArgumentException.class, () -> interpreter.next(new Trigger.StageSucceeded("deploy", TIER)));
+                IllegalArgumentException.class, () -> interpreter.next(succeeded("deploy", TIER)));
     }
 
     private static final Stage GATED_IMPLEMENT = new Stage(
@@ -165,18 +165,18 @@ class WorkflowInterpreterTest {
     void opensAGateForTheRolesThatTheTierRequires() {
         assertEquals(
                 new Action.OpenGate(GATED_IMPLEMENT, List.of("code-owner")),
-                gated.next(new Trigger.StageSucceeded("implement", new RiskTier(2))));
+                gated.next(succeeded("implement", new RiskTier(2))));
         assertEquals(
                 new Action.OpenGate(GATED_IMPLEMENT, List.of("code-owner", "security")),
-                gated.next(new Trigger.StageSucceeded("implement", new RiskTier(3))));
+                gated.next(succeeded("implement", new RiskTier(3))));
     }
 
     @Test
     void opensNoGateBelowTheLowestTier() {
         assertEquals(
                 new Action.StartStage(GATED_TEST),
-                gated.next(new Trigger.StageSucceeded("implement", new RiskTier(1))));
-        assertEquals(new Action.Complete(), gated.next(new Trigger.StageSucceeded("test", new RiskTier(1))));
+                gated.next(succeeded("implement", new RiskTier(1))));
+        assertEquals(new Action.Complete(), gated.next(succeeded("test", new RiskTier(1))));
     }
 
     @Test
@@ -208,7 +208,7 @@ class WorkflowInterpreterTest {
 
     @Test
     void checksTheCriteriaBeforeTheGate() {
-        assertEquals(new Action.VerifyStage(CHECKED), checking.next(new Trigger.StageSucceeded("test", TIER)));
+        assertEquals(new Action.VerifyStage(CHECKED), checking.next(succeeded("test", TIER)));
     }
 
     @Test
@@ -234,7 +234,7 @@ class WorkflowInterpreterTest {
     }
 
     private static Trigger verified(Verdict verdict, RiskTier tier, int roundsUsed) {
-        return new Trigger.StageVerified("test", verdict, tier, "a secret", roundsUsed);
+        return new Trigger.StageVerified("test", verdict, tier, List.of(), "a secret", roundsUsed);
     }
 
     private static final Stage REVIEW = new Stage("review", "pull-request-reviewer");
@@ -247,8 +247,8 @@ class WorkflowInterpreterTest {
     void findingsOfAReviewLeadOnAsASuccessDoes() {
         assertEquals(new Action.StartStage(SECURITY), reviewing.next(new Trigger.DefectsFound("review", "a bug", 0)));
         assertEquals(new Action.PostReview(), reviewing.next(new Trigger.DefectsFound("security", "a hole", 99)));
-        assertEquals(new Action.StartStage(SECURITY), reviewing.next(new Trigger.StageSucceeded("review", TIER)));
-        assertEquals(new Action.PostReview(), reviewing.next(new Trigger.StageSucceeded("security", TIER)));
+        assertEquals(new Action.StartStage(SECURITY), reviewing.next(succeeded("review", TIER)));
+        assertEquals(new Action.PostReview(), reviewing.next(succeeded("security", TIER)));
     }
 
     @Test
@@ -256,5 +256,84 @@ class WorkflowInterpreterTest {
         assertEquals(
                 new Action.Block("Stage 'review' failed: no model"),
                 reviewing.next(new Trigger.StageFailed("review", "no model")));
+    }
+
+    private static Trigger succeeded(String stage, RiskTier tier, String... policyRoles) {
+        return new Trigger.StageSucceeded(stage, tier, List.of(policyRoles));
+    }
+
+    @Test
+    void thePolicyOpensAGateAfterTheLastStageThatHasNone() {
+        assertEquals(new Action.StartStage(TEST), interpreter.next(succeeded("implement", TIER, "code-owner")));
+        assertEquals(
+                new Action.OpenGate(TEST, List.of("code-owner")),
+                interpreter.next(succeeded("test", TIER, "code-owner")));
+        assertEquals(new Action.Complete(), interpreter.next(new Trigger.GateDecided("test", true)));
+    }
+
+    @Test
+    void thePolicyAddsItsRolesToAGateThatAsksForLessAndTakesNoneFromOneThatAsksForMore() {
+        assertEquals(
+                new Action.OpenGate(GATED_TEST, List.of("code-owner", "security")),
+                gated.next(succeeded("test", TIER, "security")));
+        assertEquals(
+                new Action.OpenGate(GATED_TEST, List.of("legal")),
+                gated.next(succeeded("test", new RiskTier(1), "legal")));
+        assertEquals(
+                new Action.OpenGate(GATED_TEST, List.of("code-owner")), gated.next(succeeded("test", TIER)));
+    }
+
+    @Test
+    void aGateBeforeTheLastStageAsksOnlyItsOwnRolesAndThePolicyAsksAgainAfterTheLast() {
+        var early = new WorkflowInterpreter(
+                new CompiledWorkflow("early", "1.0.0", List.of(GATED_IMPLEMENT, TEST)));
+
+        assertEquals(
+                new Action.OpenGate(GATED_IMPLEMENT, List.of("code-owner")),
+                early.next(succeeded("implement", TIER, "code-owner", "legal")));
+        assertEquals(new Action.StartStage(TEST), early.next(new Trigger.GateDecided("implement", true)));
+        assertEquals(
+                new Action.OpenGate(TEST, List.of("code-owner", "legal")),
+                early.next(succeeded("test", TIER, "code-owner", "legal")));
+    }
+
+    @Test
+    void thePolicyAddsItsRolesOnceTheCriteriaAreMetAndNotBefore() {
+        assertEquals(
+                new Action.VerifyStage(CHECKED), checking.next(succeeded("test", TIER, "code-owner", "security")));
+        assertEquals(
+                new Action.OpenGate(CHECKED, List.of("code-owner", "security")),
+                checking.next(new Trigger.StageVerified(
+                        "test", Verdict.PASSED, TIER, List.of("code-owner", "security"), "", 0)));
+        assertEquals(
+                new Action.Rework(IMPLEMENT),
+                checking.next(new Trigger.StageVerified(
+                        "test", Verdict.FAILED, TIER, List.of("code-owner"), "a secret", 0)));
+    }
+
+    @Test
+    void thePolicyAsksNobodyAboutAReviewOrASpecification() {
+        assertEquals(
+                new Action.PostReview(),
+                reviewing.next(succeeded("security", RiskTier.HIGHEST, "code-owner", "security")));
+        var specify = new Stage(
+                "specify", "analyst", null, new Gate("specify", Map.of("requester", RiskTier.LOWEST)));
+        var specifying = new WorkflowInterpreter(new CompiledWorkflow("idea", "1.0.0", List.of(specify)));
+        assertEquals(
+                new Action.OpenGate(specify, List.of("requester")),
+                specifying.next(succeeded("specify", RiskTier.HIGHEST, "code-owner", "security")));
+    }
+
+    @Test
+    void changesRequestedAtAGateOfThePolicyReturnToTheStageOfFeedback() {
+        assertEquals(
+                new Action.ReturnForChanges(IMPLEMENT), interpreter.next(new Trigger.GateDecided("test", false)));
+        var named = new WorkflowInterpreter(new CompiledWorkflow(
+                "simple",
+                "3.0.0",
+                List.of(new Stage("design", "architect"), IMPLEMENT, TEST),
+                CompiledWorkflow.Result.CHANGE,
+                "implement"));
+        assertEquals(new Action.ReturnForChanges(IMPLEMENT), named.next(new Trigger.GateDecided("test", false)));
     }
 }

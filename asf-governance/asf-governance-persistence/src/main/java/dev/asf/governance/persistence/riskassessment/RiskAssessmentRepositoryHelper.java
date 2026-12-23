@@ -13,10 +13,16 @@ interface RiskAssessmentRepositoryHelper extends JpaRepository<RiskAssessmentJPA
 
     @Modifying
     @Query(nativeQuery = true, value = """
-            insert into governance.risk_assessment (run_id, work_item_id, assessed_at, risk)
-            values (:runId, :workItemId, :assessedAt, :risk)
+            insert into governance.risk_assessment (run_id, work_item_id, assessed_at, risk, policy_version, required_roles)
+            values (:runId, :workItemId, :assessedAt, :risk, :policyVersion, :requiredRoles)
             on conflict (run_id) do nothing""")
-    void insertIfAbsent(UUID runId, UUID workItemId, Instant assessedAt, String risk);
+    void insertIfAbsent(
+            UUID runId,
+            UUID workItemId,
+            Instant assessedAt,
+            String risk,
+            String policyVersion,
+            String requiredRoles);
 
     Optional<RiskAssessmentJPA> findFirstByWorkItemIdOrderByAssessedAtDesc(UUID workItemId);
 
@@ -26,4 +32,14 @@ interface RiskAssessmentRepositoryHelper extends JpaRepository<RiskAssessmentJPA
             where work_item_id in (:workItemIds)
             order by work_item_id, assessed_at desc""")
     List<RiskAssessmentJPA> findLatest(Collection<UUID> workItemIds);
+
+    /** The runs of the latest assessment of each of the work items that were assessed last, newest first. */
+    @Query(nativeQuery = true, value = """
+            select run_id
+            from (select distinct on (work_item_id) run_id, assessed_at
+                  from governance.risk_assessment
+                  order by work_item_id, assessed_at desc) latest
+            order by assessed_at desc
+            limit :limit""")
+    List<UUID> findMostRecent(int limit);
 }

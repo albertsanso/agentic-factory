@@ -27,7 +27,7 @@ The overview leaves some technology choices open. This proposal assumes the foll
 | Durable workflow engine | DBOS Transact, a library that stores workflow state in PostgreSQL (decided) | `asf-orchestrator-dbos` |
 | Database | PostgreSQL with one schema per project, pgvector for embeddings | `*-persistence` |
 | Event log | PostgreSQL with transactional outbox; Kafka possible later | `asf-platform-messaging` |
-| Policy engine | OPA | `asf-governance-adapter-opa` |
+| Policy engine | Built-in path rules behind the port `PolicyEngine`; a policy language can follow when a rule needs it | `asf-governance-core` |
 | Maven `groupId` and base package | `dev.asf` (placeholder) | All |
 
 ## Main projects: functional boundaries
@@ -115,7 +115,7 @@ Every project uses the same vocabulary, so a module's name tells you what it may
 | `<project>-rest-api` | Controllers, inbound webhooks, OpenAPI description | Business rules |
 | `<project>-client` | HTTP implementation of the `-api` interfaces, for callers in another process | Anything beyond transport |
 | `<project>-adapter-api` | In-process implementation of the `-api` interfaces: pushes commands and queries, translates types | Business rules |
-| `<project>-adapter-<tech>` | One outbound integration: GitHub, Jira, OPA, Kubernetes, a model provider | Knowledge of a second vendor |
+| `<project>-adapter-<tech>` | One outbound integration: GitHub, Jira, Kubernetes, a model provider | Knowledge of a second vendor |
 | `<project>-runtime` | Spring Boot main class, wiring, configuration, container image | Logic of any kind |
 
 Three rules keep this from getting out of hand:
@@ -139,7 +139,6 @@ asf-governance/
   asf-governance-persistence/   dev.asf.governance.persistence
   asf-governance-rest-api/      dev.asf.governance.rest
   asf-governance-client/        dev.asf.governance.client
-  asf-governance-adapter-opa/   dev.asf.governance.adapter.opa
 ```
 
 ## Complete module tree
@@ -184,7 +183,6 @@ asf/
     asf-governance-persistence/
     asf-governance-rest-api/
     asf-governance-client/
-    asf-governance-adapter-opa/                 # [3] phases 1 and 2 use built-in rules
   asf-change-delivery/
     asf-change-delivery-api/                    # [2]
     asf-change-delivery-core/                   # [2]
@@ -247,7 +245,7 @@ asf/
   config/                                       # not Maven: the factory's own configuration
     agents/<role>/<version>/                    # agent.yaml, prompt/, evals/
     workflows/                                  # simple, standard, regulated templates
-    policies/                                   # Rego
+    policies/<version>/                         # policy.yaml, tests.yaml
   deploy/                                       # not Maven: Helm charts, IaC, environments
 ```
 
@@ -578,7 +576,7 @@ Every component of the overview has a home:
 | --- | --- |
 | Intake and spec service | `asf-work-management-core` (`intake`); the Analyst agent drafts the spec |
 | Orchestrator | `asf-orchestrator-core`, `asf-orchestrator-dbos` |
-| Policy and gate engine | `asf-governance-core` (`policy`, `risk`, `gate`), `asf-governance-adapter-opa` |
+| Policy and gate engine | `asf-governance-core` (`policy`, `risk`, `gate`) |
 | Agent registry | `asf-agent-execution-core`, `../../config/agents` |
 | Budget and quota service | `asf-governance-core` (`budget`) |
 | Agent workers | `asf-agent-worker` |
@@ -616,8 +614,8 @@ Phases follow the roadmap in the overview.
 | --- | --- | --- | --- |
 | 1. Foundations | Platform, orchestrator, agent worker, both gateways, execution with Docker, and the minimum of project-workflow, work-management, agent-execution, governance and knowledge | 53 | A scripted workflow runs end to end on a demo repository and ends in a diff artifact, with full traces |
 | 2. Assistive lane | Change delivery with GitHub, quality, the knowledge process, Kubernetes sandboxes, external MCP tools | 69 | Pull request review, test generation and build triage |
-| 3. Supervised delivery | Jira, intent classifier, OPA, Slack, second model provider, project setup API | 76 | Bug fixes and features with human gates; campaigns |
-| 4. Autonomous lanes | None planned; new workflows, policies and adapters where needed | 76 | Auto-merge, incidents, migrations |
+| 3. Supervised delivery | Jira, intent classifier, Slack, second model provider, project setup API | 75 | Bug fixes and features with human gates; campaigns |
+| 4. Autonomous lanes | None planned; new workflows, policies and adapters where needed | 75 | Auto-merge, incidents, migrations |
 
 Some dependencies listed under [Dependencies between projects](#dependencies-between-projects) only appear when their target does. For example, `asf-agent-execution-core` gains its dependency on `asf-quality-api` with eval-based promotion, which the first slice has.
 
@@ -660,7 +658,7 @@ What is still simplified, to be replaced as phase 1 continues:
 - **Only the Tester sends work back.** Defects it finds return to the Coder for at most 3 rounds. A person can answer or retry blocked work, which runs the blocked stage again; who did so, and every other action of a person, is in the audit journal, as are the decisions at gates.
 - **Budgets are in US dollars**, per work item and per run. There are no budgets per role or project, no limits on tokens or time, and nothing reacts to `BudgetExceeded`.
 - **The portal has three kinds of pages**: work items, approvals and a form for intents. It uses the public API and asks again every 5 seconds. Accepting findings, changing budgets, replaying events and asking for reviews or tests still need the API, and there are no screens yet for projects, workflows, iterations, runs or agents.
-- **Risk tiers come from path rules in `config/risk.yaml`**, which agents can raise but not lower. A gate is part of a stage in a workflow definition and names the approver roles for each tier. There is no policy engine, no notification of approvers; the portal lists what waits for them. `DONE` says that a change is approved, and for a repository with pull requests that people merged its pull request; while it is open the work item is `IN_REVIEW`.
+- **The policy is path rules and thresholds**, in one folder per version, `config/policies/<version>/`: the risk tiers, which agents can raise but not lower, and the approver roles that each tier needs at least. The control plane evaluates them itself. A version is published at startup if its own examples pass and it keeps the mandatory rules; people compare it with the active one on past work, and one with the approver role `security` activates it. Assessments and gates name their version. One policy holds for all repositories, its conditions are paths, kinds of files and size, and it is activated through the API only. A gate is part of a stage in a workflow definition, which can ask for more approvals than the policy and not for fewer. There is no notification of approvers; the portal lists what waits for them. `DONE` says that a change is approved, and for a repository with pull requests that people merged its pull request; while it is open the work item is `IN_REVIEW`.
 - **Change delivery opens and follows one pull request, and never merges.** It pushes one branch `asf/<work item>` and opens one pull request, with a GitHub App whose installation tokens last an hour at most and are held only by the control plane. The work item is `IN_REVIEW` while it is open, `DONE` when people merge it and `CANCELLED` when they close it. The control plane polls GitHub at an interval (default two minutes); there are no webhooks, so feedback arrives up to one interval late. Failed checks of the latest commit (with the end of their logs), reviews that request changes from someone who may write, and conflicts with the base branch send the work back to the first stage; a round starts from what the branch holds, people's commits included, and adds commits on top of it without forcing a push. Those who committed to the branch do not approve its gate. The factory does not answer review comments, re-request reviews or update a branch that lags its base without a conflict, it does not follow pull requests that people opened, and only GitHub is supported.
 - **Reviews of pull requests of people start only on request**, through the API, for pull requests of the repository itself (not of forks). The factory's scans do not run on them, a finding is not recognised across commits by code (the agents are asked about the earlier ones), and a review is advice that holds nothing.
 - **Workflow definitions are linear stages with a rework limit**, read from `config/workflows` when the control plane starts. There are no templates, inheritance, projects or publishing without a restart.

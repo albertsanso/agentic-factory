@@ -5,6 +5,7 @@ import dev.asf.governance.core.domain.model.Evidence;
 import dev.asf.governance.core.domain.model.Gate;
 import dev.asf.governance.core.domain.model.GateStatus;
 import dev.asf.governance.core.domain.model.GateSubject;
+import dev.asf.governance.core.domain.model.PolicyVersion;
 import dev.asf.platform.kernel.RiskTier;
 import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.workmanagement.api.WorkItemView;
@@ -20,6 +21,7 @@ public record GateDetails(
         String description,
         String stage,
         RiskTier tier,
+        PolicyVersion policyVersion,
         List<String> requiredRoles,
         List<String> missingRoles,
         GateSubject subject,
@@ -32,11 +34,16 @@ public record GateDetails(
         Decidability decidable) {
 
     /**
+     * {@code policyVersion} is that of the assessment that the gate rests on, or null if it is not known.
      * {@code authors} are the authors and committers of the commits that people pushed to the change, if any, and
      * {@code decidable} says whether the person who asks can decide.
      */
     public static GateDetails from(
-            Gate gate, WorkItemView workItem, List<String> authors, Decidability decidable) {
+            Gate gate,
+            WorkItemView workItem,
+            PolicyVersion policyVersion,
+            List<String> authors,
+            Decidability decidable) {
         return new GateDetails(
                 gate.id(),
                 gate.workItemId(),
@@ -44,6 +51,7 @@ public record GateDetails(
                 workItem.description(),
                 gate.stage(),
                 gate.tier(),
+                policyVersion,
                 List.copyOf(gate.requiredRoles()),
                 List.copyOf(gate.missingRoles()),
                 gate.subject(),

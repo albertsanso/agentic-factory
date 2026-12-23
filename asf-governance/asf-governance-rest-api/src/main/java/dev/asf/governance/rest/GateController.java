@@ -143,6 +143,7 @@ public class GateController {
 
     /**
      * {@code subject} is {@code CHANGE} or {@code SPECIFICATION}, and {@code change} the digest of either.
+     * {@code policyVersion} is that of the assessment that the gate rests on, or null if it is not known.
      * {@code authors} are those who authored or committed the commits that people pushed to the change, and who
      * therefore do not decide about it. {@code decidable} is about the caller.
      */
@@ -152,6 +153,7 @@ public class GateController {
             String stage,
             String status,
             int tier,
+            String policyVersion,
             List<String> requiredRoles,
             List<String> missingRoles,
             String subject,
@@ -170,6 +172,7 @@ public class GateController {
                     gate.stage(),
                     gate.status().name(),
                     gate.tier().level(),
+                    gate.policyVersion() == null ? null : gate.policyVersion().toString(),
                     gate.requiredRoles(),
                     gate.missingRoles(),
                     gate.subject().name(),

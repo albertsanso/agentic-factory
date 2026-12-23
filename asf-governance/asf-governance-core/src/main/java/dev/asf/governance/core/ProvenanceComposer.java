@@ -155,7 +155,11 @@ public class ProvenanceComposer {
                 workItem.status().name(),
                 runs,
                 assessment
-                        .map(a -> new Provenance.Risk(a.tier().level(), a.runId(), a.assessedAt()))
+                        .map(a -> new Provenance.Risk(
+                                a.tier().level(),
+                                a.policyVersion() == null ? null : a.policyVersion().toString(),
+                                a.runId(),
+                                a.assessedAt()))
                         .orElse(null),
                 new Provenance.Approval(approval(assessment.orElse(null), allGates)),
                 allGates.stream()

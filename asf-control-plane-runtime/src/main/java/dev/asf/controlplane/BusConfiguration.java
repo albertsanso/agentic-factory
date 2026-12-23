@@ -97,7 +97,16 @@ import dev.asf.execution.api.SandboxApi;
 import dev.asf.agentexecution.api.RunHistory;
 import dev.asf.agentexecution.api.StageResults;
 import dev.asf.governance.core.ProvenanceComposer;
+import dev.asf.governance.core.PolicyComparer;
 import dev.asf.governance.core.RiskAssessor;
+import dev.asf.governance.core.application.activatepolicy.ActivatePolicyCommandHandler;
+import dev.asf.governance.core.application.findpolicies.FindPoliciesQueryHandler;
+import dev.asf.governance.core.application.findpolicy.FindPolicyQueryHandler;
+import dev.asf.governance.core.application.findpolicyactivations.FindPolicyActivationsQueryHandler;
+import dev.asf.governance.core.application.findpolicycomparison.FindPolicyComparisonQueryHandler;
+import dev.asf.governance.core.application.publishpolicies.PublishPoliciesCommandHandler;
+import dev.asf.governance.core.domain.port.PolicyEngine;
+import dev.asf.governance.core.domain.port.PolicyRepository;
 import dev.asf.governance.core.application.approvegate.ApproveGateCommandHandler;
 import dev.asf.changedelivery.api.ChangeDeliveryApi;
 import dev.asf.changedelivery.core.application.checkpullrequest.CheckPullRequestCommandHandler;
@@ -261,6 +270,8 @@ class BusConfiguration {
             RiskAssessmentRepository assessments,
             @Lazy StageResults stageResults,
             RiskAssessor riskAssessor,
+            PolicyRepository policies,
+            PolicyEngine policyEngine,
             GateRepository gates,
             AuditEntryRepository auditEntries,
             Approvers approvers,
@@ -349,7 +360,9 @@ class BusConfiguration {
                 new CheckBudgetCommandHandler(budgets, costs, defaultBudgets),
                 new SetBudgetCommandHandler(budgets, workItemApi),
                 new RecordAuditEntryCommandHandler(auditEntries),
-                new AssessRiskCommandHandler(assessments, stageResults, riskAssessor, clock),
+                new AssessRiskCommandHandler(assessments, stageResults, policies, riskAssessor, clock),
+                new PublishPoliciesCommandHandler(policies, policyEngine, clock),
+                new ActivatePolicyCommandHandler(policies, approvers, clock),
                 new OpenGateCommandHandler(
                         gates, assessments, stageResults, workItemApi, verificationRecords, clock),
                 new WithdrawGatesCommandHandler(gates),
@@ -417,6 +430,8 @@ class BusConfiguration {
             @Lazy WorkItemApi workItemApi,
             BudgetAmounts defaultBudgets,
             RiskAssessmentRepository assessments,
+            PolicyRepository policies,
+            PolicyComparer policyComparer,
             GateRepository gates,
             Approvers approvers,
             ChangeSetRepository changeSets,
@@ -436,7 +451,7 @@ class BusConfiguration {
         var stageReports = new StageReports(artifactStore);
         var provenance = new ProvenanceComposer(
                 workItemApi, runHistoryApi, changeDelivery, assessments, gates, auditEntries);
-        var gateReader = new GateReader(approvers, workItemApi, changeDelivery);
+        var gateReader = new GateReader(approvers, workItemApi, changeDelivery, assessments);
         return new SynchronousQueryBus(List.of(
                 new FindWorkItemQueryHandler(workItems),
                 new FindWorkItemProgressQueryHandler(workItems, workflows),
@@ -481,6 +496,10 @@ class BusConfiguration {
                 new ComposeInstructionsQueryHandler(),
                 new FindBudgetQueryHandler(budgets, costs, workItemApi, defaultBudgets),
                 new FindRiskQueryHandler(assessments),
+                new FindPoliciesQueryHandler(policies),
+                new FindPolicyQueryHandler(policies),
+                new FindPolicyActivationsQueryHandler(policies),
+                new FindPolicyComparisonQueryHandler(policies, assessments, policyComparer),
                 new FindTiersQueryHandler(assessments),
                 new FindGateQueryHandler(gates, gateReader),
                 new FindGateRecordQueryHandler(assessments, gates),

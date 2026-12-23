@@ -34,11 +34,13 @@ public class RiskController {
         var assessment = response.getResponse();
         return new RiskResponse(
                 assessment.tier().level(),
+                assessment.policyVersion() == null ? null : assessment.policyVersion().toString(),
                 assessment.risk().reasons().stream().map(Reason::of).toList(),
                 assessment.assessedAt());
     }
 
-    public record RiskResponse(int tier, List<Reason> reasons, Instant assessedAt) {}
+    /** {@code policyVersion} is null for an assessment from before policies had versions. */
+    public record RiskResponse(int tier, String policyVersion, List<Reason> reasons, Instant assessedAt) {}
 
     public record Reason(String rule, int tier, List<String> files, String detail) {
 

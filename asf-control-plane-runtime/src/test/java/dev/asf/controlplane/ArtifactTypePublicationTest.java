@@ -100,7 +100,7 @@ class ArtifactTypePublicationTest {
                         "--asf.workflows-dir=../config/workflows",
                         "--asf.agents-dir=../config/agents",
                         "--asf.artifact-types-dir=" + directory,
-                        "--asf.risk-file=../config/risk.yaml",
+                        "--asf.policies-dir=../config/policies",
                         "--asf.quality-file=../config/quality.yaml"))
                 .close();
     }

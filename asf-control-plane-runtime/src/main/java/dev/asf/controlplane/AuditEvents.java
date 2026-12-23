@@ -20,6 +20,7 @@ import dev.asf.governance.api.BudgetChanged;
 import dev.asf.governance.api.BudgetExceeded;
 import dev.asf.governance.api.GateDecided;
 import dev.asf.governance.api.GateRequested;
+import dev.asf.governance.api.PolicyActivated;
 import dev.asf.governance.core.domain.model.ActorSource;
 import dev.asf.knowledge.api.ArtifactStored;
 import dev.asf.platform.kernel.DomainEvent;
@@ -121,6 +122,11 @@ final class AuditEvents {
         map(GateDecided.class, e -> entry(
                 e, e.workItemId(), e.runId(), e.approver(), ActorSource.API,
                 "gateId", e.gateId(), "stage", e.stage(), "approved", e.approved()));
+        // The first activation is the system's own, so it names no person, as other entries of what the factory does.
+        map(PolicyActivated.class, e -> entry(
+                e, null, null,
+                e.previous() == null ? null : e.actor(), e.previous() == null ? null : ActorSource.API,
+                "version", e.version(), "previous", e.previous()));
         map(BudgetChanged.class, e -> entry(
                 e, e.workItemId(), null, e.actor(), ActorSource.API,
                 "workItemBudgetUsd", e.workItemBudgetUsd(), "runBudgetUsd", e.runBudgetUsd()));

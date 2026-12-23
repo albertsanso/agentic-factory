@@ -5,6 +5,8 @@ import dev.asf.agentexecution.api.CodeChange;
 import dev.asf.agentexecution.api.RiskClaim;
 import dev.asf.governance.core.domain.model.LargeChange;
 import dev.asf.platform.kernel.PathPattern;
+import dev.asf.governance.core.domain.model.Policy;
+import dev.asf.governance.core.domain.model.PolicyVersion;
 import dev.asf.governance.core.domain.model.Risk;
 import dev.asf.governance.core.domain.model.RiskReason;
 import dev.asf.governance.core.domain.model.RiskRule;
@@ -12,6 +14,7 @@ import dev.asf.governance.core.domain.model.RiskRules;
 import dev.asf.platform.kernel.RiskTier;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -22,14 +25,18 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RiskAssessorTest {
 
-    private static final RiskAssessor ASSESSOR = new RiskAssessor(new RiskRules(
+    private static final RiskAssessor ASSESSOR = new RiskAssessor(new PathRulesEngine());
+
+    private static final Policy POLICY = new Policy(PolicyVersion.parse("1.0.0"), new RiskRules(
             new RiskTier(2),
             new LargeChange(10, new RiskTier(2)),
             List.of(
                     rule("documentation", 0, "**/*.md", "docs/**"),
                     rule("tests", 0, "**/src/test/**"),
                     rule("ci", 3, ".github/**", "**/Jenkinsfile"),
-                    rule("agent-instructions", 3, "**/AGENTS.md"))));
+                    rule("agent-instructions", 3, "**/AGENTS.md"))),
+            Map.of("code-owner", new RiskTier(2), "security", new RiskTier(3)),
+            List.of());
 
     @TempDir
     Path directory;
@@ -114,13 +121,13 @@ class RiskAssessorTest {
 
     @Test
     void noChangeIsTierZero() {
-        assertEquals(RiskTier.LOWEST, ASSESSOR.assess(Optional.empty(), Optional.empty()).tier());
+        assertEquals(RiskTier.LOWEST, ASSESSOR.assess(POLICY, Optional.empty(), Optional.empty()).risk().tier());
         assertEquals(RiskTier.LOWEST, assess().tier());
     }
 
     @Test
     void anUnreadableChangeIsTierThreeAndTheReasonSaysSo() {
-        var risk = ASSESSOR.assess(Optional.of(new CodeChange("base", Patch.of("not a patch\n".getBytes()))), Optional.empty());
+        var risk = unreadable().risk();
 
         assertEquals(RiskTier.HIGHEST, risk.tier());
         assertEquals(RiskReason.UNREADABLE_CHANGE, risk.reasons().getFirst().rule());
@@ -153,7 +160,7 @@ class RiskAssessorTest {
     void anAgentCanRaiseTheTierAndItsReasonIsAmongTheReasons() {
         repository.write("Code.java", "class Code { int x; }\n");
 
-        var risk = ASSESSOR.assess(Optional.of(current()), claim(3, "It decides who may log in"));
+        var risk = ASSESSOR.assess(POLICY, Optional.of(current()), claim(3, "It decides who may log in")).risk();
 
         assertEquals(RiskTier.HIGHEST, risk.tier());
         assertEquals(
@@ -166,11 +173,32 @@ class RiskAssessorTest {
         repository.write(".github/build.yml", "on: pull_request\n");
 
         for (var tier : List.of(1, 3)) {
-            var risk = ASSESSOR.assess(Optional.of(current()), claim(tier, "Harmless"));
+            var risk = ASSESSOR.assess(POLICY, Optional.of(current()), claim(tier, "Harmless")).risk();
 
             assertEquals(RiskTier.HIGHEST, risk.tier());
             assertTrue(risk.reasons().stream().noneMatch(r -> r.rule().equals(RiskReason.AGENT)));
         }
+    }
+
+    @Test
+    void theRequiredRolesFollowTheFinalTier() {
+        repository.write("Code.java", "class Code { int x; }\n");
+
+        assertEquals(List.of("code-owner"), roles(Optional.empty()));
+        assertEquals(List.of("code-owner"), roles(claim(1, "Harmless")));
+        assertEquals(List.of("code-owner", "security"), roles(claim(3, "It decides who may log in")));
+        assertEquals(List.of("code-owner", "security"), unreadable().requiredRoles());
+        assertEquals(
+                List.of(), ASSESSOR.assess(POLICY, Optional.empty(), Optional.empty()).requiredRoles());
+    }
+
+    private List<String> roles(Optional<RiskClaim> claim) {
+        return ASSESSOR.assess(POLICY, Optional.of(current()), claim).requiredRoles();
+    }
+
+    private static RiskAssessor.Assessed unreadable() {
+        return ASSESSOR.assess(
+                POLICY, Optional.of(new CodeChange("base", Patch.of("not a patch\n".getBytes()))), Optional.empty());
     }
 
     private static Optional<RiskClaim> claim(int tier, String reason) {
@@ -182,7 +210,7 @@ class RiskAssessorTest {
     }
 
     private static Risk assess(CodeChange change) {
-        return ASSESSOR.assess(Optional.of(change), Optional.empty());
+        return ASSESSOR.assess(POLICY, Optional.of(change), Optional.empty()).risk();
     }
 
     private CodeChange current() {

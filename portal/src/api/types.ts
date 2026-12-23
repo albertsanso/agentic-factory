@@ -110,6 +110,8 @@ export interface Gate {
   stage: string;
   status: string;
   tier: number;
+  /** Null for an assessment from before policies had versions. */
+  policyVersion: string | null;
   requiredRoles: string[];
   missingRoles: string[];
   /** SPECIFICATION or CHANGE. */
@@ -195,6 +197,8 @@ export interface Budget {
 
 export interface Risk {
   tier: number;
+  /** Null for an assessment from before policies had versions. */
+  policyVersion: string | null;
   reasons: RiskReason[];
   assessedAt: string;
 }

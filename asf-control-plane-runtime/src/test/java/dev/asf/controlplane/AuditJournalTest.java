@@ -5,10 +5,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.asf.governance.core.domain.model.ActorSource;
 import dev.asf.governance.core.domain.model.AuditEntry;
+import dev.asf.governance.core.domain.model.Policy;
+import dev.asf.governance.core.domain.model.PolicyVersion;
 import dev.asf.governance.core.domain.port.AuditEntryRepository;
+import dev.asf.governance.core.domain.port.PolicyRepository;
 import dev.asf.platform.kernel.WorkItemId;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -49,7 +53,7 @@ class AuditJournalTest {
                         "--asf.workflows-dir=../config/workflows",
                         "--asf.agents-dir=../config/agents",
                         "--asf.artifact-types-dir=../config/artifact-types",
-                        "--asf.risk-file=../config/risk.yaml",
+                        "--asf.policies-dir=../config/policies",
                         "--asf.quality-file=../config/quality.yaml"))) {
             var journal = context.getBean(AuditEntryRepository.class);
             var transaction = context.getBean(TransactionTemplate.class);
@@ -90,6 +94,40 @@ class AuditJournalTest {
                             .query(Long.class)
                             .single())
                     .isEqualTo(3);
+        }
+    }
+
+    @Test
+    void anActivationOfAPolicyLeavesItsVersionsAndThePersonAndNotTheReason() {
+        try (var context = new SpringApplicationBuilder(ControlPlaneApplication.class)
+                .run(Identities.in(identities).and(
+                        "--server.port=0",
+                        "--spring.datasource.url=" + POSTGRES.getJdbcUrl(),
+                        "--spring.datasource.username=" + POSTGRES.getUsername(),
+                        "--spring.datasource.password=" + POSTGRES.getPassword(),
+                        "--asf.workflows-dir=../config/workflows",
+                        "--asf.agents-dir=../config/agents",
+                        "--asf.artifact-types-dir=../config/artifact-types",
+                        "--asf.policies-dir=../config/policies",
+                        "--asf.quality-file=../config/quality.yaml"))) {
+            var policies = context.getBean(PolicyRepository.class);
+            var latest = policies.latestActivation().orElseThrow();
+            var next = PolicyVersion.parse("1.99.0");
+            var active = policies.active().orElseThrow().policy();
+            policies.add(
+                    List.of(new Policy(next, active.rules(), active.approvals(), active.examples())), Instant.now());
+
+            assertThat(policies.add(latest.followedBy(next, "guard", "SECRET reason", Instant.now()))).isTrue();
+
+            var stored = context.getBean(JdbcClient.class)
+                    .sql("select * from governance.audit_entry where type = 'PolicyActivated' order by seq desc limit 1")
+                    .query()
+                    .singleRow();
+            assertThat(stored.get("actor")).isEqualTo("guard");
+            assertThat(stored.get("actor_source")).isEqualTo("API");
+            assertThat(stored.get("detail").toString())
+                    .contains("\"version\":\"1.99.0\"", "\"previous\":\"" + latest.version() + "\"");
+            assertThat(stored.toString()).doesNotContain("SECRET");
         }
     }
 

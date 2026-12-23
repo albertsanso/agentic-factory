@@ -74,7 +74,7 @@ class AgentProducesTest {
                         "--asf.workflows-dir=" + TwoStageWorkflows.in(identities),
                         "--asf.agents-dir=" + agents,
                         "--asf.artifact-types-dir=../config/artifact-types",
-                        "--asf.risk-file=../config/risk.yaml",
+                        "--asf.policies-dir=../config/policies",
                         "--asf.quality-file=../config/quality.yaml"))
                 .close();
     }

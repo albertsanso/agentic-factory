@@ -1,5 +1,6 @@
 {
   "tier": 2,
+  "policyVersion": "1.0.0",
   "reasons": [
     {
       "rule": "default",

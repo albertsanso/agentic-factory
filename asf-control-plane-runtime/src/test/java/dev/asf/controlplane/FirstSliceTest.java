@@ -140,7 +140,6 @@ import tools.jackson.databind.json.JsonMapper;
             "asf.outbox.cleanup-interval=100ms",
             "asf.run-lease=1s",
             "asf.run-max-attempts=2",
-            "asf.risk-file=../config/risk.yaml",
             "asf.quality-file=../config/quality.yaml",
             "asf.evaluation.sweep-interval=100ms",
             // The repository 'pr' ends with a pull request; 'demo' with the patch.
@@ -637,6 +636,37 @@ class FirstSliceTest {
         });
     }
 
+    /** The shipped version, which is active, and two lower ones: a stricter and a laxer one. */
+    @DynamicPropertySource
+    static void policies(DynamicPropertyRegistry registry) {
+        registry.add("asf.policies-dir", () -> {
+            var policies = directory.resolve("policies");
+            try {
+                var policy = Files.readString(Path.of("../config/policies/1.0.0/policy.yaml"));
+                var tests = Files.readString(Path.of("../config/policies/1.0.0/tests.yaml"));
+                var example = "tests:\n  - {name: code, files: [App.java], tier: 2, approvals: [code-owner]}\n";
+                writePolicy(policies.resolve("1.0.0"), policy, tests);
+                writePolicy(
+                        policies.resolve("0.9.0"),
+                        policy.replace("default-tier: 2", "default-tier: 3"),
+                        example.replace("tier: 2", "tier: 3").replace("[code-owner]", "[code-owner, security]"));
+                writePolicy(
+                        policies.resolve("0.8.0"),
+                        policy.replace("  code-owner: 2\n", ""),
+                        example.replace("[code-owner]", "[]"));
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+            return policies.toString();
+        });
+    }
+
+    private static void writePolicy(Path folder, String policy, String tests) throws IOException {
+        Files.createDirectories(folder);
+        Files.writeString(folder.resolve("policy.yaml"), policy);
+        Files.writeString(folder.resolve("tests.yaml"), tests);
+    }
+
     /**
      * A suite of the Tester, and one of the Test writer whose repository is not configured. No other role has one, so
      * the other tests release their versions without evaluations.
@@ -819,6 +849,12 @@ class FirstSliceTest {
                 Map.entry("GET /work-items/{id}/specifications", readers),
                 Map.entry("GET /work-items/{id}/verifications", readers),
                 Map.entry("POST /work-items/{id}/accepted-findings", users),
+                Map.entry("GET /policies", readers),
+                Map.entry("GET /policies/{version}", readers),
+                Map.entry("GET /policies/{version}/comparison", readers),
+                Map.entry("GET /policy-activations", readers),
+                // Of these, only those with the approver role security: the body of this test names no version.
+                Map.entry("POST /policy-activations", users),
                 Map.entry("GET /gates", readers),
                 Map.entry("GET /gates/{id}", readers),
                 Map.entry("POST /gates/{id}/approve", users),
@@ -1185,14 +1221,191 @@ class FirstSliceTest {
         assertThat(risk.path("reasons").toString())
                 .contains("\"rule\":\"ci\"", "\"files\":[\".github/workflows/build.yml\"]", "documentation");
         // The run keeps its first assessment, although more has changed since.
-        assertThat(gates.assess(new WorkItemId(id), implement.runId())).isEqualTo(RiskTier.LOWEST);
-        assertThat(gates.assess(new WorkItemId(id), test.runId())).isEqualTo(RiskTier.HIGHEST);
+        assertThat(gates.assess(new WorkItemId(id), implement.runId()))
+                .isEqualTo(new GateApi.Assessment(RiskTier.LOWEST, List.of()));
+        assertThat(gates.assess(new WorkItemId(id), test.runId()))
+                .isEqualTo(new GateApi.Assessment(RiskTier.HIGHEST, List.of("code-owner", "security")));
 
         var changes = http.get().uri("/work-items/{id}/changes", id).retrieve().toEntity(byte[].class);
         var stored = stageResults.of(new WorkItemId(id)).changes().orElseThrow();
         assertThat(changes.getBody()).isEqualTo(stored.patch().bytes());
         assertThat(changes.getHeaders().getContentType().toString()).isEqualTo("text/x-diff");
         assertThat(changes.getHeaders().getFirst("X-Change-Digest")).isEqualTo(stored.digest());
+    }
+
+    /** What the first release with risk tiers stored, and what those with review agents did. */
+    @Test
+    void showsWorkThatAnEarlierReleaseAssessed() {
+        var id = runToGate("Assessed by an earlier release", SOURCE);
+        var gate = openGate(id);
+        assertThat(gate.path("policyVersion").asString()).isEqualTo("1.0.0");
+        var start = "{\"tier\":{\"level\":2},\"reasons\":[{\"rule\":\"default\",\"tier\":{\"level\":2},"
+                + "\"files\":[\"" + SOURCE + "\"],\"detail\":null}],\"files\":[{\"path\":\"" + SOURCE
+                + "\",\"deleted\":false,\"binary\":false,\"ordinary\":true,";
+        for (var row : List.of(
+                start + "\"addedLines\":1,\"removedLines\":0}]}",
+                start + "\"created\":true,\"added\":[{\"number\":1,\"text\":\"class Health {}\"}],\"removed\":[]}]}")) {
+            jdbc.sql("""
+                            update governance.risk_assessment
+                            set risk = ?, policy_version = null, required_roles = null where work_item_id = ?""")
+                    .params(row, id)
+                    .update();
+
+            var listed = list("?limit=100").path("items").valueStream()
+                    .filter(item -> item.path("id").asString().equals(id.toString()))
+                    .findFirst()
+                    .orElseThrow();
+            assertThat(listed.path("tier").asInt()).isEqualTo(2);
+            var risk = risk(id);
+            assertThat(risk.path("tier").asInt()).isEqualTo(2);
+            assertThat(risk.path("policyVersion").isNull()).isTrue();
+            assertThat(risk.path("reasons").toString()).contains("\"rule\":\"default\"", SOURCE);
+            var gates = reply(http.get().uri("/work-items/{id}/gates", id));
+            assertThat(gates.status()).isEqualTo(200);
+            assertThat(json.readTree(gates.body()).get(0).path("policyVersion").isNull()).isTrue();
+            var provenance = reply(http.get().uri("/work-items/{id}/provenance", id));
+            assertThat(json.readTree(provenance.body()).path("risk").path("policyVersion").isNull())
+                    .isTrue();
+            // It is judged by its files like any other.
+            assertThat(comparison("0.9.0").path("workItems").toString()).contains(id.toString());
+        }
+        assertThat(approve(ownerToken, gate, "code-owner").status()).isEqualTo(200);
+        awaitStatus(id, "DONE");
+    }
+
+    private JsonNode comparison(String version) {
+        return json.readTree(reply(asUser(requesterToken).get().uri("/policies/{version}/comparison", version))
+                .body());
+    }
+
+    private Reply activate(String token, String version, String against, String reason) {
+        var body = new java.util.HashMap<String, String>();
+        body.put("version", version);
+        body.put("against", against);
+        body.put("reason", reason);
+        return reply(asUser(token).post().uri("/policy-activations").body(body));
+    }
+
+    @Test
+    void showsThePoliciesAndWhatAVersionWouldChange() {
+        var id = runToGate("Compare the policies", SOURCE);
+        var gate = openGate(id);
+
+        var policies = json.readTree(reply(asUser(auditorToken).get().uri("/policies")).body());
+        assertThat(policies.path("active").asString()).isEqualTo("1.0.0");
+        assertThat(policies.path("versions")).extracting(version -> version.path("version").asString())
+                .containsSubsequence("1.0.0", "0.9.0", "0.8.0");
+
+        var policy = json.readTree(
+                reply(asUser(requesterToken).get().uri("/policies/{version}", "1.0.0")).body());
+        assertThat(policy.path("active").asBoolean()).isTrue();
+        assertThat(policy.path("approvals").toString()).isEqualTo("{\"code-owner\":2,\"security\":3}");
+        assertThat(policy.path("rules").toString()).contains("\"name\":\"ci\"", "**/Jenkinsfile");
+        assertThat(policy.path("examples").toString()).contains("a workflow of CI");
+        assertThat(policy.path("mandatoryPaths").toString()).contains(".github/**", "config/**");
+        assertThat(reply(http.get().uri("/policies/{version}", "7.0.0")).status()).isEqualTo(404);
+        assertThat(reply(http.get().uri("/policies/{version}/comparison", "7.0.0")).status()).isEqualTo(404);
+
+        var weaker = comparison("0.8.0");
+        assertThat(weaker.path("active").asString()).isEqualTo("1.0.0");
+        assertThat(weaker.path("comparedWorkItems").asInt()).isPositive();
+        var difference = weaker.path("workItems").valueStream()
+                .filter(item -> item.path("workItemId").asString().equals(id.toString()))
+                .findFirst()
+                .orElseThrow();
+        assertThat(difference.path("weaker").asBoolean()).isTrue();
+        assertThat(difference.path("active").toString())
+                .isEqualTo("{\"tier\":2,\"requiredRoles\":[\"code-owner\"]}");
+        assertThat(difference.path("compared").toString()).isEqualTo("{\"tier\":2,\"requiredRoles\":[]}");
+        assertThat(comparison("0.9.0").path("workItems").valueStream()
+                        .filter(item -> item.path("workItemId").asString().equals(id.toString())))
+                .singleElement()
+                .satisfies(item -> assertThat(item.path("weaker").asBoolean()).isFalse());
+        assertThat(comparison("1.0.0").path("workItems").isEmpty()).isTrue();
+
+        assertThat(approve(ownerToken, gate, "code-owner").status()).isEqualTo(200);
+        awaitStatus(id, "DONE");
+    }
+
+    @Test
+    void refusesAnActivationWithItsReasonAndChangesNothing() {
+        for (var token : List.of(requesterToken, ownerToken, opsToken)) {
+            refused(activate(token, "0.9.0", "1.0.0", "Because"), 403, "approver role 'security'");
+        }
+        assertThat(activate(auditorToken, "0.9.0", "1.0.0", "Because").status()).isEqualTo(403);
+        assertThat(activate(securityToken, null, "1.0.0", "Because").status()).isEqualTo(400);
+        assertThat(activate(securityToken, "0.9.0", " ", "Because").status()).isEqualTo(400);
+        assertThat(activate(securityToken, "0.9.0", "1.0.0", null).status()).isEqualTo(400);
+        assertThat(activate(securityToken, "7.0.0", "1.0.0", "Because").status()).isEqualTo(404);
+        refused(activate(securityToken, "0.9.0", "0.8.0", "Because"), 409, "The active policy version is 1.0.0");
+        refused(activate(securityToken, "1.0.0", "1.0.0", "Because"), 409, "is active already");
+        // As one that a release from before a mandatory rule published.
+        jdbc.sql("""
+                        insert into governance.policy_version (version, content, published_at)
+                        select '0.1.0', replace(content, '**/Jenkinsfile', 'Jenkinsfile'), published_at
+                        from governance.policy_version where version = '1.0.0' on conflict do nothing""")
+                .update();
+        refused(activate(securityToken, "0.1.0", "1.0.0", "Because"), 409, "protected paths");
+
+        assertThat(json.readTree(reply(http.get().uri("/policies")).body()).path("active").asString())
+                .isEqualTo("1.0.0");
+    }
+
+    @Test
+    void anActivationAppliesToTheNextAssessmentWithoutARestartAndOpenGatesKeepTheirRoles() {
+        var open = runToGate("Waits while the policy changes", SOURCE);
+        var gate = openGate(open);
+        var running = submit("Runs while the policy changes");
+        succeedWithChanges(claim(running), newFile(SOURCE));
+        var test = claim(running);
+        assertThat(risk(running).path("policyVersion").asString()).isEqualTo("1.0.0");
+
+        try {
+            // A requester who is a security approver may, as an operator may.
+            var activated = activate(leadToken, "0.9.0", "1.0.0", "All code is critical now");
+            assertThat(activated.status()).isEqualTo(200);
+            var latest = json.readTree(activated.body()).get(0);
+            assertThat(latest.path("version").asString()).isEqualTo("0.9.0");
+            assertThat(latest.path("previous").asString()).isEqualTo("1.0.0");
+            assertThat(latest.path("actor").asString()).isEqualTo("lead");
+            assertThat(latest.path("reason").asString()).isEqualTo("All code is critical now");
+            refused(activate(securityToken, "0.8.0", "1.0.0", "Because"), 409, "The active policy version is 0.9.0");
+
+            succeedWithChanges(test, newFile(SOURCE));
+            var stricter = openGate(running);
+            assertThat(stricter.path("policyVersion").asString()).isEqualTo("0.9.0");
+            assertThat(stricter.path("requiredRoles").toString()).isEqualTo("[\"code-owner\",\"security\"]");
+            assertThat(risk(running).path("policyVersion").asString()).isEqualTo("0.9.0");
+
+            // The open gate and the assessment that it rests on are as they were, also when it is asked for again.
+            var kept = openGate(open);
+            assertThat(kept.path("requiredRoles").toString()).isEqualTo("[\"code-owner\"]");
+            assertThat(kept.path("policyVersion").asString()).isEqualTo("1.0.0");
+            var run = jdbc.sql("select run_id from governance.gate where id = ?")
+                    .param(UUID.fromString(gate.path("id").asString()))
+                    .query(UUID.class)
+                    .single();
+            assertThat(gates.assess(new WorkItemId(open), new RunId(run)))
+                    .isEqualTo(new GateApi.Assessment(new RiskTier(2), List.of("code-owner")));
+        } finally {
+            var active = json.readTree(reply(http.get().uri("/policies")).body()).path("active").asString();
+            assertThat(activate(securityToken, "1.0.0", active, "Back to what was agreed").status())
+                    .isEqualTo(200);
+        }
+        var history = json.readTree(reply(asUser(auditorToken).get().uri("/policy-activations")).body());
+        assertThat(history.get(0).path("version").asString()).isEqualTo("1.0.0");
+        assertThat(history.get(0).path("actor").asString()).isEqualTo("guard");
+        var first = history.get(history.size() - 1);
+        assertThat(first.path("actor").asString()).isEqualTo("system");
+        assertThat(first.path("previous").isNull()).isTrue();
+
+        assertThat(approve(ownerToken, gate, "code-owner").status()).isEqualTo(200);
+        awaitStatus(open, "DONE");
+        approveAll(running);
+        awaitStatus(running, "DONE");
+        var provenance = json.readTree(
+                reply(http.get().uri("/work-items/{id}/provenance", running)).body());
+        assertThat(provenance.path("risk").path("policyVersion").asString()).isEqualTo("0.9.0");
     }
 
     @Test

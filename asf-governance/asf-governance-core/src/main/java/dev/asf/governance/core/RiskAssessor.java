@@ -2,77 +2,60 @@ package dev.asf.governance.core;
 
 import dev.asf.agentexecution.api.CodeChange;
 import dev.asf.agentexecution.api.RiskClaim;
-import dev.asf.platform.kernel.ChangedFile;
+import dev.asf.governance.core.domain.model.AssessedFile;
+import dev.asf.governance.core.domain.model.Policy;
+import dev.asf.governance.core.domain.model.PolicyDecision;
 import dev.asf.governance.core.domain.model.Risk;
 import dev.asf.governance.core.domain.model.RiskReason;
-import dev.asf.governance.core.domain.model.RiskRule;
-import dev.asf.governance.core.domain.model.RiskRules;
+import dev.asf.governance.core.domain.port.PolicyEngine;
 import dev.asf.platform.kernel.PatchReader;
 import dev.asf.platform.kernel.RiskTier;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.function.Predicate;
 
-/** Computes the tier of what was collected. An agent's claim can only raise it. */
+/**
+ * Computes the tier of what was collected, by a policy, and which roles must approve it. Two things hold under every
+ * policy: a change that cannot be read is of the highest tier, and an agent's claim can only raise the tier.
+ */
 public class RiskAssessor {
 
-    private final RiskRules rules;
+    /** The risk, and the roles that the policy requires at its tier. */
+    public record Assessed(Risk risk, List<String> requiredRoles) {}
 
-    public RiskAssessor(RiskRules rules) {
-        this.rules = rules;
+    private final PolicyEngine engine;
+
+    public RiskAssessor(PolicyEngine engine) {
+        this.engine = engine;
     }
 
-    public Risk assess(Optional<CodeChange> change, Optional<RiskClaim> claim) {
-        var reasons = new ArrayList<RiskReason>();
-        var files = List.<ChangedFile>of();
+    public Assessed assess(Policy policy, Optional<CodeChange> change, Optional<RiskClaim> claim) {
         var read = change.map(c -> PatchReader.read(c.patch())).orElse(Optional.of(List.of()));
-        if (read.isEmpty()) {
-            reasons.add(new RiskReason(RiskReason.UNREADABLE_CHANGE, RiskTier.HIGHEST, List.of(), null));
-        } else {
-            files = read.get();
-            byRules(files, reasons);
-        }
-        var computed = highest(reasons);
-        claim.filter(c -> c.tier().compareTo(computed) > 0)
-                .ifPresent(c -> reasons.add(new RiskReason(RiskReason.AGENT, c.tier(), List.of(), c.reason())));
-        return new Risk(highest(reasons), reasons, files);
+        var files = read.orElse(List.of()).stream().map(AssessedFile::of).toList();
+        var decision = read.isEmpty() ? unreadable(policy) : engine.decide(policy, files);
+        var raised = claim.filter(c -> c.tier().compareTo(decision.tier()) > 0);
+        var reasons = new ArrayList<>(decision.reasons());
+        raised.ifPresent(c -> reasons.add(new RiskReason(RiskReason.AGENT, c.tier(), List.of(), c.reason())));
+        var tier = raised.map(RiskClaim::tier).orElse(decision.tier());
+        return new Assessed(
+                new Risk(tier, reasons, files),
+                raised.isPresent() ? policy.rolesAt(tier) : decision.requiredRoles());
     }
 
-    private void byRules(List<ChangedFile> files, List<RiskReason> reasons) {
-        for (var rule : rules.rules()) {
-            add(reasons, rule.name(), rule.tier(), files, file -> rule.matches(file.path()));
-        }
-        add(reasons, RiskReason.DEFAULT, rules.defaultTier(), files, file -> rules.rules().stream()
-                .noneMatch(rule -> rule.matches(file.path())));
-        // A link can point to anything, wherever it lies.
-        add(reasons, RiskReason.NOT_AN_ORDINARY_FILE, rules.defaultTier(), files, file -> !file.ordinary()
-                && rules.rules().stream()
-                        .filter(rule -> rule.matches(file.path()))
-                        .map(RiskRule::tier)
-                        .anyMatch(tier -> !tier.atLeast(rules.defaultTier())));
-        var lines = files.stream()
-                .mapToLong(file -> (long) file.addedLines() + file.removedLines())
-                .sum();
-        var large = rules.largeChange();
-        if (lines > large.lines()) {
-            reasons.add(new RiskReason(
-                    RiskReason.LARGE_CHANGE,
-                    large.tier(),
-                    List.of(),
-                    "%d lines changed, more than %d".formatted(lines, large.lines())));
-        }
+    /**
+     * What this policy says about a change that was assessed before, perhaps by another one. The claim of an agent is
+     * left out: it is stored only where it raised the tier, so it cannot be judged by other rules.
+     */
+    public PolicyDecision replay(Policy policy, Risk assessed) {
+        return assessed.ofUnreadableChange()
+                ? unreadable(policy)
+                : engine.decide(policy, assessed.files());
     }
 
-    private static void add(
-            List<RiskReason> reasons, String rule, RiskTier tier, List<ChangedFile> files, Predicate<ChangedFile> of) {
-        var matched = files.stream().filter(of).map(ChangedFile::path).toList();
-        if (!matched.isEmpty()) {
-            reasons.add(new RiskReason(rule, tier, matched, null));
-        }
-    }
-
-    private static RiskTier highest(List<RiskReason> reasons) {
-        return reasons.stream().map(RiskReason::tier).reduce(RiskTier.LOWEST, RiskTier::max);
+    private static PolicyDecision unreadable(Policy policy) {
+        return new PolicyDecision(
+                RiskTier.HIGHEST,
+                List.of(new RiskReason(RiskReason.UNREADABLE_CHANGE, RiskTier.HIGHEST, List.of(), null)),
+                policy.rolesAt(RiskTier.HIGHEST));
     }
 }

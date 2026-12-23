@@ -4,7 +4,7 @@ import dev.asf.governance.api.GateApi;
 import dev.asf.governance.core.application.assessrisk.AssessRiskCommand;
 import dev.asf.governance.core.application.opengate.OpenGateCommand;
 import dev.asf.governance.core.application.withdrawgates.WithdrawGatesCommand;
-import dev.asf.platform.kernel.RiskTier;
+import dev.asf.governance.core.domain.model.RiskAssessment;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
 import java.util.List;
@@ -22,8 +22,9 @@ public class GateApiAdapter implements GateApi {
     }
 
     @Override
-    public RiskTier assess(WorkItemId workItemId, RunId runId) {
-        return (RiskTier) push(new AssessRiskCommand(workItemId, runId));
+    public Assessment assess(WorkItemId workItemId, RunId runId) {
+        var assessment = (RiskAssessment) push(new AssessRiskCommand(workItemId, runId));
+        return new Assessment(assessment.tier(), assessment.requiredRoles());
     }
 
     @Override

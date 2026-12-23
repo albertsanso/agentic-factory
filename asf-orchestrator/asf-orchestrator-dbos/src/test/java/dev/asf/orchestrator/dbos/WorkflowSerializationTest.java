@@ -1,5 +1,6 @@
 package dev.asf.orchestrator.dbos;
 
+import dev.asf.governance.api.GateApi;
 import dev.asf.platform.kernel.RiskTier;
 import dev.asf.projectworkflow.api.CompiledWorkflow;
 import dev.asf.projectworkflow.api.CompiledWorkflow.Gate;
@@ -56,10 +57,26 @@ class WorkflowSerializationTest {
 
     /** The result of the step {@code assessRisk}. */
     @Test
-    void aRiskTierSurvivesBeingStored() {
+    void anAssessmentSurvivesBeingStored() {
         var serializer = DBOSJavaSerializer.INSTANCE;
 
-        assertEquals(new RiskTier(2), serializer.deserialize(serializer.serialize(new RiskTier(2))));
+        for (var roles : List.of(List.<String>of(), List.of("code-owner"), List.of("code-owner", "security"))) {
+            var assessment = new GateApi.Assessment(new RiskTier(2), roles);
+
+            assertEquals(assessment, serializer.deserialize(serializer.serialize(assessment)));
+        }
+    }
+
+    /** A recovered workflow must recognise it, or it would end in an error instead of blocking the work item. */
+    @Test
+    void aMissingDecisionSurvivesBeingStored() {
+        var serializer = DBOSJavaSerializer.INSTANCE;
+
+        var read = serializer.deserializeThrowable(
+                serializer.serializeThrowable(new NoDecisionException("No policy version is active")));
+
+        assertEquals(NoDecisionException.class, read.getClass());
+        assertEquals("No policy version is active", read.getMessage());
     }
 
     /** The results of the steps {@code findDelivery} and {@code awaitDelivery}. */

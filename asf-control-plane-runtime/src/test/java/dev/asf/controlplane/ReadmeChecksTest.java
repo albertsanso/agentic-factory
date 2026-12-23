@@ -2,6 +2,8 @@ package dev.asf.controlplane;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.asf.governance.core.PathRulesEngine;
+import dev.asf.governance.core.PolicyExamples;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -53,6 +55,21 @@ class ReadmeChecksTest {
         environment.getPropertySources().addFirst(new PropertiesPropertySource("readme", yaml.getObject()));
 
         assertThat(CoverageSettings.read(environment).of("my-service")).isPresent();
+    }
+
+    /** Only an excerpt of the rules, so it lacks mandatory ones; its examples come out as they say. */
+    @Test
+    void theExampleOfAPolicyIsReadAndPassesItsExamples() throws IOException {
+        var version = Files.createDirectories(directory.resolve("policies/1.1.0"));
+        Files.writeString(version.resolve("policy.yaml"), example("\n## Risk tiers\n", "default-tier:"));
+        Files.writeString(version.resolve("tests.yaml"), example("\n## Risk tiers\n", "tests:"));
+
+        var policy = PolicyFiles.read(version.getParent()).getFirst();
+
+        assertThat(PolicyExamples.problem(new PathRulesEngine(), policy)).isEmpty();
+        var shipped = PolicyFiles.read(Path.of("../config/policies")).getFirst();
+        assertThat(policy.approvals()).isEqualTo(shipped.approvals());
+        assertThat(shipped.rules().rules()).containsAll(policy.rules().rules());
     }
 
     /** The first YAML block after {@code heading} that holds {@code marker}. */

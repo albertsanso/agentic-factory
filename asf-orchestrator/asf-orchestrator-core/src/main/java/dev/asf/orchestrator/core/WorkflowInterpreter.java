@@ -5,9 +5,13 @@ import dev.asf.orchestrator.core.domain.model.Trigger;
 import dev.asf.platform.kernel.RiskTier;
 import dev.asf.projectworkflow.api.CompiledWorkflow;
 import java.util.List;
+import java.util.TreeSet;
 
 /** Pure function from definition and trigger to next action; knows nothing about the workflow engine. */
 public final class WorkflowInterpreter {
+
+    /** The approver of a gate about a specification, and of no other: the person who asked for the work. */
+    private static final String REQUESTER = "requester";
 
     private final CompiledWorkflow workflow;
 
@@ -19,15 +23,16 @@ public final class WorkflowInterpreter {
         return switch (trigger) {
             case Trigger.Started _ -> new Action.StartStage(workflow.stages().getFirst());
             case Trigger.StageRequested(var stage) -> new Action.StartStage(workflow.stages().get(indexOf(stage)));
-            case Trigger.StageSucceeded(var stage, var tier) -> succeeded(stage, tier);
+            case Trigger.StageSucceeded(var stage, var tier, var policyRoles) -> succeeded(stage, tier, policyRoles);
             case Trigger.GateDecided(var stage, var approved) -> approved ? after(stage) : returned(stage);
             case Trigger.StageFailed(var stage, var reason) ->
                 new Action.Block("Stage '%s' failed: %s".formatted(stage, reason));
             case Trigger.DefectsFound(var stage, var findings, var roundsUsed) ->
                 afterDefects(stage, findings, roundsUsed);
-            case Trigger.StageVerified(var stage, var verdict, var tier, var text, var roundsUsed) ->
+            case Trigger.StageVerified(
+                    var stage, var verdict, var tier, var policyRoles, var text, var roundsUsed) ->
                 switch (verdict) {
-                    case PASSED -> gateOrAfter(stage, tier);
+                    case PASSED -> gateOrAfter(stage, tier, policyRoles);
                     case FAILED -> afterUnmetCriteria(stage, text, roundsUsed);
                     case BROKEN -> new Action.Block("Stage '%s' could not be verified: %s".formatted(stage, text));
                 };
@@ -80,21 +85,36 @@ public final class WorkflowInterpreter {
     }
 
     /** Exit criteria come before the gate: nobody is asked about a change that does not meet them. */
-    private Action succeeded(String stageId, RiskTier tier) {
+    private Action succeeded(String stageId, RiskTier tier, List<String> policyRoles) {
         var stage = workflow.stages().get(indexOf(stageId));
-        return stage.exit() == null ? gateOrAfter(stageId, tier) : new Action.VerifyStage(stage);
+        return stage.exit() == null ? gateOrAfter(stageId, tier, policyRoles) : new Action.VerifyStage(stage);
     }
 
-    private Action gateOrAfter(String stageId, RiskTier tier) {
+    /**
+     * The policy adds its roles to those of the gate, or opens one that the definition does not have. Only after the
+     * last stage: a later one can still change what was approved.
+     */
+    private Action gateOrAfter(String stageId, RiskTier tier, List<String> policyRoles) {
         var stage = workflow.stages().get(indexOf(stageId));
-        var roles = stage.gate() == null ? List.<String>of() : stage.gate().rolesAt(tier);
-        return roles.isEmpty() ? after(stageId) : new Action.OpenGate(stage, roles);
+        var roles = new TreeSet<>(stage.gate() == null ? List.of() : stage.gate().rolesAt(tier));
+        if (deliversChange(stage)) {
+            roles.addAll(policyRoles);
+        }
+        return roles.isEmpty() ? after(stageId) : new Action.OpenGate(stage, List.copyOf(roles));
+    }
+
+    /** Whether what follows the stage is the delivery of a change, and not of a review or a specification. */
+    private boolean deliversChange(CompiledWorkflow.Stage stage) {
+        return workflow.result() == CompiledWorkflow.Result.CHANGE
+                && stage.equals(workflow.stages().getLast())
+                && (stage.gate() == null || !stage.gate().approvers().containsKey(REQUESTER));
     }
 
     private Action returned(String stageId) {
         var gate = workflow.stages().get(indexOf(stageId)).gate();
+        // Without one, the policy asked for the gate: the work returns to where feedback on the change goes.
         if (gate == null) {
-            throw new IllegalArgumentException("Stage '%s' has no gate".formatted(stageId));
+            return new Action.ReturnForChanges(workflow.feedbackStage());
         }
         return new Action.ReturnForChanges(workflow.stages().get(indexOf(gate.returnTo())));
     }

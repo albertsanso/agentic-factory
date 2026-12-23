@@ -58,7 +58,7 @@ services:
       ASF_SUITES_DIR: /etc/asf/suites
       ASF_ARTIFACT_TYPES_DIR: /etc/asf/artifact-types
       ASF_WORKFLOWS_DIR: /etc/asf/workflows
-      ASF_RISK_FILE: /etc/asf/risk.yaml
+      ASF_POLICIES_DIR: /etc/asf/policies
       ASF_QUALITY_FILE: /etc/asf/quality.yaml
       ASF_MODEL_PRICES_FILE: /etc/asf/model-prices.yaml
       ASF_REPOSITORIES_FILE: /etc/asf/repositories.yaml
@@ -74,7 +74,7 @@ services:
       - ../config/suites:/etc/asf/suites:ro
       - ../config/artifact-types:/etc/asf/artifact-types:ro
       - ../config/workflows:/etc/asf/workflows:ro
-      - ../config/risk.yaml:/etc/asf/risk.yaml:ro
+      - ../config/policies:/etc/asf/policies:ro
       - ../config/quality.yaml:/etc/asf/quality.yaml:ro
       - ../config/model-prices.yaml:/etc/asf/model-prices.yaml:ro
       - ${ASF_HOST_REPOSITORIES_FILE:-../config/repositories.yaml}:/etc/asf/repositories.yaml:ro

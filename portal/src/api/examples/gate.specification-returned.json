@@ -4,6 +4,7 @@
   "stage": "specify",
   "status": "CHANGES_REQUESTED",
   "tier": 0,
+  "policyVersion": "1.0.0",
   "requiredRoles": [
     "requester"
   ],

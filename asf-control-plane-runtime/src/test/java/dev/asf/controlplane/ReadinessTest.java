@@ -25,7 +25,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
             "management.server.port=0",
             "asf.workflows-dir=../config/workflows",
             "asf.agents-dir=../config/agents",
-            "asf.risk-file=../config/risk.yaml",
+            "asf.policies-dir=../config/policies",
             "asf.quality-file=../config/quality.yaml",
             // So that a probe of a database that is gone does not wait long.
             "spring.datasource.hikari.connection-timeout=1000",

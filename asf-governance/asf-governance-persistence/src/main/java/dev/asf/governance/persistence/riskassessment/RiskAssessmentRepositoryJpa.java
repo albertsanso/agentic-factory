@@ -39,7 +39,9 @@ public class RiskAssessmentRepositoryJpa implements RiskAssessmentRepository {
                 assessment.runId().value(),
                 assessment.workItemId().value(),
                 assessment.assessedAt(),
-                json.writeValueAsString(assessment.risk()));
+                json.writeValueAsString(assessment.risk()),
+                assessment.policyVersion() == null ? null : assessment.policyVersion().toString(),
+                assessment.policyVersion() == null ? null : String.join(",", assessment.requiredRoles()));
         return find(assessment.runId()).orElseThrow();
     }
 
@@ -51,6 +53,15 @@ public class RiskAssessmentRepositoryJpa implements RiskAssessmentRepository {
     @Override
     public List<RiskAssessment> latest(Collection<WorkItemId> workItemIds) {
         return helper.findLatest(workItemIds.stream().map(WorkItemId::value).toList()).stream()
+                .map(toDomain)
+                .toList();
+    }
+
+    /** One row at a time: those from before {@code AssessedFile} hold the code of the change, up to megabytes each. */
+    @Override
+    public List<RiskAssessment> mostRecent(int limit) {
+        return helper.findMostRecent(limit).stream()
+                .flatMap(run -> helper.findById(run).stream())
                 .map(toDomain)
                 .toList();
     }

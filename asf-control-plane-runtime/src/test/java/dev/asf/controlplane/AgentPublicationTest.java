@@ -191,7 +191,7 @@ class AgentPublicationTest {
                         "--spring.datasource.password=" + POSTGRES.getPassword(),
                         "--asf.workflows-dir=" + TwoStageWorkflows.in(identities),
                         "--asf.agents-dir=" + agents,
-                        "--asf.risk-file=../config/risk.yaml",
+                        "--asf.policies-dir=../config/policies",
                         "--asf.quality-file=../config/quality.yaml"))
                 .close();
     }
