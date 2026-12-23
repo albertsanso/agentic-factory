@@ -32,6 +32,12 @@ public final class CoverageReports {
         if (files.isEmpty()) {
             throw new CheckBrokenException("The check 'coverage' found no source file in the report");
         }
+        // Not 100%: a report without its counts would otherwise be a result that no change can raise.
+        if (files.values().stream().allMatch(count -> count.total() == 0)) {
+            var counted = format == CoverageRule.Format.LCOV ? "LF and LH lines" : "counters of the type LINE";
+            throw new CheckBrokenException(
+                    "The check 'coverage' found no line to count in the report, which needs " + counted);
+        }
         return files;
     }
 
