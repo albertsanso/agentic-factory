@@ -1,0 +1,248 @@
+# web-portal Specification
+
+## Purpose
+
+Makes the factory usable for people who do not work with its API.
+
+## Requirements
+
+### Requirement: People sign in to the portal
+
+The portal SHALL show nothing of the factory before a user signed in with their API token on a login screen, and SHALL let them sign out on every page.
+
+#### Scenario: Link to a page
+
+- **WHEN** a person who is not signed in opens the link to a work item
+- **THEN** they see the login screen and, after signing in, that work item
+
+#### Scenario: Wrong token
+
+- **WHEN** a person enters an unknown token
+- **THEN** the login screen says that it is not valid, and nothing else
+
+#### Scenario: Session ends while working
+
+- **WHEN** the session has ended and the user sends an answer
+- **THEN** they are asked to sign in again, and the text that they wrote is not lost
+
+### Requirement: Users see what they may do
+
+The portal SHALL offer a user only the actions that their role allows, and SHALL show the name and role under which they are signed in.
+
+#### Scenario: Auditor
+
+- **WHEN** an auditor opens a blocked work item
+- **THEN** they see everything about it that a requester sees, and no action
+
+### Requirement: Work items can be found
+
+The portal SHALL list the work items, newest first, with their status, stage, tier and cost, and SHALL filter them by repository, stage and status. A filtered list SHALL have an address that can be shared.
+
+#### Scenario: Blocked work
+
+- **WHEN** a user filters by blocked work items
+- **THEN** each result shows why it is blocked
+
+#### Scenario: Many work items
+
+- **WHEN** there are more work items than fit on a page, and new ones arrive while a user moves on through them
+- **THEN** no work item is left out or shown twice
+
+### Requirement: Work items show their position
+
+The portal SHALL show for a work item the finished, current and upcoming stages of its own workflow version, its gates with the decisions taken, and its runs.
+
+#### Scenario: Different workflow
+
+- **WHEN** a work item runs a workflow without a security stage
+- **THEN** that stage is not shown
+
+#### Scenario: Work returned
+
+- **WHEN** the review stage sent work back to the first stage
+- **THEN** the first stage is the current one, the later ones are upcoming again, and the number of rounds is shown
+
+#### Scenario: Gate depends on the tier
+
+- **WHEN** a stage ahead has a gate that needs approval only from tier 2
+- **THEN** the page says from which tier each role must approve
+
+#### Scenario: Blocked work item
+
+- **WHEN** a work item is blocked
+- **THEN** the reason and the possible actions are shown first
+
+### Requirement: Progress is visible
+
+The portal SHALL show the reports, verifications, changes and cost of a work item, and SHALL update open pages without a reload.
+
+#### Scenario: Running work item
+
+- **WHEN** a stage finishes while the page is open
+- **THEN** the page shows the result within 10 seconds without being reloaded
+
+#### Scenario: Factory cannot be reached
+
+- **WHEN** the control plane does not answer while a page is open
+- **THEN** the page keeps what it showed and says since when it is out of date
+
+### Requirement: Work items show what they deliver
+
+The portal SHALL show the chain from the intent to its change, the verifications of the change, the pull request and its merge, as far as it exists. For a review of a pull request it SHALL show that pull request and the review posted on it instead.
+
+#### Scenario: Not merged yet
+
+- **WHEN** the pull request of a work item is open
+- **THEN** the chain links to it and shows the merge as outstanding
+
+#### Scenario: Repository without pull requests
+
+- **WHEN** a work item of a repository without pull requests is done
+- **THEN** the chain ends with the change, which can be downloaded, and shows nothing as outstanding
+
+#### Scenario: From the pull request
+
+- **WHEN** the portal is served and somebody follows the link to the factory in a pull request
+- **THEN** they reach the page of its work item
+
+### Requirement: Work can be started and continued
+
+The portal SHALL let a user submit an intent, and answer, retry, pause, resume or cancel a work item, if their role and the state of the work item allow it.
+
+#### Scenario: Submit an intent
+
+- **WHEN** a requester chooses a repository, describes the work and submits it
+- **THEN** one work item starts under their name, also when they press the button twice, and its page opens
+
+#### Scenario: Answer a question
+
+- **WHEN** a user answers the question of a blocked work item
+- **THEN** the work item continues, and the question and answer stay visible
+
+#### Scenario: Cancel
+
+- **WHEN** a user cancels a work item
+- **THEN** the portal says what will be lost and asks for confirmation first
+
+#### Scenario: State changed meanwhile
+
+- **WHEN** a user retries a work item that somebody else has just cancelled
+- **THEN** the portal says that it was cancelled, and shows its current state
+
+### Requirement: Open decisions are in one place
+
+The portal SHALL list the open gates that the user may decide, with the work item, repository, stage, tier and waiting time, and SHALL show their number on every page.
+
+#### Scenario: Decided by someone else
+
+- **WHEN** another approver decides a gate while the list is open
+- **THEN** the gate leaves the list without a reload
+
+#### Scenario: Nothing to decide
+
+- **WHEN** no gate waits for the user
+- **THEN** the list says so
+
+### Requirement: Decisions are informed
+
+The portal SHALL show the change, the evidence, all open findings and the risk tier with its reasons next to the decision at a gate. It SHALL allow a decision only about the change that it shows.
+
+#### Scenario: Review
+
+- **WHEN** an approver opens a gate
+- **THEN** the difference to the commit that the work started from and all open findings are visible before the decision
+
+#### Scenario: Change cannot be shown
+
+- **WHEN** the change of the gate cannot be loaded, or differs from the one that the gate is about
+- **THEN** the portal says so and offers no decision
+
+#### Scenario: Large change
+
+- **WHEN** a change has a file that is too large to show at once
+- **THEN** the file is listed with its size and can be opened, and no file is left out without saying so
+
+### Requirement: Decisions are deliberate
+
+The portal SHALL name the effect of a decision before it is sent, and SHALL require a comment when changes are requested.
+
+#### Scenario: Request without a comment
+
+- **WHEN** a user requests changes without a comment
+- **THEN** nothing is sent, and the missing comment is pointed out
+
+#### Scenario: One of two approvals
+
+- **WHEN** an approver opens a gate that needs a second role as well
+- **THEN** the portal says that the work goes on only after the other approval
+
+#### Scenario: User may not decide
+
+- **WHEN** a user opens a gate that the separation of duties forbids them to decide
+- **THEN** the reason is shown in place of the decision buttons
+
+### Requirement: Agent content is displayed safely
+
+The portal SHALL display content written by agents or taken from repositories without executing it or loading anything that it names, SHALL mark the words of agents as such, and SHALL make characters visible that change how text is read.
+
+#### Scenario: Script in a report
+
+- **WHEN** a report contains a script
+- **THEN** it is shown as text
+
+#### Scenario: Image in a report
+
+- **WHEN** a report names an image on another server
+- **THEN** the browser sends no request to that server
+
+#### Scenario: Hidden characters in a change
+
+- **WHEN** a changed line holds characters that reverse the direction of text or have no width
+- **THEN** the difference shows them as visible marks
+
+### Requirement: Missing data is named
+
+The portal SHALL say when a figure or section has no data, and SHALL NOT show it as zero or as passed.
+
+#### Scenario: Cost unknown
+
+- **WHEN** a model call of a work item had no known price
+- **THEN** the cost is shown as incomplete
+
+#### Scenario: No assessment yet
+
+- **WHEN** the risk of a work item has not been assessed
+- **THEN** its tier is shown as not assessed
+
+#### Scenario: Stage was not verified
+
+- **WHEN** a stage has no exit criteria
+- **THEN** the page says that nothing was checked, not that the checks passed
+
+### Requirement: Status is understandable for everyone
+
+The portal SHALL state every status in words in addition to colour, use one colour only for what waits for a person, and work with a keyboard, with a screen reader and on narrow screens.
+
+#### Scenario: Keyboard only
+
+- **WHEN** a user decides a gate without a mouse
+- **THEN** every step is reachable, and the focus is visible
+
+#### Scenario: Narrow screen
+
+- **WHEN** a user opens a gate on a screen 360 pixels wide
+- **THEN** they can read the evidence and decide, and only the difference scrolls sideways
+
+#### Scenario: Update while reading
+
+- **WHEN** a page updates by itself
+- **THEN** the focus, the scroll position and text being written stay as they are
+
+### Requirement: The factory works without the portal
+
+The control plane SHALL run without the files of the portal, and SHALL say at the start whether it serves the portal.
+
+#### Scenario: No portal
+
+- **WHEN** the control plane starts without the files of the portal
+- **THEN** the API works as before, and no session can be started
