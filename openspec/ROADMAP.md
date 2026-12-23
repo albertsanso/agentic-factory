@@ -27,6 +27,7 @@ Phases are those of the [technical overview](../docs/requirements/initial/techni
 | [release-agents-gradually](changes/release-agents-gradually/proposal.md) | 1 | nothing |
 | [add-agent-console](changes/add-agent-console/proposal.md) | 0 | `release-agents-gradually` |
 | [add-factory-dashboard](changes/add-factory-dashboard/proposal.md) | 0 | `set-up-projects`, `plan-iterations` |
+| [detect-duplicate-intents](changes/detect-duplicate-intents/proposal.md) | 0 | nothing |
 | [edit-workflow-definitions](changes/edit-workflow-definitions/proposal.md) | 0 | `set-up-projects` |
 | [run-maintenance-campaigns](changes/run-maintenance-campaigns/proposal.md) | 0 | `set-up-projects` |
 | [sign-off-releases](changes/sign-off-releases/proposal.md) | 0 | `plan-iterations` |
