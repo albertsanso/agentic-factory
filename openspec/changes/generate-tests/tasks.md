@@ -50,7 +50,7 @@ Read the `java-ddd-toolkit` skill and the `AGENTS.md` of each module before chan
 ## 6. Final check
 
 - [x] 6.1 Run `scripts/verify.sh all RecoveryIT UpgradeIT` and `openspec validate --all --strict`, and verify that both pass, and that `UpgradeIT` covers an installation without a workflow for tests and without `test-code`.
-- [ ] 6.2 **(owner)** Request tests for one path of a real repository with real Claude, which is billed. Verify that the pull request holds only tests, that they are worth merging and that the coverage shown is right, and note the cost in the README.
+- [x] 6.2 **(owner)** Request tests for one path of a real repository with real Claude, which is billed. Verify that the pull request holds only tests, that they are worth merging and that the coverage shown is right, and note the cost in the README.
 
 ## Workflow follow-up
 
