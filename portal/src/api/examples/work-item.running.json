@@ -1,0 +1,52 @@
+{
+  "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+  "repository": "my-service",
+  "description": "Validate the IBAN checksum in the payment form\n\nReject a wrong one with a message.",
+  "status": "IN_PROGRESS",
+  "stage": "test",
+  "blockedReason": null,
+  "workflow": "simple@1.2.0",
+  "delivering": false,
+  "inReview": false,
+  "pullRequest": null,
+  "requester": "ann",
+  "receivedAt": "2026-12-15T09:10:00Z",
+  "kind": "CHANGE",
+  "reworkRounds": 0,
+  "clarifications": [],
+  "actions": [
+    "CANCEL",
+    "PAUSE"
+  ],
+  "stages": [
+    {
+      "stage": "implement",
+      "state": "DONE",
+      "approvers": []
+    },
+    {
+      "stage": "test",
+      "state": "CURRENT",
+      "approvers": []
+    },
+    {
+      "stage": "review",
+      "state": "UPCOMING",
+      "approvers": []
+    },
+    {
+      "stage": "security",
+      "state": "UPCOMING",
+      "approvers": [
+        {
+          "role": "code-owner",
+          "fromTier": 2
+        },
+        {
+          "role": "security",
+          "fromTier": 3
+        }
+      ]
+    }
+  ]
+}

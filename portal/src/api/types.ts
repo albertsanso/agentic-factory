@@ -1,0 +1,238 @@
+/**
+ * The answers of the API, written by hand. The files in ./examples have the same fields, and PortalExamplesTest of the
+ * control plane compares those with the Java records. A status is a string: a newer server may have more of them.
+ */
+
+export interface Session {
+  name: string;
+  role: string;
+  approves: string[];
+}
+
+export interface Cost {
+  usd: number;
+  /** False if a model call had no known price. */
+  complete: boolean;
+}
+
+export interface WorkItemSummary {
+  id: string;
+  repository: string;
+  title: string;
+  status: string;
+  stage: string | null;
+  blockedReason: string | null;
+  requester: string;
+  receivedAt: string;
+  tier: number | null;
+  cost: Cost | null;
+}
+
+export interface WorkItemPage {
+  items: WorkItemSummary[];
+  next: string | null;
+}
+
+export interface Clarification {
+  stage: string;
+  kind: string;
+  question: string;
+  answer: string;
+}
+
+export interface Stage {
+  stage: string;
+  state: string;
+  approvers: { role: string; fromTier: number }[];
+}
+
+export interface WorkItem {
+  id: string;
+  repository: string;
+  description: string;
+  status: string;
+  stage: string | null;
+  blockedReason: string | null;
+  workflow: string;
+  delivering: boolean;
+  inReview: boolean;
+  /** The one that is reviewed, for work of the kind REVIEW. */
+  pullRequest: { number: number; url: string } | null;
+  requester: string;
+  receivedAt: string;
+  kind: string;
+  reworkRounds: number;
+  clarifications: Clarification[];
+  actions: string[];
+  stages: Stage[];
+}
+
+export interface OpenGate {
+  id: string;
+  workItemId: string;
+  repository: string;
+  description: string;
+  stage: string;
+  tier: number;
+  missingRoles: string[];
+  waitingSince: string;
+}
+
+export interface RiskReason {
+  rule: string;
+  tier: number;
+  files: string[];
+  detail: string | null;
+}
+
+export interface GateDecision {
+  role: string;
+  approver: string;
+  decision: string;
+  comment: string | null;
+  change: string;
+  decidedAt: string;
+}
+
+export interface Evidence {
+  check: string;
+  mark: string;
+  subject: string | null;
+  agentRole: string | null;
+  detail: string | null;
+}
+
+export interface Gate {
+  id: string;
+  workItemId: string;
+  stage: string;
+  status: string;
+  tier: number;
+  requiredRoles: string[];
+  missingRoles: string[];
+  change: string;
+  openedAt: string;
+  reasons: RiskReason[];
+  evidence: Evidence[];
+  decisions: GateDecision[];
+  authors: string[];
+  decidable: { roles: string[]; reason: string | null };
+}
+
+interface UsageFigures {
+  calls: number;
+  inputTokens: number;
+  cacheWriteTokens: number;
+  cacheReadTokens: number;
+  outputTokens: number;
+  costUsd: number;
+  costComplete: boolean;
+  models: string[];
+}
+
+export interface Run extends UsageFigures {
+  runId: string;
+  stage: string;
+  agentRole: string;
+  agentVersion: string;
+  status: string;
+  attempts: number;
+}
+
+export interface Usage {
+  total: UsageFigures;
+  agents: { role: string; version: string }[];
+  runs: Run[];
+}
+
+export interface Budget {
+  workItemBudgetUsd: number;
+  runBudgetUsd: number;
+  costUsd: number;
+  costComplete: boolean;
+  leftUsd: number;
+}
+
+export interface Risk {
+  tier: number;
+  reasons: RiskReason[];
+  assessedAt: string;
+}
+
+export interface Report {
+  stage: string;
+  role: string;
+  writtenBy: string;
+  text: string;
+  findings: {
+    severity: string;
+    category: string;
+    path: string | null;
+    line: number;
+    problem: string;
+    consequence: string | null;
+  }[];
+}
+
+export interface Verification {
+  id: string;
+  stage: string;
+  status: string;
+  requestedAt: string;
+  finishedAt: string | null;
+  reason: string | null;
+  criteria: { name: string; required: string; measured: string | null; met: boolean }[];
+  findings: {
+    severity: string;
+    check: string;
+    rule: string | null;
+    path: string | null;
+    line: number;
+    problem: string;
+    consequence: string | null;
+    fingerprint: string | null;
+    acceptedBy: string | null;
+    acceptanceReason: string | null;
+  }[];
+  vulnerabilityData: string | null;
+}
+
+export interface PullRequest {
+  status: string;
+  number: number | null;
+  url: string | null;
+  branch: string;
+  commit: string | null;
+  reason: string | null;
+  mergeCommit: string | null;
+  checkedAt: string | null;
+  feedback: { kinds: string[]; at: string; summary: string; countsAsRound: boolean }[];
+}
+
+export interface Review {
+  status: string;
+  repository: string;
+  pullRequest: number;
+  pullRequestUrl: string;
+  commit: string | null;
+  reviewUrl: string | null;
+  reason: string | null;
+  findings: {
+    id: number;
+    agent: string;
+    severity: string;
+    category: string;
+    path: string | null;
+    line: number;
+    problem: string;
+    consequence: string | null;
+    state: string;
+  }[];
+}
+
+/** The change as raw bytes in any encoding, with the commit it applies to and the digest that names it. */
+export interface Change {
+  bytes: Uint8Array;
+  digest: string | null;
+  baseCommit: string | null;
+}

@@ -1,0 +1,11 @@
+{
+  "status": "FAILED",
+  "number": null,
+  "url": null,
+  "branch": "asf/7c9e6679-7425-40de-944b-e07fc1f90ae7",
+  "commit": null,
+  "reason": "GitHub refused the push",
+  "mergeCommit": null,
+  "checkedAt": null,
+  "feedback": []
+}

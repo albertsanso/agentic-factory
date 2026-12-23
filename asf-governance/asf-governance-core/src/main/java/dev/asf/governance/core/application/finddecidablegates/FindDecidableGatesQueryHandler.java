@@ -1,10 +1,10 @@
 package dev.asf.governance.core.application.finddecidablegates;
 
 import dev.asf.governance.core.GateDetails;
-import dev.asf.governance.core.domain.port.Approvers;
+import dev.asf.governance.core.GateReader;
 import dev.asf.governance.core.domain.port.GateRepository;
-import dev.asf.workmanagement.api.WorkItemApi;
 import java.util.List;
+import java.util.Optional;
 import org.albertsanso.commons.query.DomainQueryHandler;
 import org.albertsanso.commons.query.DomainQueryResponse;
 
@@ -12,21 +12,18 @@ public class FindDecidableGatesQueryHandler
         extends DomainQueryHandler<FindDecidableGatesQuery, List<GateDetails>> {
 
     private final GateRepository gates;
-    private final Approvers approvers;
-    private final WorkItemApi workItems;
+    private final GateReader reader;
 
-    public FindDecidableGatesQueryHandler(GateRepository gates, Approvers approvers, WorkItemApi workItems) {
+    public FindDecidableGatesQueryHandler(GateRepository gates, GateReader reader) {
         this.gates = gates;
-        this.approvers = approvers;
-        this.workItems = workItems;
+        this.reader = reader;
     }
 
     @Override
     public DomainQueryResponse<List<GateDetails>> handle(FindDecidableGatesQuery query) {
-        var roles = approvers.rolesOf(query.user());
         return DomainQueryResponse.sucessResponse(gates.findOpen().stream()
-                .filter(gate -> gate.canDecide(query.user(), roles))
-                .map(gate -> GateDetails.from(gate, workItems.find(gate.workItemId()).orElseThrow()))
+                .map(gate -> reader.showDecidable(gate, query.user()))
+                .flatMap(Optional::stream)
                 .toList());
     }
 }

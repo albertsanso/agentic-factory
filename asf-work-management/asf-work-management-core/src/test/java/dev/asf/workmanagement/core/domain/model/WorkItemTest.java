@@ -1116,4 +1116,66 @@ class WorkItemTest {
         resumedEarly.resume("someone");
         assertEquals(WorkItemStatus.RECEIVED, resumedEarly.status());
     }
+
+    /** In every state, an action is listed exactly when its method lets a person act. */
+    @Test
+    void theAllowedActionsAreThoseWhoseMethodsSucceed() {
+        var states = new java.util.LinkedHashMap<String, java.util.function.Supplier<WorkItem>>();
+        for (var status : WorkItemStatus.values()) {
+            states.put(
+                    status.name(),
+                    () -> existing(status, "test", status == WorkItemStatus.BLOCKED ? "Which service?" : null));
+        }
+        states.put("received, before the first stage", () -> existing(WorkItemStatus.RECEIVED, null, null));
+        states.put("blocked in delivery", () -> flagged(WorkItemStatus.BLOCKED, true, false));
+        states.put("paused in review", () -> flagged(WorkItemStatus.PAUSED, false, true));
+        states.put("blocked in review", () -> {
+            var workItem = flagged(WorkItemStatus.IN_REVIEW, false, true);
+            workItem.blockInReview(FIRST, "implement", "used up", Clarification.Kind.CHECKS, "red");
+            assertEquals(WorkItemStatus.BLOCKED, workItem.status());
+            return workItem;
+        });
+        states.put("blocked before the first stage", () -> {
+            var workItem = review();
+            workItem.block(null, "The pull request is too large");
+            return workItem;
+        });
+        var attempts = java.util.Map.<WorkItemAction, java.util.function.Consumer<WorkItem>>of(
+                WorkItemAction.ANSWER, workItem -> workItem.answer("yes", "ann"),
+                WorkItemAction.RETRY, workItem -> workItem.retry("ann"),
+                WorkItemAction.CANCEL, workItem -> workItem.cancel("ann"),
+                WorkItemAction.PAUSE, workItem -> workItem.pause("ann"),
+                WorkItemAction.RESUME, workItem -> workItem.resume("ann"));
+
+        states.forEach((name, state) -> attempts.forEach((action, attempt) -> {
+            var workItem = state.get();
+            var listed = workItem.allowedActions().contains(action);
+            try {
+                attempt.accept(workItem);
+            } catch (ActionNotAllowedException refused) {
+                assertTrue(actions(workItem).isEmpty(), name);
+            }
+            // A repeated cancel is not refused, but nobody acted either.
+            assertEquals(listed, !actions(workItem).isEmpty(), action + " when " + name);
+        }));
+    }
+
+    private static WorkItem flagged(WorkItemStatus status, boolean delivering, boolean inReview) {
+        return WorkItem.createExisting(
+                new WorkItemId(UUID.randomUUID()),
+                UUID.randomUUID(),
+                "demo",
+                "Add an endpoint",
+                status,
+                "test",
+                null,
+                FIRST,
+                null,
+                0,
+                List.of(),
+                WORKFLOW,
+                false,
+                delivering,
+                inReview);
+    }
 }

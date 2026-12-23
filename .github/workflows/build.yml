@@ -66,6 +66,19 @@ jobs:
 
       - uses: ./.github/actions/prepare-tests
 
+      # Only the portal needs Node; PortalIT installs the browser, unless the cache has it.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: matrix.part == 'portal'
+        with:
+          node-version: "22"
+
+      - name: Cache the browser of the portal tests
+        if: matrix.part == 'portal'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('asf-e2e-tests/pom.xml') }}
+
       # A change that adds dependencies downloads them from Maven Central, which limits downloads: the cache of
       # its branch is not visible to its pull request. Each attempt keeps what the earlier ones downloaded, and
       # no test runs before everything is there.

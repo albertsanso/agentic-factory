@@ -1,0 +1,453 @@
+import { useQuery } from '@tanstack/react-query';
+import { useMemo, useState } from 'react';
+import { Link, useParams } from 'react-router';
+import { ApiProblem } from '../api/client';
+import { queries } from '../api/queries';
+import type { Budget, Clarification, PullRequest, Review, Run, Stage, Usage, Verification, WorkItem } from '../api/types';
+import { Card, Loaded } from '../components/Card';
+import { Problem } from '../components/Problem';
+import { Chip, describe, Missing, Status, Tier } from '../components/Status';
+import { firstLine, reveal } from '../components/text';
+import ui from '../components/ui.module.css';
+import { OutsideLink, Untrusted, Words } from '../components/Untrusted';
+import { Moment, Money, plural, usd } from '../components/values';
+import { Changes, DownloadChange, readChange } from '../diff/Changes';
+import { PageHeader } from '../shell/Page';
+import { mayAct, useSession } from '../shell/session';
+import { Actions, Blocked, useAction } from './Actions';
+import { Gates, RiskReasons } from './Gates';
+import { isOutdated, latestOfEachStage, Reports, ReviewFindings, Verifications } from './Results';
+import styles from './WorkItem.module.css';
+
+export function WorkItemPage() {
+  const id = useParams().id ?? '';
+  const workItem = useQuery(queries.workItem(id));
+  if (workItem.data !== undefined) {
+    // Keyed, so that nothing that was typed or opened goes over to another work item.
+    return <Details key={id} workItem={workItem.data} />;
+  }
+  const unknown = workItem.error instanceof ApiProblem && [400, 404].includes(workItem.error.status);
+  return (
+    <>
+      <PageHeader title={unknown ? 'There is no such work item' : 'Work item'} />
+      {unknown ? (
+        <p>
+          Go to the <Link to="/work-items">work items</Link>.
+        </p>
+      ) : workItem.error === null ? (
+        <p role="status">Loading…</p>
+      ) : (
+        <Problem error={workItem.error} />
+      )}
+    </>
+  );
+}
+
+function Details({ workItem }: { workItem: WorkItem }) {
+  const allowed = mayAct(useSession());
+  const action = useAction(workItem);
+  const usage = useQuery(queries.usage(workItem.id));
+  const budget = useQuery(queries.budget(workItem.id));
+  const reports = useQuery(queries.reports(workItem.id));
+  const verifications = useQuery(queries.verifications(workItem.id));
+  const gates = useQuery(queries.gates(workItem.id));
+  const risk = useQuery(queries.risk(workItem.id));
+  const isReview = workItem.kind === 'REVIEW';
+  const pullRequest = useQuery({ ...queries.pullRequest(workItem.id), enabled: !isReview });
+  const review = useQuery({ ...queries.review(workItem.id), enabled: isReview });
+  const title = firstLine(workItem.description);
+  const blocked = workItem.status === 'BLOCKED';
+  const change = latestChange(usage.data);
+
+  return (
+    <>
+      <PageHeader
+        title={reveal(title)}
+        name={<Untrusted text={title} />}
+        above={
+          <>
+            <Link to="/work-items">Work items</Link> / {workItem.repository} /{' '}
+            <span className={ui.code}>{workItem.id}</span>
+          </>
+        }
+        below={
+          <div className={ui.chips}>
+            <Status kind="workItem" value={workItem.status} />
+            <Status kind="kind" value={workItem.kind} />
+            {risk.data !== undefined && <Tier tier={risk.data?.tier} />}
+            <Chip>{workItem.workflow}</Chip>
+          </div>
+        }
+      >
+        <Actions workItem={workItem} allowed={allowed} action={action} />
+      </PageHeader>
+      <Problem error={action.problem} />
+      {blocked && (
+        <Blocked
+          workItem={workItem}
+          allowed={allowed}
+          action={action}
+          budget={budget.data}
+          verifications={verifications.data ?? []}
+        />
+      )}
+      <Stages stages={workItem.stages} rounds={workItem.reworkRounds} status={workItem.status} />
+      {workItem.status === 'CANCELLED' && workItem.blockedReason !== null && (
+        <p className={ui.notice}>
+          <Untrusted text={workItem.blockedReason} />
+        </p>
+      )}
+      <div className={ui.columns}>
+        <div className={ui.main}>
+          <Card title="What was asked for">
+            <Words text={workItem.description} />
+            <p className={ui.muted}>
+              By {workItem.requester}, <Moment at={workItem.receivedAt} />
+            </p>
+          </Card>
+          {workItem.clarifications.length > 0 && <Clarifications clarifications={workItem.clarifications} />}
+          <Card title="Runs">
+            <Loaded query={usage}>{(data) => <Runs usage={data} />}</Loaded>
+          </Card>
+          {isReview && (
+            <Card title="Findings of the review">
+              <Loaded query={review}>
+                {(data) => (data === null ? <Missing why="No review yet." /> : <ReviewFindings review={data} />)}
+              </Loaded>
+            </Card>
+          )}
+          <Card title="Reports of the agents">
+            <Loaded query={reports}>{(data) => <Reports reports={data} stages={workItem.stages} />}</Loaded>
+          </Card>
+          <Card title="Checks of the factory">
+            <Loaded query={verifications}>{(data) => <Verifications verifications={data} stages={workItem.stages} />}</Loaded>
+          </Card>
+          {!isReview && (
+            <Card title="Change">
+              {change === null ? (
+                <Missing why="There is no change yet." />
+              ) : (
+                <TheChange workItemId={workItem.id} about={change} />
+              )}
+            </Card>
+          )}
+        </div>
+        <div className={ui.side}>
+          <Card title="Approvals">
+            <Loaded query={gates}>{(data) => <Gates gates={data} />}</Loaded>
+          </Card>
+          <Card title="From the intent to the result">
+            {isReview ? (
+              <Loaded query={review}>{(data) => <ReviewChain workItem={workItem} review={data} />}</Loaded>
+            ) : (
+              <Loaded query={pullRequest}>
+                {(data) => (
+                  <Chain
+                    workItem={workItem}
+                    pullRequest={data}
+                    hasChange={change !== null}
+                    verifications={verifications.data ?? []}
+                  />
+                )}
+              </Loaded>
+            )}
+          </Card>
+          <Card title="Budget">
+            <Loaded query={budget}>{(data) => <BudgetBar budget={data} />}</Loaded>
+          </Card>
+          <Card title="Risk">
+            <Loaded query={risk}>
+              {(data) =>
+                data === null ? (
+                  <Missing why="Not assessed yet: that needs a change." />
+                ) : (
+                  <div className={ui.stack}>
+                    <div>
+                      <Tier tier={data.tier} />
+                    </div>
+                    <RiskReasons reasons={data.reasons} />
+                  </div>
+                )
+              }
+            </Loaded>
+          </Card>
+        </div>
+      </div>
+    </>
+  );
+}
+
+const STAGE_WORDS: Record<string, string> = { DONE: 'done', CURRENT: 'current', UPCOMING: 'upcoming' };
+
+function Stages({ stages, rounds, status }: { stages: Stage[]; rounds: number; status: string }) {
+  if (stages.length === 0) {
+    return <Missing why="The stages are not known: the version of the workflow is missing." />;
+  }
+  return (
+    <section aria-label="Stages" className={styles.stages}>
+      <ol>
+        {stages.map((stage) => (
+          <li
+            key={stage.stage}
+            className={styles[stage.state.toLowerCase()]}
+            aria-current={stage.state === 'CURRENT' ? 'step' : undefined}
+          >
+            <span aria-hidden="true" className={styles.dot} />
+            <span>
+              {stage.stage}{' '}
+              <span className={styles.state}>
+                {STAGE_WORDS[stage.state] ?? stage.state}
+                {stage.state === 'CURRENT' && `, ${describe('workItem', status).words.toLowerCase()}`}
+              </span>
+              {stage.approvers.length > 0 && (
+                <span className={styles.gate}>
+                  then approval by{' '}
+                  {stage.approvers.map(({ role, fromTier }) => `${role} from tier ${String(fromTier)}`).join(', ')}
+                </span>
+              )}
+            </span>
+          </li>
+        ))}
+      </ol>
+      {rounds > 0 && (
+        <p className={ui.muted}>
+          Sent back {plural(rounds, 'time')} for rework since the start or since a person last stepped in.
+        </p>
+      )}
+    </section>
+  );
+}
+
+const SAID: Record<string, string> = {
+  ANSWER: 'Answer',
+  REQUESTED_CHANGE: 'Changes requested at the approval',
+  REVIEW: 'Changes requested on the pull request',
+  CHECKS: 'Failed checks of the pull request',
+  CONFLICT: 'Conflicts with the base branch',
+};
+
+function Clarifications({ clarifications }: { clarifications: Clarification[] }) {
+  return (
+    <Card title="Questions and answers">
+      <ul className={ui.list}>
+        {clarifications.map((clarification, index) => (
+          <li key={index} className={ui.stack}>
+            <div className={ui.muted}>At the stage {clarification.stage}</div>
+            {clarification.question !== '' && <Words text={clarification.question} />}
+            <strong>{SAID[clarification.kind] ?? clarification.kind}</strong>
+            <Words text={clarification.answer} />
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
+function Runs({ usage }: { usage: Usage }) {
+  if (usage.runs.length === 0) {
+    return <Missing why="No agent has started yet." />;
+  }
+  return (
+    <>
+      <ul className={ui.list}>
+        {usage.runs.map((run) => (
+          <li key={run.runId} className={ui.row}>
+            <span>
+              <strong>{run.stage}</strong>{' '}
+              <span className={ui.muted}>
+                {run.agentRole} {run.agentVersion}
+                {run.attempts > 1 && ` · ${plural(run.attempts, 'attempt')}`}
+              </span>
+              <br />
+              <span className={ui.code}>{run.runId}</span>
+            </span>
+            <span className={ui.chips}>
+              <Status kind="run" value={run.status} />
+              <Money cost={costOf(run)} none="No model call yet" />
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p className={ui.muted}>
+        In all <Money cost={costOf(usage.total)} none="no model call yet" />
+      </p>
+    </>
+  );
+}
+
+function costOf(figures: Pick<Run, 'calls' | 'costUsd' | 'costComplete'>) {
+  return figures.calls === 0 ? null : { usd: figures.costUsd, complete: figures.costComplete };
+}
+
+function BudgetBar({ budget }: { budget: Budget }) {
+  return (
+    <div className={ui.stack}>
+      <div className={ui.row}>
+        <span>Spent</span>
+        <strong>
+          <Money cost={{ usd: budget.costUsd, complete: budget.costComplete }} none="" /> of{' '}
+          {usd(budget.workItemBudgetUsd)}
+        </strong>
+      </div>
+      <progress
+        className={styles.bar}
+        aria-label="Spent part of the budget"
+        max={budget.workItemBudgetUsd}
+        value={Math.min(budget.costUsd, budget.workItemBudgetUsd)}
+      />
+      <span className={ui.muted}>Each run may cost up to {usd(budget.runBudgetUsd)}.</span>
+    </div>
+  );
+}
+
+/** The last run that left a change, which names it: the change is loaded again only when there is another one. */
+function latestChange(usage: Usage | undefined): string | null {
+  return (
+    usage?.runs.filter((run) => ['SUCCEEDED', 'DEFECTS_FOUND'].includes(run.status)).at(-1)?.runId ?? null
+  );
+}
+
+function TheChange({ workItemId, about }: { workItemId: string; about: string }) {
+  const [shown, setShown] = useState(false);
+  const change = useQuery(queries.change(workItemId, shown ? about : null));
+  const read = useMemo(() => (change.data === undefined ? null : readChange(change.data)), [change.data]);
+  return (
+    <div className={ui.stack}>
+      <div className={ui.actions}>
+        {!shown && (
+          <button
+            type="button"
+            className={ui.button}
+            onClick={() => {
+              setShown(true);
+            }}
+          >
+            Show the change
+          </button>
+        )}
+        <DownloadChange workItemId={workItemId} />
+      </div>
+      {shown && change.data === undefined && change.error === null && <p role="status">Loading…</p>}
+      <Problem error={change.data === undefined ? change.error : null} />
+      {read?.problem != null && <p role="alert">The change cannot be shown. {read.problem} Download it instead.</p>}
+      {read?.files != null && <Changes key={about} files={read.files} />}
+    </div>
+  );
+}
+
+function Step({ children, outstanding = false }: { children: React.ReactNode; outstanding?: boolean }) {
+  return <li className={outstanding ? styles.outstanding : undefined}>{children}</li>;
+}
+
+function Chain({
+  workItem,
+  pullRequest,
+  hasChange,
+  verifications,
+}: {
+  workItem: WorkItem;
+  pullRequest: PullRequest | null;
+  hasChange: boolean;
+  verifications: Verification[];
+}) {
+  const latest = latestOfEachStage(verifications).filter(({ stage }) => !isOutdated(workItem.stages, stage));
+  const passed = latest.filter((verification) => verification.status === 'PASSED').length;
+  return (
+    <ol className={styles.chain}>
+      <Step>
+        <strong>Intent</strong> of {workItem.requester}
+      </Step>
+      {hasChange ? (
+        <Step>
+          <strong>Change</strong> · <DownloadChange workItemId={workItem.id} />
+        </Step>
+      ) : (
+        <Step outstanding={workItem.status !== 'DONE' && workItem.status !== 'CANCELLED'}>
+          <Missing why="No change yet" />
+        </Step>
+      )}
+      {hasChange && (
+        <Step>
+          <strong>Checks</strong> ·{' '}
+          {latest.length === 0 ? (
+            <Missing why="nothing was checked" />
+          ) : (
+            `${String(passed)} of ${plural(latest.length, 'checked stage')} passed`
+          )}
+        </Step>
+      )}
+      {pullRequest !== null && <PullRequestLinks pullRequest={pullRequest} ended={workItem.status === 'CANCELLED'} />}
+    </ol>
+  );
+}
+
+function PullRequestLinks({ pullRequest, ended }: { pullRequest: PullRequest; ended: boolean }) {
+  const merged = pullRequest.status === 'MERGED';
+  return (
+    <>
+      <Step>
+        {pullRequest.url !== null && pullRequest.number !== null ? (
+          <OutsideLink url={pullRequest.url}>Pull request #{pullRequest.number}</OutsideLink>
+        ) : (
+          <strong>Pull request</strong>
+        )}{' '}
+        <Status kind="pullRequest" value={pullRequest.status} />
+        {pullRequest.reason !== null && (
+          <div>
+            <Untrusted text={pullRequest.reason} />
+          </div>
+        )}
+      </Step>
+      {merged && (
+        <Step>
+          <strong>Merged</strong>
+          {pullRequest.mergeCommit !== null && (
+            <>
+              {' '}
+              as <span className={ui.code}>{pullRequest.mergeCommit}</span>
+            </>
+          )}
+        </Step>
+      )}
+      {!merged && !ended && !['CLOSED', 'EMPTY', 'WITHDRAWN'].includes(pullRequest.status) && (
+        <Step outstanding>Merge outstanding: people merge it, not the factory</Step>
+      )}
+    </>
+  );
+}
+
+function ReviewChain({ workItem, review }: { workItem: WorkItem; review: Review | null }) {
+  return (
+    <ol className={styles.chain}>
+      <Step>
+        <strong>Request</strong> of {workItem.requester}
+      </Step>
+      {workItem.pullRequest !== null && (
+        <Step>
+          <OutsideLink url={workItem.pullRequest.url}>Pull request #{workItem.pullRequest.number}</OutsideLink>
+          {review?.commit != null && (
+            <>
+              {' '}
+              at <span className={ui.code}>{review.commit}</span>
+            </>
+          )}
+        </Step>
+      )}
+      {review !== null &&
+        (review.reviewUrl !== null ? (
+          <Step>
+            <OutsideLink url={review.reviewUrl}>Review</OutsideLink> <Status kind="review" value={review.status} />
+          </Step>
+        ) : (
+          <Step outstanding={workItem.status !== 'CANCELLED'}>
+            Review <Status kind="review" value={review.status} />
+            {review.reason !== null && (
+              <div>
+                <Untrusted text={review.reason} />
+              </div>
+            )}
+          </Step>
+        ))}
+    </ol>
+  );
+}

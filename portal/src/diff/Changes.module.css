@@ -1,0 +1,21 @@
+.files { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.file { border: 1px solid var(--line); border-radius: 8px; min-width: 0; }
+.head { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; justify-content: space-between; padding: 8px 12px; background: #f8fafc; border-radius: 8px; }
+.toggle { border: 0; background: none; padding: 4px 0; text-align: left; cursor: pointer; color: var(--ink); font: inherit; min-width: 0; }
+.path { font-family: var(--mono); font-size: 13px; font-weight: 500; overflow-wrap: anywhere; }
+.added { color: #166534; font-weight: 600; }
+.removed { color: #991b1b; font-weight: 600; }
+.warning { margin: 0; padding: 8px 12px; background: #fee2e2; color: #991b1b; font-weight: 600; font-size: 13px; }
+
+.scroll { overflow-x: auto; }
+.diff { --diff-font-family: var(--mono); font-size: 12px; table-layout: auto; min-width: 100%; }
+.scroll :global(.diff-code) { white-space: pre; word-break: normal; }
+.scroll :global(.diff-gutter) { cursor: default; min-width: 6ch; color: var(--muted); }
+/* The colour is not all that tells added from removed lines. */
+.scroll :global(td.diff-code-insert)::before { content: '+ '; }
+.scroll :global(td.diff-code-delete)::before { content: '− '; }
+.scroll :global(td.diff-code-normal)::before { content: '  '; }
+.scroll :global(tbody.diff-hunk + tbody.diff-hunk > tr:first-child > td) { border-top: 1px dashed #94a3b8; }
+
+.file > div:not(.head) > p,
+.file > div:not(.head) > button { margin: 8px 12px; }

@@ -138,6 +138,13 @@ class RecordModelCallCommandHandlerTest {
     private class Calls implements ModelCallRepository {
 
         @Override
+        public java.util.Map<dev.asf.platform.kernel.WorkItemId, dev.asf.agentexecution.core.domain.model.Cost>
+                costOfWorkItems(java.util.Collection<dev.asf.platform.kernel.WorkItemId> workItemIds) {
+            throw new UnsupportedOperationException();
+        }
+
+
+        @Override
         public Cost costOfRun(RunId runId) {
             throw new UnsupportedOperationException();
         }

@@ -48,6 +48,15 @@ RUN printf '#!/bin/sh\nexec java -jar /opt/asf/scanner.jar "$@"\n' > /usr/local/
 ENV LANG=C.UTF-8
 USER 1000
 
+# The web portal, built from its lock file without running a script of any package. The host needs no Node. The base
+# image is pinned by digest too: node:22-slim.
+FROM docker.io/library/node@sha256:3f85f6ebae3420802287ac84c5d8f12390b5b594d1348c23940151ea59a2e3e6 AS portal
+WORKDIR /portal
+COPY portal/package.json portal/package-lock.json portal/.npmrc ./
+RUN npm ci --ignore-scripts --no-audit --no-fund
+COPY portal/ ./
+RUN npm run build
+
 FROM jre AS process
 
 # Packages that only some processes need: the execution process needs Git, tar and the container command line.
@@ -69,3 +78,8 @@ USER 10001
 # Listen on all addresses of the container: the networks of the deployment keep the processes apart.
 ENV ASF_BIND_ADDRESS=0.0.0.0
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]
+
+# Only the control plane serves the portal, and only its image holds the files.
+FROM process AS control-plane
+COPY --from=portal /portal/dist /app/portal
+ENV ASF_PORTAL_DIR=/app/portal

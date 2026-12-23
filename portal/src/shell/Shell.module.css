@@ -1,0 +1,38 @@
+.shell { display: flex; flex-wrap: wrap; min-height: 100vh; }
+.side { flex: 1 1 232px; padding: 20px 14px; background: #fff; border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 20px; }
+.content { flex: 999 1 560px; min-width: 0; padding: 28px 32px; display: flex; flex-direction: column; gap: 24px; }
+.content:focus { outline: none; }
+/* The place for "out of date" is always there for screen readers, and takes no room while it is empty. */
+.content > div[role='status']:empty { margin-bottom: -24px; }
+
+.skip { position: absolute; left: 8px; top: -60px; background: #fff; padding: 10px 14px; border-radius: 8px; z-index: 1; }
+.skip:focus { top: 8px; }
+
+.logo { display: flex; align-items: center; gap: 10px; padding: 4px 8px; }
+.name { font-weight: 700; font-size: 15px; overflow-wrap: anywhere; }
+.sub { font-size: 12px; color: var(--muted); }
+
+.nav { display: flex; flex-direction: column; gap: 2px; }
+.nav a { display: block; padding: 9px 12px; border-radius: 8px; color: #334155; text-decoration: none; font-weight: 500; }
+.nav a:hover { background: #eef2f7; color: var(--ink); }
+.nav a[aria-current='page'] { background: #e8eeff; color: var(--accent); font-weight: 600; }
+.badge { display: inline-block; margin-left: 8px; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; background: #fef3c7; color: #92400e; }
+
+.account { margin-top: auto; padding: 12px 8px 0; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
+
+.stale { margin: 0; padding: 10px 14px; border: 1px solid #94a3b8; background: #f1f5f9; border-radius: 8px; }
+
+.login { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 16px; }
+.login > div { width: min(380px, 100%); }
+.loginTitle { font-size: 22px; margin: 20px 0 16px; }
+
+@media (min-width: 801px) {
+  .side { position: sticky; top: 0; height: 100vh; overflow-y: auto; }
+}
+
+@media (max-width: 800px) {
+  .side { flex-basis: 100%; border-right: 0; border-bottom: 1px solid var(--line); gap: 12px; padding: 12px; }
+  .nav { flex-direction: row; flex-wrap: wrap; }
+  .account { margin-top: 0; flex-direction: row; justify-content: space-between; align-items: center; flex-wrap: wrap; }
+  .content { flex-basis: 100%; padding: 16px 12px; }
+}

@@ -1,5 +1,6 @@
 package dev.asf.controlplane;
 
+import dev.asf.platform.portal.PortalConfiguration;
 import dev.asf.platform.security.Exposure;
 import dev.asf.platform.security.ServiceName;
 import dev.asf.platform.web.AccessRules;
@@ -21,7 +22,7 @@ import org.springframework.http.HttpMethod;
 
 /** Who may call the control plane: the three processes that need it, and the users of the public API. */
 @Configuration(proxyBeanMethods = false)
-@Import(TokenSecurity.class)
+@Import({TokenSecurity.class, PortalConfiguration.class})
 class SecurityConfiguration {
 
     /** Also says who may decide gates. */
@@ -71,12 +72,19 @@ class SecurityConfiguration {
                 .requestMatchers(HttpMethod.POST, "/runs/*/attempts/*/context-pack").hasAuthority(toolGateway)
                 .requestMatchers(HttpMethod.PUT, "/runs/*/model-calls/*").hasAuthority(llmGateway)
                 .requestMatchers(HttpMethod.POST, "/runs/*/budget-checks").hasAuthority(llmGateway)
+                // The portal: its files say nothing about the factory, and /session checks the token by itself.
+                .requestMatchers(HttpMethod.GET, "/", "/portal", "/portal/**").permitAll()
+                .requestMatchers(HttpMethod.HEAD, "/", "/portal", "/portal/**").permitAll()
+                .requestMatchers(HttpMethod.POST, "/session").permitAll()
+                .requestMatchers(HttpMethod.DELETE, "/session").permitAll()
+                .requestMatchers(HttpMethod.GET, "/session").hasAnyAuthority(requester, operator, auditor)
                 // The public API.
                 .requestMatchers(HttpMethod.POST, "/intents", "/pull-request-reviews", "/test-generations")
                 .hasAnyAuthority(requester, operator)
                 .requestMatchers(
                         HttpMethod.GET,
                         "/repositories",
+                        "/work-items",
                         "/work-items/*",
                         "/work-items/*/changes",
                         "/work-items/*/reports",

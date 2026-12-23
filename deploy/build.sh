@@ -12,6 +12,12 @@ if [ "${1:-}" = --package ]; then
     ./mvnw -B -ntp package -DskipTests
 fi
 
+# The sources of the portal, without what an earlier build on this machine left there.
+copy_portal() {
+    mkdir -p "$1"
+    tar -C portal --exclude ./node_modules --exclude ./dist -cf - . | tar -C "$1" -xf -
+}
+
 build() {
     name=$1
     module=$2
@@ -26,7 +32,14 @@ build() {
     rm -rf "$context"
     mkdir -p "$context"
     cp "$jar" "$context/app.jar"
-    "$tool" build --file deploy/Containerfile --build-arg "EXTRA_PACKAGES=$extra" --tag "asf/$name:$tag" "$context"
+    target=process
+    if [ "$name" = control-plane ]; then
+        # Its image also holds the web portal, which is built in a container of its own.
+        target=control-plane
+        copy_portal "$context/portal"
+    fi
+    "$tool" build --file deploy/Containerfile --target "$target" --build-arg "EXTRA_PACKAGES=$extra" \
+        --tag "asf/$name:$tag" "$context"
     rm -rf "$context"
 }
 

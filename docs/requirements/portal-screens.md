@@ -21,18 +21,18 @@ A screen belongs to the change that delivers its content, if that change comes n
 | 08 Agents and evaluations | `add-agent-console` (new) | `add-agent-registry`, `evaluate-agents`, `release-agents-gradually` (canary), `meter-model-usage` |
 | Release stage, sign-off and audit pack (02, 03, 05, 07) | `sign-off-releases` (new) | `deliver-pull-requests`, `record-audit-trail`, `plan-iterations` |
 
-The work item screen fills up as other changes arrive. Until then the portal says that the data is missing:
+The work item screen fills up as other changes arrive. Until then the portal leaves out parts whose change has not arrived, and says that data is missing where a work item could have it:
 
 | Part | Change |
 | --- | --- |
-| Position in the workflow, blocked reason, runs | Exists today, without a list of work items or runs in the API |
-| Pause and resume, answer, retry and cancel | Exists today in the API |
-| Gates, risk tier | `add-risk-gates` |
+| Position in the workflow, blocked reason, runs | Exists today in the portal and the API, with a list of work items; a list of runs over all work comes with `trace-agent-runs` |
+| Pause and resume, answer, retry and cancel | Exists today in the portal and the API |
+| Gates, risk tier | Exists today in the portal and the API, from `add-risk-gates` |
 | Specification and acceptance criteria | `specify-intents` |
 | Tasks | `run-tasks-in-parallel` |
-| Cost and budget | `meter-model-usage`, `add-run-budgets` |
-| Pull request: number, link and status | Exists today in the API (`GET /work-items/{id}/pull-request`), from `deliver-pull-requests` |
-| CI, reviews and merge of the pull request | Exists today in the API (`GET /work-items/{id}/pull-request`: status, head, merge commit, last check and the feedback returned), from `follow-pull-requests` |
+| Cost and budget | Exists today in the portal and the API, from `meter-model-usage` and `add-run-budgets`; changing a budget needs the API |
+| Pull request: number, link and status | Exists today in the portal and the API (`GET /work-items/{id}/pull-request`), from `deliver-pull-requests` |
+| CI, reviews and merge of the pull request | Exists today in the portal and the API (`GET /work-items/{id}/pull-request`: status, head, merge commit, last check and the feedback returned), from `follow-pull-requests` |
 | Requirement and iteration | `plan-iterations` |
 | Deployment | `sign-off-releases` |
 | Check after the deployment | `respond-to-incidents` |
@@ -51,6 +51,7 @@ The specs follow the third column. Rows marked **open** are also open questions 
 | 03, 08, overview | Workflows and agents are configuration that is reviewed like code; the screens publish with a button | Decided: the portal publishes directly. Agent versions still need an evaluation before they get work, or a recorded reason if their role has no suite |
 | 01, 05, 07 | WI-2391 has waited three hours for its merge approval while it is still being verified and a test run is in progress | A gate opens only when its stage is reached |
 | 04, 05, 07 | WI-2391 and WI-2394 are being worked on, although iteration 14 is not approved and REQ-124 is still in the backlog | Work starts when its iteration does, if the template requires iterations |
+| 07 | Gates are filtered by kind and some are signed; today every gate approves a change, and nothing is signed | Decided: no filter by kind until there is a second one (`specify-intents`), and no mention of signatures until `sign-off-releases` |
 | 01, 07 | 7 is both the number of all waiting gates and of those assigned to the user | Two different numbers |
 | 07 | The merge can be approved while an acceptance criterion has pending tests | Allowed and shown as evidence; the release waits |
 | 06 | 10 steps are listed, but 34 tool calls and 19 model calls are counted | All steps are listed |
@@ -61,7 +62,7 @@ The specs follow the third column. Rows marked **open** are also open questions 
 | --- | --- |
 | Blocked work: not among the stages, no reason, no way to answer or retry. It is the most common case that needs a person today | The API answers and retries; showing it is `add-web-portal` and `add-factory-dashboard` |
 | A form for intents | `add-web-portal` |
-| Signing in, and what a user without rights sees | `authenticate-services`, `add-web-portal` |
+| Signing in, and what a user without rights sees | `add-web-portal`: a login screen that takes the API token. An identity provider has no change yet |
 | The overview pages behind Projects, Workflows, Iterations, Work items and Agent runs: the menu leads to single examples | Work items: `add-web-portal`. The others belong to the change of their screen, and have no requirement yet |
 | Steps 1 and 3 to 5 of the project setup | `set-up-projects`, without a design |
 | Review and closing of an iteration: only the finished report is shown | `plan-iterations`, without a design |

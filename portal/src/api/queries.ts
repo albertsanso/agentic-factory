@@ -1,0 +1,161 @@
+import {
+  type Query,
+  QueryClient,
+  queryOptions,
+  skipToken,
+  useMutation,
+  useQueryClient,
+} from '@tanstack/react-query';
+import { useRef } from 'react';
+import { ApiProblem, get, getChange, getIfAny, post } from './client';
+import type {
+  Budget,
+  Gate,
+  OpenGate,
+  PullRequest,
+  Report,
+  Review,
+  Risk,
+  Session,
+  Usage,
+  Verification,
+  WorkItem,
+  WorkItemPage,
+} from './types';
+
+/** How often an open page asks again. Nothing else sets a pace. */
+export const POLL_MILLIS = 5_000;
+export const MAX_POLL_MILLIS = 60_000;
+
+/**
+ * While the factory does not answer, the wait grows with the time since its last answer, up to a minute. A refusal
+ * that asking again does not change is not repeated.
+ */
+export function pollInterval(query: Pick<Query, 'state'>, now = Date.now()): number | false {
+  const { error, dataUpdatedAt } = query.state;
+  if (error instanceof ApiProblem && [401, 403, 404].includes(error.status)) {
+    return false;
+  }
+  if (error === null) {
+    return POLL_MILLIS;
+  }
+  const since = dataUpdatedAt === 0 ? 0 : now - dataUpdatedAt;
+  return Math.min(MAX_POLL_MILLIS, Math.max(POLL_MILLIS, since));
+}
+
+export function createQueryClient(): QueryClient {
+  return new QueryClient({
+    defaultOptions: {
+      queries: {
+        // The next poll is the next try. A browser that thinks it is offline still reaches a factory on this machine.
+        retry: false,
+        networkMode: 'always',
+        refetchInterval: (query) => pollInterval(query),
+        refetchIntervalInBackground: false,
+        refetchOnWindowFocus: 'always',
+        staleTime: 0,
+      },
+      mutations: { retry: false, networkMode: 'always' },
+    },
+  });
+}
+
+const id = encodeURIComponent;
+
+export const queries = {
+  session: queryOptions({
+    queryKey: ['session'],
+    queryFn: () => get<Session>('/session'),
+    refetchInterval: false,
+    staleTime: Infinity,
+  }),
+  repositories: queryOptions({
+    queryKey: ['repositories'],
+    queryFn: () => get<string[]>('/repositories'),
+    refetchInterval: false,
+    staleTime: 60_000,
+  }),
+  workItems: (search: string) =>
+    queryOptions({
+      queryKey: ['work-items', search],
+      queryFn: () => get<WorkItemPage>(`/work-items${search}`),
+    }),
+  workItem: (workItem: string) =>
+    queryOptions({
+      queryKey: ['work-item', workItem],
+      queryFn: () => get<WorkItem>(`/work-items/${id(workItem)}`),
+    }),
+  usage: (workItem: string) => part<Usage>(workItem, 'usage'),
+  budget: (workItem: string) => part<Budget>(workItem, 'budget'),
+  reports: (workItem: string) => part<Report[]>(workItem, 'reports'),
+  verifications: (workItem: string) => part<Verification[]>(workItem, 'verifications'),
+  gates: (workItem: string) => part<Gate[]>(workItem, 'gates'),
+  risk: (workItem: string) => optionalPart<Risk>(workItem, 'risk'),
+  pullRequest: (workItem: string) => optionalPart<PullRequest>(workItem, 'pull-request'),
+  review: (workItem: string) => optionalPart<Review>(workItem, 'review'),
+  openGates: queryOptions({
+    queryKey: ['gates'],
+    queryFn: () => get<OpenGate[]>('/gates'),
+  }),
+  gate: (gate: string) =>
+    queryOptions({
+      queryKey: ['gate', gate],
+      queryFn: () => get<Gate>(`/gates/${id(gate)}`),
+    }),
+  /**
+   * The only large answer: it is not polled, and asked for again only when {@code about} differs, the run or gate
+   * that the change belongs to. Null waits.
+   */
+  change: (workItem: string, about: string | null) =>
+    queryOptions({
+      queryKey: ['change', workItem, about],
+      queryFn: about === null ? skipToken : () => getChange(workItem),
+      refetchInterval: false,
+      refetchOnWindowFocus: false,
+      staleTime: Infinity,
+      gcTime: 0,
+      structuralSharing: false,
+    }),
+};
+
+function part<T>(workItem: string, name: string) {
+  return queryOptions({
+    queryKey: ['work-item', workItem, name],
+    queryFn: () => get<T>(`/work-items/${id(workItem)}/${name}`),
+  });
+}
+
+function optionalPart<T>(workItem: string, name: string) {
+  return queryOptions({
+    queryKey: ['work-item', workItem, name],
+    queryFn: () => getIfAny<T>(`/work-items/${id(workItem)}/${name}`),
+  });
+}
+
+/**
+ * Sends something to the API once, however often the button is pressed meanwhile, and then asks again for everything
+ * that is shown: whether it was accepted or refused, the state may differ now.
+ */
+export function useSend<Input, Output>(path: (input: Input) => string, body: (input: Input) => unknown) {
+  const client = useQueryClient();
+  const sending = useRef(false);
+  const mutation = useMutation({
+    mutationFn: (input: Input) => post<Output>(path(input), body(input)),
+    onSettled: () => {
+      sending.current = false;
+      void client.invalidateQueries({ predicate: (query) => query.queryKey[0] !== 'change' });
+    },
+  });
+  return {
+    pending: mutation.isPending,
+    problem: mutation.error,
+    forget: mutation.reset,
+    send(input: Input, onAccepted?: (output: Output) => void) {
+      if (sending.current) {
+        return;
+      }
+      sending.current = true;
+      mutation.mutate(input, onAccepted === undefined ? {} : { onSuccess: onAccepted });
+    },
+  };
+}

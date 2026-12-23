@@ -1,0 +1,59 @@
+{
+  "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+  "repository": "my-service",
+  "description": "Validate the IBAN checksum in the payment form\n\nReject a wrong one with a message.",
+  "status": "IN_REVIEW",
+  "stage": "security",
+  "blockedReason": null,
+  "workflow": "simple@1.2.0",
+  "delivering": false,
+  "inReview": true,
+  "pullRequest": null,
+  "requester": "ann",
+  "receivedAt": "2026-12-15T09:10:00Z",
+  "kind": "CHANGE",
+  "reworkRounds": 0,
+  "clarifications": [
+    {
+      "stage": "implement",
+      "kind": "ANSWER",
+      "question": "Stage 'implement' failed: Which country codes are allowed?",
+      "answer": "All of SEPA"
+    }
+  ],
+  "actions": [
+    "CANCEL",
+    "PAUSE"
+  ],
+  "stages": [
+    {
+      "stage": "implement",
+      "state": "DONE",
+      "approvers": []
+    },
+    {
+      "stage": "test",
+      "state": "DONE",
+      "approvers": []
+    },
+    {
+      "stage": "review",
+      "state": "DONE",
+      "approvers": []
+    },
+    {
+      "stage": "security",
+      "state": "DONE",
+      "approvers": [
+        {
+          "role": "code-owner",
+          "fromTier": 2
+        },
+        {
+          "role": "security",
+          "fromTier": 3
+        }
+      ]
+    }
+  ]
+}

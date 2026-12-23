@@ -64,6 +64,18 @@ class TokenSecurityTest {
     }
 
     @Test
+    void aCookieIsNoCredentialUnlessTheProcessSaysSo() {
+        var status = RestClient.create("http://127.0.0.1:" + port)
+                .get()
+                .uri("/things/1")
+                .header("Cookie", "asf_session=reader")
+                .header("X-Asf-Portal", "1")
+                .exchange((_, response) -> response.getStatusCode().value());
+
+        assertThat(status).isEqualTo(401);
+    }
+
+    @Test
     void answersACallerWithoutTheRightWith403() {
         var reply = call(HttpMethod.POST, "/things", "reader", "{\"name\":\"a\"}");
 

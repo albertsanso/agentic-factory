@@ -18,6 +18,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PullRequestDescriptionTest {
 
+    private static final FactoryAddress NOWHERE = new FactoryAddress(null, false);
+
     private static final WorkItemId ID = new WorkItemId(new UUID(0, 9));
 
     private static GateRecord gates() {
@@ -49,7 +51,7 @@ class PullRequestDescriptionTest {
     @Test
     void theSectionsComeInTheOrderOfTheDesign() {
         var body = PullRequestDescription.body(
-                "Add an endpoint", gates(), List.of(report("coder", "Changed it"), report("tester", "Passed")), List.of(), ID, null);
+                "Add an endpoint", gates(), List.of(report("coder", "Changed it"), report("tester", "Passed")), List.of(), ID, NOWHERE);
 
         var order = List.of(
                 body.indexOf("## Intent"),
@@ -73,7 +75,7 @@ class PullRequestDescriptionTest {
                 null,
                 List.of(report("coder", "Ping @alice and @acme/team, see #123.\nFixes #12\ncloses acme/other#7 and Resolved: #8")), List.of(),
                 ID,
-                null);
+                NOWHERE);
 
         assertTrue(body.contains("Thanks @reviewer, see #5"));
         assertTrue(body.contains("`@alice`"));
@@ -89,7 +91,7 @@ class PullRequestDescriptionTest {
     @Test
     void theBodyIsCutAtTheLimitWithANote() {
         var body = PullRequestDescription.body(
-                "x", null, List.of(report("coder", "a".repeat(100_000))), List.of(), ID, null);
+                "x", null, List.of(report("coder", "a".repeat(100_000))), List.of(), ID, NOWHERE);
 
         assertEquals(PullRequestDescription.MAX_BODY, body.length());
         assertTrue(body.endsWith("limit of the platform._\n"));
@@ -97,11 +99,19 @@ class PullRequestDescriptionTest {
 
     @Test
     void theLinkNeedsAPublicUrl() {
-        var linked = PullRequestDescription.body("x", null, List.of(), List.of(), ID, "https://factory.example.org/");
-        var plain = PullRequestDescription.body("x", null, List.of(), List.of(), ID, null);
+        for (var portal : List.of(true, false)) {
+            var linked = PullRequestDescription.body(
+                    "x", null, List.of(), List.of(), ID, new FactoryAddress("https://factory.example.org/", portal));
 
-        assertTrue(linked.contains("[" + ID + "](https://factory.example.org/work-items/" + ID + ")"));
-        assertFalse(plain.contains("http"));
+            assertTrue(linked.contains("[" + ID + "](https://factory.example.org" + (portal ? "/portal" : "")
+                    + "/work-items/" + ID + ")"), linked);
+            for (var none : java.util.Arrays.asList(null, "", " ")) {
+                var plain = PullRequestDescription.body(
+                        "x", null, List.of(), List.of(), ID, new FactoryAddress(none, portal));
+                assertFalse(plain.contains("http"), plain);
+                assertTrue(plain.contains("`" + ID + "`"), plain);
+            }
+        }
     }
 
     @Test
@@ -119,7 +129,7 @@ class PullRequestDescriptionTest {
                         "New dependency org.a:b from repo.maven.apache.org, licence MIT, see @bob", null, null),
                 new FindingRecord(Severity.HIGH, "secrets", "A.java", 3, "A credential", "guard", "fixes #4"))));
 
-        var body = PullRequestDescription.body("x", null, List.of(), verifications, ID, null);
+        var body = PullRequestDescription.body("x", null, List.of(), verifications, ID, NOWHERE);
 
         assertTrue(body.contains("- low `dependencies` `pom.xml`: New dependency org.a:b"), body);
         assertTrue(body.contains("licence MIT, see `@bob`"), body);
@@ -134,14 +144,14 @@ class PullRequestDescriptionTest {
 
         var with = PullRequestDescription.body(
                 "x", null, List.of(), List.of(new VerificationRecord("check", Verdict.PASSED, List.of(), List.of(gain))),
-                ID, null);
+                ID, NOWHERE);
         var without = PullRequestDescription.body(
                 "x", null, List.of(), List.of(new VerificationRecord("test", Verdict.PASSED, List.of(), List.of(other))),
-                ID, null);
+                ID, NOWHERE);
 
         assertTrue(with.contains("## Coverage") && with.contains("50.0% (1 of 2 lines) before"), with);
         assertTrue(!without.contains("Coverage"), without);
         assertTrue(without.equals(PullRequestDescription.body(
-                "x", null, List.of(), List.of(new VerificationRecord("test", Verdict.PASSED, List.of())), ID, null)));
+                "x", null, List.of(), List.of(new VerificationRecord("test", Verdict.PASSED, List.of())), ID, NOWHERE)));
     }
 }

@@ -83,6 +83,12 @@ class EvaluationSweepTest {
 
     private final RunCosts costs = new RunCosts() {
         @Override
+        public java.util.Map<dev.asf.platform.kernel.WorkItemId, Cost> ofWorkItems(
+                java.util.Collection<dev.asf.platform.kernel.WorkItemId> ids) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
         public Optional<RunCost> ofRun(RunId id) {
             return Optional.ofNullable(requested.get(id.value()))
                     .map(cost -> new RunCost(new WorkItemId(id.value()), new Cost(cost, true), new Cost(cost, true)));

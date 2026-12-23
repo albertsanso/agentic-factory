@@ -52,4 +52,6 @@ Depends on the five `-runtime` modules and `asf-execution-egress-proxy` only to 
 
 - `TestGenerationIT`: requests for tests against `FakeGitHub`: tests that raise the coverage, a changed product file, a failing test, a reported defect, and a round after a person pushed product code; `FakeClaude` plays the Test Writer and Test Reviewer, and a script in the repository stands for the coverage build
 
+- `PortalIT` (profile `portal`, which alone compiles it): people use the built portal in Chromium through Playwright: sign-in, answering, two approvals in two browsers, keyboard, 360 pixels, axe. `scripts/verify.sh portal` builds the portal first.
+
 `ReviewIT` reviews pull requests of people on the fake GitHub, which opens them (also from forks) and records the reviews that are posted; `FakeClaude` plays the two agents of a review.

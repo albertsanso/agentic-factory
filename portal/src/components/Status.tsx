@@ -1,0 +1,116 @@
+import styles from './Status.module.css';
+
+/** Amber means only that a person must act. */
+export type Tone = 'neutral' | 'blue' | 'green' | 'red' | 'amber' | 'purple';
+
+type Words = Record<string, readonly [words: string, tone: Tone]>;
+
+/** Every status of the API in words. The word says it all; the colour only repeats it. */
+const STATUSES = {
+  workItem: {
+    RECEIVED: ['Received', 'neutral'],
+    IN_PROGRESS: ['In progress', 'blue'],
+    BLOCKED: ['Blocked', 'amber'],
+    PAUSED: ['Paused', 'neutral'],
+    AWAITING_APPROVAL: ['Waiting for approval', 'amber'],
+    DELIVERING: ['Opening the pull request', 'blue'],
+    IN_REVIEW: ['Pull request in review', 'amber'],
+    DONE: ['Done', 'green'],
+    CANCELLED: ['Cancelled', 'neutral'],
+  },
+  kind: {
+    CHANGE: ['Change', 'neutral'],
+    REVIEW: ['Review of a pull request', 'neutral'],
+    TESTS: ['Tests only', 'neutral'],
+  },
+  run: {
+    QUEUED: ['Waiting for a worker', 'neutral'],
+    RUNNING: ['Running', 'blue'],
+    SUCCEEDED: ['Succeeded', 'green'],
+    DEFECTS_FOUND: ['Found defects', 'red'],
+    FAILED: ['Failed', 'red'],
+    CANCELLED: ['Cancelled', 'neutral'],
+  },
+  verification: {
+    PENDING: ['Waiting to be checked', 'neutral'],
+    RUNNING: ['Being checked', 'blue'],
+    PASSED: ['Passed', 'green'],
+    FAILED: ['Not passed', 'red'],
+    BROKEN: ['Could not be checked', 'red'],
+    WITHDRAWN: ['Withdrawn', 'neutral'],
+  },
+  gate: {
+    OPEN: ['Waiting for approval', 'amber'],
+    APPROVED: ['Approved', 'green'],
+    CHANGES_REQUESTED: ['Changes requested', 'red'],
+    WITHDRAWN: ['Withdrawn', 'neutral'],
+  },
+  evidence: {
+    PASSED: ['Passed', 'green'],
+    ATTENTION: ['Look at this', 'red'],
+  },
+  pullRequest: {
+    REQUESTED: ['Being opened', 'blue'],
+    OPEN: ['Open', 'amber'],
+    REVISING: ['Being revised', 'blue'],
+    FAILED: ['Could not be opened', 'red'],
+    WITHDRAWN: ['Withdrawn', 'neutral'],
+    EMPTY: ['Not opened: nothing changed', 'neutral'],
+    MERGED: ['Merged', 'green'],
+    CLOSED: ['Closed without a merge', 'neutral'],
+  },
+  review: {
+    REQUESTED: ['Reading the pull request', 'blue'],
+    IMPORTED: ['Being reviewed', 'blue'],
+    POSTED: ['Posted', 'green'],
+    FAILED: ['Could not be posted', 'red'],
+    WITHDRAWN: ['Withdrawn', 'neutral'],
+  },
+  severity: {
+    high: ['High', 'red'],
+    medium: ['Medium', 'purple'],
+    low: ['Low', 'neutral'],
+  },
+  finding: {
+    NEW: ['New', 'red'],
+    OPEN: ['Still open', 'red'],
+    FIXED: ['Fixed', 'green'],
+  },
+} as const satisfies Record<string, Words>;
+
+export type StatusKind = keyof typeof STATUSES;
+
+export const WORK_ITEM_STATUSES = Object.keys(STATUSES.workItem);
+
+/** A status that only a newer server has is shown by its name, in grey. */
+export function describe(kind: StatusKind, value: string): { words: string; tone: Tone } {
+  const known: Words = STATUSES[kind];
+  const found = Object.hasOwn(known, value) ? known[value] : undefined;
+  return found === undefined ? { words: value, tone: 'neutral' } : { words: found[0], tone: found[1] };
+}
+
+export function Status({ kind, value }: { kind: StatusKind; value: string }) {
+  const { words, tone } = describe(kind, value);
+  return <Chip tone={tone}>{words}</Chip>;
+}
+
+export function Chip({ tone = 'neutral', children }: { tone?: Tone; children: React.ReactNode }) {
+  return (
+    <span className={`${styles.chip ?? ''} ${styles[tone] ?? ''}`} data-tone={tone}>
+      {children}
+    </span>
+  );
+}
+
+export function Tier({ tier }: { tier: number | null | undefined }) {
+  return tier === null || tier === undefined ? (
+    <Missing why="Tier not assessed" />
+  ) : (
+    <Chip tone={tier >= 3 ? 'red' : 'neutral'}>Tier {tier}</Chip>
+  );
+}
+
+/** What has no value says why, so that nobody reads it as zero or as passed. */
+export function Missing({ why }: { why: string }) {
+  return <span className={styles.missing}>{why}</span>;
+}

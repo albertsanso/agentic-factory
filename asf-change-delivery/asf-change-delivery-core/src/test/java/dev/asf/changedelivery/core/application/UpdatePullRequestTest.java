@@ -4,6 +4,7 @@ import dev.asf.platform.kernel.Patch;
 import dev.asf.agentexecution.api.CodeChange;
 import dev.asf.agentexecution.api.StageOutput;
 import dev.asf.agentexecution.api.StageResults;
+import dev.asf.changedelivery.core.FactoryAddress;
 import dev.asf.changedelivery.core.DeliveryTarget;
 import dev.asf.changedelivery.core.application.deliverchange.DeliverChangeCommand;
 import dev.asf.changedelivery.core.application.deliverchange.DeliverChangeCommandHandler;
@@ -88,7 +89,7 @@ class UpdatePullRequestTest {
                         return now;
                     }
                 },
-                null, new ReviewPosting(new InMemoryReviews(), _ -> Optional.empty(), null, null, null, host));
+                new FactoryAddress(null, false), new ReviewPosting(new InMemoryReviews(), _ -> Optional.empty(), null, null, null, host));
     }
 
     private void revising(Follow follow, ChangeSetStatus status) {

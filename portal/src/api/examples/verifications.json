@@ -1,0 +1,45 @@
+[
+  {
+    "id": "00000000-0000-4000-8000-0000000000a1",
+    "stage": "test",
+    "status": "FAILED",
+    "requestedAt": "2026-12-15T09:21:00Z",
+    "finishedAt": "2026-12-15T09:22:00Z",
+    "reason": "Stage 'test': exit criteria not met",
+    "criteria": [
+      {
+        "name": "secrets",
+        "required": "no finding from high on",
+        "measured": "1 finding",
+        "met": false
+      }
+    ],
+    "findings": [
+      {
+        "severity": "high",
+        "check": "secrets",
+        "rule": "generic-api-key",
+        "path": "src/test/resources/example.properties",
+        "line": 3,
+        "problem": "A credential in the change",
+        "consequence": "Whoever reads the repository can use it",
+        "fingerprint": "fp-1234",
+        "acceptedBy": null,
+        "acceptanceReason": null
+      },
+      {
+        "severity": "medium",
+        "check": "tests",
+        "rule": null,
+        "path": "src/test/java/IbanTest.java",
+        "line": 0,
+        "problem": "A test was removed",
+        "consequence": null,
+        "fingerprint": "fp-5678",
+        "acceptedBy": "sam",
+        "acceptanceReason": "It moved to another file"
+      }
+    ],
+    "vulnerabilityData": "2026-12-14"
+  }
+]

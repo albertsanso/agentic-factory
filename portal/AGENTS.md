@@ -1,0 +1,34 @@
+# portal
+
+The web portal: an npm project, not a Maven module. React, TypeScript in strict mode and Vite. The control plane serves what it builds (`asf-platform-portal`). [README.md](../README.md#web-portal) says how to run it.
+
+## Contents
+
+- `src/api`: `client.ts` (every call, with the header `X-Asf-Portal`), `types.ts` (the answers, by hand), `queries.ts` (what is asked for, how often, and `useSend` for everything that changes something), `examples/` (answers for the tests)
+- `src/shell`: the frame of every page: sign-in, navigation, who is signed in, what is out of date; `Page.tsx` is the title of a page
+- `src/components`: `Status`, `Missing` and `Tier`, `Untrusted` and `Words`, `Problem`, `Card` and `Loaded`, `Dialog`, times and money
+- `src/diff`: `patch.ts` reads a patch strictly, `Changes.tsx` shows it
+- `src/pages`: work items, one work item, new intent, approvals, one approval
+- `src/test`: `FakeFactory` stands in for the control plane, `git.ts` makes patches with a real `git`
+
+## Commands
+
+`npm ci --ignore-scripts`, then `npm run typecheck`, `lint`, `test`, `build` or `dev`. `scripts/verify.sh portal` runs all of them and then `PortalIT` (`asf-e2e-tests`) in a browser.
+
+## Conventions for all screens
+
+- **The server decides.** What a person may do comes from the API: `actions` of a work item, `decidable` of a gate, `role` of the session. Never repeat such a rule here.
+- **A status goes through `Status`**, which has words and a colour for each. Amber means only that a person must act. A status that is not known is shown by its name, in grey.
+- **A missing value goes through `Missing`** and says why. Never show it as zero or as passed; a cost that is not complete is a lower bound and says so.
+- **Text that agents, repositories or people wrote goes through `Untrusted` or `Words`**, paths through `onePath`. No Markdown, no `dangerouslySetInnerHTML` (a lint rule refuses it). Links only through `OutsideLink`, and only from fields that the factory sets.
+- **Nothing is loaded from elsewhere**: fonts and icons are bundled. The Content Security Policy (`PortalPages`) forbids inline scripts, and nothing is kept in the storage of the browser.
+- **Polling has one pace**, in `queries.ts`. A large answer is not polled. An update must not move the focus, the scroll position or a text being written.
+- **What changes something uses `useSend`**: it sends once however often a button is pressed, shows the message of the API when it is refused, and loads the state again. Name the effect of a button before it is pressed.
+- **Keyboard, screen reader, 360 pixels**: use the elements of HTML, label every field (with a `label` that holds only its name; a hint is tied by `aria-describedby`), move the focus to what is missing, and keep everything but the lines of a change within the width. The tests run axe on every page.
+
+## Rules
+
+- A new screen adds a route in `App.tsx` and its entry in the navigation of `Shell.tsx`, only once its data exists.
+- An answer that changes: change the Java record, `types.ts` and the example together. `PortalExamplesTest` (`asf-control-plane-runtime`) fails if an example has other fields than its record, and its table names the record of each file.
+- Versions are pinned in the lock file. A new dependency needs a reason in the review. ESLint stays at 9 until `eslint-plugin-jsx-a11y` supports 10.
+- `npm run build` must not put anything inline (`assetsInlineLimit: 0`): the policy would refuse it.

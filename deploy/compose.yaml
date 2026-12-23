@@ -63,6 +63,8 @@ services:
       ASF_MODEL_PRICES_FILE: /etc/asf/model-prices.yaml
       ASF_REPOSITORIES_FILE: /etc/asf/repositories.yaml
       ASF_PUBLIC_URL: ${ASF_PUBLIC_URL:-}
+      # The image brings the web portal (ASF_PORTAL_DIR); how long somebody stays signed in there.
+      ASF_PORTAL_SESSION: ${ASF_PORTAL_SESSION:-12h}
       # The same for execution, below.
       ASF_MAX_CHANGE_SIZE: ${ASF_MAX_CHANGE_SIZE:-20MB}
     volumes:

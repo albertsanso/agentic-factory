@@ -1,0 +1,22 @@
+{
+  "status": "POSTED",
+  "repository": "my-service",
+  "pullRequest": 7,
+  "pullRequestUrl": "https://github.com/acme/my-service/pull/7",
+  "commit": "0123456789abcdef0123456789abcdef01234567",
+  "reviewUrl": "https://github.com/acme/my-service/pull/7#pullrequestreview-1",
+  "reason": null,
+  "findings": [
+    {
+      "id": 1,
+      "agent": "pull-request-reviewer",
+      "severity": "high",
+      "category": "correctness",
+      "path": "src/A.java",
+      "line": 4,
+      "problem": "The loop never ends",
+      "consequence": "The service hangs",
+      "state": "NEW"
+    }
+  ]
+}

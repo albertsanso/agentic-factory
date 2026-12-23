@@ -5,7 +5,9 @@ import dev.asf.agentexecution.core.domain.model.ModelCall;
 import dev.asf.agentexecution.core.domain.model.UsageLine;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 
 public interface ModelCallRepository {
 
@@ -20,6 +22,9 @@ public interface ModelCallRepository {
 
     /** Adds up the calls of all runs of the work item. */
     Cost costOfWorkItem(WorkItemId workItemId);
+
+    /** As {@link #costOfWorkItem} for each of these, in one query. A work item without runs is missing. */
+    Map<WorkItemId, Cost> costOfWorkItems(Collection<WorkItemId> workItemIds);
 
     /** Every run of the work item with its calls: oldest run first, then oldest call. */
     List<UsageLine> usage(WorkItemId workItemId);

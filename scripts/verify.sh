@@ -8,7 +8,7 @@
 #
 # The parts of "all" are "modules" (every test outside the end-to-end tests, and the unit tests of their helpers),
 # one for each of the longest end-to-end tests, and "other-e2e" (every other one, so that a new class runs there
-# without being named). RecoveryIT and UpgradeIT are not in "all": name them. Each runs alone on the machine.
+# without being named), and "portal": everything about the web portal, which needs Node. RecoveryIT and UpgradeIT are not in "all": name them. Each runs alone on the machine.
 #
 # "all" also splits the parts with end-to-end tests into shards of test methods (-Dasf.shard, see ShardFilter), so
 # that the tests of one class run side by side. It builds once, in target/verify/build, and runs each shard in its own
@@ -19,10 +19,10 @@ set -euo pipefail
 
 # The longest end-to-end tests, one part each.
 long_tests=(DeliveryIT ContainmentIT)
-parts=(other-e2e "${long_tests[@]}" modules)
+parts=(other-e2e "${long_tests[@]}" modules portal)
 # The shards that "all" runs, as <part>:<count>, the longest first. "modules" holds most unit tests, which Maven runs
 # module by module side by side.
-shards=(modules:1 other-e2e:5 DeliveryIT:5 ContainmentIT:2)
+shards=(modules:1 other-e2e:5 DeliveryIT:5 ContainmentIT:2 portal:1)
 tests=asf-e2e-tests/src/test/java/dev/asf/e2e
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -51,10 +51,33 @@ other_tests() {
     local excluded
     excluded=$(printf '%s\n' "${long_tests[@]}")
     # -Dit.test overrides the exclusions of the POM, so what they leave out is left out here too: RecoveryIT and
-    # UpgradeIT run at night, and *SmokeIT calls the real, billed API.
-    find "$tests" -name '*IT.java' ! -name RecoveryIT.java ! -name UpgradeIT.java ! -name '*SmokeIT.java' \
+    # UpgradeIT run at night, PortalIT is a part of its own, and *SmokeIT calls the real, billed API.
+    find "$tests" -name '*IT.java' ! -name RecoveryIT.java ! -name UpgradeIT.java ! -name PortalIT.java ! -name '*SmokeIT.java' \
         -exec basename {} .java \; | grep -vxF "$excluded" | sort | paste -sd, -
 }
+
+# The oldest Node that the portal is built with; portal/package.json names the same.
+node_version=22.22.0
+
+node_missing() {
+    if ! command -v node > /dev/null || ! command -v npm > /dev/null; then
+        echo "The part \"portal\" needs Node $node_version or later, with npm, and it is not installed"
+    elif [ "$(printf '%s\n' "$node_version" "$(node -p process.versions.node)" | sort -V | head -n 1)" != "$node_version" ]; then
+        echo "The part \"portal\" needs Node $node_version or later, and $(node --version) is installed"
+    fi
+}
+
+# Installs what the lock file names, checks and tests the portal, and builds it for PortalIT.
+build_portal() (
+    missing=$(node_missing)
+    [ -z "$missing" ] || fail "$missing"
+    cd portal &&
+        npm ci --ignore-scripts --no-audit --no-fund &&
+        npm run typecheck &&
+        npm run lint &&
+        npm test &&
+        npm run build
+)
 
 # Runs one part, or one shard of it given as <number>/<count>, in the current directory.
 build() {
@@ -74,6 +97,10 @@ build() {
         other-e2e) classes=$(other_tests) ;;
         RecoveryIT) options=(-Precovery) ;;
         # As the nightly workflow does: ScannerIT checks the image of the scanners, which the deployment has.
+        portal)
+            build_portal || return
+            options=(-Pportal) classes=PortalIT
+            ;;
         UpgradeIT) options=(-Pupgrade,scanner) classes=UpgradeIT,ScannerIT ;;
     esac
     echo "Running $classes"
@@ -248,6 +275,8 @@ all() {
     jobs=$(jobs_at_once ${#waiting[@]})
 
     echo "Building, then running ${#waiting[@]} shards, $jobs at once"
+    # Never left out in silence: without Node that part fails, and the others still run.
+    node_missing
     mkdir -p target/verify
     # Removes what an earlier run left, also shards that are no longer run.
     find target/verify -mindepth 1 -maxdepth 1 -exec rm -rf {} +

@@ -12,6 +12,8 @@ Domain model and use cases of work items.
 - `AwaitReviewCommand`, `ReviseWorkCommand`, `BlockInReviewCommand`, `MergeWorkItemCommand`, `CloseWorkItemCommand`: the orchestrator's way in for work in review (`inReview`, `revise`, `blockInReview`, `merged`, `closed`)
 - `SubmitIntentCommand`, `EnterStageCommand`, `ReworkCommand`, `AwaitApprovalCommand`, `AwaitDeliveryCommand`, `RequestChangesCommand`, `CompleteWorkItemCommand`, `BlockWorkItemCommand` (the orchestrator), `RetryWorkItemCommand`, `AnswerWorkItemCommand`, `CancelWorkItemCommand`, `PauseWorkItemCommand`, `ResumeWorkItemCommand` (a person), `FindWorkItemQuery`, `FindRepositoriesQuery`: the way in, each with its handler; each pair in its own `application.<use case>` package
 - `WorkItemDetails`, `WorkItemStatus`: what a query answers
+- `FindWorkItemProgressQuery` with `WorkItemProgress` (`WorkItemKind`, `StagePosition`): a work item with its position in its workflow version and the allowed actions, for people; the orchestrator asks with `FindWorkItemQuery`, which reads no workflow
+- `FindWorkItemsQuery` with `WorkItemPage` (`WorkItemSummary`, `PageStart`): the list, read through the port `WorkItemList`, with tier and cost from one lookup each per page
 - `IntentRejection`: why an intent was refused
 - `WorkItemActions`: carries out an action of a person and turns `ActionNotAllowedException` into a `WorkItemRejection`
 - `WorkItemRepository`: outbound port, in package `domain.port`
@@ -32,6 +34,7 @@ Domain model and use cases of work items.
 - `DELIVERING` (`delivering` is the flag) waits for change delivery, like a run: `awaitDelivery` is accepted only for the run that is awaited. It can be cancelled and, once delivery failed, retried (which delivers again); it cannot be paused or answered. `complete` ends it, `block` blocks it.
 - A requested change is a `Clarification` of kind `REQUESTED_CHANGE`, so every later run receives it in order with the answers. Feedback of the pull request has the kinds `REVIEW`, `CHECKS` and `CONFLICT`.
 - `IN_REVIEW` (`inReview` is the flag) waits for people, like `DELIVERING` waits for delivery, and keeps the delivered run as the one it awaits: feedback names it. `revise` applies only in review, also when paused from there (the flag stays), takes on the new run once, and counts a round only for failed checks without a review; a review allows all rounds again. Used-up rounds block at the first stage (`blockInReview`), so that a retry runs the Coder with the failed checks. `merged` finishes the work item in every status but `CANCELLED`; `closed` cancels it and keeps the reason as `blockedReason`. A paused work item that was in review is `IN_REVIEW` again when resumed without feedback. A person can pause and cancel work in review, not answer or retry it.
+- `WorkItem.allowedActions()` is the one rule of what a person can do now; the methods of the actions are guarded by it.
 - A person's action that the status does not allow throws `ActionNotAllowedException`, so the update rolls back. It must not extend `IllegalStateException` or `IllegalArgumentException`, which Spring translates on the way out of the repository.
 - `createNew` records events, `createExisting` (loading from storage) does not.
 - The repository contract is transactional: `create` stores intent, work item and recorded events together; `update` locks the row.
@@ -40,9 +43,9 @@ Domain model and use cases of work items.
 
 ## Dependencies
 
-- Uses: `asf-platform-kernel`, `asf-execution-api`, `asf-project-workflow-api`, `asf-change-delivery-api`, `asf-quality-api`, `commons-core`
+- Uses: `asf-platform-kernel`, `asf-execution-api`, `asf-project-workflow-api`, `asf-change-delivery-api`, `asf-quality-api`, `asf-agent-execution-api` (`RunCosts`), `asf-governance-api` (`RiskTiers`), `commons-core`
 - Used by: `asf-work-management-adapter-api`, `asf-work-management-persistence`, `asf-work-management-rest-api`
 
 ## Tests
 
-`./mvnw test -pl asf-work-management/asf-work-management-core -am` (`WorkItemTest`, `SubmitIntentCommandHandlerTest`). The use cases are covered by `FirstSliceTest` (`asf-control-plane-runtime`) and `DeliveryIT` (`asf-e2e-tests`).
+`./mvnw test -pl asf-work-management/asf-work-management-core -am` (`WorkItemTest`, `FindWorkItemProgressQueryHandlerTest`, `SubmitIntentCommandHandlerTest`). The use cases are covered by `FirstSliceTest` (`asf-control-plane-runtime`) and `DeliveryIT` (`asf-e2e-tests`).

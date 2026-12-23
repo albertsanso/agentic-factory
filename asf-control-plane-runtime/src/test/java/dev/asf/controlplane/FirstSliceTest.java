@@ -93,6 +93,7 @@ import java.io.UncheckedIOException;
 import java.math.BigDecimal;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.URI;
 import java.nio.file.Path;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -111,7 +112,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -157,6 +161,7 @@ import tools.jackson.databind.json.JsonMapper;
             // Rows are due after 30 seconds: the tests that need a retry move their times back.
             "asf.sandbox-removals.sweep-interval=200ms"
         })
+@ExtendWith(OutputCaptureExtension.class)
 class FirstSliceTest {
 
     private static final Duration LEASE = Duration.ofMillis(1100);
@@ -303,6 +308,15 @@ class FirstSliceTest {
         registry.add("asf.service-key-file", () -> identities().keyFile(ServiceName.CONTROL_PLANE).toString());
         registry.add("asf.service-public-keys-dir", () -> identities().publicKeys().toString());
         registry.add("asf.users-file", () -> identities().users().toString());
+        registry.add("asf.portal.dir", () -> {
+            try {
+                var portal = Files.createDirectories(directory.resolve("portal"));
+                Files.writeString(portal.resolve("index.html"), "<!doctype html><title>Portal</title>");
+                return portal.toString();
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        });
     }
 
     /** The repository that GitHub holds in these tests: a bare one on disk, with one commit. */
@@ -755,6 +769,9 @@ class FirstSliceTest {
     /** Who may do what, as the design of the authentication says. */
     private static final Map<String, Set<String>> ALLOWED = allowed();
 
+    /** What everybody may call, as signing in is for those who are not signed in; the tests of the portal check it. */
+    private static final Set<String> OPEN = Set.of("POST /session", "DELETE /session");
+
     private static Map<String, Set<String>> allowed() {
         var worker = Set.of("agent-worker");
         var tools = Set.of("tool-gateway");
@@ -783,7 +800,9 @@ class FirstSliceTest {
                 Map.entry("POST /pull-request-reviews", users),
                 Map.entry("POST /test-generations", users),
                 Map.entry("GET /work-items/{id}/review", readers),
+                Map.entry("GET /session", readers),
                 Map.entry("GET /repositories", readers),
+                Map.entry("GET /work-items", readers),
                 Map.entry("GET /work-items/{id}", readers),
                 Map.entry("GET /work-items/{id}/changes", readers),
                 Map.entry("GET /work-items/{id}/reports", readers),
@@ -840,7 +859,8 @@ class FirstSliceTest {
                                 .map(method -> method + " " + path)))
                 .collect(Collectors.toSet());
 
-        assertThat(mapped).isEqualTo(ALLOWED.keySet());
+        assertThat(mapped).isEqualTo(java.util.stream.Stream.concat(ALLOWED.keySet().stream(), OPEN.stream())
+                .collect(Collectors.toSet()));
     }
 
     @Test
@@ -3684,6 +3704,7 @@ class FirstSliceTest {
 
         assertThat(shape(listed)).isEqualTo(shape(readme("GET /gates")));
         assertThat(shape(one)).isEqualTo(shape(readme("GET /gates/{id}")));
+        assertThat(shape(list("?limit=1"))).isEqualTo(shape(readme("GET /work-items")));
 
         act(id, "cancel");
         await().atMost(Duration.ofSeconds(20)).until(() -> gateStatus(gate).equals("WITHDRAWN"));
@@ -4410,6 +4431,16 @@ class FirstSliceTest {
                         .size())
                 .isEqualTo(1);
 
+        // Listed only to the one whose decision would be accepted, and the others are told why.
+        assertThat(listed(committerToken, id)).isNull();
+        assertThat(listed(ownerToken, id)).isNull();
+        assertThat(listed(githubOwnerToken, id)).isNotNull();
+        assertThat(decidable(committerToken, gate).path("reason").asString()).contains("wrote or committed");
+        assertThat(decidable(ownerToken, gate).path("reason").asString()).contains("GitHub login is not known");
+        assertThat(decidable(githubOwnerToken, gate).path("roles").get(0).asString()).isEqualTo("code-owner");
+        assertThat(decidable(auditorToken, gate).path("reason").asString()).contains("approver role");
+        assertThat(decidable(operatorToken, gate).path("reason").asString()).contains("somebody else must decide");
+
         var own = approve(committerToken, gate, "code-owner");
         assertThat(own.status()).isEqualTo(403);
         assertThat(own.body()).contains("wrote or committed");
@@ -4685,6 +4716,11 @@ class FirstSliceTest {
             }
         }
         return null;
+    }
+
+    private JsonNode decidable(String token, JsonNode gate) {
+        return json.readTree(reply(asUser(token).get().uri("/gates/{id}", gate.path("id").asString())).body())
+                .path("decidable");
     }
 
     private Reply decide(
@@ -5043,5 +5079,328 @@ class FirstSliceTest {
                         .query(Long.class)
                         .single())
                 .isZero();
+    }
+
+    private JsonNode list(String query) {
+        // Built here: the client would encode a cursor in a template again.
+        return json.readTree(reply(http.get().uri(URI.create(url() + "/work-items" + query))).body());
+    }
+
+    private static List<UUID> ids(JsonNode page) {
+        return page.path("items").valueStream()
+                .map(item -> UUID.fromString(item.path("id").asString()))
+                .toList();
+    }
+
+    /** A work item that no run belongs to, as rows, so that a test chooses when it arrived. */
+    private UUID stored(String repository, String status, String stage, java.time.Instant receivedAt) {
+        var id = UUID.randomUUID();
+        var intent = UUID.randomUUID();
+        var at = receivedAt.atOffset(java.time.ZoneOffset.UTC);
+        jdbc.sql("""
+                        insert into work_management.intent (id, channel, requester, repository, text, received_at)
+                        values (?, 'api', 'ann', ?, 'listed', ?)""")
+                .params(intent, repository, at)
+                .update();
+        jdbc.sql("""
+                        insert into work_management.work_item
+                            (id, intent_id, repository, description, status, stage, blocked_reason)
+                        values (?, ?, ?, ?, ?, ?, ?)""")
+                .params(id, intent, repository, "\n  First line \r\nsecond line", status, stage,
+                        status.equals("BLOCKED") ? "Which service?" : null)
+                .update();
+        return id;
+    }
+
+    @Test
+    void filtersTheListByRepositoryStageAndStatusAloneAndTogether() {
+        var repository = "list-" + UUID.randomUUID();
+        var at = java.time.Instant.parse("2020-01-01T00:00:00Z");
+        var blocked = stored(repository, "BLOCKED", "test", at.plusSeconds(3));
+        var paused = stored(repository, "PAUSED", "test", at.plusSeconds(2));
+        var received = stored(repository, "RECEIVED", null, at.plusSeconds(1));
+        var elsewhere = stored(repository + "-other", "BLOCKED", "test", at);
+
+        assertThat(ids(list("?repository=" + repository))).containsExactly(blocked, paused, received);
+        assertThat(ids(list("?limit=100&status=RECEIVED"))).contains(received).doesNotContain(blocked, paused);
+        assertThat(ids(list("?limit=100&stage=test"))).contains(blocked, paused, elsewhere).doesNotContain(received);
+        assertThat(ids(list("?repository=" + repository + "&status=BLOCKED&status=RECEIVED")))
+                .containsExactly(blocked, received);
+        assertThat(ids(list("?repository=" + repository + "&stage=test&status=PAUSED"))).containsExactly(paused);
+        assertThat(ids(list("?repository=nowhere"))).isEmpty();
+
+        var item = list("?repository=" + repository + "&status=BLOCKED").path("items").get(0);
+        assertThat(item.path("title").asString()).isEqualTo("First line");
+        assertThat(item.path("blockedReason").asString()).isEqualTo("Which service?");
+        assertThat(item.path("requester").asString()).isEqualTo("ann");
+        assertThat(item.path("receivedAt").asString()).isEqualTo("2020-01-01T00:00:03Z");
+        // Unknown, which is not the same as zero.
+        assertThat(item.path("tier").isNull()).isTrue();
+        assertThat(item.path("cost").isNull()).isTrue();
+    }
+
+    @Test
+    void noWorkItemIsLostOrRepeatedWhenWorkArrivesBetweenTwoPages() {
+        var repository = "pages-" + UUID.randomUUID();
+        // Several at the same moment, which only their IDs tell apart.
+        var at = java.time.Instant.parse("2020-01-01T00:00:00.123456Z");
+        var before = new java.util.HashSet<UUID>();
+        for (int i = 0; i < 7; i++) {
+            before.add(stored(repository, "RECEIVED", null, at.plusSeconds(i / 5)));
+        }
+
+        var seen = new java.util.ArrayList<UUID>();
+        String next = null;
+        do {
+            var page = list("?limit=2&repository=" + repository + (next == null ? "" : "&before=" + next));
+            assertThat(page.path("items").size()).isLessThanOrEqualTo(2);
+            seen.addAll(ids(page));
+            next = page.path("next").isNull() ? null : page.path("next").asString();
+            stored(repository, "RECEIVED", null, java.time.Instant.now());
+        } while (next != null);
+
+        assertThat(seen).doesNotHaveDuplicates().containsExactlyInAnyOrderElementsOf(before);
+        // As many as fit exactly: there is no next page.
+        assertThat(list("?limit=100&repository=" + repository).path("next").isNull()).isTrue();
+    }
+
+    @Test
+    void refusesAWrongFilterWithItsReason() {
+        Map.of(
+                        "status=DOING", "status: must be one of",
+                        "before=nonsense", "before: must be the 'next'",
+                        "limit=0", "limit: must be a number from 1 to 100",
+                        "limit=101", "limit: must be a number from 1 to 100",
+                        "limit=many", "limit: must be a number from 1 to 100")
+                .forEach((query, reason) -> {
+                    var refused = reply(http.get().uri("/work-items?" + query));
+                    assertThat(refused.status()).as(query).isEqualTo(400);
+                    assertThat(refused.body()).as(query).contains(reason);
+                });
+    }
+
+    @Autowired
+    dev.asf.governance.api.RiskTiers riskTiers;
+
+    @Autowired
+    jakarta.persistence.EntityManagerFactory entityManagers;
+
+    @Test
+    void readsTheCostsAndTiersOfAHundredWorkItemsWithOneQueryEach() {
+        var id = runToGate("Look up many at once", SOURCE);
+        openGate(id);
+        var assessed = new WorkItemId(id);
+        var unpricedId = submit("A model without a price");
+        var run = claim(unpricedId);
+        ledger.record(call(run, attempt("claude-opus-5-5", 1, "0.25"), attempt("some-fallback-model", 1, null)));
+        var unpriced = new WorkItemId(unpricedId);
+        var unknown = new WorkItemId(UUID.randomUUID());
+        var asked = new java.util.ArrayList<>(List.of(assessed, unpriced, unknown));
+        while (asked.size() < 100) {
+            asked.add(new WorkItemId(UUID.randomUUID()));
+        }
+
+        var spent = costs.ofWorkItems(asked);
+        assertThat(spent).containsOnlyKeys(assessed, unpriced);
+        assertThat(spent.get(assessed)).isEqualTo(costs.ofWorkItem(assessed));
+        assertThat(spent.get(assessed).complete()).isTrue();
+        assertThat(spent.get(unpriced)).isEqualTo(costs.ofWorkItem(unpriced));
+        assertThat(spent.get(unpriced).complete()).isFalse();
+        var tiers = riskTiers.of(asked);
+        assertThat(tiers).containsOnlyKeys(assessed);
+        assertThat(tiers.get(assessed)).isEqualTo(gateRecords.find(assessed).orElseThrow().assessment().tier());
+
+        var statistics = entityManagers.unwrap(org.hibernate.SessionFactory.class).getStatistics();
+        statistics.setStatisticsEnabled(true);
+        try {
+            // Other threads of the process query too, so a count that one of them disturbed is taken again.
+            await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> {
+                var before = statistics.getPrepareStatementCount();
+                costs.ofWorkItems(asked);
+                assertThat(statistics.getPrepareStatementCount() - before).isEqualTo(1);
+            });
+            await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> {
+                var before = statistics.getPrepareStatementCount();
+                riskTiers.of(asked);
+                assertThat(statistics.getPrepareStatementCount() - before).isEqualTo(1);
+            });
+        } finally {
+            statistics.setStatisticsEnabled(false);
+        }
+        runs.finish(run.runId(), run.attempt(), new RunResult.Failed("stop here"));
+        awaitStatus(unpricedId, "BLOCKED");
+        act(unpricedId, "cancel");
+        act(id, "cancel");
+    }
+
+    @Test
+    void showsThePositionTheQuestionsAndTheActionsOfAWorkItem() throws IOException {
+        var id = submit("Show where it stands");
+        var first = claim(id);
+        runs.finish(first.runId(), first.attempt(), new RunResult.Failed("Which service?"));
+        var blocked = awaitStatus(id, "BLOCKED");
+        assertThat(blocked.requester()).isEqualTo("requester");
+        assertThat(blocked.receivedAt()).isNotNull();
+        assertThat(blocked.kind()).isEqualTo("CHANGE");
+        assertThat(blocked.actions()).containsExactly("ANSWER", "RETRY", "CANCEL");
+        assertThat(blocked.stages()).extracting(stage -> stage.stage() + " " + stage.state())
+                .containsExactly("implement CURRENT", "test UPCOMING");
+        assertThat(blocked.stages().getLast().approvers())
+                .extracting(approver -> approver.role() + " " + approver.fromTier())
+                .containsExactly("code-owner 2", "security 3");
+
+        act(id, "answer", new AnswerRequest("The payment service"));
+        succeedWithChanges(claim(id), newFile(SOURCE));
+        succeedWithChanges(claim(id), newFile(SOURCE));
+        openGate(id);
+
+        var body = reply(http.get().uri("/work-items/{id}", id)).body();
+        assertThat(shape(json.readTree(body))).isEqualTo(shape(readme("GET /work-items/{id}")));
+        var waiting = awaitStatus(id, "AWAITING_APPROVAL");
+        assertThat(waiting.clarifications()).singleElement().satisfies(clarification -> {
+            assertThat(clarification.question()).endsWith("Which service?");
+            assertThat(clarification.answer()).isEqualTo("The payment service");
+            assertThat(clarification.kind()).isEqualTo("ANSWER");
+        });
+        act(id, "cancel");
+    }
+
+    private ResponseEntity<String> signIn(String token, boolean fromPortal) {
+        var request = RestClient.create(url()).post().uri("/session").contentType(MediaType.APPLICATION_JSON);
+        if (fromPortal) {
+            request.header("X-Asf-Portal", "1");
+        }
+        return request.body(Map.of("token", token))
+                .exchange((_, response) -> ResponseEntity.status(response.getStatusCode())
+                        .headers(response.getHeaders())
+                        .body(new String(response.getBody().readAllBytes(), StandardCharsets.UTF_8)));
+    }
+
+    /** Name and value of the cookie of a new session. */
+    private String session(String token) {
+        var signedIn = signIn(token, true);
+        assertThat(signedIn.getStatusCode().value()).as(signedIn.getBody()).isEqualTo(200);
+        return signedIn.getHeaders().getFirst("Set-Cookie").split(";")[0];
+    }
+
+    private RestClient inPortal(String cookie) {
+        return RestClient.builder()
+                .baseUrl(url())
+                .defaultHeader("Cookie", cookie)
+                .defaultHeader("X-Asf-Portal", "1")
+                .build();
+    }
+
+    @Test
+    void aSessionActsUnderTheNameOfItsUser() {
+        var response = inPortal(session(requesterToken))
+                .post()
+                .uri("/intents")
+                .body(new IntentRequest("demo", "Submitted in the portal"))
+                .retrieve()
+                .body(WorkItemResponse.class);
+
+        assertThat(response.requester()).isEqualTo("colleague");
+        var submitted = entries(response.id(), "IntentReceived");
+        assertThat(submitted).hasSize(1);
+        assertThat(submitted.getFirst().get("actor")).isEqualTo("colleague");
+        claim(response.id());
+        assertThat(reply(inPortal(session(requesterToken)).post().uri("/work-items/{id}/cancel", response.id()))
+                        .status())
+                .isEqualTo(200);
+    }
+
+    @Test
+    void eachRoleHasTheSameRightsWithASessionAsWithItsToken() {
+        Map.of("requester", requesterToken, "operator", operatorToken, "auditor", auditorToken)
+                .forEach((role, token) -> {
+                    var session = inPortal(session(token));
+                    ALLOWED.forEach((operation, allowed) -> {
+                        var status = assertThat(status(session, operation)).as(role + " " + operation);
+                        if (allowed.contains(role)) {
+                            status.isNotIn(401, 403);
+                        } else {
+                            status.isEqualTo(403);
+                        }
+                        assertThat(status(session, operation))
+                                .as(role + " " + operation)
+                                .isEqualTo(status(asUser(token), operation));
+                    });
+                });
+    }
+
+    @Test
+    void aChangingCallThatThePortalDidNotSendHasNoEffect() {
+        var id = submit("Do not cancel me from another site");
+        var cookie = session(operatorToken);
+        var otherSite = RestClient.builder().baseUrl(url()).defaultHeader("Cookie", cookie).build();
+
+        assertThat(reply(otherSite.post().uri("/work-items/{id}/cancel", id)).status()).isEqualTo(401);
+        assertThat(http.get().uri("/work-items/{id}", id).retrieve().body(WorkItemResponse.class).status())
+                .isNotEqualTo("CANCELLED");
+        // Reading changes nothing, and the answer cannot be read by another site.
+        assertThat(reply(otherSite.get().uri("/work-items/{id}", id)).status()).isEqualTo(200);
+        // Neither can it sign somebody in or out.
+        var signedIn = signIn(operatorToken, false);
+        assertThat(signedIn.getStatusCode().value()).isEqualTo(403);
+        assertThat(signedIn.getHeaders().containsHeader("Set-Cookie")).isFalse();
+        assertThat(reply(otherSite.delete().uri("/session")).status()).isEqualTo(403);
+        assertThat(reply(otherSite.get().uri("/session")).status()).isEqualTo(200);
+
+        claim(id);
+        act(id, "cancel");
+    }
+
+    @Test
+    void aBearerTokenIsNeverReplacedByTheCookie() {
+        var mixed = RestClient.builder()
+                .baseUrl(url())
+                .defaultHeader("Cookie", session(operatorToken))
+                .defaultHeader("X-Asf-Portal", "1")
+                .defaultHeaders(headers -> headers.setBearerAuth("asf_" + "0".repeat(64)))
+                .build();
+
+        assertThat(reply(mixed.get().uri("/session")).status()).isEqualTo(401);
+        // And a session is no bearer token.
+        assertThat(reply(asUser(session(operatorToken).split("=")[1]).get().uri("/session")).status())
+                .isEqualTo(401);
+    }
+
+    @Test
+    void whatIsNoTokenOfAUserStartsNoSession(CapturedOutput output) {
+        var service = TokenIssuer.read(
+                        ServiceName.AGENT_WORKER, identities().keyFile(ServiceName.AGENT_WORKER), Clock.systemUTC())
+                .issue(ServiceName.CONTROL_PLANE)
+                .value();
+        var unknown = "asf_" + "1".repeat(64);
+        var bodies = new java.util.HashSet<String>();
+        for (var token : List.of(unknown, service, "", "asfs_" + "2".repeat(64))) {
+            var refused = signIn(token, true);
+            assertThat(refused.getStatusCode().value()).isEqualTo(401);
+            assertThat(refused.getHeaders().containsHeader("Set-Cookie")).isFalse();
+            bodies.add(refused.getBody());
+        }
+        // It does not say why.
+        assertThat(bodies).hasSize(1);
+
+        var cookie = session(operatorToken);
+        var signedOut = inPortal(cookie).delete().uri("/session").exchange((_, response) -> ResponseEntity.status(
+                        response.getStatusCode())
+                .headers(response.getHeaders())
+                .build());
+        assertThat(signedOut.getStatusCode().value()).isEqualTo(204);
+        assertThat(signedOut.getHeaders().getFirst("Set-Cookie")).contains("asf_session=;", "Max-Age=0");
+        assertThat(reply(inPortal(cookie).get().uri("/session")).status()).isEqualTo(401);
+
+        assertThat(output)
+                .contains("Refused a sign-in")
+                .doesNotContain(unknown, service, operatorToken, cookie.split("=")[1]);
+    }
+
+    @Test
+    void aSessionShowsWhoIsSignedIn() {
+        assertThat(json.readTree(reply(inPortal(session(leadToken)).get().uri("/session")).body()))
+                .isEqualTo(json.readTree("""
+                        {"name":"lead","role":"requester","approves":["code-owner","security"]}"""));
     }
 }

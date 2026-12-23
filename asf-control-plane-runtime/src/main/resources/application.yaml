@@ -111,6 +111,11 @@ asf:
     max-chars: ${ASF_FEEDBACK_MAX_CHARS:32000}
   # The address of the factory, for the link in a pull request. Without it the description names the work item only.
   public-url: ${ASF_PUBLIC_URL:}
+  # The web portal, under /portal: the directory of its built files. Without it only the API is served.
+  portal:
+    dir: ${ASF_PORTAL_DIR:}
+    # How long somebody stays signed in, from the sign-in on.
+    session: ${ASF_PORTAL_SESSION:12h}
   # The largest change that is imported from the branch of a pull request, from 1KB to 100MB. Execution needs the same.
   max-change-size: ${ASF_MAX_CHANGE_SIZE:20MB}
   # A worker renews the lease while it works; when it stops, another worker takes over after this time.

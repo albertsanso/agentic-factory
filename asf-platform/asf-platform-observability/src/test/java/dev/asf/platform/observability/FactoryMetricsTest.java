@@ -40,6 +40,11 @@ class FactoryMetricsTest {
     private boolean costsFail;
 
     private final RunCosts costs = new RunCosts() {
+            @Override
+            public java.util.Map<WorkItemId, Cost> ofWorkItems(java.util.Collection<WorkItemId> ids) {
+                throw new UnsupportedOperationException();
+            }
+
         @Override
         public Optional<RunCost> ofRun(RunId id) {
             throw new UnsupportedOperationException();

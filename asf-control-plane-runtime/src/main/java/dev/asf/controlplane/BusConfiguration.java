@@ -187,7 +187,16 @@ import dev.asf.workmanagement.core.application.retryworkitem.RetryWorkItemComman
 import dev.asf.workmanagement.core.application.requestchanges.RequestChangesCommandHandler;
 import dev.asf.workmanagement.core.application.rework.ReworkCommandHandler;
 import dev.asf.workmanagement.core.application.submitintent.SubmitIntentCommandHandler;
+import dev.asf.agentexecution.core.application.findworkitemcosts.FindWorkItemCostsQueryHandler;
+import dev.asf.changedelivery.core.FactoryAddress;
+import dev.asf.governance.api.RiskTiers;
+import dev.asf.platform.portal.PortalFiles;
+import dev.asf.governance.core.GateReader;
+import dev.asf.governance.core.application.findtiers.FindTiersQueryHandler;
+import dev.asf.workmanagement.core.application.findworkitemprogress.FindWorkItemProgressQueryHandler;
+import dev.asf.workmanagement.core.application.findworkitems.FindWorkItemsQueryHandler;
 import dev.asf.workmanagement.core.domain.port.WorkItemCounts;
+import dev.asf.workmanagement.core.domain.port.WorkItemList;
 import dev.asf.workmanagement.core.domain.port.WorkItemRepository;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -272,6 +281,7 @@ class BusConfiguration {
             @Value("${asf.verification.retry-delay}") Duration verificationRetryDelay,
             @Value("${asf.feedback.max-chars}") int feedbackMaxChars,
             @Value("${asf.public-url:}") String publicUrl,
+            PortalFiles portal,
             EvaluationRepository evaluations,
             SuiteVersions suiteVersions,
             SuiteCatalogue suites,
@@ -354,7 +364,7 @@ class BusConfiguration {
                 new DeliverChangeCommandHandler(
                         changeSets, deliveryTargets, workItemApi, stageResults, gateRecords, verificationRecords, sourceHost,
                         workspace,
-                        clock, publicUrl.isBlank() ? null : publicUrl,
+                        clock, new FactoryAddress(publicUrl, portal.served()),
                         new ReviewPosting(
                                 reviews, deliveryTargets, workItemApi, stageResults, gateRecords, sourceHost)),
                 new PublishSuiteVersionsCommandHandler(suiteVersions),
@@ -379,6 +389,9 @@ class BusConfiguration {
     QueryBus queryBus(
             WorkItemRepository workItems,
             WorkItemCounts workItemCounts,
+            WorkItemList workItemList,
+            @Lazy Workflows workflows,
+            @Lazy RiskTiers riskTiers,
             @Lazy ArtifactStore artifactStore,
             ArtifactRepository artifacts,
             ArtifactContent artifactContents,
@@ -419,8 +432,11 @@ class BusConfiguration {
         var stageReports = new StageReports(artifactStore);
         var provenance = new ProvenanceComposer(
                 workItemApi, runHistoryApi, changeDelivery, assessments, gates, auditEntries);
+        var gateReader = new GateReader(approvers, workItemApi, changeDelivery);
         return new SynchronousQueryBus(List.of(
                 new FindWorkItemQueryHandler(workItems),
+                new FindWorkItemProgressQueryHandler(workItems, workflows),
+                new FindWorkItemsQueryHandler(workItemList, riskTiers, costs),
                 new CountWorkItemsQueryHandler(workItemCounts),
                 new FindArtifactQueryHandler(artifacts, artifactContents),
                 new FindLatestArtifactQueryHandler(artifacts, artifactContents),
@@ -452,6 +468,7 @@ class BusConfiguration {
                 new FindStandingQueryHandler(evaluations, suites),
                 new FindAgentReleasesQueryHandler(releases),
                 new FindWorkItemCostQueryHandler(modelCalls),
+                new FindWorkItemCostsQueryHandler(modelCalls),
                 new FindCoverageSupportQueryHandler(coverageRules),
                 new FindCurrentWorkflowQueryHandler(catalogue, definitions),
                 new FindWorkflowQueryHandler(definitions),
@@ -459,10 +476,11 @@ class BusConfiguration {
                 new ComposeInstructionsQueryHandler(),
                 new FindBudgetQueryHandler(budgets, costs, workItemApi, defaultBudgets),
                 new FindRiskQueryHandler(assessments),
-                new FindGateQueryHandler(gates, workItemApi, changeDelivery),
+                new FindTiersQueryHandler(assessments),
+                new FindGateQueryHandler(gates, gateReader),
                 new FindGateRecordQueryHandler(assessments, gates),
-                new FindWorkItemGatesQueryHandler(gates, workItemApi, changeDelivery),
-                new FindDecidableGatesQueryHandler(gates, approvers, workItemApi),
+                new FindWorkItemGatesQueryHandler(gates, workItemApi, gateReader),
+                new FindDecidableGatesQueryHandler(gates, gateReader),
                 new FindVerificationsQueryHandler(verificationHistory, workItemApi),
                 new FindLatestVerificationsQueryHandler(verificationHistory),
                 new FindDeliversQueryHandler(deliveryTargets),

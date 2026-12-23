@@ -16,7 +16,7 @@ export DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock TESTCONTAINERS_RYU
 
 ```bash
 scripts/verify.sh all            # what CI runs for a change, its parts side by side: the fastest full run
-scripts/verify.sh DeliveryIT     # one part: modules, DeliveryIT, ContainmentIT or other-e2e
+scripts/verify.sh DeliveryIT     # one part: modules, DeliveryIT, ContainmentIT, other-e2e or portal
 scripts/verify.sh all RecoveryIT # then RecoveryIT, which runs alone, as UpgradeIT does
 ```
 
@@ -48,8 +48,8 @@ Pass `-am` when building one module. Without it Maven cannot resolve the sibling
 - `-Dit.test` overrides the profile exclusions. Never select `SmokeIT` or `CompactionSmokeIT` or use `-Psmoke` without being asked: those tests call the real, billed Claude API. All other tests use `FakeClaude`.
 - `ASF_CONTAINER_CLI=docker|podman` forces the container tool in `SandboxIT` and `DeliveryIT`. Without it, `docker` wins if installed.
 - The end-to-end tests run the five jars through `Factory`; each process logs to `asf-e2e-tests/target/<module>.log`.
-- CI (`build.yml`) runs the parts of `scripts/verify.sh` in parallel jobs: `ContainmentIT` and `DeliveryIT` have one each, every other end-to-end test runs in `other-e2e` without being listed, and `modules` runs the rest. The job `verify`, which `main` requires, passes only if all of them do.
-- There is no linter. The static checks are a Maven Enforcer rule that bans frameworks from `api`, `core` and kernel modules, and the ArchUnit rules of `asf-architecture-tests` on packages and access. Building one module does not run the rules; `./mvnw test`, and so `verify`, does.
+- CI (`build.yml`) runs the parts of `scripts/verify.sh` in parallel jobs: `ContainmentIT` and `DeliveryIT` have one each, every other end-to-end test runs in `other-e2e` without being listed, and `modules` runs the rest. `portal` is the only part that needs Node: it checks, tests and builds [portal](portal/AGENTS.md) and then runs `PortalIT` in a browser (Maven profile `portal`; without it `PortalIT` is not even compiled). The job `verify`, which `main` requires, passes only if all of them do.
+- There is no linter for Java. The static checks are a Maven Enforcer rule that bans frameworks from `api`, `core` and kernel modules, and the ArchUnit rules of `asf-architecture-tests` on packages and access. Building one module does not run the rules; `./mvnw test`, and so `verify`, does.
 
 ## Architecture
 
@@ -64,13 +64,13 @@ Code is split by bounded context (`asf-work-management`, `asf-agent-execution`, 
 - JPA entities (`*JPA`) exist only in `-persistence`, separate from the aggregates. There, everything that stores one domain entity (JPA entity, mappers, Spring Data helper, repository implementation) is in `dev.asf.<context>.persistence.<entity>`, such as `persistence.workitem`. The outbox itself is plain JDBC. No class is directly in the base package of a `-persistence` module, and no other module has JPA entities; `@Embeddable` keys need no suffix.
 - `core` classes are not Spring components. Runtimes wire them by hand, for the control plane in `BusConfiguration`, `ContextConfiguration`, `OrchestratorConfiguration` and `PlatformConfiguration`.
 
-Every call between processes and to the public API is authenticated: processes sign short-lived tokens with their own keys (`asf-platform-security`), API users have tokens from a file, and each receiving runtime except the tool gateway lists in its `SecurityConfiguration` who may do what (`asf-platform-web`), denying the rest. The tool gateway checks the run token only. A new endpoint needs a rule there. `scripts/identities.sh` creates the keys and users.
+Every call between processes and to the public API is authenticated: processes sign short-lived tokens with their own keys (`asf-platform-security`), API users have tokens from a file, people in the web portal have a session that stands for their token (`asf-platform-portal`), and each receiving runtime except the tool gateway lists in its `SecurityConfiguration` who may do what (`asf-platform-web`), denying the rest. The tool gateway checks the run token only. A new endpoint needs a rule there. `scripts/identities.sh` creates the keys and users.
 
 Processes are separated by trust level:
 
 | Runtime | Only one that |
 | --- | --- |
-| `asf-control-plane-runtime` | holds state (database), the API users and the GitHub App key; hosts work management, run records, budgets, quality, change delivery and the orchestrator |
+| `asf-control-plane-runtime` | holds state (database), the API users and the GitHub App key; serves the web portal; hosts work management, run records, budgets, quality, change delivery and the orchestrator |
 | `asf-llm-gateway-runtime` | has model credentials |
 | `asf-tool-gateway-runtime` | gives agents their tools (MCP), checked per run; keeps no state |
 | `asf-execution-runtime` | creates sandboxes |
@@ -82,7 +82,7 @@ Before you change a module, read its `AGENTS.md`, and its parent's. Claude Code 
 
 | Module | Responsibility |
 | --- | --- |
-| [asf-platform](asf-platform/AGENTS.md) | Kernel types; outbox and event delivery; identities and access rules; observability |
+| [asf-platform](asf-platform/AGENTS.md) | Kernel types; outbox and event delivery; identities and access rules; sessions of the web portal; observability |
 | [asf-project-workflow](asf-project-workflow/AGENTS.md) | Workflow definitions and their published versions |
 | [asf-work-management](asf-work-management/AGENTS.md) | Intents, work items and their lifecycle |
 | [asf-agent-execution](asf-agent-execution/AGENTS.md) | Agent versions and which work item uses which; the released version of each role; runs: queue, leases, tokens, collected changes, model usage and cost, tool calls, transcripts |
@@ -98,6 +98,7 @@ Before you change a module, read its `AGENTS.md`, and its parent's. Claude Code 
 | [asf-control-plane-runtime](asf-control-plane-runtime/AGENTS.md) | Process with all state and the orchestrator |
 | [asf-e2e-tests](asf-e2e-tests/AGENTS.md) | End-to-end tests of the five processes |
 | [asf-architecture-tests](asf-architecture-tests/AGENTS.md) | ArchUnit rules on packages and access, over the classes of every module |
+| [portal](portal/AGENTS.md) | The web portal, an npm project outside the Maven build |
 | [deploy](deploy/AGENTS.md) | Images, Compose description and upgrade script for a single host |
 
 ### One transition per event

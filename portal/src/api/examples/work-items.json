@@ -1,0 +1,32 @@
+{
+  "items": [
+    {
+      "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+      "repository": "my-service",
+      "title": "Validate the IBAN checksum in the payment form",
+      "status": "BLOCKED",
+      "stage": "implement",
+      "blockedReason": "Stage 'implement' failed: Which country codes are allowed?",
+      "requester": "ann",
+      "receivedAt": "2026-12-15T09:10:00Z",
+      "tier": 2,
+      "cost": {
+        "usd": 1.2345,
+        "complete": false
+      }
+    },
+    {
+      "id": "b1c2d3e4-0000-4000-8000-000000000002",
+      "repository": "billing",
+      "title": "Add a health check",
+      "status": "RECEIVED",
+      "stage": null,
+      "blockedReason": null,
+      "requester": "ben",
+      "receivedAt": "2026-12-15T09:00:00Z",
+      "tier": null,
+      "cost": null
+    }
+  ],
+  "next": "MjAyNi0xMi0xNVQwOTowMDowMFo"
+}

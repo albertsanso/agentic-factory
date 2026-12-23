@@ -1,6 +1,7 @@
 package dev.asf.platform.web;
 
 import dev.asf.platform.security.InvalidTokenException;
+import dev.asf.platform.web.CredentialSource.Credential;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -8,6 +9,7 @@ import java.io.IOException;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpHeaders;
@@ -31,20 +33,21 @@ import org.springframework.security.web.authentication.AuthenticationFilter;
  * Every request carries a bearer token and is checked against the {@link AccessRules} of the process. There
  * are no sessions, no login page and no CSRF protection: a browser does not send such a header by itself.
  *
- * <p>A process imports this and defines a {@link TokenAuthenticator} and its {@link AccessRules}.
+ * <p>A process imports this and defines a {@link TokenAuthenticator} and its {@link AccessRules}. One that accepts
+ * another credential too defines a {@link CredentialSource}, which must then keep other sites from using it.
  */
 @Configuration(proxyBeanMethods = false)
 public class TokenSecurity {
 
     private static final Logger log = LoggerFactory.getLogger(TokenSecurity.class);
-    private static final String SCHEME = "Bearer ";
 
     /** As a bean, it also keeps Spring Boot from creating a user with a generated password. */
     @Bean
-    AuthenticationManager tokenAuthentication(TokenAuthenticator authenticator) {
+    AuthenticationManager tokenAuthentication() {
         return request -> {
             try {
-                var caller = authenticator.authenticate((String) request.getCredentials());
+                var credential = (Credential) request.getCredentials();
+                var caller = credential.authenticator().authenticate(credential.value());
                 var authorities =
                         caller.authorities().stream().map(SimpleGrantedAuthority::new).toList();
                 return UsernamePasswordAuthenticationToken.authenticated(caller, null, authorities);
@@ -55,9 +58,15 @@ public class TokenSecurity {
     }
 
     @Bean
-    SecurityFilterChain tokenFilterChain(HttpSecurity http, AuthenticationManager tokens, AccessRules rules)
+    SecurityFilterChain tokenFilterChain(
+            HttpSecurity http,
+            AuthenticationManager tokens,
+            TokenAuthenticator authenticator,
+            ObjectProvider<CredentialSource> sources,
+            AccessRules rules)
             throws Exception {
-        var authentication = new AuthenticationFilter(tokens, TokenSecurity::bearerToken);
+        var source = sources.getIfAvailable(() -> new BearerToken(authenticator));
+        var authentication = new AuthenticationFilter(tokens, request -> credential(source, request));
         // The default redirects; here the request goes on.
         authentication.setSuccessHandler((_, _, _) -> {});
         authentication.setFailureHandler((request, response, failure) -> {
@@ -88,13 +97,14 @@ public class TokenSecurity {
                 .build();
     }
 
-    private static UsernamePasswordAuthenticationToken bearerToken(HttpServletRequest request) {
-        var header = request.getHeader(HttpHeaders.AUTHORIZATION);
-        if (header == null || !header.regionMatches(true, 0, SCHEME, 0, SCHEME.length())) {
-            return null;
+    private static UsernamePasswordAuthenticationToken credential(
+            CredentialSource source, HttpServletRequest request) {
+        try {
+            var credential = source.find(request);
+            return credential == null ? null : UsernamePasswordAuthenticationToken.unauthenticated("", credential);
+        } catch (InvalidTokenException e) {
+            throw new BadCredentialsException(e.getMessage());
         }
-        return UsernamePasswordAuthenticationToken.unauthenticated(
-                "", header.substring(SCHEME.length()).strip());
     }
 
     private static void refuse(HttpServletRequest request, String who) {

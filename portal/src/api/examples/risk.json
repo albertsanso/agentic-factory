@@ -1,0 +1,14 @@
+{
+  "tier": 2,
+  "reasons": [
+    {
+      "rule": "default",
+      "tier": 2,
+      "files": [
+        "src/main/java/Iban.java"
+      ],
+      "detail": "No other rule matches"
+    }
+  ],
+  "assessedAt": "2026-12-15T09:20:00Z"
+}

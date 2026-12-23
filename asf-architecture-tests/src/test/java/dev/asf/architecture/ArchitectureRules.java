@@ -214,6 +214,16 @@ final class ArchitectureRules {
                 .because("AGENTS.md \"Architecture\", a client implements the api over HTTP");
     }
 
+    /** The sign-in knows users only through its own interface, and no bounded context. */
+    static ArchRule theSignInOfThePortalUsesOnlyThePlatform() {
+        return forbid(
+                "are in dev.asf.platform.portal",
+                type -> context(type).equals("platform") && layer(type).equals("portal"),
+                "use a bounded context or a runtime",
+                (_, target) -> !context(target).isEmpty() && !context(target).equals("platform"),
+                "AGENTS.md \"Architecture\", the platform knows no bounded context");
+    }
+
     // ----------------------------------------------------------------------------------------------- persistence
 
     static ArchRule jpaEntitiesAreNamedJpa() {

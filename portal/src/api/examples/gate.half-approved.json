@@ -1,0 +1,65 @@
+{
+  "id": "0d0f8d2e-6f4a-3b1a-9a57-2f7f0b9d1c11",
+  "workItemId": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+  "stage": "security",
+  "status": "OPEN",
+  "tier": 3,
+  "requiredRoles": [
+    "code-owner",
+    "security"
+  ],
+  "missingRoles": [
+    "security"
+  ],
+  "change": "9f2c4a0d6a1f3e7b8c5d2e1f0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b",
+  "openedAt": "2026-12-15T09:30:00Z",
+  "reasons": [
+    {
+      "rule": "build",
+      "tier": 3,
+      "files": [
+        ".github/workflows/build.yml"
+      ],
+      "detail": null
+    },
+    {
+      "rule": "agent",
+      "tier": 3,
+      "files": [],
+      "detail": "It touches the payment form"
+    }
+  ],
+  "evidence": [
+    {
+      "check": "TIER",
+      "mark": "ATTENTION",
+      "subject": null,
+      "agentRole": null,
+      "detail": null
+    },
+    {
+      "check": "REPORT",
+      "mark": "PASSED",
+      "subject": "test",
+      "agentRole": "tester",
+      "detail": "All tests pass."
+    }
+  ],
+  "decisions": [
+    {
+      "role": "code-owner",
+      "approver": "olga",
+      "decision": "APPROVED",
+      "comment": null,
+      "change": "9f2c4a0d6a1f3e7b8c5d2e1f0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b",
+      "decidedAt": "2026-12-15T10:00:00Z"
+    }
+  ],
+  "authors": [
+    "ben-gh"
+  ],
+  "decidable": {
+    "roles": [],
+    "reason": "You have already approved this gate"
+  }
+}

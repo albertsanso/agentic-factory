@@ -6,6 +6,7 @@ Serves `GateApi` and `GateRecords` to other contexts in the same process.
 
 - `GateApiAdapter`: implements `GateApi`
 - `GateRecordsAdapter`: implements `GateRecords`
+- `RiskTiersAdapter`: implements `RiskTiers`
 
 ## Rules
 

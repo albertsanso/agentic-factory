@@ -44,6 +44,9 @@ class RecoveryIT {
 
     private static final String EXHAUSTED = "stopped responding on all 3 attempts";
 
+    /** The same for the checks of a stage, which run in the control plane: its kills use up their attempts too. */
+    private static final String CHECKS_EXHAUSTED = "could not be verified: The checks did not finish after 3 attempts";
+
     @TempDir
     Path repositories;
 
@@ -471,9 +474,10 @@ class RecoveryIT {
             var marker = items.get(entry.getKey());
             var item = entry.getValue();
             if (item.path("status").asString().equals("BLOCKED")) {
-                softly.assertThat(item.path("blockedReason").asString())
-                        .as("1: %s is blocked for another reason than used-up attempts", marker)
-                        .endsWith(EXHAUSTED);
+                var reason = item.path("blockedReason").asString();
+                softly.assertThat(reason.endsWith(EXHAUSTED) || reason.endsWith(CHECKS_EXHAUSTED))
+                        .as("1: %s is blocked for another reason than used-up attempts: %s", marker, reason)
+                        .isTrue();
                 continue;
             }
             done++;

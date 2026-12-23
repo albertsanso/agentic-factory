@@ -1,0 +1,17 @@
+.stages { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 14px 18px; }
+.stages > p { margin: 10px 0 0; }
+.stages ol { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 12px 24px; font-size: 13px; }
+.stages li { display: flex; gap: 8px; align-items: baseline; }
+.dot { width: 10px; height: 10px; border-radius: 50%; border: 2px solid #64748b; flex: none; }
+.state { font-weight: 400; color: var(--muted); }
+.gate { display: block; font-weight: 400; color: var(--muted); font-size: 12px; }
+.done { color: #166534; font-weight: 600; }
+.done .dot { background: #16a34a; border-color: #16a34a; }
+.current { color: #1e40af; font-weight: 700; }
+.current .dot { background: var(--accent); border-color: var(--accent); box-shadow: 0 0 0 3px #dbeafe; }
+.upcoming { color: var(--muted); }
+
+.chain { list-style: none; margin: 0; padding: 0 0 0 14px; border-left: 2px solid #cbd5e1; display: flex; flex-direction: column; gap: 12px; overflow-wrap: anywhere; }
+.outstanding { color: var(--muted); font-style: italic; }
+
+.bar { width: 100%; height: 10px; accent-color: var(--accent); }

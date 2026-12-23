@@ -4,6 +4,7 @@ import dev.asf.platform.kernel.Patch;
 import dev.asf.agentexecution.api.CodeChange;
 import dev.asf.agentexecution.api.StageOutput;
 import dev.asf.agentexecution.api.StageResults;
+import dev.asf.changedelivery.core.FactoryAddress;
 import dev.asf.changedelivery.core.DeliveryRefused;
 import dev.asf.changedelivery.core.DeliveryTarget;
 import dev.asf.changedelivery.core.application.deliverchange.DeliverChangeCommand;
@@ -68,7 +69,7 @@ class DeliverChangeTest {
         GateRecords records = _ -> gates;
         DeliveryTargets targets = _ -> target;
         deliver = new DeliverChangeCommandHandler(
-                changeSets, targets, workItems, results, records, _ -> List.of(), host, workspace, CLOCK, null, new ReviewPosting(new InMemoryReviews(), _ -> Optional.empty(), null, null, null, host));
+                changeSets, targets, workItems, results, records, _ -> List.of(), host, workspace, CLOCK, new FactoryAddress(null, false), new ReviewPosting(new InMemoryReviews(), _ -> Optional.empty(), null, null, null, host));
         withdraw = new WithdrawChangeSetCommandHandler(changeSets, targets, host, new InMemoryReviews());
     }
 
@@ -242,7 +243,7 @@ class DeliverChangeTest {
         other.transientFailure = true;
         var again = new DeliverChangeCommandHandler(
                 new InMemoryChangeSets(ID), _ -> target, new WorkItems(() -> status), _ -> new StageResults.Results(
-                        change, List.of(), Optional.empty()), _ -> Optional.empty(), _ -> List.of(), host, other, CLOCK, null, new ReviewPosting(new InMemoryReviews(), _ -> Optional.empty(), null, null, null, host));
+                        change, List.of(), Optional.empty()), _ -> Optional.empty(), _ -> List.of(), host, other, CLOCK, new FactoryAddress(null, false), new ReviewPosting(new InMemoryReviews(), _ -> Optional.empty(), null, null, null, host));
         assertThrows(IllegalStateException.class, () -> again.handle(new DeliverChangeCommand(ID, RUN)));
     }
 

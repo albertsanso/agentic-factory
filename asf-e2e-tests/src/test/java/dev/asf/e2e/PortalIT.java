@@ -1,0 +1,371 @@
+package dev.asf.e2e;
+
+import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+
+import com.microsoft.playwright.Browser;
+import com.microsoft.playwright.BrowserContext;
+import com.microsoft.playwright.BrowserType;
+import com.microsoft.playwright.Locator;
+import com.microsoft.playwright.Page;
+import com.microsoft.playwright.Playwright;
+import com.microsoft.playwright.assertions.LocatorAssertions;
+import com.microsoft.playwright.impl.driver.Driver;
+import com.microsoft.playwright.options.AriaRole;
+import dev.asf.e2e.Factory.Service;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.regex.Pattern;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import tools.jackson.databind.JsonNode;
+
+/**
+ * People use the built portal in a real browser, against the five processes. Only with the profile {@code portal},
+ * which {@code scripts/verify.sh portal} sets after it built the portal: this needs Node, Playwright and its browser.
+ */
+class PortalIT {
+
+    private static final Path ROOT = Path.of(System.getProperty("asf.root")).toAbsolutePath().normalize();
+
+    /** Longer than any stage takes, and than the ten seconds within which a page must show it. */
+    private static final double SLOW = 90_000;
+
+    private static FakeClaude claude;
+    private static Factory factory;
+    private static Playwright playwright;
+    private static Browser browser;
+    private static String axe;
+    private static final AtomicInteger PICTURES = new AtomicInteger();
+
+    @TempDir
+    static Path directory;
+
+    /** What any page asked for or complained about, in the order in which it happened. */
+    private final List<String> requests = new CopyOnWriteArrayList<>();
+
+    private final List<String> complaints = new CopyOnWriteArrayList<>();
+
+    @BeforeAll
+    static void start() throws Exception {
+        var portal = ROOT.resolve("portal/dist");
+        assertThat(portal.resolve("index.html")).as("the built portal: run scripts/verify.sh portal").exists();
+        axe = Files.readString(ROOT.resolve("portal/node_modules/axe-core/axe.min.js"));
+        // The browser is installed here, only the one that is used; Playwright would download three of them.
+        var environment = Map.of("PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD", "1");
+        var install = Driver.ensureDriverInstalled(environment, false).createProcessBuilder();
+        install.command().addAll(List.of("install", "--only-shell", "chromium"));
+        assertThat(install.inheritIO().start().waitFor()).as("installing the browser").isZero();
+        playwright = Playwright.create(new Playwright.CreateOptions().setEnv(environment));
+        browser = playwright.chromium().launch(new BrowserType.LaunchOptions().setHeadless(true));
+
+        claude = new FakeClaude();
+        factory = new Factory(claude.url(), directory, Factory::writeReadme, "test-key",
+                Map.of(Service.CONTROL_PLANE, Map.of("ASF_PORTAL_DIR", portal.toString())));
+        factory.start();
+    }
+
+    @AfterAll
+    static void stop() {
+        if (playwright != null) {
+            playwright.close();
+        }
+        if (factory != null) {
+            factory.close();
+        }
+        if (claude != null) {
+            claude.close();
+        }
+    }
+
+    /** No page may ask another server for anything, nor try something that its policy forbids. */
+    @AfterEach
+    void staysAtHome() {
+        assertThat(requests).allMatch(request -> request.startsWith(factory.url(Service.CONTROL_PLANE) + "/"));
+        assertThat(complaints).noneMatch(complaint -> complaint.contains("Content Security Policy"));
+    }
+
+    @Test
+    void aPersonSignsInAndOutAndAWrongTokenOpensNothing() {
+        var item = submit("Sign in to read me");
+        try (var context = context(1280)) {
+            var page = page(context);
+            page.navigate("/portal/work-items/" + item);
+
+            var token = page.getByLabel("API token");
+            assertThat(token).isVisible();
+            accessible(page);
+            token.fill("asf_" + "0".repeat(64));
+            button(page, "Sign in").click();
+            assertThat(page.getByText("This token is not valid.")).isVisible();
+            assertThat(context.cookies()).isEmpty();
+            assertThat(page.content()).doesNotContain("Sign in to read me");
+
+            token.fill(factory.requesterToken());
+            button(page, "Sign in").click();
+            assertThat(heading(page, "Sign in to read me")).isVisible();
+            assertThat(page.url()).endsWith("/portal/work-items/" + item);
+            assertThat(page.getByText("e2e-requester")).isVisible();
+
+            // What a script in the page could read.
+            var kept = (String) page.evaluate(
+                    "() => JSON.stringify([document.cookie, {...localStorage}, {...sessionStorage}])");
+            assertThat(kept).isEqualTo("[\"\",{},{}]");
+            assertThat(context.cookies()).singleElement().satisfies(cookie -> {
+                assertThat(cookie.name).isEqualTo("asf_session");
+                assertThat(cookie.httpOnly).isTrue();
+                assertThat(cookie.value).isNotEqualTo(factory.requesterToken());
+            });
+            var cookie = context.cookies().getFirst().value;
+
+            button(page, "Sign out").click();
+            assertThat(page.getByLabel("API token")).isVisible();
+            assertThat(context.cookies()).isEmpty();
+            var status = factory.client(Service.CONTROL_PLANE).build().get().uri("/session")
+                    .header("Cookie", "asf_session=" + cookie)
+                    .exchange((_, response) -> response.getStatusCode().value());
+            assertThat(status).isEqualTo(401);
+        }
+        factory.api().post().uri("/work-items/{id}/cancel", item).retrieve().toBodilessEntity();
+    }
+
+    @Test
+    void aRequesterSubmitsWorkAnswersItsQuestionAndSeesItGoOnWithoutAReload() {
+        claude.blockedText = "Portal question";
+        String item;
+        try (var context = context(1280)) {
+            var page = signedIn(context, factory.requesterToken(), "/portal/new");
+            accessible(page);
+            page.getByLabel("Repository").selectOption("demo");
+            page.getByLabel("What should change?").fill("Portal question: greet people\n\nAll of them.");
+            button(page, "Submit").dblclick();
+
+            assertThat(heading(page, "Portal question: greet people")).isVisible();
+            page.evaluate("() => { window.neverReloaded = true; }");
+            var blocked = page.getByRole(
+                    AriaRole.REGION, new Page.GetByRoleOptions().setName(Pattern.compile("^Blocked")));
+            assertThat(blocked).isVisible(slow());
+            accessible(page);
+            claude.blockedText = null;
+            page.getByLabel("Your answer").fill("In the greeting service");
+            button(page, "Answer and continue").click();
+
+            assertThat(blocked).isHidden(hiddenSlow());
+            assertThat(page.getByText("In the greeting service")).isVisible();
+            var stages = page.getByRole(AriaRole.REGION, new Page.GetByRoleOptions().setName("Stages"));
+            assertThat(stages.getByRole(AriaRole.LISTITEM).first()).containsText("done", containsSlow());
+            assertThat(page.evaluate("() => window.neverReloaded")).isEqualTo(true);
+
+            // Pressed twice, submitted once.
+            page.navigate("/portal/work-items?repository=demo");
+            assertThat(page.getByRole(
+                            AriaRole.LINK, new Page.GetByRoleOptions().setName("Portal question: greet people")))
+                    .hasCount(1);
+            accessible(page);
+            link(page, "Portal question: greet people").click();
+            assertThat(page).hasURL(Pattern.compile("/work-items/[0-9a-f-]{36}$"));
+            item = page.url().substring(page.url().lastIndexOf('/') + 1);
+        } finally {
+            claude.blockedText = null;
+        }
+        factory.api().post().uri("/work-items/{id}/cancel", item).retrieve().toBodilessEntity();
+    }
+
+    @Test
+    void twoPeopleApproveARiskyChangeEachInTheirBrowser() {
+        var title = "CI intent: approved by two people";
+        var item = submit(title);
+        awaitGate(item);
+        try (var ownerContext = context(1280); var securityContext = context(1280)) {
+            var owner = signedIn(ownerContext, factory.approverToken("code-owner"), "/portal/approvals");
+            var security = signedIn(securityContext, factory.approverToken("security"), "/portal/approvals");
+            assertThat(link(owner, title)).isVisible();
+            assertThat(link(security, title)).isVisible();
+            accessible(owner);
+
+            // Without a mouse, from the list to the decision.
+            tabTo(owner, link(owner, title));
+            owner.keyboard().press("Enter");
+            assertThat(heading(owner, title)).isFocused();
+            assertThat(owner.getByText("on: push")).isVisible();
+            // A font that joins characters would show another change than the one that is approved.
+            assertThat(owner.getByText("on: push")).hasCSS("font-variant-ligatures", "none");
+            assertThat(owner.getByText("security must approve too")).isVisible();
+            accessible(owner);
+            tabTo(owner, button(owner, "Approve as code-owner"));
+            owner.keyboard().press("Enter");
+            assertThat(owner.getByText("You have already approved this gate")).isVisible();
+
+            // The second one is on the list still, and it leaves both lists by itself.
+            link(owner.getByRole(AriaRole.NAVIGATION), "Approvals").click();
+            assertThat(heading(owner, "Waiting for you")).isVisible();
+            assertThat(owner.getByText("Loading…")).isHidden();
+            assertThat(link(owner, title)).isHidden();
+            assertThat(link(security, title)).isVisible();
+            var second = signedIn(securityContext, null, "/portal/approvals");
+            link(second, title).click();
+            button(second, "Approve as security").click();
+            assertThat(second.getByText("The gate is already decided or withdrawn")).isVisible();
+            assertThat(link(security, title)).isHidden(hiddenSlow());
+        }
+        await().atMost(Duration.ofSeconds(60)).until(() -> workItem(item).path("status").asString().equals("DONE"));
+    }
+
+    @Test
+    void requestedChangesReturnTheWorkOnANarrowScreen() {
+        var title = "CI intent: sent back from a phone";
+        var item = submit(title);
+        awaitGate(item);
+        try (var context = context(360)) {
+            var page = signedIn(context, factory.approverToken("code-owner"), "/portal/approvals");
+            fits(page);
+            link(page, title).click();
+            assertThat(page.getByText("on: push")).isVisible();
+            fits(page);
+            accessible(page);
+            for (var evidence : List.of("Open findings", "Evidence when the approval was asked for", "Why tier 3")) {
+                assertThat(heading(page, evidence)).isVisible();
+            }
+
+            button(page, "Request changes as code-owner").click();
+            assertThat(page.getByLabel("Comment")).isFocused();
+            assertThat(page.getByText("Say what should change")).isVisible();
+            page.getByLabel("Comment").fill("Build pull requests too");
+            button(page, "Request changes as code-owner").click();
+            assertThat(page.getByText("The gate is already decided or withdrawn")).isVisible();
+
+            link(page, "Open the work item").click();
+            assertThat(page.getByRole(
+                                    AriaRole.REGION, new Page.GetByRoleOptions().setName("Questions and answers"))
+                            .getByText("Build pull requests too"))
+                    .isVisible(slow());
+            fits(page);
+            accessible(page);
+            page.navigate("/portal/work-items");
+            assertThat(link(page, title)).isVisible();
+            fits(page);
+        }
+        awaitGate(item);
+        factory.api().post().uri("/work-items/{id}/cancel", item).retrieve().toBodilessEntity();
+    }
+
+    private static BrowserContext context(int width) {
+        return browser.newContext(new Browser.NewContextOptions()
+                .setBaseURL(factory.url(Service.CONTROL_PLANE))
+                .setViewportSize(width, 800));
+    }
+
+    private Page page(BrowserContext context) {
+        var page = context.newPage();
+        page.onRequest(request -> requests.add(request.url()));
+        page.onConsoleMessage(message -> complaints.add(message.text()));
+        return page;
+    }
+
+    /** Opens a page of the portal; with a token it signs in first, as the login screen asks for. */
+    private Page signedIn(BrowserContext context, String token, String address) {
+        var page = page(context);
+        page.navigate(address);
+        if (token != null) {
+            page.getByLabel("API token").fill(token);
+            button(page, "Sign in").click();
+        }
+        assertThat(button(page, "Sign out")).isVisible();
+        return page;
+    }
+
+    private static Locator button(Page page, String name) {
+        return page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName(name).setExact(true));
+    }
+
+    private static Locator link(Page page, String name) {
+        return page.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName(name));
+    }
+
+    private static Locator link(Locator within, String name) {
+        return within.getByRole(AriaRole.LINK, new Locator.GetByRoleOptions().setName(name));
+    }
+
+    private static Locator heading(Page page, String name) {
+        return page.getByRole(AriaRole.HEADING, new Page.GetByRoleOptions().setName(name));
+    }
+
+    private static LocatorAssertions.IsVisibleOptions slow() {
+        return new LocatorAssertions.IsVisibleOptions().setTimeout(SLOW);
+    }
+
+    private static LocatorAssertions.IsHiddenOptions hiddenSlow() {
+        return new LocatorAssertions.IsHiddenOptions().setTimeout(SLOW);
+    }
+
+    private static LocatorAssertions.ContainsTextOptions containsSlow() {
+        return new LocatorAssertions.ContainsTextOptions().setTimeout(SLOW);
+    }
+
+    /** Presses Tab until the element has the focus, which must be visible there. */
+    private static void tabTo(Page page, Locator target) {
+        for (int i = 0; i < 60; i++) {
+            page.keyboard().press("Tab");
+            if ((boolean) target.evaluate("element => element === document.activeElement")) {
+                assertThat((String) target.evaluate("element => getComputedStyle(element).outlineStyle"))
+                        .isEqualTo("solid");
+                return;
+            }
+        }
+        throw new AssertionError("Tab does not reach " + target);
+    }
+
+    /** Nothing but the lines of a change may be wider than the screen. */
+    private static void fits(Page page) {
+        assertThat((int) page.evaluate("() => document.scrollingElement.scrollWidth - window.innerWidth"))
+                .as("pixels beyond the screen on " + page.url())
+                .isLessThanOrEqualTo(0);
+    }
+
+    /**
+     * Also keeps a picture of the page in {@code target/portal}. The script is evaluated by the driver and not by the
+     * page, whose policy would refuse it.
+     */
+    @SuppressWarnings("unchecked")
+    private static void accessible(Page page) {
+        page.screenshot(new Page.ScreenshotOptions()
+                .setFullPage(true)
+                .setPath(Path.of("target/portal/%02d.png".formatted(PICTURES.incrementAndGet()))));
+        page.evaluate(axe);
+        var violations = (List<Object>) page.evaluate("""
+                async () => (await axe.run()).violations.map(
+                    v => v.id + ': ' + v.nodes.map(n => n.html + ' ' + n.failureSummary).join('; '))""");
+        assertThat(violations).as(page.url()).isEmpty();
+    }
+
+    private static String submit(String text) {
+        return factory.api()
+                .post()
+                .uri("/intents")
+                .body(Map.of("repository", "demo", "text", text))
+                .retrieve()
+                .body(JsonNode.class)
+                .path("id")
+                .asString();
+    }
+
+    private static JsonNode workItem(String id) {
+        return factory.api().get().uri("/work-items/{id}", id).retrieve().body(JsonNode.class);
+    }
+
+    private static void awaitGate(String item) {
+        await().atMost(Duration.ofSeconds(120)).until(() -> {
+            var gates = factory.api().get().uri("/work-items/{id}/gates", item).retrieve().body(JsonNode.class);
+            return !gates.isEmpty() && gates.get(0).path("status").asString().equals("OPEN");
+        });
+    }
+}
