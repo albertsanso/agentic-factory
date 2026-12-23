@@ -112,6 +112,22 @@ class CoverageCheckTest {
     }
 
     @Test
+    void aReportThatCountsNoLineIsBrokenAndNoBaseIsKept() {
+        sandboxes.base = jacoco(0, 0);
+        sandboxes.report = jacoco(9, 1);
+
+        var broken = assertThrows(CheckBrokenException.class, () -> run(80));
+
+        assertTrue(broken.getMessage().contains("no line to count"), broken.getMessage());
+        assertTrue(baselines.isEmpty());
+
+        var withoutTotals = "SF:src/main/java/a/A.java\nDA:1,1\nend_of_record\n".getBytes(StandardCharsets.UTF_8);
+        var lcov = assertThrows(CheckBrokenException.class,
+                () -> CoverageReports.read(CoverageRule.Format.LCOV, withoutTotals));
+        assertTrue(lcov.getMessage().contains("LF and LH"), lcov.getMessage());
+    }
+
+    @Test
     void doesNotLoadExternalEntities() {
         var hostile = "<?xml version=\"1.0\"?><!DOCTYPE report [<!ENTITY x SYSTEM \"file:///etc/passwd\">]>"
                 + "<report><package name=\"&x;\"><sourcefile name=\"A.java\">"

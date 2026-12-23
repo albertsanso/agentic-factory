@@ -186,7 +186,9 @@ public class CoverageCheck implements FactoryCheck {
     private LineCount baseline(CheckContext context, CoverageRule rule, CodeChange change) {
         var command = String.join("\u0000", rule.command()) + "\u0000" + rule.report();
         var key = UUID.nameUUIDFromBytes(command.getBytes(StandardCharsets.UTF_8)).toString();
-        return baselines.find(context.repository(), change.baseCommit(), key).orElseGet(() -> {
+        // A total of no lines is what an earlier release kept for a report without counts: measure again.
+        var kept = baselines.find(context.repository(), change.baseCommit(), key).filter(found -> found.total() > 0);
+        return kept.orElseGet(() -> {
             var total = measure(context, rule, new ChangeSet(change.baseCommit(), Patch.of(new byte[0])), "base")
                     .values().stream()
                     .reduce(new LineCount(0, 0), LineCount::plus);

@@ -27,7 +27,7 @@ The system SHALL read workflow definitions with stages, agent roles and limits f
 
 ### Requirement: New work uses the highest version
 
-The system SHALL start new work items with the highest version of the configured workflow among the definition files: one workflow is configured for intents and one for reviews of pull requests. It SHALL compare versions by number, not as text.
+The system SHALL start new work items with the highest version of the configured workflow among the definition files: one workflow is configured for intents, one for reviews of pull requests and one for requests for tests. It SHALL compare versions by number, not as text.
 
 #### Scenario: Several versions
 
@@ -53,6 +53,16 @@ The system SHALL start new work items with the highest version of the configured
 
 - **WHEN** no file defines the workflow that is configured for reviews
 - **THEN** the system starts, its log says that reviews are not available, and a request for one is refused with that reason
+
+#### Scenario: Workflow for tests
+
+- **WHEN** tests are requested and the files define the workflows `simple` and `tests`
+- **THEN** the work item starts with the highest version of `tests`, and new intents still start with `simple`
+
+#### Scenario: No workflow for tests
+
+- **WHEN** no file defines the workflow that is configured for requests for tests
+- **THEN** the system starts, its log says that tests cannot be requested, and a request is refused with that reason
 
 ### Requirement: Invalid definitions are rejected
 
@@ -218,3 +228,17 @@ The system SHALL reject a definition that results in a review and has a stage wi
 
 - **WHEN** a definition that results in a review has a stage whose agent keeps its changes, such as `coder`
 - **THEN** the system does not start, and names the file, the stage and the agent
+
+### Requirement: The workflow for tests holds work to test code
+
+The system SHALL NOT start if the workflow that is configured for requests for tests can deliver a change that was not held to test code: if it does not result in a change, if no stage requires that only test code changed, or if an agent of a later stage keeps its changes. It SHALL name the workflow, the setting and the problem.
+
+#### Scenario: No such check
+
+- **WHEN** the workflow configured for tests is `simple`
+- **THEN** the system does not start, and says that no stage of it requires the check `test-only`
+
+#### Scenario: Agent after the check
+
+- **WHEN** a stage after the one with the check has an agent that keeps its changes
+- **THEN** the system does not start, and names the stage and the agent

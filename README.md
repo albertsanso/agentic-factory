@@ -120,7 +120,7 @@ asf:
           format: jacoco
 ```
 
-`command` runs without a shell in a fresh sandbox of the repository, with the change applied (and once without it, for each base commit), and has 10 minutes. `report` is a path inside the repository, and `format` is `jacoco` or `lcov`. Only the control plane reads `coverage`. It is used by the checks `tests` and `coverage-gain` and by [`min-coverage`](#checks-of-a-change), and [requests for tests](#raise-the-test-coverage-of-a-path) need it.
+`command` runs without a shell in a fresh sandbox of the repository, with the change applied (and once without it, for each base commit), and has 10 minutes. `report` is a path inside the repository, and `format` is `jacoco` or `lcov`. The totals are read from the `LINE` counters of JaCoCo and from the `LF` and `LH` lines of lcov; a report that counts no line at all blocks the work item. Only the control plane reads `coverage`. It is used by the checks `tests` and `coverage-gain` and by [`min-coverage`](#checks-of-a-change), and [requests for tests](#raise-the-test-coverage-of-a-path) need it.
 
 ## Change the workflow
 
@@ -872,6 +872,8 @@ curl -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/work-items/<id>/report
 ```
 
 It gives the latest report of each stage with its `stage`, `role`, `text` and `findings`, all written by an agent. Anyone who may read the work item may read them.
+
+**What it costs.** Two agent runs, and two more for each round that returns the work to the writer, within the [budgets](#budgets) of the work item. On 23 December 2026, with `claude-opus-5-5`, a real request for tests of one small shell script cost **$0.37** in 15 model calls and took about two minutes; coverage went from 0 to 7 of 7 lines. An earlier attempt, whose coverage report had no `LF` and `LH` lines, was read as 0 of 0 lines, returned to the writer and ended `BLOCKED` after **$1.46**; such a report now blocks at the first measurement. Try the coverage command on the repository before you ask.
 
 **Upgrade and going back.** Deploy `config/workflows/tests-1.0.0.yaml`, `config/agents/test-writer` and `test-reviewer` and `config/quality.yaml` with the control plane; the first start publishes the workflow and the agents. There is no database migration and `dbos.application.version` stays the same. An installation with its own `config/workflows` and no `tests` workflow starts as before and refuses requests; one with its own `ASF_AGENTS_DIR` that uses the shipped workflows must add the two roles first. To go back, first let such work end or cancel it, as the old release does not know the two checks; then remove `tests-1.0.0.yaml`, the two roles and the key `test-code`, and deploy the old release.
 
