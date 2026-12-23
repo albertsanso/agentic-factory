@@ -51,7 +51,7 @@ import tools.jackson.databind.json.JsonMapper;
         properties = {
             "asf.outbox.poll-interval=50ms",
             "asf.agents-dir=../config/agents",
-            "asf.risk-file=../config/risk.yaml",
+            "asf.policies-dir=../config/policies",
             "asf.quality-file=../config/quality.yaml"
         })
 class SpecificationSliceTest {

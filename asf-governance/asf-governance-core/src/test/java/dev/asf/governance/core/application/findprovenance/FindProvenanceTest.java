@@ -18,6 +18,7 @@ import dev.asf.governance.core.domain.model.Evidence;
 import dev.asf.governance.core.domain.model.Gate;
 import dev.asf.governance.core.domain.model.GateStatus;
 import dev.asf.governance.core.domain.model.GateSubject;
+import dev.asf.governance.core.domain.model.PolicyVersion;
 import dev.asf.governance.core.domain.model.Risk;
 import dev.asf.governance.core.domain.model.RiskAssessment;
 import dev.asf.governance.core.domain.model.StoredAuditEntry;
@@ -71,6 +72,7 @@ class FindProvenanceTest {
         assertEquals("1.2.0", implement.agentVersion());
         assertEquals(HASH, implement.modelCalls().getFirst().contentSha256());
         assertEquals(2, provenance.risk().tier());
+        assertEquals("1.2.0", provenance.risk().policyVersion());
         assertEquals("APPROVED", provenance.approval().state());
         assertEquals("bob", provenance.gates().getFirst().decisions().getFirst().approver());
         assertEquals("abc", provenance.delivery().mergeCommit());
@@ -78,6 +80,18 @@ class FindProvenanceTest {
         assertEquals("GITHUB", provenance.delivery().mergedBySource());
         assertEquals(
                 List.of("ann", "bob", "merger-gh"), provenance.actions().stream().map(Provenance.Action::actor).toList());
+        assertTrue(provenance.missing().isEmpty(), provenance.missing().toString());
+    }
+
+    @Test
+    void anAssessmentFromBeforePoliciesHadVersionsShowsNone() {
+        complete();
+        assessment = new RiskAssessment(TEST_RUN, ID, assessment.risk(), null, List.of(), T);
+
+        var provenance = ask();
+
+        assertEquals(2, provenance.risk().tier());
+        assertNull(provenance.risk().policyVersion());
         assertTrue(provenance.missing().isEmpty(), provenance.missing().toString());
     }
 
@@ -103,7 +117,7 @@ class FindProvenanceTest {
     void aChangeThatNeededNoApprovalSaysSoAndNamesNoMissingLink() {
         complete();
         gates.clear();
-        assessment = new RiskAssessment(RUN, ID, new Risk(new RiskTier(0), List.of(), List.of()), T);
+        assessment = new RiskAssessment(RUN, ID, new Risk(new RiskTier(0), List.of(), List.of()), PolicyVersion.parse("1.2.0"), List.of(), T);
 
         var provenance = ask();
 
@@ -122,10 +136,10 @@ class FindProvenanceTest {
                 GateSubject.SPECIFICATION,
                 specified,
                 List.of(new Decision("requester", "ann", true, null, "digest", T))));
-        assessment = new RiskAssessment(specified, ID, new Risk(new RiskTier(0), List.of(), List.of()), T);
+        assessment = new RiskAssessment(specified, ID, new Risk(new RiskTier(0), List.of(), List.of()), PolicyVersion.parse("1.2.0"), List.of(), T);
         assertEquals("NONE_YET", ask().approval().state());
 
-        assessment = new RiskAssessment(RUN, ID, new Risk(new RiskTier(0), List.of(), List.of()), T);
+        assessment = new RiskAssessment(RUN, ID, new Risk(new RiskTier(0), List.of(), List.of()), PolicyVersion.parse("1.2.0"), List.of(), T);
         var provenance = ask();
 
         assertEquals("NOT_NEEDED", provenance.approval().state());
@@ -215,7 +229,7 @@ class FindProvenanceTest {
         runs.clear();
         runs.add(run(RUN, "implement", "coder", "SUCCEEDED", List.of(modelCall(CALL, true)), List.of(artifact())));
         runs.add(run(TEST_RUN, "test", "tester", "SUCCEEDED", List.of(modelCall(TEST_CALL, true)), List.of(artifact())));
-        assessment = new RiskAssessment(TEST_RUN, ID, new Risk(new RiskTier(2), List.of(), List.of()), T);
+        assessment = new RiskAssessment(TEST_RUN, ID, new Risk(new RiskTier(2), List.of(), List.of()), PolicyVersion.parse("1.2.0"), List.of(), T);
         gates.clear();
         gates.add(gate(GateStatus.APPROVED, new Decision("code-owner", "bob", true, null, "digest", T)));
         pullRequest = new PullRequestView(
@@ -323,6 +337,11 @@ class FindProvenanceTest {
             @Override
             public Optional<RiskAssessment> latest(WorkItemId workItemId) {
                 return Optional.ofNullable(assessment);
+            }
+
+            @Override
+            public List<RiskAssessment> mostRecent(int limit) {
+                throw new UnsupportedOperationException();
             }
         };
     }

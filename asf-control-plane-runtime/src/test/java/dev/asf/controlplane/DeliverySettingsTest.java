@@ -42,7 +42,7 @@ class DeliverySettingsTest {
                 "--spring.datasource.password=" + POSTGRES.getPassword(),
                 "--asf.workflows-dir=../config/workflows",
                 "--asf.agents-dir=../config/agents",
-                "--asf.risk-file=../config/risk.yaml",
+                "--asf.policies-dir=../config/policies",
                 "--asf.quality-file=../config/quality.yaml");
         var arguments = Stream.concat(base, Stream.of(settings)).toArray(String[]::new);
         new SpringApplicationBuilder(ControlPlaneApplication.class)

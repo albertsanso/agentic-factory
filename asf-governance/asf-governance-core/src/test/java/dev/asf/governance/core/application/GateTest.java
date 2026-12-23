@@ -24,7 +24,7 @@ import dev.asf.governance.core.application.requestgatechanges.RequestGateChanges
 import dev.asf.governance.core.application.withdrawgates.WithdrawGatesCommand;
 import dev.asf.governance.core.application.withdrawgates.WithdrawGatesCommandHandler;
 import dev.asf.governance.core.domain.event.GateDecidedEvent;
-import dev.asf.platform.kernel.ChangedFile;
+import dev.asf.governance.core.domain.model.AssessedFile;
 import dev.asf.governance.core.domain.model.Evidence;
 import dev.asf.governance.core.domain.model.Gate;
 import dev.asf.governance.core.domain.model.GateStatus;
@@ -32,12 +32,12 @@ import dev.asf.governance.core.domain.model.GateSubject;
 import dev.asf.governance.core.SpecificationVersion;
 import dev.asf.governance.core.application.findworkitemspecifications.FindWorkItemSpecificationsQuery;
 import dev.asf.governance.core.application.findworkitemspecifications.FindWorkItemSpecificationsQueryHandler;
+import dev.asf.governance.core.domain.model.PolicyVersion;
 import dev.asf.governance.core.domain.model.Risk;
 import dev.asf.governance.core.domain.model.RiskAssessment;
 import dev.asf.governance.core.domain.model.RiskReason;
 import dev.asf.governance.core.domain.port.Approvers;
 import dev.asf.governance.core.domain.port.GateRepository;
-import dev.asf.governance.core.domain.port.RiskAssessmentRepository;
 import dev.asf.platform.kernel.RiskTier;
 import dev.asf.platform.kernel.Severity;
 import dev.asf.quality.api.FindingRecord;
@@ -82,6 +82,8 @@ class GateTest {
             "carol", Set.of("code-owner", "security"),
             "requester", Set.of("code-owner", "security")));
     private final Clock clock = Clock.fixed(Instant.parse("2026-01-02T03:04:05Z"), ZoneOffset.UTC);
+    private final InMemoryAssessments assessments = new InMemoryAssessments();
+    private PolicyVersion policyVersion = PolicyVersion.parse("1.2.0");
     private Risk risk = new Risk(new RiskTier(2), List.of(), List.of());
     private List<StageOutput> reports = List.of(
             new StageOutput("implement", "coder", "done", false), new StageOutput("test", "tester", "green", false));
@@ -303,14 +305,26 @@ class GateTest {
     }
 
     @Test
+    void namesThePolicyVersionOfItsAssessmentUnlessThatIsNotKnown() {
+        assertEquals("1.2.0", find(open("code-owner")).policyVersion().toString());
+    }
+
+    @Test
+    void aGateFromBeforePoliciesHadVersionsNamesNone() {
+        policyVersion = null;
+
+        assertEquals(null, find(open("code-owner")).policyVersion());
+    }
+
+    @Test
     void namesEveryOpenPointAsNeedingAttention() {
         risk = new Risk(
                 RiskTier.HIGHEST,
                 List.of(new RiskReason(RiskReason.AGENT, RiskTier.HIGHEST, List.of(), "touches logins")),
                 List.of(
-                        new ChangedFile("gone.txt", true, false, false, true, List.of(), lines(3)),
-                        new ChangedFile("logo.png", false, false, true, true, List.of(), List.of()),
-                        new ChangedFile("kept.txt", false, false, false, true, lines(1), List.of())));
+                        new AssessedFile("gone.txt", true, false, true, 0, 3),
+                        new AssessedFile("logo.png", false, true, true, 0, 0),
+                        new AssessedFile("kept.txt", false, false, true, 1, 0)));
         reports = List.of(new StageOutput("test", "tester", "it breaks", true));
 
         var evidence = find(open("code-owner")).evidence();
@@ -401,27 +415,8 @@ class GateTest {
     }
 
     private void openWithId(UUID id, String... required) {
-        var assessments = new RiskAssessmentRepository() {
-            @Override
-            public List<RiskAssessment> latest(java.util.Collection<WorkItemId> workItemIds) {
-                throw new UnsupportedOperationException();
-            }
-
-            @Override
-            public Optional<RiskAssessment> find(RunId runId) {
-                return Optional.of(new RiskAssessment(RUN, WORK_ITEM, risk, clock.instant()));
-            }
-
-            @Override
-            public RiskAssessment insertIfAbsent(RiskAssessment assessment) {
-                throw new UnsupportedOperationException();
-            }
-
-            @Override
-            public Optional<RiskAssessment> latest(WorkItemId workItemId) {
-                throw new UnsupportedOperationException();
-            }
-        };
+        assessments.insertIfAbsent(new RiskAssessment(
+                RUN, WORK_ITEM, risk, policyVersion, List.of("code-owner"), clock.instant()));
         StageResults results = new StageResults() {
             @Override
             public Results of(WorkItemId workItem) {
@@ -490,7 +485,7 @@ class GateTest {
     }
 
     private GateReader reader() {
-        return new GateReader(approvers(), workItems(), delivery());
+        return new GateReader(approvers(), workItems(), delivery(), assessments);
     }
 
     private GateDetails find(UUID id) {
@@ -794,7 +789,4 @@ class GateTest {
                 .getResponse();
     }
 
-    private static List<ChangedFile.Line> lines(int count) {
-        return java.util.stream.IntStream.rangeClosed(1, count).mapToObj(n -> new ChangedFile.Line(n, "x")).toList();
-    }
 }

@@ -1,6 +1,6 @@
 # asf-governance-core
 
-The `Budget` and `Gate` aggregates, the risk assessment and their use cases.
+The `Budget`, `Gate` and `PolicyActivation` aggregates, the policy, the risk assessment and their use cases.
 
 ## Contents
 
@@ -8,7 +8,12 @@ The `Budget` and `Gate` aggregates, the risk assessment and their use cases.
 - `BudgetExceededEvent`: recorded by `Budget`; in package `domain.event`
 - `BudgetRepository`: outbound port; it also publishes the events a budget recorded; in package `domain.port`
 - `RiskRules` with `RiskRule` and `LargeChange`; `RiskAssessment` with its `Risk` and `RiskReason`; in package `domain.model`
-- `RiskAssessor`: computes the risk of a change and of an agent's claim by the rules, from the files that `PatchReader` of the kernel reads
+- `AssessedFile`: what an assessment keeps of a changed file, its path and the numbers of its lines
+- `Policy` (`PolicyVersion`, `RiskRules`, the approvals, `PolicyExample`s), `PublishedPolicy`, `PolicyDecision`; `PolicyActivation`: aggregate root, one activation of a version, numbered; in package `domain.model`. It records `PolicyActivatedEvent`
+- `PolicyEngine`: outbound port that evaluates a policy; `PathRulesEngine` implements it here, with path patterns and thresholds. `PolicyRepository`: outbound port of the versions and activations, both only added
+- `MandatoryRules`, `PolicyExamples`: what keeps a version from being published
+- `PublishPoliciesCommand`, `ActivatePolicyCommand` (refused with a `PolicyRefusal`), `FindPoliciesQuery`, `FindPolicyQuery`, `FindPolicyComparisonQuery` (`PolicyComparer`, `PolicyComparison`), `FindPolicyActivationsQuery`: the way in to policies
+- `RiskAssessor`: computes the risk of a change and of an agent's claim by a policy, from the files that `PatchReader` of the kernel reads, and judges a stored one again (`replay`)
 - `RiskAssessmentRepository`: outbound port; one assessment per run; in package `domain.port`
 - `AssessRiskCommand`, `FindRiskQuery`: the way in to assessments
 - `CheckBudgetCommand`, `SetBudgetCommand`, `FindBudgetQuery`: the way in, each with its handler in its own `application.<use case>` package
@@ -32,7 +37,11 @@ The `Budget` and `Gate` aggregates, the risk assessment and their use cases.
 - A used up budget of the work item is named before that of the run.
 - The tier rests on the patch that people approve, not on a second source. A patch that does not parse completely is tier 3; never let the reader leave a file out.
 - A claim of an agent only raises the tier. The order of the rules has no meaning: the highest matching one wins.
-- An assessment is stored under its run and never changes, so that a repeated step of a workflow reads the same tier.
+- An assessment is stored under its run and never changes, so that a repeated step of a workflow reads the same tier and roles. It names its policy version, null for one from before versions, which requires no role.
+- An assessment holds no line of a change. The comparison of policies replays it, so keep in it what the engine needs.
+- The active policy is read from the repository at each assessment, never cached, so an activation needs no restart. Without one the assessment fails, and nothing may take a tier in its place.
+- `MandatoryRules` is code: never let configuration change it. It compares the text of patterns. Adding to it must not stop the start because of a published version, so only new versions and activations are checked; say so in the upgrade notes.
+- The role that activates a policy, `security`, is fixed in `ActivatePolicyCommandHandler`. A rule that a policy does not name (unreadable changes, claims of agents) is in `RiskAssessor`.
 - A gate is about a specification if its run stored one (`OpenGateCommandHandler`), whatever the workflow definition says. Then only the requester decides, for the built-in role `requester`; roles and commits do not matter. This is the one exception to the next rule, and it must never rest on configuration.
 - The requester of the work never decides a gate about its change, a role needs one approval, and each approval of a gate comes from another person. Nothing switches this off. Neither do those who authored or committed a commit that people pushed to the change (`ChangeDeliveryApi.authors`, compared with the GitHub login that `Approvers.loginOf` gives, without regard to case); an approver without a login cannot decide a change that holds such commits.
 - `Gate.decidableBy` is the one rule of who can decide: the list of gates, `decidable` of a gate and the decisions follow it.
@@ -51,4 +60,4 @@ The `Budget` and `Gate` aggregates, the risk assessment and their use cases.
 
 ## Tests
 
-`./mvnw test -pl asf-governance/asf-governance-core -am` (`BudgetTest`, `CheckBudgetCommandHandlerTest`, `BudgetOfAWorkItemTest`; `GateTest` for every decision of a gate and its evidence; `RiskAssessorTest` and `PatchReaderTest`, which make patches with a real `git`).
+`./mvnw test -pl asf-governance/asf-governance-core -am` (`BudgetTest`, `CheckBudgetCommandHandlerTest`, `BudgetOfAWorkItemTest`; `GateTest` for every decision of a gate and its evidence; `RiskAssessorTest` and `PatchReaderTest`, which make patches with a real `git`; `PolicyTest`, `PublishPoliciesCommandHandlerTest`, `ActivatePolicyCommandHandlerTest`, `FindPolicyComparisonQueryHandlerTest` and `AssessRiskCommandHandlerTest`).

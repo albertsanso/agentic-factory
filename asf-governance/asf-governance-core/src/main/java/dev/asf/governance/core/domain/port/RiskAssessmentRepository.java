@@ -19,4 +19,7 @@ public interface RiskAssessmentRepository {
 
     /** The latest assessment of each of these work items that has one, in one query. */
     List<RiskAssessment> latest(Collection<WorkItemId> workItemIds);
+
+    /** The latest assessment of each of the {@code limit} work items that were assessed last, newest first. */
+    List<RiskAssessment> mostRecent(int limit);
 }

@@ -1,0 +1,54 @@
+# Changes with the tier and the approvals that this version is meant to give them. The control plane does not start with a
+# new version that gives one of them something else.
+tests:
+  - name: documentation
+    files: [guides/setup.md, docs/design.txt]
+    tier: 0
+    approvals: []
+  - name: tests
+    files: [app/src/test/java/AppTest.java]
+    lines: 40
+    tier: 0
+    approvals: []
+  - name: ordinary code gets the default tier
+    files: [app/src/main/java/App.java, pom.xml]
+    tier: 2
+    approvals: [code-owner]
+  - name: a large change of files that need nobody
+    files: [app/src/test/java/AppTest.java]
+    lines: 501
+    tier: 2
+    approvals: [code-owner]
+  - name: a workflow of CI
+    files: [.github/workflows/build.yml]
+    lines: 10
+    tier: 3
+    approvals: [code-owner, security]
+  - name: infrastructure
+    files: [Dockerfile]
+    tier: 3
+    approvals: [code-owner, security]
+  - name: the policy itself
+    files: [config/policies/1.1.0/policy.yaml]
+    tier: 3
+    approvals: [code-owner, security]
+  - name: who owns the code
+    files: [docs/CODEOWNERS]
+    tier: 3
+    approvals: [code-owner, security]
+  - name: instructions for agents are more than documentation
+    files: [module/AGENTS.md]
+    tier: 3
+    approvals: [code-owner, security]
+  - name: a database migration
+    files: [app/src/main/resources/db/migration/V1__x.sql]
+    tier: 3
+    approvals: [code-owner, security]
+  - name: code that decides who may log in
+    files: [app/src/main/java/TokenAuthenticator.java]
+    tier: 3
+    approvals: [code-owner, security]
+  - name: one protected file among harmless ones
+    files: [README.md, app/src/main/java/App.java, Jenkinsfile]
+    tier: 3
+    approvals: [code-owner, security]

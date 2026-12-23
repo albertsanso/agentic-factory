@@ -24,4 +24,11 @@ class RiskAssessmentJPA {
 
     @Column(name = "risk", nullable = false)
     String risk;
+
+    /** Null for a row from before policies had versions, as is {@code requiredRoles}. */
+    @Column(name = "policy_version")
+    String policyVersion;
+
+    @Column(name = "required_roles")
+    String requiredRoles;
 }

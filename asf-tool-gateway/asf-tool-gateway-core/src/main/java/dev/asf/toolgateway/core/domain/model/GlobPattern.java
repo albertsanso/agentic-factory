@@ -3,7 +3,7 @@ package dev.asf.toolgateway.core.domain.model;
 import java.util.regex.Pattern;
 
 /**
- * A pattern of an argument rule, with the syntax of {@code config/risk.yaml}: {@code *} and {@code ?} stay
+ * A pattern of an argument rule, with the syntax of {@code config/policies}: {@code *} and {@code ?} stay
  * within a name, {@code **} crosses directories, {@code **}{@code /} also matches no directory, and upper and
  * lower case are the same. Every other character means itself.
  */

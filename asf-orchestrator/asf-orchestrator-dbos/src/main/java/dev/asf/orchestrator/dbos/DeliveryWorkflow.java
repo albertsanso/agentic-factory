@@ -15,7 +15,6 @@ import dev.asf.orchestrator.core.domain.model.ReviewedPullRequest;
 import dev.asf.orchestrator.core.domain.model.Trigger;
 import dev.asf.quality.api.Criteria;
 import dev.asf.quality.api.VerificationApi;
-import dev.asf.platform.kernel.RiskTier;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.platform.observability.Spans;
@@ -29,6 +28,7 @@ import dev.dbos.transact.DBOS;
 import dev.dbos.transact.workflow.StepOptions;
 import dev.dbos.transact.workflow.Workflow;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.albertsanso.commons.query.DomainQueryResponse;
 import org.albertsanso.commons.query.QueryBus;
@@ -97,15 +97,18 @@ public class DeliveryWorkflow {
 
     /**
      * The change is assessed after every stage, also one without a gate, so that its tier is known. In a step of
-     * its own: a repeated workflow decides with the same tier.
+     * its own: a repeated workflow decides with the same tier and roles.
      */
     @Workflow(name = "stageSucceeded")
     public void stageSucceeded(String eventId, String workItemId, String stage, String runId) {
         transition("stageSucceeded", workItemId, () -> {
             var id = WorkItemId.parse(workItemId);
             var run = runId(runId);
-            RiskTier tier = dbos.runStep(() -> gates.assess(id, run), options("assessRisk"));
-            perform(new Trigger.StageSucceeded(stage, tier), runId(eventId), run, workItemId);
+            assess(id, run, stage).ifPresent(assessment -> perform(
+                    new Trigger.StageSucceeded(stage, assessment.tier(), assessment.requiredRoles()),
+                    runId(eventId),
+                    run,
+                    workItemId));
         });
     }
 
@@ -135,8 +138,9 @@ public class DeliveryWorkflow {
             var run = runId(runId);
             // In a review, findings are the result and the work goes on: the change needs its tier as after a
             // success.
-            if (findWorkflow(id).result() == CompiledWorkflow.Result.REVIEW) {
-                dbos.runStep(() -> gates.assess(id, run), options("assessRisk"));
+            if (findWorkflow(id).result() == CompiledWorkflow.Result.REVIEW
+                    && assess(id, run, stage).isEmpty()) {
+                return;
             }
             int roundsUsed = dbos.runStep(
                     () -> workItems.find(id).orElseThrow().reworkRounds(), options("countReworkRounds"));
@@ -154,11 +158,20 @@ public class DeliveryWorkflow {
         transition("stageVerified", workItemId, () -> {
             var id = WorkItemId.parse(workItemId);
             var run = runId(runId);
-            RiskTier tier = dbos.runStep(() -> gates.assess(id, run), options("assessRisk"));
+            var assessment = assess(id, run, stage);
+            if (assessment.isEmpty()) {
+                return;
+            }
             int roundsUsed = dbos.runStep(
                     () -> workItems.find(id).orElseThrow().reworkRounds(), options("countReworkRounds"));
             perform(
-                    new Trigger.StageVerified(stage, Trigger.Verdict.valueOf(verdict), tier, text, roundsUsed),
+                    new Trigger.StageVerified(
+                            stage,
+                            Trigger.Verdict.valueOf(verdict),
+                            assessment.get().tier(),
+                            assessment.get().requiredRoles(),
+                            text,
+                            roundsUsed),
                     runId(eventId), run, workItemId);
         });
     }
@@ -354,6 +367,32 @@ public class DeliveryWorkflow {
             // Whatever the repository is configured for: a review is never pushed, only posted.
             case Action.PostReview _ -> step("awaitDelivery", () -> workItems.awaitDelivery(id, run));
             case Action.Block(var reason) -> step("block", () -> workItems.block(id, run, reason));
+        }
+    }
+
+    /**
+     * What the policy says about the change that {@code run} left. Empty if no decision can be obtained: then the
+     * work item is blocked with the reason, and nothing may follow. A retry runs the stage again.
+     */
+    private Optional<GateApi.Assessment> assess(WorkItemId id, RunId run, String stage) {
+        try {
+            return Optional.of(dbos.runStep(() -> decision(id, run), options("assessRisk")));
+        } catch (NoDecisionException e) {
+            step("block", () -> workItems.block(
+                    id,
+                    run,
+                    "The policy gave no decision about the change after stage '%s', so it goes no further: %s"
+                            .formatted(stage, e.getMessage())));
+            return Optional.empty();
+        }
+    }
+
+    /** With an exception of its own, so that a failure of the engine is never taken for one of the policy. */
+    private GateApi.Assessment decision(WorkItemId id, RunId run) {
+        try {
+            return gates.assess(id, run);
+        } catch (RuntimeException e) {
+            throw new NoDecisionException(e.getMessage() == null ? e.toString() : e.getMessage());
         }
     }
 

@@ -9,6 +9,7 @@ import dev.asf.changedelivery.api.DeliveryFailed;
 import dev.asf.changedelivery.api.PullRequestFeedback;
 import dev.asf.changedelivery.api.FeedbackKind;
 import dev.asf.governance.api.GateDecided;
+import dev.asf.governance.api.PolicyActivated;
 import dev.asf.platform.kernel.DomainEvent;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
@@ -93,6 +94,19 @@ class AuditEventsTest {
 
         assertThat(mapped.actor()).isEqualTo("bob");
         assertThat(mapped.detail()).containsEntry("approved", false);
+    }
+
+    @Test
+    void anActivationOfAPolicyNamesBothVersionsAndThePersonAndTheFirstOneNoPerson() {
+        var changed = AuditEvents.of(new PolicyActivated("1.1.0", "1.0.0", "guard")).orElseThrow();
+        assertThat(changed.type()).isEqualTo("PolicyActivated");
+        assertThat(changed.actor()).isEqualTo("guard");
+        assertThat(changed.detail()).isEqualTo(java.util.Map.of("version", "1.1.0", "previous", "1.0.0"));
+
+        var first = AuditEvents.of(new PolicyActivated("1.0.0", null, "system")).orElseThrow();
+        assertThat(first.actor()).isNull();
+        assertThat(first.source()).isNull();
+        assertThat(first.detail()).isEqualTo(java.util.Map.of("version", "1.0.0"));
     }
 
     @Test

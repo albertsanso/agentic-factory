@@ -35,7 +35,9 @@ class WorkflowVersionsIT {
                         directory,
                         Factory::writeReadme,
                         "test-key",
-                        Map.of(Service.CONTROL_PLANE, Map.of("ASF_WORKFLOWS_DIR", workflows.toString())))) {
+                        Map.of(Service.CONTROL_PLANE, Map.of(
+                                "ASF_WORKFLOWS_DIR", workflows.toString(),
+                                "ASF_POLICIES_DIR", Factory.policiesThatAskAtTierThreeOnly(directory).toString())))) {
             var held = new CompletableFuture<Void>();
             claude.gate = request -> request.path("messages").toString().contains("Old work")
                     ? held
@@ -79,7 +81,7 @@ class WorkflowVersionsIT {
     }
 
     @Test
-    void workThatStartedWithoutAGateEndsWithoutOne() throws Exception {
+    void workThatStartedWithoutAGateWaitsForTheRolesOfThePolicy() throws Exception {
         var root = Path.of(System.getProperty("asf.root"), "config/workflows");
         var workflows = Files.createDirectory(directory.resolve("workflows"));
         Files.copy(root.resolve("simple-1.0.0.yaml"), workflows.resolve("simple-1.0.0.yaml"));
@@ -104,13 +106,108 @@ class WorkflowVersionsIT {
             factory.restart(Service.CONTROL_PLANE);
             held.complete(null);
 
-            assertThat(awaitStatus(old, "DONE").path("workflow").asString()).isEqualTo("simple@1.0.0");
-            assertThat(http.get().uri("/work-items/{id}/gates", old).retrieve().body(JsonNode.class))
-                    .isEmpty();
+            assertThat(awaitStatus(old, "AWAITING_APPROVAL").path("workflow").asString()).isEqualTo("simple@1.0.0");
+            var gate = gates(old).get(0);
+            assertThat(gate.path("stage").asString()).isEqualTo("test");
+            assertThat(roles(gate)).containsExactly("code-owner");
+            factory.approve(old);
+            awaitStatus(old, "DONE");
+            assertThat(gates(old)).hasSize(1);
             var added = submit("New work");
             assertThat(awaitStatus(added, "AWAITING_APPROVAL").path("workflow").asString())
                     .isEqualTo("simple@1.1.0");
         }
+    }
+
+    /** The policy, unlike the workflow and the agents, is not the one that the work started with. */
+    @Test
+    void aVersionOfThePolicyIsPublishedComparedAndActivatedWhileAWorkItemRuns() throws Exception {
+        var root = Path.of(System.getProperty("asf.root"), "config/workflows");
+        var workflows = Files.createDirectory(directory.resolve("workflows"));
+        Files.copy(root.resolve("simple-1.0.0.yaml"), workflows.resolve("simple-1.0.0.yaml"));
+        var policies = directory.resolve("policies");
+        Factory.policy(policies, "1.0.0", "code-owner: 2\nsecurity: 3", """
+                tests:
+                  - {name: code, files: [App.java], tier: 2, approvals: [code-owner]}
+                """);
+
+        try (var claude = new FakeClaude();
+                var factory = new Factory(
+                        claude.url(),
+                        directory,
+                        Factory::writeReadme,
+                        "test-key",
+                        Map.of(Service.CONTROL_PLANE, Map.of(
+                                "ASF_WORKFLOWS_DIR", workflows.toString(),
+                                "ASF_POLICIES_DIR", policies.toString())))) {
+            var held = new CompletableFuture<Void>();
+            claude.gate = request -> request.path("messages").toString().contains("Running work")
+                    ? held
+                    : CompletableFuture.completedFuture(null);
+            factory.start();
+            http = factory.api();
+            var past = submit("Past work");
+            awaitStatus(past, "AWAITING_APPROVAL");
+            var running = submit("Running work");
+            await().atMost(Duration.ofSeconds(30)).until(() -> claude.requests.stream()
+                    .anyMatch(request -> request.path("messages").toString().contains("Running work")));
+
+            Factory.policy(policies, "1.1.0", "code-owner: 2\nsecurity: 2", """
+                    tests:
+                      - {name: code, files: [App.java], tier: 2, approvals: [code-owner, security]}
+                    """);
+            factory.restart(Service.CONTROL_PLANE);
+
+            var published = get("/policies");
+            assertThat(published.path("active").asString()).isEqualTo("1.0.0");
+            assertThat(published.path("versions")).hasSize(2);
+            var comparison = get("/policies/1.1.0/comparison");
+            assertThat(comparison.path("comparedWorkItems").asInt()).isEqualTo(1);
+            var difference = comparison.path("workItems").get(0);
+            assertThat(difference.path("workItemId").asString()).isEqualTo(past);
+            assertThat(difference.path("weaker").asBoolean()).isFalse();
+            assertThat(roles(difference.path("active"))).containsExactly("code-owner");
+            assertThat(roles(difference.path("compared"))).containsExactly("code-owner", "security");
+
+            factory.client(Service.CONTROL_PLANE)
+                    .build()
+                    .post()
+                    .uri("/policy-activations")
+                    .header("Authorization", "Bearer " + factory.approverToken("security"))
+                    .body(Map.of("version", "1.1.0", "against", "1.0.0", "reason", "Security looks at all code"))
+                    .retrieve()
+                    .toBodilessEntity();
+            held.complete(null);
+
+            awaitStatus(running, "AWAITING_APPROVAL");
+            var gate = gates(running).get(0);
+            assertThat(gate.path("policyVersion").asString()).isEqualTo("1.1.0");
+            assertThat(roles(gate)).containsExactly("code-owner", "security");
+            factory.decide(gate, "code-owner", "approve", null);
+            assertThat(get("/work-items/" + running).path("status").asString()).isEqualTo("AWAITING_APPROVAL");
+            factory.decide(gate, "security", "approve", null);
+            awaitStatus(running, "DONE");
+
+            // The gate that was open keeps the roles that it had.
+            var kept = gates(past).get(0);
+            assertThat(kept.path("policyVersion").asString()).isEqualTo("1.0.0");
+            assertThat(roles(kept)).containsExactly("code-owner");
+            factory.approve(past);
+            awaitStatus(past, "DONE");
+        }
+    }
+
+    private JsonNode get(String path) {
+        return http.get().uri(path).retrieve().body(JsonNode.class);
+    }
+
+    private JsonNode gates(String id) {
+        return get("/work-items/" + id + "/gates");
+    }
+
+    /** Of a gate, or of one side of a comparison. */
+    private static List<String> roles(JsonNode node) {
+        return node.path("requiredRoles").valueStream().map(JsonNode::asString).toList();
     }
 
     /** A role that has run keeps its version, so work that started before the packs goes on without them. */
@@ -136,6 +233,7 @@ class WorkflowVersionsIT {
                         "test-key",
                         Map.of(Service.CONTROL_PLANE, Map.of(
                                 "ASF_WORKFLOWS_DIR", workflows.toString(),
+                                "ASF_POLICIES_DIR", Factory.policiesThatAskAtTierThreeOnly(directory).toString(),
                                 "ASF_AGENTS_DIR", agents.toString())))) {
             var held = new CompletableFuture<Void>();
             // Both roles of the workflow have run once the Tester is asked.

@@ -44,7 +44,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
             "asf.outbox.poll-interval=50ms",
             "asf.verification.sweep-interval=50ms",
             "asf.agents-dir=../config/agents",
-            "asf.risk-file=../config/risk.yaml",
+            "asf.policies-dir=../config/policies",
             "asf.quality-file=../config/quality.yaml"
         })
 class VerificationSliceTest {

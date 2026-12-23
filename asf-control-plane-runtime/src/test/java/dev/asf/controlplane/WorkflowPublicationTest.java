@@ -157,6 +157,19 @@ class WorkflowPublicationTest {
                 .hasStackTraceContaining("[bare]");
     }
 
+    /** A workflow without a gate still needs the roles of the policy. */
+    @Test
+    void warnsAboutARoleOfTheActivePolicyThatNobodyHas(CapturedOutput output) throws Exception {
+        write("simple-1.0.0.yaml", Files.readString(Path.of("../config/workflows/simple-1.0.0.yaml")));
+
+        start();
+
+        assertThat(output)
+                .contains("No user has the approver role 'code-owner' that the active policy 1.0.0 requires from tier 2 on")
+                .contains("No user has the approver role 'security' that the active policy 1.0.0 requires from tier 3 on")
+                .doesNotContain("that the gate of stage 'test' of workflow simple@1.0.0");
+    }
+
     @Test
     void storesNothingOfAStartThatFails() throws Exception {
         var shipped = Files.readString(Path.of("../config/workflows/simple-1.0.0.yaml"));
@@ -318,7 +331,7 @@ class WorkflowPublicationTest {
                         "--spring.datasource.password=" + POSTGRES.getPassword(),
                         "--asf.workflows-dir=" + directory,
                         agents,
-                        "--asf.risk-file=../config/risk.yaml",
+                        "--asf.policies-dir=../config/policies",
                         "--asf.quality-file=../config/quality.yaml")), java.util.Arrays.stream(more))
                         .toArray(String[]::new))
                 .close();

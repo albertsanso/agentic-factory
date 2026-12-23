@@ -43,7 +43,7 @@ class ExhaustedRunSettingsTest {
                                 "--spring.datasource.password=" + POSTGRES.getPassword(),
                                 "--asf.workflows-dir=../config/workflows",
                                 "--asf.agents-dir=../config/agents",
-                                "--asf.risk-file=../config/risk.yaml",
+                                "--asf.policies-dir=../config/policies",
                                 "--asf.quality-file=../config/quality.yaml",
                                 "--asf.exhausted-runs.sweep-interval=" + value))
                         .close())

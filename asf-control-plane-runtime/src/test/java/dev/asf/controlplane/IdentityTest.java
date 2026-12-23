@@ -28,7 +28,7 @@ class IdentityTest {
                             "--spring.datasource.password=" + postgres.getPassword(),
                             "--asf.workflows-dir=../config/workflows",
                             "--asf.agents-dir=../config/agents",
-                            "--asf.risk-file=../config/risk.yaml",
+                            "--asf.policies-dir=../config/policies",
                             "--asf.quality-file=../config/quality.yaml",
                             "--asf.service-public-keys-dir=" + identities.publicKeys(),
                             "--asf.users-file=" + identities.users(),

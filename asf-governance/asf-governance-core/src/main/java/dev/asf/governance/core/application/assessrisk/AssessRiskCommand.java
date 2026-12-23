@@ -7,8 +7,8 @@ import java.util.UUID;
 import org.albertsanso.commons.command.DomainCommand;
 
 /**
- * Assesses the change of a work item after a run succeeded, and answers with its {@code RiskTier}. Once a run
- * has an assessment, it keeps it.
+ * Assesses the change of a work item after a run succeeded, by the active policy, and answers with the
+ * {@code RiskAssessment}. Once a run has an assessment, it keeps it.
  */
 public class AssessRiskCommand extends DomainCommand {
 

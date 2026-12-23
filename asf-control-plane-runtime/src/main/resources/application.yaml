@@ -29,7 +29,7 @@ dbos:
   application:
     # DBOS recovers a workflow only on the version that started it. Change this only when the steps of a
     # workflow change, not on every release.
-    version: "8"
+    version: "9"
   # Must be unique and stable per replica: a process recovers only the workflows of its own executor ID.
   executor-id: ${ASF_EXECUTOR_ID:local}
 
@@ -55,8 +55,9 @@ asf:
   suites-dir: ${ASF_SUITES_DIR:config/suites}
   # The price list of the LLM gateway. Only its names are read here: an agent version must use a listed model.
   model-prices-file: ${ASF_MODEL_PRICES_FILE:config/model-prices.yaml}
-  # The rules by which the risk tier of a change is computed.
-  risk-file: ${ASF_RISK_FILE:config/risk.yaml}
+  # The policy about changes: one folder per version, with policy.yaml (risk rules and required approvals) and
+  # tests.yaml (examples). A new version applies once a person activated it.
+  policies-dir: ${ASF_POLICIES_DIR:config/policies}
   # What the factory checks about a change: tests, dependencies and licences.
   quality-file: ${ASF_QUALITY_FILE:config/quality.yaml}
   outbox:

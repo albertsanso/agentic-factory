@@ -120,7 +120,8 @@ class UpgradeIT {
         // Two releases that differ in their tag only; the images are built from the jars of this build.
         run(ROOT, Map.of("ASF_TAG", OLD), "deploy/build.sh");
         run(ROOT, Map.of(), cli, "tag", "asf/scanner:" + OLD, "asf/scanner:" + NEW);
-        // Work that starts before the upgrade follows the process of the previous release, which has no checks.
+        // Work that starts before the upgrade follows the process of an early release, which has no checks and no gate.
+        Files.delete(install.resolve("config/workflows/simple-1.1.0.yaml"));
         Files.delete(install.resolve("config/workflows/simple-1.2.0.yaml"));
         // And an installation may have no workflow for reviews, as one with its own definitions has none.
         Files.delete(install.resolve("config/workflows/review-1.0.0.yaml"));
@@ -239,10 +240,12 @@ class UpgradeIT {
         var items = IntStream.range(0, 6).mapToObj(number -> submit("Upgrade under load " + number)).toList();
         await().atMost(Duration.ofSeconds(60)).until(() -> !callsFor("Upgrade under load").isEmpty());
 
-        // The new release brings its workflow, which the control plane reads when it starts again.
-        Files.copy(
-                ROOT.resolve("config/workflows/simple-1.2.0.yaml"),
-                install.resolve("config/workflows/simple-1.2.0.yaml"));
+        // The new release brings its workflows, which the control plane reads when it starts again.
+        for (var workflow : List.of("simple-1.1.0.yaml", "simple-1.2.0.yaml")) {
+            Files.copy(
+                    ROOT.resolve("config/workflows").resolve(workflow),
+                    install.resolve("config/workflows").resolve(workflow));
+        }
 
         var upgrade = CompletableFuture.supplyAsync(() -> {
             try {
@@ -260,8 +263,19 @@ class UpgradeIT {
         for (var service : SERVICES) {
             assertThat(images(service)).as(service).allSatisfy(image -> assertThat(image).endsWith(":" + NEW));
         }
-        // Two runs each: what started with simple@1.1.0 finishes without a check or a review.
+        // Two runs each: what started with simple@1.0.0 finishes without a check or a review.
         assertThat(attempts(items)).hasSize(2 * items.size()).containsOnly("1");
+        // Its definition has no gate, and it waited all the same for those whom the policy names.
+        for (var item : items) {
+            var workItem = api.get().uri("/work-items/{id}", item).retrieve().body(JsonNode.class);
+            assertThat(workItem.path("workflow").asString()).isEqualTo("simple@1.0.0");
+            var gates = api.get().uri("/work-items/{id}/gates", item).retrieve().body(JsonNode.class);
+            assertThat(gates).hasSize(1);
+            assertThat(gates.get(0).path("stage").asString()).isEqualTo("test");
+            assertThat(gates.get(0).path("policyVersion").asString()).isEqualTo("1.0.0");
+            assertThat(gates.get(0).path("requiredRoles").toString()).isEqualTo("[\"code-owner\"]");
+            assertThat(gates.get(0).path("decisions").get(0).path("approver").asString()).isEqualTo("it-approver");
+        }
 
         var checked = submit("Checked after the upgrade");
         awaitDone(checked, Duration.ofMinutes(8));

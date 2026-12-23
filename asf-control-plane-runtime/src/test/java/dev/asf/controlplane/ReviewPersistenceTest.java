@@ -29,7 +29,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @SpringBootTest(properties = {
     "asf.outbox.poll-interval=PT1H",
     "asf.agents-dir=../config/agents",
-    "asf.risk-file=../config/risk.yaml",
+    "asf.policies-dir=../config/policies",
     "asf.quality-file=../config/quality.yaml"
 })
 class ReviewPersistenceTest {

@@ -64,7 +64,7 @@ Each change segment in episodes 3–6 follows the same shape, taken from its Ope
 | New agent role or version: model, effort, tools, limits, prompt | `config/agents/<role>/<version>/` | Yes |
 | New workflow version: stages, rework rounds, gates | `config/workflows/` | Yes |
 | Repositories an intent may name, GitHub delivery | `config/repositories.yaml` | Yes |
-| Risk tiers, model prices, artifact types | `config/risk.yaml`, `config/model-prices.yaml`, `config/artifact-types/` | Yes |
+| Risk tiers and required approvals, model prices, artifact types | `config/policies/`, `config/model-prices.yaml`, `config/artifact-types/` | Yes |
 | Another source host than GitHub | `SourceHost` port in `asf-change-delivery-core` | No: a new adapter |
 | A new reaction to an event | `Subscription` + `WorkflowInterpreter` in the orchestrator | No |
 | A new command or query | handler pair in `core.application.<use case>`, registered by hand in the runtime | No |

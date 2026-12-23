@@ -85,6 +85,11 @@ class DeliveryWorkflowTest {
     @BeforeEach
     void workflowOfTheWorkItem() {
         when(workflows.find(SIMPLE.ref())).thenReturn(Optional.of(SIMPLE));
+        when(gates.assess(any(), any())).thenReturn(assessment(new RiskTier(2)));
+    }
+
+    private static GateApi.Assessment assessment(RiskTier tier, String... policyRoles) {
+        return new GateApi.Assessment(tier, List.of(policyRoles));
     }
 
     /** Runs each step at once. */
@@ -277,7 +282,7 @@ class DeliveryWorkflowTest {
     void readsTheTierInAStepBeforeItDecidesAndDecidesTheSameWhenRepeated() throws Exception {
         var inProgress = view(WorkItemStatus.IN_PROGRESS);
         when(workItems.find(ID)).thenReturn(inProgress);
-        when(gates.assess(ID, TESTED)).thenReturn(new RiskTier(2));
+        when(gates.assess(ID, TESTED)).thenReturn(assessment(new RiskTier(2)));
 
         stageSucceeded();
         stageSucceeded();
@@ -339,7 +344,7 @@ class DeliveryWorkflowTest {
         // Read for the workflow, then again after opening.
         when(workItems.find(ID)).thenReturn(waiting, cancelled);
         when(workflows.find(GATED.ref())).thenReturn(Optional.of(GATED));
-        when(gates.assess(ID, TESTED)).thenReturn(new RiskTier(2));
+        when(gates.assess(ID, TESTED)).thenReturn(assessment(new RiskTier(2)));
         when(workItems.awaitApproval(ID, TESTED)).thenReturn(true);
 
         testSucceeded();
@@ -545,7 +550,7 @@ class DeliveryWorkflowTest {
     void opensTheGateOfASpecificationWhateverTheTier() {
         when(workflows.find(SPECIFIED.ref())).thenReturn(Optional.of(SPECIFIED));
         when(workItems.find(ID)).thenReturn(view(WorkItemStatus.IN_PROGRESS, 0, SPECIFIED.ref()));
-        when(gates.assess(ID, TESTED)).thenReturn(RiskTier.LOWEST);
+        when(gates.assess(ID, TESTED)).thenReturn(assessment(RiskTier.LOWEST));
         when(workItems.awaitApproval(ID, TESTED)).thenReturn(true);
 
         delivery.stageSucceeded(EVENT.toString(), ID.toString(), "specify", TESTED.value().toString());
@@ -694,18 +699,97 @@ class DeliveryWorkflowTest {
         verify(verifications).withdraw(ID);
     }
 
+    @Test
+    void theRolesOfThePolicyOpenAGateThatTheWorkflowDoesNotHaveAndChangesReturnToTheStageOfFeedback() {
+        when(workItems.find(ID)).thenReturn(view(WorkItemStatus.IN_PROGRESS));
+        when(gates.assess(ID, TESTED)).thenReturn(assessment(new RiskTier(3), "code-owner", "security"));
+        when(workItems.awaitApproval(ID, TESTED)).thenReturn(true);
+
+        testSucceeded();
+
+        verify(gates).open(EVENT, ID, "test", TESTED, List.of("code-owner", "security"));
+        verify(workItems, never()).complete(any(), any());
+
+        when(workItems.requestChanges(ID, "implement", RUN, TESTED, "Rename it")).thenReturn(true);
+        delivery.gateDecided(
+                EVENT.toString(), ID.toString(), "test", TESTED.value().toString(), false, "Rename it");
+        verify(runs).request(eq(RUN), argThat(task -> task.stage().equals("implement")));
+    }
+
+    @Test
+    void theRolesOfThePolicyReachTheGateAfterAVerification() {
+        checked(WorkItemStatus.IN_PROGRESS);
+        when(gates.assess(any(), any())).thenReturn(assessment(new RiskTier(2), "code-owner"));
+        when(workItems.awaitApproval(ID, TESTED)).thenReturn(true);
+
+        delivery.stageVerified(EVENT.toString(), ID.toString(), "test", TESTED.value().toString(), "PASSED", "met");
+
+        verify(gates).open(EVENT, ID, "test", TESTED, List.of("code-owner"));
+        verify(changeDelivery, never()).delivers(any());
+    }
+
+    /** Whatever would have come next: a stage, a gate, a verification, a delivery or the posting of a review. */
+    @Test
+    void withoutADecisionOfThePolicyNothingFollowsAndTheReasonIsShown() {
+        when(workItems.find(ID)).thenReturn(view(WorkItemStatus.IN_PROGRESS));
+        when(gates.assess(any(), any())).thenThrow(new IllegalStateException("No policy version is active"));
+
+        stageSucceeded();
+        testSucceeded();
+        delivery.stageVerified(EVENT.toString(), ID.toString(), "test", TESTED.value().toString(), "PASSED", "met");
+        reviewing(WorkItemStatus.IN_PROGRESS);
+        delivery.defectsFound(EVENT.toString(), ID.toString(), "security", "a hole", TESTED.value().toString());
+
+        verify(workItems, times(4)).block(eq(ID), eq(TESTED), contains("No policy version is active"));
+        verify(workItems, never()).enterStage(any(), any(), any(), any());
+        verify(workItems, never()).awaitApproval(any(), any());
+        verify(workItems, never()).awaitDelivery(any(), any());
+        verify(workItems, never()).complete(any(), any());
+        verify(gates, never()).open(any(), any(), any(), any(), any());
+        verifyNoInteractions(runs, verifications, changeDelivery);
+    }
+
+    @Test
+    void aRetryAfterAMissingDecisionRunsTheStageAgainAndAssessesIt() {
+        when(workItems.find(ID)).thenReturn(view(WorkItemStatus.IN_PROGRESS));
+        when(gates.assess(ID, TESTED))
+                .thenThrow(new IllegalStateException("down"))
+                .thenReturn(assessment(new RiskTier(1)));
+        testSucceeded();
+        verify(workItems).block(eq(ID), eq(TESTED), contains("after stage 'test'"));
+
+        // What the retry of a person records.
+        when(workItems.enterStage(ID, "test", TESTED, TESTED)).thenReturn(true);
+        delivery.stageRequested(EVENT.toString(), ID.toString(), "test", TESTED.value().toString());
+        verify(runs).request(eq(TESTED), argThat(task -> task.stage().equals("test")));
+
+        testSucceeded();
+        verify(workItems).complete(ID, TESTED);
+    }
+
+    /** A failure of the engine is not one of the policy: DBOS recovers the workflow. */
+    @Test
+    void aFailureOfTheEngineBlocksNothing() throws Exception {
+        when(dbos.runStep(any(ThrowingSupplier.class), argThat(named("assessRisk"))))
+                .thenThrow(new IllegalStateException("shutting down"));
+
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, this::testSucceeded);
+
+        verifyNoInteractions(workItems);
+    }
+
     private void checked(WorkItemStatus status) {
         when(workflows.find(SIMPLE.ref())).thenReturn(Optional.of(CHECKED));
         var view = view(status);
         when(workItems.find(ID)).thenReturn(view);
-        when(gates.assess(any(), any())).thenReturn(new RiskTier(1));
+        when(gates.assess(any(), any())).thenReturn(assessment(new RiskTier(1)));
     }
 
     private void gated() {
         var waiting = view(WorkItemStatus.AWAITING_APPROVAL, 0, GATED.ref());
         when(workItems.find(ID)).thenReturn(waiting);
         when(workflows.find(GATED.ref())).thenReturn(Optional.of(GATED));
-        when(gates.assess(ID, TESTED)).thenReturn(new RiskTier(2));
+        when(gates.assess(ID, TESTED)).thenReturn(assessment(new RiskTier(2)));
     }
 
     private void testSucceeded() {

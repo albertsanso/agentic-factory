@@ -43,7 +43,7 @@ import tools.jackson.databind.JsonNode;
         webEnvironment = WebEnvironment.RANDOM_PORT,
         properties = {
             "asf.outbox.poll-interval=50ms",
-            "asf.risk-file=../config/risk.yaml",
+            "asf.policies-dir=../config/policies",
             "asf.quality-file=../config/quality.yaml"
         })
 @DirtiesContext

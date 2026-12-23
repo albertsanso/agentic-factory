@@ -76,8 +76,11 @@ public record Provenance(
 
     public record Artifact(UUID id, String type, int version, int attempt, String sha256, long size, Instant createdAt) {}
 
-    /** The tier of the latest assessment, which can be null before the first one. */
-    public record Risk(int tier, RunId runId, Instant assessedAt) {}
+    /**
+     * The tier of the latest assessment, which can be null before the first one. {@code policyVersion} is null if it
+     * is not known, for one from before policies had versions.
+     */
+    public record Risk(int tier, String policyVersion, RunId runId, Instant assessedAt) {}
 
     /**
      * About the change, not its specification. {@code NONE_YET} before the change was assessed, {@code NOT_NEEDED} when its tier opened no gate,

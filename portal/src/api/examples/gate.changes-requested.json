@@ -4,6 +4,7 @@
   "stage": "security",
   "status": "CHANGES_REQUESTED",
   "tier": 3,
+  "policyVersion": "1.0.0",
   "requiredRoles": [
     "code-owner",
     "security"

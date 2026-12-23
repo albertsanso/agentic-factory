@@ -1,6 +1,7 @@
 package dev.asf.orchestrator.core.domain.model;
 
 import dev.asf.platform.kernel.RiskTier;
+import java.util.List;
 
 /** What happened to a work item since the orchestrator last acted on it. */
 public sealed interface Trigger {
@@ -10,8 +11,11 @@ public sealed interface Trigger {
     /** A person asked for this stage to run: by a retry, an answer or a resume. */
     record StageRequested(String stage) implements Trigger {}
 
-    /** {@code tier} is that of the change after the stage. */
-    record StageSucceeded(String stage, RiskTier tier) implements Trigger {}
+    /**
+     * {@code tier} is that of the change after the stage, and {@code policyRoles} are those that must approve the
+     * change at least, whatever the workflow says.
+     */
+    record StageSucceeded(String stage, RiskTier tier, List<String> policyRoles) implements Trigger {}
 
     /** The gate after {@code stage} was approved, or a person asked for changes there. */
     record GateDecided(String stage, boolean approved) implements Trigger {}
@@ -25,10 +29,12 @@ public sealed interface Trigger {
     record FeedbackReceived(boolean countsAsRound, int roundsUsed, String text) implements Trigger {}
 
     /**
-     * The exit criteria of {@code stage} were checked. {@code tier} is that of the change, {@code text} the criteria
-     * and findings, or why they could not be checked, and {@code roundsUsed} as for {@link DefectsFound}.
+     * The exit criteria of {@code stage} were checked. {@code tier} and {@code policyRoles} are as for
+     * {@link StageSucceeded}, {@code text} the criteria and findings, or why they could not be checked, and
+     * {@code roundsUsed} as for {@link DefectsFound}.
      */
-    record StageVerified(String stage, Verdict verdict, RiskTier tier, String text, int roundsUsed)
+    record StageVerified(
+            String stage, Verdict verdict, RiskTier tier, List<String> policyRoles, String text, int roundsUsed)
             implements Trigger {}
 
     /** What the checking of exit criteria came to; {@code BROKEN} if it could not be checked. */

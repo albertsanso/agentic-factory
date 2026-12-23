@@ -3,7 +3,9 @@ package dev.asf.governance.core;
 import dev.asf.changedelivery.api.ChangeDeliveryApi;
 import dev.asf.governance.core.domain.model.Gate;
 import dev.asf.governance.core.domain.model.GateSubject;
+import dev.asf.governance.core.domain.model.RiskAssessment;
 import dev.asf.governance.core.domain.port.Approvers;
+import dev.asf.governance.core.domain.port.RiskAssessmentRepository;
 import dev.asf.workmanagement.api.WorkItemApi;
 import java.util.List;
 import java.util.Optional;
@@ -15,11 +17,17 @@ public class GateReader {
     private final Approvers approvers;
     private final WorkItemApi workItems;
     private final ChangeDeliveryApi delivery;
+    private final RiskAssessmentRepository assessments;
 
-    public GateReader(Approvers approvers, WorkItemApi workItems, ChangeDeliveryApi delivery) {
+    public GateReader(
+            Approvers approvers,
+            WorkItemApi workItems,
+            ChangeDeliveryApi delivery,
+            RiskAssessmentRepository assessments) {
         this.approvers = approvers;
         this.workItems = workItems;
         this.delivery = delivery;
+        this.assessments = assessments;
     }
 
     public GateDetails show(Gate gate, String user) {
@@ -49,6 +57,7 @@ public class GateReader {
         return GateDetails.from(
                 gate,
                 workItems.find(gate.workItemId()).orElseThrow(),
+                assessments.find(gate.runId()).map(RiskAssessment::policyVersion).orElse(null),
                 authors,
                 gate.decidableBy(user, approvers.rolesOf(user), approvers.loginOf(user), Set.copyOf(authors)));
     }

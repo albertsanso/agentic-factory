@@ -13,7 +13,7 @@ Spring Boot process, port 8080: all authoritative state and the orchestrator.
 - `PricedModelsFile`: the model names of the price list (`ASF_MODEL_PRICES_FILE`); an agent version that names another model stops the start
 - `WorkflowConfiguration`, `WorkflowFiles`: read `config/workflows`, whose roles must have an agent version, and publish new agent versions and then workflow versions; pass what the agents mean for a workflow (`AgentRoles`), and warn about approver roles that no user has, `requester` left out
 - `EvaluationConfiguration`, `SuiteFiles`: read `config/suites` (`ASF_SUITES_DIR`), published after the agents; `EvaluationSweep` moves evaluations on every `asf.evaluation.sweep-interval`, with `asf.evaluation.parallelism` trials at a time, and records `TrialEnded`
-- `RiskConfiguration`, `RiskFile`: read and check `config/risk.yaml` (`ASF_RISK_FILE`)
+- `PolicyConfiguration`, `PolicyFiles`: read `config/policies` (`ASF_POLICIES_DIR`), one folder per version with `policy.yaml` and `tests.yaml`; choose the `PolicyEngine`, and warn about approver roles of the active policy that no user has
 - `SecurityConfiguration`: which service and which role of user may do what
 - `PortalConfiguration` (`asf-platform-portal`), imported by `SecurityConfiguration`: the web portal and `/session`; `ApiUsers` implements its `PortalUsers`
 - `ApiUsers` (roles `requester`, `operator`, `auditor`; an auditor reads what requesters read and transcripts, and with `approves` stops the start; the approver role `requester` is reserved and stops it for everybody): reads and checks `ASF_USERS_FILE` (also the optional `github` login of a user), knows the holder of an API token and implements `Approvers`
@@ -42,12 +42,12 @@ Spring Boot process, port 8080: all authoritative state and the orchestrator.
 - `ASF_GITHUB_POLL_INTERVAL` under 30 seconds (1 second if `ASF_GITHUB_API_URL` is on this machine, as in the end-to-end tests), and a `checks` that is not a list of names, stop the start and name the setting. `ASF_FEEDBACK_MAX_CHARS` limits one round of feedback.
 - `ASF_PORTAL_DIR` without `index.html` and an `ASF_PORTAL_SESSION` under a second stop the start. `ASF_PUBLIC_URL` decides whether the cookie is `Secure`, and with a portal the link in pull requests leads to it.
 - A new database schema must be added to the list in `PlatformConfiguration`.
-- With a missing or invalid risk file it does not start, and the message names the file and the rule.
+- With an invalid policy version, without any, or with `ASF_RISK_FILE` of earlier releases it does not start, and the message names the file and the rule, or what to do.
 - Keep `spring.jpa.open-in-view` off: repositories rely on loading fresh state after they lock a row.
 - A new event handler needs a `Subscription` bean.
 - Handlers that use another context take its `api` interface with `@Lazy`, as its adapter needs the buses.
 - The `knowledge` schema is migrated after `agent_execution`, in that order in `PlatformConfiguration`: its `V2` copies what runs produced before artifacts into artifacts, and `scripts/backfill-artifacts.sql` is the same SQL, for an operator after a rollback (a test keeps them equal).
-- Artifact types, then agent versions, then workflows are published in a `SmartInitializingSingleton`, so before the web server, the outbox relay and DBOS start. With a wrong agent or workflow definition the process does not start.
+- Artifact types, then policies, then agent versions, then workflows are published in a `SmartInitializingSingleton`, so before the web server, the outbox relay and DBOS start. With a wrong agent or workflow definition the process does not start.
 - An attempt limit, retry delay, retention or cleanup interval under `asf.outbox` that is not above zero also stops the start.
 - The cleanup runs at a fixed rate, so on a thread of its own: with a fixed delay it would hold up the relay.
 - `ASF_WORK_ITEM_BUDGET_USD` and `ASF_RUN_BUDGET_USD` set the default budgets; with one that is not above zero the process does not start.
@@ -60,7 +60,7 @@ Spring Boot process, port 8080: all authoritative state and the orchestrator.
 
 ## Tests
 
-`./mvnw test -pl asf-control-plane-runtime -am` (`FirstSliceTest`: the test plays the agent worker over HTTP, with the agents from before specifications; `SpecificationSliceTest`: the same for a workflow that begins with a specification; `WorkflowFilesTest`; `AgentFilesTest`, which also reads the example of the README and the price list; `AgentPinMigrationTest`; `SuiteFilesTest`, which also reads `deploy/compose.yaml`; `ArtifactTypePublicationTest`, `AgentProducesTest`, `ArtifactTypeFilesTest`, `ArtifactPersistenceTest` and `ArtifactMigrationTest`; `RiskFileTest`; `WorkflowPublicationTest`, `AgentPublicationTest`, `OutboxSettingsTest` and `IdentityTest`: starts that must fail; `ApiUsersTest`; `DeliverySettingsTest`: starts that must fail, and a start without the App; `DeliveryTargetsTest`: the checks of a repository; `OlderReleasesTest`: reading what processes of an older release send; all but the last with PostgreSQL in Testcontainers).
+`./mvnw test -pl asf-control-plane-runtime -am` (`FirstSliceTest`: the test plays the agent worker over HTTP, with the agents from before specifications; `SpecificationSliceTest`: the same for a workflow that begins with a specification; `WorkflowFilesTest`; `AgentFilesTest`, which also reads the example of the README and the price list; `AgentPinMigrationTest`; `SuiteFilesTest`, which also reads `deploy/compose.yaml`; `ArtifactTypePublicationTest`, `AgentProducesTest`, `ArtifactTypeFilesTest`, `ArtifactPersistenceTest` and `ArtifactMigrationTest`; `PolicyFilesTest`; `PolicyPublicationTest`: publishing, the first activation and what the database refuses; `WorkflowPublicationTest`, `AgentPublicationTest`, `OutboxSettingsTest` and `IdentityTest`: starts that must fail; `ApiUsersTest`; `DeliverySettingsTest`: starts that must fail, and a start without the App; `DeliveryTargetsTest`: the checks of a repository; `OlderReleasesTest`: reading what processes of an older release send; all but the last with PostgreSQL in Testcontainers).
 
 `PortalTest`: starts with and without the portal and with other users. `PortalExamplesTest`: the examples of `portal/src/api/examples` have the fields of the answers.
 

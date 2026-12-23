@@ -482,6 +482,29 @@ final class Factory implements AutoCloseable {
     }
 
     /**
+     * A directory below {@code parent} with a policy of its own, which has the shipped rules and asks for an approval at
+     * tier 3 only: for work on a definition without a gate that is to end without a person.
+     */
+    static Path policiesThatAskAtTierThreeOnly(Path parent) throws IOException {
+        var policies = parent.resolve("policies");
+        policy(policies, "1.0.0", "security: 3", """
+                tests:
+                  - {name: code, files: [App.java], tier: 2, approvals: []}
+                  - {name: ci, files: [Jenkinsfile], tier: 3, approvals: [security]}
+                """);
+        return policies;
+    }
+
+    /** Writes a policy version with the shipped rules and these approvals, one per line, and tests. */
+    static void policy(Path policies, String version, String approvals, String tests) throws IOException {
+        var shipped = Files.readString(ROOT.resolve("config/policies/1.0.0/policy.yaml"));
+        var rules = shipped.substring(0, shipped.indexOf("\napprovals:") + 1);
+        var folder = Files.createDirectories(policies.resolve(version));
+        Files.writeString(folder.resolve("policy.yaml"), rules + "approvals:\n" + approvals.indent(2));
+        Files.writeString(folder.resolve("tests.yaml"), tests);
+    }
+
+    /**
      * The shipped workflows up to {@code simple@1.2.0}, so that the work of a test starts with the Coder. A test about
      * specifications sets {@code ASF_WORKFLOWS_DIR} to {@link #shippedWorkflows()}.
      */
@@ -508,7 +531,7 @@ final class Factory implements AutoCloseable {
                 Map.entry("ASF_WORKFLOW", "simple"),
                 Map.entry("ASF_AGENTS_DIR", ROOT.resolve("config/agents").toString()),
                 Map.entry("ASF_ARTIFACT_TYPES_DIR", ROOT.resolve("config/artifact-types").toString()),
-                Map.entry("ASF_RISK_FILE", ROOT.resolve("config/risk.yaml").toString()),
+                Map.entry("ASF_POLICIES_DIR", ROOT.resolve("config/policies").toString()),
                 Map.entry("ASF_QUALITY_FILE", ROOT.resolve("config/quality.yaml").toString()),
                 Map.entry("ASF_MODEL_PRICES_FILE", ROOT.resolve("config/model-prices.yaml").toString()),
                 Map.entry("ASF_RUN_LEASE", "3s"),
