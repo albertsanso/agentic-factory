@@ -18,7 +18,7 @@ A suite of golden tasks is small and does not look like real work, so a version 
 
 ### Modified Capabilities
 
-None yet. `evaluate-agents` adds the requirement "New work uses the released version" to `agent-registry`; this change makes an exception to it, and needs a delta for it once `evaluate-agents` is archived.
+- `agent-registry`: new work of the repositories that a canary names gets its version instead of the released one
 
 ## Impact
 
