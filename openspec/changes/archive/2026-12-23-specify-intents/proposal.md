@@ -16,7 +16,7 @@ The text of an intent goes straight to the Coder. Nobody clarifies it or says ho
 
 Out of scope:
 
-- Duplicate intents: [detect-duplicate-intents](../detect-duplicate-intents/proposal.md). They are found at intake, before any agent runs.
+- Duplicate intents: [detect-duplicate-intents](../../detect-duplicate-intents/proposal.md). They are found at intake, before any agent runs.
 - Classifying intents by type: nothing uses the type yet.
 - An Architect: the Analyst can add design notes, and `run-tasks-in-parallel` brings a Planner for larger work.
 - Linking a specification to a requirement: `plan-iterations` introduces requirements.

@@ -55,7 +55,7 @@ The system SHALL cancel a work item when people close its pull request without m
 
 ### Requirement: Failed checks return to the agents
 
-The system SHALL return the work to the first stage of its workflow when a check of the latest commit of the branch fails, once all checks of that commit have finished. The Coder SHALL receive the names of the failed checks, their summaries and the end of their logs, marked as output of a machine. Each such return SHALL count as a rework round. When a repository names the checks that count, only those SHALL count.
+The system SHALL return the work to the stage that its workflow names for feedback, by default the first one, when a check of the latest commit of the branch fails, once all checks of that commit have finished. The Coder SHALL receive the names of the failed checks, their summaries and the end of their logs, marked as output of a machine. Each such return SHALL count as a rework round. When a repository names the checks that count, only those SHALL count.
 
 #### Scenario: Red build
 
@@ -82,9 +82,14 @@ The system SHALL return the work to the first stage of its workflow when a check
 - **WHEN** the repository names the checks that count and another check fails
 - **THEN** it is ignored
 
+#### Scenario: Workflow with a specification
+
+- **WHEN** a check fails for a work item whose workflow starts with a specification and names `implement` for feedback
+- **THEN** the Coder runs with the failed check, the Analyst does not run, and the requester is not asked again
+
 ### Requirement: Requested changes return to the agents
 
-The system SHALL return the work to the first stage of its workflow when a review requests changes, if the reviewer may write to the repository. The Coder SHALL receive the review and its comments with file and line, marked as the words of a person and naming the reviewer. Each review SHALL be returned once.
+The system SHALL return the work to the stage that its workflow names for feedback, by default the first one, when a review requests changes, if the reviewer may write to the repository. The Coder SHALL receive the review and its comments with file and line, marked as the words of a person and naming the reviewer. Each review SHALL be returned once.
 
 #### Scenario: Changes requested on the platform
 
