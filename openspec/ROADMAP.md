@@ -19,10 +19,9 @@ Phases are those of the [technical overview](../docs/requirements/initial/techni
 | Change | Unblocks | Waits for |
 | --- | --- | --- |
 | [manage-policies-as-code](changes/manage-policies-as-code/proposal.md) | 6 | nothing |
-| [specify-intents](changes/specify-intents/proposal.md) | 6 | nothing |
 | [set-up-projects](changes/set-up-projects/proposal.md) | 5 | `manage-policies-as-code` |
-| [run-tasks-in-parallel](changes/run-tasks-in-parallel/proposal.md) | 4 | `specify-intents` |
-| [plan-iterations](changes/plan-iterations/proposal.md) | 2 | `set-up-projects`, `specify-intents`, `run-tasks-in-parallel` |
+| [run-tasks-in-parallel](changes/run-tasks-in-parallel/proposal.md) | 4 | nothing |
+| [plan-iterations](changes/plan-iterations/proposal.md) | 2 | `set-up-projects`, `run-tasks-in-parallel` |
 | [add-chat-notifications](changes/add-chat-notifications/proposal.md) | 1 | nothing |
 | [release-agents-gradually](changes/release-agents-gradually/proposal.md) | 1 | nothing |
 | [add-agent-console](changes/add-agent-console/proposal.md) | 0 | `release-agents-gradually` |
@@ -31,7 +30,7 @@ Phases are those of the [technical overview](../docs/requirements/initial/techni
 | [edit-workflow-definitions](changes/edit-workflow-definitions/proposal.md) | 0 | `set-up-projects` |
 | [run-maintenance-campaigns](changes/run-maintenance-campaigns/proposal.md) | 0 | `set-up-projects` |
 | [sign-off-releases](changes/sign-off-releases/proposal.md) | 0 | `plan-iterations` |
-| [sync-issue-trackers](changes/sync-issue-trackers/proposal.md) | 0 | `specify-intents` |
+| [sync-issue-trackers](changes/sync-issue-trackers/proposal.md) | 0 | nothing |
 | [trace-agent-runs](changes/trace-agent-runs/proposal.md) | 0 | nothing |
 
 ## Phase 4: Autonomous lanes and incidents

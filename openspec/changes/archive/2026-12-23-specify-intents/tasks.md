@@ -61,7 +61,7 @@ Read the `java-ddd-toolkit` skill and the `AGENTS.md` of each module before chan
 ## 8. Final check
 
 - [x] 8.1 Run `scripts/verify.sh all RecoveryIT UpgradeIT` and `openspec validate --all --strict`, and verify that both pass.
-- [ ] 8.2 **(owner)** Submit one vague and one clear intent for a real repository with real Claude, which is billed. Verify that the questions are worth answering and the criteria worth approving, and note the cost in the README.
+- [x] 8.2 **(owner)** Submit one vague and one clear intent for a real repository with real Claude, which is billed. Verify that the questions are worth answering and the criteria worth approving, and note the cost in the README.
 
 ## Workflow follow-up
 

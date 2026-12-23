@@ -120,7 +120,7 @@ An approver of the code gate can only return to the stage of that gate, `impleme
 
 `report@4.0.0` is `report@1.0.0` with `criteria: [{id, covered, tests, reason}]`. `tester@1.3.0` produces it and is told to name, for each criterion of the specification, the tests that it ran and saw pass.
 
-`CriteriaCoverage` in agent execution joins the approved specification with the latest such report. Each criterion is *covered*, *not covered* or *not reported*; unknown IDs are dropped. Gate, pull request, API and portal all use this answer. It holds nothing: [portal-screens.md](../../../docs/requirements/portal-screens.md) decided that a merge can be approved with an open criterion.
+`CriteriaCoverage` in agent execution joins the approved specification with the latest such report. Each criterion is *covered*, *not covered* or *not reported*; unknown IDs are dropped. Gate, pull request, API and portal all use this answer. It holds nothing: [portal-screens.md](../../../../docs/requirements/portal-screens.md) decided that a merge can be approved with an open criterion.
 
 The reader of report text adds the criteria, so that later agents see them too.
 
