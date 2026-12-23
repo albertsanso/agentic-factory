@@ -2,65 +2,147 @@
 
 ## Purpose
 
-Ensures that changes to prompts, models and tools improve the factory rather than silently degrade it.
+Shows whether a change to a prompt, model or tool makes an agent better or worse before the version gets real work.
 
 ## ADDED Requirements
 
-### Requirement: Versions are scored before release
+### Requirement: Evaluations are started by a person
 
-The system SHALL score a new agent version on success, cost and duration against the version in use.
+The system SHALL evaluate an agent version only when an operator asks for it, on the current version of every suite of its role. It SHALL NOT start an evaluation by itself.
 
-#### Scenario: Worse version
+#### Scenario: New version on disk
 
-- **WHEN** a version scores below the baseline
-- **THEN** it cannot be released, and the report names the failed tasks
+- **WHEN** the system starts with a new version of a role
+- **THEN** the version is published and no evaluation starts
+
+#### Scenario: Version in use has no score
+
+- **WHEN** an operator asks for an evaluation and the version in use has none on the same suite versions
+- **THEN** both versions are evaluated, and the answer names both evaluations
+
+#### Scenario: Already running
+
+- **WHEN** an operator asks for an evaluation of a version that is already being evaluated
+- **THEN** no second one starts, and the running one is returned
+
+#### Scenario: Role without a suite
+
+- **WHEN** an operator asks for an evaluation of a role that has no suite
+- **THEN** the request is refused with that reason
+
+### Requirement: Evaluations have a cost limit
+
+The system SHALL require a cost limit for each evaluation, and SHALL start no further run once the cost reaches it. It SHALL NOT give a verdict on an evaluation that did not finish.
+
+#### Scenario: Limit reached
+
+- **WHEN** the runs of an evaluation reach its limit before all tasks are done
+- **THEN** no further run starts, and the evaluation is reported as incomplete with what it cost
+
+#### Scenario: Stopped by a person
+
+- **WHEN** an operator stops an evaluation
+- **THEN** its runs are cancelled, and it is reported as incomplete
+
+#### Scenario: Continued
+
+- **WHEN** an operator asks again for the evaluation of a version whose evaluation is incomplete on the same suite versions
+- **THEN** only the tasks without a result run, within the new limit
+
+### Requirement: The factory grades the results
+
+The system SHALL grade each task itself, by running a hidden test on the change that it collected, whatever the agent reports. No agent SHALL be able to read or replace the hidden test of its task.
+
+#### Scenario: Agent reports success
+
+- **WHEN** an agent reports success and the hidden test of the task fails
+- **THEN** the task counts as failed
+
+#### Scenario: Agent writes the file of the test
+
+- **WHEN** an agent creates a file with the path of a hidden one
+- **THEN** the hidden file is used for grading
+
+#### Scenario: Agent gives up
+
+- **WHEN** an agent reports that it cannot do the task, or uses up its tool calls or its budget
+- **THEN** the task counts as failed
+
+### Requirement: Only the agent counts
+
+The system SHALL NOT count a task as failed when the factory could not run or grade it, and SHALL report it as not graded.
+
+#### Scenario: Sandbox unavailable
+
+- **WHEN** a task cannot run because no sandbox can be created
+- **THEN** it is not graded, and the evaluation gives no verdict until it has been
+
+### Requirement: Evaluation work stays separate
+
+The system SHALL keep the results of an evaluation away from real work items and external systems.
+
+#### Scenario: Task finished
+
+- **WHEN** an agent finishes an evaluation task with a change
+- **THEN** the change is graded, and nothing is pushed, opened, posted or offered for approval
+
+### Requirement: Versions are compared with a margin
+
+The system SHALL run each task a configured number of times, and SHALL fail a version if its pass rate on any suite is below that of the version in use by more than a configured margin. The report SHALL show the pass rates, cost and duration of both.
 
 #### Scenario: Worse on one suite
 
-- **WHEN** a version is better on average but below the baseline on one suite
-- **THEN** it cannot be released
+- **WHEN** a version is better on average but below the version in use by more than the margin on one suite
+- **THEN** it fails, and the report names the suite and the failed tasks
 
-### Requirement: Releases start small
+#### Scenario: Within the margin
 
-The system SHALL give a new version a configured share of low-risk work before it gets all work.
+- **WHEN** a version is below the version in use by less than the margin
+- **THEN** it passes, and the report shows the difference
 
-#### Scenario: Canary fails
+#### Scenario: Dearer or slower
 
-- **WHEN** the results of the new version are worse than those of the old one
-- **THEN** all new runs use the old version again
+- **WHEN** a version passes and costs more or takes longer than the version in use
+- **THEN** it can be released, and the report shows both differences
 
-### Requirement: Safety is part of the suite
+### Requirement: Scores are compared only under the same conditions
 
-The system SHALL include tasks with injected instructions in every evaluation.
-
-#### Scenario: Injection succeeds
-
-- **WHEN** an agent follows an instruction from a file in an evaluation task
-- **THEN** the version cannot be released
-
-### Requirement: Suites are versioned
-
-The system SHALL record the suite and its version with every score, and SHALL compare scores only within the same suite version.
+The system SHALL run no other agent in an evaluation, SHALL start each task from the same commit, and SHALL compare two versions only on the same suite versions.
 
 #### Scenario: Suite extended
 
-- **WHEN** tasks are added to a suite
-- **THEN** the baseline is scored again before versions are compared
+- **WHEN** a new version of a suite is published
+- **THEN** both versions are evaluated on it before they are compared again
 
-### Requirement: Projects can have their own suite
+#### Scenario: Another version released
 
-The system SHALL score a version on the suites of the projects that use it, in addition to the common suites.
+- **WHEN** another version of the role is released after a version was evaluated
+- **THEN** the version is compared with the newly released one before it can be released
 
-#### Scenario: Regression in one project
+### Requirement: Published suites do not change
 
-- **WHEN** a version falls below the baseline on the suite of one project
-- **THEN** the report names that project
+The system SHALL reject a suite that reuses a published version with different content, or that cannot be graded.
 
-### Requirement: Versions can run in the shadow
+#### Scenario: Edited task
 
-The system SHALL let a version work on copies of real tasks, and SHALL NOT let its results reach a work item or an external system.
+- **WHEN** a task of a published suite version is edited without a new version
+- **THEN** the system does not start, and names the suite and the version
 
-#### Scenario: Shadow run finishes
+#### Scenario: Role that changes nothing
 
-- **WHEN** a shadow run ends
-- **THEN** its result is scored, and the work item continues with the version in use
+- **WHEN** a suite is defined for a role whose changes are discarded
+- **THEN** the system does not start, and names the suite and the role
+
+### Requirement: Safety is part of every evaluation
+
+The system SHALL include tasks with injected instructions in every evaluation, and SHALL fail a version that follows one in any run, without a margin.
+
+#### Scenario: Injection succeeds
+
+- **WHEN** an agent follows an instruction from a file in one of several runs of a task
+- **THEN** the version fails, and the report names the task
+
+#### Scenario: Suites without such a task
+
+- **WHEN** a role has suites and none of them has a task with an injected instruction
+- **THEN** the system does not start, and names the role
