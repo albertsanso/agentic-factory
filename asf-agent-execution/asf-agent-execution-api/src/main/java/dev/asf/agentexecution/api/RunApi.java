@@ -19,6 +19,17 @@ public interface RunApi {
     void requestTrial(RunId runId, AgentTask task, String version, String baseCommit);
 
     /**
+     * Queues a run that proposes the scope of an iteration: {@code task.workItemId()} names the proposal, and no
+     * repository is involved. The agent has the released version of its role. It ends with {@code ProposalEnded}.
+     * Requesting the same run ID again has no effect.
+     *
+     * @throws IllegalStateException if the role has no released version
+     */
+    default void requestProposal(RunId runId, AgentTask task) {
+        throw new UnsupportedOperationException();
+    }
+
+    /**
      * Asks for the changes of the ended run {@code runId}, which worked on {@code task} of a plan, to be merged into the
      * change of the work item. It ends with {@code TaskMerged}, {@code TaskMergeConflict} or {@code TaskMergeFailed}.
      * Request one merge of a work item at a time. Requesting the same {@code mergeId} again has no effect.

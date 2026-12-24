@@ -14,10 +14,17 @@ export function NewIntent() {
   const navigate = useNavigate();
   const [repository, setRepository] = useState('');
   const [text, setText] = useState('');
-  const [missing, setMissing] = useState<'repository' | 'text' | null>(null);
+  const [urgentReason, setUrgentReason] = useState('');
+  const [missing, setMissing] = useState<'repository' | 'text' | 'reason' | null>(null);
+  const reasonField = useRef<HTMLTextAreaElement>(null);
+  const project = useQuery(queries.projects).data?.projects.find(({ repositories: own }) => own.includes(repository));
+  const template = useQuery({ ...queries.templates(''), enabled: project?.iterations.mode === 'timeboxed' }).data?.templates
+    .find(({ workflow }) => workflow === project?.workflow);
+  /** The factory refuses it all the same: this only asks for it before. */
+  const needsReason = project?.iterations.mode === 'timeboxed' && template?.iterations.required === true;
   const repositoryField = useRef<HTMLSelectElement>(null);
   const textField = useRef<HTMLTextAreaElement>(null);
-  const submission = useSend<{ repository: string; text: string }, WorkItem>(
+  const submission = useSend<{ repository: string; text: string; urgentReason?: string }, WorkItem>(
     () => '/intents',
     (intent) => intent,
   );
@@ -38,9 +45,12 @@ export function NewIntent() {
     } else if (text.trim() === '') {
       setMissing('text');
       textField.current?.focus();
+    } else if (needsReason && urgentReason.trim() === '') {
+      setMissing('reason');
+      reasonField.current?.focus();
     } else {
       setMissing(null);
-      submission.send({ repository, text }, (workItem) => {
+      submission.send({ repository, text, ...(urgentReason.trim() === '' ? {} : { urgentReason }) }, (workItem) => {
         void navigate(`/work-items/${workItem.id}`);
       });
     }
@@ -99,6 +109,29 @@ export function NewIntent() {
             The first line becomes the title. The agents get the whole text, so keep secrets out of it.
           </span>
         </div>
+        {(project?.iterations.mode === 'timeboxed' || submission.problem?.message.startsWith('urgentReason') === true) && (
+          <div className={ui.field}>
+            <label htmlFor="intent-reason">Why can it not wait for the next iteration?</label>
+            <textarea
+              id="intent-reason"
+              ref={reasonField}
+              value={urgentReason}
+              rows={2}
+              aria-invalid={missing === 'reason'}
+              aria-describedby="reason-missing reason-hint"
+              onChange={(event) => {
+                setUrgentReason(event.target.value);
+              }}
+            />
+            <span id="reason-missing" className={ui.wrong} aria-live="polite">
+              {missing === 'reason' && 'This project needs a reason.'}
+            </span>
+            <span id="reason-hint" className={ui.hint}>
+              {needsReason ? '' : 'Optional. '}It is shown with the work item and in the report of the iteration. The work
+              passes every stage, check and approval all the same.
+            </span>
+          </div>
+        )}
         <Problem error={submission.problem} doing="The intent was not submitted." />
         <div className={ui.actions}>
           <button type="submit" className={ui.primary} disabled={submission.pending}>

@@ -40,6 +40,8 @@ import dev.asf.projectworkflow.api.Projects;
 import dev.asf.projectworkflow.api.Workflows;
 import dev.asf.workmanagement.adapter.api.TaskApiAdapter;
 import dev.asf.workmanagement.adapter.api.WorkItemApiAdapter;
+import dev.asf.workmanagement.api.IterationApi;
+import dev.asf.workmanagement.adapter.api.IterationApiAdapter;
 import dev.asf.workmanagement.api.TaskApi;
 import dev.asf.workmanagement.api.WorkItemApi;
 import io.micrometer.observation.ObservationRegistry;
@@ -64,6 +66,11 @@ class ContextConfiguration {
     @Bean
     WorkItemApi workItemApi(CommandBus commands, QueryBus queries) {
         return new WorkItemApiAdapter(commands, queries);
+    }
+
+    @Bean
+    IterationApi iterationApi(QueryBus queries) {
+        return new IterationApiAdapter(queries);
     }
 
     @Bean

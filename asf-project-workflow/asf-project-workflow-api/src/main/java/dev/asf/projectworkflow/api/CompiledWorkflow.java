@@ -13,8 +13,13 @@ import java.util.Set;
 /**
  * A workflow definition after inheritance and validation, ready for the orchestrator to interpret.
  * {@code feedbackTo} is the stage to which feedback from the pull request returns, or null for the first one.
+ * {@code iterations} is null if the definition says nothing about them; the orchestrator does not read it.
  */
-public record CompiledWorkflow(String name, String version, List<Stage> stages, Result result, String feedbackTo) {
+public record CompiledWorkflow(
+        String name, String version, List<Stage> stages, Result result, String feedbackTo, Iterations iterations) {
+
+    /** The approver of a specification: the person who requested the work. */
+    private static final String REQUESTER = "requester";
 
     /** What work that follows a workflow ends with. */
     public enum Result {
@@ -53,6 +58,11 @@ public record CompiledWorkflow(String name, String version, List<Stage> stages, 
         }
     }
 
+    /** A workflow that says nothing about iterations. */
+    public CompiledWorkflow(String name, String version, List<Stage> stages, Result result, String feedbackTo) {
+        this(name, version, stages, result, feedbackTo, null);
+    }
+
     /** A workflow whose feedback returns to its first stage. */
     public CompiledWorkflow(String name, String version, List<Stage> stages, Result result) {
         this(name, version, stages, result, null);
@@ -66,6 +76,12 @@ public record CompiledWorkflow(String name, String version, List<Stage> stages, 
     /** Where feedback from the pull request returns, with every stage and gate after it. */
     public Stage feedbackStage() {
         return stages.stream().filter(stage -> stage.id().equals(feedbackTo)).findFirst().orElseGet(stages::getFirst);
+    }
+
+    /** Whether its first stage writes a specification: only the gate after one is decided by the requester. */
+    public boolean specifies() {
+        var gate = stages.getFirst().gate();
+        return gate != null && gate.approvers().containsKey(REQUESTER);
     }
 
     public WorkflowRef ref() {
@@ -153,6 +169,18 @@ public record CompiledWorkflow(String name, String version, List<Stage> stages, 
                     .map(Map.Entry::getKey)
                     .sorted()
                     .toList();
+        }
+    }
+
+    /**
+     * Whether projects that follow the workflow must work in iterations, and the approver roles that approve the scope of
+     * one and a change of that scope, each by another person.
+     */
+    public record Iterations(boolean required, List<String> scopeApprovers, List<String> changeApprovers) {
+
+        public Iterations {
+            scopeApprovers = List.copyOf(scopeApprovers);
+            changeApprovers = List.copyOf(changeApprovers);
         }
     }
 

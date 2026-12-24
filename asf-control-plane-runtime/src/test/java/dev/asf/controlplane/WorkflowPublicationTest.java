@@ -107,6 +107,36 @@ class WorkflowPublicationTest {
     }
 
     @Test
+    void refusesChangedIterationsOfAPublishedVersionAndGivesThemBackAsStored() throws Exception {
+        var plain = Files.readString(Path.of("../config/workflows/simple-1.0.0.yaml"));
+        write("simple-1.0.0.yaml", plain);
+        var planned = plain.replace("workflow: simple", "workflow: boxed").stripTrailing() + """
+
+                iterations:
+                  scope-approvers: [product-owner, sponsor]
+                  change-approvers: [product-owner]
+                """;
+        var file = write("boxed-1.0.0.yaml", planned);
+        start();
+
+        // The same content again, read back from the database and compared; the order of roles says nothing.
+        Files.writeString(file, planned.replace("[product-owner, sponsor]", "[sponsor, product-owner]"));
+        start();
+
+        for (var changed : List.of(
+                planned.replace("change-approvers: [product-owner]", "change-approvers: [sponsor]"),
+                planned.replace("[product-owner, sponsor]", "[product-owner]"),
+                planned.substring(0, planned.indexOf("iterations:")))) {
+            Files.writeString(file, changed);
+            assertThatThrownBy(this::start).hasStackTraceContaining("boxed@1.0.0 is published with other content");
+        }
+        // A version from before the setting existed did not get it, and none can be added.
+        Files.writeString(file, planned);
+        write("simple-1.0.0.yaml", plain.stripTrailing() + "\niterations: { required: false }\n");
+        assertThatThrownBy(this::start).hasStackTraceContaining("simple@1.0.0 is published with other content");
+    }
+
+    @Test
     void refusesChangedExitCriteriaOfAPublishedVersionAndGivesThemBackAsStored() throws Exception {
         var checked = Files.readString(Path.of("../config/workflows/simple-1.0.0.yaml"))
                         .replace("workflow: simple", "workflow: checked")

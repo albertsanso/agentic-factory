@@ -7,5 +7,7 @@ public enum SetupStep {
     /** The workflow version, and the approvals that the project adds. */
     TEMPLATE,
     /** Repositories, members and approvers. */
-    PEOPLE
+    PEOPLE,
+    /** How the project iterates. */
+    ITERATIONS
 }

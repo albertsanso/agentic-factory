@@ -14,18 +14,33 @@ public class Intent extends Entity {
     private final String repository;
     private final String text;
     private final Instant receivedAt;
+    private final String urgentReason;
 
-    private Intent(UUID id, String channel, String requester, String repository, String text, Instant receivedAt) {
+    private Intent(UUID id, String channel, String requester, String repository, String text, Instant receivedAt,
+            String urgentReason) {
         this.id = Objects.requireNonNull(id, "id must not be null");
         this.channel = required(channel, "channel");
         this.requester = required(requester, "requester");
         this.repository = required(repository, "repository");
         this.text = required(text, "text");
         this.receivedAt = Objects.requireNonNull(receivedAt, "receivedAt must not be null");
+        this.urgentReason = urgentReason == null || urgentReason.isBlank() ? null : urgentReason.strip();
     }
 
     public static Intent createNew(String channel, String requester, String repository, String text, Instant receivedAt) {
-        return new Intent(UUID.randomUUID(), channel, requester, repository, text, receivedAt);
+        return createNew(channel, requester, repository, text, receivedAt, null);
+    }
+
+    /** {@code urgentReason} says why the work cannot wait for the next iteration; null if nobody was asked. */
+    public static Intent createNew(
+            String channel, String requester, String repository, String text, Instant receivedAt, String urgentReason) {
+        return new Intent(UUID.randomUUID(), channel, requester, repository, text, receivedAt, urgentReason);
+    }
+
+    /** The intent of a piece of a requirement, whose {@code id} follows from what it is for. */
+    public static Intent ofRequirement(
+            UUID id, String channel, String requester, String repository, String text, Instant receivedAt) {
+        return new Intent(id, channel, requester, repository, text, receivedAt, null);
     }
 
     public UUID id() {
@@ -50,6 +65,11 @@ public class Intent extends Entity {
 
     public Instant receivedAt() {
         return receivedAt;
+    }
+
+    /** Null if the work did not need one and nobody gave one. */
+    public String urgentReason() {
+        return urgentReason;
     }
 
     private static String required(String value, String name) {

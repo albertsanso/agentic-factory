@@ -1,0 +1,83 @@
+{
+  "summary": {
+    "number": 121,
+    "level": "feature",
+    "parent": null,
+    "title": "Round the totals of an invoice",
+    "priority": 10,
+    "owner": "ann",
+    "version": 1,
+    "repository": "billing",
+    "estimate": null,
+    "status": "OPEN",
+    "criteria": 2,
+    "covered": 0
+  },
+  "revision": 2,
+  "versions": [
+    {
+      "number": 1,
+      "title": "Round the totals of an invoice",
+      "description": "Totals have two decimals.\nHalves round up.",
+      "repository": "billing",
+      "dependsOn": [],
+      "criteria": [
+        {
+          "id": "AC-1",
+          "text": "A total of 1.005 is shown as 1.01"
+        },
+        {
+          "id": "AC-2",
+          "text": "Negative totals round away from zero"
+        }
+      ],
+      "split": null,
+      "author": "ann",
+      "writtenAt": "2026-12-01T09:00:00Z"
+    }
+  ],
+  "criteria": [
+    {
+      "id": "AC-1",
+      "text": "A total of 1.005 is shown as 1.01",
+      "covered": false,
+      "tests": [],
+      "servedBy": []
+    },
+    {
+      "id": "AC-2",
+      "text": "Negative totals round away from zero",
+      "covered": false,
+      "tests": [],
+      "servedBy": []
+    }
+  ],
+  "pieces": [
+    {
+      "version": 1,
+      "slice": {
+        "id": "S1",
+        "title": "Round the totals of an invoice",
+        "text": "",
+        "criteria": [
+          "AC-1",
+          "AC-2"
+        ],
+        "dependsOn": []
+      },
+      "workItem": null,
+      "waitsFor": []
+    }
+  ],
+  "work": [],
+  "children": [],
+  "dependencies": [],
+  "actions": [
+    "WRITE",
+    "ARRANGE",
+    "SPLIT",
+    "START"
+  ],
+  "obstacle": null,
+  "deploymentsRecorded": false
+}

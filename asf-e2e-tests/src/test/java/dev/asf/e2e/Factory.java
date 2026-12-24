@@ -37,7 +37,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.JsonNode;
 
 /**
- * Every process of the factory, run from its jar, with PostgreSQL and two repositories with the same content: "demo",
+ * Every process of the factory, run from its jar, with PostgreSQL and repositories with the same content: "demo" and "notes",
  * which ends with a patch, and "pr", which ends with a pull request on {@link FakeGitHub}. The model is whatever
  * answers at the URL given here.
  */
@@ -96,6 +96,7 @@ final class Factory implements AutoCloseable {
     private String securityToken;
     private String leadToken;
     private String committerToken;
+    private String productOwnerToken;
 
     /** Puts files into an empty directory and commits them. */
     interface RepositoryContent {
@@ -324,6 +325,7 @@ final class Factory implements AutoCloseable {
         return switch (role) {
             case "code-owner" -> codeOwnerToken;
             case "security" -> securityToken;
+            case "product-owner" -> productOwnerToken;
             // Whoever calls api() submitted the work, and decides about its specification.
             case "requester" -> operatorToken;
             default -> throw new IllegalArgumentException("No approver with the role " + role);
@@ -514,9 +516,9 @@ final class Factory implements AutoCloseable {
         var workflows = Files.createDirectory(directory.resolve("shipped-workflows"));
         try (var files = Files.newDirectoryStream(shippedWorkflows(), "*.yaml")) {
             for (var file : files) {
-                // All three need the Analyst, which some tests leave out.
+                // All of them need the Analyst, which some tests leave out.
                 if (!file.endsWith("simple-2.0.0.yaml") && !file.endsWith("planned-1.0.0.yaml")
-                        && !file.endsWith("standard-1.0.0.yaml")) {
+                        && !file.endsWith("standard-1.0.0.yaml") && !file.endsWith("standard-1.1.0.yaml")) {
                     Files.copy(file, workflows.resolve(file.getFileName()));
                 }
             }
@@ -601,6 +603,8 @@ final class Factory implements AutoCloseable {
     private void createRepository() throws Exception {
         var repository = Files.createDirectory(directory.resolve("demo"));
         content.createIn(repository);
+        // Another one, for a project beside the work on the first.
+        content.createIn(Files.createDirectory(directory.resolve("notes")));
         // The same content on GitHub, which the sandboxes clone from as from any URL.
         var work = Files.createDirectory(directory.resolve("pr"));
         content.createIn(work);
@@ -615,10 +619,11 @@ final class Factory implements AutoCloseable {
         github.create("acme/pr", work);
         Files.writeString(directory.resolve("repositories.yaml"), """
                 asf.sandbox.repositories.demo.url: %s
+                asf.sandbox.repositories.notes.url: %s
                 asf.sandbox.repositories.pr.url: %s/acme/pr.git
                 asf.sandbox.repositories.pr.github: acme/pr
                 asf.sandbox.repositories.pr.base: main
-                """.formatted(repository, github.url()));
+                """.formatted(repository, directory.resolve("notes"), github.url()));
     }
 
     /** Keys, one user of each role and an approver for each role of the gates, as an installation creates them. */
@@ -632,6 +637,8 @@ final class Factory implements AutoCloseable {
         // Somebody who writes to a pull request, and who then may not approve it.
         // Has the role security and requests work of its own, for what a requester may not do about it.
         leadToken = identities("add-user", "e2e-lead", "requester", "security");
+        // Approves the scope of iterations.
+        productOwnerToken = identities("add-user", "e2e-product-owner", "requester", "product-owner");
         committerToken = identities("add-user", "e2e-committer", "requester", "code-owner", "--github", "committer-gh");
     }
 

@@ -11,6 +11,8 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HashMap;
 import java.util.HexFormat;
+import java.util.Arrays;
+import java.util.stream.Stream;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -209,6 +211,9 @@ class FakeClaude implements AutoCloseable {
         }
         if (request.path("system").asString().contains("You are the Planner agent")) {
             return plan(model, task, step);
+        }
+        if (request.path("system").asString().contains("You are the Iteration Planner agent")) {
+            return proposeScope(model, messages.path(0).toString());
         }
         var assigned = ASSIGNED.matcher(task);
         if (coder && assigned.find()) {
@@ -416,6 +421,45 @@ class FakeClaude implements AutoCloseable {
                         : command));
     }
 
+    /** In the JSON of a request, a requirement that the Iteration Planner is to judge, and its open criteria if it is to split it. */
+    private static final Pattern CANDIDATE = Pattern.compile("## Requirement ([0-9]+)(.*?)(?=## Requirement|$)");
+
+    private static final Pattern TO_SPLIT = Pattern.compile("which its work items must serve: ([A-Z0-9, -]+)\\.");
+
+    /** Everything serves the goal but an "Off goal" requirement. Each criterion gets a work item, one after the other. */
+    private String proposeScope(String model, String task) {
+        var judged = CANDIDATE.matcher(task).results().map(match -> {
+            var serves = !match.group(2).contains("Off goal");
+            var open = TO_SPLIT.matcher(match.group(2));
+            var criteria = serves && open.find() ? List.of(open.group(1).split(", ")) : List.<String>of();
+            return Map.of(
+                    "requirement", Integer.parseInt(match.group(1)),
+                    "servesGoal", serves,
+                    "reason", serves ? "It is a note" : "Nobody asked for it",
+                    "workItems", java.util.stream.IntStream.range(0, criteria.size())
+                            .mapToObj(i -> Map.of(
+                                    "id", "S" + (i + 1),
+                                    "title", "Pull request intent: write " + criteria.get(i) + " of " + match.group(1),
+                                    "description", "",
+                                    "criteria", List.of(criteria.get(i)),
+                                    "dependsOn", i == 0 ? List.of() : List.of("S" + i)))
+                            .toList());
+        }).toList();
+        return stream(
+                model,
+                "end_turn",
+                Map.of("type", "text", "text", ""),
+                Map.of("type", "text_delta", "text", json.writeValueAsString(Map.of(
+                        "outcome", "done",
+                        "summary", "Proposed",
+                        "report", Map.of("summary", "Notes", "requirements", judged),
+                        "risk_tier", "none",
+                        "risk_reason", ""))));
+    }
+
+    /** The IDs that a specification must keep. */
+    private static final Pattern KEPT = Pattern.compile("with the ID of each of them \\(([^)]*)\\)");
+
     private String specify(String model, String task, long step) {
         if (task.contains("Unclear intent") && !task.contains("Answer of the person")) {
             return finish(model, "blocked", "1. Whom do we greet? I suggest: everybody.\n2. In which language?", "");
@@ -424,7 +468,15 @@ class FakeClaude implements AutoCloseable {
             return use(model, "run_command", Map.of("command", "echo notes > " + ANALYST_FILE + " && cat README.md"));
         }
         var second = task.contains("asked for this change");
-        var criteria = second
+        var kept = KEPT.matcher(task);
+        var criteria = kept.find()
+                // Those of the requirement that the work implements, and one of its own.
+                ? Stream.concat(
+                                Arrays.stream(kept.group(1).split(", "))
+                                        .map(id -> Map.of("id", id, "text", "It does what " + id + " says")),
+                                Stream.of(Map.of("id", "AC-99", "text", UNCOVERED)))
+                        .toList()
+                : second
                 ? List.of(
                         Map.of("id", "AC-1", "text", "The greeting is polite"),
                         Map.of("id", "AC-2", "text", UNCOVERED),

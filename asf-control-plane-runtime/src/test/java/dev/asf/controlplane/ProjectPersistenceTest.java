@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.asf.platform.kernel.RiskTier;
 import dev.asf.platform.kernel.WorkflowRef;
+import dev.asf.projectworkflow.core.domain.model.IterationSettings;
 import dev.asf.projectworkflow.core.domain.model.Project;
 import dev.asf.projectworkflow.core.domain.model.ProjectBudget;
 import dev.asf.projectworkflow.core.domain.model.ProjectDraft;
@@ -84,7 +85,8 @@ class ProjectPersistenceTest {
         var settings = new ProjectSettings(
                 "One", "high", new WorkflowRef("simple", "2.0.0"), Set.of("api", "app"), Set.of("ann", "bob"),
                 Map.of("code-owner", Set.of("ann", "bob"), "security", Set.of("bob")),
-                Map.of("security", new RiskTier(2)), new ProjectBudget(new BigDecimal("12.50"), null));
+                Map.of("security", new RiskTier(2)), new ProjectBudget(new BigDecimal("12.50"), null),
+                new IterationSettings(2, new BigDecimal(60), new BigDecimal("800.50"), 180, null));
         assertThat(projects.add(Project.createNew(ONE, settings, "olga"))).isEqualTo(Saved.SAVED);
 
         assertThat(projects.find(ONE).orElseThrow().settings()).isEqualTo(settings);
@@ -166,6 +168,17 @@ class ProjectPersistenceTest {
                     .containsExactlyInAnyOrder(Saved.SAVED, Saved.OUTDATED);
             removeProjects();
         }
+    }
+
+    @Test
+    void aProjectFromBeforeIterationsHasContinuousFlow() {
+        // As the previous release inserts it.
+        jdbc.sql("""
+                        insert into project_workflow.project
+                            (key, name, risk_class, workflow_name, workflow_version, revision)
+                        values ('one', 'One', 'high', 'simple', '2.0.0', 1)""").update();
+
+        assertThat(projects.find(ONE).orElseThrow().settings().iterations()).isNull();
     }
 
     @Test

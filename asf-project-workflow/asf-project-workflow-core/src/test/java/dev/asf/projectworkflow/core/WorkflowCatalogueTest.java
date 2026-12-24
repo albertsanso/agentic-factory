@@ -4,6 +4,9 @@ import dev.asf.platform.kernel.RiskTier;
 import dev.asf.platform.kernel.WorkflowRef;
 import dev.asf.projectworkflow.core.domain.model.Exit;
 import dev.asf.projectworkflow.core.domain.model.Gate;
+import dev.asf.projectworkflow.core.domain.model.IterationRules;
+import dev.asf.projectworkflow.core.domain.model.WorkflowDefinition;
+import dev.asf.projectworkflow.core.domain.model.WorkflowResult;
 import dev.asf.projectworkflow.core.domain.model.Rework;
 import dev.asf.projectworkflow.core.domain.model.Stage;
 import dev.asf.projectworkflow.core.domain.model.Tasks;
@@ -85,6 +88,30 @@ class WorkflowCatalogueTest {
                         new Stage("implement", "coder", null,
                                 gate("implement", Map.of("Code Owner", new RiskTier(2))))),
                 "a.yaml", "Stage 'implement'", "'Code Owner'");
+    }
+
+    @Test
+    void refusesIterationsThatCannotBeGovernedAndNamesTheFileAndTheSetting() {
+        var specify = new Stage("specify", "analyst", null, gate("specify", Map.of("requester", RiskTier.LOWEST)));
+        assertRefused(iterating("change", new IterationRules(false, List.of("requester"), List.of()), IMPLEMENT),
+                "a.yaml", "'iterations'", "'scope-approvers' cannot name 'requester'");
+        assertRefused(iterating("change", new IterationRules(false, List.of(), List.of("requester")), IMPLEMENT),
+                "a.yaml", "'iterations'", "'change-approvers' cannot name 'requester'");
+        assertRefused(iterating("change", new IterationRules(false, List.of("Product Owner"), List.of()), IMPLEMENT),
+                "a.yaml", "'Product Owner'");
+        assertRefused(iterating("review", new IterationRules(false, List.of(), List.of()), new Stage("look", "tester")),
+                "a.yaml", "'iterations'", "results in a review");
+        assertRefused(iterating("change", new IterationRules(true, List.of(), List.of()), IMPLEMENT),
+                "a.yaml", "'required' needs a stage that writes a specification");
+        assertEquals(true, new WorkflowDefinition(
+                        new WorkflowRef("boxed", "1.0.0"), List.of(specify, IMPLEMENT), WorkflowResult.CHANGE, null,
+                        new IterationRules(true, List.of(), List.of()))
+                .iterations().required());
+    }
+
+    private static DeclaredWorkflow iterating(String result, IterationRules iterations, Stage... stages) {
+        return new DeclaredWorkflow(
+                "a.yaml", "simple", "1.0.0", List.of(stages), result, null, null, iterations);
     }
 
     private static Gate gate(String returnTo, Map<String, RiskTier> approvers) {

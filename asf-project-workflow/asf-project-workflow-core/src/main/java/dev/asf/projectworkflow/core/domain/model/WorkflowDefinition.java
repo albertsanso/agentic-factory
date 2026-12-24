@@ -16,9 +16,11 @@ import java.util.stream.IntStream;
 /**
  * One version of a workflow. It never changes: two definitions with the same content are equal, however
  * their files are written. {@code feedbackTo} is the stage to which feedback from the pull request returns, or null
- * if the definition names none; then it is the first one.
+ * if the definition names none; then it is the first one. {@code iterations} is null if it says nothing about them, as
+ * every definition from before they existed: then projects choose freely and nobody approves a scope.
  */
-public record WorkflowDefinition(WorkflowRef ref, List<Stage> stages, WorkflowResult result, String feedbackTo) {
+public record WorkflowDefinition(
+        WorkflowRef ref, List<Stage> stages, WorkflowResult result, String feedbackTo, IterationRules iterations) {
 
     private static final Pattern NAME = Pattern.compile("[a-z][a-z0-9]*(-[a-z0-9]+)*");
     private static final Pattern VERSION = Pattern.compile("(0|[1-9][0-9]*)(\\.(0|[1-9][0-9]*)){2}");
@@ -55,6 +57,11 @@ public record WorkflowDefinition(WorkflowRef ref, List<Stage> stages, WorkflowRe
             throw new IllegalArgumentException("'feedback-to' names the unknown stage '%s'".formatted(feedbackTo));
         }
         validateTasks(stages, feedbackTo);
+        validateIterations(iterations, stages, result);
+    }
+
+    public WorkflowDefinition(WorkflowRef ref, List<Stage> stages, WorkflowResult result, String feedbackTo) {
+        this(ref, stages, result, feedbackTo, null);
     }
 
     public WorkflowDefinition(WorkflowRef ref, List<Stage> stages, WorkflowResult result) {
@@ -183,6 +190,43 @@ public record WorkflowDefinition(WorkflowRef ref, List<Stage> stages, WorkflowRe
             throw new IllegalArgumentException(
                     "Stage '%s': 'exit' needs 'rework', as unmet criteria must lead somewhere".formatted(stage.id()));
         }
+    }
+
+    private static void validateIterations(IterationRules iterations, List<Stage> stages, WorkflowResult result) {
+        if (iterations == null) {
+            return;
+        }
+        if (result == WorkflowResult.REVIEW) {
+            throw new IllegalArgumentException("'iterations': a workflow that results in a review cannot have them");
+        }
+        validateScopeRoles("scope-approvers", iterations.scopeApprovers());
+        validateScopeRoles("change-approvers", iterations.changeApprovers());
+        if (iterations.required() && !specifies(stages)) {
+            throw new IllegalArgumentException("'iterations': 'required' needs a stage that writes a specification, as "
+                    + "nothing else would link the requirements of an iteration to tests");
+        }
+    }
+
+    private static void validateScopeRoles(String setting, List<String> roles) {
+        for (var role : roles) {
+            if (role.equals(Gate.REQUESTER)) {
+                throw new IllegalArgumentException(
+                        "'iterations': '%s' cannot name '%s', as nobody requests a scope".formatted(setting, role));
+            }
+            if (!NAME.matcher(role).matches()) {
+                throw new IllegalArgumentException("'iterations': '%s' has the role '%s', which must be lower-case words"
+                        .formatted(setting, role) + " with hyphens");
+            }
+        }
+    }
+
+    /** Whether its first stage writes a specification: only the gate after one is decided by the requester. */
+    public boolean specifies() {
+        return specifies(stages);
+    }
+
+    private static boolean specifies(List<Stage> stages) {
+        return stages.getFirst().gate() != null && stages.getFirst().gate().asksRequester();
     }
 
     /** What a definition alone can show; whether the agent writes a specification is known to the catalogue. */

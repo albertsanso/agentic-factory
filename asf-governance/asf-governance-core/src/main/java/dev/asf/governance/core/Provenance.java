@@ -18,6 +18,7 @@ public record Provenance(
         String project,
         String intent,
         String requester,
+        Requirement requirement,
         String status,
         List<Run> runs,
         Plan plan,
@@ -27,6 +28,13 @@ public record Provenance(
         List<Action> actions,
         Delivery delivery,
         List<Missing> missing) {
+
+    /**
+     * What the change implements: a piece of a version of the requirement {@code number} of the project, and the
+     * iteration that started it, or null. Null for work that people asked for by itself.
+     */
+    public record Requirement(int number, int version, String slice, List<String> criteria, Integer iteration) {}
+
 
     public Provenance {
         runs = List.copyOf(runs);

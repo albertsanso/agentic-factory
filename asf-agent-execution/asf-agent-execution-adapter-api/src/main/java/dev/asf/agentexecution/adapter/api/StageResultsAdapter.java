@@ -9,7 +9,10 @@ import dev.asf.agentexecution.api.StageOutput;
 import dev.asf.agentexecution.api.StageResults;
 import dev.asf.agentexecution.core.PlanDetails;
 import dev.asf.agentexecution.core.ReportDetails;
+import dev.asf.agentexecution.api.ScopeProposal;
+import dev.asf.agentexecution.core.ScopeProposalDetails;
 import dev.asf.agentexecution.core.application.findplan.FindPlanQuery;
+import dev.asf.agentexecution.core.application.findscopeproposal.FindScopeProposalQuery;
 import dev.asf.agentexecution.core.SpecificationDetails;
 import dev.asf.agentexecution.core.StageResultsReport;
 import dev.asf.agentexecution.core.application.findspecifications.FindSpecificationsQuery;
@@ -114,6 +117,31 @@ public class StageResultsAdapter implements StageResults {
                                                 c.tests(),
                                                 c.reason()))
                                         .toList()));
+    }
+
+    @Override
+    public Optional<ScopeProposal> scopeProposal(WorkItemId proposalId) {
+        DomainQueryResponse<Optional<ScopeProposalDetails>> response =
+                queries.push(new FindScopeProposalQuery(proposalId));
+        if (!response.isSuccess()) {
+            throw new IllegalStateException("The proposal " + proposalId.value() + " cannot be read");
+        }
+        return response.getResponse().map(proposal -> new ScopeProposal(
+                proposal.summary(),
+                proposal.requirements().stream()
+                        .map(one -> new ScopeProposal.Judged(
+                                one.requirement(),
+                                one.servesGoal(),
+                                one.reason(),
+                                one.workItems().stream()
+                                        .map(item -> new ScopeProposal.WorkItem(
+                                                item.id(),
+                                                item.title(),
+                                                item.description(),
+                                                item.criteria(),
+                                                item.dependsOn()))
+                                        .toList()))
+                        .toList()));
     }
 
     @Override

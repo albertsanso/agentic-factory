@@ -9,7 +9,7 @@ JPA implementation of `RunRepository`, `ModelCallRepository`, `ToolCallRepositor
 - Package `agentrelease`: `ReleasedVersionsJdbc` (plain JDBC) on table `agent_release` (V17); it appends `AgentVersionReleased` to the outbox in the same transaction, and inserts nothing if the sequence is taken
 - Package `run`: all of the classes below
 - `RunRepositoryJpa`: implements the port; translates recorded events to the records in `api` and appends them to the outbox, except `AttemptEndedEvent`, which it stores as a row of `sandbox_removal` in the same transaction and which never reaches the outbox
-- `RunJPA`, `RunJPAToRunMapper`, `RunToRunJPAMapper`: the row and its mapping (`failure_cause` V18, `trial` V19)
+- `RunJPA`, `RunJPAToRunMapper`, `RunToRunJPAMapper`: the row and its mapping (`failure_cause` V18, `trial` V19); `purpose` (V21) tells a proposal from work
 - `RunRepositoryHelper`: Spring Data and native queries, used only here
 - Package `modelcall` (also `model_redaction`, keyed by run, place and kind, so that a conversation sent again leaves one row): `ModelCallRepositoryJpa`, `ModelCallJPA`, `ModelUsageJPA` and their helper; the repository inserts a call only if its ID is new, reads the usage of a work item in one query, and adds up the cost of a run or work item in SQL
 - `model_call_content` (V11) holds the content with a hash, work item and attempt, and `ended_work_item` when work items ended; `TranscriptRepositoryJdbc` (plain JDBC, in package `modelcall`) reads, marks and deletes them

@@ -1,0 +1,190 @@
+{
+  "number": 14,
+  "goal": "Invoices are right and arrive on the same day",
+  "status": "SUBMITTED",
+  "revision": 7,
+  "weeks": 2,
+  "capacity": {
+    "reviewHours": 60,
+    "agentBudgetUsd": 800,
+    "reviewMinutesPerWorkItem": 180,
+    "costPerWorkItemUsd": 40
+  },
+  "use": {
+    "workItems": 3,
+    "reviewHours": 9,
+    "costUsd": 120
+  },
+  "excess": [],
+  "commitments": [
+    {
+      "requirement": {
+        "number": 122,
+        "level": "story",
+        "parent": null,
+        "title": "Send an invoice by mail",
+        "priority": 30,
+        "owner": "ann",
+        "version": 1,
+        "repository": "billing",
+        "estimate": null,
+        "status": "PLANNED",
+        "criteria": 2,
+        "covered": 0
+      },
+      "version": 1,
+      "latest": 1,
+      "chosenBy": null,
+      "carriedOver": true,
+      "left": 1,
+      "open": [
+        "AC-2"
+      ],
+      "pieces": [
+        {
+          "version": 1,
+          "slice": {
+            "id": "S1",
+            "title": "Send an invoice by mail",
+            "text": "",
+            "criteria": [
+              "AC-1",
+              "AC-2"
+            ],
+            "dependsOn": []
+          },
+          "workItem": null,
+          "waitsFor": []
+        }
+      ],
+      "unfinishedDependencies": [
+        118
+      ],
+      "obstacle": null
+    },
+    {
+      "requirement": {
+        "number": 118,
+        "level": "feature",
+        "parent": 101,
+        "title": "Round the totals of an invoice",
+        "priority": 10,
+        "owner": "ann",
+        "version": 3,
+        "repository": "billing",
+        "estimate": 2,
+        "status": "PLANNED",
+        "criteria": 4,
+        "covered": 0
+      },
+      "version": 3,
+      "latest": 3,
+      "chosenBy": "ann",
+      "carriedOver": false,
+      "left": 2,
+      "open": [
+        "AC-1",
+        "AC-2",
+        "AC-3",
+        "AC-4"
+      ],
+      "pieces": [
+        {
+          "version": 3,
+          "slice": {
+            "id": "S1",
+            "title": "Round the total",
+            "text": "",
+            "criteria": [
+              "AC-1",
+              "AC-2"
+            ],
+            "dependsOn": []
+          },
+          "workItem": null,
+          "waitsFor": []
+        },
+        {
+          "version": 3,
+          "slice": {
+            "id": "S2",
+            "title": "Export the rounded total",
+            "text": "",
+            "criteria": [
+              "AC-3",
+              "AC-4"
+            ],
+            "dependsOn": [
+              "S1"
+            ]
+          },
+          "workItem": null,
+          "waitsFor": [
+            "S1"
+          ]
+        }
+      ],
+      "unfinishedDependencies": [],
+      "obstacle": null
+    }
+  ],
+  "removed": [
+    {
+      "requirement": 119,
+      "by": "ann"
+    }
+  ],
+  "approval": {
+    "requiredRoles": [
+      "product-owner",
+      "sponsor"
+    ],
+    "missingRoles": [
+      "product-owner"
+    ],
+    "digest": "9f2c4a0d6a1f3e7b8c5d2e1f0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b",
+    "submittedBy": "ann",
+    "submittedAt": "2026-12-23T08:00:00Z",
+    "outdated": false,
+    "decisions": [
+      {
+        "role": "sponsor",
+        "person": "bob",
+        "approved": true,
+        "comment": "Go on",
+        "decidedAt": "2026-12-23T09:00:00Z"
+      }
+    ],
+    "decidable": [
+      "product-owner"
+    ],
+    "reason": null
+  },
+  "workflow": null,
+  "startedAt": null,
+  "endsAt": null,
+  "endedAt": null,
+  "closedAt": null,
+  "work": [],
+  "repositoriesWithoutPullRequests": [
+    "billing"
+  ],
+  "actions": [
+    "CHANGE"
+  ],
+  "obstacle": "The scope is not approved yet",
+  "report": null,
+  "changes": [],
+  "proposal": {
+    "status": "DISCARDED",
+    "requestedBy": "ann",
+    "requestedAt": "2026-12-22T09:00:00Z",
+    "reason": "The scope was submitted while the agent planned",
+    "served": [],
+    "deferred": [],
+    "cost": {
+      "usd": 0.42,
+      "complete": true
+    }
+  }
+}

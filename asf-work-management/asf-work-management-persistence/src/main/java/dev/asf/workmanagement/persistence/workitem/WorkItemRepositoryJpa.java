@@ -27,6 +27,26 @@ import dev.asf.workmanagement.core.domain.event.WorkItemActionTakenEvent;
 import dev.asf.workmanagement.core.domain.event.WorkItemBlockedEvent;
 import dev.asf.workmanagement.core.domain.event.WorkItemCancelledEvent;
 import dev.asf.workmanagement.core.domain.event.WorkItemDoneEvent;
+import dev.asf.workmanagement.api.RequirementWritten;
+import dev.asf.workmanagement.core.domain.event.RequirementWrittenEvent;
+import dev.asf.workmanagement.api.RequirementArranged;
+import dev.asf.workmanagement.core.domain.event.RequirementArrangedEvent;
+import dev.asf.workmanagement.api.RequirementSplit;
+import dev.asf.workmanagement.core.domain.event.RequirementSplitEvent;
+import dev.asf.workmanagement.api.RequirementStarted;
+import dev.asf.workmanagement.core.domain.event.RequirementStartedEvent;
+import dev.asf.workmanagement.api.IterationPlanned;
+import dev.asf.workmanagement.core.domain.event.IterationPlannedEvent;
+import dev.asf.workmanagement.api.ScopeSubmitted;
+import dev.asf.workmanagement.core.domain.event.ScopeSubmittedEvent;
+import dev.asf.workmanagement.api.ScopeDecided;
+import dev.asf.workmanagement.core.domain.event.ScopeDecidedEvent;
+import dev.asf.workmanagement.api.IterationStarted;
+import dev.asf.workmanagement.core.domain.event.IterationStartedEvent;
+import dev.asf.workmanagement.api.IterationEnded;
+import dev.asf.workmanagement.core.domain.event.IterationEndedEvent;
+import dev.asf.workmanagement.api.IterationClosed;
+import dev.asf.workmanagement.core.domain.event.IterationClosedEvent;
 import dev.asf.workmanagement.core.domain.model.Intent;
 import dev.asf.workmanagement.core.domain.model.WorkItem;
 import dev.asf.workmanagement.core.domain.port.WorkItemRepository;
@@ -125,6 +145,26 @@ public class WorkItemRepositoryJpa implements WorkItemRepository {
             case TasksBlockedEvent e -> new TasksBlocked(e.workItemId(), e.stage(), e.pass(), e.reason());
             case ReworkRoundStartedEvent e -> new ReworkRoundStarted(
                     e.workItemId(), e.repository(), e.workflow(), name(e.cause()));
+            case RequirementWrittenEvent e -> new RequirementWritten(
+                    e.project(), e.number(), e.version(), e.actor());
+            case RequirementArrangedEvent e -> new RequirementArranged(
+                    e.project(), e.number(), e.priorityFrom(), e.priorityTo(), e.ownerFrom(), e.ownerTo(), e.parentFrom(), e.parentTo(), e.actor());
+            case RequirementSplitEvent e -> new RequirementSplit(
+                    e.project(), e.number(), e.version(), e.slices(), e.actor());
+            case RequirementStartedEvent e -> new RequirementStarted(
+                    e.project(), e.number(), e.version(), e.actor());
+            case IterationPlannedEvent e -> new IterationPlanned(
+                    e.project(), e.iteration(), e.actor());
+            case ScopeSubmittedEvent e -> new ScopeSubmitted(
+                    e.project(), e.iteration(), e.change(), e.digest(), e.actor());
+            case ScopeDecidedEvent e -> new ScopeDecided(
+                    e.project(), e.iteration(), e.change(), e.approved(), e.role(), e.digest(), e.actor());
+            case IterationStartedEvent e -> new IterationStarted(
+                    e.project(), e.iteration(), e.requirements(), e.endsAt(), e.actor());
+            case IterationEndedEvent e -> new IterationEnded(
+                    e.project(), e.iteration(), e.actor());
+            case IterationClosedEvent e -> new IterationClosed(
+                    e.project(), e.iteration(), e.carriedOver(), e.returned(), e.actor());
             default -> throw new IllegalStateException("No published form of " + event.getClass());
         };
     }

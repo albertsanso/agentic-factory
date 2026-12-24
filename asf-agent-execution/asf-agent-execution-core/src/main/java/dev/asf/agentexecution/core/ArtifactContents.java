@@ -150,6 +150,45 @@ public final class ArtifactContents {
         return new PlanDetails.Content(plan.path("summary").asString(""), tasks);
     }
 
+    static ScopeProposalDetails scopeProposal(byte[] content) {
+        return scopeProposal(JSON.readTree(new String(content, StandardCharsets.UTF_8)));
+    }
+
+    private static ScopeProposalDetails scopeProposal(JsonNode proposal) {
+        var judged = new ArrayList<ScopeProposalDetails.Judged>();
+        proposal.path("requirements").forEach(one -> {
+            var items = new ArrayList<ScopeProposalDetails.Item>();
+            one.path("workItems").forEach(item -> items.add(new ScopeProposalDetails.Item(
+                    item.path("id").asString("").strip(),
+                    item.path("title").asString("").strip(),
+                    item.path("description").asString("").strip(),
+                    ids(item.path("criteria")),
+                    ids(item.path("dependsOn")))));
+            judged.add(new ScopeProposalDetails.Judged(
+                    one.path("requirement").asInt(0),
+                    one.path("servesGoal").asBoolean(false),
+                    one.path("reason").asString("").strip(),
+                    items));
+        });
+        return new ScopeProposalDetails(proposal.path("summary").asString(""), judged);
+    }
+
+    /**
+     * What the schema of a proposal cannot say about it.
+     *
+     * @param candidates the requirements that the agent was given
+     * @return what is wrong with it, or empty
+     */
+    public static Optional<String> scopeProposalProblem(
+            String report, List<ScopeProposalDetails.Candidate> candidates) {
+        try {
+            return ScopeProposalRules.problem(scopeProposal(JSON.readTree(report)), candidates);
+        } catch (JacksonException e) {
+            // The store rejects it against its schema.
+            return Optional.empty();
+        }
+    }
+
     private static List<String> ids(JsonNode list) {
         return texts(list).stream().map(String::strip).distinct().toList();
     }
@@ -211,6 +250,32 @@ public final class ArtifactContents {
             }
         }
         return Optional.empty();
+    }
+
+    /**
+     * As {@link #specificationProblem(String)}, for work that implements a part of a requirement: every criterion of
+     * that part must keep its ID, as this is what links the requirement to tests. Further ones are allowed.
+     *
+     * @param required the IDs of these criteria
+     * @return what is wrong with it, or empty
+     */
+    public static Optional<String> specificationProblem(String report, List<String> required) {
+        var problem = specificationProblem(report);
+        if (problem.isPresent() || required.isEmpty()) {
+            return problem;
+        }
+        SpecificationDetails.Content specification;
+        try {
+            specification = specification(JSON.readTree(report));
+        } catch (JacksonException e) {
+            // The store rejects it against its schema.
+            return Optional.empty();
+        }
+        var ids = specification.criteria().stream().map(SpecificationDetails.Criterion::id).toList();
+        var missing = required.stream().filter(id -> !ids.contains(id)).toList();
+        return missing.isEmpty()
+                ? Optional.empty()
+                : Optional.of("The specification leaves out criteria of the requirement: " + String.join(", ", missing));
     }
 
     /** A report taken apart; content that is no report of this shape gives its text alone. */

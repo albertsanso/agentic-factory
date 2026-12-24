@@ -1,0 +1,11 @@
+# A published version never changes: to change the agent, copy this folder to a higher version.
+model: claude-opus-5-5
+effort: high
+# None: it judges what people wrote about the requirements, and no repository. So no sandbox opens.
+tools: []
+# There is no sandbox that could hold a change.
+changes: discard
+# What it writes is no report but a proposal, which the factory applies and people adjust and approve.
+produces:
+  type: scope-proposal
+  version: 1.0.0

@@ -8,6 +8,7 @@ import dev.asf.agentexecution.core.application.findchanges.FindChangesQuery;
 import dev.asf.agentexecution.core.application.importchange.ImportChangeCommand;
 import dev.asf.agentexecution.core.application.requestmerge.RequestMergeCommand;
 import dev.asf.agentexecution.core.application.requestrun.RequestRunCommand;
+import dev.asf.agentexecution.core.application.requestproposal.RequestProposalCommand;
 import dev.asf.agentexecution.core.application.requesttrial.RequestTrialCommand;
 import dev.asf.agentexecution.core.domain.model.RunChanges;
 import dev.asf.agentexecution.core.domain.model.RunTask;
@@ -51,6 +52,17 @@ public class RunApiAdapter implements RunApi {
                         task.workItemId(), task.stage(), task.agentRole(), task.repository(), task.instructions()),
                 version,
                 baseCommit));
+        if (!response.isSuccess()) {
+            throw new IllegalStateException(String.valueOf(response.getResponse()));
+        }
+    }
+
+    @Override
+    public void requestProposal(RunId runId, AgentTask task) {
+        var response = commands.push(new RequestProposalCommand(
+                runId,
+                new RunTask(
+                        task.workItemId(), task.stage(), task.agentRole(), task.repository(), task.instructions())));
         if (!response.isSuccess()) {
             throw new IllegalStateException(String.valueOf(response.getResponse()));
         }

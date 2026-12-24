@@ -9,7 +9,8 @@ import java.util.List;
  * {@code clarifications} are oldest first. {@code reworkRounds} counts the returns to an earlier stage since the
  * start, or since a person last retried, answered or asked for changes. {@code workflow} is the version that the work
  * item follows, {@code project} the key of the project that it stays in, {@code requester} who submitted its intent, and {@code delivering} whether it is, or was when it was
- * blocked, in delivery: a retry then delivers again and runs no agent.
+ * blocked, in delivery: a retry then delivers again and runs no agent. {@code requirement} is null for work that people
+ * asked for by itself.
  */
 public record WorkItemView(
         WorkItemId id,
@@ -24,7 +25,37 @@ public record WorkItemView(
         WorkflowRef workflow,
         String requester,
         boolean delivering,
-        boolean inReview) {
+        boolean inReview,
+        Requirement requirement) {
+
+    /**
+     * What a work item implements: the piece {@code slice} of a version of the requirement {@code number} of its
+     * project, with the IDs of the criteria that it serves. {@code iteration} started it, or is null.
+     */
+    public record Requirement(int number, int version, String slice, List<String> criteria, Integer iteration) {
+
+        public Requirement {
+            criteria = List.copyOf(criteria);
+        }
+    }
+
+    /** One that belongs to no requirement. */
+    public WorkItemView(
+            WorkItemId id,
+            String repository,
+            String project,
+            String description,
+            WorkItemStatus status,
+            String stage,
+            String blockedReason,
+            List<Clarification> clarifications,
+            int reworkRounds,
+            WorkflowRef workflow,
+            String requester,
+            boolean delivering,
+            boolean inReview) {
+        this(id, repository, project, description, status, stage, blockedReason, clarifications, reworkRounds, workflow, requester, delivering, inReview, null);
+    }
 
     public WorkItemView(
             WorkItemId id,

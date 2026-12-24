@@ -38,6 +38,7 @@ The agent registry, and the `Run`, `ModelCall` and `ToolCall` aggregates with th
 - `RunStart`: the pinned state of a run of a task (commit, change set, hash, and the merge whose conflict it resolves); `RunTask.planTask` and `artifactStage()`
 - `PlanDetails`, `PlanRules` (what the schema of a plan cannot say) and `FindPlanQuery`; `ConflictMarkers` finds markers in the lines that a patch adds
 - `Specifications`, `SpecificationDetails`, `CriteriaCoverage` and `FindSpecificationsQuery`: the versions of a specification, and which tests cover each criterion according to the Tester
+- `RunPurpose` (`WORK`, `TRIAL`, `PROPOSAL`), `RequestProposalCommand` and `ProposalEndedEvent`; `ScopeProposalDetails`, `ScopeProposalRules` (what the schema of a proposal cannot say) and `FindScopeProposalQuery`
 
 ## Rules
 
@@ -66,6 +67,8 @@ The agent registry, and the `Run`, `ModelCall` and `ToolCall` aggregates with th
 - Releases are only added; the highest `sequence` of a role is its released version, and `ReleasedVersions.add` refuses a second release with the same sequence. Publication releases the highest version of a role that has no release, with no person and no event. A version that was never released must pass its evaluation if its role has a suite (`AgentEvaluations` of `asf-quality-api`), and otherwise needs a reason.
 - A new version whose `changes` differs from that of the released version of its role is not published: which roles keep their changes belongs to the role.
 - A trial is a run without a work item: its task names the trial instead. It starts from an imported change with the commit and an empty patch, and ends with `TrialEndedEvent` alone, so that no workflow reacts. Cancelling it ends it without an event.
+- A proposal is a run without a work item too: its task names the proposal and no repository, it pins no version, and it ends with `ProposalEnded` in place of the events that start workflows. Its agent has no tools, so no sandbox ever opens. Its budgets are the default ones, by the ID of the proposal.
+- A specification of a work item with a requirement must keep the IDs of the criteria that it implements, or its run fails.
 - A failed run says whose failure it is (`FailureCause`): `AGENT` for a report that breaks its schema or a change that is refused, and what the worker reports; `FACTORY` for exhausted leases.
 - State changes go through `Run` methods. What a claim asks for is guarded by `Run.isHeldBy` (attempt and status `RUNNING`): keep that guard.
 - Only the hash of a token is stored.

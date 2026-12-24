@@ -10,6 +10,7 @@ Implementation of `WorkflowDefinitionRepository` with JPA, and of `ProjectReposi
 - Package `project`: `ProjectRepositoryJdbc`, projects with their repositories, members, approvers and approvals; appends the events of the aggregate to the outbox
 - Package `projectdraft`: `ProjectDraftRepositoryJdbc`
 - `V6` adds the tables of projects and drafts; `V7` adds `tasks_max_parallel` to stages, null for one without tasks
+- `V8` adds the rules about iterations to definitions and their settings to projects, null for those from before
 
 ## Rules
 

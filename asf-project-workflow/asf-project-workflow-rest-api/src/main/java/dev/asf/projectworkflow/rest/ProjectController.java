@@ -6,6 +6,7 @@ import dev.asf.projectworkflow.core.ProjectFindings;
 import dev.asf.projectworkflow.core.ProjectProblem;
 import dev.asf.projectworkflow.core.ProjectRefusal;
 import dev.asf.projectworkflow.core.ProjectsOverview;
+import dev.asf.projectworkflow.core.ProposedIterations;
 import dev.asf.projectworkflow.core.ProposedProject;
 import dev.asf.projectworkflow.core.application.changeproject.ChangeProjectCommand;
 import dev.asf.projectworkflow.core.application.checkproject.CheckProjectQuery;
@@ -13,6 +14,7 @@ import dev.asf.projectworkflow.core.application.findpeople.FindPeopleQuery;
 import dev.asf.projectworkflow.core.application.findproject.FindProjectQuery;
 import dev.asf.projectworkflow.core.application.findprojects.FindProjectsQuery;
 import dev.asf.projectworkflow.core.application.setupproject.SetUpProjectCommand;
+import dev.asf.projectworkflow.core.domain.model.IterationSettings;
 import dev.asf.projectworkflow.core.domain.model.Person;
 import dev.asf.projectworkflow.core.domain.model.ProjectKey;
 import java.math.BigDecimal;
@@ -120,7 +122,7 @@ public class ProjectController {
         var refusal = (ProjectRefusal) response.getResponse();
         var status = switch (refusal.reason()) {
             case INVALID -> HttpStatus.BAD_REQUEST;
-            case TAKEN, OUTDATED -> HttpStatus.CONFLICT;
+            case TAKEN, OUTDATED, ITERATING -> HttpStatus.CONFLICT;
             case UNKNOWN -> HttpStatus.NOT_FOUND;
             case NEEDS_SECURITY -> HttpStatus.FORBIDDEN;
             case UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
@@ -137,7 +139,7 @@ public class ProjectController {
     /**
      * {@code revision} is null for a new project. {@code approvers} has the members who approve for each role, and
      * {@code approvals} the lowest tier of each role that the project asks for in addition. A budget that is left out
-     * follows the default.
+     * follows the default. Without {@code iterations} a project keeps how it iterates, and a new one has continuous flow.
      */
     public record ProjectRequest(
             String key,
@@ -150,7 +152,8 @@ public class ProjectController {
             Map<String, List<String>> approvers,
             Map<String, Integer> approvals,
             BigDecimal workItemBudgetUsd,
-            BigDecimal runBudgetUsd) {
+            BigDecimal runBudgetUsd,
+            IterationsBody iterations) {
 
         ProposedProject proposed() {
             var approving = new HashMap<String, Set<String>>();
@@ -170,7 +173,8 @@ public class ProjectController {
                     approving,
                     tiers,
                     workItemBudgetUsd,
-                    runBudgetUsd);
+                    runBudgetUsd,
+                    iterations == null ? null : iterations.proposed());
         }
 
         private static Set<String> names(List<String> values, String field) {
@@ -184,9 +188,36 @@ public class ProjectController {
         }
     }
 
+    /** {@code mode} is timeboxed, or continuous, which has none of the amounts. */
+    public record IterationsBody(
+            String mode,
+            Integer weeks,
+            BigDecimal reviewHours,
+            BigDecimal agentBudgetUsd,
+            Integer reviewMinutesPerWorkItem,
+            BigDecimal costPerWorkItemUsd) {
+
+        ProposedIterations proposed() {
+            return new ProposedIterations(
+                    mode, weeks, reviewHours, agentBudgetUsd, reviewMinutesPerWorkItem, costPerWorkItemUsd);
+        }
+
+        static IterationsBody of(IterationSettings settings) {
+            return settings == null
+                    ? new IterationsBody(ProposedIterations.CONTINUOUS, null, null, null, null, null)
+                    : new IterationsBody(
+                            ProposedIterations.TIMEBOXED,
+                            settings.weeks(),
+                            ProjectResponse.plain(settings.reviewHours()),
+                            ProjectResponse.plain(settings.agentBudgetUsd()),
+                            settings.reviewMinutesPerWorkItem(),
+                            ProjectResponse.plain(settings.costPerWorkItemUsd()));
+        }
+    }
+
     public record PersonResponse(String name, List<String> approverRoles) {}
 
-    /** {@code step} is basics, template or people. */
+    /** {@code step} is basics, template, people or iterations. */
     public record ProblemResponse(String step, String message) {
 
         static List<ProblemResponse> of(List<ProjectProblem> problems) {
@@ -241,7 +272,8 @@ public class ProjectController {
             BigDecimal workItemBudgetUsd,
             BigDecimal runBudgetUsd,
             List<ProblemResponse> lacks,
-            List<ProblemResponse> warnings) {
+            List<ProblemResponse> warnings,
+            IterationsBody iterations) {
 
         static ProjectResponse of(ProjectDetails project) {
             var settings = project.settings();
@@ -262,7 +294,8 @@ public class ProjectController {
                     plain(settings.budget().workItemUsd()),
                     plain(settings.budget().runUsd()),
                     ProblemResponse.of(project.lacks()),
-                    ProblemResponse.of(project.warnings()));
+                    ProblemResponse.of(project.warnings()),
+                    IterationsBody.of(settings.iterations()));
         }
 
         /** 40 and not 4E+1. */

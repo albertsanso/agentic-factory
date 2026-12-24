@@ -7,6 +7,12 @@ import { NotFound } from './pages/NotFound';
 import { ProjectPage, Projects } from './pages/Projects';
 import { ProjectChange } from './pages/ProjectChange';
 import { ProjectSetup } from './pages/ProjectSetup';
+import { Backlog } from './pages/Backlog';
+import { RequirementPage } from './pages/Requirement';
+import { NewRequirement, NewVersion } from './pages/RequirementForm';
+import { SplitRequirement } from './pages/SplitRequirement';
+import { IterationPage } from './pages/Iteration';
+import { Iterations } from './pages/Iterations';
 import { WorkItemPage } from './pages/WorkItem';
 import { WorkItems } from './pages/WorkItems';
 import { Login } from './shell/Login';
@@ -25,6 +31,13 @@ export const routes: RouteObject[] = [
       { path: '/projects', element: <Projects /> },
       { path: '/projects/:key', element: <ProjectPage /> },
       { path: '/projects/:key/change', element: <ProjectChange /> },
+      { path: '/projects/:key/backlog', element: <Backlog /> },
+      { path: '/projects/:key/iterations', element: <Iterations /> },
+      { path: '/projects/:key/iterations/:number', element: <IterationPage /> },
+      { path: '/projects/:key/requirements/new', element: <NewRequirement /> },
+      { path: '/projects/:key/requirements/:number', element: <RequirementPage /> },
+      { path: '/projects/:key/requirements/:number/change', element: <NewVersion /> },
+      { path: '/projects/:key/requirements/:number/split', element: <SplitRequirement /> },
       { path: '/project-setup', element: <ProjectSetup /> },
       { path: '/new', element: <NewIntent /> },
       { path: '*', element: <NotFound /> },

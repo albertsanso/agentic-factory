@@ -66,7 +66,43 @@ class FinishRunCommandHandlerTest {
             agents,
             new RunArtifacts(artifacts),
             new Specifications(artifacts, agents),
-            merges);
+            merges,
+            workItems(),
+            iterations());
+
+    /** What the agent of a proposal was given. */
+    private List<dev.asf.workmanagement.api.IterationApi.Candidate> candidates = List.of();
+
+    private dev.asf.workmanagement.api.IterationApi iterations() {
+        return new dev.asf.workmanagement.api.IterationApi() {
+            @Override
+            public Optional<RunningIteration> running(String project) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public List<Candidate> candidates(WorkItemId proposalId) {
+                return candidates;
+            }
+        };
+    }
+
+    /** What the work item implements of a requirement, or null. */
+    private dev.asf.workmanagement.api.WorkItemView.Requirement requirement;
+
+    /** Only {@code find} is asked, and only for its requirement. */
+    private dev.asf.workmanagement.api.WorkItemApi workItems() {
+        return (dev.asf.workmanagement.api.WorkItemApi) java.lang.reflect.Proxy.newProxyInstance(
+                getClass().getClassLoader(),
+                new Class<?>[] {dev.asf.workmanagement.api.WorkItemApi.class},
+                (_, _, arguments) -> requirement == null
+                        ? Optional.empty()
+                        : Optional.of(new dev.asf.workmanagement.api.WorkItemView(
+                                (WorkItemId) arguments[0], "demo", "shop", "Do it",
+                                dev.asf.workmanagement.api.WorkItemStatus.IN_PROGRESS, "specify", null, List.of(), 0,
+                                new dev.asf.platform.kernel.WorkflowRef("simple", "2.0.0"), "ann", false, false,
+                                requirement)));
+    }
 
     @Test
     void storesTheRequestsOfTheProxyBeforeCollectingTheChangesAndSurvivesAFailedRead() {
@@ -198,6 +234,103 @@ class FinishRunCommandHandlerTest {
     private void specifying() {
         agents.produces = new dev.asf.agentexecution.core.domain.model.ProducedType("specification", "1.0.0");
         agents.changes = dev.asf.agentexecution.core.domain.model.ChangePolicy.DISCARD;
+    }
+
+    /** Requirement 118 with the open criterion AC-2 of two, 119 that was split already, and 120. */
+    private void proposing() {
+        agents.produces = new dev.asf.agentexecution.core.domain.model.ProducedType("scope-proposal", "1.0.0");
+        agents.changes = ChangePolicy.DISCARD;
+        candidates = List.of(
+                new dev.asf.workmanagement.api.IterationApi.Candidate(118, List.of("AC-1", "AC-2"), List.of("AC-2"), false),
+                new dev.asf.workmanagement.api.IterationApi.Candidate(119, List.of("AC-1"), List.of("AC-1"), true),
+                new dev.asf.workmanagement.api.IterationApi.Candidate(120, List.of("AC-1"), List.of("AC-1"), false));
+        repository.run = Run.createExisting(
+                RUN, repository.run.task(), new AgentVersionNumber(1, 0, 0), RunStatus.RUNNING, 1, Instant.MAX, "hash",
+                false, null);
+    }
+
+    private static String item(String id, String criterion, String... dependsOn) {
+        return """
+                {"id":"%s","title":"Do %s","description":"","criteria":["%s"],"dependsOn":[%s]}""".formatted(id, id, criterion,
+                java.util.Arrays.stream(dependsOn).map(one -> '"' + one + '"')
+                        .collect(java.util.stream.Collectors.joining(",")));
+    }
+
+    private static String judged(int number, boolean serves, String... items) {
+        return """
+                {"requirement":%d,"servesGoal":%b,"reason":"Because","workItems":[%s]}"""
+                .formatted(number, serves, String.join(",", items));
+    }
+
+    private static String proposal(String... judged) {
+        return "{\"summary\":\"S\",\"requirements\":[" + String.join(",", judged) + "]}";
+    }
+
+    private RunOutcome propose(String... judged) {
+        proposing();
+        var proposal = proposal(judged);
+        handler.handle(new FinishRunCommand(RUN, 1, new RunOutcome.Succeeded("s", proposal, null, proposal)));
+        return repository.run.result();
+    }
+
+    @Test
+    void aProposalThatCannotBeAppliedFailsTheRun() {
+        var others = new String[] {judged(119, true), judged(120, false)};
+        var eleven = java.util.stream.IntStream.rangeClosed(1, 11)
+                .mapToObj(i -> item("S" + i, "AC-2")).toArray(String[]::new);
+        java.util.Map.of(
+                        judged(118, true, item("S1", "AC-1")), "Requirement 118: no work item serves the criterion AC-2",
+                        judged(118, true, item("S1", "AC-9")), "Requirement 118: the work item S1 serves AC-9",
+                        judged(118, true, eleven), "Requirement 118: it must be split into 1 to 10 work items, not 11",
+                        judged(118, true), "Requirement 118: it must be split into 1 to 10 work items, not 0",
+                        judged(118, true, item("S1", "AC-2", "S2"), item("S2", "AC-2", "S1")),
+                        "Requirement 118: work items depend on each other in a circle: S1, S2",
+                        judged(118, true, item("S1", "AC-2", "S7")), "Requirement 118: the work item S1 depends on S7",
+                        judged(77, true), "The proposal names requirement 77, which was not given",
+                        judged(119, true), "The proposal judges requirement 119 twice")
+                .forEach((first, expected) -> {
+                    var failed = (RunOutcome.Failed) propose(first, others[0], others[1]);
+                    assertTrue(failed.reason().startsWith(expected), failed.reason());
+                    assertEquals(FailureCause.AGENT, failed.cause());
+                });
+        var missing = (RunOutcome.Failed) propose(others);
+        assertEquals("The proposal leaves out requirement 118", missing.reason());
+        assertTrue(artifacts.stored.isEmpty());
+    }
+
+    @Test
+    void aValidProposalIsStoredWithoutASandbox() {
+        // The covered criterion may be left out, and nobody asks how one is split that was split or does not serve.
+        var outcome = propose(judged(118, true, item("S1", "AC-2"), item("S2", "AC-1", "S1")), judged(119, true),
+                judged(120, false));
+
+        assertTrue(outcome instanceof RunOutcome.Succeeded, outcome.toString());
+        assertEquals(List.of("scope-proposal"),
+                artifacts.stored.values().stream().map(NewArtifact::type).toList());
+        assertFalse(sandboxes.destroyed);
+    }
+
+    @Test
+    void aSpecificationKeepsTheCriteriaOfItsRequirement() {
+        specifying();
+        // Two of three, and AC-2 is one of its own: that is allowed. A renamed one is a missing one.
+        for (var refused : java.util.Map.of(
+                        List.of("AC-1", "AC-3"), "AC-3", List.of("ac-1", "AC-2"), "ac-1").entrySet()) {
+            requirement = new dev.asf.workmanagement.api.WorkItemView.Requirement(118, 3, "S1", refused.getKey(), null);
+            handler.handle(new FinishRunCommand(
+                    RUN, 1, new RunOutcome.Succeeded("s", SPECIFICATION, null, SPECIFICATION)));
+            assertEquals(
+                    new RunOutcome.Failed(
+                            "The specification leaves out criteria of the requirement: " + refused.getValue(),
+                            FailureCause.AGENT),
+                    repository.run.result());
+            assertTrue(artifacts.stored.isEmpty());
+            repository.reopen();
+        }
+
+        requirement = new dev.asf.workmanagement.api.WorkItemView.Requirement(118, 3, "S1", List.of("AC-1"), null);
+        handler.handle(new FinishRunCommand(RUN, 1, new RunOutcome.Succeeded("s", SPECIFICATION, null, SPECIFICATION)));
+        assertEquals(1, artifacts.stored.size());
     }
 
     @Test

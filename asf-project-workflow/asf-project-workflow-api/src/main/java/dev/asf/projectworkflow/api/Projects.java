@@ -15,6 +15,11 @@ public interface Projects {
     /** What this user may see. */
     ProjectAccess accessOf(String user);
 
+    /** Whether this user may submit intents to this project. Those who only read may not. */
+    default boolean maySubmit(String user, String project) {
+        throw new UnsupportedOperationException();
+    }
+
     /** The approver roles that count for this user in this project. */
     Set<String> approverRolesOf(String user, String project);
 

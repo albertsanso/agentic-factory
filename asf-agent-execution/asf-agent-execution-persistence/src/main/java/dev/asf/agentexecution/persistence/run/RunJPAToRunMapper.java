@@ -5,6 +5,7 @@ import dev.asf.agentexecution.core.domain.model.RiskClaim;
 import dev.asf.agentexecution.core.domain.model.Run;
 import dev.asf.agentexecution.core.domain.model.RunOutcome;
 import dev.asf.agentexecution.core.domain.model.RunStart;
+import dev.asf.agentexecution.core.domain.model.RunPurpose;
 import dev.asf.agentexecution.core.domain.model.RunTask;
 import dev.asf.platform.kernel.RiskTier;
 import dev.asf.platform.kernel.RunId;
@@ -38,7 +39,11 @@ class RunJPAToRunMapper implements Function<RunJPA, Run> {
                         result(jpa),
                         jpa.requestedAt,
                         jpa.claimedAt,
-                        jpa.trial);
+                        purpose(jpa));
+    }
+
+    private static RunPurpose purpose(RunJPA jpa) {
+        return jpa.purpose != null ? jpa.purpose : jpa.trial ? RunPurpose.TRIAL : RunPurpose.WORK;
     }
 
     private static RunStart start(RunJPA jpa) {

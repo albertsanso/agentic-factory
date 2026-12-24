@@ -4,6 +4,7 @@ import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.workmanagement.core.IntentRejection;
 import dev.asf.workmanagement.core.IntentRejection.RepositoriesUnavailable;
 import dev.asf.workmanagement.core.IntentRejection.UnknownRepository;
+import dev.asf.workmanagement.core.IntentRejection.UrgentReasonMissing;
 import dev.asf.workmanagement.core.ReviewRejection;
 import dev.asf.workmanagement.core.TestsRejection;
 import dev.asf.workmanagement.core.StagePosition;
@@ -22,6 +23,7 @@ import dev.asf.workmanagement.core.application.resumeworkitem.ResumeWorkItemComm
 import dev.asf.workmanagement.core.application.retryworkitem.RetryWorkItemCommand;
 import dev.asf.workmanagement.core.application.submitintent.SubmitIntentCommand;
 import dev.asf.workmanagement.core.domain.model.Clarification;
+import dev.asf.workmanagement.core.domain.model.RequirementLink;
 import java.net.URI;
 import java.security.Principal;
 import java.time.Instant;
@@ -59,7 +61,8 @@ public class WorkItemController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "repository and text are required");
         }
         var response = commands.push(
-                new SubmitIntentCommand("api", requester.getName(), request.repository(), request.text()));
+                new SubmitIntentCommand(
+                "api", requester.getName(), request.repository(), request.text(), request.urgentReason()));
         if (!response.isSuccess()) {
             return rejected((IntentRejection) response.getResponse());
         }
@@ -155,7 +158,9 @@ public class WorkItemController {
                 workItem.reworkRounds(),
                 workItem.clarifications().stream().map(ClarificationResponse::of).toList(),
                 progress.actions().stream().map(Enum::name).toList(),
-                progress.stages().stream().map(StageResponse::of).toList());
+                progress.stages().stream().map(StageResponse::of).toList(),
+                ImplementedRequirement.of(workItem.requirement()),
+                workItem.urgentReason());
     }
 
     @PostMapping("/work-items/{id}/answer")
@@ -203,6 +208,11 @@ public class WorkItemController {
         var problem = switch (rejection) {
             case UnknownRepository(var name) -> ProblemDetail.forStatusAndDetail(
                     HttpStatus.BAD_REQUEST, "repository: '%s' is not configured".formatted(name));
+            case UrgentReasonMissing(var project) -> ProblemDetail.forStatusAndDetail(
+                    HttpStatus.BAD_REQUEST,
+                    ("urgentReason is required: the project '%s' works in iterations, so say why this work cannot wait "
+                                    + "for the next one")
+                            .formatted(project));
             case RepositoriesUnavailable() -> ProblemDetail.forStatusAndDetail(
                     HttpStatus.SERVICE_UNAVAILABLE,
                     "The configured repositories cannot be read at the moment. Try again later.");
@@ -214,8 +224,16 @@ public class WorkItemController {
         return value == null || value.isBlank();
     }
 
-    /** {@code repository} is a name from the configuration of the execution service. */
-    public record IntentRequest(String repository, String text) {}
+    /**
+     * {@code repository} is a name from the configuration of the execution service. {@code urgentReason} says why the
+     * work cannot wait for the next iteration: only a project that must work in iterations needs it.
+     */
+    public record IntentRequest(String repository, String text, String urgentReason) {
+
+        public IntentRequest(String repository, String text) {
+            this(repository, text, null);
+        }
+    }
 
     public record AnswerRequest(String answer) {}
 
@@ -246,7 +264,21 @@ public class WorkItemController {
             int reworkRounds,
             List<ClarificationResponse> clarifications,
             List<String> actions,
-            List<StageResponse> stages) {}
+            List<StageResponse> stages,
+            ImplementedRequirement requirement,
+            String urgentReason) {}
+
+    /** The piece of a requirement of its project that a work item implements; {@code iteration} started it, or is null. */
+    public record ImplementedRequirement(
+            int number, int version, String slice, List<String> criteria, Integer iteration) {
+
+        static ImplementedRequirement of(RequirementLink link) {
+            return link == null
+                    ? null
+                    : new ImplementedRequirement(
+                            link.requirement(), link.version(), link.slice(), link.criteria(), link.iteration());
+        }
+    }
 
     /**
      * What a person or the pull request said to the work item. {@code question} is the reason of the block that an

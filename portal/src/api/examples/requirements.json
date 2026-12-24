@@ -1,0 +1,62 @@
+{
+  "requirements": [
+    {
+      "number": 101,
+      "level": "epic",
+      "parent": null,
+      "title": "Invoices that everybody can read",
+      "priority": 5,
+      "owner": "ann",
+      "version": 1,
+      "repository": null,
+      "estimate": null,
+      "status": "IN_PROGRESS",
+      "criteria": 0,
+      "covered": 0
+    },
+    {
+      "number": 118,
+      "level": "feature",
+      "parent": 101,
+      "title": "Round the totals of an invoice",
+      "priority": 10,
+      "owner": "ann",
+      "version": 3,
+      "repository": "billing",
+      "estimate": 2,
+      "status": "IN_PROGRESS",
+      "criteria": 4,
+      "covered": 2
+    },
+    {
+      "number": 120,
+      "level": "story",
+      "parent": null,
+      "title": "Store the currency of an invoice",
+      "priority": 20,
+      "owner": "bob",
+      "version": 1,
+      "repository": "billing",
+      "estimate": 1,
+      "status": "DELIVERED",
+      "criteria": 2,
+      "covered": 2
+    },
+    {
+      "number": 121,
+      "level": "story",
+      "parent": null,
+      "title": "Show the discount",
+      "priority": null,
+      "owner": "ann",
+      "version": 1,
+      "repository": null,
+      "estimate": null,
+      "status": "OPEN",
+      "criteria": 1,
+      "covered": 0
+    }
+  ],
+  "writable": true,
+  "reason": null
+}

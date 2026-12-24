@@ -10,6 +10,7 @@ import dev.asf.projectworkflow.core.domain.model.Exit;
 import dev.asf.projectworkflow.core.domain.model.WorkflowDefinition;
 import dev.asf.projectworkflow.core.domain.model.WorkflowResult;
 import dev.asf.projectworkflow.core.domain.model.Gate;
+import dev.asf.projectworkflow.core.domain.model.IterationRules;
 import dev.asf.projectworkflow.core.domain.model.Rework;
 import dev.asf.projectworkflow.core.domain.model.Stage;
 import dev.asf.projectworkflow.core.domain.model.Tasks;
@@ -86,7 +87,7 @@ class WorkflowFilesTest {
                                             + "version.")))
                     .extracting(d -> d.name() + "@" + d.version())
                     .containsExactly("planned@1.0.0", "review@1.0.0", "simple@1.0.0", "simple@1.1.0", "simple@1.2.0", "simple@2.0.0",
-                            "standard@1.0.0", "tests@1.0.0");
+                            "standard@1.0.0", "standard@1.1.0", "tests@1.0.0");
         }
     }
 
@@ -136,6 +137,47 @@ class WorkflowFilesTest {
         assertThat(stages).isEqualTo(simple.stages());
         assertThat(planned.feedbackTo()).isEqualTo("implement");
         assertThat(planned.description().title()).isEqualTo("Planned");
+    }
+
+    @Test
+    void readsWhoGovernsIterations() throws IOException {
+        Files.writeString(directory.resolve("a.yaml"), VALID);
+        Files.writeString(directory.resolve("b.yaml"), VALID + "iterations: {}\n");
+        Files.writeString(directory.resolve("c.yaml"), VALID + """
+                iterations:
+                  required: true
+                  scope-approvers: [sponsor, product-owner]
+                """);
+        Files.writeString(directory.resolve("d.yaml"), VALID + """
+                iterations:
+                  scope-approvers: [product-owner]
+                  change-approvers: []
+                """);
+
+        assertThat(WorkflowFiles.read(directory)).extracting(DeclaredWorkflow::iterations).containsExactly(
+                null,
+                new IterationRules(false, List.of(), List.of()),
+                new IterationRules(
+                        true, List.of("product-owner", "sponsor"), List.of("product-owner", "sponsor")),
+                new IterationRules(false, List.of("product-owner"), List.of()));
+        assertRefused(VALID + "iterations: { need: true }\n", "a.yaml: 'iterations': unknown setting 'need'");
+        assertRefused(VALID + "iterations: { required: 1 }\n", "a.yaml: 'iterations': 'required' must be true or false");
+        assertRefused(
+                VALID + "iterations: { scope-approvers: owner }\n",
+                "a.yaml: 'iterations': 'scope-approvers' must be a list");
+    }
+
+    @Test
+    void theStandardWorkflowWithAProductOwnerHasTheStagesOfTheOneBefore() throws IOException {
+        var shipped = WorkflowFiles.read(SHIPPED);
+        var before = shipped.stream().filter(d -> d.file().equals("standard-1.0.0.yaml")).findFirst().orElseThrow();
+        var standard = shipped.stream().filter(d -> d.file().equals("standard-1.1.0.yaml")).findFirst().orElseThrow();
+
+        assertThat(standard.stages()).isEqualTo(before.stages());
+        assertThat(standard.feedbackTo()).isEqualTo(before.feedbackTo());
+        assertThat(before.iterations()).isNull();
+        assertThat(standard.iterations())
+                .isEqualTo(new IterationRules(false, List.of("product-owner"), List.of("product-owner")));
     }
 
     @Test

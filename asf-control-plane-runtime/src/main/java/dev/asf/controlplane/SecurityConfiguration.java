@@ -119,6 +119,38 @@ class SecurityConfiguration {
                 .hasAnyAuthority(requester, operator, auditor)
                 .requestMatchers(HttpMethod.POST, "/projects", "/project-checks").hasAuthority(operator)
                 .requestMatchers(HttpMethod.PUT, "/projects/*").hasAuthority(operator)
+                // Requirements: read by those who have access to the project, written by those who may submit to it.
+                .requestMatchers(HttpMethod.GET, "/projects/*/requirements", "/projects/*/requirements/*")
+                .hasAnyAuthority(requester, operator, auditor)
+                .requestMatchers(
+                        HttpMethod.POST,
+                        "/projects/*/requirements",
+                        "/projects/*/requirements/*/versions",
+                        "/projects/*/requirements/*/start")
+                .hasAnyAuthority(requester, operator)
+                .requestMatchers(HttpMethod.PATCH, "/projects/*/requirements/*").hasAnyAuthority(requester, operator)
+                .requestMatchers(HttpMethod.PUT, "/projects/*/requirements/*/versions/*/split")
+                .hasAnyAuthority(requester, operator)
+                // Iterations: as requirements. Who may decide about a scope is up to the approver roles of the project.
+                .requestMatchers(
+                        HttpMethod.GET, "/projects/*/iterations", "/projects/*/iterations/*", "/scope-approvals")
+                .hasAnyAuthority(requester, operator, auditor)
+                .requestMatchers(
+                        HttpMethod.POST,
+                        "/projects/*/iterations",
+                        "/projects/*/iterations/*/submit",
+                        "/projects/*/iterations/*/approve",
+                        "/projects/*/iterations/*/refuse",
+                        "/projects/*/iterations/*/start",
+                        "/projects/*/iterations/*/end",
+                        "/projects/*/iterations/*/close",
+                        "/projects/*/iterations/*/impact",
+                        "/projects/*/iterations/*/proposals",
+                        "/projects/*/iterations/*/changes",
+                        "/projects/*/iterations/*/changes/*/approve",
+                        "/projects/*/iterations/*/changes/*/refuse")
+                .hasAnyAuthority(requester, operator)
+                .requestMatchers(HttpMethod.PUT, "/projects/*/iterations/*").hasAnyAuthority(requester, operator)
                 .requestMatchers(HttpMethod.GET, "/people").hasAuthority(operator)
                 .requestMatchers("/project-drafts/*").hasAuthority(operator)
                 // Only those with the approver role security, which governance asks for.

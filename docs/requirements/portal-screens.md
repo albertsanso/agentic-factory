@@ -33,7 +33,7 @@ The work item screen fills up as other changes arrive. Until then the portal lea
 | Cost and budget | Exists today in the portal and the API, from `meter-model-usage` and `add-run-budgets`; changing a budget needs the API |
 | Pull request: number, link and status | Exists today in the portal and the API (`GET /work-items/{id}/pull-request`), from `deliver-pull-requests` |
 | CI, reviews and merge of the pull request | Exists today in the portal and the API (`GET /work-items/{id}/pull-request`: status, head, merge commit, last check and the feedback returned), from `follow-pull-requests` |
-| Requirement and iteration | `plan-iterations` |
+| Requirement and iteration | Exists today in the portal and the API, from `plan-iterations`: backlog, requirements, iterations with scope, capacity, changes and report. *Verified* waits for `sign-off-releases`: a requirement is *Delivered* when its work is merged and tests cover its criteria |
 | Deployment | `sign-off-releases` |
 | Check after the deployment | `respond-to-incidents` |
 
@@ -64,7 +64,7 @@ The specs follow the third column. Rows marked **open** are also open questions 
 | A form for intents | `add-web-portal` |
 | Signing in, and what a user without rights sees | `add-web-portal`: a login screen that takes the API token. An identity provider has no change yet |
 | The overview pages behind Projects, Workflows, Iterations, Work items and Agent runs: the menu leads to single examples | Work items: `add-web-portal`. The others belong to the change of their screen, and have no requirement yet |
-| Steps 1 and 3 to 5 of the project setup | `set-up-projects`, without a mockup; the step about iterations comes with `plan-iterations` |
+| Steps 1 and 3 to 5 of the project setup | `set-up-projects`, without a mockup; the step about iterations from `plan-iterations` |
 | Review and closing of an iteration: only the finished report is shown | `plan-iterations`, without a design |
 | The change itself: approvers see figures and a pull request number | `add-web-portal` shows the difference |
 | Managing campaigns, incidents, policies and the audit trail | Not planned as screens |

@@ -316,7 +316,7 @@ class DeliverChangeTest {
                 List.of(new GateRecord.DecidedGate(
                         "specify",
                         GateRecord.Subject.SPECIFICATION,
-                        new RiskTier(0),
+                        new RiskTier(0), java.time.Instant.EPOCH,
                         List.of(new GateRecord.Decision(
                                 "requester", "ann", true, null, "of-the-specification", Instant.EPOCH))))));
 
@@ -332,7 +332,7 @@ class DeliverChangeTest {
                 List.of(new GateRecord.DecidedGate(
                         "test",
                         GateRecord.Subject.CHANGE,
-                        new RiskTier(2),
+                        new RiskTier(2), java.time.Instant.EPOCH,
                         List.of(new GateRecord.Decision(
                                 "code-owner", "owner", true, null, digest, Instant.EPOCH)))));
     }

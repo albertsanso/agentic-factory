@@ -17,12 +17,15 @@ public class FakeProjects implements Projects {
 
     public ProjectAccess access = new ProjectAccess(false, Set.of(ProjectView.DEFAULT, "mine"));
 
+    /** How the project {@code mine} iterates, or null. */
+    public ProjectView.Iterations iterations;
+
     @Override
     public ProjectView ofRepository(String repository) {
         var key = ofRepositories.getOrDefault(repository, ProjectView.DEFAULT);
         return new ProjectView(
                 key, key, null, new WorkflowRef("simple", key.equals(ProjectView.DEFAULT) ? "1.2.0" : "1.1.0"), null,
-                null, Map.of());
+                null, Map.of(), key.equals(ProjectView.DEFAULT) ? null : iterations);
     }
 
     @Override

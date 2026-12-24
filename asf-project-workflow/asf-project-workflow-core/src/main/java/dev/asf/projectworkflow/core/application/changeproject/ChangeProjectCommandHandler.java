@@ -9,6 +9,11 @@ import dev.asf.projectworkflow.core.domain.model.Project;
 import dev.asf.projectworkflow.core.domain.model.ProjectKey;
 import dev.asf.projectworkflow.core.domain.port.People;
 import dev.asf.projectworkflow.core.domain.port.ProjectRepository;
+import dev.asf.projectworkflow.core.domain.model.ProjectSettings;
+import dev.asf.workmanagement.api.IterationApi;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
+import java.util.Locale;
 import java.util.Optional;
 import org.albertsanso.commons.command.DomainCommandHandler;
 import org.albertsanso.commons.command.DomainCommandResponse;
@@ -19,14 +24,20 @@ public class ChangeProjectCommandHandler extends DomainCommandHandler<ChangeProj
     /** Fixed, as for the activation of a policy: a setting for it would be a way around it. */
     private static final String SECURITY = "security";
 
+    private static final DateTimeFormatter DAY =
+            DateTimeFormatter.ofPattern("d MMMM uuuu", Locale.ENGLISH).withZone(ZoneOffset.UTC);
+
     private final ProjectRepository projects;
     private final ProjectChecks checks;
     private final People people;
+    private final IterationApi iterations;
 
-    public ChangeProjectCommandHandler(ProjectRepository projects, ProjectChecks checks, People people) {
+    public ChangeProjectCommandHandler(
+            ProjectRepository projects, ProjectChecks checks, People people, IterationApi iterations) {
         this.projects = projects;
         this.checks = checks;
         this.people = people;
+        this.iterations = iterations;
     }
 
     @Override
@@ -50,6 +61,10 @@ public class ChangeProjectCommandHandler extends DomainCommandHandler<ChangeProj
             var findings = checks.checkChange(project, command.proposed());
             if (findings.settings().isEmpty()) {
                 return DomainCommandResponse.failResponse(ProjectRefusal.of(findings));
+            }
+            var held = heldByAnIteration(project, findings.settings().get());
+            if (held.isPresent()) {
+                return refuse(Reason.ITERATING, held.get());
             }
             project.change(findings.settings().get(), command.actor());
             if (project.getEvents().isEmpty()) {
@@ -83,6 +98,26 @@ public class ChangeProjectCommandHandler extends DomainCommandHandler<ChangeProj
         return proposed.repositories().containsAll(settings.repositories())
                 ? Optional.empty()
                 : Optional.of("Taking a repository out of a project");
+    }
+
+    /**
+     * An iteration keeps the version that it started with, so its project switches only between iterations. If one
+     * starts at this very moment, nothing breaks for the same reason.
+     */
+    private Optional<String> heldByAnIteration(Project project, ProjectSettings changed) {
+        var settings = project.settings();
+        var switches = !settings.workflow().equals(changed.workflow())
+                || (settings.iterations() == null) != (changed.iterations() == null);
+        return switches
+                ? iterations.running(project.key().value())
+                        .map(running -> ("The workflow of the project and how it iterates can change once iteration %d, "
+                                        + "%s, is closed")
+                                .formatted(
+                                        running.number(),
+                                        running.inReview()
+                                                ? "which is in review"
+                                                : "which ends on " + DAY.format(running.endsAt())))
+                : Optional.empty();
     }
 
     private static DomainCommandResponse outdated(String key) {

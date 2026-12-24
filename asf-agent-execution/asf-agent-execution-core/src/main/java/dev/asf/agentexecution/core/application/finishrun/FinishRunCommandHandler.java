@@ -1,6 +1,7 @@
 package dev.asf.agentexecution.core.application.finishrun;
 
 import dev.asf.agentexecution.core.ConflictMarkers;
+import dev.asf.agentexecution.core.ScopeProposalDetails;
 import dev.asf.agentexecution.core.SpecificationDetails;
 import dev.asf.agentexecution.core.Specifications;
 import dev.asf.agentexecution.core.domain.model.TaskMerge;
@@ -27,6 +28,9 @@ import dev.asf.execution.api.SandboxException.Reason;
 import dev.asf.execution.api.SandboxId;
 import dev.asf.knowledge.api.ArtifactRejectedException;
 import dev.asf.platform.kernel.RunId;
+import dev.asf.workmanagement.api.IterationApi;
+import dev.asf.workmanagement.api.WorkItemApi;
+import dev.asf.workmanagement.api.WorkItemView;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.util.Optional;
@@ -56,6 +60,8 @@ public class FinishRunCommandHandler extends DomainCommandHandler<FinishRunComma
     private final RunArtifacts artifacts;
     private final Specifications specifications;
     private final TaskMergeRepository merges;
+    private final WorkItemApi workItems;
+    private final IterationApi iterations;
     private final RunTimeline timeline;
     private final Clock clock;
 
@@ -67,9 +73,11 @@ public class FinishRunCommandHandler extends DomainCommandHandler<FinishRunComma
             AgentVersionRepository agents,
             RunArtifacts artifacts,
             Specifications specifications,
-            TaskMergeRepository merges) {
-        this(repository, toolCalls, sandboxes, cleaner, agents, artifacts, specifications, merges, RunTimeline.NONE,
-                Clock.systemUTC());
+            TaskMergeRepository merges,
+            WorkItemApi workItems,
+            IterationApi iterations) {
+        this(repository, toolCalls, sandboxes, cleaner, agents, artifacts, specifications, merges, workItems, iterations,
+                RunTimeline.NONE, Clock.systemUTC());
     }
 
     public FinishRunCommandHandler(
@@ -81,12 +89,16 @@ public class FinishRunCommandHandler extends DomainCommandHandler<FinishRunComma
             RunArtifacts artifacts,
             Specifications specifications,
             TaskMergeRepository merges,
+            WorkItemApi workItems,
+            IterationApi iterations,
             RunTimeline timeline,
             Clock clock) {
         this.agents = agents;
         this.artifacts = artifacts;
         this.specifications = specifications;
         this.merges = merges;
+        this.workItems = workItems;
+        this.iterations = iterations;
         this.toolCalls = toolCalls;
         this.timeline = timeline;
         this.clock = clock;
@@ -181,8 +193,9 @@ public class FinishRunCommandHandler extends DomainCommandHandler<FinishRunComma
         }
         var produces = version(run).produces();
         var problem = switch (produces.type()) {
-            case ArtifactNames.SPECIFICATION -> specificationProblem(report, outcome);
+            case ArtifactNames.SPECIFICATION -> specificationProblem(run, report, outcome);
             case ArtifactNames.PLAN -> planProblem(run, report, outcome, baseCommit);
+            case ArtifactNames.SCOPE_PROPOSAL -> proposalProblem(run, report, outcome);
             default -> ArtifactContents.findingsProblem(report);
         };
         if (problem.isPresent()) {
@@ -209,10 +222,16 @@ public class FinishRunCommandHandler extends DomainCommandHandler<FinishRunComma
     }
 
     /** Nothing was built yet that could have defects; a version that nobody can approve must not be stored. */
-    private static Optional<String> specificationProblem(String report, RunOutcome outcome) {
-        return outcome instanceof RunOutcome.DefectsFound
-                ? Optional.of("An agent that writes a specification cannot report defects")
-                : ArtifactContents.specificationProblem(report);
+    private Optional<String> specificationProblem(Run run, String report, RunOutcome outcome) {
+        if (outcome instanceof RunOutcome.DefectsFound) {
+            return Optional.of("An agent that writes a specification cannot report defects");
+        }
+        // A trial has an ID that names no work item.
+        var required = workItems.find(run.task().workItemId())
+                .map(WorkItemView::requirement)
+                .map(WorkItemView.Requirement::criteria)
+                .orElse(List.of());
+        return ArtifactContents.specificationProblem(report, required);
     }
 
     private Optional<String> planProblem(Run run, String plan, RunOutcome outcome, String baseCommit) {
@@ -230,6 +249,18 @@ public class FinishRunCommandHandler extends DomainCommandHandler<FinishRunComma
                         : versions.getLast().content().criteria().stream()
                                 .map(SpecificationDetails.Criterion::id)
                                 .toList());
+    }
+
+    private Optional<String> proposalProblem(Run run, String proposal, RunOutcome outcome) {
+        if (outcome instanceof RunOutcome.DefectsFound) {
+            return Optional.of("An agent that proposes a scope cannot report defects");
+        }
+        return ArtifactContents.scopeProposalProblem(
+                proposal,
+                iterations.candidates(run.task().workItemId()).stream()
+                        .map(one -> new ScopeProposalDetails.Candidate(
+                                one.requirement(), one.criteria(), one.open(), one.split()))
+                        .toList());
     }
 
     /** A run that was to resolve a conflict fails if markers are left in a file that was in conflict. */

@@ -17,6 +17,11 @@ class WorkflowDefinitionToWorkflowDefinitionJPAMapper
         row.key = new WorkflowDefinitionKey(definition.ref().name(), definition.ref().version());
         row.result = definition.result().text();
         row.feedbackTo = definition.feedbackTo();
+        if (definition.iterations() != null) {
+            row.iterationsRequired = definition.iterations().required();
+            row.scopeApprovers = definition.iterations().scopeApprovers().toArray(String[]::new);
+            row.changeApprovers = definition.iterations().changeApprovers().toArray(String[]::new);
+        }
         row.stages = definition.stages().stream()
                 .map(WorkflowDefinitionToWorkflowDefinitionJPAMapper::row)
                 .collect(Collectors.toCollection(ArrayList::new));

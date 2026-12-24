@@ -10,14 +10,14 @@ import ui from '../components/ui.module.css';
 import { Moment } from '../components/values';
 import { PageHeader } from '../shell/Page';
 import { setsUpProjects, useSession } from '../shell/session';
-import { Basics, People, StepProblems, Template } from './ProjectFields';
+import { Basics, Iterations, People, StepProblems, Template } from './ProjectFields';
 import { type Entries, entriesOfDraft, isRecord, NOTHING, settingsOf, shown, type Step, unreadable } from './projectForm';
 import { Settings } from './Projects';
 import styles from './Projects.module.css';
 
-const STEPS = ['Basics', 'Workflow template', 'Repositories and people', 'Review'] as const;
-/** What the API calls the first three. */
-const API_STEPS: Step[] = ['basics', 'template', 'people'];
+const STEPS = ['Basics', 'Workflow template', 'Repositories and people', 'Iterations', 'Review'] as const;
+/** What the API calls the first four. */
+const API_STEPS: Step[] = ['basics', 'template', 'people', 'iterations'];
 const SAVE_AFTER_MILLIS = 800;
 const TRY_AGAIN_AFTER_MILLIS = 5_000;
 
@@ -251,6 +251,7 @@ function Steps({ draft }: { draft: ProjectDraft }) {
         {step === 0 && <Basics entries={entries} change={change} />}
         {step === 1 && <Template entries={entries} change={change} />}
         {step === 2 && <People entries={entries} change={change} />}
+        {step === 3 && <Iterations entries={entries} change={change} />}
         {review && (
           <Review
             name={entries.name}

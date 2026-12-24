@@ -191,7 +191,7 @@ describe('setting up a project', () => {
     await next();
 
     // A version that does not fit the class cannot be chosen, and says why.
-    expect(await screen.findByRole('heading', { name: 'Step 2 of 4: Workflow template' })).toHaveFocus();
+    expect(await screen.findByRole('heading', { name: 'Step 2 of 5: Workflow template' })).toHaveFocus();
     expect(await screen.findByRole('radio', { name: 'simple@1.0.0' })).toBeDisabled();
     expect(screen.getByText(/requires an approved specification/)).toBeVisible();
     expect(screen.getByText('Its use is not described.')).toBeVisible();
@@ -200,7 +200,7 @@ describe('setting up a project', () => {
     await expectAccessible(page.container);
     await next();
 
-    await screen.findByRole('heading', { name: /Step 3 of 4/ });
+    await screen.findByRole('heading', { name: /Step 3 of 5/ });
     await user.click(await screen.findByRole('checkbox', { name: 'my-service' }));
     for (const member of ['ann', 'bob', 'carol']) {
       await user.click(screen.getByRole('checkbox', { name: member }));
@@ -216,7 +216,25 @@ describe('setting up a project', () => {
     await expectAccessible(page.container);
     await next();
 
-    await screen.findByRole('heading', { name: /Step 4 of 4/ });
+    await screen.findByRole('heading', { name: /Step 4 of 5/ });
+    await user.click(screen.getByRole('radio', { name: 'Timeboxed iterations' }));
+    expect(screen.getByLabelText('Length in weeks')).toHaveValue('2');
+    await user.type(screen.getByLabelText('Review time of an iteration in hours'), 'sixty');
+    await next();
+    expect(await screen.findByText(/Enter only numbers for the iterations/)).toBeVisible();
+    for (const [label, value] of [
+      ['Review time of an iteration in hours', '60'],
+      ['Agent budget of an iteration in US dollars', '800'],
+      ['Review time of a work item in minutes', '180'],
+    ] as const) {
+      await user.clear(screen.getByLabelText(label));
+      await user.type(screen.getByLabelText(label), value);
+    }
+    await expectAccessible(page.container);
+    await next();
+
+    await screen.findByRole('heading', { name: /Step 5 of 5/ });
+    expect(screen.getByText(/Iterations of 2 weeks with 60 hours of review and \$800 for agents/)).toBeVisible();
     expect(screen.getByText('code-owner: bob; security: carol')).toBeVisible();
     expect(screen.getByText('$12.50')).toBeVisible();
     expect(screen.getByText(/Work that exists stays in the default project/)).toBeVisible();
@@ -244,6 +262,14 @@ describe('setting up a project', () => {
       approvals: {},
       workItemBudgetUsd: 12.5,
       runBudgetUsd: null,
+      iterations: {
+        mode: 'timeboxed',
+        weeks: 2,
+        reviewHours: 60,
+        agentBudgetUsd: 800,
+        reviewMinutesPerWorkItem: 180,
+        costPerWorkItemUsd: null,
+      },
     });
   });
 
@@ -263,7 +289,7 @@ describe('setting up a project', () => {
     await user.type(screen.getByLabelText('Name'), 'Shop');
     await user.click(screen.getByRole('button', { name: 'Continue' }));
 
-    await screen.findByRole('heading', { name: /Step 2 of 4/ });
+    await screen.findByRole('heading', { name: /Step 2 of 5/ });
     expect(await screen.findByRole('button', { name: '1. Basics' })).toBeVisible();
     expect(screen.getByRole('button', { name: '2. Workflow template' })).toBeVisible();
   });
@@ -300,7 +326,7 @@ describe('setting up a project', () => {
 
   it('names a repository that was taken meanwhile, creates nothing and leads to the step', async () => {
     const factory = factoryOf(OPERATOR);
-    withDraft(factory, { ...COMPLETE, step: 3 });
+    withDraft(factory, { ...COMPLETE, step: 4 });
     const taken = "The repository 'my-service' belongs to the project 'other'";
     factory.on('POST /projects', () =>
       answer({ status: 409, detail: taken, problems: [{ step: 'people', message: taken }] }, 409),
@@ -316,8 +342,48 @@ describe('setting up a project', () => {
     expect(await screen.findByText(taken)).toBeVisible();
     expect(page.address()).toBe('/project-setup?draft=shop');
     await user.click(screen.getByRole('button', { name: 'Go to step 3, Repositories and people' }));
-    expect(await screen.findByRole('heading', { name: /Step 3 of 4/ })).toHaveFocus();
+    expect(await screen.findByRole('heading', { name: /Step 3 of 5/ })).toHaveFocus();
     expect(await screen.findByRole('checkbox', { name: 'my-service' })).toBeChecked();
+  });
+
+  it('goes on with a setup from before iterations, which has continuous flow', async () => {
+    const factory = factoryOf(OPERATOR);
+    // Its review was the fourth step.
+    withDraft(factory, { ...COMPLETE, step: 3 });
+    const user = userEvent.setup();
+    open('/project-setup?draft=shop');
+    expect(await screen.findByRole('heading', { name: 'Step 4 of 5: Iterations' })).toBeVisible();
+    expect(screen.getByRole('radio', { name: 'Continuous flow' })).toBeChecked();
+    expect(screen.queryByLabelText('Length in weeks')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(await screen.findByRole('heading', { name: 'Step 5 of 5: Review' })).toBeVisible();
+    expect(screen.getByText('Continuous flow')).toBeVisible();
+  });
+
+  it('offers only the way to iterate that the template allows, and says why', async () => {
+    const factory = factoryOf(OPERATOR);
+    withDraft(factory, { ...COMPLETE, step: 3, timeboxed: true });
+    const templates = example<WorkflowTemplates>('workflow-templates');
+    const governed = (possible: boolean, required: boolean) =>
+      answer({
+        ...templates,
+        templates: templates.templates.map((template) => ({
+          ...template,
+          iterations: { possible, required, scopeApprovers: ['product-owner'], changeApprovers: [] },
+        })),
+      });
+    factory.on('GET /workflow-templates?class=high', () => governed(true, true));
+    const page = open('/project-setup?draft=shop');
+    expect(await screen.findByText('simple@2.0.0 requires iterations.')).toBeVisible();
+    expect(screen.getByRole('radio', { name: 'Continuous flow' })).toBeDisabled();
+    expect(screen.getByText(/once its scope is approved by product-owner/)).toBeVisible();
+    page.unmount();
+
+    withDraft(factory, { ...COMPLETE, step: 3 });
+    factory.on('GET /workflow-templates?class=high', () => governed(false, false));
+    open('/project-setup?draft=shop');
+    expect(await screen.findByText(/writes no specification/)).toBeVisible();
+    expect(screen.getByRole('radio', { name: 'Timeboxed iterations' })).toBeDisabled();
   });
 
   it('says what to activate when the policy has no risk classes', async () => {
@@ -339,7 +405,7 @@ describe('setting up a project', () => {
     await screen.findByLabelText('Name');
     await user.click(screen.getByRole('button', { name: 'Continue' }));
     expect(await screen.findByText(/A budget must be an amount/)).toBeVisible();
-    expect(screen.getByRole('heading', { name: /Step 1 of 4/ })).toBeVisible();
+    expect(screen.getByRole('heading', { name: /Step 1 of 5/ })).toBeVisible();
   });
 
   it('is discarded only after it was asked again', async () => {
@@ -405,6 +471,7 @@ describe('changing a project', () => {
         approvals: { legal: 3 },
         workItemBudgetUsd: null,
         runBudgetUsd: 4,
+        iterations: example<Project>('project').iterations,
       },
     ]);
   });
@@ -451,6 +518,58 @@ describe('changing a project', () => {
     open('/projects/payments/change');
     expect(await screen.findByText(/Operators change projects/)).toBeVisible();
     expect(factory.count('GET /people')).toBe(0);
+  });
+});
+
+describe('an intent to a project with iterations', () => {
+  async function form(required: boolean) {
+    const factory = factoryOf(example<Session>('session'));
+    const templates = example<WorkflowTemplates>('workflow-templates');
+    const [first] = templates.templates;
+    factory.on('GET /workflow-templates', () =>
+      answer({
+        ...templates,
+        templates: [
+          {
+            ...first,
+            workflow: 'simple@2.0.0',
+            iterations: { possible: true, required, scopeApprovers: [], changeApprovers: [] },
+          },
+        ],
+      }),
+    );
+    factory.on('POST /intents', () => answer(example('work-item.running'), 202));
+    const user = userEvent.setup();
+    const page = open('/new');
+    await screen.findByRole('option', { name: 'billing' });
+    await user.selectOptions(screen.getByLabelText('Repository'), 'billing');
+    await user.type(screen.getByLabelText('What should change?'), 'Fix it');
+    const reason = await screen.findByLabelText('Why can it not wait for the next iteration?');
+    return { factory, user, page, reason };
+  }
+
+  it('asks for a reason where iterations are required, and sends it', async () => {
+    const { factory, user, page, reason } = await form(true);
+    await waitFor(() => {
+      expect(screen.queryByText(/Optional/)).toBeNull();
+    });
+    await user.click(screen.getByRole('button', { name: 'Submit' }));
+    expect(screen.getByText('This project needs a reason.')).toBeVisible();
+    expect(reason).toHaveFocus();
+    await expectAccessible(page.container);
+    await user.type(reason, 'The shop is down');
+    await user.click(screen.getByRole('button', { name: 'Submit' }));
+    expect(factory.sent('POST /intents')[0]?.body).toEqual({
+      repository: 'billing',
+      text: 'Fix it',
+      urgentReason: 'The shop is down',
+    });
+  });
+
+  it('sends none where it is optional and left out', async () => {
+    const { factory, user } = await form(false);
+    await user.click(screen.getByRole('button', { name: 'Submit' }));
+    expect(factory.sent('POST /intents')[0]?.body).toEqual({ repository: 'billing', text: 'Fix it' });
   });
 });
 

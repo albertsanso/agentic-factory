@@ -34,7 +34,9 @@ public record GateRecord(Assessment assessment, List<DecidedGate> gates) {
         SPECIFICATION
     }
 
-    public record DecidedGate(String stage, Subject subject, RiskTier tier, List<Decision> decisions) {
+    /** {@code openedAt} is since when it waited. */
+    public record DecidedGate(
+            String stage, Subject subject, RiskTier tier, Instant openedAt, List<Decision> decisions) {
 
         public DecidedGate {
             decisions = List.copyOf(decisions);

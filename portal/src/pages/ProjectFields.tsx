@@ -7,6 +7,7 @@ import { rolesFromTiers } from '../components/project';
 import { Missing } from '../components/Status';
 import ui from '../components/ui.module.css';
 import { Untrusted } from '../components/Untrusted';
+import { usd } from '../components/values';
 import type { Entries } from './projectForm';
 import styles from './Projects.module.css';
 
@@ -286,9 +287,12 @@ export function People({ entries, change, own = [] }: { entries: Entries; change
   const free = projects.data?.setup?.repositoriesWithoutProject;
   const repositories = [...new Set([...(free ?? []), ...own, ...entries.repositories])].sort();
   const required = templates.data?.templates.find((template) => template.workflow === entries.workflow)?.approvals;
+  const template = templates.data?.templates.find((candidate) => candidate.workflow === entries.workflow);
+  const ofScope = [...(template?.iterations.scopeApprovers ?? []), ...(template?.iterations.changeApprovers ?? [])];
   const roles = [
     ...new Set([
       ...Object.keys(required ?? {}),
+      ...ofScope,
       ...Object.keys(entries.approvals),
       ...Object.keys(entries.approvers),
     ]),
@@ -369,6 +373,7 @@ export function People({ entries, change, own = [] }: { entries: Entries; change
                     <legend>
                       Approve as {role}
                       {needed(role, required, entries.approvals)}
+                      {ofScope.includes(role) && ', needed for the scope of iterations'}
                     </legend>
                     {able.length === 0 && (
                       <p className={ui.muted}>No member has this role. The users file of the factory gives it.</p>
@@ -395,6 +400,141 @@ export function People({ entries, change, own = [] }: { entries: Entries; change
         }}
       </Loaded>
     </>
+  );
+}
+
+/** Whether the project works in iterations, and what each may take. Only what the template allows can be chosen. */
+export function Iterations({
+  entries,
+  change,
+  usualCost = null,
+}: {
+  entries: Entries;
+  change: Change;
+  /** What a work item of the project cost lately, or null if nobody knows. */
+  usualCost?: number | null;
+}) {
+  const id = useId();
+  const templates = useQuery(queries.templates(entries.riskClass));
+  const template = templates.data?.templates.find((candidate) => candidate.workflow === entries.workflow);
+  const rules = template?.iterations;
+  const noTimebox = rules?.possible === false;
+  const noFlow = rules?.required === true;
+  return (
+    <>
+      <fieldset className={styles.group}>
+        <legend>How the project works through its requirements</legend>
+        <label className={styles.choice}>
+          <input
+            type="radio"
+            name={`${id}-mode`}
+            checked={!entries.timeboxed}
+            disabled={noFlow && entries.timeboxed}
+            aria-describedby={`${id}-flow`}
+            onChange={() => {
+              change({ timeboxed: false });
+            }}
+          />
+          <strong>Continuous flow</strong>
+        </label>
+        <span id={`${id}-flow`} className={noFlow ? ui.wrong : ui.muted}>
+          {noFlow
+            ? `${entries.workflow} requires iterations.`
+            : 'People start each requirement when they want to.'}
+        </span>
+        <label className={styles.choice}>
+          <input
+            type="radio"
+            name={`${id}-mode`}
+            checked={entries.timeboxed}
+            disabled={noTimebox && !entries.timeboxed}
+            aria-describedby={`${id}-boxed`}
+            onChange={() => {
+              change({ timeboxed: true });
+            }}
+          />
+          <strong>Timeboxed iterations</strong>
+        </label>
+        <span id={`${id}-boxed`} className={noTimebox ? ui.wrong : ui.muted}>
+          {noTimebox
+            ? `${entries.workflow} writes no specification, so nothing would link requirements to tests.`
+            : rules === undefined || rules.scopeApprovers.length === 0
+              ? 'The work of an iteration starts together, once a person starts it. Nobody has to approve its scope.'
+              : `The work of an iteration starts together, once its scope is approved by ${rules.scopeApprovers.join(' and ')}.`}
+        </span>
+      </fieldset>
+      {entries.timeboxed && (
+        <>
+          <div className={styles.budgets}>
+            <Amount label="Length in weeks" value={entries.weeks} set={(weeks) => { change({ weeks }); }} />
+            <Amount
+              label="Review time of an iteration in hours"
+              hint="What people have for specifications and changes, together."
+              value={entries.reviewHours}
+              set={(reviewHours) => { change({ reviewHours }); }}
+            />
+            <Amount
+              label="Agent budget of an iteration in US dollars"
+              hint="A limit for the plan. It stops no agent: the budgets of work items and runs do."
+              value={entries.agentBudget}
+              set={(agentBudget) => { change({ agentBudget }); }}
+            />
+          </div>
+          <div className={styles.budgets}>
+            <Amount
+              label="Review time of a work item in minutes"
+              hint="What to expect. The factory sees how long something waited, and not how long somebody read."
+              value={entries.reviewMinutes}
+              set={(reviewMinutes) => { change({ reviewMinutes }); }}
+            />
+            <Amount
+              label="Cost of a work item in US dollars"
+              hint={
+                usualCost === null
+                  ? 'What to expect. Left empty, it is the budget of a work item.'
+                  : `What to expect. Left empty, it is the budget of a work item. Half of the last ones cost less than ${usd(usualCost)}.`
+              }
+              value={entries.costPerWorkItem}
+              set={(costPerWorkItem) => { change({ costPerWorkItem }); }}
+            />
+          </div>
+        </>
+      )}
+    </>
+  );
+}
+
+function Amount({
+  label,
+  hint,
+  value,
+  set,
+}: {
+  label: string;
+  hint?: string;
+  value: string;
+  set: (value: string) => void;
+}) {
+  const id = useId();
+  return (
+    <div className={ui.field}>
+      <label htmlFor={id}>{label}</label>
+      <input
+        id={id}
+        value={value}
+        inputMode="decimal"
+        autoComplete="off"
+        aria-describedby={hint === undefined ? undefined : `${id}-hint`}
+        onChange={(event) => {
+          set(event.target.value);
+        }}
+      />
+      {hint !== undefined && (
+        <span id={`${id}-hint`} className={ui.hint}>
+          {hint}
+        </span>
+      )}
+    </div>
   );
 }
 

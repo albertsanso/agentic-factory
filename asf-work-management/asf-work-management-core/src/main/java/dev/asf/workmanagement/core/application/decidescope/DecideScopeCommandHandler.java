@@ -1,0 +1,61 @@
+package dev.asf.workmanagement.core.application.decidescope;
+
+import dev.asf.workmanagement.core.Backlogs;
+import dev.asf.workmanagement.core.IterationPlans;
+import dev.asf.workmanagement.core.PlannedProjects;
+import dev.asf.workmanagement.core.PlanningRefusedException;
+import dev.asf.workmanagement.core.Scope;
+import dev.asf.workmanagement.core.domain.model.ScopeDecision;
+import dev.asf.workmanagement.core.domain.port.IterationRepository;
+import dev.asf.workmanagement.core.domain.port.PlanningTransactions;
+import java.time.Clock;
+import org.albertsanso.commons.command.DomainCommandHandler;
+import org.albertsanso.commons.command.DomainCommandResponse;
+
+/** Who has the role is asked at this moment, as at a gate. The one who submitted the scope can approve it. */
+public class DecideScopeCommandHandler extends DomainCommandHandler<DecideScopeCommand> {
+
+    private final IterationRepository iterations;
+    private final PlanningTransactions transactions;
+    private final PlannedProjects projects;
+    private final Backlogs backlogs;
+    private final IterationPlans plans;
+    private final Clock clock;
+
+    public DecideScopeCommandHandler(
+            IterationRepository iterations,
+            PlanningTransactions transactions,
+            PlannedProjects projects,
+            Backlogs backlogs,
+            IterationPlans plans,
+            Clock clock) {
+        this.iterations = iterations;
+        this.transactions = transactions;
+        this.projects = projects;
+        this.backlogs = backlogs;
+        this.plans = plans;
+        this.clock = clock;
+    }
+
+    @Override
+    public DomainCommandResponse handle(DecideScopeCommand command) {
+        return PlanningRefusedException.answer(() -> {
+            var project = projects.iterating(command.project());
+            return transactions.inProject(command.project(), () -> {
+                var iteration = plans.required(command.project(), command.number());
+                projects.requireRole(command.actor(), command.role(), command.project());
+                iteration.decide(
+                        command.digest(),
+                        Scope.of(iteration, backlogs.of(command.project())).digest(project.workflow()),
+                        new ScopeDecision(
+                                command.role(),
+                                command.actor(),
+                                command.approved(),
+                                command.comment(),
+                                clock.instant()));
+                iterations.save(iteration);
+                return iteration.number();
+            });
+        });
+    }
+}

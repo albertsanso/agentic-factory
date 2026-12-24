@@ -1,0 +1,96 @@
+{
+  "requirement": 118,
+  "from": 3,
+  "to": 4,
+  "criteria": [
+    {
+      "id": "AC-1",
+      "kind": "CHANGED",
+      "before": "A total of 1.005 is shown as 1.01",
+      "now": "A total of 1.005 is shown as 1.00",
+      "tests": [
+        "RoundingTest.halvesRoundUp"
+      ]
+    },
+    {
+      "id": "AC-2",
+      "kind": "UNCHANGED",
+      "before": "Same",
+      "now": "Same",
+      "tests": []
+    },
+    {
+      "id": "AC-3",
+      "kind": "REMOVED",
+      "before": "The rounded total is in the export too",
+      "now": null,
+      "tests": []
+    },
+    {
+      "id": "AC-5",
+      "kind": "NEW",
+      "before": null,
+      "now": "The rule is shown next to the total",
+      "tests": []
+    }
+  ],
+  "work": [
+    {
+      "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+      "title": "Round the total",
+      "status": "IN_PROGRESS",
+      "live": true,
+      "criteria": [
+        "AC-1"
+      ],
+      "tests": [
+        "RoundingTest.halvesRoundUp"
+      ],
+      "cancel": null
+    }
+  ],
+  "undecided": [
+    "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+  ],
+  "added": [
+    {
+      "id": "S1",
+      "title": "Round the totals of an invoice",
+      "text": "",
+      "criteria": [
+        "AC-1",
+        "AC-5"
+      ],
+      "dependsOn": []
+    },
+    {
+      "id": "S2",
+      "title": "Explain the rule",
+      "text": "",
+      "criteria": [
+        "AC-5"
+      ],
+      "dependsOn": [
+        "S1"
+      ]
+    }
+  ],
+  "before": {
+    "workItems": 3,
+    "reviewHours": 9,
+    "costUsd": 120
+  },
+  "after": {
+    "workItems": 21,
+    "reviewHours": 63,
+    "costUsd": 840
+  },
+  "excess": [
+    {
+      "resource": "REVIEW_TIME",
+      "used": 63,
+      "available": 60
+    }
+  ],
+  "digest": "d1"
+}

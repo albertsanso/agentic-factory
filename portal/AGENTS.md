@@ -10,6 +10,7 @@ The web portal: an npm project, not a Maven module. React, TypeScript in strict 
 - `src/components/specification.tsx`: a specification, the difference of its criteria to the version before, and their coverage
 - `src/diff`: `patch.ts` reads a patch strictly, `Changes.tsx` shows it
 - `src/pages`: work items, one work item (`Tasks.tsx`: the tasks of its plan), new intent, approvals, one approval (`Approval.tsx` for a change, `SpecificationApproval.tsx` for a specification, `Decide.tsx` for both), projects (`Projects.tsx`: the list and one project; `ProjectSetup.tsx`: the setup in four steps, whose entries are kept as a draft by the factory; `ProjectChange.tsx`; `ProjectFields.tsx` and `projectForm.ts` for both)
+- `src/pages`, planning: `Backlog.tsx`, `Requirement.tsx`, `RequirementForm.tsx`, `SplitRequirement.tsx`; `Iterations.tsx` (all, and the next plan), `Iteration.tsx` (one), with `IterationPlan.tsx` (goal, capacity, scope, backlog, proposal), `IterationCapacity.tsx`, `ScopeChange.tsx`, `IterationReport.tsx` (report and closing) and `DecideScope.tsx`, which sends a decision only for the digest that was first shown
 - `src/test`: `FakeFactory` stands in for the control plane, `git.ts` makes patches with a real `git`
 
 ## Commands

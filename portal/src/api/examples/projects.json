@@ -44,7 +44,15 @@
           "step": "template",
           "message": "The file of simple@2.0.0 is gone: the project keeps this version, and it can no longer be chosen"
         }
-      ]
+      ],
+      "iterations": {
+        "mode": "timeboxed",
+        "weeks": 2,
+        "reviewHours": 60,
+        "agentBudgetUsd": 800,
+        "reviewMinutesPerWorkItem": 180,
+        "costPerWorkItemUsd": 40
+      }
     }
   ],
   "setup": {

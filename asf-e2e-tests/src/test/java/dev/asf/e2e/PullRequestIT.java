@@ -382,7 +382,7 @@ class PullRequestIT {
         assertThat(pullRequest(item).path("feedback").size()).isEqualTo(4);
     }
 
-    private static String git(Path directory, String... arguments) throws Exception {
+    static String git(Path directory, String... arguments) throws Exception {
         var command = new java.util.ArrayList<String>();
         command.add("git");
         command.addAll(java.util.List.of(arguments));

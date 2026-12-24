@@ -45,6 +45,10 @@ public class WorkItem extends Entity {
     /** The pull request that the work item reviews, or null. */
     private Integer reviewNumber;
     private String reviewUrl;
+    /** The piece of a requirement that the work item implements, or null. */
+    private RequirementLink requirement;
+    /** Why its requester said that it cannot wait for an iteration, or null. */
+    private String urgentReason;
 
     private WorkItem(
             WorkItemId id,
@@ -104,6 +108,27 @@ public class WorkItem extends Entity {
         return workItem;
     }
 
+    /** The work of a piece of a requirement. It follows its workflow as any other. */
+    public static WorkItem createForRequirement(
+            WorkItemId id, Intent intent, String project, WorkflowRef workflow, RequirementLink requirement) {
+        var workItem = create(id, intent, project, workflow);
+        workItem.requirement = Objects.requireNonNull(requirement, "requirement must not be null");
+        workItem.publishEvent(IntentReceivedEvent.of(workItem.id, intent.requester()));
+        return workItem;
+    }
+
+    /** Sets what a stored work item implements. */
+    public WorkItem implementing(RequirementLink link) {
+        requirement = link;
+        return this;
+    }
+
+    /** Sets the reason that came with the intent. */
+    public WorkItem urgent(String reason) {
+        urgentReason = reason;
+        return this;
+    }
+
     /** Sets what a stored work item reviews. */
     public WorkItem reviewing(Integer number, String url) {
         reviewNumber = number;
@@ -112,8 +137,16 @@ public class WorkItem extends Entity {
     }
 
     private static WorkItem create(Intent intent, String project, WorkflowRef workflow) {
+        return create(new WorkItemId(UUID.randomUUID()), intent, project, workflow);
+    }
+
+    private static WorkItem create(WorkItemId id, Intent intent, String project, WorkflowRef workflow) {
+        return newWorkItem(id, intent, project, workflow).urgent(intent.urgentReason());
+    }
+
+    private static WorkItem newWorkItem(WorkItemId id, Intent intent, String project, WorkflowRef workflow) {
         return new WorkItem(
-                new WorkItemId(UUID.randomUUID()),
+                id,
                 intent.id(),
                 intent.repository(),
                 project,
@@ -629,6 +662,16 @@ public class WorkItem extends Entity {
 
     public String reviewUrl() {
         return reviewUrl;
+    }
+
+    /** Why the work could not wait for the next iteration, in the words of its requester; null if they said nothing. */
+    public String urgentReason() {
+        return urgentReason;
+    }
+
+    /** What it implements of a requirement; null for work that people asked for by itself. It never changes. */
+    public RequirementLink requirement() {
+        return requirement;
     }
 
     public WorkItemId id() {

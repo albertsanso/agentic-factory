@@ -73,6 +73,12 @@ public class WorkflowsAdapter implements Workflows {
                                         : new CompiledWorkflow.Tasks(stage.tasks().maxParallel())))
                         .toList(),
                 CompiledWorkflow.Result.valueOf(definition.result().name()),
-                definition.feedbackTo());
+                definition.feedbackTo(),
+                definition.iterations() == null
+                        ? null
+                        : new CompiledWorkflow.Iterations(
+                                definition.iterations().required(),
+                                definition.iterations().scopeApprovers(),
+                                definition.iterations().changeApprovers()));
     }
 }

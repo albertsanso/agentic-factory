@@ -109,6 +109,22 @@ class ReadmeChecksTest {
         }
     }
 
+    /** RequirementsIT runs the commands of this section. */
+    @Test
+    void theExampleOfARequirementIsRead() throws IOException {
+        var readme = Files.readString(Path.of("../README.md"));
+        var from = readme.indexOf("<<'REQUIREMENT'\n") + "<<'REQUIREMENT'\n".length();
+        var request = JsonMapper.builder()
+                .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+                .build()
+                .readValue(
+                        readme.substring(from, readme.indexOf("\nREQUIREMENT\n", from)),
+                        dev.asf.workmanagement.rest.RequirementController.NewRequirementRequest.class);
+
+        assertThat(request.level()).isEqualTo("story");
+        assertThat(request.criteria()).extracting(criterion -> criterion.id()).containsExactly("AC-1", "AC-2");
+    }
+
     /** The first YAML block after {@code heading} that holds {@code marker}. */
     private static String example(String heading, String marker) throws IOException {
         var readme = Files.readString(Path.of("../README.md"));

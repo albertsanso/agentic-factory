@@ -40,6 +40,11 @@ public interface StageResults {
         throw new UnsupportedOperationException();
     }
 
+    /** What the run of the proposal {@code proposalId} proposed, or empty if it stored nothing. */
+    default Optional<ScopeProposal> scopeProposal(WorkItemId proposalId) {
+        throw new UnsupportedOperationException();
+    }
+
     /** The latest plan of the work item, or empty if no run wrote one. */
     default Optional<Plan> plan(WorkItemId workItemId) {
         throw new UnsupportedOperationException();

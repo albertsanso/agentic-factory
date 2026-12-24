@@ -78,9 +78,29 @@ class WorkItemJPA {
     @Column(name = "review_url")
     String reviewUrl;
 
+    /** What it implements of a requirement; all null for other work. */
+    @Column(name = "requirement")
+    Integer requirement;
+
+    @Column(name = "requirement_version")
+    Integer requirementVersion;
+
+    @Column(name = "requirement_slice")
+    String requirementSlice;
+
+    @Column(name = "requirement_criteria")
+    String[] requirementCriteria;
+
+    @Column(name = "requirement_iteration")
+    Integer requirementIteration;
+
     /** When the intent arrived: read from it, never written here. */
     @Formula("(select i.received_at from work_management.intent i where i.id = intent_id)")
     Instant receivedAt;
+
+    /** Belongs to the intent as well. */
+    @Formula("(select i.urgent_reason from work_management.intent i where i.id = intent_id)")
+    String urgentReason;
 
     /** Eager: {@code find} maps the row after the persistence context is gone. */
     @ElementCollection(fetch = FetchType.EAGER)

@@ -1,0 +1,275 @@
+{
+  "summary": {
+    "number": 118,
+    "level": "feature",
+    "parent": 101,
+    "title": "Round the totals of an invoice",
+    "priority": 10,
+    "owner": "ann",
+    "version": 3,
+    "repository": "billing",
+    "estimate": 2,
+    "status": "IN_PROGRESS",
+    "criteria": 4,
+    "covered": 2
+  },
+  "revision": 7,
+  "versions": [
+    {
+      "number": 1,
+      "title": "Round the totals of an invoice",
+      "description": "Totals have two decimals.\nHalves round up.",
+      "repository": "billing",
+      "dependsOn": [
+        120
+      ],
+      "criteria": [
+        {
+          "id": "AC-1",
+          "text": "A total of 1.005 is shown as 1.01"
+        },
+        {
+          "id": "AC-2",
+          "text": "Negative totals round away from zero"
+        }
+      ],
+      "split": null,
+      "author": "ann",
+      "writtenAt": "2026-12-01T09:00:00Z"
+    },
+    {
+      "number": 2,
+      "title": "Round the totals of an invoice",
+      "description": "Totals have two decimals.\nHalves round up.",
+      "repository": "billing",
+      "dependsOn": [
+        120
+      ],
+      "criteria": [
+        {
+          "id": "AC-1",
+          "text": "A total of 1.005 is shown as 1.01"
+        },
+        {
+          "id": "AC-2",
+          "text": "Negative totals round away from zero"
+        },
+        {
+          "id": "AC-3",
+          "text": "The rounded total is in the export too"
+        }
+      ],
+      "split": {
+        "author": null,
+        "slices": [
+          {
+            "id": "S1",
+            "title": "Round the total",
+            "text": "Use the rounding of the ledger.",
+            "criteria": [
+              "AC-1",
+              "AC-2"
+            ],
+            "dependsOn": []
+          }
+        ]
+      },
+      "author": "bob",
+      "writtenAt": "2026-12-03T09:00:00Z"
+    },
+    {
+      "number": 3,
+      "title": "Round the totals of an invoice",
+      "description": "Totals have two decimals.\nHalves round up.",
+      "repository": "billing",
+      "dependsOn": [
+        120
+      ],
+      "criteria": [
+        {
+          "id": "AC-1",
+          "text": "A total of 1.005 is shown as 1.01"
+        },
+        {
+          "id": "AC-2",
+          "text": "Negative totals round away from zero"
+        },
+        {
+          "id": "AC-3",
+          "text": "The rounded total is in the export too"
+        },
+        {
+          "id": "AC-4",
+          "text": "An empty invoice shows 0.00"
+        }
+      ],
+      "split": {
+        "author": "ann",
+        "slices": [
+          {
+            "id": "S1",
+            "title": "Round the total",
+            "text": "Use the rounding of the ledger.",
+            "criteria": [
+              "AC-1",
+              "AC-2"
+            ],
+            "dependsOn": []
+          },
+          {
+            "id": "S2",
+            "title": "Export the rounded total",
+            "text": "",
+            "criteria": [
+              "AC-3",
+              "AC-4"
+            ],
+            "dependsOn": [
+              "S1"
+            ]
+          }
+        ]
+      },
+      "author": "ann",
+      "writtenAt": "2026-12-10T09:00:00Z"
+    }
+  ],
+  "criteria": [
+    {
+      "id": "AC-1",
+      "text": "A total of 1.005 is shown as 1.01",
+      "covered": true,
+      "tests": [
+        "RoundingTest.halvesRoundUp"
+      ],
+      "servedBy": [
+        "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+      ]
+    },
+    {
+      "id": "AC-2",
+      "text": "Negative totals round away from zero",
+      "covered": true,
+      "tests": [
+        "RoundingTest.halvesRoundUp"
+      ],
+      "servedBy": [
+        "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+      ]
+    },
+    {
+      "id": "AC-3",
+      "text": "The rounded total is in the export too",
+      "covered": false,
+      "tests": [],
+      "servedBy": [
+        "1f0c6f0e-2b51-4c57-9c0a-6f8f1f8f2b11"
+      ]
+    },
+    {
+      "id": "AC-4",
+      "text": "An empty invoice shows 0.00",
+      "covered": false,
+      "tests": [],
+      "servedBy": [
+        "1f0c6f0e-2b51-4c57-9c0a-6f8f1f8f2b11"
+      ]
+    }
+  ],
+  "pieces": [
+    {
+      "version": 3,
+      "slice": {
+        "id": "S1",
+        "title": "Round the total",
+        "text": "Use the rounding of the ledger.",
+        "criteria": [
+          "AC-1",
+          "AC-2"
+        ],
+        "dependsOn": []
+      },
+      "workItem": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+      "waitsFor": []
+    },
+    {
+      "version": 3,
+      "slice": {
+        "id": "S2",
+        "title": "Export the rounded total",
+        "text": "",
+        "criteria": [
+          "AC-3",
+          "AC-4"
+        ],
+        "dependsOn": [
+          "S1"
+        ]
+      },
+      "workItem": null,
+      "waitsFor": [
+        "S1"
+      ]
+    }
+  ],
+  "work": [
+    {
+      "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+      "title": "Round the total",
+      "version": 3,
+      "slice": "S1",
+      "criteria": [
+        "AC-1",
+        "AC-2"
+      ],
+      "iteration": 14,
+      "status": "DONE",
+      "live": false,
+      "tests": [
+        "RoundingTest.halvesRoundUp"
+      ],
+      "pullRequest": {
+        "number": 57,
+        "url": "https://github.com/acme/billing/pull/57"
+      }
+    },
+    {
+      "id": "1f0c6f0e-2b51-4c57-9c0a-6f8f1f8f2b11",
+      "title": "Export the rounded total",
+      "version": 3,
+      "slice": "S2",
+      "criteria": [
+        "AC-3",
+        "AC-4"
+      ],
+      "iteration": null,
+      "status": "IN_PROGRESS",
+      "live": true,
+      "tests": [],
+      "pullRequest": null
+    }
+  ],
+  "children": [],
+  "dependencies": [
+    {
+      "number": 120,
+      "level": "story",
+      "parent": 101,
+      "title": "Store the currency of an invoice",
+      "priority": 20,
+      "owner": "bob",
+      "version": 1,
+      "repository": "billing",
+      "estimate": 1,
+      "status": "DELIVERED",
+      "criteria": 2,
+      "covered": 2
+    }
+  ],
+  "actions": [
+    "WRITE",
+    "ARRANGE"
+  ],
+  "obstacle": null,
+  "deploymentsRecorded": false
+}

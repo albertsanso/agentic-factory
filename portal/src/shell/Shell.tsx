@@ -65,7 +65,8 @@ export function Shell() {
 
 function Navigation() {
   const gates = useQuery(queries.openGates);
-  const waiting = gates.data?.length ?? 0;
+  const scopes = useQuery(queries.scopeApprovals);
+  const waiting = (gates.data?.length ?? 0) + (scopes.data?.length ?? 0);
   return (
     <nav aria-label="Main" className={styles.nav}>
       <NavLink to="/work-items">Work items</NavLink>

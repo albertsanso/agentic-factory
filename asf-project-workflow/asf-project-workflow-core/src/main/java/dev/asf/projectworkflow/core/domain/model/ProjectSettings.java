@@ -16,6 +16,7 @@ import java.util.regex.Pattern;
  * Everything about a project that can change. {@code approvers} says who approves for which role, all of them
  * members, and {@code approvals} which further roles a change needs, each from its lowest tier on. Whether the
  * settings fit the policy, the workflow and the users is not known here.
+ * {@code iterations} is null for continuous flow.
  */
 public record ProjectSettings(
         String name,
@@ -25,7 +26,8 @@ public record ProjectSettings(
         SortedSet<String> members,
         SortedMap<String, SortedSet<String>> approvers,
         SortedMap<String, RiskTier> approvals,
-        ProjectBudget budget) {
+        ProjectBudget budget,
+        IterationSettings iterations) {
 
     public static final int MAX_NAME = 100;
 
@@ -40,9 +42,23 @@ public record ProjectSettings(
             Set<String> members,
             Map<String, ? extends Set<String>> approvers,
             Map<String, RiskTier> approvals,
-            ProjectBudget budget) {
+            ProjectBudget budget,
+            IterationSettings iterations) {
         this(name, riskClass, workflow, sorted(repositories), sorted(members), sortedSets(approvers),
-                new TreeMap<>(approvals), budget);
+                new TreeMap<>(approvals), budget, iterations);
+    }
+
+    /** Those of a project with continuous flow. */
+    public ProjectSettings(
+            String name,
+            String riskClass,
+            WorkflowRef workflow,
+            Set<String> repositories,
+            Set<String> members,
+            Map<String, ? extends Set<String>> approvers,
+            Map<String, RiskTier> approvals,
+            ProjectBudget budget) {
+        this(name, riskClass, workflow, repositories, members, approvers, approvals, budget, null);
     }
 
     public ProjectSettings {

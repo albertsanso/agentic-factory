@@ -50,7 +50,8 @@ class ArtifactTypePublicationTest {
         }
         // What the shipped agents and the factory itself produce besides.
         for (var type : List.of("report/2.0.0.json", "report/3.0.0.json", "report/4.0.0.json", "check-report/1.0.0.json",
-                "specification/1.0.0.json", "plan/1.0.0.json", "task-change-set/1.0.0.json")) {
+                "specification/1.0.0.json", "plan/1.0.0.json", "task-change-set/1.0.0.json",
+                "scope-proposal/1.0.0.json")) {
             write(type, Files.readString(Path.of("../config/artifact-types", type)));
         }
         var broken = write("extra/1.0.0.json", "{\"type\": 5}");
@@ -76,6 +77,7 @@ class ArtifactTypePublicationTest {
                         "report@2.0.0",
                         "report@3.0.0",
                         "report@4.0.0",
+                        "scope-proposal@1.0.0",
                         "specification@1.0.0",
                         "task-change-set@1.0.0");
 

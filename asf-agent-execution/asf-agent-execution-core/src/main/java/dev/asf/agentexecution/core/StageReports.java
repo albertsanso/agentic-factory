@@ -72,6 +72,12 @@ public class StageReports {
                         .toList());
     }
 
+    /** What was proposed for the scope of an iteration under this ID. */
+    public Optional<ScopeProposalDetails> scopeProposal(WorkItemId proposalId) {
+        return artifacts.latest(proposalId, ArtifactNames.SCOPE_PROPOSAL)
+                .map(artifact -> ArtifactContents.scopeProposal(artifact.content()));
+    }
+
     /** The latest plan of the work item. */
     public Optional<PlanDetails> plan(WorkItemId workItemId) {
         return artifacts.latest(workItemId, ArtifactNames.PLAN)

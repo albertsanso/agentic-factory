@@ -10,6 +10,9 @@ What other projects may call and consume.
 - `ReviewRequested` (with the requester, null when a retry asks for the import again, the repository and the pull request)
 - `TaskApi` with `TaskWork` and `TaskView`: the tasks of a plan, for the orchestrator: start a pass, report the outcome of a run or a merge, and get back what must be requested
 - `PlanCreated` (the number of tasks), `TasksFinished`, `TasksBlocked` (with the reasons): their `runId` is the pass that the work item waits for, which is no run; that of `PlanCreated` is the run of the Planner
+- `IterationApi`: the iteration of a project that runs or is in review, for project workflow, and the requirements that a proposal is about, for agent execution
+- Events of planning, for the audit journal: `RequirementWritten`, `RequirementArranged`, `RequirementSplit`, `RequirementStarted`, `IterationPlanned`, `IterationStarted`, `IterationEnded`, `IterationClosed`, `ScopeSubmitted`, `ScopeDecided`. They hold numbers, digests and names, and nothing that people wrote
+- `WorkItemView.requirement`: what the work item implements, null for work that people asked for by itself
 
 ## Rules
 

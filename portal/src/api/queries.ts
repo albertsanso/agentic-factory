@@ -9,8 +9,12 @@ import {
 import { useRef } from 'react';
 import { ApiProblem, get, getChange, getIfAny, post, sendAndRead } from './client';
 import type {
+  Backlog,
   Budget,
   Gate,
+  Impact,
+  Iteration,
+  Iterations,
   OpenGate,
   Person,
   Project,
@@ -19,8 +23,10 @@ import type {
   Projects,
   PullRequest,
   Report,
+  Requirement,
   Review,
   Risk,
+  ScopeApproval,
   Session,
   Specification,
   Task,
@@ -121,6 +127,38 @@ export const queries = {
       queryKey: ['project', key],
       queryFn: () => get<Project>(`/projects/${id(key)}`),
     }),
+  requirements: (key: string) =>
+    queryOptions({
+      queryKey: ['project', key, 'requirements'],
+      queryFn: () => get<Backlog>(`${requirementsOf(key)}`),
+    }),
+  requirement: (key: string, number: string) =>
+    queryOptions({
+      queryKey: ['project', key, 'requirements', number],
+      queryFn: () => get<Requirement>(`${requirementsOf(key)}/${id(number)}`),
+    }),
+  iterations: (key: string) =>
+    queryOptions({
+      queryKey: ['project', key, 'iterations'],
+      queryFn: () => get<Iterations>(iterationsOf(key)),
+    }),
+  iteration: (key: string, number: string) =>
+    queryOptions({
+      queryKey: ['project', key, 'iterations', number],
+      queryFn: () => get<Iteration>(`${iterationsOf(key)}/${id(number)}`),
+    }),
+  /** The effect of a change that nobody has submitted. It changes nothing. */
+  impact: (key: string, number: number, change: object) =>
+    queryOptions({
+      queryKey: ['project', key, 'iterations', String(number), 'impact', JSON.stringify(change)],
+      queryFn: () => post<Impact>(`${iterationsOf(key)}/${String(number)}/impact`, change),
+      placeholderData: (before: Impact | undefined) => before,
+      gcTime: 0,
+    }),
+  scopeApprovals: queryOptions({
+    queryKey: ['scope-approvals'],
+    queryFn: () => get<ScopeApproval[]>('/scope-approvals'),
+  }),
   /** Not polled: a form takes its first entries from it. */
   projectDraft: (key: string) =>
     queryOptions({
@@ -166,6 +204,14 @@ export const queries = {
     }),
 };
 
+export function iterationsOf(project: string): string {
+  return `/projects/${id(project)}/iterations`;
+}
+
+export function requirementsOf(project: string): string {
+  return `/projects/${id(project)}/requirements`;
+}
+
 function part<T>(workItem: string, name: string) {
   return queryOptions({
     queryKey: ['work-item', workItem, name],
@@ -188,7 +234,7 @@ function optionalPart<T>(workItem: string, name: string) {
 export function useSend<Input, Output>(
   path: (input: Input) => string,
   body: (input: Input) => unknown,
-  { method = 'POST', once = false }: { method?: 'POST' | 'PUT'; once?: boolean } = {},
+  { method = 'POST', once = false }: { method?: 'POST' | 'PUT' | 'PATCH'; once?: boolean } = {},
 ) {
   const client = useQueryClient();
   const sending = useRef(false);

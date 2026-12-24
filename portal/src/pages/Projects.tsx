@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router';
 import { ApiProblem } from '../api/client';
 import { queries } from '../api/queries';
-import type { Project, Projects as Overview } from '../api/types';
+import type { IterationSettings, Project, Projects as Overview } from '../api/types';
 import { Card, Loaded } from '../components/Card';
 import { Problem } from '../components/Problem';
 import { DEFAULT_PROJECT, rolesFromTiers } from '../components/project';
@@ -148,6 +148,12 @@ export function ProjectPage() {
           <Link to={`/work-items?project=${data.key}`} className={ui.button}>
             Work items
           </Link>
+          <Link to={`/projects/${data.key}/backlog`} className={ui.button}>
+            Backlog
+          </Link>
+          <Link to={`/projects/${data.key}/iterations`} className={ui.button}>
+            Iterations
+          </Link>
           {operator && (
             <Link to={`/projects/${data.key}/change`} className={ui.button}>
               Change the project
@@ -194,6 +200,7 @@ export function Settings({
     | 'approvals'
     | 'workItemBudgetUsd'
     | 'runBudgetUsd'
+    | 'iterations'
   > & { required?: Record<string, number> };
 }) {
   return (
@@ -235,7 +242,21 @@ export function described(
     ['Approvals that the project adds', rolesFromTiers(settings.approvals), 'None'],
     ['Budget of a work item', amount(settings.workItemBudgetUsd), 'The default of the factory'],
     ['Budget of a run', amount(settings.runBudgetUsd), 'The default of the factory'],
+    ['Way to iterate', iterating(settings.iterations), 'Continuous flow'],
   ];
+}
+
+/** Empty for continuous flow. */
+function iterating(settings: IterationSettings): string {
+  if (settings.mode !== 'timeboxed') {
+    return '';
+  }
+  const figure = (value: number | null) => (value === null ? '?' : String(value));
+  return (
+    `Iterations of ${plural(settings.weeks ?? 0, 'week')} with ${figure(settings.reviewHours)} hours of review and ` +
+    `$${figure(settings.agentBudgetUsd)} for agents; a work item takes ${figure(settings.reviewMinutesPerWorkItem)} minutes and ` +
+    (settings.costPerWorkItemUsd === null ? 'its budget' : `$${String(settings.costPerWorkItemUsd)}`)
+  );
 }
 
 function amount(budget: number | null): string {
