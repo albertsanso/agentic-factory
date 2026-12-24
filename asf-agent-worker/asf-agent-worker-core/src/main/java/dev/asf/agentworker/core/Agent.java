@@ -18,6 +18,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -117,10 +118,12 @@ public class Agent {
     }
 
     /**
-     * Waits for as long as it takes for the tools to open; only an interrupt ends that wait.
+     * Waits for as long as it takes for the tools to open; only an interrupt ends that wait. Then waits for the
+     * context pack, up to {@link AgentLimits#packWait}.
      *
      * @throws LlmException if the model is temporarily unavailable, so the run can be tried again later
-     * @throws ToolsUnavailableException if the tools are lost after the agent started, and with them the work in\n     *     the sandbox
+     * @throws ToolsUnavailableException if there is no context pack within its limit, or if the tools are lost after
+     *     the agent started, and with them the work in the sandbox
      */
     public RunResult perform(ClaimedRun run) throws InterruptedException {
         // Of the agent version of the run; the worker has none of its own.
@@ -147,11 +150,30 @@ public class Agent {
      * the next run would fare no better. There is no limit, because waiting makes no model calls.
      */
     private Toolbox.Session open(ClaimedRun run) throws InterruptedException {
+        return awaitTools(run, null, () -> toolbox.open(run));
+    }
+
+    /**
+     * Asked before the first model call: the gateway reads the repository as the run finds it, and creates the
+     * sandbox for it. No agent has worked in that sandbox yet, so an outage is waited out as in {@link #open}. The
+     * wait has a limit, because a sandbox that can never be created, or is lost already, looks like an outage.
+     */
+    private String contextPack(ClaimedRun run, Toolbox.Session tools) throws InterruptedException {
+        return awaitTools(run, limits.packWait(), () -> tools.contextPack(run.task().instructions()))
+                .orElse(null);
+    }
+
+    /** Tries until it succeeds or, unless {@code limit} is null, until the next try would come after the limit. */
+    private <T> T awaitTools(ClaimedRun run, Duration limit, Supplier<T> request) throws InterruptedException {
+        var start = System.nanoTime();
         var delay = limits.retryDelay();
         while (true) {
             try {
-                return toolbox.open(run);
+                return request.get();
             } catch (ToolsUnavailableException e) {
+                if (limit != null && System.nanoTime() - start + delay.toNanos() > limit.toNanos()) {
+                    throw e;
+                }
                 log.warn("Run {}: {}; trying again in {}", run.runId(), e.getMessage(), delay);
                 // Also ends the wait if the interrupt came during the try and only looks like a failure.
                 Thread.sleep(delay);
@@ -168,11 +190,7 @@ public class Agent {
         var specs = tools.tools();
         var outputSchema = report == null ? OUTPUT_SCHEMA : outputSchema(report);
         var conversation = new ArrayList<Turn>();
-        // Asked once, before the first model call: the gateway reads the repository as the run finds it. Unlike
-        // the opening of the tools, a failure is not waited out: the sandbox may exist by now, and a lost one must
-        // not be replaced.
-        var pack = tools.contextPack(run.task().instructions()).orElse(null);
-        var first = prompt(run, pack);
+        var first = prompt(run, contextPack(run, tools));
         conversation.add(Turn.user(first));
         int unusable = 0;
         String problem = null;

@@ -47,6 +47,12 @@ class RecoveryIT {
     /** The same for the checks of a stage, which run in the control plane: its kills use up their attempts too. */
     private static final String CHECKS_EXHAUSTED = "could not be verified: The checks did not finish after 3 attempts";
 
+    /**
+     * The least share of the intents that must be delivered in spite of the faults. With it, a change that costs runs
+     * their attempts for no good reason fails this test, which the invariants alone allow.
+     */
+    private static final double MIN_DELIVERED = 0.7;
+
     @TempDir
     Path repositories;
 
@@ -490,7 +496,9 @@ class RecoveryIT {
             softly.assertThat(markers).as("4: the change of %s", marker).containsExactly(marker);
         }
         log("%d done, %d blocked".formatted(done, ended.size() - done));
-        softly.assertThat(done).as("nothing was delivered").isPositive();
+        softly.assertThat(done)
+                .as("6: intents delivered of %d; the others used up their attempts", ended.size())
+                .isGreaterThanOrEqualTo((int) Math.ceil(ended.size() * MIN_DELIVERED));
 
         softly.assertThat(query(factory, """
                         select work_item_id || ' ' || stage from agent_execution.run
