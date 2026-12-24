@@ -107,18 +107,30 @@ public interface SourceHost {
         }
     }
 
-    /** A login is null when the platform could not link the address of the commit to an account. */
+    /**
+     * A login is null when the platform could not link the address of the commit to an account. {@code parents} are
+     * the IDs of its parents, in their order.
+     */
     record Commit(
-            String sha, String authorLogin, String authorName, String committerLogin, String committerName, int parents) {
+            String sha,
+            String authorLogin,
+            String authorName,
+            String committerLogin,
+            String committerName,
+            List<String> parents) {
 
-        /** A commit with one parent. */
+        public Commit {
+            parents = List.copyOf(parents);
+        }
+
+        /** A commit that is no merge, and whose parent does not matter. */
         public Commit(String sha, String authorLogin, String authorName, String committerLogin, String committerName) {
-            this(sha, authorLogin, authorName, committerLogin, committerName, 1);
+            this(sha, authorLogin, authorName, committerLogin, committerName, List.of());
         }
 
         /** Whether it brings two lines of commits together, as a merge of the base branch does. */
         public boolean merge() {
-            return parents > 1;
+            return parents.size() > 1;
         }
     }
 

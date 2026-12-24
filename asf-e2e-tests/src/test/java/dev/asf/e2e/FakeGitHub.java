@@ -815,6 +815,41 @@ final class FakeGitHub implements AutoCloseable {
         }
     }
 
+    /**
+     * The base branch gets a commit that changes {@code file} to {@code moved}, which conflicts with the branch, and
+     * {@code login} merges it into the branch with {@code resolution} as the content of the file. Both appear at
+     * once, so that nobody sees a pull request with a conflict.
+     */
+    synchronized void resolveConflict(
+            String repository, String branch, String base, String file, String moved, String resolution, String login)
+            throws Exception {
+        var work = Files.createTempDirectory("asf-person-");
+        try {
+            run(work, "git", "clone", "-q", "--branch", base, repository(repository).toString(), work.toString());
+            for (var setting : List.of("user.name=" + login, "user.email=" + login + "@users.noreply.github.com")) {
+                run(work, "git", "config", setting.split("=")[0], setting.split("=")[1]);
+            }
+            Files.writeString(work.resolve(file), moved);
+            run(work, "git", "commit", "-q", "-a", "-m", "The base branch moves");
+            run(work, "git", "checkout", "-q", branch);
+            var merge = new ProcessBuilder("git", "merge", "--no-commit", base)
+                    .directory(work.toFile())
+                    .redirectErrorStream(true)
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                    .start();
+            if (merge.waitFor() != 1) {
+                throw new IllegalStateException("The merge of " + base + " into " + branch + " has no conflict");
+            }
+            Files.writeString(work.resolve(file), resolution);
+            run(work, "git", "commit", "-q", "-a", "-m", "Merge " + base + " into " + branch);
+            run(work, "git", "push", "-q", "--atomic", "origin", base, branch);
+        } finally {
+            try (var files = Files.walk(work)) {
+                files.sorted(java.util.Comparator.reverseOrder()).forEach(path -> path.toFile().delete());
+            }
+        }
+    }
+
     /** Commits a file to a branch, as {@code login} does, through a clone. Returns the new commit. */
     String commit(String repository, String branch, String file, String content, String login) throws Exception {
         return commit(repository, branch, file, content.getBytes(StandardCharsets.UTF_8), login);

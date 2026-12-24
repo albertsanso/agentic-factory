@@ -6,7 +6,9 @@ import dev.asf.changedelivery.core.domain.port.Credential;
 import dev.asf.changedelivery.core.domain.port.Workspace;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 final class FakeWorkspace implements Workspace {
 
@@ -55,6 +57,25 @@ final class FakeWorkspace implements Workspace {
             throw new IllegalStateException("The platform is unavailable");
         }
         return imported;
+    }
+
+    /** What redoing the merge with this ID finds; without an entry the workspace fails. */
+    final Map<String, RedoneMerge> redone = new HashMap<>();
+    final List<String> redoneMerges = new ArrayList<>();
+
+    @Override
+    public RedoneMerge redoMerge(
+            Credential credential,
+            String repository,
+            String branchParent,
+            String baseParent,
+            String mergeBase,
+            String merge) {
+        redoneMerges.add(merge + ": " + branchParent + " " + baseParent + " " + mergeBase);
+        if (!redone.containsKey(merge)) {
+            throw new IllegalStateException("Git could not fetch " + merge);
+        }
+        return redone.get(merge);
     }
 
     @Override

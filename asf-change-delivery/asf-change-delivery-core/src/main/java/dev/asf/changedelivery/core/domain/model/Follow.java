@@ -15,9 +15,9 @@ import java.util.Set;
  * change conflicts with it. {@code authors} are the people who wrote commits up to {@code importedHead};
  * {@code factoryCommits} the commits that the factory pushed itself. {@code lastReviewId}, {@code lastChecksHead}
  * and {@code lastConflictBase} mark what was returned. {@code roundAt} is the date of the commit of the current
- * round, which stays the same however often the round is delivered. {@code peopleCommitted} says whether the merged
- * branch holds commits of people, other than merges of the base branch; it is null before the merge and if that is not
- * known.
+ * round, which stays the same however often the round is delivered. {@code peopleCommitted} says whether people
+ * changed the merged branch, by a commit or inside a merge commit, other than by bringing in the base branch; it is
+ * null before the merge and if that is not known.
  */
 public record Follow(
         String importedHead,

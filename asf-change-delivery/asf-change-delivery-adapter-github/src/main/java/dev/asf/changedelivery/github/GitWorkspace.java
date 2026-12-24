@@ -16,8 +16,10 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
@@ -256,6 +258,105 @@ public class GitWorkspace implements Workspace {
         }
     }
 
+    @Override
+    public RedoneMerge redoMerge(
+            Credential credential,
+            String repository,
+            String branchParent,
+            String baseParent,
+            String mergeBase,
+            String merge) {
+        var token = ((GitHubCredential) credential).token();
+        var url = githubUrl + "/" + repository + ".git";
+        var directory = newDirectory();
+        try {
+            var run = new Run(directory, token, Instant.EPOCH);
+            run.git(null, "init", "--quiet", "--template=");
+            // Long markers, which no file has by itself. This file counts before those of the repository.
+            Files.createDirectories(directory.resolve(".git/info"));
+            Files.writeString(
+                    directory.resolve(".git/info/attributes"), "* conflict-marker-size=" + MergedFile.MARKER + "\n");
+            for (var commit : List.of(mergeBase, branchParent, baseParent, merge)) {
+                fetch(run, url, repository, commit, token);
+            }
+            var redone = run.git(
+                    null, "-c", "merge.conflictStyle=diff3", "merge-tree", "--write-tree", "-z", "--no-messages",
+                    "--merge-base=" + mergeBase, branchParent, baseParent);
+            // 1 says that there are conflicts.
+            if (redone.exit != 0 && redone.exit != 1) {
+                requireOk(redone, "merge " + baseParent + " into " + branchParent + " again", token);
+            }
+            var output = redone.latin1().split("\0");
+            var tree = output[0];
+            // The files in conflict, each with its entry in the branch, null if the branch does not have it.
+            var conflicts = new TreeMap<String, String>();
+            for (var line : List.of(output).subList(1, output.length)) {
+                var tab = line.indexOf('\t');
+                var entry = line.substring(0, tab).split(" ");
+                conflicts.merge(
+                        line.substring(tab + 1),
+                        entry[2].equals("2") ? entry[0] + " " + entry[1] : "",
+                        (one, other) -> one.isEmpty() ? other : one);
+            }
+            var made = entries(run, tree, token);
+            var committed = entries(run, merge, token);
+            var resolved = new ArrayList<ResolvedFile>();
+            for (var conflict : conflicts.entrySet()) {
+                var path = conflict.getKey();
+                var ofGit = made.remove(path);
+                var ofPerson = committed.remove(path);
+                var parts = ofGit == null ? null : MergedFile.parts(content(run, ofGit, token));
+                if (parts == null) {
+                    // Without conflicts between lines: it conflicts as a whole.
+                    if (!conflict.getValue().equals(ofPerson == null ? "" : ofPerson)) {
+                        return new RedoneMerge(false, List.of());
+                    }
+                } else if (ofPerson == null || !mode(ofPerson).equals(mode(ofGit))) {
+                    return new RedoneMerge(false, List.of());
+                } else {
+                    resolved.add(new ResolvedFile(path, parts, MergedFile.lines(content(run, ofPerson, token))));
+                }
+            }
+            return new RedoneMerge(made.equals(committed), resolved);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        } finally {
+            delete(directory);
+        }
+    }
+
+    /** The files of a tree or commit: their mode and object by their path. Paths are Latin-1, which loses no byte. */
+    private static Map<String, String> entries(Run run, String tree, String token) {
+        var entries = new HashMap<String, String>();
+        for (var line : requireOk(run.git(null, "ls-tree", "-r", "-z", tree), "list the files of " + tree, token)
+                .latin1().split("\0")) {
+            if (!line.isEmpty()) {
+                var tab = line.indexOf('\t');
+                var entry = line.substring(0, tab).split(" ");
+                entries.put(line.substring(tab + 1), entry[0] + " " + entry[2]);
+            }
+        }
+        return entries;
+    }
+
+    private static String mode(String entry) {
+        return entry.substring(0, entry.indexOf(' '));
+    }
+
+    /** The content of a file, as Latin-1. Empty for a submodule, which has none here. */
+    private String content(Run run, String entry, String token) {
+        if (mode(entry).equals("160000")) {
+            return "";
+        }
+        var blob = requireOk(
+                run.git(maxChangeBytes, null, "cat-file", "blob", entry.substring(entry.indexOf(' ') + 1)),
+                "read a file", token);
+        if (blob.truncated) {
+            throw new DeliveryRefused("A file in conflict is larger than " + size(maxChangeBytes) + ".");
+        }
+        return blob.latin1();
+    }
+
     private String mergeWithRemote(
             Run run, String url, String repository, String remote, String commit, String message, String token) {
         var deepen = run.git(null, "fetch", "--quiet", "--depth=200", url, remote);
@@ -374,6 +475,11 @@ public class GitWorkspace implements Workspace {
 
         String stdout() {
             return new String(out, StandardCharsets.UTF_8);
+        }
+
+        /** For content and paths in any encoding: every byte is one character. */
+        String latin1() {
+            return new String(out, StandardCharsets.ISO_8859_1);
         }
     }
 
