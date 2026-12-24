@@ -247,6 +247,27 @@ describe('setting up a project', () => {
     });
   });
 
+  it('marks a step as incomplete only for as long as something is missing in it', async () => {
+    const factory = factoryOf(OPERATOR);
+    withDraft(factory, { step: 0 });
+    factory.on('POST /project-checks', (call) => {
+      const { name } = call.body as { name: string };
+      return answer({ problems: name === '' ? [{ step: 'basics', message: 'A project needs a name' }] : [], warnings: [] });
+    });
+    const user = userEvent.setup();
+    open('/project-setup?draft=shop');
+    await user.click(await screen.findByRole('button', { name: 'Continue' }));
+    expect(await screen.findByRole('button', { name: '1. Basics (incomplete)' })).toBeVisible();
+
+    // Quicker than the check that follows the entries.
+    await user.type(screen.getByLabelText('Name'), 'Shop');
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+
+    await screen.findByRole('heading', { name: /Step 2 of 4/ });
+    expect(await screen.findByRole('button', { name: '1. Basics' })).toBeVisible();
+    expect(screen.getByRole('button', { name: '2. Workflow template' })).toBeVisible();
+  });
+
   it('keeps the entries of an interrupted setup, also those of the last moment', async () => {
     const factory = factoryOf(OPERATOR);
     withDraft(factory, { step: 0 });

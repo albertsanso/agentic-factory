@@ -165,8 +165,9 @@ function Steps({ draft }: { draft: ProjectDraft }) {
   const settled = useSettled(JSON.stringify(settings));
   const checks = useQuery({
     ...queries.projectChecks(JSON.parse(settled) as object),
-    // Nobody is told what is missing in a step that they have just begun.
-    enabled: review || tried.includes(step),
+    // Also in a step that somebody has just begun: the marks of the earlier ones follow from it. What the new one
+    // lacks is not shown until they want to leave it.
+    enabled: review || tried.length > 0,
     // While another check is on its way, the last one stays.
     placeholderData: (before) => before,
   });
