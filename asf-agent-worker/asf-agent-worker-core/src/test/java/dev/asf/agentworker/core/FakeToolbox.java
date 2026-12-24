@@ -16,7 +16,8 @@ class FakeToolbox implements Toolbox {
     boolean broken;
     boolean closed;
     String pack;
-    boolean packBroken;
+    /** How many more times the request for the pack fails. */
+    int failuresToPack;
     final List<String> packRequests = new ArrayList<>();
     /** How many more times opening fails. */
     int failuresToOpen;
@@ -39,8 +40,9 @@ class FakeToolbox implements Toolbox {
             @Override
             public Optional<String> contextPack(String task) {
                 packRequests.add(task);
-                if (packBroken) {
-                    throw new ToolsUnavailableException("control plane down", null);
+                if (failuresToPack > 0) {
+                    failuresToPack--;
+                    throw new ToolsUnavailableException("execution down", null);
                 }
                 return Optional.ofNullable(pack);
             }

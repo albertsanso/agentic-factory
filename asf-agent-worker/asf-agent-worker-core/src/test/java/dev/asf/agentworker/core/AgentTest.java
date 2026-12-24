@@ -470,10 +470,32 @@ class AgentTest {
     }
 
     @Test
-    void makesNoModelCallWhenTheRequestForThePackFails() {
-        toolbox.packBroken = true;
+    void waitsForThePackWhileTheSandboxCannotBeReached() {
+        toolbox.pack = "the pack";
+        toolbox.failuresToPack = 3;
+        answers.add(completed(DONE));
 
-        assertThrows(ToolsUnavailableException.class, () -> perform(run("tester")));
+        assertInstanceOf(RunResult.Succeeded.class, perform(run("tester")));
+
+        assertEquals(4, toolbox.packRequests.size());
+        assertEquals(1, requests.size());
+        assertTrue(requests.getFirst().conversation().getFirst().user().contains("the pack"));
+    }
+
+    @Test
+    void makesNoModelCallWhenThereIsNoPackWithinTheLimit() {
+        toolbox.failuresToPack = Integer.MAX_VALUE;
+        var impatient = new Agent(
+                request -> {
+                    requests.add(request);
+                    return answers.remove();
+                },
+                toolbox,
+                new AgentLimits(4, 1, Duration.ofMillis(1), Duration.ofMillis(20)));
+
+        assertThrows(ToolsUnavailableException.class, () -> impatient.perform(run("tester")));
+
+        assertTrue(toolbox.packRequests.size() > 1);
 
         assertEquals(List.of(), requests);
         assertTrue(toolbox.closed);

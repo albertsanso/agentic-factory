@@ -1190,6 +1190,28 @@ class DeliveryIT {
         assertThat(attempts(items)).hasSize(4 * items.size()).containsOnly(1);
     }
 
+    /** The context pack needs the sandbox, so execution is missed before the first model call of a run. */
+    @Test
+    void anUnreachableExecutionServiceOnlyDelaysTheWork() throws Exception {
+        // Queued while execution still runs, as an intent is refused without it.
+        factory.kill(Service.WORKER);
+        var items = IntStream.range(0, 6)
+                .mapToObj(number -> submit("Wait for the sandboxes " + number))
+                .toList();
+        factory.kill(Service.EXECUTION);
+        try {
+            factory.start(Service.WORKER);
+            // Five leases, long enough for a run that was given up to use all its attempts.
+            Thread.sleep(Duration.ofSeconds(15));
+        } finally {
+            factory.start(Service.EXECUTION);
+        }
+
+        // A worker may still be waiting up to 30 seconds before it asks again.
+        items.forEach(item -> awaitDone(item, 120));
+        assertThat(attempts(items)).hasSize(4 * items.size()).containsOnly(1);
+    }
+
     /** The attempt of every run of the work items. */
     private static List<Integer> attempts(List<String> items) throws SQLException {
         try (var connection = factory.database();

@@ -188,6 +188,33 @@ The run with 300 intents and seed `2863205207272340857`, which left 6 sandboxes 
 
 All invariants held, including the one on sandboxes. The sequence of faults is the same seed but not the same outcome, because timing differs. The full build with `-Precovery` and 100 intents passed as well.
 
+### After waiting for the context pack
+
+From 2026-12-23 on, most intents of the nightly run ended blocked, and the test still passed. Since context packs (commit `948700f`, 2026-12-22) a worker needs the sandbox of a run before the first model call, and it did not wait when the execution service was down. It gave up each run it claimed within milliseconds and claimed the next, so a restart of a few seconds cost the whole queue an attempt: the defect of 2026-12-13 again, behind another process. The worker now keeps the run and asks again, for at most five minutes.
+
+| Nightly run | Commit | Execution killed | Done | Blocked |
+| --- | --- | --- | --- | --- |
+| 2026-12-21 | `be13de4` | 6 times | 95 | 5 |
+| 2026-12-22, with four stages in place of two | `13b21f4` | 7 times | 87 | 13 |
+| 2026-12-23, with context packs | `e771ea2` | 4 times | 29 | 71 |
+| 2026-12-24 | `69e9ccc` | 6 times | 47 | 53 |
+| 2026-12-24, started by hand | `e452832` | 5 times | 17 | 83 |
+
+Two runs with the same seed on the development machine on 2026-12-24. The one before the fix also had the unfinished change `run-tasks-in-parallel`.
+
+| 100 intents, seed `-337893830767560666` | Before | After |
+| --- | --- | --- |
+| Faults | 29 | 53 |
+| Work items done | 15 | 97 |
+| Work items blocked | 85 | 3 |
+| Attempts that ended because execution was not reachable | 308 of 524 | 2 of 552 |
+
+The three blocked work items lost their attempts to killed and frozen workers and a restarted control plane, during the work.
+
+`RecoveryIT` now fails if fewer than 70 of 100 intents are delivered. The nightly runs before context packs and since the change of 2026-12-13 delivered 87 to 99, those with the defect 47 at most.
+
+The control plane also takes longer to start than it did: in CI under 5 seconds on 2026-12-14, and 12 to 15 on 2026-12-24, more than the lease of 10 seconds in this test. That did not cause the blocked work, but it leaves less room.
+
 ## Recovery test in CI
 
 The [recovery workflow](../.github/workflows/recovery.yml) runs `RecoveryIT`, with 100 intents, on Docker every night. Until 2026-12-24 it ran the whole build too, which then took longer than the hour that it had. Its [first run](https://github.com/albertsanso/agentic-factory/actions/runs/49147705668), started by hand on 2026-12-13 on commit `cb8db48`, passed in 8 minutes 39 seconds.
