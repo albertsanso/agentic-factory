@@ -70,6 +70,308 @@ export interface WorkItem {
   clarifications: Clarification[];
   actions: string[];
   stages: Stage[];
+  /** The piece of a requirement of its project that it implements, or null. */
+  requirement: ImplementedRequirement | null;
+  /** Why it could not wait for the next iteration, in the words of its requester, or null. */
+  urgentReason: string | null;
+}
+
+export interface ImplementedRequirement {
+  number: number;
+  version: number;
+  slice: string;
+  criteria: string[];
+  /** The one that started it, or null. */
+  iteration: number | null;
+}
+
+export interface RequirementSummary {
+  number: number;
+  /** epic, feature or story. */
+  level: string;
+  parent: number | null;
+  title: string;
+  /** From 1, which comes first. */
+  priority: number | null;
+  owner: string;
+  version: number;
+  repository: string | null;
+  /** The number of work items, or null while nobody has split it. */
+  estimate: number | null;
+  status: string;
+  criteria: number;
+  covered: number;
+}
+
+/** In the order of the backlog. {@code reason} says why the project has none. */
+export interface Backlog {
+  requirements: RequirementSummary[];
+  writable: boolean;
+  reason: string | null;
+}
+
+/** A work item to be. */
+export interface Slice {
+  id: string;
+  title: string;
+  text: string;
+  criteria: string[];
+  dependsOn: string[];
+}
+
+export interface RequirementVersion {
+  number: number;
+  title: string;
+  description: string;
+  repository: string | null;
+  dependsOn: number[];
+  criteria: Criterion[];
+  /** {@code author} is null if an agent made it. */
+  split: { author: string | null; slices: Slice[] } | null;
+  author: string;
+  writtenAt: string;
+}
+
+export interface RequirementWork {
+  id: string;
+  title: string;
+  version: number;
+  slice: string;
+  criteria: string[];
+  iteration: number | null;
+  status: string;
+  live: boolean;
+  tests: string[];
+  pullRequest: { number: number | null; url: string } | null;
+}
+
+export interface Requirement {
+  summary: RequirementSummary;
+  revision: number;
+  /** Oldest first. */
+  versions: RequirementVersion[];
+  /** Those of the latest version. */
+  criteria: { id: string; text: string; covered: boolean; tests: string[]; servedBy: string[] }[];
+  /** What the version in force becomes. */
+  pieces: Piece[];
+  work: RequirementWork[];
+  children: RequirementSummary[];
+  dependencies: RequirementSummary[];
+  actions: string[];
+  /** Why it cannot be started, or null. */
+  obstacle: string | null;
+  deploymentsRecorded: boolean;
+}
+
+export interface IterationSummary {
+  number: number;
+  goal: string;
+  status: string;
+  requirements: number;
+  startedAt: string | null;
+  endsAt: string | null;
+  closedAt: string | null;
+}
+
+export interface Iterations {
+  /** Newest first. */
+  iterations: IterationSummary[];
+  /** Whether the reader can begin the next plan. */
+  plannable: boolean;
+  /** Why the project has none, or null. */
+  reason: string | null;
+  /** What the last finished work items of the project cost, the median, or null. */
+  usualCostUsd: number | null;
+}
+
+export interface Capacity {
+  reviewHours: number;
+  agentBudgetUsd: number;
+  reviewMinutesPerWorkItem: number;
+  costPerWorkItemUsd: number;
+}
+
+export interface Use {
+  workItems: number;
+  reviewHours: number;
+  costUsd: number;
+}
+
+export interface Excess {
+  /** REVIEW_TIME, in hours, or AGENT_BUDGET, in dollars. */
+  resource: string;
+  used: number;
+  available: number;
+}
+
+export interface Piece {
+  version: number;
+  slice: Slice;
+  workItem: string | null;
+  waitsFor: string[];
+}
+
+export interface Commitment {
+  requirement: RequirementSummary;
+  version: number;
+  /** Higher than the version if another one waits in the backlog. */
+  latest: number;
+  /** Null for what the factory chose. */
+  chosenBy: string | null;
+  carriedOver: boolean;
+  /** The work items that are not done. */
+  left: number;
+  open: string[];
+  pieces: Piece[];
+  unfinishedDependencies: number[];
+  obstacle: string | null;
+}
+
+export interface ScopeDecision {
+  role: string;
+  person: string;
+  approved: boolean;
+  comment: string | null;
+  decidedAt: string;
+}
+
+export interface ScopeApprovalState {
+  requiredRoles: string[];
+  missingRoles: string[];
+  /** Names the scope as it is, and a decision repeats it. */
+  digest: string;
+  submittedBy: string | null;
+  submittedAt: string | null;
+  outdated: boolean;
+  decisions: ScopeDecision[];
+  decidable: string[];
+  reason: string | null;
+}
+
+export interface OpenRequirement {
+  requirement: number;
+  version: number;
+  title: string;
+  criteria: string[];
+  /** The work items that returning it cancels. */
+  live: { id: string; title: string; status: string; pullRequestUrl: string | null }[];
+  /** carry-over or return, or null while nobody has decided. */
+  decision: string | null;
+}
+
+export interface IterationReport {
+  delivered: { requirement: number; version: number; title: string }[];
+  open: OpenRequirement[];
+  criteria: number;
+  covered: number;
+  findings: { workItem: string; source: string | null; severity: string; path: string; problem: string }[];
+  estimated: Cost;
+  actual: Cost;
+  /** That of the proposals of the agent. */
+  planning: Cost;
+  review: { estimatedHours: number; decisions: number; waitedMinutes: number };
+  work: { id: string; title: string; requirement: number; status: string; carriedOver: boolean; cost: Cost }[];
+  unplanned: {
+    id: string;
+    title: string;
+    requester: string;
+    urgentReason: string | null;
+    status: string;
+    cost: Cost;
+  }[];
+}
+
+/** What a change of the scope does, with the work as it is now. */
+export interface Impact {
+  requirement: number;
+  from: number | null;
+  to: number | null;
+  criteria: { id: string; kind: string; before: string | null; now: string | null; tests: string[] }[];
+  work: {
+    id: string;
+    title: string;
+    status: string;
+    live: boolean;
+    criteria: string[];
+    tests: string[];
+    cancel: boolean | null;
+  }[];
+  undecided: string[];
+  added: Slice[];
+  before: Use;
+  after: Use;
+  excess: Excess[];
+  digest: string;
+}
+
+export interface ScopeChange {
+  id: number;
+  requirement: RequirementSummary;
+  from: number | null;
+  to: number | null;
+  status: string;
+  digest: string;
+  submittedBy: string;
+  submittedAt: string;
+  missingRoles: string[];
+  decisions: ScopeDecision[];
+  /** Null once it was decided. */
+  impact: Impact | null;
+  /** Why it cannot be approved any more, or null. */
+  problem: string | null;
+  decidable: string[];
+  reason: string | null;
+}
+
+export interface Proposal {
+  status: string;
+  requestedBy: string;
+  requestedAt: string;
+  reason: string | null;
+  /** In the words of the agent. */
+  served: { requirement: number; reason: string }[];
+  /** {@code text} is what the agent wrote, for the reason GOAL alone. */
+  deferred: { requirement: number; title: string; reason: string; dependency: number | null; text: string | null }[];
+  cost: Cost;
+}
+
+export interface Iteration {
+  number: number;
+  goal: string;
+  status: string;
+  revision: number;
+  weeks: number;
+  capacity: Capacity;
+  use: Use;
+  excess: Excess[];
+  commitments: Commitment[];
+  removed: { requirement: number; by: string }[];
+  approval: ScopeApprovalState;
+  workflow: string | null;
+  startedAt: string | null;
+  endsAt: string | null;
+  endedAt: string | null;
+  closedAt: string | null;
+  work: RequirementWork[];
+  repositoriesWithoutPullRequests: string[];
+  actions: string[];
+  obstacle: string | null;
+  /** Null before it starts. */
+  report: IterationReport | null;
+  changes: ScopeChange[];
+  proposal: Proposal | null;
+}
+
+/** A scope, or a change of one, that waits for the reader. */
+export interface ScopeApproval {
+  project: string;
+  iteration: number;
+  /** Null for the scope of an iteration that has not started. */
+  change: number | null;
+  goal: string;
+  roles: string[];
+  submittedBy: string;
+  waitingSince: string;
 }
 
 export interface OpenGate {
@@ -336,6 +638,18 @@ export interface Project {
   /** What keeps some work from being approved by now. */
   lacks: SetupProblem[];
   warnings: SetupProblem[];
+  iterations: IterationSettings;
+}
+
+export interface IterationSettings {
+  /** timeboxed, or continuous, which has none of the amounts. */
+  mode: string;
+  weeks: number | null;
+  reviewHours: number | null;
+  agentBudgetUsd: number | null;
+  reviewMinutesPerWorkItem: number | null;
+  /** Null for the budget of a work item. */
+  costPerWorkItemUsd: number | null;
 }
 
 export interface Projects {
@@ -389,6 +703,8 @@ export interface WorkflowTemplate {
   approvalFrom: number | null;
   choosable: boolean;
   reasons: string[];
+  /** Whether projects can and must work in iterations, and which roles approve the scope of one. */
+  iterations: { possible: boolean; required: boolean; scopeApprovers: string[]; changeApprovers: string[] };
 }
 
 export interface WorkflowTemplates {

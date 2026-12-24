@@ -69,7 +69,7 @@ class ProjectQueriesTest {
 
     @Test
     void findsProjectsByKeyAndAlsoTheDefaultOne() {
-        var handler = new FindProjectOutlineQueryHandler(projects, catalogue);
+        var handler = new FindProjectOutlineQueryHandler(projects, catalogue, new InMemoryWorkflowDefinitions());
         assertEquals("high", handler.handle(new FindProjectOutlineQuery(PAYMENTS)).getResponse().riskClass());
         assertTrue(handler.handle(new FindProjectOutlineQuery(ProjectKey.DEFAULT)).isSuccess());
         assertFalse(handler.handle(new FindProjectOutlineQuery(new ProjectKey("nothing"))).isSuccess());
@@ -121,7 +121,7 @@ class ProjectQueriesTest {
     }
 
     private ProjectOutline ofRepository(String repository) {
-        return new FindProjectOfRepositoryQueryHandler(projects, catalogue)
+        return new FindProjectOfRepositoryQueryHandler(projects, catalogue, new InMemoryWorkflowDefinitions())
                 .handle(new FindProjectOfRepositoryQuery(repository))
                 .getResponse();
     }

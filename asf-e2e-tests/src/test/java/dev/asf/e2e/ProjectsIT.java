@@ -122,7 +122,7 @@ class ProjectsIT {
 
         assertThat(get(requester, "/work-items?limit=100").toString()).doesNotContain(item, "payments");
         assertThat(get(requester, "/work-items?project=payments").path("items").isEmpty()).isTrue();
-        assertThat(get(requester, "/repositories").toString()).isEqualTo("[\"demo\"]");
+        assertThat(get(requester, "/repositories").toString()).isEqualTo("[\"demo\",\"notes\"]");
         assertThat(get(requester, "/projects").path("projects")).extracting(project -> project.path("key").asString())
                 .containsExactly("shop");
         assertThat(status(requester, "GET", "/projects/payments")).isEqualTo(404);

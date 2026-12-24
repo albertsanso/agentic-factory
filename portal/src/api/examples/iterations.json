@@ -1,0 +1,25 @@
+{
+  "iterations": [
+    {
+      "number": 14,
+      "goal": "Invoices are right and arrive on the same day",
+      "status": "PLANNED",
+      "requirements": 2,
+      "startedAt": null,
+      "endsAt": null,
+      "closedAt": null
+    },
+    {
+      "number": 13,
+      "goal": "",
+      "status": "CLOSED",
+      "requirements": 4,
+      "startedAt": "2026-12-01T10:00:00Z",
+      "endsAt": "2026-12-15T10:00:00Z",
+      "closedAt": "2026-12-16T10:00:00Z"
+    }
+  ],
+  "plannable": false,
+  "reason": null,
+  "usualCostUsd": 27.5
+}

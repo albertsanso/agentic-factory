@@ -60,6 +60,9 @@ class RequestTestsCommandHandlerTest {
                 handle("demo", ".", null).getResponse());
 
         projects.ofRepositories.put("demo", "mine");
+        // No reason is needed, also where intents need one.
+        projects.iterations = new dev.asf.projectworkflow.api.ProjectView.Iterations(
+                true, 2, java.math.BigDecimal.TEN, java.math.BigDecimal.TEN, 60, null);
         assertTrue(handle("demo", ".", null).isSuccess());
         assertEquals("mine", repository.created.getFirst().project());
         assertEquals("tests", repository.created.getFirst().workflow().name());

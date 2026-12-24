@@ -281,6 +281,70 @@ class RecoveryIT {
         }
     }
 
+    /** Killed while the work items are being stored and again right after that, it starts each slice once. */
+    @Test
+    void killsWhileAnIterationStartsGiveEverySliceOneWorkItem() throws Exception {
+        var before = sandboxes(Factory.containerCli());
+        try (var claude = new FakeClaude();
+                var factory = new Factory(
+                        claude.url(), repositories, DemoRepository::createIn, "test-key",
+                        Map.of(Service.CONTROL_PLANE, Map.of(
+                                "ASF_RUN_LEASE", "10s",
+                                "ASF_WORKFLOWS_DIR", Factory.shippedWorkflows().toString())))) {
+            try {
+                factory.start();
+                factory.api().post().uri("/projects").body(Planned.iteratingFreely("shop", List.of("demo")))
+                        .retrieve().toBodilessEntity();
+                var shop = new Planned(factory, "shop");
+                var versions = new LinkedHashMap<Integer, Integer>();
+                for (int i = 1; i <= 3; i++) {
+                    var story = new LinkedHashMap<>(Planned.story("Recovery intent " + i, "AC-1", "AC-2"));
+                    story.put("repository", "demo");
+                    var number = shop.write(story);
+                    shop.split(number, List.of(
+                            Planned.slice("S1", "Recovery intent one of " + number, List.of("AC-1")),
+                            Planned.slice("S2", "Recovery intent two of " + number, List.of("AC-2"))));
+                    versions.put(number, 1);
+                }
+                var iteration = shop.post(shop.owner, "/iterations", Map.of("goal", "All")).path("number").asInt();
+                shop.commit(iteration, versions);
+
+                var slices = """
+                        select requirement || ' ' || requirement_slice from work_management.work_item
+                        where requirement is not null order by 1""";
+                try (var connection = factory.database(); var statement = connection.createStatement()) {
+                    connection.setAutoCommit(false);
+                    // The iteration is active in its transaction by now, and its work items cannot be stored.
+                    statement.execute("lock table work_management.work_item in share mode");
+                    var start = CompletableFuture.runAsync(() -> shop.act(shop.owner, iteration, "start", Map.of()));
+                    await().atMost(Duration.ofSeconds(30)).until(() -> query(factory, """
+                            select relation::regclass::text from pg_locks
+                            where not granted and relation = 'work_management.work_item'::regclass"""),
+                            waiting -> !waiting.isEmpty());
+                    factory.kill(Service.CONTROL_PLANE);
+                    connection.rollback();
+                    assertThat(start).failsWithin(Duration.ofSeconds(30));
+                }
+                assertThat(query(factory, slices)).isEmpty();
+                factory.start(Service.CONTROL_PLANE);
+                assertThat(shop.iteration(iteration).path("status").asString()).isEqualTo("PLANNED");
+
+                shop.act(shop.owner, iteration, "start", Map.of());
+                factory.kill(Service.CONTROL_PLANE);
+                factory.start(Service.CONTROL_PLANE);
+                // Whoever did not hear the answer asks again.
+                shop.act(shop.owner, iteration, "start", Map.of());
+
+                await().atMost(Duration.ofSeconds(60)).until(() -> query(factory, """
+                        select distinct work_item_id::text from agent_execution.run where stage = 'specify'""").size() == 6);
+                assertThat(query(factory, slices)).containsExactly("1 S1", "1 S2", "2 S1", "2 S2", "3 S1", "3 S2");
+                assertThat(query(factory, "select id::text from agent_execution.run where stage = 'specify'")).hasSize(6);
+            } finally {
+                removeNewSandboxes(factory, before);
+            }
+        }
+    }
+
     @Test
     void aGateIsDecidedAfterARestartOfTheControlPlaneAndTheWorkGoesOnOnce() throws Exception {
         var before = sandboxes(Factory.containerCli());

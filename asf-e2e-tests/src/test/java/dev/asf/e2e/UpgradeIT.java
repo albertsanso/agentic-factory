@@ -139,6 +139,10 @@ class UpgradeIT {
         deleteTree(install.resolve("config/artifact-types/plan"));
         // Nor what projects need: a policy with risk classes, and the second template.
         Files.delete(install.resolve("config/workflows/standard-1.0.0.yaml"));
+        // Nor iterations, with the template that has approvers of a scope and the agent that proposes one.
+        Files.delete(install.resolve("config/workflows/standard-1.1.0.yaml"));
+        deleteTree(install.resolve("config/agents/iteration-planner"));
+        deleteTree(install.resolve("config/artifact-types/scope-proposal"));
         deleteTree(install.resolve("config/policies/1.1.0"));
         deleteTree(install.resolve("config/agents/analyst"));
         deleteTree(install.resolve("config/agents/tester/1.3.0"));
@@ -516,6 +520,71 @@ class UpgradeIT {
         assertThat(project(outsiderToken, added)).isEqualTo("404");
         // What was there before stays where it was.
         assertThat(project(outsiderToken, item)).isEqualTo("default");
+    }
+
+    @Test
+    @Order(11)
+    void aProjectFromBeforeHasContinuousFlowAndCanStartAnIterationWhenIterationsArrive() throws Exception {
+        claude.delayMillis = 3000;
+        // Follows simple@1.2.0, which the project chose.
+        var item = submit("In flight when iterations arrive");
+        await().atMost(Duration.ofSeconds(60)).until(() -> !callsFor("In flight when iterations arrive").isEmpty());
+
+        copy(ROOT.resolve("config/artifact-types/scope-proposal"), install.resolve("config/artifact-types/scope-proposal"));
+        copy(ROOT.resolve("config/agents/iteration-planner"), install.resolve("config/agents/iteration-planner"));
+        Files.copy(
+                ROOT.resolve("config/workflows/standard-1.1.0.yaml"),
+                install.resolve("config/workflows/standard-1.1.0.yaml"));
+        // As deploy/upgrade.sh does it: the workers finish their runs before the control plane is replaced.
+        compose("stop", "agent-worker");
+        compose("restart", "control-plane");
+        await().atMost(Duration.ofMinutes(3)).pollInterval(Duration.ofSeconds(2)).until(() -> ready("control-plane"));
+        claude.delayMillis = 0;
+        compose("start", "agent-worker");
+        awaitDone(item, Duration.ofMinutes(8));
+        assertThat(attempts(List.of(item))).hasSize(4).containsOnly("1");
+        assertThat(agentVersions(item)).noneMatch(agent -> agent.startsWith("iteration-planner"));
+
+        var project = api.get().uri("/projects/shop").retrieve().body(JsonNode.class);
+        assertThat(project.path("iterations").path("mode").asString()).isEqualTo("continuous");
+        assertThat(api.get().uri("/projects/shop/iterations").retrieve().body(JsonNode.class).path("reason").asString())
+                .contains("continuous flow");
+
+        api.put().uri("/projects/shop").body(Map.of(
+                        "revision", project.path("revision").asInt(),
+                        "name", "Shop",
+                        "riskClass", "low",
+                        "workflow", "simple@2.0.0",
+                        "repositories", List.of("demo"),
+                        "members", List.of("it-approver"),
+                        "approvers", Map.of("code-owner", List.of("it-approver"), "security", List.of("it-approver")),
+                        "iterations", Map.of(
+                                "mode", "timeboxed", "weeks", 1, "reviewHours", 10, "agentBudgetUsd", 100,
+                                "reviewMinutesPerWorkItem", 60, "costPerWorkItemUsd", 20)))
+                .retrieve().toBodilessEntity();
+        // The operator owns it, and so approves its specification.
+        var requirement = post("/projects/shop/requirements", Map.of(
+                        "level", "story", "title", "Greet in the first iteration", "repository", "demo",
+                        "criteria", List.of(Map.of("id", "AC-1", "text", "People are greeted"))))
+                .path("summary").path("number").asInt();
+        var planned = post("/projects/shop/iterations", Map.of("goal", "Greetings"));
+        var iteration = "/projects/shop/iterations/" + planned.path("number").asInt();
+        api.put().uri(iteration).body(Map.of(
+                        "revision", planned.path("revision").asInt(),
+                        "goal", "Greetings",
+                        "weeks", 1,
+                        "capacity", planned.path("capacity"),
+                        "commitments", List.of(Map.of("requirement", requirement, "version", 1))))
+                .retrieve().toBodilessEntity();
+        var started = post(iteration + "/start", Map.of());
+        assertThat(started.path("status").asString()).isEqualTo("ACTIVE");
+        assertThat(started.path("workflow").asString()).isEqualTo("simple@2.0.0");
+        awaitDone(started.path("work").get(0).path("id").asString(), Duration.ofMinutes(8));
+        assertThat(post(iteration + "/end", Map.of()).path("report").path("work")).hasSize(1);
+    }
+
+    private static JsonNode post(String path, Object body) {
+        return api.post().uri(path).body(body).retrieve().body(JsonNode.class);
     }
 
     private static List<String> setUp(Map<String, Object> project) {

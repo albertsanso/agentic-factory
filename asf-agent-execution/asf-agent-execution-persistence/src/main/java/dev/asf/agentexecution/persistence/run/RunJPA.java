@@ -1,6 +1,7 @@
 package dev.asf.agentexecution.persistence.run;
 
 import dev.asf.agentexecution.core.domain.model.FailureCause;
+import dev.asf.agentexecution.core.domain.model.RunPurpose;
 import dev.asf.agentexecution.core.domain.model.RunStatus;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -75,6 +76,11 @@ class RunJPA {
 
     @Column(name = "trial", nullable = false)
     boolean trial;
+
+    /** Null in rows that the previous release wrote: then {@code trial} says it. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "purpose")
+    RunPurpose purpose;
 
     @Column(name = "task")
     String task;

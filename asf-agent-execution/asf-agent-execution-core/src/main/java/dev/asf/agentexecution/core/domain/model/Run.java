@@ -2,6 +2,7 @@ package dev.asf.agentexecution.core.domain.model;
 
 import dev.asf.agentexecution.core.domain.event.AttemptEndedEvent;
 import dev.asf.agentexecution.core.domain.event.DefectsFoundEvent;
+import dev.asf.agentexecution.core.domain.event.ProposalEndedEvent;
 import dev.asf.agentexecution.core.domain.event.RunCompletedEvent;
 import dev.asf.agentexecution.core.domain.event.RunFailedEvent;
 import dev.asf.agentexecution.core.domain.event.RunStartedEvent;
@@ -31,7 +32,7 @@ public class Run extends Entity {
     private RunOutcome result;
     private final Instant queuedAt;
     private Instant claimedAt;
-    private boolean trial;
+    private RunPurpose purpose = RunPurpose.WORK;
 
     private Run(
             RunId id,
@@ -72,7 +73,17 @@ public class Run extends Entity {
      */
     public static Run createTrial(RunId id, RunTask task, AgentVersionNumber agentVersion) {
         var run = createNew(id, task, agentVersion);
-        run.trial = true;
+        run.purpose = RunPurpose.TRIAL;
+        return run;
+    }
+
+    /**
+     * A run that proposes the scope of an iteration: its task names the proposal in place of a work item. It ends with
+     * {@code ProposalEnded} in place of the events of a run.
+     */
+    public static Run createProposal(RunId id, RunTask task, AgentVersionNumber agentVersion) {
+        var run = createNew(id, task, agentVersion);
+        run.purpose = RunPurpose.PROPOSAL;
         return run;
     }
 
@@ -109,7 +120,7 @@ public class Run extends Entity {
                 queuedAt, claimedAt);
     }
 
-    /** As {@link #createExisting}, of a trial if {@code trial}. */
+    /** As {@link #createExisting}, for a purpose. */
     public static Run createExisting(
             RunId id,
             RunTask task,
@@ -122,11 +133,11 @@ public class Run extends Entity {
             RunOutcome result,
             Instant queuedAt,
             Instant claimedAt,
-            boolean trial) {
+            RunPurpose purpose) {
         var run = createExisting(
                 id, task, agentVersion, status, attempt, leaseUntil, tokenHash, workspaceOpened, result,
                 queuedAt, claimedAt);
-        run.trial = trial;
+        run.purpose = purpose;
         return run;
     }
 
@@ -231,7 +242,16 @@ public class Run extends Entity {
             case RunOutcome.DefectsFound _ -> RunStatus.DEFECTS_FOUND;
             case RunOutcome.Failed _ -> RunStatus.FAILED;
         };
-        if (trial) {
+        if (purpose == RunPurpose.PROPOSAL) {
+            publishEvent(ProposalEndedEvent.of(
+                    id,
+                    task.workItemId(),
+                    status.name(),
+                    result instanceof RunOutcome.Failed failed ? failed.reason() : null,
+                    attempt));
+            return;
+        }
+        if (purpose == RunPurpose.TRIAL) {
             publishEvent(TrialEndedEvent.of(
                     id,
                     task.workItemId(),
@@ -299,7 +319,11 @@ public class Run extends Entity {
 
     /** Whether this run is that of an evaluation, without a work item. */
     public boolean trial() {
-        return trial;
+        return purpose == RunPurpose.TRIAL;
+    }
+
+    public RunPurpose purpose() {
+        return purpose;
     }
 
     /** Null until the run ends, and if it was cancelled. */

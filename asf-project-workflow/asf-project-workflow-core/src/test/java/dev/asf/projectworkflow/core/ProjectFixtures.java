@@ -9,6 +9,7 @@ import dev.asf.platform.kernel.RiskTier;
 import dev.asf.platform.kernel.WorkflowRef;
 import dev.asf.projectworkflow.core.domain.model.Exit;
 import dev.asf.projectworkflow.core.domain.model.Gate;
+import dev.asf.projectworkflow.core.domain.model.IterationRules;
 import dev.asf.projectworkflow.core.domain.model.Person;
 import dev.asf.projectworkflow.core.domain.model.Project;
 import dev.asf.projectworkflow.core.domain.model.ProjectBudget;
@@ -186,10 +187,15 @@ public final class ProjectFixtures {
         public final WorkflowDefinition simple = simple("2.0.0", null);
         public final WorkflowDefinition covered = simple("3.0.0", 80);
 
+        /** As simple, for projects that must work in iterations, whose scope a product owner approves. */
+        public final WorkflowDefinition boxed = new WorkflowDefinition(
+                new WorkflowRef("boxed", "1.0.0"), simple.stages(), simple.result(), null,
+                new IterationRules(true, List.of("product-owner"), List.of("product-owner", "security")));
+
         /** The versions with a file; all of {@code published} have been published. */
         public List<DeclaredWorkflow> files = List.of(file(plain), file(simple));
 
-        public final List<WorkflowDefinition> published = new ArrayList<>(List.of(plain, simple, covered));
+        public final List<WorkflowDefinition> published = new ArrayList<>(List.of(plain, simple, covered, boxed));
 
         private static WorkflowDefinition simple(String version, Integer coverage) {
             return new WorkflowDefinition(
@@ -207,7 +213,7 @@ public final class ProjectFixtures {
             return new DeclaredWorkflow(
                     definition.ref() + ".yaml", definition.ref().name(), definition.ref().version(),
                     definition.stages(), definition.result().text(), null,
-                    new WorkflowDescription("Title of " + definition.ref(), "For tests."));
+                    new WorkflowDescription("Title of " + definition.ref(), "For tests."), definition.iterations());
         }
 
         public WorkflowCatalogue catalogue() {
@@ -258,6 +264,12 @@ public final class ProjectFixtures {
         }
     }
 
+    /** Two weeks, 60 hours of review and 800 dollars, of which a work item takes 180 minutes and 40 dollars. */
+    public static ProposedIterations timeboxed() {
+        return new ProposedIterations(
+                "timeboxed", 2, new BigDecimal(60), new BigDecimal(800), 180, new BigDecimal(40));
+    }
+
     /** What the checks accept for a new project in {@link Factory}: bob owns the code and dave approves for security. */
     public static Proposal proposal() {
         return new Proposal();
@@ -273,6 +285,7 @@ public final class ProjectFixtures {
         public Map<String, Integer> approvals = Map.of();
         public BigDecimal workItemBudget;
         public BigDecimal runBudget;
+        public ProposedIterations iterations;
 
         public Proposal with(java.util.function.Consumer<Proposal> change) {
             change.accept(this);
@@ -281,7 +294,8 @@ public final class ProjectFixtures {
 
         public ProposedProject build() {
             return new ProposedProject(
-                    name, riskClass, workflow, repositories, members, approvers, approvals, workItemBudget, runBudget);
+                    name, riskClass, workflow, repositories, members, approvers, approvals, workItemBudget, runBudget,
+                    iterations);
         }
     }
 }

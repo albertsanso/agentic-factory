@@ -72,6 +72,9 @@ class RequestReviewCommandHandlerTest {
         assertTrue(created.isEmpty());
 
         projects.ofRepositories.put("demo", "mine");
+        // No reason is needed, also where intents need one.
+        projects.iterations = new dev.asf.projectworkflow.api.ProjectView.Iterations(
+                true, 2, java.math.BigDecimal.TEN, java.math.BigDecimal.TEN, 60, null);
         assertTrue(handle().isSuccess());
         assertEquals("mine", created.getFirst().project());
     }

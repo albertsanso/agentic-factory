@@ -13,6 +13,8 @@ public record ProjectRefusal(Reason reason, String message, List<ProjectProblem>
         /** Somebody changed the project after it was read. */
         OUTDATED,
         UNKNOWN,
+        /** An iteration runs, and the change would switch the workflow or how the project iterates. */
+        ITERATING,
         /** The change weakens the project, and the person has not the approver role {@code security}. */
         NEEDS_SECURITY,
         /** The repositories cannot be asked for at the moment. */

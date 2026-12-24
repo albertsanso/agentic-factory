@@ -20,6 +20,7 @@ import dev.asf.workmanagement.core.application.findworkitem.FindWorkItemQuery;
 import dev.asf.workmanagement.core.application.requestchanges.RequestChangesCommand;
 import dev.asf.workmanagement.core.application.rework.ReworkCommand;
 import dev.asf.workmanagement.core.domain.model.Clarification;
+import dev.asf.workmanagement.core.domain.model.RequirementLink;
 import java.util.Optional;
 import org.albertsanso.commons.command.CommandBus;
 import org.albertsanso.commons.command.DomainCommand;
@@ -143,6 +144,14 @@ public class WorkItemApiAdapter implements WorkItemApi {
                 workItem.workflow(),
                 workItem.requester(),
                 workItem.delivering(),
-                workItem.inReview());
+                workItem.inReview(),
+                requirement(workItem.requirement()));
+    }
+
+    private static WorkItemView.Requirement requirement(RequirementLink link) {
+        return link == null
+                ? null
+                : new WorkItemView.Requirement(
+                        link.requirement(), link.version(), link.slice(), link.criteria(), link.iteration());
     }
 }

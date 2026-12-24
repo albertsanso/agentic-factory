@@ -6,6 +6,7 @@ Serves `WorkItemApi` and `TaskApi` to other contexts in the same process.
 
 - `WorkItemApiAdapter`: implements `WorkItemApi`
 - `TaskApiAdapter`: implements `TaskApi`
+- `IterationApiAdapter`: implements `IterationApi`
 
 ## Rules
 

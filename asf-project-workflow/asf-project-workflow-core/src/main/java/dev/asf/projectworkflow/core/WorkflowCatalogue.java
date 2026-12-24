@@ -136,7 +136,8 @@ public class WorkflowCatalogue {
         WorkflowDefinition definition;
         try {
             definition = new WorkflowDefinition(
-                    new WorkflowRef(declared.name(), declared.version()), declared.stages(), result, declared.feedbackTo());
+                    new WorkflowRef(declared.name(), declared.version()), declared.stages(), result, declared.feedbackTo(),
+                    declared.iterations());
         } catch (IllegalArgumentException e) {
             throw new InvalidWorkflowException(declared.file() + ": " + e.getMessage(), e);
         }

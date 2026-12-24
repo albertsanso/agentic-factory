@@ -871,6 +871,29 @@ class FirstSliceTest {
                 Map.entry("POST /projects", operators),
                 Map.entry("PUT /projects/{key}", operators),
                 Map.entry("POST /project-checks", operators),
+                Map.entry("GET /projects/{key}/requirements", readers),
+                Map.entry("GET /projects/{key}/requirements/{number}", readers),
+                Map.entry("POST /projects/{key}/requirements", users),
+                Map.entry("PATCH /projects/{key}/requirements/{number}", users),
+                Map.entry("POST /projects/{key}/requirements/{number}/versions", users),
+                Map.entry("PUT /projects/{key}/requirements/{number}/versions/{version}/split", users),
+                Map.entry("POST /projects/{key}/requirements/{number}/start", users),
+                Map.entry("GET /projects/{key}/iterations", readers),
+                Map.entry("GET /projects/{key}/iterations/{number}", readers),
+                Map.entry("POST /projects/{key}/iterations", users),
+                Map.entry("PUT /projects/{key}/iterations/{number}", users),
+                Map.entry("POST /projects/{key}/iterations/{number}/submit", users),
+                Map.entry("POST /projects/{key}/iterations/{number}/approve", users),
+                Map.entry("POST /projects/{key}/iterations/{number}/refuse", users),
+                Map.entry("POST /projects/{key}/iterations/{number}/start", users),
+                Map.entry("POST /projects/{key}/iterations/{number}/end", users),
+                Map.entry("POST /projects/{key}/iterations/{number}/close", users),
+                Map.entry("POST /projects/{key}/iterations/{number}/impact", users),
+                Map.entry("POST /projects/{key}/iterations/{number}/changes", users),
+                Map.entry("POST /projects/{key}/iterations/{number}/changes/{id}/approve", users),
+                Map.entry("POST /projects/{key}/iterations/{number}/changes/{id}/refuse", users),
+                Map.entry("POST /projects/{key}/iterations/{number}/proposals", users),
+                Map.entry("GET /scope-approvals", readers),
                 Map.entry("GET /workflow-templates", readers),
                 Map.entry("GET /people", operators),
                 Map.entry("GET /project-drafts/{key}", operators),
@@ -968,7 +991,8 @@ class FirstSliceTest {
                             .formatted(gate.path("change").asString()));
             ALLOWED.forEach((operation, callers) -> {
                 var path = operation.substring(operation.indexOf(' ') + 1);
-                if (!callers.contains("requester") || !path.contains("{id}")) {
+                // Below a project, everything is like in an unknown one, whatever its ID: PlanningSliceTest and the test after this.
+                if (!callers.contains("requester") || !path.contains("{id}") || path.contains("{key}")) {
                     return;
                 }
                 var method = HttpMethod.valueOf(operation.substring(0, operation.indexOf(' ')));
@@ -1141,6 +1165,135 @@ class FirstSliceTest {
         }
     }
 
+    private static final Map<String, Object> STORY = Map.of(
+            "level", "story", "title", "SECRET story", "repository", "demo",
+            "criteria", List.of(Map.of("id", "AC-1", "text", "It works")));
+
+    private Reply requirement(String token, String key, Map<String, Object> changes) {
+        var body = new java.util.HashMap<>(STORY);
+        body.putAll(changes);
+        return reply(asUser(token).post().uri("/projects/{key}/requirements", key).body(body));
+    }
+
+    @Test
+    void everythingBelowAProjectAnswersOutsidersAsForAnUnknownOne() {
+        try {
+            assertThat(setUp(opsToken, project("shop", Map.of())).status()).isEqualTo(201);
+            assertThat(requirement(requesterToken, "shop", Map.of()).status()).isEqualTo(201);
+            jdbc.sql("""
+                            insert into work_management.iteration
+                                (project, number, goal, weeks, review_hours, agent_budget_usd, review_minutes,
+                                 cost_per_work_item_usd, status, revision)
+                            values ('shop', 1, 'SECRET goal', 2, 60, 800, 180, 40, 'PLANNED', 1)""").update();
+            var outsider = asUser(githubOwnerToken);
+            var bodies = List.of("{}", """
+                    {"level":"story","title":"T","criteria":[],"revision":1,"basedOn":1,"version":1,"priority":1,
+                     "slices":[{"id":"S1","title":"T","criteria":["AC-1"]}],"weeks":2,"role":"product-owner","digest":"d",
+                     "comment":"No","goal":"G","requirement":1,"capacity":{"reviewHours":1,"agentBudgetUsd":1,"costPerWorkItemUsd":1,
+                     "reviewMinutesPerWorkItem":1}}""");
+            var checked = new java.util.ArrayList<String>();
+            ALLOWED.forEach((operation, callers) -> {
+                var path = operation.substring(operation.indexOf(' ') + 1);
+                if (!path.startsWith("/projects/{key}/") || !callers.contains("requester")) {
+                    return;
+                }
+                checked.add(operation);
+                var method = HttpMethod.valueOf(operation.substring(0, operation.indexOf(' ')));
+                for (var body : method.equals(HttpMethod.GET) ? List.of("") : bodies) {
+                    var replies = java.util.stream.Stream.of("shop", "nope").map(key -> {
+                        var request = outsider.method(method)
+                                .uri(path.replace("{key}", key).replaceAll("\\{[a-zA-Z]+}", "1"));
+                        if (!body.isEmpty()) {
+                            request.contentType(MediaType.APPLICATION_JSON).body(body);
+                        }
+                        var answer = reply(request);
+                        return new Reply(answer.status(), answer.body().replace(key, "KEY"));
+                    }).toList();
+                    assertThat(replies.getFirst()).as(operation + " " + body).isEqualTo(replies.getLast());
+                    assertThat(replies.getFirst().status()).as(operation + " " + body).isIn(400, 404);
+                    assertThat(replies.getFirst().body()).as(operation).doesNotContain("SECRET");
+                }
+                if (method.equals(HttpMethod.GET)) {
+                    for (var token : List.of(requesterToken, opsToken, auditorToken)) {
+                        assertThat(reply(asUser(token).get().uri(
+                                        path.replace("{key}", "shop").replaceAll("\\{[a-zA-Z]+}", "1"))).status())
+                                .as(operation)
+                                .isEqualTo(200);
+                    }
+                }
+            });
+            assertThat(checked).hasSizeGreaterThan(5);
+        } finally {
+            removeProjects();
+        }
+    }
+
+    @Test
+    void peopleWriteAndPrioritiseRequirementsAndEachRefusalSaysWhy() {
+        try {
+            assertThat(setUp(opsToken, project("backlog", Map.of())).status()).isEqualTo(201);
+            assertThat(json.readTree(reply(asUser(requesterToken).get().uri("/projects/default/requirements")).body())
+                            .path("reason").asString())
+                    .contains("set up a project");
+            refused(requirement(requesterToken, "default", Map.of()), 409, "an operator must set up a project first");
+            refused(requirement(auditorToken, "backlog", Map.of()), 403, "");
+            refused(requirement(requesterToken, "backlog", Map.of("level", "task")), 400, "epic, feature or story");
+            refused(requirement(requesterToken, "backlog", Map.of("title", " ")), 400, "a title of one line");
+            refused(requirement(requesterToken, "backlog", Map.of("repository", "pr")), 400, "no repository of this");
+            refused(requirement(requesterToken, "backlog", Map.of("dependsOn", List.of(9))), 400, "no requirement 9");
+            refused(requirement(requesterToken, "backlog", Map.of("level", "epic")), 400, "An epic has no repository");
+            refused(requirement(requesterToken, "backlog", Map.of("parent", 9)), 400, "9 is no epic");
+            // Who sees nothing of the project, who only reads, and nobody at all.
+            for (var owner : List.of("gh-owner", "auditor", "nobody")) {
+                refused(requirement(requesterToken, "backlog", Map.of("owner", owner)), 400, "cannot submit intents");
+            }
+
+            for (int i = 1; i <= 3; i++) {
+                var created = requirement(requesterToken, "backlog", Map.of());
+                assertThat(created.status()).as(created.body()).isEqualTo(201);
+                assertThat(json.readTree(created.body()).path("summary").path("number").asInt()).isEqualTo(i);
+            }
+            assertThat(json.readTree(requirement(opsToken, "backlog", Map.of("owner", "owner", "priority", 2)).body())
+                            .path("summary").path("owner").asString())
+                    .isEqualTo("owner");
+            var one = asUser(requesterToken);
+            var third = "/projects/backlog/requirements/3";
+            refused(reply(one.patch().uri(third).body(Map.of("priority", 1))), 400, "revision is required");
+            refused(reply(one.patch().uri(third).body(Map.of("revision", 1, "priority", "high"))), 400, "is a number");
+            assertThat(reply(one.patch().uri(third).body(Map.of("revision", 1, "priority", 1))).status()).isEqualTo(200);
+            refused(reply(one.patch().uri(third).body(Map.of("revision", 1, "priority", 4))), 409, "Read it again");
+            var backlog = json.readTree(reply(one.get().uri("/projects/backlog/requirements")).body());
+            assertThat(backlog.path("requirements")).extracting(r -> r.path("number").asInt()).containsExactly(3, 4, 1, 2);
+            assertThat(backlog.path("writable").asBoolean()).isTrue();
+            // A priority that is null is taken away; one that is left out stays.
+            var none = new java.util.HashMap<String, Object>(Map.of("revision", 2));
+            none.put("priority", null);
+            assertThat(json.readTree(reply(one.patch().uri(third).body(none)).body()).path("summary").path("priority").isNull())
+                    .isTrue();
+            assertThat(json.readTree(reply(asUser(auditorToken).get().uri("/projects/backlog/requirements")).body())
+                            .path("writable").asBoolean())
+                    .isFalse();
+
+            refused(reply(one.get().uri("/projects/backlog/requirements/9")), 404, "no requirement 9");
+            refused(reply(one.post().uri(third + "/versions").body(STORY)), 400, "basedOn is required");
+            var next = new java.util.HashMap<>(STORY);
+            next.put("basedOn", 1);
+            next.put("title", "Another");
+            assertThat(reply(one.post().uri(third + "/versions").body(next)).status()).isEqualTo(200);
+            refused(reply(one.post().uri(third + "/versions").body(next)), 409, "Version 2 is the latest");
+            var leftOut = reply(one.put().uri(third + "/versions/2/split").body(Map.of("revision", 4, "slices", List.of(
+                    Map.of("id", "S1", "title", "T", "criteria", List.of("AC-7"))))));
+            refused(leftOut, 400, "unknown criterion AC-7");
+            assertThat(json.readTree(leftOut.body()).path("subject").asString()).isEqualTo("AC-7");
+            // The workflow of this project writes no specification.
+            refused(reply(one.post().uri(third + "/start").body(Map.of("version", 2))), 409, "no stage that writes");
+            assertThat(json.readTree(reply(one.get().uri(third)).body()).path("obstacle").asString())
+                    .contains("no stage that writes a specification");
+        } finally {
+            removeProjects();
+        }
+    }
+
     @Test
     void aChangeNamesTheRevisionAndWeakensOnlyWithTheRoleSecurity() {
         try {
@@ -1170,6 +1323,42 @@ class FirstSliceTest {
             assertThat(json.readTree(entries.get(1).get("detail").toString()))
                     .isEqualTo(json.readTree("""
                             {"project":"shop","name.from":"Shop","name.to":"Shop and cart"}"""));
+        } finally {
+            removeProjects();
+        }
+    }
+
+    @Test
+    void aClientThatKnowsNoIterationsKeepsThemAndTheirWorkNeedsAReasonOnlyWhereTheyAreRequired() {
+        try {
+            var timeboxed = Map.of("mode", "timeboxed", "weeks", 2, "reviewHours", 60, "agentBudgetUsd", 800,
+                    "reviewMinutesPerWorkItem", 180, "costPerWorkItemUsd", 40);
+            // The workflows of this test write no specification.
+            var refused = setUp(opsToken, project("shop", Map.of("iterations", timeboxed)));
+            refused(refused, 400, "no stage that writes a specification");
+            assertThat(json.readTree(refused.body()).path("problems").get(0).path("step").asString())
+                    .isEqualTo("iterations");
+
+            var created = setUp(opsToken, project("shop", Map.of("iterations", Map.of("mode", "continuous"))));
+            assertThat(created.status()).as(created.body()).isEqualTo(201);
+            assertThat(json.readTree(created.body()).path("iterations").path("mode").asString()).isEqualTo("continuous");
+            jdbc.sql("""
+                            update project_workflow.project
+                            set iteration_weeks = 2, iteration_review_hours = 60, iteration_agent_budget_usd = 800,
+                                review_minutes_per_work_item = 180""").update();
+            // Only the workflow is in the way now; what the project has is kept, and not replaced by nothing.
+            refused(change(opsToken, "shop", project("shop", Map.of("revision", 1, "name", "Cart"))), 400,
+                    "no stage that writes a specification");
+            assertThat(json.readTree(reply(asUser(opsToken).get().uri("/projects/shop")).body()).path("iterations").toString())
+                    .isEqualTo("{\"mode\":\"timeboxed\",\"weeks\":2,\"reviewHours\":60,\"agentBudgetUsd\":800,"
+                            + "\"reviewMinutesPerWorkItem\":180,\"costPerWorkItemUsd\":null}");
+            assertThat(change(opsToken, "shop", project("shop", Map.of(
+                                    "revision", 1, "iterations", Map.of("mode", "continuous")))).status())
+                    .isEqualTo(200);
+
+            var urgent = reply(http.post().uri("/intents").body(new IntentRequest("demo", "Do it", "It is down")));
+            assertThat(json.readTree(urgent.body()).path("urgentReason").asString()).isEqualTo("It is down");
+            act(UUID.fromString(json.readTree(urgent.body()).path("id").asString()), "cancel");
         } finally {
             removeProjects();
         }

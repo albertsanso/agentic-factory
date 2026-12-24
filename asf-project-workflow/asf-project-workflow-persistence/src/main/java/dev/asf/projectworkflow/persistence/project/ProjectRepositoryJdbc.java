@@ -8,6 +8,7 @@ import dev.asf.projectworkflow.api.ProjectSetUp;
 import dev.asf.projectworkflow.api.ProjectSettingChange;
 import dev.asf.projectworkflow.core.domain.event.ProjectChangedEvent;
 import dev.asf.projectworkflow.core.domain.event.ProjectSetUpEvent;
+import dev.asf.projectworkflow.core.domain.model.IterationSettings;
 import dev.asf.projectworkflow.core.domain.model.Project;
 import dev.asf.projectworkflow.core.domain.model.ProjectBudget;
 import dev.asf.projectworkflow.core.domain.model.ProjectChange;
@@ -22,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -33,7 +35,9 @@ import org.springframework.transaction.interceptor.TransactionAspectSupport;
 public class ProjectRepositoryJdbc implements ProjectRepository {
 
     private static final String PROJECTS = """
-            select key, name, risk_class, workflow_name, workflow_version, work_item_usd, run_usd, revision
+            select key, name, risk_class, workflow_name, workflow_version, work_item_usd, run_usd, revision,
+                   iteration_weeks, iteration_review_hours, iteration_agent_budget_usd, review_minutes_per_work_item,
+                   cost_per_work_item_usd
             from project_workflow.project
             """;
 
@@ -51,8 +55,10 @@ public class ProjectRepositoryJdbc implements ProjectRepository {
         var settings = project.settings();
         var added = jdbc.sql("""
                         insert into project_workflow.project
-                            (key, name, risk_class, workflow_name, workflow_version, work_item_usd, run_usd, revision)
-                        values (?, ?, ?, ?, ?, ?, ?, 1)
+                            (key, name, risk_class, workflow_name, workflow_version, work_item_usd, run_usd, revision,
+                             iteration_weeks, iteration_review_hours, iteration_agent_budget_usd,
+                             review_minutes_per_work_item, cost_per_work_item_usd)
+                        values (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)
                         on conflict (key) do nothing""")
                 .params(
                         project.key().value(),
@@ -61,7 +67,12 @@ public class ProjectRepositoryJdbc implements ProjectRepository {
                         settings.workflow().name(),
                         settings.workflow().version(),
                         settings.budget().workItemUsd(),
-                        settings.budget().runUsd())
+                        settings.budget().runUsd(),
+                        of(settings, IterationSettings::weeks),
+                        of(settings, IterationSettings::reviewHours),
+                        of(settings, IterationSettings::agentBudgetUsd),
+                        of(settings, IterationSettings::reviewMinutesPerWorkItem),
+                        of(settings, IterationSettings::costPerWorkItemUsd))
                 .update();
         if (added == 0) {
             return Saved.KEY_TAKEN;
@@ -81,7 +92,9 @@ public class ProjectRepositoryJdbc implements ProjectRepository {
         var changed = jdbc.sql("""
                         update project_workflow.project
                         set name = ?, risk_class = ?, workflow_name = ?, workflow_version = ?,
-                            work_item_usd = ?, run_usd = ?, revision = revision + 1
+                            work_item_usd = ?, run_usd = ?, iteration_weeks = ?, iteration_review_hours = ?,
+                            iteration_agent_budget_usd = ?, review_minutes_per_work_item = ?,
+                            cost_per_work_item_usd = ?, revision = revision + 1
                         where key = ? and revision = ?""")
                 .params(
                         settings.name(),
@@ -90,6 +103,11 @@ public class ProjectRepositoryJdbc implements ProjectRepository {
                         settings.workflow().version(),
                         settings.budget().workItemUsd(),
                         settings.budget().runUsd(),
+                        of(settings, IterationSettings::weeks),
+                        of(settings, IterationSettings::reviewHours),
+                        of(settings, IterationSettings::agentBudgetUsd),
+                        of(settings, IterationSettings::reviewMinutesPerWorkItem),
+                        of(settings, IterationSettings::costPerWorkItemUsd),
                         project.key().value(),
                         project.revision())
                 .update();
@@ -102,6 +120,11 @@ public class ProjectRepositoryJdbc implements ProjectRepository {
                     .update();
         }
         return storeParts(project);
+    }
+
+    /** Null in continuous flow. */
+    private static Object of(ProjectSettings settings, Function<IterationSettings, Object> value) {
+        return settings.iterations() == null ? null : value.apply(settings.iterations());
     }
 
     private Saved storeParts(Project project) {
@@ -207,7 +230,15 @@ public class ProjectRepositoryJdbc implements ProjectRepository {
                         names("user_name", "project_member", key),
                         approvers,
                         approvals,
-                        new ProjectBudget(row.getBigDecimal("work_item_usd"), row.getBigDecimal("run_usd"))),
+                        new ProjectBudget(row.getBigDecimal("work_item_usd"), row.getBigDecimal("run_usd")),
+                        row.getObject("iteration_weeks") == null
+                                ? null
+                                : new IterationSettings(
+                                        row.getInt("iteration_weeks"),
+                                        row.getBigDecimal("iteration_review_hours"),
+                                        row.getBigDecimal("iteration_agent_budget_usd"),
+                                        row.getInt("review_minutes_per_work_item"),
+                                        row.getBigDecimal("cost_per_work_item_usd"))),
                 row.getInt("revision"));
     }
 

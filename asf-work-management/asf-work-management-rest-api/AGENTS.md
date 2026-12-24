@@ -10,13 +10,14 @@ Public HTTP entry point of the factory.
 - `GET /work-items/{id}` also answers requester, time, kind, rework rounds, clarifications, `actions` and `stages`
 - `POST /test-generations` (`repository`, `path`, optional `notes`; 202; 400, 409 or 503 with the reason)
 - `POST /pull-request-reviews` (202; 400, 409 or 503 with the reason), and `pullRequest` of a work item that reviews one
+- `RequirementController`: everything below `/projects/{key}/requirements`; `IterationController`: everything below `/projects/{key}/iterations`, and `GET /scope-approvals`; `PlanningAnswers`: from a refusal to 400, 404, 409 or 503 with `subject`
 
 ## Rules
 
 - Reaches the domain only by pushing commands and queries.
 - `repository` is a name from the configuration of the execution service, never a URL. An unknown one answers 400, and 503 when the names cannot be asked for.
 - The requester of an intent is the authenticated caller, taken from `java.security.Principal`; `requester` in a body is ignored. The control plane decides who may call what, so this module has no Spring Security, and a new endpoint needs a rule there.
-- What is below `/work-items/{id}` needs no check of the project here: `ProjectSeparation` of the control plane covers it. A new path that shows or changes work and is not below it must filter by itself, and `SeparationTest` fails until somebody says so.
+- What is below `/work-items/{id}` needs no check of the project here: `ProjectSeparation` of the control plane covers it. A new path that shows or changes work and is not below it must filter by itself, and `SeparationTest` fails until somebody says so. It covers what is below `/projects/{key}/` too.
 - `GET /work-items/{id}/changes` lives in `asf-agent-execution-rest-api`.
 
 - A changed answer needs its example in `portal/src/api/examples` changed too (`PortalExamplesTest`).

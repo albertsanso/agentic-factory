@@ -12,9 +12,10 @@ import { PageHeader } from '../shell/Page';
 
 export function Approvals() {
   const gates = useQuery(queries.openGates);
+  const scopes = useQuery(queries.scopeApprovals);
   return (
     <>
-      <PageHeader title="Approvals" above="Specifications and changes that wait for your decision, the oldest first" />
+      <PageHeader title="Approvals" above="Specifications, changes and the scopes of iterations that wait for your decision, the oldest first" />
       <Card title="Waiting for you">
         <Loaded query={gates}>
           {(open) =>
@@ -48,6 +49,37 @@ export function Approvals() {
           }
         </Loaded>
       </Card>
+      {(scopes.data === undefined || scopes.data.length > 0) && (
+        <Card title="Scopes of iterations">
+          <Loaded query={scopes}>
+            {(open) => (
+              <ul className={ui.list}>
+                {open.map((scope) => (
+                  <li key={`${scope.project}/${String(scope.iteration)}/${String(scope.change)}`} className={ui.row}>
+                    <span>
+                      <Link to={`/projects/${scope.project}/iterations/${String(scope.iteration)}`}>
+                        <strong>
+                          {scope.change === null
+                            ? `Scope of iteration ${String(scope.iteration)}`
+                            : `Change ${String(scope.change)} of iteration ${String(scope.iteration)}`}
+                        </strong>
+                      </Link>
+                      <br />
+                      <span className={ui.muted}>
+                        {projectName(scope.project)} · <Untrusted text={firstLine(scope.goal)} /> · by {scope.submittedBy} ·
+                        needs {scope.roles.join(' or ')}
+                      </span>
+                    </span>
+                    <span className={ui.muted}>
+                      waiting for <Elapsed since={scope.waitingSince} />
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Loaded>
+        </Card>
+      )}
     </>
   );
 }

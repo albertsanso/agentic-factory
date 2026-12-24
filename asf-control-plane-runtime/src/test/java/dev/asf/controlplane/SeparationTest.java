@@ -21,6 +21,7 @@ class SeparationTest {
             "GET /repositories", "leaves out those of other projects",
             "GET /work-items", "leaves out those of other projects",
             "GET /gates", "leaves out those of other projects",
+            "GET /scope-approvals", "leaves out those of other projects",
             "GET /session", "is about the caller",
             "GET /agents", "agents serve all projects and name none");
 
@@ -55,6 +56,14 @@ class SeparationTest {
     }
 
     @Test
+    void theProjectItselfNeedsAReasonAndWhatIsBelowItNeedsNone() {
+        assertThat(uncovered(Map.of(
+                        "DELETE /projects/{key}", Set.of("requester"),
+                        "GET /projects/{key}/requirements", Set.of("requester"))))
+                .containsExactly("DELETE /projects/{key}");
+    }
+
+    @Test
     void nothingIsExcusedThatDoesNotExist() {
         assertThat(FirstSliceTest.ALLOWED.keySet()).containsAll(SEPARATE_OTHERWISE.keySet()).containsAll(POLICY.keySet())
                 .containsAll(PROJECTS.keySet());
@@ -67,6 +76,7 @@ class SeparationTest {
             if (callers.contains("requester")
                     && !below(ProjectSeparation.WORK_ITEMS, path)
                     && !below(ProjectSeparation.GATES, path)
+                    && !path.startsWith(ProjectSeparation.PROJECTS + "/")
                     && !SEPARATE_OTHERWISE.containsKey(operation)
                     && !POLICY.containsKey(operation)
                     && !PROJECTS.containsKey(operation)) {

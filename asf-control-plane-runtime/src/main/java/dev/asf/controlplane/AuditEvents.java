@@ -9,6 +9,7 @@ import dev.asf.workmanagement.api.TasksFinished;
 import dev.asf.agentexecution.api.AgentVersionReleased;
 import dev.asf.agentexecution.api.DefectsFound;
 import dev.asf.agentexecution.api.ModelUsageRecorded;
+import dev.asf.agentexecution.api.ProposalEnded;
 import dev.asf.agentexecution.api.RunCompleted;
 import dev.asf.agentexecution.api.RunFailed;
 import dev.asf.agentexecution.api.RunStarted;
@@ -42,6 +43,16 @@ import dev.asf.quality.api.StageVerified;
 import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.workmanagement.api.DeliveryRequested;
 import dev.asf.workmanagement.api.IntentReceived;
+import dev.asf.workmanagement.api.IterationClosed;
+import dev.asf.workmanagement.api.IterationEnded;
+import dev.asf.workmanagement.api.IterationPlanned;
+import dev.asf.workmanagement.api.IterationStarted;
+import dev.asf.workmanagement.api.ScopeDecided;
+import dev.asf.workmanagement.api.ScopeSubmitted;
+import dev.asf.workmanagement.api.RequirementArranged;
+import dev.asf.workmanagement.api.RequirementSplit;
+import dev.asf.workmanagement.api.RequirementStarted;
+import dev.asf.workmanagement.api.RequirementWritten;
 import dev.asf.workmanagement.api.ReviewRequested;
 import dev.asf.workmanagement.api.ReworkRoundStarted;
 import dev.asf.workmanagement.api.StageRequested;
@@ -124,6 +135,9 @@ final class AuditEvents {
         map(TrialEnded.class, e -> entry(
                 e, e.trialId(), e.runId(), null, null,
                 "outcome", e.outcome(), "cause", e.cause(), "attempts", e.attempts()));
+        // Nor has a proposal. Why it failed is what an agent or a check wrote, so it stays out.
+        map(ProposalEnded.class, e -> entry(
+                e, e.proposalId(), e.runId(), null, null, "outcome", e.outcome(), "attempts", e.attempts()));
         map(ModelUsageRecorded.class, e -> entry(
                 e, e.workItemId(), e.runId(), null, null,
                 "callId", e.callId(), "stage", e.stage(), "agentRole", e.agentRole(),
@@ -162,6 +176,45 @@ final class AuditEvents {
                 e, null, null, e.actor(), ActorSource.API, settings(e.project(), e.changes())));
         map(ProjectChanged.class, e -> entry(
                 e, null, null, e.actor(), ActorSource.API, settings(e.project(), e.changes())));
+        // Requirements: numbers, versions and names, and nothing of what people wrote in them.
+        map(RequirementWritten.class, e -> entry(
+                e, null, null, e.actor(), ActorSource.API,
+                "project", e.project(), "requirement", e.number(), "version", e.version()));
+        map(RequirementArranged.class, e -> entry(
+                e, null, null, e.actor(), ActorSource.API,
+                "project", e.project(), "requirement", e.number(),
+                "priority.from", e.priorityFrom(), "priority.to", e.priorityTo(),
+                "owner.from", e.ownerFrom(), "owner.to", e.ownerTo(),
+                "parent.from", e.parentFrom(), "parent.to", e.parentTo()));
+        map(RequirementSplit.class, e -> entry(
+                e, null, null, e.actor(), e.actor() == null ? null : ActorSource.API,
+                "project", e.project(), "requirement", e.number(), "version", e.version(), "workItems", e.slices()));
+        map(RequirementStarted.class, e -> entry(
+                e, null, null, e.actor(), ActorSource.API,
+                "project", e.project(), "requirement", e.number(), "version", e.version()));
+        // Iterations: numbers, digests, roles and names. Goals and comments stay out.
+        map(IterationPlanned.class, e -> entry(
+                e, null, null, e.actor(), e.actor() == null ? null : ActorSource.API,
+                "project", e.project(), "iteration", e.iteration()));
+        map(ScopeSubmitted.class, e -> entry(
+                e, null, null, e.actor(), ActorSource.API,
+                "project", e.project(), "iteration", e.iteration(), "change", e.change(), "digest", e.digest()));
+        map(ScopeDecided.class, e -> entry(
+                e, null, null, e.actor(), ActorSource.API,
+                "project", e.project(), "iteration", e.iteration(), "change", e.change(),
+                "approved", e.approved(), "role", e.role(), "digest", e.digest()));
+        map(IterationStarted.class, e -> entry(
+                e, null, null, e.actor(), ActorSource.API,
+                "project", e.project(), "iteration", e.iteration(), "requirements", e.requirements(),
+                "endsAt", e.endsAt()));
+        // Without a name, its time was over.
+        map(IterationEnded.class, e -> entry(
+                e, null, null, e.actor(), e.actor() == null ? null : ActorSource.API,
+                "project", e.project(), "iteration", e.iteration()));
+        map(IterationClosed.class, e -> entry(
+                e, null, null, e.actor(), ActorSource.API,
+                "project", e.project(), "iteration", e.iteration(),
+                "carriedOver", e.carriedOver(), "returned", e.returned()));
         map(BudgetChanged.class, e -> entry(
                 e, e.workItemId(), null, e.actor(), ActorSource.API,
                 "workItemBudgetUsd", e.workItemBudgetUsd(), "runBudgetUsd", e.runBudgetUsd()));

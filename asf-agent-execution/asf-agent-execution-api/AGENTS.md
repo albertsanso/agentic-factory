@@ -6,6 +6,7 @@ Contract of runs, one interface per kind of caller.
 
 - `RunApi`: for the orchestrator, change delivery and quality (`requestTrial`: a run without a work item, with a given version and starting commit; request a run, cancel the runs of a work item, `importChange`: make a branch the starting point of later runs, read the newest changes). A `CodeChange` holds its patch as a `Patch`, and its digest is over those bytes
 - `RunApi.requestMerge` with the events `TaskMerged`, `TaskMergeConflict` (with the files) and `TaskMergeFailed`: brings the change of a run of a task into that of the work item; one merge of a work item at a time. `AgentTask.task` and `merge`: the task that a run works on, and the merge whose conflict it resolves
+- `RunApi.requestProposal` with `ProposalEnded`: a run that proposes the scope of an iteration, without a work item, a repository or a sandbox; `StageResults.scopeProposal` with `ScopeProposal`: what it answered
 - `StageResults.plan` with `Plan`: the latest plan, with the commit that it was made on
 - `RunAccess.startingMerge` with `CodeMerge`: what the sandbox of a run that resolves a conflict merges; the grant only says that there is something (`ChangeReference.merge`)
 - `RunQueue`: for agent workers (claim, renew, finish)

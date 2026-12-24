@@ -34,6 +34,9 @@ public final class ArtifactNames {
     /** How a planning agent split the work into tasks. No report either: a later run gets its task with its instructions. */
     public static final String PLAN = "plan";
 
+    /** What an agent proposes for the scope of an iteration. No work item has one. */
+    public static final String SCOPE_PROPOSAL = "scope-proposal";
+
     /**
      * The change of a run that worked on one task. It becomes part of a {@code change-set}, which is what everybody else
      * reads, only when it is merged.

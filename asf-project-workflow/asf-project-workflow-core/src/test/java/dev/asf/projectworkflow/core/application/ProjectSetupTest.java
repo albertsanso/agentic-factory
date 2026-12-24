@@ -1,7 +1,15 @@
 package dev.asf.projectworkflow.core.application;
 
+import dev.asf.projectworkflow.core.ProposedIterations;
+import dev.asf.projectworkflow.core.ProjectFixtures;
+import org.albertsanso.commons.command.DomainCommandResponse;
+import java.util.Optional;
+import java.time.Instant;
+import java.math.BigDecimal;
+import dev.asf.workmanagement.api.IterationApi;
 import static dev.asf.projectworkflow.core.ProjectFixtures.PAYMENTS;
 import static dev.asf.projectworkflow.core.ProjectFixtures.proposal;
+import static dev.asf.projectworkflow.core.ProjectFixtures.timeboxed;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -117,7 +125,7 @@ class ProjectSetupTest {
         assertEquals("First", factory.projects.find(PAYMENTS).orElseThrow().settings().name());
         for (var key : List.of("nothing", "default", "No Key")) {
             assertEquals(Reason.UNKNOWN, refusal(new ChangeProjectCommandHandler(
-                            factory.projects, factory.checks(), factory.people)
+                            factory.projects, factory.checks(), factory.people, _ -> Optional.ofNullable(running))
                     .handle(new ChangeProjectCommand(key, 1, proposal().build(), "olga"))).reason());
         }
     }
@@ -246,11 +254,54 @@ class ProjectSetupTest {
 
     /** Null if it was changed. */
     private ProjectRefusal change(int revision, String actor, Consumer<Proposal> change) {
-        return refusal(new ChangeProjectCommandHandler(factory.projects, factory.checks(), factory.people)
+        return refusal(new ChangeProjectCommandHandler(factory.projects, factory.checks(), factory.people, _ -> Optional.ofNullable(running))
                 .handle(new ChangeProjectCommand("payments", revision, proposal().with(change).build(), actor)));
     }
 
     private static ProjectRefusal refusal(org.albertsanso.commons.command.DomainCommandResponse response) {
         return response.isSuccess() ? null : (ProjectRefusal) response.getResponse();
+    }
+
+    /** The iteration of the project that is active or in review; a planned or closed one is none. */
+    private IterationApi.RunningIteration running;
+
+    @Test
+    void theWorkflowAndTheWayToIterateChangeOnlyBetweenIterations() {
+        factory.files = List.of(
+                ProjectFixtures.Factory.file(factory.simple), ProjectFixtures.Factory.file(factory.covered));
+        factory.measured = Set.of("api");
+        factory.projects.add(dev.asf.projectworkflow.core.domain.model.Project.createNew(PAYMENTS,
+                factory.checks().checkNew("payments", proposal().with(p -> p.iterations = timeboxed()).build())
+                        .settings().orElseThrow(),
+                "olga"));
+        var end = Instant.parse("2027-01-07T10:00:00Z");
+        for (var inReview : List.of(false, true)) {
+            running = new IterationApi.RunningIteration(14, end, inReview);
+            for (var switched : List.<Consumer<ProjectFixtures.Proposal>>of(
+                    p -> p.workflow = "simple@3.0.0",
+                    p -> p.iterations = new ProposedIterations("continuous", null, null, null, null, null))) {
+                var refusal = refusal(changing(1, switched));
+                assertEquals(Reason.ITERATING, refusal.reason());
+                assertTrue(refusal.message().contains(inReview
+                        ? "once iteration 14, which is in review, is closed"
+                        : "once iteration 14, which ends on 7 January 2027, is closed"), refusal.message());
+            }
+        }
+        // Everything else can change, also what the next iteration starts with.
+        assertTrue(changing(1, p -> {
+            p.members = Set.of("ann", "bob", "carol", "dave");
+            p.workItemBudget = new BigDecimal(30);
+            p.iterations = new ProposedIterations("timeboxed", 3, BigDecimal.TEN, BigDecimal.TEN, 60, null);
+        }).isSuccess());
+
+        // Planned or closed: nothing runs.
+        running = null;
+        assertTrue(changing(2, p -> p.workflow = "simple@3.0.0").isSuccess());
+    }
+
+    private DomainCommandResponse changing(int revision, Consumer<ProjectFixtures.Proposal> change) {
+        return new ChangeProjectCommandHandler(
+                        factory.projects, factory.checks(), factory.people, _ -> Optional.ofNullable(running))
+                .handle(new ChangeProjectCommand("payments", revision, proposal().with(change).build(), "olga"));
     }
 }

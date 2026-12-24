@@ -31,7 +31,7 @@ class PullRequestDescriptionTest {
                 List.of(new GateRecord.DecidedGate(
                         "test",
                         GateRecord.Subject.CHANGE,
-                        new RiskTier(2),
+                        new RiskTier(2), java.time.Instant.EPOCH,
                         List.of(new GateRecord.Decision(
                                 "code-owner", "owner", true, null, "abc123", Instant.parse("2026-01-01T00:00:00Z"))))));
     }
@@ -92,7 +92,7 @@ class PullRequestDescriptionTest {
                 List.of(new GateRecord.DecidedGate(
                         "specify",
                         GateRecord.Subject.SPECIFICATION,
-                        new RiskTier(0),
+                        new RiskTier(0), java.time.Instant.EPOCH,
                         List.of(new GateRecord.Decision(
                                 "requester", "ann", true, null, "sha-2", Instant.parse("2026-01-01T00:00:00Z"))))));
 

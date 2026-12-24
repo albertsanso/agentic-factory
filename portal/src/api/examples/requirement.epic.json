@@ -1,0 +1,56 @@
+{
+  "summary": {
+    "number": 101,
+    "level": "epic",
+    "parent": null,
+    "title": "Invoices that everybody can read",
+    "priority": 5,
+    "owner": "ann",
+    "version": 1,
+    "repository": null,
+    "estimate": null,
+    "status": "IN_PROGRESS",
+    "criteria": 0,
+    "covered": 0
+  },
+  "revision": 1,
+  "versions": [
+    {
+      "number": 1,
+      "title": "Invoices that everybody can read",
+      "description": "Totals have two decimals.\nHalves round up.",
+      "repository": null,
+      "dependsOn": [],
+      "criteria": [],
+      "split": null,
+      "author": "ann",
+      "writtenAt": "2026-12-01T09:00:00Z"
+    }
+  ],
+  "criteria": [],
+  "pieces": [],
+  "work": [],
+  "children": [
+    {
+      "number": 118,
+      "level": "feature",
+      "parent": 101,
+      "title": "Round the totals of an invoice",
+      "priority": 10,
+      "owner": "ann",
+      "version": 3,
+      "repository": "billing",
+      "estimate": 2,
+      "status": "IN_PROGRESS",
+      "criteria": 4,
+      "covered": 2
+    }
+  ],
+  "dependencies": [],
+  "actions": [
+    "WRITE",
+    "ARRANGE"
+  ],
+  "obstacle": "An example of a reason",
+  "deploymentsRecorded": false
+}

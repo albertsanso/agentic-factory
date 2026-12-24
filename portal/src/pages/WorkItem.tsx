@@ -6,6 +6,7 @@ import { queries } from '../api/queries';
 import type {
   Budget,
   Clarification,
+  ImplementedRequirement,
   PullRequest,
   Report,
   Review,
@@ -56,6 +57,18 @@ export function WorkItemPage() {
         <Problem error={workItem.error} />
       )}
     </>
+  );
+}
+
+/** The requirement that the work comes from, with what it answers for. */
+function Implements({ project, of }: { project: string; of: ImplementedRequirement }) {
+  return (
+    <p>
+      Implements {of.criteria.join(', ')} of{' '}
+      <Link to={`/projects/${project}/requirements/${String(of.number)}`}>requirement {of.number}</Link>, version{' '}
+      {of.version}
+      {of.iteration !== null && <>, in iteration {of.iteration}</>}.
+    </p>
   );
 }
 
@@ -124,6 +137,12 @@ function Details({ workItem }: { workItem: WorkItem }) {
             <p className={ui.muted}>
               By {workItem.requester}, <Moment at={workItem.receivedAt} />
             </p>
+            {workItem.urgentReason !== null && (
+              <p>
+                Outside an iteration, because: <Untrusted text={workItem.urgentReason} />
+              </p>
+            )}
+            {workItem.requirement !== null && <Implements project={workItem.project} of={workItem.requirement} />}
           </Card>
           <TheSpecification query={specifications} stages={workItem.stages} reports={reports.data ?? []} />
           {planned && <Tasks query={tasks} blocked={blocked} usage={usage.data} />}

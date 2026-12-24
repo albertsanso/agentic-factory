@@ -16,6 +16,7 @@ import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.platform.kernel.WorkflowRef;
 import dev.asf.workmanagement.core.IntentRejection.RepositoriesUnavailable;
 import dev.asf.workmanagement.core.IntentRejection.UnknownRepository;
+import dev.asf.workmanagement.core.IntentRejection.UrgentReasonMissing;
 import dev.asf.workmanagement.core.application.FakeProjects;
 import dev.asf.workmanagement.core.domain.model.Intent;
 import dev.asf.workmanagement.core.domain.model.WorkItem;
@@ -74,6 +75,37 @@ class SubmitIntentCommandHandlerTest {
 
         assertEquals(new UnknownRepository("demo"), response.getResponse());
         assertTrue(repository.created.isEmpty());
+    }
+
+    @Test
+    void workOutsideAnIterationNeedsAReasonWhereIterationsAreRequired() {
+        projects.ofRepositories.put("demo", "mine");
+        projects.iterations = iterations(true);
+        for (var reason : java.util.Arrays.asList(null, " ")) {
+            var refused = handler.handle(new SubmitIntentCommand("api", "me", "demo", "Do it", reason));
+            assertEquals(new UrgentReasonMissing("mine"), refused.getResponse());
+        }
+        assertTrue(repository.created.isEmpty());
+
+        assertTrue(handler.handle(new SubmitIntentCommand("api", "me", "demo", "Do it", "The shop is down")).isSuccess());
+        assertEquals("The shop is down", repository.created.getFirst().urgentReason());
+    }
+
+    @Test
+    void everywhereElseAReasonIsOptionalAndKept() {
+        assertTrue(handler.handle(new SubmitIntentCommand("api", "me", "demo", "Do it")).isSuccess());
+        projects.ofRepositories.put("demo", "mine");
+        assertTrue(handler.handle(new SubmitIntentCommand("api", "me", "demo", "Do it")).isSuccess());
+        projects.iterations = iterations(false);
+        assertTrue(handler.handle(new SubmitIntentCommand("api", "me", "demo", "Do it", "Quick")).isSuccess());
+
+        assertEquals(java.util.Arrays.asList(null, null, "Quick"),
+                repository.created.stream().map(WorkItem::urgentReason).toList());
+    }
+
+    private static dev.asf.projectworkflow.api.ProjectView.Iterations iterations(boolean required) {
+        return new dev.asf.projectworkflow.api.ProjectView.Iterations(
+                required, 2, java.math.BigDecimal.TEN, java.math.BigDecimal.TEN, 60, null);
     }
 
     @Test

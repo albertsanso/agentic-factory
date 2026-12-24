@@ -71,5 +71,16 @@
       ],
       "runsTasks": false
     }
-  ]
+  ],
+  "requirement": {
+    "number": 118,
+    "version": 3,
+    "slice": "S1",
+    "criteria": [
+      "AC-1",
+      "AC-2"
+    ],
+    "iteration": 14
+  },
+  "urgentReason": null
 }

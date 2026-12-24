@@ -5,6 +5,7 @@ import dev.asf.projectworkflow.api.ProjectView;
 import dev.asf.projectworkflow.api.Projects;
 import dev.asf.projectworkflow.core.ProjectOutline;
 import dev.asf.projectworkflow.core.application.findapproverroles.FindApproverRolesQuery;
+import dev.asf.projectworkflow.core.application.findmaysubmit.FindMaySubmitQuery;
 import dev.asf.projectworkflow.core.application.findprojectaccess.FindProjectAccessQuery;
 import dev.asf.projectworkflow.core.application.findprojectofrepository.FindProjectOfRepositoryQuery;
 import dev.asf.projectworkflow.core.application.findprojectoutline.FindProjectOutlineQuery;
@@ -48,6 +49,12 @@ public class ProjectsAdapter implements Projects {
     }
 
     @Override
+    public boolean maySubmit(String user, String project) {
+        DomainQueryResponse<Boolean> response = queries.push(new FindMaySubmitQuery(user, new ProjectKey(project)));
+        return response.getResponse();
+    }
+
+    @Override
     public Set<String> approverRolesOf(String user, String project) {
         DomainQueryResponse<Set<String>> response =
                 queries.push(new FindApproverRolesQuery(user, new ProjectKey(project)));
@@ -68,6 +75,15 @@ public class ProjectsAdapter implements Projects {
                 project.workflow(),
                 project.budget().workItemUsd(),
                 project.budget().runUsd(),
-                project.approvals());
+                project.approvals(),
+                project.iterations() == null
+                        ? null
+                        : new ProjectView.Iterations(
+                                project.iterationsRequired(),
+                                project.iterations().weeks(),
+                                project.iterations().reviewHours(),
+                                project.iterations().agentBudgetUsd(),
+                                project.iterations().reviewMinutesPerWorkItem(),
+                                project.iterations().costPerWorkItemUsd()));
     }
 }

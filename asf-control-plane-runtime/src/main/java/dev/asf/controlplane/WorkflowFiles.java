@@ -6,6 +6,7 @@ import dev.asf.projectworkflow.core.InvalidWorkflowException;
 import dev.asf.projectworkflow.core.WorkflowDescription;
 import dev.asf.projectworkflow.core.domain.model.Exit;
 import dev.asf.projectworkflow.core.domain.model.Gate;
+import dev.asf.projectworkflow.core.domain.model.IterationRules;
 import dev.asf.projectworkflow.core.domain.model.Rework;
 import dev.asf.projectworkflow.core.domain.model.Stage;
 import dev.asf.projectworkflow.core.domain.model.Tasks;
@@ -51,7 +52,7 @@ final class WorkflowFiles {
 
     private static DeclaredWorkflow workflow(String file, String text) {
         var content = mapping(load(file, text), file, "the file");
-        requireKeys(content, file, Set.of("workflow", "version", "stages"), Set.of("result", "feedback-to", "description"));
+        requireKeys(content, file, Set.of("workflow", "version", "stages"), Set.of("result", "feedback-to", "description", "iterations"));
         var stages = list(content.get("stages"), file, "'stages'");
         var declared = new ArrayList<Stage>();
         for (int i = 0; i < stages.size(); i++) {
@@ -64,7 +65,36 @@ final class WorkflowFiles {
                 declared,
                 content.containsKey("result") ? text(content, "result", file) : null,
                 content.containsKey("feedback-to") ? text(content, "feedback-to", file) : null,
-                content.containsKey("description") ? description(file, content.get("description")) : null);
+                content.containsKey("description") ? description(file, content.get("description")) : null,
+                content.containsKey("iterations") ? iterations(file, content.get("iterations")) : null);
+    }
+
+    /** Those who approve a scope also approve its changes, unless the file names others. */
+    private static IterationRules iterations(String file, Object value) {
+        var where = file + ": 'iterations'";
+        var declared = mapping(value, file, "'iterations'");
+        requireKeys(declared, where, Set.of(), Set.of("required", "scope-approvers", "change-approvers"));
+        var required = declared.containsKey("required") ? declared.get("required") : Boolean.FALSE;
+        if (!(required instanceof Boolean must)) {
+            throw new InvalidWorkflowException(where + ": 'required' must be true or false");
+        }
+        var scope = roles(declared, "scope-approvers", where);
+        return new IterationRules(
+                must, scope, declared.containsKey("change-approvers") ? roles(declared, "change-approvers", where) : scope);
+    }
+
+    private static List<String> roles(Map<?, ?> declared, String key, String where) {
+        if (!declared.containsKey(key)) {
+            return List.of();
+        }
+        var roles = new ArrayList<String>();
+        for (var role : list(declared.get(key), where, "'" + key + "'")) {
+            if (!(role instanceof String name)) {
+                throw new InvalidWorkflowException("%s: '%s' has a role that is no text: %s".formatted(where, key, role));
+            }
+            roles.add(name);
+        }
+        return roles;
     }
 
     /** Not part of what is published. */

@@ -7,6 +7,7 @@ import dev.asf.projectworkflow.core.WorkflowTemplates;
 import dev.asf.projectworkflow.core.WorkflowTemplates.Template;
 import dev.asf.projectworkflow.core.application.findworkflowtemplates.FindWorkflowTemplatesQuery;
 import dev.asf.projectworkflow.core.domain.model.Stage;
+import dev.asf.projectworkflow.core.domain.model.WorkflowDefinition;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -87,7 +88,8 @@ public class WorkflowTemplateController {
             Map<String, Integer> approvals,
             Integer approvalFrom,
             boolean choosable,
-            List<String> reasons) {
+            List<String> reasons,
+            IterationsResponse iterations) {
 
         static TemplateResponse of(Template template) {
             var stages = template.definition().stages();
@@ -112,7 +114,25 @@ public class WorkflowTemplateController {
                             .map(RiskTier::level)
                             .orElse(null),
                     template.unfit().isEmpty(),
-                    template.unfit());
+                    template.unfit(),
+                    IterationsResponse.of(template.definition()));
+        }
+    }
+
+    /**
+     * {@code required} says that projects must work in iterations, and {@code possible} that they can: only a version
+     * that writes specifications links requirements to tests. The approvers are roles, and empty if nobody is asked.
+     */
+    public record IterationsResponse(
+            boolean possible, boolean required, List<String> scopeApprovers, List<String> changeApprovers) {
+
+        static IterationsResponse of(WorkflowDefinition definition) {
+            var rules = definition.iterations();
+            return new IterationsResponse(
+                    definition.specifies(),
+                    rules != null && rules.required(),
+                    rules == null ? List.of() : rules.scopeApprovers(),
+                    rules == null ? List.of() : rules.changeApprovers());
         }
     }
 

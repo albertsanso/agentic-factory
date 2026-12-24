@@ -19,6 +19,7 @@ Projects:
 - `ProjectReader` (`ProjectDetails`), `TemplateReader` (`WorkflowTemplates`): what people read
 - `SetUpProjectCommand`, `ChangeProjectCommand` (refused with a `ProjectRefusal`), `CheckProjectQuery`, `FindProjectQuery`, `FindProjectsQuery` (`ProjectsOverview`), `FindPeopleQuery`, `FindWorkflowTemplatesQuery`, `SaveProjectDraftCommand` (`DraftRejection`), `DeleteProjectDraftCommand`, `FindProjectDraftQuery`: for people
 - `FindProjectOfRepositoryQuery`, `FindProjectOutlineQuery` (`ProjectOutline`), `FindProjectAccessQuery`, `FindApproverRolesQuery`, `FindRiskClassesInUseQuery`: for other contexts
+- `IterationRules` (of a definition), `IterationSettings` (of a project) and `ProposedIterations`; `FindMaySubmitQuery`
 
 ## Rules
 
@@ -31,6 +32,8 @@ Projects:
 - Only a person with the approver role `security` changes the risk class or takes a repository out (`ChangeProjectCommandHandler`). The role is fixed there; no setting may replace it.
 - A new rule about settings belongs in `ProjectChecks`, so that the setup, saving, the page of a project and the log of the start all follow it. The database alone decides about a repository that two projects want at once.
 - What a project lacks later (another policy, a removed user) is shown and logged, and never enforced: work waits at its gate.
+- While an iteration of a project runs or is in review (`IterationApi`), `ChangeProjectCommandHandler` refuses another workflow version or mode. Other settings can change.
+- A change without `iterations` keeps what the project has, so that a client from before changes nothing.
 - Does not depend on `asf-project-workflow-api`; the adapter translates.
 - A new handler must be registered in `BusConfiguration` (`asf-control-plane-runtime`).
 - A definition has a `result` (`change`, the default, or `review`). A review has no `rework`, `exit` or `gate`, and no agent that keeps its changes. The catalogue picks the current workflow of each `WorkKind` (only that of intents must have a file) and refuses one with the wrong result. That of requests for tests must require the check `test-only` in a stage and have no agent that keeps its changes after it.
@@ -41,7 +44,7 @@ Projects:
 
 ## Dependencies
 
-- Uses: `asf-platform-kernel`, `asf-governance-api` (`ActivePolicy`), `asf-quality-api` (`CoverageSupport`), `asf-execution-api` (the names of the repositories), `commons-core`
+- Uses: `asf-platform-kernel`, `asf-governance-api` (`ActivePolicy`), `asf-quality-api` (`CoverageSupport`), `asf-execution-api` (the names of the repositories), `asf-work-management-api` (`IterationApi`), `commons-core`
 - Used by: `asf-project-workflow-adapter-api`, `asf-project-workflow-persistence`, `asf-project-workflow-rest-api`, `asf-control-plane-runtime`
 
 ## Tests

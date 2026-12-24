@@ -4,7 +4,9 @@ import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.platform.kernel.WorkflowRef;
 import dev.asf.workmanagement.core.domain.model.Clarification;
+import dev.asf.workmanagement.core.domain.model.RequirementLink;
 import dev.asf.workmanagement.core.domain.model.WorkItem;
+import java.util.List;
 import java.util.function.Function;
 import org.springframework.stereotype.Component;
 
@@ -35,6 +37,15 @@ class WorkItemJPAToWorkItemMapper implements Function<WorkItemJPA, WorkItem> {
                         jpa.delivering,
                         jpa.inReview,
                         jpa.receivedAt)
-                        .reviewing(jpa.reviewNumber, jpa.reviewUrl);
+                        .urgent(jpa.urgentReason)
+                        .reviewing(jpa.reviewNumber, jpa.reviewUrl)
+                        .implementing(jpa.requirement == null
+                                ? null
+                                : new RequirementLink(
+                                        jpa.requirement,
+                                        jpa.requirementVersion,
+                                        jpa.requirementSlice,
+                                        List.of(jpa.requirementCriteria),
+                                        jpa.requirementIteration));
     }
 }

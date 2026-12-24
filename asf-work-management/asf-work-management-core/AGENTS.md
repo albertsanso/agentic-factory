@@ -20,6 +20,21 @@ Domain model and use cases of work items.
 - `WorkItemRepository`: outbound port, in package `domain.port`
 - `RequestTestsCommand` (a person asks for tests) with `TestsRejection`: refuses a path outside the repository, an unconfigured repository, a missing workflow for tests and coverage that cannot be measured (`CoverageSupport`); the accepted request is an intent like any other
 - `RequestReviewCommand` (a person asks for a review) with `ReviewRejection`; `WorkItem.createReview` and `ReviewRequestedEvent`
+Requirements, in the same packages:
+
+- `Requirement` (aggregate root: versions of `RequirementContent`, a `Split` into `Slice`s, `WorkInForce`: the version whose slices start, with the iteration and workflow version if there is one), `RequirementLink` (what a work item implements), `CriterionCoverage`
+- `Backlog` (all requirements of a project with their work, pure), `RequirementWorks` (the work of one: status, open criteria, what is due), `RequirementRules`, `RequirementReader`
+- `RequirementWorkStarter.startDue`: creates the work items that are due, each with an ID from its name. One with an obstacle, such as an owner who has left, waits and holds up no other
+- `PlannedProjects`: what planning needs of `Projects` and `Workflows`; `PlanningRefusal`: every reason for a refusal, with its `subject`
+- `PlanningTransactions.inProject`: outbound port, the lock and the transaction of everything that plans
+
+Iterations:
+
+- `Iteration` (aggregate root: `Capacity`, `Commitment`s, what people removed, `Submission` with `ScopeDecision`s), `ScopeChange`, `Proposal`
+- `Scope`: commitments with their open work, their use of the capacity and the digest that approvals name
+- `IterationPlans` (what keeps a plan from starting), `IterationReader` (what people read, with `IterationAction`s), `IterationReports` and `IterationEnds` (the report, and what closing does)
+- `ImpactAnalysis` (pure) and `ScopeChanges`: what a change does, and applying it
+- `ScopeSelection` (pure): from the judgments of the agent to a scope and the reason of each `Deferral`; `Proposals`, `ProposalText`
 
 ## Rules
 
@@ -44,6 +59,12 @@ Domain model and use cases of work items.
 - `createNew` records events, `createExisting` (loading from storage) does not.
 - The repository contract is transactional: `create` stores intent, work item and recorded events together; `update` locks the row.
 - A review is checked with `ChangeDeliveryApi` and uses the current workflow for reviews. The work item and the review are stored in one transaction (`WorkItemRepository.create` with `alongside`).
+- Whatever changes requirements or iterations runs in `PlanningTransactions.inProject`. The numbers of both come from the locked row.
+- The status of a requirement and what is due are computed from its work items. Store neither.
+- A criterion is covered when every work item that serves it, and was not cancelled, is done and has a test for it. A new version opens only the criteria whose text it changes.
+- A choice of a person is never undone by a proposal: not what they committed, removed or split.
+- A decision names a digest. Whatever changes the scope or the effect of a change must change its digest.
+- What people and agents wrote goes into the task of an agent between fences (`IntentText.fenced`).
 - A work item blocked before its first stage (only a review, when the import failed) records `ReviewRequested` again on a retry, and refuses an answer.
 
 ## Dependencies

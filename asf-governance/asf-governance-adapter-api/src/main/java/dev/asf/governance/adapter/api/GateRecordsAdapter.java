@@ -39,6 +39,7 @@ public class GateRecordsAdapter implements GateRecords {
                                 gate.stage(),
                                 GateRecord.Subject.valueOf(gate.subject().name()),
                                 gate.tier(),
+                                gate.openedAt(),
                                 gate.decisions().stream()
                                         .map(d -> new GateRecord.Decision(
                                                 d.role(),

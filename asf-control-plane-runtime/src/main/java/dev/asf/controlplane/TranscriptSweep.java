@@ -42,6 +42,13 @@ class TranscriptSweep {
         return new Subscription<>(TrialEnded.class, (_, event) -> end(commands, event.trialId()));
     }
 
+    /** Nor has a proposal for the scope of an iteration. */
+    @Bean
+    Subscription<dev.asf.agentexecution.api.ProposalEnded> recordProposalEnd(CommandBus commands) {
+        return new Subscription<>(
+                dev.asf.agentexecution.api.ProposalEnded.class, (_, event) -> end(commands, event.proposalId()));
+    }
+
     /** Runs that a stop cancelled publish nothing, so their clock starts when their evaluation ends. */
     @Bean
     Subscription<EvaluationEnded> recordEvaluationEnd(CommandBus commands) {

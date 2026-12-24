@@ -2,6 +2,7 @@ package dev.asf.projectworkflow.core;
 
 import static dev.asf.projectworkflow.core.ProjectFixtures.PAYMENTS;
 import static dev.asf.projectworkflow.core.ProjectFixtures.proposal;
+import static dev.asf.projectworkflow.core.ProjectFixtures.timeboxed;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -257,6 +258,89 @@ class ProjectChecksTest {
         // What is shown does not depend on the process that knows the repositories.
         factory.repositories = null;
         assertEquals(1, factory.checks().lacks(project).problems().size());
+    }
+
+    // -------------------------------------------------------------------------------------------- iterations
+
+    @Test
+    void aTemplateThatRequiresIterationsLeavesNoContinuousFlow() {
+        factory.files = List.of(ProjectFixtures.Factory.file(factory.simple), ProjectFixtures.Factory.file(factory.boxed));
+        assertEquals(List.of(), messages(check(_ -> {})), "a project that says nothing has continuous flow");
+        assertEquals(null, check(_ -> {}).settings().orElseThrow().iterations());
+        for (var mode : java.util.Arrays.asList(
+                null, new ProposedIterations("continuous", null, null, null, null, null))) {
+            var problem = only(check(p -> {
+                p.workflow = "boxed@1.0.0";
+                p.iterations = mode;
+            }));
+            assertEquals(SetupStep.ITERATIONS, problem.step());
+            assertEquals("boxed@1.0.0 requires iterations, so the project cannot work in continuous flow",
+                    problem.message());
+        }
+    }
+
+    @Test
+    void theRolesThatApproveAScopeMustBeHeldByMembers() {
+        factory.files = List.of(ProjectFixtures.Factory.file(factory.simple), ProjectFixtures.Factory.file(factory.boxed));
+        var problem = only(check(p -> {
+            p.workflow = "boxed@1.0.0";
+            p.iterations = timeboxed();
+        }));
+        assertEquals(SetupStep.PEOPLE, problem.step());
+        assertTrue(problem.message().contains("Nobody approves as 'product-owner', which boxed@1.0.0 requires"));
+
+        factory.people.people.add(new Person("paula", false, false, Set.of("product-owner")));
+        var complete = check(p -> {
+            p.workflow = "boxed@1.0.0";
+            p.iterations = timeboxed();
+            p.members = Set.of("ann", "bob", "dave", "paula");
+            p.approvers = Map.of("code-owner", Set.of("bob"), "security", Set.of("dave"),
+                    "product-owner", Set.of("paula"));
+        });
+        assertEquals(List.of(), messages(complete));
+        assertEquals(2, complete.settings().orElseThrow().iterations().weeks());
+        // A change of the scope needs a product owner and security: the same person cannot be both.
+        factory.people.people.add(new Person("sam", false, false, Set.of("product-owner", "security")));
+        var alone = check(p -> {
+            p.workflow = "boxed@1.0.0";
+            p.iterations = timeboxed();
+            p.members = Set.of("bob", "sam");
+            p.approvers = Map.of("code-owner", Set.of("bob"), "security", Set.of("sam"), "product-owner", Set.of("sam"));
+        });
+        assertTrue(alone.warnings().toString().contains("'product-owner' and 'security' from different people"));
+    }
+
+    @Test
+    void iterationsNeedASpecificationAndAmountsAboveZero() {
+        assertTrue(only(check(p -> {
+            p.riskClass = "low";
+            p.workflow = "plain@1.0.0";
+            p.iterations = timeboxed();
+        })).message().contains("plain@1.0.0 has no stage that writes a specification"));
+
+        var zero = check(p -> p.iterations = new ProposedIterations(
+                "timeboxed", 0, java.math.BigDecimal.ZERO, java.math.BigDecimal.ZERO, 0, java.math.BigDecimal.ZERO));
+        assertEquals(5, zero.problems().size());
+        assertTrue(zero.problems().stream().allMatch(problem -> problem.step() == SetupStep.ITERATIONS));
+        assertEquals(4, check(p -> p.iterations = new ProposedIterations(
+                "timeboxed", null, null, null, null, null)).problems().size(), "only the cost follows a default");
+        assertEquals(1, check(p -> p.iterations = new ProposedIterations(
+                "sometimes", null, null, null, null, null)).problems().size());
+    }
+
+    @Test
+    void aChangeThatSaysNothingKeepsHowTheProjectIterates() {
+        var settings = factory.checks()
+                .checkNew("payments", proposal().with(p -> p.iterations = timeboxed()).build()).settings().orElseThrow();
+        factory.projects.add(Project.createNew(PAYMENTS, settings, "olga"));
+        var project = factory.projects.find(PAYMENTS).orElseThrow();
+
+        assertEquals(settings.iterations(),
+                factory.checks().checkChange(project, proposal().build()).settings().orElseThrow().iterations());
+        var continuous = new ProposedIterations("continuous", null, null, null, null, null);
+        assertEquals(null, factory.checks()
+                .checkChange(project, proposal().with(p -> p.iterations = continuous).build())
+                .settings().orElseThrow().iterations());
     }
 
     private Project existing(String... repositories) {

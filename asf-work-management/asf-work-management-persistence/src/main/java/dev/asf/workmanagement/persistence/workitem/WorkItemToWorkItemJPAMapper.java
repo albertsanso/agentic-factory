@@ -34,6 +34,14 @@ class WorkItemToWorkItemJPAMapper implements Function<WorkItem, WorkItemJPA> {
         jpa.inReview = workItem.inReview();
         jpa.reviewNumber = workItem.reviewNumber();
         jpa.reviewUrl = workItem.reviewUrl();
+        var requirement = workItem.requirement();
+        if (requirement != null) {
+            jpa.requirement = requirement.requirement();
+            jpa.requirementVersion = requirement.version();
+            jpa.requirementSlice = requirement.slice();
+            jpa.requirementCriteria = requirement.criteria().toArray(String[]::new);
+            jpa.requirementIteration = requirement.iteration();
+        }
         // A mutable list: merging it into the loaded row changes its content.
         jpa.clarifications = workItem.clarifications().stream()
                 .map(WorkItemToWorkItemJPAMapper::row)

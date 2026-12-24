@@ -5,12 +5,15 @@ export class ApiProblem extends Error {
   readonly status: number;
   /** What is wrong with a project, each with its step. Empty for every other refusal. */
   readonly problems: SetupProblem[];
+  /** The criterion, work item or field that it is about, or null. */
+  readonly subject: string | null;
 
-  constructor(status: number, detail: string, problems: SetupProblem[] = []) {
+  constructor(status: number, detail: string, problems: SetupProblem[] = [], subject: string | null = null) {
     super(detail);
     this.name = 'ApiProblem';
     this.status = status;
     this.problems = problems;
+    this.subject = subject;
   }
 }
 
@@ -47,23 +50,26 @@ async function send(method: string, path: string, body?: unknown): Promise<Respo
     throw new Unreachable();
   }
   if (!response.ok) {
-    const { detail, problems } = await refusal(response);
-    throw new ApiProblem(response.status, detail, problems);
+    const { detail, problems, subject } = await refusal(response);
+    throw new ApiProblem(response.status, detail, problems, subject);
   }
   return response;
 }
 
-async function refusal(response: Response): Promise<{ detail: string; problems: SetupProblem[] }> {
+async function refusal(
+  response: Response,
+): Promise<{ detail: string; problems: SetupProblem[]; subject: string | null }> {
   try {
     const problem: unknown = await response.json();
     if (typeof problem === 'object' && problem !== null && 'detail' in problem && typeof problem.detail === 'string') {
       const problems = 'problems' in problem && Array.isArray(problem.problems) ? problem.problems : [];
-      return { detail: problem.detail, problems: problems as SetupProblem[] };
+      const subject = 'subject' in problem && typeof problem.subject === 'string' ? problem.subject : null;
+      return { detail: problem.detail, problems: problems as SetupProblem[], subject };
     }
   } catch {
     // Not every refusal has a body.
   }
-  return { detail: `The factory refused this (${String(response.status)}).`, problems: [] };
+  return { detail: `The factory refused this (${String(response.status)}).`, problems: [], subject: null };
 }
 
 export async function get<T>(path: string): Promise<T> {
@@ -86,7 +92,7 @@ export async function post<T>(path: string, body?: unknown): Promise<T> {
   return sendAndRead('POST', path, body);
 }
 
-export async function sendAndRead<T>(method: 'POST' | 'PUT', path: string, body?: unknown): Promise<T> {
+export async function sendAndRead<T>(method: 'POST' | 'PUT' | 'PATCH', path: string, body?: unknown): Promise<T> {
   return (await (await send(method, path, body)).json()) as T;
 }
 

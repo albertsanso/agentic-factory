@@ -4,6 +4,7 @@ import dev.asf.platform.kernel.RiskTier;
 import dev.asf.platform.kernel.WorkflowRef;
 import dev.asf.projectworkflow.core.domain.model.Exit;
 import dev.asf.projectworkflow.core.domain.model.Gate;
+import dev.asf.projectworkflow.core.domain.model.IterationRules;
 import dev.asf.projectworkflow.core.domain.model.Rework;
 import dev.asf.projectworkflow.core.domain.model.Stage;
 import dev.asf.projectworkflow.core.domain.model.Tasks;
@@ -27,7 +28,11 @@ class WorkflowDefinitionJPAToWorkflowDefinitionMapper
                         .mapToObj(position -> stage(row, position))
                         .toList(),
                 WorkflowResult.of(row.result).orElseThrow(),
-                row.feedbackTo);
+                row.feedbackTo,
+                row.iterationsRequired == null
+                        ? null
+                        : new IterationRules(
+                                row.iterationsRequired, List.of(row.scopeApprovers), List.of(row.changeApprovers)));
     }
 
     private static Stage stage(WorkflowDefinitionJPA row, int position) {

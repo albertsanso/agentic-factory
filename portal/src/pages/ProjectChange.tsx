@@ -12,7 +12,7 @@ import ui from '../components/ui.module.css';
 import { Untrusted } from '../components/Untrusted';
 import { PageHeader } from '../shell/Page';
 import { setsUpProjects, useSession } from '../shell/session';
-import { Basics, People, StepProblems, Template } from './ProjectFields';
+import { Basics, Iterations, People, StepProblems, Template } from './ProjectFields';
 import { type Entries, entriesOf, settingsOf, shown, unreadable } from './projectForm';
 import { described } from './Projects';
 import styles from './Projects.module.css';
@@ -64,6 +64,7 @@ function Form({ project, startAgain }: { project: Project; startAgain: () => voi
     (changed) => changed,
     { method: 'PUT', once: true },
   );
+  const usual = useQuery(queries.iterations(before.key));
   const problems = [...unreadable(entries), ...(checks.data?.problems ?? [])];
   const changes = differences(before, entries);
   const outdated = project.revision !== before.revision;
@@ -158,6 +159,11 @@ function Form({ project, startAgain }: { project: Project; startAgain: () => voi
           <Card title="Repositories and people">
             <div className={ui.form}>
               <People entries={entries} change={change} own={before.repositories} />
+            </div>
+          </Card>
+          <Card title="Iterations">
+            <div className={ui.form}>
+              <Iterations entries={entries} change={change} usualCost={usual.data?.usualCostUsd ?? null} />
             </div>
           </Card>
           <div className={ui.actions}>

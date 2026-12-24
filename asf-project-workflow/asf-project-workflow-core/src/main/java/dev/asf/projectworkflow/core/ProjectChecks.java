@@ -1,6 +1,7 @@
 package dev.asf.projectworkflow.core;
 
 import static dev.asf.projectworkflow.core.SetupStep.BASICS;
+import static dev.asf.projectworkflow.core.SetupStep.ITERATIONS;
 import static dev.asf.projectworkflow.core.SetupStep.PEOPLE;
 import static dev.asf.projectworkflow.core.SetupStep.TEMPLATE;
 
@@ -10,6 +11,7 @@ import dev.asf.governance.api.PolicyDemands;
 import dev.asf.governance.api.PolicyDemands.RiskClass;
 import dev.asf.platform.kernel.RiskTier;
 import dev.asf.platform.kernel.WorkflowRef;
+import dev.asf.projectworkflow.core.domain.model.IterationSettings;
 import dev.asf.projectworkflow.core.domain.model.Person;
 import dev.asf.projectworkflow.core.domain.model.Project;
 import dev.asf.projectworkflow.core.domain.model.ProjectBudget;
@@ -33,6 +35,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Every rule about the settings of a project. The setup asks it before anything is saved, saving asks it again, and a
@@ -113,6 +116,10 @@ public class ProjectChecks {
         approvals(demands, riskClass, workflow, settings.approvals(), problems);
         var approving = approving(settings.members(), settings.approvers(), problems);
         approvers(demands, riskClass, workflow, settings.approvals(), approving, problems, warnings);
+        workflow.ifPresent(definition -> {
+            iterates(settings.iterations() != null, definition, problems);
+            scopeApprovers(settings.iterations() != null, definition, approving, problems, warnings);
+        });
         return new ProjectFindings(
                 problems, warnings, problems.isEmpty() ? Optional.of(settings) : Optional.empty());
     }
@@ -139,11 +146,19 @@ public class ProjectChecks {
         workflow.ifPresent(definition -> coverage(definition, proposed.repositories(), problems));
         var approving = approving(proposed.members(), proposed.approvers(), problems);
         approvers(demands, riskClass, workflow, approvals, approving, problems, warnings);
+        var timeboxed = timeboxed(existing, proposed.iterations());
+        var iterations = iterations(existing, proposed.iterations(), problems);
+        workflow.ifPresent(definition -> {
+            iterates(timeboxed, definition, problems);
+            scopeApprovers(timeboxed, definition, approving, problems, warnings);
+        });
 
         return new ProjectFindings(
                 problems,
                 warnings,
-                problems.isEmpty() ? settings(proposed, workflow.orElseThrow().ref(), approvals, problems) : Optional.empty());
+                problems.isEmpty()
+                        ? settings(proposed, workflow.orElseThrow().ref(), approvals, iterations, problems)
+                        : Optional.empty());
     }
 
     /** The values check themselves too; what they refuse that nothing here has found is a problem all the same. */
@@ -151,6 +166,7 @@ public class ProjectChecks {
             ProposedProject proposed,
             WorkflowRef workflow,
             Map<String, RiskTier> approvals,
+            IterationSettings iterations,
             List<ProjectProblem> problems) {
         try {
             return Optional.of(new ProjectSettings(
@@ -161,10 +177,111 @@ public class ProjectChecks {
                     proposed.members(),
                     proposed.approvers(),
                     approvals,
-                    new ProjectBudget(proposed.workItemBudgetUsd(), proposed.runBudgetUsd())));
+                    new ProjectBudget(proposed.workItemBudgetUsd(), proposed.runBudgetUsd()),
+                    iterations));
         } catch (IllegalArgumentException e) {
             problems.add(new ProjectProblem(PEOPLE, e.getMessage()));
             return Optional.empty();
+        }
+    }
+
+    private static boolean timeboxed(Project existing, ProposedIterations proposed) {
+        return proposed == null
+                ? existing != null && existing.settings().iterations() != null
+                : ProposedIterations.TIMEBOXED.equals(proposed.mode());
+    }
+
+    /** Null for continuous flow, and after a problem. */
+    private static IterationSettings iterations(
+            Project existing, ProposedIterations proposed, List<ProjectProblem> problems) {
+        if (proposed == null) {
+            return existing == null ? null : existing.settings().iterations();
+        }
+        if (ProposedIterations.CONTINUOUS.equals(proposed.mode())) {
+            return null;
+        }
+        if (!ProposedIterations.TIMEBOXED.equals(proposed.mode())) {
+            problems.add(new ProjectProblem(ITERATIONS, "A project works in iterations that are timeboxed, or continuous"));
+            return null;
+        }
+        var before = problems.size();
+        if (proposed.weeks() == null || proposed.weeks() < 1 || proposed.weeks() > IterationSettings.MAX_WEEKS) {
+            problems.add(new ProjectProblem(
+                    ITERATIONS, "An iteration takes from 1 to %d weeks".formatted(IterationSettings.MAX_WEEKS)));
+        }
+        aboveZero(proposed.reviewHours(), "The review time of an iteration, in hours,", problems);
+        aboveZero(proposed.agentBudgetUsd(), "The agent budget of an iteration", problems);
+        aboveZero(
+                proposed.reviewMinutesPerWorkItem() == null
+                        ? null
+                        : BigDecimal.valueOf(proposed.reviewMinutesPerWorkItem()),
+                "The review time to expect of a work item, in minutes,",
+                problems);
+        if (proposed.costPerWorkItemUsd() != null) {
+            aboveZero(proposed.costPerWorkItemUsd(), "The cost to expect of a work item", problems);
+        }
+        return problems.size() > before
+                ? null
+                : new IterationSettings(
+                        proposed.weeks(),
+                        proposed.reviewHours(),
+                        proposed.agentBudgetUsd(),
+                        proposed.reviewMinutesPerWorkItem(),
+                        proposed.costPerWorkItemUsd());
+    }
+
+    private static void aboveZero(BigDecimal amount, String what, List<ProjectProblem> problems) {
+        if (amount == null || amount.signum() <= 0) {
+            problems.add(new ProjectProblem(ITERATIONS, what + " must be above zero"));
+        }
+    }
+
+    private static void iterates(boolean timeboxed, WorkflowDefinition workflow, List<ProjectProblem> problems) {
+        if (!timeboxed && workflow.iterations() != null && workflow.iterations().required()) {
+            problems.add(new ProjectProblem(
+                    ITERATIONS,
+                    "%s requires iterations, so the project cannot work in continuous flow".formatted(workflow.ref())));
+        }
+        if (timeboxed && !workflow.specifies()) {
+            problems.add(new ProjectProblem(
+                    ITERATIONS,
+                    ("%s has no stage that writes a specification, so nothing would link the requirements of an "
+                                    + "iteration to tests: only continuous flow is possible")
+                            .formatted(workflow.ref())));
+        }
+    }
+
+    /** Who approves the scope of an iteration and its changes; in continuous flow there is none to approve. */
+    private static void scopeApprovers(
+            boolean timeboxed,
+            WorkflowDefinition workflow,
+            Map<String, Set<String>> approving,
+            List<ProjectProblem> problems,
+            List<ProjectProblem> warnings) {
+        if (!timeboxed || workflow.iterations() == null) {
+            return;
+        }
+        var rules = workflow.iterations();
+        for (var role : new TreeSet<>(
+                Stream.concat(rules.scopeApprovers().stream(), rules.changeApprovers().stream()).toList())) {
+            if (approving.getOrDefault(role, Set.of()).isEmpty()) {
+                problems.add(new ProjectProblem(
+                        PEOPLE,
+                        "Nobody approves as '%s', which %s requires for the scope of an iteration: name a member who has this role"
+                                .formatted(role, workflow.ref())));
+            }
+        }
+        for (var roles : List.of(rules.scopeApprovers(), rules.changeApprovers())) {
+            var named = roles.stream()
+                    .filter(role -> !approving.getOrDefault(role, Set.of()).isEmpty())
+                    .toList();
+            if (!eachHasTheirOwn(named, approving)) {
+                warnings.add(new ProjectProblem(
+                        PEOPLE,
+                        "The scope of an iteration needs approvals as %s from different people, and too few are named"
+                                .formatted(named.stream().map("'%s'"::formatted).collect(Collectors.joining(" and ")))));
+                return;
+            }
         }
     }
 

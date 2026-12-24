@@ -1,0 +1,599 @@
+{
+  "number": 14,
+  "goal": "Invoices are right and arrive on the same day",
+  "status": "ACTIVE",
+  "revision": 6,
+  "weeks": 2,
+  "capacity": {
+    "reviewHours": 60,
+    "agentBudgetUsd": 800,
+    "reviewMinutesPerWorkItem": 180,
+    "costPerWorkItemUsd": 40
+  },
+  "use": {
+    "workItems": 3,
+    "reviewHours": 9,
+    "costUsd": 120
+  },
+  "excess": [],
+  "commitments": [
+    {
+      "requirement": {
+        "number": 122,
+        "level": "story",
+        "parent": null,
+        "title": "Send an invoice by mail",
+        "priority": 30,
+        "owner": "ann",
+        "version": 1,
+        "repository": "billing",
+        "estimate": null,
+        "status": "PLANNED",
+        "criteria": 2,
+        "covered": 0
+      },
+      "version": 1,
+      "latest": 1,
+      "chosenBy": null,
+      "carriedOver": true,
+      "left": 1,
+      "open": [
+        "AC-2"
+      ],
+      "pieces": [
+        {
+          "version": 1,
+          "slice": {
+            "id": "S1",
+            "title": "Send an invoice by mail",
+            "text": "",
+            "criteria": [
+              "AC-1",
+              "AC-2"
+            ],
+            "dependsOn": []
+          },
+          "workItem": null,
+          "waitsFor": []
+        }
+      ],
+      "unfinishedDependencies": [
+        118
+      ],
+      "obstacle": "The owner ann of requirement 122 may no longer submit intents to the project"
+    },
+    {
+      "requirement": {
+        "number": 118,
+        "level": "feature",
+        "parent": 101,
+        "title": "Round the totals of an invoice",
+        "priority": 10,
+        "owner": "ann",
+        "version": 3,
+        "repository": "billing",
+        "estimate": 2,
+        "status": "PLANNED",
+        "criteria": 4,
+        "covered": 0
+      },
+      "version": 3,
+      "latest": 4,
+      "chosenBy": "ann",
+      "carriedOver": false,
+      "left": 2,
+      "open": [
+        "AC-1",
+        "AC-2",
+        "AC-3",
+        "AC-4"
+      ],
+      "pieces": [
+        {
+          "version": 3,
+          "slice": {
+            "id": "S1",
+            "title": "Round the total",
+            "text": "",
+            "criteria": [
+              "AC-1",
+              "AC-2"
+            ],
+            "dependsOn": []
+          },
+          "workItem": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+          "waitsFor": []
+        },
+        {
+          "version": 3,
+          "slice": {
+            "id": "S2",
+            "title": "Export the rounded total",
+            "text": "",
+            "criteria": [
+              "AC-3",
+              "AC-4"
+            ],
+            "dependsOn": [
+              "S1"
+            ]
+          },
+          "workItem": null,
+          "waitsFor": [
+            "S1"
+          ]
+        }
+      ],
+      "unfinishedDependencies": [],
+      "obstacle": null
+    }
+  ],
+  "removed": [
+    {
+      "requirement": 119,
+      "by": "ann"
+    }
+  ],
+  "approval": {
+    "requiredRoles": [
+      "product-owner",
+      "sponsor"
+    ],
+    "missingRoles": [],
+    "digest": "9f2c4a0d6a1f3e7b8c5d2e1f0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b",
+    "submittedBy": "ann",
+    "submittedAt": "2026-12-23T08:00:00Z",
+    "outdated": false,
+    "decisions": [
+      {
+        "role": "sponsor",
+        "person": "bob",
+        "approved": true,
+        "comment": "Go on",
+        "decidedAt": "2026-12-23T09:00:00Z"
+      }
+    ],
+    "decidable": [],
+    "reason": null
+  },
+  "workflow": "standard@1.1.0",
+  "startedAt": "2026-12-23T10:00:00Z",
+  "endsAt": "2027-01-06T10:00:00Z",
+  "endedAt": null,
+  "closedAt": null,
+  "work": [
+    {
+      "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+      "title": "Round the total",
+      "version": 3,
+      "slice": "S1",
+      "criteria": [
+        "AC-1",
+        "AC-2"
+      ],
+      "iteration": 14,
+      "status": "IN_PROGRESS",
+      "live": true,
+      "tests": [
+        "RoundingTest.halvesRoundUp"
+      ],
+      "pullRequest": null
+    },
+    {
+      "id": "1f0c6f0e-2b51-4c57-9c0a-6f8f1f8f2b11",
+      "title": "Send an invoice by mail",
+      "version": 1,
+      "slice": "S1",
+      "criteria": [
+        "AC-1",
+        "AC-2"
+      ],
+      "iteration": 13,
+      "status": "IN_REVIEW",
+      "live": true,
+      "tests": [],
+      "pullRequest": {
+        "number": 61,
+        "url": "https://github.com/acme/billing/pull/61"
+      }
+    }
+  ],
+  "repositoriesWithoutPullRequests": [
+    "billing"
+  ],
+  "actions": [
+    "CHANGE_SCOPE",
+    "END"
+  ],
+  "obstacle": null,
+  "report": {
+    "delivered": [
+      {
+        "requirement": 120,
+        "version": 1,
+        "title": "Store the currency of an invoice"
+      }
+    ],
+    "open": [
+      {
+        "requirement": 122,
+        "version": 1,
+        "title": "Send an invoice by mail",
+        "criteria": [
+          "AC-2"
+        ],
+        "live": [
+          {
+            "id": "1f0c6f0e-2b51-4c57-9c0a-6f8f1f8f2b11",
+            "title": "Send an invoice by mail",
+            "status": "IN_REVIEW",
+            "pullRequestUrl": "https://github.com/acme/billing/pull/61"
+          }
+        ],
+        "decision": null
+      },
+      {
+        "requirement": 118,
+        "version": 3,
+        "title": "Round the totals of an invoice",
+        "criteria": [
+          "AC-3",
+          "AC-4"
+        ],
+        "live": [],
+        "decision": null
+      }
+    ],
+    "criteria": 8,
+    "covered": 5,
+    "findings": [
+      {
+        "workItem": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+        "source": "reviewer",
+        "severity": "medium",
+        "path": "src/Total.java",
+        "problem": "A total below zero is not tested"
+      },
+      {
+        "workItem": "1f0c6f0e-2b51-4c57-9c0a-6f8f1f8f2b11",
+        "source": null,
+        "severity": "low",
+        "path": "pom.xml",
+        "problem": "A dependency has a known weakness"
+      }
+    ],
+    "estimated": {
+      "usd": 120,
+      "complete": true
+    },
+    "actual": {
+      "usd": 87.5,
+      "complete": false
+    },
+    "planning": {
+      "usd": 0.42,
+      "complete": true
+    },
+    "review": {
+      "estimatedHours": 9,
+      "decisions": 5,
+      "waitedMinutes": 1500
+    },
+    "work": [
+      {
+        "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+        "title": "Round the total",
+        "requirement": 118,
+        "status": "DONE",
+        "carriedOver": false,
+        "cost": {
+          "usd": 31.2,
+          "complete": true
+        }
+      },
+      {
+        "id": "1f0c6f0e-2b51-4c57-9c0a-6f8f1f8f2b11",
+        "title": "Send an invoice by mail",
+        "requirement": 122,
+        "status": "IN_REVIEW",
+        "carriedOver": true,
+        "cost": {
+          "usd": 56.3,
+          "complete": false
+        }
+      }
+    ],
+    "unplanned": [
+      {
+        "id": "2f0c6f0e-2b51-4c57-9c0a-6f8f1f8f2b12",
+        "title": "Stop the double charge",
+        "requester": "bob",
+        "urgentReason": "Customers pay twice",
+        "status": "DONE",
+        "cost": {
+          "usd": 12,
+          "complete": true
+        }
+      }
+    ]
+  },
+  "changes": [
+    {
+      "id": 1,
+      "requirement": {
+        "number": 118,
+        "level": "feature",
+        "parent": 101,
+        "title": "Round the totals of an invoice",
+        "priority": 10,
+        "owner": "ann",
+        "version": 3,
+        "repository": "billing",
+        "estimate": 2,
+        "status": "PLANNED",
+        "criteria": 4,
+        "covered": 0
+      },
+      "from": 3,
+      "to": 4,
+      "status": "SUBMITTED",
+      "digest": "d2",
+      "submittedBy": "ann",
+      "submittedAt": "2026-12-24T08:00:00Z",
+      "missingRoles": [
+        "product-owner"
+      ],
+      "decisions": [],
+      "impact": {
+        "requirement": 118,
+        "from": 3,
+        "to": 4,
+        "criteria": [
+          {
+            "id": "AC-1",
+            "kind": "CHANGED",
+            "before": "A total of 1.005 is shown as 1.01",
+            "now": "A total of 1.005 is shown as 1.00",
+            "tests": [
+              "RoundingTest.halvesRoundUp"
+            ]
+          },
+          {
+            "id": "AC-2",
+            "kind": "UNCHANGED",
+            "before": "Same",
+            "now": "Same",
+            "tests": []
+          },
+          {
+            "id": "AC-3",
+            "kind": "REMOVED",
+            "before": "The rounded total is in the export too",
+            "now": null,
+            "tests": []
+          },
+          {
+            "id": "AC-5",
+            "kind": "NEW",
+            "before": null,
+            "now": "The rule is shown next to the total",
+            "tests": []
+          }
+        ],
+        "work": [
+          {
+            "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+            "title": "Round the total",
+            "status": "IN_PROGRESS",
+            "live": true,
+            "criteria": [
+              "AC-1"
+            ],
+            "tests": [
+              "RoundingTest.halvesRoundUp"
+            ],
+            "cancel": true
+          }
+        ],
+        "undecided": [],
+        "added": [
+          {
+            "id": "S1",
+            "title": "Round the totals of an invoice",
+            "text": "",
+            "criteria": [
+              "AC-1",
+              "AC-5"
+            ],
+            "dependsOn": []
+          }
+        ],
+        "before": {
+          "workItems": 3,
+          "reviewHours": 9,
+          "costUsd": 120
+        },
+        "after": {
+          "workItems": 3,
+          "reviewHours": 9,
+          "costUsd": 120
+        },
+        "excess": [],
+        "digest": "d2"
+      },
+      "problem": null,
+      "decidable": [
+        "product-owner"
+      ],
+      "reason": null
+    },
+    {
+      "id": 3,
+      "requirement": {
+        "number": 122,
+        "level": "feature",
+        "parent": 101,
+        "title": "Send an invoice by mail",
+        "priority": 10,
+        "owner": "ann",
+        "version": 3,
+        "repository": "billing",
+        "estimate": 2,
+        "status": "PLANNED",
+        "criteria": 4,
+        "covered": 0
+      },
+      "from": 1,
+      "to": 2,
+      "status": "SUBMITTED",
+      "digest": "d2",
+      "submittedBy": "ann",
+      "submittedAt": "2026-12-24T08:00:00Z",
+      "missingRoles": [
+        "product-owner"
+      ],
+      "decisions": [],
+      "impact": {
+        "requirement": 122,
+        "from": 1,
+        "to": 2,
+        "criteria": [
+          {
+            "id": "AC-1",
+            "kind": "CHANGED",
+            "before": "A total of 1.005 is shown as 1.01",
+            "now": "A total of 1.005 is shown as 1.00",
+            "tests": [
+              "RoundingTest.halvesRoundUp"
+            ]
+          },
+          {
+            "id": "AC-2",
+            "kind": "UNCHANGED",
+            "before": "Same",
+            "now": "Same",
+            "tests": []
+          },
+          {
+            "id": "AC-3",
+            "kind": "REMOVED",
+            "before": "The rounded total is in the export too",
+            "now": null,
+            "tests": []
+          },
+          {
+            "id": "AC-5",
+            "kind": "NEW",
+            "before": null,
+            "now": "The rule is shown next to the total",
+            "tests": []
+          }
+        ],
+        "work": [
+          {
+            "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+            "title": "Round the total",
+            "status": "IN_PROGRESS",
+            "live": true,
+            "criteria": [
+              "AC-1"
+            ],
+            "tests": [
+              "RoundingTest.halvesRoundUp"
+            ],
+            "cancel": null
+          }
+        ],
+        "undecided": [
+          "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+        ],
+        "added": [
+          {
+            "id": "S1",
+            "title": "Round the totals of an invoice",
+            "text": "",
+            "criteria": [
+              "AC-1",
+              "AC-5"
+            ],
+            "dependsOn": []
+          },
+          {
+            "id": "S2",
+            "title": "Explain the rule",
+            "text": "",
+            "criteria": [
+              "AC-5"
+            ],
+            "dependsOn": [
+              "S1"
+            ]
+          }
+        ],
+        "before": {
+          "workItems": 3,
+          "reviewHours": 9,
+          "costUsd": 120
+        },
+        "after": {
+          "workItems": 21,
+          "reviewHours": 63,
+          "costUsd": 840
+        },
+        "excess": [
+          {
+            "resource": "REVIEW_TIME",
+            "used": 63,
+            "available": 60
+          }
+        ],
+        "digest": "d1"
+      },
+      "problem": "Work that it affects has moved on since it was submitted: submit it once more",
+      "decidable": [
+        "product-owner"
+      ],
+      "reason": null
+    },
+    {
+      "id": 2,
+      "requirement": {
+        "number": 118,
+        "level": "feature",
+        "parent": 101,
+        "title": "Round the totals of an invoice",
+        "priority": 10,
+        "owner": "ann",
+        "version": 3,
+        "repository": "billing",
+        "estimate": 2,
+        "status": "PLANNED",
+        "criteria": 4,
+        "covered": 0
+      },
+      "from": 3,
+      "to": 4,
+      "status": "REFUSED",
+      "digest": "d2",
+      "submittedBy": "ann",
+      "submittedAt": "2026-12-24T08:00:00Z",
+      "missingRoles": [
+        "product-owner"
+      ],
+      "decisions": [
+        {
+          "role": "product-owner",
+          "person": "paula",
+          "approved": false,
+          "comment": "Not in this iteration",
+          "decidedAt": "2026-12-24T09:00:00Z"
+        }
+      ],
+      "impact": null,
+      "problem": "An example of why it cannot be approved",
+      "decidable": [],
+      "reason": "An example of a reason"
+    }
+  ],
+  "proposal": null
+}

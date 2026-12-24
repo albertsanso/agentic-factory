@@ -29,6 +29,16 @@ class WorkflowDefinitionJPA implements Persistable<WorkflowDefinitionKey> {
     @Column(name = "feedback_to")
     String feedbackTo;
 
+    /** Null if the definition says nothing about iterations, and so are the two that follow. */
+    @Column(name = "iterations_required")
+    Boolean iterationsRequired;
+
+    @Column(name = "scope_approvers")
+    String[] scopeApprovers;
+
+    @Column(name = "change_approvers")
+    String[] changeApprovers;
+
     /** Eager: the row is mapped after the persistence context is gone. */
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(

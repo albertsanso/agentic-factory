@@ -1,0 +1,20 @@
+.bar { height: 10px; margin: 6px 0; border-radius: 5px; background: var(--line); overflow: hidden; }
+.used { height: 100%; background: var(--accent); }
+.over { height: 100%; background: #b91c1c; }
+.fits { color: var(--accent); font-weight: 600; }
+.exceeds { color: #b91c1c; font-weight: 600; }
+
+/* The scope and the backlog are next to each other where there is room for both. */
+.planning { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; }
+.planning > * { flex: 1 1 360px; min-width: 0; }
+
+.numbers { display: flex; flex-wrap: wrap; gap: 12px; }
+.numbers > * { flex: 1 1 180px; }
+.decision { border: 1px solid var(--line); border-radius: 10px; padding: 14px; margin: 0; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.decision > legend { font-weight: 600; font-size: 14px; padding: 0 6px; overflow-wrap: anywhere; }
+.choice { display: flex; align-items: flex-start; gap: 8px; font-size: 14px; }
+.ends { margin: 0; padding-left: 20px; font-size: 14px; overflow-wrap: anywhere; }
+
+.figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin: 0; }
+.figures dt { color: var(--muted); font-size: 13px; }
+.figures dd { margin: 2px 0 0; font-weight: 600; }

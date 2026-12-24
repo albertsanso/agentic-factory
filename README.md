@@ -125,7 +125,7 @@ asf:
 
 ## Change the workflow
 
-Which stages an intent goes through, with which agent, and how often defects may send the work back, is configuration. [config/workflows](config/workflows) holds one file per version of a workflow. The one that new work follows is [simple-2.0.0.yaml](config/workflows/simple-2.0.0.yaml). [standard-1.0.0.yaml](config/workflows/standard-1.0.0.yaml) has the same stages and asks people one tier earlier, for [projects](#projects) that choose it. [planned-1.0.0.yaml](config/workflows/planned-1.0.0.yaml) splits the work into [tasks](#tasks-that-run-in-parallel) that run at the same time. [simple-1.2.0.yaml](config/workflows/simple-1.2.0.yaml) is the same without a [specification](#specifications); [simple-1.1.0.yaml](config/workflows/simple-1.1.0.yaml) has no checks and no review, and [simple-1.0.0.yaml](config/workflows/simple-1.0.0.yaml) no gate either:
+Which stages an intent goes through, with which agent, and how often defects may send the work back, is configuration. [config/workflows](config/workflows) holds one file per version of a workflow. The one that new work follows is [simple-2.0.0.yaml](config/workflows/simple-2.0.0.yaml). [standard-1.0.0.yaml](config/workflows/standard-1.0.0.yaml) has the same stages and asks people one tier earlier, for [projects](#projects) that choose it. [standard-1.1.0.yaml](config/workflows/standard-1.1.0.yaml) adds who approves the scope of their [iterations](#iterations). [planned-1.0.0.yaml](config/workflows/planned-1.0.0.yaml) splits the work into [tasks](#tasks-that-run-in-parallel) that run at the same time. [simple-1.2.0.yaml](config/workflows/simple-1.2.0.yaml) is the same without a [specification](#specifications); [simple-1.1.0.yaml](config/workflows/simple-1.1.0.yaml) has no checks and no review, and [simple-1.0.0.yaml](config/workflows/simple-1.0.0.yaml) no gate either:
 
 ```yaml
 workflow: simple
@@ -183,6 +183,7 @@ stages:
 - `exit` is optional and holds the stage until its criteria are met, before its gate opens: see [checks of a change](#checks-of-a-change). It needs `rework`, as unmet criteria must lead somewhere. `fail-on` is `low`, `medium` or `high`; `checks` (`secrets`, `code`, `dependencies`, `tests`, `test-only`, `coverage-gain`) and `min-coverage` (a percentage) are optional.
 - `tasks` is optional and makes a stage carry out the [tasks of a plan](#tasks-that-run-in-parallel), at most `max-parallel` of them (1 to 8) at the same time. The stage right before it must be the only one whose agent writes a plan, without `gate` or `exit`, and a stage after it must verify the result. Nothing after the plan may return to it or before it, so `feedback-to` must name the stage with `tasks` or a later one.
 - `result` is optional, `change` or `review`, and `change` if it is left out. `review` is for [reviews of pull requests that people wrote](#review-a-pull-request-of-a-person): its stages report findings and never send work back, so none of them may have `rework`, `exit` or `gate`, their agents must have `changes: discard`, and there is no `feedback-to`.
+- `iterations` is optional and says how [iterations](#iterations) work in projects that follow the version: `required` (false if left out; `true` leaves them no continuous flow), `scope-approvers`, the approver roles that decide about a scope, and `change-approvers`, those that decide about a change of it, the same if left out. Its first stage must write a specification.
 - No other settings are supported. A definition that uses one, also within `gate` or `exit`, is rejected and not run without it.
 
 **A change needs a new version.** Add a file with a higher one, such as `simple-2.1.0.yaml`, and restart the control plane; the file name is only a convention. The control plane stores every version when it first sees it, and a stored version never changes: changing only comments, formatting or the `description` is accepted, anything else stops the start.
@@ -550,7 +551,7 @@ Each artifact has a type, and each version of a type is a [JSON Schema](https://
 }
 ```
 
-The shipped types are `report` (the text of a report and whether the agent found defects; `2.0.0` adds a list of findings, each with its severity, category, file, line, problem and consequence, and `3.0.0`, for [reviews of pull requests](#review-a-pull-request-of-a-person), suggested tests and what became of earlier findings, and `4.0.0`, for the Tester, which tests cover each acceptance criterion), `specification` (what an intent comes to, see [specifications](#specifications)), `check-report` (what the [checks of the factory](#checks-of-a-change) found; no agent produces it), `change-set` (the patch, byte for byte, with its base commit and whether it applies with a three-way merge) and `legacy-report`, which has no schema and holds the reports of runs from before types existed.
+The shipped types are `report` (the text of a report and whether the agent found defects; `2.0.0` adds a list of findings, each with its severity, category, file, line, problem and consequence, and `3.0.0`, for [reviews of pull requests](#review-a-pull-request-of-a-person), suggested tests and what became of earlier findings, and `4.0.0`, for the Tester, which tests cover each acceptance criterion), `specification` (what an intent comes to, see [specifications](#specifications)), `check-report` (what the [checks of the factory](#checks-of-a-change) found; no agent produces it), `change-set` (the patch, byte for byte, with its base commit and whether it applies with a three-way merge) and `legacy-report`, which has no schema and holds the reports of runs from before types existed. `scope-proposal` is what the Iteration Planner proposes for an [iteration](#iterations).
 
 - **Content that is not JSON.** A type whose schema has the keyword `x-content-media-type`, as `change-set` `2.0.0` has with `text/x-diff`, holds the content as it is. Its schema then describes the attributes stored next to the content, which are all strings. Change sets stored as `1.0.0`, JSON that holds the patch as text, stay readable.
 - **Publish a type** by adding a file and restarting the control plane, which reads the folder (`ASF_ARTIFACT_TYPES_DIR`) before the agents, as agents name their type with [`produces`](#agents). To change a type, add a higher version and let an agent version produce it.
@@ -826,6 +827,7 @@ JSON
 - `approvers` names members who have the role in the users file. Each role that the policy, the class, the workflow or the project can ask for at any tier needs at least one. Members need no role of their own: `carol` submits and reads.
 - `approvals` is optional and adds roles, each from its lowest [tier](#risk-tiers) on. A project cannot remove an approval, nor name a role from a higher tier on than it is required anyway.
 - `workItemBudgetUsd` and `runBudgetUsd` are optional [budgets](#budgets).
+- `iterations` is optional and makes the project work in [iterations](#iterations): `{"mode": "timeboxed", "weeks": 2, "reviewHours": 60, "agentBudgetUsd": 800, "reviewMinutesPerWorkItem": 180, "costPerWorkItemUsd": 40}`.
 
 The answer is 201 with the project, or:
 
@@ -838,7 +840,7 @@ The answer is 201 with the project, or:
 
 `POST /project-checks` with the same body says what would be refused, and saves nothing. Its `warnings` keep nobody from saving, such as too few different people for roles that are asked together: such changes could not be approved.
 
-To change a project, read it, and send all its settings back with the `revision` that you read. What you leave out is removed:
+To change a project, read it, and send all its settings back with the `revision` that you read. What you leave out is removed, except `iterations`, which then stays as it is:
 
 ```bash
 curl -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/projects/payments
@@ -868,6 +870,133 @@ JSON
 `lacks` says what keeps some work from being approved by now, for example because a user was removed or another policy version asks for a further role. It is in the log at the start too, and work that needs it waits. A project cannot be deleted; without repositories it gets no new work.
 
 [Reviews of pull requests](#review-a-pull-request-of-a-person) and [requests for tests](#raise-the-test-coverage-of-a-path) belong to the project of their repository, with its members, approvals and budgets, and follow the workflows that are configured for them.
+
+## Requirements and backlog
+
+A [project](#projects) can hold what its product must do, beyond single intents: versioned **requirements** with acceptance criteria, in a backlog. The factory turns a requirement into work, keeps its criteria from the specification to the tests, and derives from that whether it is delivered. A project that uses none notices nothing, and the default project has none.
+
+Everybody who may submit intents to the project can write requirements. Auditors read them.
+
+```bash
+curl -i localhost:8080/projects/payments/requirements -H "Authorization: Bearer $ASF_TOKEN" -H 'Content-Type: application/json' -d @- <<'REQUIREMENT'
+{
+  "level": "story",
+  "title": "Round the totals of an invoice",
+  "description": "Totals have two decimals. Halves round up.",
+  "repository": "my-service",
+  "owner": "alice",
+  "priority": 10,
+  "criteria": [
+    { "id": "AC-1", "text": "A total of 1.005 is shown as 1.01" },
+    { "id": "AC-2", "text": "The rounded total is in the export too" }
+  ]
+}
+REQUIREMENT
+```
+
+- `level` is `epic`, `feature` or `story`. An epic groups the others (`parent`): it has no repository and gets no work, and its status follows from those below it. What needs changes in two repositories is an epic with a story for each.
+- `owner` is the person who approves the [specifications](#specifications) of its work, as if they had submitted it; the caller, if you leave it out. They do not approve its changes, also if they have the role.
+- `priority` is a number from 1, which comes first. Those without one come last. `dependsOn` has the numbers of requirements whose work must be done before.
+- `criteria` keep their `id`: the Analyst has to use it in the specification, and the Tester says per ID which test covers it.
+
+The answer names its number, which counts per project. Read the backlog, or one requirement:
+
+```bash
+curl -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/projects/payments/requirements
+```
+
+```bash
+curl -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/projects/payments/requirements/1
+```
+
+**To change it**, write a version based on the one that you read; it has all fields of the content, and the ones you leave out are empty. Work that runs keeps the version that it started with. Priority, owner and epic change without a version, with the `revision` that you read:
+
+```bash
+curl -X POST localhost:8080/projects/payments/requirements/1/versions -H "Authorization: Bearer $ASF_TOKEN" -H 'Content-Type: application/json' -d '{"basedOn": 1, "title": "Round the totals of an invoice", "repository": "my-service", "criteria": [{"id": "AC-1", "text": "A total of 1.005 is shown as 1.01"}, {"id": "AC-2", "text": "The export has the rounded total"}]}'
+```
+
+```bash
+curl -X PATCH localhost:8080/projects/payments/requirements/1 -H "Authorization: Bearer $ASF_TOKEN" -H 'Content-Type: application/json' -d '{"revision": 2, "priority": 5}'
+```
+
+**To split it** into at most 10 work items, say for each what it does, which criteria it serves and which others it waits for. Every criterion that is still open must be served. One that nobody splits becomes one work item:
+
+```bash
+curl -X PUT localhost:8080/projects/payments/requirements/1/versions/2/split -H "Authorization: Bearer $ASF_TOKEN" -H 'Content-Type: application/json' -d '{"revision": 3, "slices": [{"id": "S1", "title": "Round the total", "criteria": ["AC-1"]}, {"id": "S2", "title": "Export the rounded total", "criteria": ["AC-2"], "dependsOn": ["S1"]}]}'
+```
+
+**To start it:**
+
+```bash
+curl -X POST localhost:8080/projects/payments/requirements/1/start -H "Authorization: Bearer $ASF_TOKEN" -H 'Content-Type: application/json' -d '{"version": 2}'
+```
+
+Its first work items start at once, the others when those that they wait for are done: with [pull requests](#pull-requests), when people have merged them, so that the next one starts from their change. **In a repository without pull requests, a work item is done with its patch**, and the next one starts from a commit without it. A cancelled work item leaves those behind it waiting; write a new version to go on differently. The workflow of the project needs a stage that writes a specification, such as `simple@2.0.0`; `obstacle` of the requirement says what else keeps it from starting.
+
+| Status | Meaning |
+| --- | --- |
+| `OPEN` | nothing has started |
+| `PLANNED` | in the scope of an iteration that has not started |
+| `IN_PROGRESS` | a work item runs, or waits to start |
+| `PARTIALLY_DELIVERED` | the work is done, and at least one criterion is open |
+| `DELIVERED` | the work is done, and tests cover every criterion |
+
+Nobody sets a status. A criterion is covered when every work item that serves it is done and the Tester named a passing test for it in each. That is what the Tester says, and the tests are named so that you can look. A new version opens only the criteria that it changes. **Delivered means merged, not deployed**: the factory does not record deployments.
+
+A refusal is 400 for what is missing or not allowed, with the criterion or field in `subject`, 404 for what does not exist or belongs to a project of others, and 409 when somebody was faster or the state does not allow it.
+
+## Iterations
+
+A [project](#projects) works through its [requirements](#requirements-and-backlog) in one of two ways. In **continuous flow**, the default, people start each requirement when they want to. In **timeboxed iterations** they plan some weeks of work together, somebody approves that scope, all of it starts at once, and a report says what came of it.
+
+**To use them**, choose the mode in the project, in the portal or with `iterations` in its [settings](#projects). Its workflow must write a specification. Who approves a scope is part of the workflow: `standard@1.1.0` names the approver role `product-owner`, so [give the role](#approvers) to somebody, and assign it in the project. `simple@2.0.0` names nobody, so there a plan starts when a person starts it.
+
+| Setting | Meaning |
+| --- | --- |
+| `mode` | `timeboxed` or `continuous` |
+| `weeks` | how long an iteration lasts |
+| `reviewHours` | the time that people have for reviews in an iteration |
+| `agentBudgetUsd` | what its agents may cost |
+| `reviewMinutesPerWorkItem`, `costPerWorkItemUsd` | what to expect of a work item. The page of the settings shows what half of the last ones cost less than |
+
+Each new plan starts with these amounts and can change them for itself. **The agent budget limits the plan and stops nobody**: that is what the [budgets](#budgets) of work items and runs do.
+
+**Plan.** Everybody who may submit intents to the project plans, in the portal under *Projects*, *Iterations*. A plan has a goal, a capacity and requirements, each with its version. The page shows how much of the capacity the scope uses, counted in work items: split large requirements first, as one that nobody has split counts as one. A scope that is too large can be saved, but neither submitted nor started.
+
+**Ask an agent**, if you like. The *Iteration Planner* judges which requirements serve the goal and splits those that nobody has split. It sees at most 40, by priority, has no tools and no sandbox, and costs what a run costs. The factory itself then applies priority, dependencies and capacity, and says for each requirement that it leaves out why. What people chose, took out or split stays as it is, also when you ask again. If the agent fails, the plan stays as it was.
+
+**Approve.** Submit the scope. Each role that the workflow names decides, each by another person, and one of them can be who submitted it. A decision is about the scope that the approver saw: any change after that needs a new submission. The open decisions are in the portal under *Approvals*, and in `GET /scope-approvals`.
+
+**Start.** All work items are created together or none, and each starts when those that it waits for are done, in other requirements too. The iteration before must be closed. The iteration keeps the version of the workflow, and until it is closed the project cannot change the version or the mode. **Many runs start at once**, first come, first served, also for other projects: [add agent workers](#scaling) if they wait too long. Each owner gets the specifications of their requirements to approve on the first day; change owners before the start to spread that.
+
+**Change the scope** of an active iteration by a change: another version of a requirement, a further one, or one less. The factory shows which criteria differ, which work items and tests that affects, and what it adds. Say for each affected work item that is not done whether it goes on or is cancelled. The old version applies until the change is approved, by the same roles unless the workflow names others. If affected work has moved on meanwhile, nothing is applied, and you look at it again.
+
+**End and close.** When its time is over, or earlier if a person ends it, the iteration is in review: running work goes on, and nothing further starts. Then decide about each unfinished requirement:
+
+- **Carry it over**: it is first in the next plan, which counts only what is open. Its work goes on.
+- **Return it** to the backlog: its work items that are not done are cancelled, **which closes their pull requests**. The page names them before you decide.
+
+The report has the delivered and open requirements, covered criteria, open findings, and the estimated and the actual cost. It also says how many decisions people made and how long these waited, which is not how long somebody reviewed: nobody measures that. Closing stores it, and it never changes again.
+
+**Urgent work** does not wait for an iteration: submit an intent as always. Say why in `urgentReason`, which the report shows with its cost. A workflow with `required: true` in its `iterations` lets projects work only in iterations and demands that reason.
+
+In a repository without [pull requests](#pull-requests) a work item is done with its patch, so the next one starts without it; the page of the iteration says so.
+
+With the API, the calls are below `/projects/<key>/iterations`:
+
+| Call | What it does |
+| --- | --- |
+| `GET /projects/<key>/iterations`, `GET .../<number>` | all, or one with its scope, use of the capacity, changes and report. `actions` says what you can do now, and `obstacle` why it cannot start |
+| `POST /projects/<key>/iterations` | begins the next plan: `goal` |
+| `PUT .../<number>` | replaces the plan: `revision`, `goal`, `weeks`, `capacity`, `commitments` with `requirement` and `version` |
+| `POST .../proposals` | asks the agent |
+| `POST .../submit` | `revision` |
+| `POST .../approve`, `/refuse` | `role`, `digest`, and `comment` to refuse |
+| `POST .../start`, `/end` | no body |
+| `POST .../impact` | what a change would do: `requirement`, `version` (null to take it out), and `work` with `workItem` and `cancel` |
+| `POST .../changes` | submits it: the same with the `digest` of the impact |
+| `POST .../changes/<id>/approve`, `/refuse` | as for the scope |
+| `POST .../close` | `decisions` with `requirement` and `decision`, `carry-over` or `return` |
 
 ## Tool calls
 
@@ -1376,6 +1505,8 @@ lists the work items, newest first, filtered by `project`, `repository`, `stage`
   "requester": "ann",
   "receivedAt": "2026-12-15T09:10:00Z",
   "kind": "CHANGE",
+  "requirement": null,
+  "urgentReason": null,
   "reworkRounds": 0,
   "clarifications": [
     { "stage": "implement", "kind": "ANSWER", "question": "Which country codes are allowed?", "answer": "All of SEPA" }
@@ -1573,7 +1704,7 @@ Delivered events are removed 30 days after their delivery, or after `ASF_OUTBOX_
 
 ## Web portal
 
-People who do not work with the API use the portal, which the control plane serves under `/portal`: a list of the work items, the page of each one, the approvals that wait for you, a form for intents, the [specification](#specifications) that they become, and the [projects](#projects). Operators set them up here in four steps, and can leave and go on later, also in another browser. It shows and does what the API lets you do, and the rules stay in the control plane.
+People who do not work with the API use the portal, which the control plane serves under `/portal`: a list of the work items, the page of each one, the approvals that wait for you, a form for intents, the [specification](#specifications) that they become, and the [projects](#projects). Their [requirements](#requirements-and-backlog) and [iterations](#iterations) are planned here too. Operators set projects up in five steps, and can leave and go on later, also in another browser. It shows and does what the API lets you do, and the rules stay in the control plane.
 
 Build it once, with Node 22.22 or later, and name the result when you start the control plane:
 
@@ -1795,6 +1926,16 @@ podman exec asf-db psql -U asf -d asf -c "select count(*) from work_management.w
 
 Then remove `config/workflows/planned-1.0.0.yaml`, `config/agents/planner`, `config/artifact-types/plan` and `config/artifact-types/task-change-set`, and deploy the old release. The tables and columns can stay.
 
+To a release with [requirements](#requirements-and-backlog) and [iterations](#iterations), replace the control plane only, with `config/workflows`, `config/agents` and `config/artifact-types`. No workflow has to finish first, as `dbos.application.version` stays the same. The first start adds tables and nullable columns, publishes `standard@1.1.0` and `scope-proposal@1.0.0`, and releases the Iteration Planner. **Nothing changes until somebody uses them**: projects have continuous flow and empty backlogs. With `ASF_WORKFLOW=standard`, new work of the default project follows `standard@1.1.0`, which has the same stages as `1.0.0`.
+
+To go back, close the active iteration, and let projects choose a workflow version without `iterations`. Wait until no proposal runs, as the old release would take it for a run of a work item; this must count 0:
+
+```bash
+podman exec asf-db psql -U asf -d asf -c "select count(*) from agent_execution.run where purpose = 'PROPOSAL' and status in ('QUEUED', 'RUNNING')"
+```
+
+Then remove `config/workflows/standard-1.1.0.yaml`, `config/agents/iteration-planner` and `config/artifact-types/scope-proposal`, and deploy the old release. It ignores the tables and columns: work items of requirements finish as ordinary ones, and those that wait for others do not start.
+
 To a release with [projects](#projects), replace the control plane only, with `config/policies` and `config/workflows`. No workflow has to finish first, as `dbos.application.version` stays the same. The first start adds six tables and three columns, and publishes the policy `1.1.0` and `standard@1.0.0`. **Nothing changes until you set up a project**: all work is in the default project, and the active policy stays. An installation without the Analyst must leave out `standard-1.0.0.yaml`, which names it. For projects, compare and activate `1.1.0`, whose rules are those of `1.0.0`.
 
 **Going back shows all work to every user**, because the old release knows no projects. Before that, remove users who must not see everything. The old release also applies no risk class and no approvals or budgets of a project, and lets whoever has a role approve. Then deploy it with its own `config/`: it does not start with the `description` of a workflow, nor with the `risk-classes` of a policy. The tables and columns can stay. Projects apply again after the next upgrade, and what was submitted meanwhile is in the default project.
@@ -1900,6 +2041,7 @@ Every call is authenticated with [keys and API tokens](#keys-and-users), and the
 | `ASF_QUALITY_FILE` | Control plane | `config/quality.yaml` | The policy of the [checks of a change](#checks-of-a-change), read at startup |
 | `ASF_SUITES_DIR` | Control plane | `config/suites` | The [suites](#evaluate-agents) of agent evaluations, read at startup |
 | `ASF_EVALUATION_PARALLELISM` | Control plane | `2` | How many runs of [evaluations](#evaluate-agents) are queued or worked on at a time, at least 1 |
+| `ASF_ITERATION_SWEEP_INTERVAL` | Control plane | `1m` | How often active iterations whose time is over are moved into review, above zero |
 | `ASF_EVALUATION_SWEEP_INTERVAL` | Control plane | `2s` | How often evaluations are moved on, above zero |
 | `ASF_VERIFICATION_PARALLELISM` | Control plane | `2` | How many verifications run at a time |
 | `ASF_MERGE_PARALLELISM` | Control plane | `2` | How many merges of [tasks](#tasks-that-run-in-parallel) run at a time, at least 1 |

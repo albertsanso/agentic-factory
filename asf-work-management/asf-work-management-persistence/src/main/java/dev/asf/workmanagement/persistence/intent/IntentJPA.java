@@ -29,4 +29,7 @@ public class IntentJPA {
 
     @Column(name = "received_at", nullable = false)
     Instant receivedAt;
+
+    @Column(name = "urgent_reason")
+    String urgentReason;
 }

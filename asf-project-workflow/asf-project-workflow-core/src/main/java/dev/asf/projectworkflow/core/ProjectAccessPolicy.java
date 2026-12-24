@@ -32,6 +32,12 @@ public class ProjectAccessPolicy {
                 .orElse(ProjectAccess.NONE);
     }
 
+    /** Whether this user may submit intents to the project: whoever sees all projects and is no operator only reads. */
+    public boolean maySubmit(String user, ProjectKey key) {
+        return people.find(user).filter(person -> person.operator() || !person.everyProject()).isPresent()
+                && accessOf(user).allows(key);
+    }
+
     /**
      * The approver roles that this user has and that the project assigns to them; in the default project, all that
      * they have.

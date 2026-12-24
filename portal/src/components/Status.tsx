@@ -18,6 +18,43 @@ const STATUSES = {
     DONE: ['Done', 'green'],
     CANCELLED: ['Cancelled', 'neutral'],
   },
+  requirement: {
+    OPEN: ['Open', 'neutral'],
+    PLANNED: ['Planned', 'purple'],
+    IN_PROGRESS: ['In progress', 'blue'],
+    PARTIALLY_DELIVERED: ['Partially delivered', 'purple'],
+    DELIVERED: ['Delivered', 'green'],
+  },
+  iteration: {
+    PLANNED: ['Being planned', 'purple'],
+    SUBMITTED: ['Scope submitted', 'blue'],
+    ACTIVE: ['Active', 'blue'],
+    IN_REVIEW: ['In review', 'amber'],
+    CLOSED: ['Closed', 'neutral'],
+  },
+  proposal: {
+    RUNNING: ['An agent plans', 'blue'],
+    APPLIED: ['Applied', 'green'],
+    FAILED: ['Failed', 'red'],
+    DISCARDED: ['Not used', 'neutral'],
+  },
+  scopeChange: {
+    SUBMITTED: ['Waiting for approval', 'amber'],
+    APPLIED: ['Applied', 'green'],
+    REFUSED: ['Refused', 'red'],
+    REPLACED: ['Replaced by another one', 'neutral'],
+  },
+  criterionChange: {
+    NEW: ['New', 'purple'],
+    CHANGED: ['Changed', 'purple'],
+    REMOVED: ['Gone', 'red'],
+    UNCHANGED: ['The same', 'neutral'],
+  },
+  level: {
+    epic: ['Epic', 'neutral'],
+    feature: ['Feature', 'neutral'],
+    story: ['Story', 'neutral'],
+  },
   kind: {
     CHANGE: ['Change', 'neutral'],
     REVIEW: ['Review of a pull request', 'neutral'],

@@ -69,7 +69,17 @@
       },
       "approvalFrom": 1,
       "choosable": true,
-      "reasons": []
+      "reasons": [],
+      "iterations": {
+        "possible": true,
+        "required": false,
+        "scopeApprovers": [
+          "product-owner"
+        ],
+        "changeApprovers": [
+          "product-owner"
+        ]
+      }
     },
     {
       "workflow": "simple@1.0.0",
@@ -94,7 +104,13 @@
       "choosable": false,
       "reasons": [
         "The risk class 'high' requires an approved specification, and simple@1.0.0 has no gate for one"
-      ]
+      ],
+      "iterations": {
+        "possible": false,
+        "required": false,
+        "scopeApprovers": [],
+        "changeApprovers": []
+      }
     }
   ]
 }

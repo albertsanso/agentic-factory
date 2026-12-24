@@ -1077,7 +1077,7 @@ class DeliveryIT {
                 .exchange((_, response) -> response.getStatusCode().value());
 
         assertThat(status).isEqualTo(400);
-        assertThat(http.get().uri("/repositories").retrieve().body(String[].class)).containsExactlyInAnyOrder("demo", "pr");
+        assertThat(http.get().uri("/repositories").retrieve().body(String[].class)).containsExactlyInAnyOrder("demo", "notes", "pr");
         assertThat(callsFor("Work on nothing")).isEmpty();
     }
 

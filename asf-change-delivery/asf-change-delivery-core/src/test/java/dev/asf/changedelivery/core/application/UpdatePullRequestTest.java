@@ -337,7 +337,7 @@ class UpdatePullRequestTest {
                 List.of(new GateRecord.DecidedGate(
                         "test",
                         GateRecord.Subject.CHANGE,
-                        new RiskTier(2),
+                        new RiskTier(2), java.time.Instant.EPOCH,
                         List.of(new GateRecord.Decision("code-owner", "owner", true, null, digest, Instant.EPOCH)))));
     }
 }

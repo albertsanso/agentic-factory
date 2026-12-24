@@ -11,13 +11,21 @@ public class SubmitIntentCommand extends DomainCommand {
     private final String requester;
     private final String repository;
     private final String text;
+    private final String urgentReason;
 
     public SubmitIntentCommand(String channel, String requester, String repository, String text) {
+        this(channel, requester, repository, text, null);
+    }
+
+    /** {@code urgentReason} says why the work cannot wait for the next iteration, or is null. */
+    public SubmitIntentCommand(
+            String channel, String requester, String repository, String text, String urgentReason) {
         super(ZonedDateTime.now(), UUID.randomUUID().toString());
         this.channel = channel;
         this.requester = requester;
         this.repository = repository;
         this.text = text;
+        this.urgentReason = urgentReason;
     }
 
     public String channel() {
@@ -34,5 +42,9 @@ public class SubmitIntentCommand extends DomainCommand {
 
     public String text() {
         return text;
+    }
+
+    public String urgentReason() {
+        return urgentReason;
     }
 }

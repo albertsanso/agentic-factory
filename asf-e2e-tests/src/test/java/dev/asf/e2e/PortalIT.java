@@ -348,7 +348,7 @@ class PortalIT {
             page.getByLabel("low", new Page.GetByLabelOptions().setExact(true)).check();
             assertThat(page.getByText("Your entries are kept.")).isVisible();
         }
-        assertThat(projects()).isEmpty();
+        assertThat(projects()).doesNotContain("payments");
 
         // In another browser, on a phone, and without a mouse.
         String item;
@@ -364,7 +364,7 @@ class PortalIT {
             tabTo(page, button(page, "Continue"));
             page.keyboard().press("Enter");
 
-            assertThat(heading(page, "Step 2 of 4: Workflow template")).isFocused();
+            assertThat(heading(page, "Step 2 of 5: Workflow template")).isFocused();
             fits(page);
             accessible(page);
             // The arrow keys move within the templates.
@@ -377,7 +377,7 @@ class PortalIT {
             tabTo(page, button(page, "Continue"));
             page.keyboard().press("Enter");
 
-            assertThat(heading(page, "Step 3 of 4: Repositories and people")).isFocused();
+            assertThat(heading(page, "Step 3 of 5: Repositories and people")).isFocused();
             for (var choice : List.of("pr", "e2e-requester", "e2e-code-owner", "e2e-security")) {
                 tick(page, group(page, choice.equals("pr") ? "Repositories" : "Members"), choice);
             }
@@ -388,11 +388,19 @@ class PortalIT {
             tabTo(page, button(page, "Continue"));
             page.keyboard().press("Enter");
 
-            assertThat(heading(page, "Step 4 of 4: Review")).isFocused();
+            // The template writes no specifications, so its projects have no iterations.
+            assertThat(heading(page, "Step 4 of 5: Iterations")).isFocused();
+            assertThat(page.getByText("nothing would link requirements to tests")).isVisible();
+            fits(page);
+            accessible(page);
+            tabTo(page, button(page, "Continue"));
+            page.keyboard().press("Enter");
+
+            assertThat(heading(page, "Step 5 of 5: Review")).isFocused();
             assertThat(page.getByText("code-owner: e2e-code-owner; security: e2e-security")).isVisible();
             fits(page);
             accessible(page);
-            assertThat(projects()).isEmpty();
+            assertThat(projects()).doesNotContain("payments");
             assertThat(button(page, "Create the project")).isEnabled();
             tabTo(page, button(page, "Create the project"));
             page.keyboard().press("Enter");
@@ -400,7 +408,7 @@ class PortalIT {
             assertThat(page).hasURL(Pattern.compile("/projects/payments$"));
             fits(page);
             accessible(page);
-            assertThat(projects()).containsExactly("payments");
+            assertThat(projects()).contains("payments");
 
             var submitting = signedIn(member, factory.requesterToken(), "/portal/new");
             submitting.getByLabel("Repository").selectOption("pr");
@@ -416,6 +424,83 @@ class PortalIT {
         }
         assertThat(workItem(item).path("workflow").asString()).isEqualTo("simple@1.1.0");
         factory.api().post().uri("/work-items/{id}/cancel", item).retrieve().toBodilessEntity();
+    }
+
+    @Test
+    void anIterationIsPlannedOnAPhoneWithoutAMouseApprovedStartedAndClosed() throws Exception {
+        // The other tests of this class start with the Coder.
+        factory.restart(Service.CONTROL_PLANE, Map.of("ASF_WORKFLOWS_DIR", Factory.shippedWorkflows().toString()));
+        try (var phone = context(360); var office = context(1280)) {
+            factory.api().post().uri("/projects").body(Planned.iterating("notes", List.of("notes"))).retrieve().toBodilessEntity();
+            var page = signedIn(phone, factory.requesterToken(), "/portal/projects/notes/backlog");
+            tabTo(page, link(page, "Write a requirement"));
+            page.keyboard().press("Enter");
+            page.getByLabel("Title").fill("Greet people by name");
+            page.getByLabel("Repository").selectOption("notes");
+            button(page, "Add a criterion").click();
+            page.getByLabel("What must be true").fill("The greeting names the person");
+            fits(page);
+            accessible(page);
+            button(page, "Save the requirement").click();
+            assertThat(heading(page, "1: Greet people by name")).isVisible();
+            fits(page);
+            accessible(page);
+
+            page.navigate("/portal/projects/notes/iterations");
+            page.getByLabel("Goal").fill("People are greeted properly");
+            fits(page);
+            accessible(page);
+            page.keyboard().press("Enter");
+            assertThat(heading(page, "Iteration 1")).isFocused();
+            tabTo(page, button(page, "Add 1"));
+            page.keyboard().press("Enter");
+            assertThat(button(page, "Take 1 out")).isVisible();
+            assertThat(page.getByText("3 hours of 30 hours")).isVisible();
+            fits(page);
+            accessible(page);
+            assertThat(button(page, "Submit the scope for approval")).isVisible();
+            page.reload();
+            tabTo(page, button(page, "Submit the scope for approval"));
+            page.keyboard().press("Enter");
+            assertThat(page.getByText("Scope submitted")).isVisible();
+            assertThat(button(page, "Start the iteration")).isHidden();
+
+            var owner = signedIn(office, factory.approverToken("product-owner"), "/portal/approvals");
+            assertThat(owner.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName(Pattern.compile("1 waits for you"))))
+                    .isVisible();
+            tabTo(owner, link(owner, "Scope of iteration 1"));
+            owner.keyboard().press("Enter");
+            assertThat(heading(owner, "Iteration 1")).isFocused();
+            accessible(owner);
+            tabTo(owner, button(owner, "Approve the scope as product-owner"));
+            owner.keyboard().press("Enter");
+            assertThat(owner.getByText("Everybody has approved.")).isVisible();
+
+            // It appears without a reload.
+            assertThat(button(page, "Start the iteration")).isVisible(slow());
+            button(page, "Start the iteration").click();
+            assertThat(page.getByText("Active", new Page.GetByTextOptions().setExact(true))).isVisible();
+            var work = page.getByRole(
+                    AriaRole.REGION, new Page.GetByRoleOptions().setName("Work items").setExact(true));
+            assertThat(link(work, "Greet people by name")).isVisible();
+            fits(page);
+            accessible(page);
+
+            button(page, "End it now").click();
+            button(page, "End the iteration").click();
+            var returning = page.getByLabel("Return it to the backlog");
+            returning.check();
+            assertThat(page.getByText("Closing cancels 1 work item")).isVisible();
+            fits(page);
+            accessible(page);
+            button(page, "Close the iteration").click();
+            assertThat(page.getByText("Closed", new Page.GetByTextOptions().setExact(true))).isVisible();
+            assertThat(page.getByText("Returned to the backlog")).isVisible();
+            fits(page);
+            accessible(page);
+        } finally {
+            factory.restart(Service.CONTROL_PLANE, Map.of());
+        }
     }
 
     private static List<String> projects() {

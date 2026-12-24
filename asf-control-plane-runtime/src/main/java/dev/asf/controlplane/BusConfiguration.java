@@ -1,5 +1,50 @@
 package dev.asf.controlplane;
 
+import dev.asf.workmanagement.core.Proposals;
+import dev.asf.workmanagement.core.application.applyproposal.ApplyProposalCommandHandler;
+import dev.asf.workmanagement.core.application.findproposalcandidates.FindProposalCandidatesQueryHandler;
+import dev.asf.agentexecution.core.application.requestproposal.RequestProposalCommandHandler;
+import dev.asf.agentexecution.core.application.findscopeproposal.FindScopeProposalQueryHandler;
+import dev.asf.workmanagement.core.ScopeChanges;
+import dev.asf.workmanagement.core.application.submitscopechange.SubmitScopeChangeCommandHandler;
+import dev.asf.workmanagement.core.application.decidescopechange.DecideScopeChangeCommandHandler;
+import dev.asf.workmanagement.core.application.findscopeimpact.FindScopeImpactQueryHandler;
+import dev.asf.workmanagement.core.IterationClosing;
+import dev.asf.workmanagement.core.application.closeiteration.CloseIterationCommandHandler;
+import dev.asf.workmanagement.api.IterationApi;
+import dev.asf.workmanagement.core.domain.port.IterationRepository;
+import dev.asf.workmanagement.core.IterationReader;
+import dev.asf.workmanagement.core.IterationPlans;
+import dev.asf.workmanagement.core.IterationEnds;
+import dev.asf.workmanagement.core.application.findrunningiteration.FindRunningIterationQueryHandler;
+import dev.asf.workmanagement.core.application.findscopeapprovals.FindScopeApprovalsQueryHandler;
+import dev.asf.workmanagement.core.application.finditeration.FindIterationQueryHandler;
+import dev.asf.workmanagement.core.application.finditerations.FindIterationsQueryHandler;
+import dev.asf.workmanagement.core.application.endoverdueiterations.EndOverdueIterationsCommandHandler;
+import dev.asf.workmanagement.core.application.enditeration.EndIterationCommandHandler;
+import dev.asf.workmanagement.core.application.startiteration.StartIterationCommandHandler;
+import dev.asf.workmanagement.core.application.decidescope.DecideScopeCommandHandler;
+import dev.asf.workmanagement.core.application.submitscope.SubmitScopeCommandHandler;
+import dev.asf.workmanagement.core.application.changeiteration.ChangeIterationCommandHandler;
+import dev.asf.workmanagement.core.application.planiteration.PlanIterationCommandHandler;
+import dev.asf.projectworkflow.core.application.findmaysubmit.FindMaySubmitQueryHandler;
+import dev.asf.workmanagement.core.application.writerequirement.WriteRequirementCommandHandler;
+import dev.asf.workmanagement.core.application.writerequirementversion.WriteRequirementVersionCommandHandler;
+import dev.asf.workmanagement.core.application.arrangerequirement.ArrangeRequirementCommandHandler;
+import dev.asf.workmanagement.core.application.splitrequirement.SplitRequirementCommandHandler;
+import dev.asf.workmanagement.core.application.startrequirement.StartRequirementCommandHandler;
+import dev.asf.workmanagement.core.application.startdueslices.StartDueSlicesCommandHandler;
+import dev.asf.workmanagement.core.application.recordcoverage.RecordCoverageCommandHandler;
+import dev.asf.workmanagement.core.application.findrequirements.FindRequirementsQueryHandler;
+import dev.asf.workmanagement.core.application.findrequirement.FindRequirementQueryHandler;
+import dev.asf.workmanagement.core.Backlogs;
+import dev.asf.workmanagement.core.PlannedProjects;
+import dev.asf.workmanagement.core.RequirementReader;
+import dev.asf.workmanagement.core.RequirementRules;
+import dev.asf.workmanagement.core.RequirementWorkStarter;
+import dev.asf.workmanagement.core.domain.port.CoverageRepository;
+import dev.asf.workmanagement.core.domain.port.PlanningTransactions;
+import dev.asf.workmanagement.core.domain.port.RequirementRepository;
 import dev.asf.agentexecution.api.AgentReleases;
 import dev.asf.agentexecution.api.RunApi;
 import dev.asf.agentexecution.api.RunCosts;
@@ -348,6 +393,20 @@ class BusConfiguration {
             @Lazy TrialStages trialStages,
             @Lazy TrialGrader trialGrader,
             TaskPlanRepository taskPlans,
+            RequirementRepository requirements,
+            CoverageRepository criterionCoverage,
+            PlanningTransactions planning,
+            PlannedProjects plannedProjects,
+            Backlogs backlogs,
+            RequirementRules requirementRules,
+            RequirementWorkStarter requirementWork,
+            IterationRepository iterations,
+            IterationPlans iterationPlans,
+            IterationEnds iterationEnds,
+            IterationClosing iterationClosing,
+            ScopeChanges scopeChanges,
+            Proposals proposals,
+            @Lazy IterationApi iterationApi,
             TaskMergeRepository taskMerges,
             @Value("${asf.task-merges.lease}") Duration mergeLease,
             @Value("${asf.task-merges.retry-delay}") Duration mergeRetryDelay,
@@ -363,12 +422,42 @@ class BusConfiguration {
                 new StoreArtifactCommandHandler(artifacts, artifactTypes),
                 new PublishWorkflowsCommandHandler(definitions),
                 new SetUpProjectCommandHandler(projects, projectChecks),
-                new ChangeProjectCommandHandler(projects, projectChecks, people),
+                new ChangeProjectCommandHandler(projects, projectChecks, people, iterationApi),
                 new SaveProjectDraftCommandHandler(projectDrafts, clock),
                 new DeleteProjectDraftCommandHandler(projectDrafts),
                 new SubmitIntentCommandHandler(workItems, sandboxes, projectApi, clock),
                 new RequestReviewCommandHandler(workItems, changeDelivery, projectApi, workflows, clock),
                 new RequestTestsCommandHandler(workItems, sandboxes, projectApi, workflows, coverageSupport, clock),
+                new WriteRequirementCommandHandler(
+                        requirements, planning, plannedProjects, backlogs, requirementRules, clock),
+                new WriteRequirementVersionCommandHandler(
+                        requirements, planning, plannedProjects, backlogs, requirementRules, clock),
+                new ArrangeRequirementCommandHandler(
+                        requirements, planning, plannedProjects, backlogs, requirementRules, requirementWork),
+                new SplitRequirementCommandHandler(
+                        requirements, planning, plannedProjects, backlogs, iterationPlans),
+                new StartRequirementCommandHandler(
+                        requirements, planning, plannedProjects, backlogs, requirementWork, sandboxes),
+                new StartDueSlicesCommandHandler(workItems, planning, plannedProjects, requirementWork),
+                new PlanIterationCommandHandler(iterations, planning, plannedProjects),
+                new ChangeIterationCommandHandler(iterations, planning, plannedProjects, backlogs, iterationPlans),
+                new SubmitScopeCommandHandler(iterations, planning, plannedProjects, backlogs, iterationPlans, clock),
+                new DecideScopeCommandHandler(iterations, planning, plannedProjects, backlogs, iterationPlans, clock),
+                new StartIterationCommandHandler(
+                        iterations, requirements, planning, plannedProjects, backlogs, iterationPlans, requirementWork,
+                        clock),
+                new EndIterationCommandHandler(iterationEnds, planning, plannedProjects, iterationPlans),
+                new dev.asf.workmanagement.core.application.requestproposal.RequestProposalCommandHandler(
+                        iterations, planning, plannedProjects, backlogs, iterationPlans, proposals),
+                new ApplyProposalCommandHandler(iterations, planning, backlogs, proposals),
+                new SubmitScopeChangeCommandHandler(
+                        iterations, planning, plannedProjects, backlogs, iterationPlans, scopeChanges, clock),
+                new DecideScopeChangeCommandHandler(
+                        iterations, planning, plannedProjects, backlogs, iterationPlans, scopeChanges, clock),
+                new CloseIterationCommandHandler(
+                        planning, plannedProjects, backlogs, iterationPlans, iterationClosing),
+                new EndOverdueIterationsCommandHandler(iterations, iterationEnds, planning, clock),
+                new RecordCoverageCommandHandler(workItems, stageResults, criterionCoverage),
                 new EnterStageCommandHandler(workItems),
                 new EnterTasksCommandHandler(new TaskPlans(taskPlans)),
                 new RecordTaskOutcomeCommandHandler(new TaskPlans(taskPlans)),
@@ -414,13 +503,14 @@ class BusConfiguration {
                 new OpenWorkspaceCommandHandler(runs),
                 new ImportChangeCommandHandler(runArtifacts),
                 new RequestTrialCommandHandler(agentVersions, runs, runArtifacts),
+                new RequestProposalCommandHandler(runs, releases),
                 new RecordModelCallCommandHandler(runs, modelCalls),
                 new RecordTranscriptReadCommandHandler(runs),
                 new RecordWorkItemEndCommandHandler(transcripts, clock),
                 new DeleteExpiredTranscriptsCommandHandler(transcripts, clock, retention.value()),
                 new FinishRunCommandHandler(
                         runs, toolCalls, sandboxes, cleaner, agentVersions, runArtifacts, specifications,
-                        taskMerges, timeline, clock),
+                        taskMerges, workItemApi, iterationApi, timeline, clock),
                 new AdmitToolCallCommandHandler(runs, toolCalls, clock),
                 new FinishToolCallCommandHandler(runs, toolCalls),
                 new RecordEgressCommandHandler(egressRequests),
@@ -527,6 +617,13 @@ class BusConfiguration {
             @Lazy AgentEvaluations agentEvaluations,
             TaskMergeRepository taskMerges,
             TaskPlanRepository taskPlans,
+            PlannedProjects plannedProjects,
+            Backlogs backlogs,
+            RequirementReader requirementReader,
+            IterationRepository iterations,
+            IterationPlans iterationPlans,
+            IterationReader iterationReader,
+            ScopeChanges scopeChanges,
             @Lazy EvaluationReports evaluationReports) {
         var stageReports = new StageReports(artifactStore);
         var provenance = new ProvenanceComposer(
@@ -536,6 +633,14 @@ class BusConfiguration {
         return new SynchronousQueryBus(List.of(
                 new FindWorkItemQueryHandler(workItems),
                 new FindTasksQueryHandler(workItems, taskPlans),
+                new FindIterationsQueryHandler(plannedProjects, iterationReader),
+                new FindIterationQueryHandler(plannedProjects, backlogs, iterationPlans, iterationReader),
+                new FindProposalCandidatesQueryHandler(iterations),
+                new FindScopeImpactQueryHandler(plannedProjects, backlogs, iterationPlans, scopeChanges),
+                new FindScopeApprovalsQueryHandler(iterationReader, backlogs),
+                new FindRunningIterationQueryHandler(iterations),
+                new FindRequirementsQueryHandler(plannedProjects, backlogs),
+                new FindRequirementQueryHandler(plannedProjects, backlogs, requirementReader),
                 new FindTaskPassQueryHandler(taskPlans),
                 new FindWorkItemProgressQueryHandler(workItems, workflows),
                 new FindWorkItemsQueryHandler(workItemList, riskTiers, costs, projectApi),
@@ -554,6 +659,7 @@ class BusConfiguration {
                         new TaskChanges(runs, taskMerges, stageReports, new RunArtifacts(artifactStore)),
                         clock),
                 new FindPlanQueryHandler(stageReports),
+                new FindScopeProposalQueryHandler(stageReports),
                 new FindRunModelQueryHandler(runs, agentVersions),
                 new FindChangesQueryHandler(stageReports),
                 new FindStageResultsQueryHandler(runs, stageReports),
@@ -596,9 +702,10 @@ class BusConfiguration {
                 new FindWorkItemGatesQueryHandler(gates, workItemApi, gateReader),
                 new FindDecidableGatesQueryHandler(gates, gateReader, projectApi),
                 new FindWorkItemOfGateQueryHandler(gates),
-                new FindProjectOfRepositoryQueryHandler(projects, catalogue),
-                new FindProjectOutlineQueryHandler(projects, catalogue),
+                new FindProjectOfRepositoryQueryHandler(projects, catalogue, definitions),
+                new FindProjectOutlineQueryHandler(projects, catalogue, definitions),
                 new FindProjectAccessQueryHandler(projectAccess),
+                new FindMaySubmitQueryHandler(projectAccess),
                 new FindApproverRolesQueryHandler(projectAccess),
                 new FindRiskClassesInUseQueryHandler(projects),
                 new CheckProjectQueryHandler(projects, projectChecks),

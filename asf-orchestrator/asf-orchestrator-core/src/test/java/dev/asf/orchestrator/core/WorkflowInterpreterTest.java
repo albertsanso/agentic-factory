@@ -342,6 +342,26 @@ class WorkflowInterpreterTest {
                 standard.next(succeeded("security", TIER)));
     }
 
+    /** {@code WorkflowFilesTest} shows that the stages of the shipped files are the same. */
+    @Test
+    void theStandardWorkflowWithIterationsDecidesAsTheOneBefore() {
+        var security = new Stage(
+                "security", "security", new Rework("implement", 3),
+                new Gate("implement", Map.of("code-owner", new RiskTier(1), "security", new RiskTier(2))));
+        var stages = List.of(IMPLEMENT, TEST, security);
+        var before = new WorkflowInterpreter(new CompiledWorkflow("standard", "1.0.0", stages));
+        var after = new WorkflowInterpreter(new CompiledWorkflow(
+                "standard", "1.1.0", stages, CompiledWorkflow.Result.CHANGE, null,
+                new CompiledWorkflow.Iterations(false, List.of("product-owner"), List.of("product-owner"))));
+
+        for (int level = 0; level <= RiskTier.HIGHEST.level(); level++) {
+            for (var stage : stages) {
+                var outcome = succeeded(stage.id(), new RiskTier(level));
+                assertEquals(before.next(outcome), after.next(outcome));
+            }
+        }
+    }
+
     @Test
     void changesRequestedAtAGateOfThePolicyReturnToTheStageOfFeedback() {
         assertEquals(

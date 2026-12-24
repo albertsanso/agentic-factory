@@ -9,6 +9,8 @@ import dev.asf.agentexecution.api.TranscriptRead;
 import dev.asf.agentexecution.api.TrialEnded;
 import dev.asf.agentexecution.core.domain.event.AttemptEndedEvent;
 import dev.asf.agentexecution.core.domain.event.DefectsFoundEvent;
+import dev.asf.agentexecution.api.ProposalEnded;
+import dev.asf.agentexecution.core.domain.event.ProposalEndedEvent;
 import dev.asf.agentexecution.core.domain.event.RunCompletedEvent;
 import dev.asf.agentexecution.core.domain.event.RunFailedEvent;
 import dev.asf.agentexecution.core.domain.event.RunStartedEvent;
@@ -67,6 +69,7 @@ public class RunRepositoryJpa implements RunRepository {
                 task.instructions(),
                 run.status().name(),
                 run.trial(),
+                run.purpose().name(),
                 task.planTask(),
                 start == null ? null : start.baseCommit(),
                 start == null ? null : start.changeSet(),
@@ -157,6 +160,8 @@ public class RunRepositoryJpa implements RunRepository {
                     e.cause() == null ? null : FailureCause.valueOf(e.cause().name()),
                     e.attempts(),
                     e.duration().toMillis());
+            case ProposalEndedEvent e -> new ProposalEnded(
+                    e.runId(), e.proposalId(), e.outcome(), e.reason(), e.attempts());
             default -> throw new IllegalStateException("No published form of " + event.getClass());
         };
     }

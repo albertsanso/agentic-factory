@@ -161,6 +161,7 @@ public class ProvenanceComposer {
                 workItem.project(),
                 workItem.description(),
                 workItem.requester(),
+                requirement(workItem.requirement()),
                 workItem.status().name(),
                 runs,
                 plan(id, runs),
@@ -194,6 +195,17 @@ public class ProvenanceComposer {
                                         .orElse(null)))
                         .orElse(null),
                 missing);
+    }
+
+    private static Provenance.Requirement requirement(WorkItemView.Requirement requirement) {
+        return requirement == null
+                ? null
+                : new Provenance.Requirement(
+                        requirement.number(),
+                        requirement.version(),
+                        requirement.slice(),
+                        requirement.criteria(),
+                        requirement.iteration());
     }
 
     /** Null if the work has no tasks. The run of the plan is the last one that wrote one: only that was carried out. */

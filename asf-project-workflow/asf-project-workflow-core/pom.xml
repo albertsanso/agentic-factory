@@ -12,6 +12,10 @@
   <dependencies>
     <dependency>
       <groupId>dev.asf</groupId>
+      <artifactId>asf-work-management-api</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>dev.asf</groupId>
       <artifactId>asf-platform-kernel</artifactId>
     </dependency>
     <dependency>

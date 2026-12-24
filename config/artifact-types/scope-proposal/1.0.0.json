@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Scope proposal",
+  "description": "What an agent proposes for the scope of an iteration. The factory itself applies priorities, dependencies and capacity. The rules that this schema does not express, such as judging every requirement that was given, the number of work items, no circles and every open criterion served, are checked when the run ends.",
+  "type": "object",
+  "properties": {
+    "summary": {
+      "type": "string",
+      "description": "What the iteration would come to, in a few sentences."
+    },
+    "requirements": {
+      "type": "array",
+      "description": "One entry for each requirement that was given, and for no other.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "requirement": {
+            "type": "integer",
+            "description": "The number of the requirement."
+          },
+          "servesGoal": {
+            "type": "boolean",
+            "description": "Whether it helps to reach the goal of the iteration."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why it does or does not, in one sentence that the people who plan can check."
+          },
+          "workItems": {
+            "type": "array",
+            "description": "How the requirement is split, at least 1 and at most 10 work items. Empty if it does not serve the goal or was split already.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "A short ID that is unique in the requirement, such as S1."
+                },
+                "title": {
+                  "type": "string",
+                  "description": "What the work item does, in one line. It names the pull request."
+                },
+                "description": {
+                  "type": "string",
+                  "description": "What to do beyond what the requirement says, or an empty text."
+                },
+                "criteria": {
+                  "type": "array",
+                  "description": "The IDs of the acceptance criteria that it serves, at least one.",
+                  "items": { "type": "string" }
+                },
+                "dependsOn": {
+                  "type": "array",
+                  "description": "The IDs of the work items of this requirement whose change it needs before it can start.",
+                  "items": { "type": "string" }
+                }
+              },
+              "required": ["id", "title", "description", "criteria", "dependsOn"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["requirement", "servesGoal", "reason", "workItems"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["summary", "requirements"],
+  "additionalProperties": false
+}
