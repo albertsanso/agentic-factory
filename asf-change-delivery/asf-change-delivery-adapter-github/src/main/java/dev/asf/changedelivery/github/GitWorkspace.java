@@ -79,6 +79,19 @@ public class GitWorkspace implements Workspace {
         this("git", githubUrl, "asf[bot]", "asf[bot]@users.noreply.github.com", Duration.ofMinutes(5), maxChangeBytes);
     }
 
+    /**
+     * Throws unless Git runs here. A push without it would look like a failure that passes, and be repeated for a
+     * long time, so the process asks when it starts.
+     */
+    public void requireGit() {
+        var directory = newDirectory();
+        try {
+            requireOk(new Run(directory, "", Instant.EPOCH).git(null, "--version"), "tell its version", "");
+        } finally {
+            delete(directory);
+        }
+    }
+
     @Override
     public String push(
             Credential credential,

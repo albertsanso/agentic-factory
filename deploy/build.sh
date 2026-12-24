@@ -43,7 +43,8 @@ build() {
     rm -rf "$context"
 }
 
-build control-plane asf-control-plane-runtime
+# Git pushes the branches of pull requests and imports what people pushed to them.
+build control-plane asf-control-plane-runtime git
 build llm-gateway asf-llm-gateway/asf-llm-gateway-runtime
 build tool-gateway asf-tool-gateway/asf-tool-gateway-runtime
 # Git clones and measures the repositories; tar moves files into sandboxes; the docker command line talks to the

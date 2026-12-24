@@ -63,6 +63,16 @@ class GitWorkspaceTest {
         Files.writeString(path, content);
     }
 
+    @Test
+    void aMissingOrBrokenGitIsFoundBeforeItIsNeeded() {
+        workspace.requireGit();
+
+        for (var program : List.of(root.resolve("no-git").toString(), "false")) {
+            var without = new GitWorkspace(program, "file:///", "a", "a@example.org", Duration.ofMinutes(1), 1);
+            assertThrows(IllegalStateException.class, without::requireGit, program);
+        }
+    }
+
     private static String git(Path directory, String... arguments) throws Exception {
         var command = new ArrayList<String>();
         command.add("git");

@@ -1260,7 +1260,7 @@ asf:
 
 1. Create a GitHub App for your account or organisation, with exactly these repository permissions: *Contents: read and write*, *Pull requests: read and write*, *Checks: read-only*, *Commit statuses: read-only* and *Actions: read-only*. Nothing else, and no webhook. The last three let the factory read the checks of a pull request and the logs of failed ones. An App that lacks them still delivers and follows reviews, conflicts, merges and closings, but not checks, and the control plane logs once for each repository which permission is missing. **An App that exists already** needs the three permissions added, and an owner of each installation must accept them, before checks are followed.
 2. Install it only on the repositories that you list with `github`.
-3. Download its private key (PEM) and put it where only the control plane can read it, such as `chmod 600`. Set `ASF_GITHUB_APP_ID` and `ASF_GITHUB_APP_KEY_FILE` for the control plane, and `ASF_PUBLIC_URL` for the link in the description. The control plane does not start with `github` and no valid App, and says which setting is missing.
+3. Download its private key (PEM) and put it where only the control plane can read it, such as `chmod 600`. Set `ASF_GITHUB_APP_ID` and `ASF_GITHUB_APP_KEY_FILE` for the control plane, and `ASF_PUBLIC_URL` for the link in the description. The control plane does not start with `github` and no valid App, and says which setting is missing. Nor does it start with `github` where it cannot run Git, with which it pushes.
 4. Protect the default branch of each repository, so that nothing can be merged without a review. The App cannot merge, and the factory never does.
 
 For each delivery the control plane signs a token of the App, trades it for an installation token that is limited to that one repository, and pushes with it. The token lasts an hour at most, reaches Git only in its environment, and is never in a command line, a file, a log or the sandbox. Agents never see it.
@@ -1886,7 +1886,7 @@ Then open [localhost:8080/portal/](http://localhost:8080/portal/) and sign in wi
 `deploy/` runs the factory on one host with Compose: PostgreSQL and the five processes, each in a container of its own. It needs rootless Podman 5 or later with `podman-compose`, and Java 25 to build the jars. Podman 4.9, as in Ubuntu 24.04, does not restart a container whose process crashed, despite its restart policy. Docker is not supported: see [the container socket](#the-container-socket).
 
 1. Create the [keys and a user](#keys-and-users), and list the repositories in `config/repositories.yaml` ([add a repository](#add-a-repository)).
-2. Build the jars and the images, `asf/<process>:dev`. The base image is pinned by digest; Git, `tar` and the docker command line (which the socket of Podman answers) are only in the image of the execution process:
+2. Build the jars and the images, `asf/<process>:dev`. The base image is pinned by digest; Git is only in the images of the control plane and the execution process, `tar` and the docker command line (which the socket of Podman answers) only in that of the execution process:
 
    ```bash
    ./mvnw package -DskipTests

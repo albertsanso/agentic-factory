@@ -215,6 +215,20 @@ class UpgradeIT {
         assertSeparation();
     }
 
+    /** It pushes branches with Git: over HTTPS, as its own user and with files in the temporary directory. */
+    @Test
+    @Order(1)
+    void theControlPlaneHasAWorkingGitAndTheProcessesThatNeedNoneHaveNone() throws Exception {
+        var commit = "set -e; test -x \"$(git --exec-path)/git-remote-https\"; export HOME=$(mktemp -d); cd $HOME; "
+                + "git init -q --template=; echo a > a; git add a; "
+                + "git -c user.name=t -c user.email=t@example.org commit -q -m t; git rev-list --count HEAD; rm -r $HOME";
+        assertThat(run(ROOT, Map.of(), cli, "exec", container("control-plane"), "sh", "-c", commit).strip()).isEqualTo("1");
+        for (var service : List.of("llm-gateway", "tool-gateway", "agent-worker")) {
+            assertThat(run(ROOT, Map.of(), cli, "exec", container(service), "sh", "-c", "command -v git || echo none").strip())
+                    .as(service).isEqualTo("none");
+        }
+    }
+
     @Test
     @Order(2)
     void aLocalRepositoryIsDeliveredAndASandboxSurvivesARestartOfExecution() throws Exception {

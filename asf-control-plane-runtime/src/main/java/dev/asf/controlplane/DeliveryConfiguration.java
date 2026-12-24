@@ -95,6 +95,15 @@ class DeliveryConfiguration {
         return cleaned;
     }
 
+    /** The names of the repositories whose work ends with a pull request. */
+    private static List<String> withGithub(Environment environment) {
+        return RepositoryFile.read(environment).entrySet().stream()
+                .filter(entry -> entry.getValue().containsKey("github"))
+                .map(Map.Entry::getKey)
+                .sorted()
+                .toList();
+    }
+
     /** The App is needed only for repositories with {@code github}; then its settings must be there and valid. */
     @Bean
     SourceHost sourceHost(
@@ -103,11 +112,7 @@ class DeliveryConfiguration {
             @Value("${asf.github.app-key-file:}") String keyFile,
             @Value("${asf.github.api-url}") String apiUrl,
             Clock clock) {
-        var withGithub = RepositoryFile.read(environment).entrySet().stream()
-                .filter(entry -> entry.getValue().containsKey("github"))
-                .map(Map.Entry::getKey)
-                .sorted()
-                .toList();
+        var withGithub = withGithub(environment);
         if (withGithub.isEmpty()) {
             return new NoSourceHost();
         }
@@ -143,8 +148,26 @@ class DeliveryConfiguration {
 
     @Bean
     Workspace workspace(
-            @Value("${asf.github.url}") String url, @Value("${asf.max-change-size}") DataSize maxChangeSize) {
-        return new GitWorkspace(url, ChangeSizeLimit.bytes(maxChangeSize));
+            Environment environment,
+            @Value("${asf.github.url}") String url,
+            @Value("${asf.max-change-size}") DataSize maxChangeSize) {
+        var workspace = new GitWorkspace(url, ChangeSizeLimit.bytes(maxChangeSize));
+        requireGit(withGithub(environment), workspace);
+        return workspace;
+    }
+
+    /** Git, too, is needed only for repositories with {@code github}. */
+    static void requireGit(List<String> withGithub, GitWorkspace workspace) {
+        if (withGithub.isEmpty()) {
+            return;
+        }
+        try {
+            workspace.requireGit();
+        } catch (IllegalStateException e) {
+            throw new IllegalStateException("Repository '" + withGithub.getFirst()
+                    + "' has github, but the control plane cannot run Git, which must be installed next to it: "
+                    + e.getMessage(), e);
+        }
     }
 
     /** For a process without pull requests: nothing asks for one. */
