@@ -8,7 +8,7 @@ Makes every change explainable afterwards to reviewers and compliance officers.
 
 ### Requirement: Changes are traceable to their intent
 
-The system SHALL return, for a work item, its intent and requester, its runs with their agent versions and models, their model and tool calls, their reports and changes, the risk and approvals, what people did to it, and its pull request with the merge. It SHALL NOT return the content of conversations or tool calls.
+The system SHALL return, for a work item, its intent and requester, its runs with their agent versions and models, their model and tool calls, their reports and changes, the risk with its policy version, the approvals, what people did to it, and its pull request with the merge. It SHALL NOT return the content of conversations or tool calls.
 
 #### Scenario: Audit request
 
@@ -65,7 +65,7 @@ The system SHALL name each link of the chain that should exist and does not, wit
 
 ### Requirement: Actions of people are recorded with their name
 
-The system SHALL record who submitted an intent, requested a review, answered, retried, cancelled, paused or resumed a work item, changed a budget, decided a gate, replayed an event or merged a pull request, and when. It SHALL take the name from the authenticated identity, and for a merge from the platform. It SHALL record only actions that took effect.
+The system SHALL record who submitted an intent, requested a review, answered, retried, cancelled, paused or resumed a work item, changed a budget, decided a gate, replayed an event, activated a policy version or merged a pull request, and when. It SHALL take the name from the authenticated identity, and for a merge from the platform. It SHALL record only actions that took effect.
 
 #### Scenario: Work cancelled
 
@@ -86,6 +86,11 @@ The system SHALL record who submitted an intent, requested a review, answered, r
 
 - **WHEN** a requester asks for the review of a pull request
 - **THEN** the journal holds the request with their name, the repository and the number of the pull request
+
+#### Scenario: Policy activated
+
+- **WHEN** a security approver activates a policy version
+- **THEN** the journal holds the version, the one before and their name, and not the reason
 
 ### Requirement: Milestones are recorded
 

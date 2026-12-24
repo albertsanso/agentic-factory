@@ -18,7 +18,7 @@ Out of scope:
 
 - OPA or another policy language. All rules today are path patterns and thresholds, which the control plane evaluates itself. The engine is behind a port, so that one can follow when a rule needs it.
 - Rules on tool calls: they are versioned with each agent.
-- Policies per project or risk class: [set-up-projects](../set-up-projects/proposal.md).
+- Policies per project or risk class: [set-up-projects](../../set-up-projects/proposal.md).
 - Screens in the portal. The API shows policies and activates them.
 
 ## Capabilities

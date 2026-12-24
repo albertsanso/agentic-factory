@@ -222,8 +222,12 @@ class SpecificationIT {
         await().atMost(Duration.ofSeconds(180)).pollInterval(Duration.ofSeconds(1)).until(() -> {
             var status = item(item).path("status").asString();
             if (status.equals("AWAITING_APPROVAL")) {
-                assertThat(gates(item).get(0).path("subject").asString()).isEqualTo("CHANGE");
-                factory.approve(item);
+                // The work item awaits approval a step before its gate opens: until then the latest one is decided.
+                var gate = gates(item).get(0);
+                if (gate != null && gate.path("status").asString().equals("OPEN")) {
+                    assertThat(gate.path("subject").asString()).isEqualTo("CHANGE");
+                    factory.approve(item);
+                }
             }
             return status.equals("IN_REVIEW");
         });

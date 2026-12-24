@@ -107,7 +107,7 @@ class WorkflowVersionsIT {
             held.complete(null);
 
             assertThat(awaitStatus(old, "AWAITING_APPROVAL").path("workflow").asString()).isEqualTo("simple@1.0.0");
-            var gate = gates(old).get(0);
+            var gate = awaitGate(old);
             assertThat(gate.path("stage").asString()).isEqualTo("test");
             assertThat(roles(gate)).containsExactly("code-owner");
             factory.approve(old);
@@ -180,7 +180,7 @@ class WorkflowVersionsIT {
             held.complete(null);
 
             awaitStatus(running, "AWAITING_APPROVAL");
-            var gate = gates(running).get(0);
+            var gate = awaitGate(running);
             assertThat(gate.path("policyVersion").asString()).isEqualTo("1.1.0");
             assertThat(roles(gate)).containsExactly("code-owner", "security");
             factory.decide(gate, "code-owner", "approve", null);
@@ -203,6 +203,14 @@ class WorkflowVersionsIT {
 
     private JsonNode gates(String id) {
         return get("/work-items/" + id + "/gates");
+    }
+
+    /** The open gate of the work item, which awaits approval a step before its gate opens. */
+    private JsonNode awaitGate(String id) {
+        return await().atMost(Duration.ofSeconds(30))
+                .until(
+                        () -> gates(id).get(0),
+                        gate -> gate != null && gate.path("status").asString().equals("OPEN"));
     }
 
     /** Of a gate, or of one side of a comparison. */
