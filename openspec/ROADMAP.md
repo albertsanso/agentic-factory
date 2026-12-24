@@ -18,15 +18,14 @@ Phases are those of the [technical overview](../docs/requirements/initial/techni
 
 | Change | Unblocks | Waits for |
 | --- | --- | --- |
-| [plan-iterations](changes/plan-iterations/proposal.md) | 2 | nothing |
 | [add-chat-notifications](changes/add-chat-notifications/proposal.md) | 1 | nothing |
 | [release-agents-gradually](changes/release-agents-gradually/proposal.md) | 1 | nothing |
 | [add-agent-console](changes/add-agent-console/proposal.md) | 0 | `release-agents-gradually` |
-| [add-factory-dashboard](changes/add-factory-dashboard/proposal.md) | 0 | `plan-iterations` |
+| [add-factory-dashboard](changes/add-factory-dashboard/proposal.md) | 0 | nothing |
 | [detect-duplicate-intents](changes/detect-duplicate-intents/proposal.md) | 0 | nothing |
 | [edit-workflow-definitions](changes/edit-workflow-definitions/proposal.md) | 0 | nothing |
 | [run-maintenance-campaigns](changes/run-maintenance-campaigns/proposal.md) | 0 | nothing |
-| [sign-off-releases](changes/sign-off-releases/proposal.md) | 0 | `plan-iterations` |
+| [sign-off-releases](changes/sign-off-releases/proposal.md) | 0 | nothing |
 | [sync-issue-trackers](changes/sync-issue-trackers/proposal.md) | 0 | nothing |
 | [trace-agent-runs](changes/trace-agent-runs/proposal.md) | 0 | nothing |
 
