@@ -4,6 +4,11 @@
 # most three times in all. So does feedback of the pull request: a failed check starts no Analyst and asks no requester.
 workflow: simple
 version: 2.0.0
+# What people read when they choose a version. It is not published, so it can change without a new version.
+description:
+  title: Simple
+  use: >-
+    For ordinary products. The requester approves a specification before any code is written, and people approve risky changes.
 feedback-to: implement
 stages:
   - id: specify

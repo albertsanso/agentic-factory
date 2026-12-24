@@ -3,6 +3,7 @@ package dev.asf.workmanagement.core.application.requestreview;
 import dev.asf.changedelivery.api.ChangeDeliveryApi;
 import dev.asf.changedelivery.api.Reviewability;
 import dev.asf.platform.kernel.WorkItemId;
+import dev.asf.projectworkflow.api.Projects;
 import dev.asf.projectworkflow.api.WorkKind;
 import dev.asf.projectworkflow.api.Workflows;
 import dev.asf.workmanagement.core.ReviewRejection;
@@ -21,13 +22,16 @@ public class RequestReviewCommandHandler extends DomainCommandHandler<RequestRev
 
     private final WorkItemRepository repository;
     private final ChangeDeliveryApi delivery;
+    private final Projects projects;
     private final Workflows workflows;
     private final Clock clock;
 
     public RequestReviewCommandHandler(
-            WorkItemRepository repository, ChangeDeliveryApi delivery, Workflows workflows, Clock clock) {
+            WorkItemRepository repository, ChangeDeliveryApi delivery, Projects projects, Workflows workflows,
+            Clock clock) {
         this.repository = repository;
         this.delivery = delivery;
+        this.projects = projects;
         this.workflows = workflows;
         this.clock = clock;
     }
@@ -38,6 +42,12 @@ public class RequestReviewCommandHandler extends DomainCommandHandler<RequestRev
         if (workflow == null) {
             return refused(new ReviewRejection.Refused(
                     "Reviews of pull requests are not available: no workflow for them is configured."));
+        }
+        var project = projects.ofRepository(command.repository()).key();
+        if (!projects.accessOf(command.requester()).allows(project)) {
+            // The same answer as for a repository that change delivery does not know.
+            return refused(new ReviewRejection.Invalid(
+                    "The repository '%s' is not configured for pull requests.".formatted(command.repository())));
         }
         var number = command.pullRequest();
         switch (delivery.reviewability(command.repository(), number)) {
@@ -57,7 +67,7 @@ public class RequestReviewCommandHandler extends DomainCommandHandler<RequestRev
                         command.repository(),
                         "Review pull request #%d of %s: %s".formatted(number, command.repository(), url),
                         clock.instant());
-                var workItem = WorkItem.createReview(intent, workflow.ref(), number, url);
+                var workItem = WorkItem.createReview(intent, project, workflow.ref(), number, url);
                 try {
                     repository.create(intent, workItem, () -> delivery
                             .openReview(workItem.id(), command.repository(), number, url)

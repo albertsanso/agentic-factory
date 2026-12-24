@@ -116,10 +116,10 @@ public class WorkItemController {
         return ResponseEntity.accepted().location(URI.create("/work-items/" + id)).body(get(id.value()));
     }
 
-    /** The names that {@code repository} of an intent can have. */
+    /** The names that {@code repository} of an intent of the caller can have. */
     @GetMapping("/repositories")
-    public ResponseEntity<?> repositories() {
-        DomainQueryResponse<List<String>> response = queries.push(new FindRepositoriesQuery());
+    public ResponseEntity<?> repositories(Principal caller) {
+        DomainQueryResponse<List<String>> response = queries.push(new FindRepositoriesQuery(caller.getName()));
         if (!response.isSuccess()) {
             return rejected(new RepositoriesUnavailable());
         }
@@ -138,6 +138,7 @@ public class WorkItemController {
         return new WorkItemResponse(
                 id,
                 workItem.repository(),
+                workItem.project(),
                 workItem.description(),
                 workItem.status().name(),
                 workItem.stage(),
@@ -226,9 +227,11 @@ public class WorkItemController {
     /** The pull request that a work item reviews. */
     public record ReviewedPullRequest(int number, String url) {}
 
+    /** {@code project} is the key of the project that the work belongs to, for good. */
     public record WorkItemResponse(
             UUID id,
             String repository,
+            String project,
             String description,
             String status,
             String stage,

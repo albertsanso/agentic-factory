@@ -29,6 +29,7 @@ class RiskAssessmentJPAToRiskAssessmentMapper implements Function<RiskAssessment
                         new WorkItemId(jpa.workItemId),
                         risk(jpa.risk),
                         jpa.policyVersion == null ? null : PolicyVersion.parse(jpa.policyVersion),
+                        jpa.riskClass,
                         jpa.requiredRoles == null || jpa.requiredRoles.isEmpty()
                                 ? List.of()
                                 : List.of(jpa.requiredRoles.split(",")),

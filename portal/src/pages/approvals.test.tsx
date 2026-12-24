@@ -41,7 +41,7 @@ describe('the list of approvals', () => {
 
     const gate = within(await screen.findByRole('region', { name: 'Waiting for you' })).getByRole('listitem');
     expect(gate).toHaveTextContent('Validate the IBAN checksum in the payment form');
-    expect(gate).toHaveTextContent('my-service · after the stage security · needs code-owner and security');
+    expect(gate).toHaveTextContent('my-service · Default project · after the stage security · needs code-owner and security');
     expect(gate).toHaveTextContent('Tier 3');
     expect(gate).toHaveTextContent('waiting for 3 h');
     await expectAccessible(page.container);

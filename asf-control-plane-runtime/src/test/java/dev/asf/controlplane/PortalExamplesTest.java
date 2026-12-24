@@ -13,6 +13,12 @@ import dev.asf.governance.rest.RiskController.RiskResponse;
 import dev.asf.governance.rest.SpecificationController.SpecificationResponse;
 import dev.asf.platform.portal.SessionController.SessionResponse;
 import dev.asf.quality.rest.VerificationController.VerificationResponse;
+import dev.asf.projectworkflow.rest.ProjectController.ChecksResponse;
+import dev.asf.projectworkflow.rest.ProjectController.PersonResponse;
+import dev.asf.projectworkflow.rest.ProjectController.ProjectResponse;
+import dev.asf.projectworkflow.rest.ProjectController.ProjectsResponse;
+import dev.asf.projectworkflow.rest.ProjectDraftController.DraftResponse;
+import dev.asf.projectworkflow.rest.WorkflowTemplateController.TemplatesResponse;
 import dev.asf.workmanagement.rest.WorkItemController.WorkItemResponse;
 import dev.asf.workmanagement.rest.WorkItemListController.PageResponse;
 import java.io.IOException;
@@ -51,7 +57,13 @@ class PortalExamplesTest {
             Map.entry("reports", ReportResponse.class),
             Map.entry("verifications", VerificationResponse.class),
             Map.entry("pull-request", PullRequestResponse.class),
-            Map.entry("review", ReviewResponse.class));
+            Map.entry("review", ReviewResponse.class),
+            Map.entry("projects", ProjectsResponse.class),
+            Map.entry("project", ProjectResponse.class),
+            Map.entry("project-checks", ChecksResponse.class),
+            Map.entry("project-draft", DraftResponse.class),
+            Map.entry("people", PersonResponse.class),
+            Map.entry("workflow-templates", TemplatesResponse.class));
 
     private final JsonMapper json = new JsonMapper();
 

@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.asf.agentexecution.api.RunCosts;
 import dev.asf.governance.core.BudgetRejection;
 import dev.asf.governance.core.BudgetView;
+import dev.asf.governance.core.ProjectBudgets;
 import dev.asf.governance.core.application.findbudget.FindBudgetQuery;
 import dev.asf.governance.core.application.findbudget.FindBudgetQueryHandler;
 import dev.asf.governance.core.application.setbudget.SetBudgetCommand;
@@ -21,6 +22,7 @@ import dev.asf.workmanagement.api.WorkItemStatus;
 import dev.asf.workmanagement.api.WorkItemView;
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.albertsanso.commons.command.DomainCommandResponse;
@@ -34,6 +36,8 @@ class BudgetOfAWorkItemTest {
     private static final BudgetAmounts DEFAULTS = new BudgetAmounts(new BigDecimal("40"), new BigDecimal("6"));
 
     private final InMemoryBudgets budgets = new InMemoryBudgets();
+    private final FakeProjects projects = new FakeProjects();
+    private String project = "default";
     private BigDecimal cost = BigDecimal.ZERO;
 
     private final RunCosts costs = new RunCosts() {
@@ -60,7 +64,7 @@ class BudgetOfAWorkItemTest {
         public Optional<WorkItemView> find(WorkItemId id) {
             return id.equals(WORK_ITEM)
                     ? Optional.of(new WorkItemView(
-                            id, "demo", "Do it", WorkItemStatus.RECEIVED, null, null, List.of(), 0,
+                            id, "demo", project, "Do it", WorkItemStatus.RECEIVED, null, null, List.of(), 0,
                             new WorkflowRef("simple", "1.0.0"), "requester", false))
                     : Optional.empty();
         }
@@ -146,6 +150,19 @@ class BudgetOfAWorkItemTest {
     }
 
     @Test
+    void showsTheBudgetsOfTheProjectAndTheDefaultsWhereItSetsNone() {
+        project = "shop";
+        projects.add("shop", "low", new BigDecimal("15"), new BigDecimal("2"), Map.of());
+        assertEquals(view("15", "2", "0", "15"), find(WORK_ITEM));
+
+        projects.add("shop", "low", null, new BigDecimal("2"), Map.of());
+        assertEquals(view("40", "2", "0", "40"), find(WORK_ITEM));
+
+        projects.add("shop", "low", null, null, Map.of());
+        assertEquals(view("40", "6", "0", "40"), find(WORK_ITEM));
+    }
+
+    @Test
     void rejectsAnAmountThatIsMissingZeroOrNegative() {
         for (var amount : new BigDecimal[] {null, BigDecimal.ZERO, BigDecimal.ONE.negate()}) {
             for (var response : List.of(set(WORK_ITEM, amount, BigDecimal.ONE), set(WORK_ITEM, BigDecimal.ONE, amount))) {
@@ -215,7 +232,8 @@ class BudgetOfAWorkItemTest {
     }
 
     private FindBudgetQueryHandler findHandler() {
-        return new FindBudgetQueryHandler(budgets, costs, workItems, DEFAULTS);
+        return new FindBudgetQueryHandler(
+                budgets, costs, workItems, new ProjectBudgets(workItems, projects, DEFAULTS));
     }
 
     private static BudgetView view(String workItemBudget, String runBudget, String cost, String left) {

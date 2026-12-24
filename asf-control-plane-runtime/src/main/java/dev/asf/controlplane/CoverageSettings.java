@@ -5,6 +5,7 @@ import dev.asf.platform.kernel.QualityCheck;
 import dev.asf.projectworkflow.api.CompiledWorkflow;
 import dev.asf.quality.core.domain.model.CoverageRule;
 import dev.asf.quality.core.domain.port.CoverageRules;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -87,8 +88,11 @@ record CoverageSettings(Set<String> repositories, Map<String, CoverageRule> rule
         return new CoverageRule(declared.command, declared.report, format);
     }
 
-    /** Work that starts now could never meet what a workflow asks about coverage in a repository that cannot be measured. */
-    void requireMeasurable(CompiledWorkflow current) {
+    /**
+     * Work that starts now could never meet what a workflow asks about coverage in a repository that cannot be measured.
+     * {@code affected} are the repositories whose work follows it.
+     */
+    void requireMeasurable(CompiledWorkflow current, Collection<String> affected) {
         var minimum = current.stages().stream()
                 .anyMatch(stage -> stage.exit() != null && stage.exit().minCoverage() != null);
         var asking = current.stages().stream()
@@ -100,7 +104,9 @@ record CoverageSettings(Set<String> repositories, Map<String, CoverageRule> rule
         if (asking.isEmpty()) {
             return;
         }
-        var without = repositories.stream().filter(name -> !rules.containsKey(name)).sorted().toList();
+        var without = repositories.stream()
+                .filter(affected::contains)
+                .filter(name -> !rules.containsKey(name)).sorted().toList();
         if (!without.isEmpty()) {
             throw new IllegalStateException(
                     "The workflow %s asks for %s in stage %s, but the repositories %s say not how to "

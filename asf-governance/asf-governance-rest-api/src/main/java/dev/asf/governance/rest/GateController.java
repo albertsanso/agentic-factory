@@ -120,6 +120,7 @@ public class GateController {
             UUID id,
             String workItemId,
             String repository,
+            String project,
             String description,
             String stage,
             String subject,
@@ -132,6 +133,7 @@ public class GateController {
                     gate.id(),
                     gate.workItemId().toString(),
                     gate.repository(),
+                    gate.project(),
                     gate.description(),
                     gate.stage(),
                     gate.subject().name(),
@@ -150,6 +152,7 @@ public class GateController {
     public record GateResponse(
             UUID id,
             String workItemId,
+            String project,
             String stage,
             String status,
             int tier,
@@ -169,6 +172,7 @@ public class GateController {
             return new GateResponse(
                     gate.id(),
                     gate.workItemId().toString(),
+                    gate.project(),
                     gate.stage(),
                     gate.status().name(),
                     gate.tier().level(),

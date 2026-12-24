@@ -3,23 +3,22 @@ package dev.asf.controlplane;
 import dev.asf.agentexecution.adapter.api.AgentReleasesAdapter;
 import dev.asf.agentexecution.adapter.api.RunApiAdapter;
 import dev.asf.agentexecution.adapter.api.RunCostsAdapter;
-import dev.asf.agentexecution.adapter.api.RunModelsAdapter;
 import dev.asf.agentexecution.adapter.api.RunHistoryAdapter;
+import dev.asf.agentexecution.adapter.api.RunModelsAdapter;
 import dev.asf.agentexecution.adapter.api.StageResultsAdapter;
 import dev.asf.agentexecution.api.AgentReleases;
 import dev.asf.agentexecution.api.RunApi;
 import dev.asf.agentexecution.api.RunCosts;
-import dev.asf.agentexecution.api.RunModels;
 import dev.asf.agentexecution.api.RunHistory;
+import dev.asf.agentexecution.api.RunModels;
 import dev.asf.agentexecution.api.StageResults;
 import dev.asf.agentexecution.core.domain.port.RunTimeline;
-import dev.asf.platform.observability.FinishedSpans;
-import dev.asf.platform.observability.Spans;
-import io.micrometer.observation.ObservationRegistry;
 import dev.asf.changedelivery.adapter.api.ChangeDeliveryApiAdapter;
 import dev.asf.changedelivery.api.ChangeDeliveryApi;
 import dev.asf.execution.api.SandboxApi;
 import dev.asf.execution.client.HttpSandboxClient;
+import dev.asf.governance.adapter.api.ActivePolicyAdapter;
+import dev.asf.governance.api.ActivePolicy;
 import dev.asf.governance.adapter.api.GateApiAdapter;
 import dev.asf.governance.adapter.api.GateRecordsAdapter;
 import dev.asf.governance.adapter.api.RiskTiersAdapter;
@@ -30,13 +29,18 @@ import dev.asf.knowledge.adapter.api.ArtifactStoreAdapter;
 import dev.asf.knowledge.adapter.api.ArtifactTypesAdapter;
 import dev.asf.knowledge.api.ArtifactStore;
 import dev.asf.knowledge.api.ArtifactTypes;
+import dev.asf.platform.observability.FinishedSpans;
+import dev.asf.platform.observability.Spans;
 import dev.asf.platform.security.BearerTokenInterceptor;
 import dev.asf.platform.security.ServiceName;
 import dev.asf.platform.security.TokenIssuer;
+import dev.asf.projectworkflow.adapter.api.ProjectsAdapter;
 import dev.asf.projectworkflow.adapter.api.WorkflowsAdapter;
+import dev.asf.projectworkflow.api.Projects;
 import dev.asf.projectworkflow.api.Workflows;
 import dev.asf.workmanagement.adapter.api.WorkItemApiAdapter;
 import dev.asf.workmanagement.api.WorkItemApi;
+import io.micrometer.observation.ObservationRegistry;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.nio.file.Path;
@@ -47,6 +51,7 @@ import org.albertsanso.commons.query.QueryBus;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
 
@@ -62,6 +67,27 @@ class ContextConfiguration {
     @Bean
     Workflows workflows(QueryBus queries) {
         return new WorkflowsAdapter(queries);
+    }
+
+    @Bean
+    Projects projects(QueryBus queries) {
+        return new ProjectsAdapter(queries);
+    }
+
+    @Bean
+    ActivePolicy activePolicy(QueryBus queries) {
+        return new ActivePolicyAdapter(queries);
+    }
+
+    /** Governance and quality ask it who may decide. */
+    @Bean
+    ProjectApprovers projectApprovers(ApiUsers users, @Lazy Projects projects, @Lazy WorkItemApi workItems) {
+        return new ProjectApprovers(users, projects, workItems);
+    }
+
+    @Bean
+    ProjectSeparation projectSeparation(Projects projects, WorkItemApi workItems, QueryBus queries) {
+        return new ProjectSeparation(projects, workItems, queries);
     }
 
     @Bean

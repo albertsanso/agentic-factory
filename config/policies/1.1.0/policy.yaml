@@ -1,0 +1,77 @@
+# How much scrutiny a change needs, from tier 0 to 3, and who must approve it at least. This version is published: a
+# change of what it says needs a new folder, such as 1.2.0, and comments can change. See "Risk tiers" in the README.
+#
+# A file gets the highest tier of the rules whose paths match it, or the default tier; the change gets the highest
+# tier of its files. The order of the rules has no meaning. A pattern is matched against the whole path from the root
+# of the repository: * and ? stay within a name, ** crosses directories, **/ also matches no directory, and upper and
+# lower case are the same.
+default-tier: 2
+# A change that adds and removes more lines than this gets at least this tier.
+large-change: { lines: 500, tier: 2 }
+rules:
+  - name: documentation
+    tier: 0
+    paths: ["**/*.md", "docs/**"]
+  - name: tests
+    tier: 0
+    paths: ["**/src/test/**"]
+  # The patterns of the next three rules are mandatory: a version without one of them at tier 3 is refused.
+  - name: ci
+    tier: 3
+    paths: [".github/**", "**/Jenkinsfile", "**/.gitlab-ci.yml"]
+  - name: infrastructure
+    tier: 3
+    paths:
+      - "**/Dockerfile"
+      - "**/Dockerfile.*"
+      - "**/*.Dockerfile"
+      - "**/Containerfile"
+      - "**/docker-compose*.yml"
+      - "**/docker-compose*.yaml"
+      - "**/compose*.yml"
+      - "**/compose*.yaml"
+      - "**/*.tf"
+      - "**/*.tfvars"
+      - "**/k8s/**"
+      - "**/kubernetes/**"
+      - "**/helm/**"
+  - name: policy-and-ownership
+    tier: 3
+    paths: ["**/CODEOWNERS", "config/**"]
+  - name: agent-instructions
+    tier: 3
+    paths: ["**/AGENTS.md", "**/CLAUDE.md", "**/.claude/**"]
+  - name: database-migrations
+    tier: 3
+    paths: ["**/db/migration/**", "**/migrations/**"]
+  - name: security-and-payments
+    tier: 3
+    paths:
+      - "**/auth/**"
+      - "**/*authentic*"
+      - "**/*authentic*/**"
+      - "**/*authoriz*"
+      - "**/*authoriz*/**"
+      - "**/*authoris*"
+      - "**/*authoris*/**"
+      - "**/*oauth*"
+      - "**/*oauth*/**"
+      - "**/*security*"
+      - "**/*security*/**"
+      - "**/*payment*"
+      - "**/*payment*/**"
+# Each approver role with the lowest tier from which it must approve a change, from 1 to 3. Workflow definitions can ask
+# for more at their gates, and never for less.
+approvals:
+  code-owner: 2
+  security: 3
+# What the projects of a class need besides the above, which always applies: further approvals, or some from a lower tier
+# on; a specification that the requester approved; and checks of the factory in the workflow. A class cannot ask for less.
+risk-classes:
+  low: {}
+  medium:
+    checks: [secrets, code, dependencies, tests]
+  high:
+    approvals: { code-owner: 1, security: 2 }
+    specification: true
+    checks: [secrets, code, dependencies, tests]

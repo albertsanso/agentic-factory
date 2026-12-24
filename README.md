@@ -125,11 +125,15 @@ asf:
 
 ## Change the workflow
 
-Which stages an intent goes through, with which agent, and how often defects may send the work back, is configuration. [config/workflows](config/workflows) holds one file per version of a workflow. The newest one that ships is [simple-2.0.0.yaml](config/workflows/simple-2.0.0.yaml). [simple-1.2.0.yaml](config/workflows/simple-1.2.0.yaml) is the same without a [specification](#specifications); [simple-1.1.0.yaml](config/workflows/simple-1.1.0.yaml) has no checks and no review, and [simple-1.0.0.yaml](config/workflows/simple-1.0.0.yaml) no gate either:
+Which stages an intent goes through, with which agent, and how often defects may send the work back, is configuration. [config/workflows](config/workflows) holds one file per version of a workflow. The one that new work follows is [simple-2.0.0.yaml](config/workflows/simple-2.0.0.yaml). [standard-1.0.0.yaml](config/workflows/standard-1.0.0.yaml) has the same stages and asks people one tier earlier, for [projects](#projects) that choose it. [simple-1.2.0.yaml](config/workflows/simple-1.2.0.yaml) is the same without a [specification](#specifications); [simple-1.1.0.yaml](config/workflows/simple-1.1.0.yaml) has no checks and no review, and [simple-1.0.0.yaml](config/workflows/simple-1.0.0.yaml) no gate either:
 
 ```yaml
 workflow: simple
 version: 2.0.0
+description:
+  title: Simple
+  use: >-
+    For ordinary products. The requester approves a specification before any code is written, and people approve risky changes.
 feedback-to: implement
 stages:
   - id: specify
@@ -171,6 +175,7 @@ stages:
 
 - `workflow` and the `id` of each stage are lower-case words with hyphens, and `version` is three numbers.
 - Stages run from top to bottom. `agent` is a role: a directory in `config/agents` with at least one [version](#agents).
+- `description` is optional and says to people what the version is for, where they [choose one for a project](#projects). It is not published: you can change it without a new version.
 - `rework` is optional. Its `stage` is an earlier stage, to which the defects that this stage finds return, at most `max-rounds` times. Without it, defects block the work item.
 - `gate` is optional and keeps the work item waiting for people after the stage has succeeded. Each entry of `approvers` names an approver role and the lowest [risk tier](#risk-tiers) at which its approval is needed; below every tier in the list the stage passes without a person. After the last stage the [policy](#risk-tiers) can ask for more roles, also where there is no gate, and a definition can never ask for fewer. If a person asks for changes instead, the work returns to `return-to`, which is this stage or an earlier one. See [gates and approvals](#gates-and-approvals).
 - `requester` is a built-in approver, the person who submitted the intent. It can only be the single approver, from tier 0, of the first stage, whose agent writes a [specification](#specifications); and a stage with such an agent must be the first and have exactly this gate. No other gate can name it.
@@ -179,9 +184,9 @@ stages:
 - `result` is optional, `change` or `review`, and `change` if it is left out. `review` is for [reviews of pull requests that people wrote](#review-a-pull-request-of-a-person): its stages report findings and never send work back, so none of them may have `rework`, `exit` or `gate`, their agents must have `changes: discard`, and there is no `feedback-to`.
 - No other settings are supported. A definition that uses one, also within `gate` or `exit`, is rejected and not run without it.
 
-**A change needs a new version.** Add a file with a higher one, such as `simple-2.1.0.yaml`, and restart the control plane; the file name is only a convention. The control plane stores every version when it first sees it, and a stored version never changes: changing only comments or formatting is accepted, anything else stops the start.
+**A change needs a new version.** Add a file with a higher one, such as `simple-2.1.0.yaml`, and restart the control plane; the file name is only a convention. The control plane stores every version when it first sees it, and a stored version never changes: changing only comments, formatting or the `description` is accepted, anything else stops the start.
 
-**New work starts with the highest version** of the workflow `simple`, or the one that `ASF_WORKFLOW` names, among the files; a [review](#review-a-pull-request-of-a-person) with the highest version of `review`, or the one that `ASF_REVIEW_WORKFLOW` names; a [request for tests](#raise-the-test-coverage-of-a-path) with the highest version of `tests`, or the one that `ASF_TESTS_WORKFLOW` names. The control plane does not start if the workflow for intents or for tests results in a review, or the one for reviews in a change, or if the one for tests can deliver a change that was not held to test code. Versions compare by number, so 1.10.0 is higher than 1.9.0. To go back, remove the newest file and restart.
+**New work starts with the version that its [project](#projects) chose.** In the default project, that is the highest version of the workflow `simple`, or the one that `ASF_WORKFLOW` names, among the files; a [review](#review-a-pull-request-of-a-person) with the highest version of `review`, or the one that `ASF_REVIEW_WORKFLOW` names; a [request for tests](#raise-the-test-coverage-of-a-path) with the highest version of `tests`, or the one that `ASF_TESTS_WORKFLOW` names. The control plane does not start if the workflow for intents or for tests results in a review, or the one for reviews in a change, or if the one for tests can deliver a change that was not held to test code. Versions compare by number, so 1.10.0 is higher than 1.9.0. To go back, remove the newest file and restart.
 
 **Running work keeps its version**, also after you answer, retry or resume it, and after the file of its version is gone. `GET /work-items/{id}` shows it in `workflow`, such as `simple@1.1.0`. It cannot be moved to another version: to run it with a corrected one, cancel it and submit the intent again. You can [fetch its changes](#run) first.
 
@@ -249,7 +254,7 @@ To have it changed, send the same with a `comment` to `/gates/<gate>/request-cha
 
 **What it cost.** On 23 December 2026, `claude-opus-5-5` was given two intents for a repository with one small script. For a vague one it asked four numbered questions, for $0.064 in 4 calls; for a clear one it wrote a specification with four criteria, for $0.063 in 3 calls. Each took 23 seconds. Every answer and every request for changes runs the Analyst again, and a larger repository takes more reading.
 
-**To work without specifications**, do not deploy `config/workflows/simple-2.0.0.yaml`. New work then follows `simple@1.2.0`.
+**To work without specifications**, do not deploy `config/workflows/simple-2.0.0.yaml`. New work then follows `simple@1.2.0`. If you do not deploy the Analyst (`config/agents/analyst`) either, leave out `standard-1.0.0.yaml` too: the control plane does not start with a workflow that names an unknown agent.
 
 ## Checks of a change
 
@@ -538,7 +543,23 @@ tests:
     approvals: [code-owner]
 ```
 
-`lines` is the number of changed lines of all files together, and one for each file if you leave it out.
+`lines` is the number of changed lines of all files together, and one for each file if you leave it out. `class` names the risk class of the project whose change it is; without it, the project has none.
+
+**Risk classes** are optional. Each [project](#projects) has one of those that the active version defines, and what the class asks for applies besides the rest, which always holds. The shipped version `1.1.0` differs from `1.0.0` only in these:
+
+```yaml
+risk-classes:
+  low: {}
+  medium:
+    checks: [secrets, code, dependencies, tests]
+  high:
+    approvals: { code-owner: 1, security: 2 }
+    specification: true
+    checks: [secrets, code, dependencies, tests]
+```
+
+- `approvals` adds approver roles, or asks for one from a lower tier on. A class that names a role from a higher tier on than every change needs it is refused, as it would have no effect.
+- `specification: true` lets projects of the class choose only workflow versions whose [specification](#specifications) the requester approves, and `checks` only versions that run these [checks](#checks-of-a-change).
 
 The agents can raise the tier in their answer, with a reason, and never lower it. What an agent raised stays for the rest of the work item, also if a later run removes the change that caused it. It shows as the reason of the rule `agent`. The approvals are those of the raised tier.
 
@@ -553,7 +574,8 @@ curl -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/work-items/<id>/risk
 ```json
 {
   "tier": 3,
-  "policyVersion": "1.0.0",
+  "policyVersion": "1.1.0",
+  "riskClass": null,
   "reasons": [
     { "rule": "ci", "tier": 3, "files": [".github/workflows/build.yml"], "detail": null },
     { "rule": "default", "tier": 2, "files": ["src/main/java/App.java"], "detail": null }
@@ -562,15 +584,15 @@ curl -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/work-items/<id>/risk
 }
 ```
 
-Before the first stage has succeeded the answer is 404. `policyVersion` is the version that the assessment followed, which stays when another one becomes active, and `null` for one from before policies had versions. An assessment keeps the paths and the numbers of changed lines, and not the lines.
+Before the first stage has succeeded the answer is 404. `policyVersion` is the version that the assessment followed, which stays when another one becomes active, and `null` for one from before policies had versions. `riskClass` is that of the [project](#projects) at that time, and `null` in the default project. An assessment keeps the paths and the numbers of changed lines, and not the lines.
 
 If no decision can be obtained, for example because the active version cannot be read, the work item is `BLOCKED` with the reason and nothing follows. [Retry](#blocked-paused-and-unwanted-work) it once the cause is gone: its stage runs again.
 
 ### Change the policy
 
-1. **Write a new version**: copy the folder of the active one to a higher number, such as `config/policies/1.1.0`, change it, and add an example for what you change. A published version never changes: if its rules, approvals or examples do, the control plane does not start. Comments can change.
+1. **Write a new version**: copy the folder of the active one to a higher number, such as `config/policies/1.2.0`, change it, and add an example for what you change. A published version never changes: if its rules, approvals or examples do, the control plane does not start. Comments can change.
 2. **Restart the control plane.** It publishes the version and goes on with the active one. With an invalid file, a failed example or a missing mandatory rule it does not start, publishes nothing and names the problem.
-3. **Compare** it with the active version. The answer names each example of both and each of the 500 work items assessed last whose tier or approvals would differ, with both results, and marks as `weaker` those that would get a lower tier or lose an approval. What agents had raised is left out on both sides, as `raisedByAgents` says.
+3. **Compare** it with the active version. The answer names each example of both and each of the 500 work items assessed last whose tier or approvals would differ, with both results, and marks as `weaker` those that would get a lower tier or lose an approval. What agents had raised is left out on both sides, as `raisedByAgents` says. Work items are named to operators, auditors and those with the approver role `security`; others get only their number, `differingWorkItems`.
 
    ```bash
    curl -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/policies/1.1.0/comparison
@@ -579,7 +601,7 @@ If no decision can be obtained, for example because the active version cannot be
 4. **Activate** it, with a reason and with the version that you compared `against`. Only a user with the approver role `security` can, with any role but `auditor`; being an operator is not enough.
 
    ```bash
-   curl -i localhost:8080/policy-activations -H "Authorization: Bearer $ASF_APPROVER_TOKEN" -H 'Content-Type: application/json' -d '{"version": "1.1.0", "against": "1.0.0", "reason": "Payment code moved"}'
+   curl -i localhost:8080/policy-activations -H "Authorization: Bearer $ASF_APPROVER_TOKEN" -H 'Content-Type: application/json' -d '{"version": "1.1.0", "against": "1.0.0", "reason": "Projects need risk classes"}'
    ```
 
 The active version applies to the next assessment, without a restart and also for work that has started. Assessments that exist and gates that are open keep their tier and roles. **To take a version back**, activate the earlier one the same way. Removing a folder changes nothing: the version stays published, and active if it was.
@@ -591,7 +613,7 @@ An activation answers 200 with all activations, newest first, or:
 | 400 | `version`, `against` or `reason` is missing |
 | 403 | you do not have the approver role `security` |
 | 404 | there is no such published version |
-| 409 | `against` is not the active version, `version` already is, or it breaks a mandatory rule |
+| 409 | `against` is not the active version, `version` already is, it breaks a mandatory rule, or it lacks the risk class of a [project](#projects) |
 
 Every user can read `GET /policies` (the versions and the active one), `GET /policies/<version>` (what it says, and the mandatory paths) and `GET /policy-activations` (who activated what, when and why). The first start on an empty database activates the highest version, as `system`.
 
@@ -628,6 +650,7 @@ curl -H "Authorization: Bearer $ASF_APPROVER_TOKEN" localhost:8080/gates
     "id": "0d0f8d2e-6f4a-3b1a-9a57-2f7f0b9d1c11",
     "workItemId": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
     "repository": "my-service",
+    "project": "default",
     "description": "Validate the IBAN checksum in the payment form",
     "stage": "test",
     "subject": "CHANGE",
@@ -655,6 +678,7 @@ curl -H "Authorization: Bearer $ASF_APPROVER_TOKEN" localhost:8080/gates/<gate>
 {
   "id": "0d0f8d2e-6f4a-3b1a-9a57-2f7f0b9d1c11",
   "workItemId": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+  "project": "default",
   "stage": "test",
   "status": "OPEN",
   "tier": 2,
@@ -709,6 +733,86 @@ Everybody with an API token can read all gates of a work item, newest first, wit
 ```bash
 curl -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/work-items/<id>/gates
 ```
+
+## Projects
+
+A project keeps the work of one team apart from that of the others, and says how much control it needs. It has a key, repositories, members, approvers, one version of a [workflow](#change-the-workflow), a [risk class](#risk-tiers), and optionally budgets and further approvals.
+
+**Without a project, everything belongs to the default project**: every configured repository that no project names, and all work from before. It works as a factory without projects: open to every user, with the highest version of the workflow, the default budgets, every approver role for whoever has it, and no risk class. It has the key `default` and cannot be changed.
+
+**Who sees what.** Requesters see the default project and those that they are a member of. Anything of another project (its work items, gates, changes and costs, and the project itself) is answered as if it did not exist, also in lists. Somebody who is removed from a project no longer sees its work, also what they submitted. Operators and auditors see every project. This separates people inside the factory and nothing else: whoever can read the repositories on GitHub, the database or the logs sees all of them.
+
+To set one up, first [activate a policy version](#change-the-policy) with risk classes, such as the shipped `1.1.0`, and give the approvers their [roles](#approvers) in the users file. Then compare the versions that projects can follow. With `class`, `choosable` says whether a project of that class can have the version, and `reasons` why not:
+
+```bash
+curl -H "Authorization: Bearer $ASF_TOKEN" "localhost:8080/workflow-templates?class=low"
+```
+
+Set up the project, as an operator:
+
+```bash
+curl -i localhost:8080/projects -H "Authorization: Bearer $ASF_TOKEN" -H 'Content-Type: application/json' -d @- <<'JSON'
+{
+  "key": "payments",
+  "name": "Payments",
+  "riskClass": "low",
+  "workflow": "simple@2.0.0",
+  "repositories": ["my-service"],
+  "members": ["alice", "bob", "carol"],
+  "approvers": { "code-owner": ["alice"], "security": ["bob"] },
+  "approvals": { "security": 2 },
+  "workItemBudgetUsd": 20
+}
+JSON
+```
+
+- `key` is for good: lower-case letters, digits and hyphens. Everything else can change.
+- A repository belongs to one project at most, and must be in [config/repositories.yaml](#add-a-repository). **Add a new repository to its project before the first intent**: until then it is in the default project, and its work is open to everybody and stays there. Operators see in `GET /projects` which repositories have no project.
+- `approvers` names members who have the role in the users file. Each role that the policy, the class, the workflow or the project can ask for at any tier needs at least one. Members need no role of their own: `carol` submits and reads.
+- `approvals` is optional and adds roles, each from its lowest [tier](#risk-tiers) on. A project cannot remove an approval, nor name a role from a higher tier on than it is required anyway.
+- `workItemBudgetUsd` and `runBudgetUsd` are optional [budgets](#budgets).
+
+The answer is 201 with the project, or:
+
+| Status | When |
+| --- | --- |
+| 400 | something is missing or not allowed. `problems` names each, with the `step` of the setup where it belongs |
+| 403 | you are no operator, or the change needs the approver role `security` |
+| 409 | the key or a repository belongs to another project, or somebody changed the project after you had read it |
+| 503 | the execution process, which knows the repositories, cannot be asked |
+
+`POST /project-checks` with the same body says what would be refused, and saves nothing. Its `warnings` keep nobody from saving, such as too few different people for roles that are asked together: such changes could not be approved.
+
+To change a project, read it, and send all its settings back with the `revision` that you read. What you leave out is removed:
+
+```bash
+curl -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/projects/payments
+```
+
+```bash
+curl -i -X PUT localhost:8080/projects/payments -H "Authorization: Bearer $ASF_TOKEN" -H 'Content-Type: application/json' -d @- <<'JSON'
+{
+  "revision": 1,
+  "name": "Payments",
+  "riskClass": "low",
+  "workflow": "simple@2.0.0",
+  "repositories": ["my-service"],
+  "members": ["alice", "bob", "carol"],
+  "approvers": { "code-owner": ["alice"], "security": ["bob"] },
+  "approvals": { "security": 2 },
+  "workItemBudgetUsd": 30
+}
+JSON
+```
+
+- **Another risk class, or a repository less, needs an operator who also has the approver role `security`**, as both can weaken the project.
+- New work follows another workflow version, class or budget; work that has started keeps its version. The project does not move to a newer version by itself: `newerWorkflow` says that there is one.
+- Members and approvers apply at once, also to open gates. The roles that a gate asks for, and decisions that were made, stay.
+- Work stays in the project where it was submitted, also when its repository moves. To move a repository, take it out of one project and add it to the other.
+
+`lacks` says what keeps some work from being approved by now, for example because a user was removed or another policy version asks for a further role. It is in the log at the start too, and work that needs it waits. A project cannot be deleted; without repositories it gets no new work.
+
+[Reviews of pull requests](#review-a-pull-request-of-a-person) and [requests for tests](#raise-the-test-coverage-of-a-path) belong to the project of their repository, with its members, approvals and budgets, and follow the workflows that are configured for them.
 
 ## Tool calls
 
@@ -774,7 +878,7 @@ The run IDs are in the [usage](#usage-and-cost) of the work item. The answer has
 
 The factory keeps an append-only journal of what people did and of the milestones of work, and answers "why was this line written" from it and from the records that already exist. Only **operators and auditors** may read it; requesters, also of their own work, and the processes are refused.
 
-**What the journal holds.** One entry for each event of work items, runs, gates and pull requests (it leaves out `ToolInvoked`, which `tool_call` keeps), written in the transaction of the event. Each entry has the time, the type, the work item and run, and the named fields of the event. For people it has their name: who submitted an intent, requested a review (with repository and pull request; a posted review is recorded with the reviewed commit and none of its findings), answered, retried, cancelled, paused or resumed a work item, changed a budget, decided a gate, activated a [policy version](#change-the-policy) (with the one before, and without the reason), replayed an event and read a transcript, taken from their token, and who merged the pull request, taken from the platform (the GitHub login, marked as such in `actorSource`). It also keeps the SHA-256 of the content of each model call, and the agent version of each attempt. It never holds content: no intent, answer, comment, finding, reason, prompt, tool argument or result. An action that did not take effect, such as a refused resume or a second cancel, leaves no entry. **An action whose entry cannot be written does not happen**, and a transcript is not returned unless its read is recorded.
+**What the journal holds.** One entry for each event of work items, runs, gates and pull requests (it leaves out `ToolInvoked`, which `tool_call` keeps), written in the transaction of the event. Each entry has the time, the type, the work item and run, and the named fields of the event. For people it has their name: who submitted an intent, requested a review (with repository and pull request; a posted review is recorded with the reviewed commit and none of its findings), answered, retried, cancelled, paused or resumed a work item, changed a budget, decided a gate, activated a [policy version](#change-the-policy) (with the one before, and without the reason), set up or changed a [project](#projects) (with the old and new value of each changed setting, such as `riskClass.from` and `riskClass.to`), replayed an event and read a transcript, taken from their token, and who merged the pull request, taken from the platform (the GitHub login, marked as such in `actorSource`). It also keeps the SHA-256 of the content of each model call, and the agent version of each attempt. It never holds content: no intent, answer, comment, finding, reason, prompt, tool argument or result. An action that did not take effect, such as a refused resume or a second cancel, leaves no entry. **An action whose entry cannot be written does not happen**, and a transcript is not returned unless its read is recorded.
 
 **Provenance.** The trail of one change, composed from the journal and from the records of each context (the runs with their agent versions, models and tool calls, the reports, the risk with its policy version, the gates and who decided, and the pull request with who merged it). It holds no content. Ask by work item, or by the full SHA of a commit:
 
@@ -845,13 +949,13 @@ export ASF_TOKEN=$(scripts/identities.sh add-user me operator)
 
 | Role | May |
 | --- | --- |
-| `requester` | submit intents, read all work, and answer, retry, pause, resume and cancel it |
-| `operator` | all of that, and change [budgets](#budgets), list and replay [failed events](#events-that-could-not-be-delivered), and read [transcripts](#transcripts) |
-| `auditor` | read all work and [transcripts](#transcripts), and change nothing. It cannot have an approver role: the users file with one stops the start |
+| `requester` | submit intents to the [projects](#projects) that they are a member of and to the default project, read the work of those, and answer, retry, pause, resume and cancel it |
+| `operator` | all of that in every project, set up and change projects, change [budgets](#budgets), list and replay [failed events](#events-that-could-not-be-delivered), and read [transcripts](#transcripts) |
+| `auditor` | read the work of every project and [transcripts](#transcripts), and change nothing. It cannot have an approver role: the users file with one stops the start |
 
 ### Approvers
 
-Deciding a [gate](#gates-and-approvals) takes an approver role, which any user can have besides `requester` or `operator`. Neither of those two includes it. The roles are the names that the gates of your workflows and your [policy](#risk-tiers) use, `code-owner` and `security` in the shipped ones. Whoever has `security` can also [activate a policy version](#change-the-policy). Give them after the role of the user:
+Deciding a [gate](#gates-and-approvals) takes an approver role, which any user can have besides `requester` or `operator`. Neither of those two includes it. The roles are the names that the gates of your workflows and your [policy](#risk-tiers) use, `code-owner` and `security` in the shipped ones. Whoever has `security` can also [activate a policy version](#change-the-policy). In a [project](#projects), a role counts only for the members to whom the project assigns it. Give them after the role of the user:
 
 ```bash
 export ASF_APPROVER_TOKEN=$(scripts/identities.sh add-user alice requester code-owner)
@@ -859,7 +963,7 @@ export ASF_APPROVER_TOKEN=$(scripts/identities.sh add-user alice requester code-
 
 It is `approves: [code-owner]` in the entry of the user. `requester` is no approver role that a user can have: it stands for whoever submitted the work, and with it in the file the control plane does not start. Nobody can approve the code of what they submitted, so **working alone needs a second user**: submit and approve the [specification](#specifications) with one token, and approve the code with the other. A change of tier 3 needs two different approvers besides the requester. The factory cannot know that two users are one person, so whoever adds users must see to that.
 
-At startup the control plane warns about each approver role of the current workflow and the active policy that no user has, and if nobody has `security`. Work that reaches such a gate waits until you have added one, or cancel it.
+At startup the control plane warns about each approver role of the current workflow and the active policy that no user has, about what a [project](#projects) lacks, and if nobody has `security`. Work that reaches such a gate waits until you have added one, or cancel it.
 
 The users are in `.asf/users.yaml`. To remove one, delete its entry. The control plane reads the file when it starts, so restart it after adding or removing a user; no work is lost.
 
@@ -1172,7 +1276,7 @@ curl -i -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/work-items/<id>/cha
 curl -H "Authorization: Bearer $ASF_TOKEN" "localhost:8080/work-items?repository=my-service&status=BLOCKED&status=PAUSED"
 ```
 
-lists the work items, newest first, filtered by `repository`, `stage` and `status` if you name them; `status` can be repeated. A page has 25 of them, or as many as `limit` says (1 to 100). `next` is null on the last page; otherwise send it back as `before`, with the same filters, to get the following one. New work that arrives meanwhile moves nothing.
+lists the work items, newest first, filtered by `project`, `repository`, `stage` and `status` if you name them; `status` can be repeated. A page has 25 of them, or as many as `limit` says (1 to 100). `next` is null on the last page; otherwise send it back as `before`, with the same filters, to get the following one. New work that arrives meanwhile moves nothing.
 
 <!-- example: GET /work-items -->
 ```json
@@ -1181,6 +1285,7 @@ lists the work items, newest first, filtered by `repository`, `stage` and `statu
     {
       "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
       "repository": "my-service",
+      "project": "default",
       "title": "Validate the IBAN checksum in the payment form",
       "status": "BLOCKED",
       "stage": "test",
@@ -1204,6 +1309,7 @@ lists the work items, newest first, filtered by `repository`, `stage` and `statu
 {
   "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
   "repository": "my-service",
+  "project": "default",
   "description": "Validate the IBAN checksum in the payment form",
   "status": "AWAITING_APPROVAL",
   "stage": "test",
@@ -1314,7 +1420,7 @@ The project owner keeps the prices up to date, through review like the repositor
 
 ### Budgets
 
-Every work item has a budget in US dollars, and every run of it another. The LLM gateway checks both before each model call. Unless a person sets others, they are $40 for a work item and $6 for a run. Show them, with what the work item cost so far and what is left of its budget:
+Every work item has a budget in US dollars, and every run of it another. The LLM gateway checks both before each model call. Unless a person or the [project](#projects) sets others, they are $40 for a work item and $6 for a run. The budgets of a project apply to work items that have not made a model call yet; the others keep theirs. Show them, with what the work item cost so far and what is left of its budget:
 
 ```bash
 curl -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/work-items/<id>/budget
@@ -1410,7 +1516,7 @@ Delivered events are removed 30 days after their delivery, or after `ASF_OUTBOX_
 
 ## Web portal
 
-People who do not work with the API use the portal, which the control plane serves under `/portal`: a list of the work items, the page of each one, the approvals that wait for you, a form for intents, and the [specification](#specifications) that they become. It shows and does what the API lets you do, and the rules stay in the control plane.
+People who do not work with the API use the portal, which the control plane serves under `/portal`: a list of the work items, the page of each one, the approvals that wait for you, a form for intents, the [specification](#specifications) that they become, and the [projects](#projects). Operators set them up here in four steps, and can leave and go on later, also in another browser. It shows and does what the API lets you do, and the rules stay in the control plane.
 
 Build it once, with Node 22.22 or later, and name the result when you start the control plane:
 
@@ -1621,6 +1727,10 @@ To a release with rework rounds, upgrade the control plane before the agent work
 Going back to a release from before rework rounds works only while no run is `DEFECTS_FOUND` and no event `DefectsFound` is pending: the old release cannot load such a run, and marks the event as delivered without acting on it. Since finished runs keep their status, this is in practice possible only until the first defect is found.
 
 Going back to a release from before retry, cancel and pause (`dbos.application.version` 1) works only while no work item is `PAUSED` or `CANCELLED` and no run is `CANCELLED`: it does not know these values.
+
+To a release with [projects](#projects), replace the control plane only, with `config/policies` and `config/workflows`. No workflow has to finish first, as `dbos.application.version` stays the same. The first start adds six tables and three columns, and publishes the policy `1.1.0` and `standard@1.0.0`. **Nothing changes until you set up a project**: all work is in the default project, and the active policy stays. An installation without the Analyst must leave out `standard-1.0.0.yaml`, which names it. For projects, compare and activate `1.1.0`, whose rules are those of `1.0.0`.
+
+**Going back shows all work to every user**, because the old release knows no projects. Before that, remove users who must not see everything. The old release also applies no risk class and no approvals or budgets of a project, and lets whoever has a role approve. Then deploy it with its own `config/`: it does not start with the `description` of a workflow, nor with the `risk-classes` of a policy. The tables and columns can stay. Projects apply again after the next upgrade, and what was submitted meanwhile is in the default project.
 
 ### Open workflows
 

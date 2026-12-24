@@ -299,8 +299,11 @@ class PortalIT {
 
             // The second one without a mouse, from the list to the decision.
             link(page.getByRole(AriaRole.NAVIGATION), "Approvals").click();
-            assertThat(link(page, title)).isVisible(slow());
-            tabTo(page, link(page, title));
+            // Until the list is asked for again, it can still hold the first gate, which is decided.
+            var second = page.locator("a[href*='/approvals/']:not([href$='" + gate + "'])")
+                    .filter(new Locator.FilterOptions().setHasText(title));
+            assertThat(second).isVisible(slow());
+            tabTo(page, second);
             page.keyboard().press("Enter");
             assertThat(heading(page, "Specification, version 2")).isVisible();
             assertThat(page.getByText("Greet them by name")).isVisible();
@@ -327,6 +330,113 @@ class PortalIT {
             factory.restart(Service.CONTROL_PLANE, Map.of());
         }
         factory.api().post().uri("/work-items/{id}/cancel", item).retrieve().toBodilessEntity();
+    }
+
+    @Test
+    void anOperatorSetsUpAProjectAfterAnInterruptionAndAMemberSubmitsAnIntentToIt() {
+        try (var office = context(1280)) {
+            var page = signedIn(office, factory.operatorToken(), "/portal/project-setup");
+            accessible(page);
+            page.getByLabel("Key").fill("payments");
+            button(page, "Begin").click();
+            page.getByLabel("Name").fill("Payments and refunds");
+            assertThat(page.getByLabel("low", new Page.GetByLabelOptions().setExact(true))).isVisible();
+            accessible(page);
+            // Without a risk class, the step says what it lacks and does not end.
+            button(page, "Continue").click();
+            assertThat(page.getByText("A project needs a risk class")).isVisible();
+            page.getByLabel("low", new Page.GetByLabelOptions().setExact(true)).check();
+            assertThat(page.getByText("Your entries are kept.")).isVisible();
+        }
+        assertThat(projects()).isEmpty();
+
+        // In another browser, on a phone, and without a mouse.
+        String item;
+        try (var phone = context(360); var member = context(1280)) {
+            var page = signedIn(phone, factory.operatorToken(), "/portal/projects");
+            assertThat(link(page, "Go on with payments")).isVisible();
+            fits(page);
+            tabTo(page, link(page, "Go on with payments"));
+            page.keyboard().press("Enter");
+            assertThat(page.getByLabel("Name")).hasValue("Payments and refunds");
+            assertThat(page.getByLabel("low", new Page.GetByLabelOptions().setExact(true))).isChecked();
+            fits(page);
+            tabTo(page, button(page, "Continue"));
+            page.keyboard().press("Enter");
+
+            assertThat(heading(page, "Step 2 of 4: Workflow template")).isFocused();
+            fits(page);
+            accessible(page);
+            // The arrow keys move within the templates.
+            var template = page.getByRole(AriaRole.RADIO, new Page.GetByRoleOptions().setName(Pattern.compile("simple@1\\.1\\.0")));
+            page.keyboard().press("Tab");
+            for (int i = 0; i < 10 && !template.isChecked(); i++) {
+                page.keyboard().press("ArrowDown");
+            }
+            assertThat(template).isChecked();
+            tabTo(page, button(page, "Continue"));
+            page.keyboard().press("Enter");
+
+            assertThat(heading(page, "Step 3 of 4: Repositories and people")).isFocused();
+            for (var choice : List.of("pr", "e2e-requester", "e2e-code-owner", "e2e-security")) {
+                tick(page, group(page, choice.equals("pr") ? "Repositories" : "Members"), choice);
+            }
+            tick(page, group(page, "Approve as code-owner"), "e2e-code-owner");
+            tick(page, group(page, "Approve as security"), "e2e-security");
+            fits(page);
+            accessible(page);
+            tabTo(page, button(page, "Continue"));
+            page.keyboard().press("Enter");
+
+            assertThat(heading(page, "Step 4 of 4: Review")).isFocused();
+            assertThat(page.getByText("code-owner: e2e-code-owner; security: e2e-security")).isVisible();
+            fits(page);
+            accessible(page);
+            assertThat(projects()).isEmpty();
+            assertThat(button(page, "Create the project")).isEnabled();
+            tabTo(page, button(page, "Create the project"));
+            page.keyboard().press("Enter");
+            assertThat(heading(page, "Payments and refunds")).isVisible();
+            assertThat(page).hasURL(Pattern.compile("/projects/payments$"));
+            fits(page);
+            accessible(page);
+            assertThat(projects()).containsExactly("payments");
+
+            var submitting = signedIn(member, factory.requesterToken(), "/portal/new");
+            submitting.getByLabel("Repository").selectOption("pr");
+            submitting.getByLabel("What should change?").fill("Pull request intent: for the new project");
+            button(submitting, "Submit").click();
+            assertThat(submitting.getByText("Project payments")).isVisible();
+            assertThat(submitting).hasURL(Pattern.compile("/work-items/[0-9a-f-]{36}$"));
+            item = submitting.url().substring(submitting.url().lastIndexOf('/') + 1);
+            submitting.navigate("/portal/work-items?project=payments");
+            assertThat(link(submitting, "Pull request intent: for the new project")).isVisible();
+            submitting.navigate("/portal/project-setup");
+            assertThat(submitting.getByText("Operators set up projects")).isVisible();
+        }
+        assertThat(workItem(item).path("workflow").asString()).isEqualTo("simple@1.1.0");
+        factory.api().post().uri("/work-items/{id}/cancel", item).retrieve().toBodilessEntity();
+    }
+
+    private static List<String> projects() {
+        return factory.api().get().uri("/projects").retrieve().body(JsonNode.class).path("projects").valueStream()
+                .map(project -> project.path("key").asString())
+                .toList();
+    }
+
+    /** The name is the start of a pattern that the browser reads, which knows no quoting. */
+    private static Locator group(Page page, String name) {
+        return page.getByRole(
+                AriaRole.GROUP, new Page.GetByRoleOptions().setName(Pattern.compile("^" + name)));
+    }
+
+    /** Ticks a box with the keyboard alone. */
+    private static void tick(Page page, Locator within, String name) {
+        var box = within.getByRole(AriaRole.CHECKBOX, new Locator.GetByRoleOptions().setName(name).setExact(true));
+        assertThat(box).isVisible();
+        tabTo(page, box);
+        page.keyboard().press("Space");
+        assertThat(box).isChecked();
     }
 
     private static BrowserContext context(int width) {

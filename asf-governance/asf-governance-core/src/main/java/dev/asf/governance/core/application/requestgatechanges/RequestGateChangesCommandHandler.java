@@ -28,12 +28,12 @@ public class RequestGateChangesCommandHandler extends DomainCommandHandler<Reque
 
     @Override
     public DomainCommandResponse handle(RequestGateChangesCommand command) {
-        var roles = approvers.rolesOf(command.approver());
         var login = approvers.loginOf(command.approver());
         var gate = gates.find(command.gateId()).orElse(null);
         if (gate == null) {
             return DomainCommandResponse.failResponse(GateRejection.NOT_FOUND);
         }
+        var roles = approvers.rolesOf(command.approver(), gate.workItemId());
         // Those who wrote the commits that people pushed to this change: they do not decide about it.
         // About a specification, nobody asks for them.
         var authors = gate.subject() == GateSubject.CHANGE

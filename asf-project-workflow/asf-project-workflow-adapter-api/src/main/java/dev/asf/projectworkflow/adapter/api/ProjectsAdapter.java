@@ -1,0 +1,73 @@
+package dev.asf.projectworkflow.adapter.api;
+
+import dev.asf.projectworkflow.api.ProjectAccess;
+import dev.asf.projectworkflow.api.ProjectView;
+import dev.asf.projectworkflow.api.Projects;
+import dev.asf.projectworkflow.core.ProjectOutline;
+import dev.asf.projectworkflow.core.application.findapproverroles.FindApproverRolesQuery;
+import dev.asf.projectworkflow.core.application.findprojectaccess.FindProjectAccessQuery;
+import dev.asf.projectworkflow.core.application.findprojectofrepository.FindProjectOfRepositoryQuery;
+import dev.asf.projectworkflow.core.application.findprojectoutline.FindProjectOutlineQuery;
+import dev.asf.projectworkflow.core.application.findriskclassesinuse.FindRiskClassesInUseQuery;
+import dev.asf.projectworkflow.core.domain.model.ProjectKey;
+import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
+import org.albertsanso.commons.query.DomainQueryResponse;
+import org.albertsanso.commons.query.QueryBus;
+
+/** Serves {@link Projects} to other contexts in the same process. */
+public class ProjectsAdapter implements Projects {
+
+    private final QueryBus queries;
+
+    public ProjectsAdapter(QueryBus queries) {
+        this.queries = queries;
+    }
+
+    @Override
+    public ProjectView ofRepository(String repository) {
+        DomainQueryResponse<ProjectOutline> response = queries.push(new FindProjectOfRepositoryQuery(repository));
+        return view(response.getResponse());
+    }
+
+    @Override
+    public Optional<ProjectView> find(String key) {
+        DomainQueryResponse<ProjectOutline> response =
+                queries.push(new FindProjectOutlineQuery(new ProjectKey(key)));
+        return response.isSuccess() ? Optional.of(view(response.getResponse())) : Optional.empty();
+    }
+
+    @Override
+    public ProjectAccess accessOf(String user) {
+        DomainQueryResponse<dev.asf.projectworkflow.core.ProjectAccess> response =
+                queries.push(new FindProjectAccessQuery(user));
+        var access = response.getResponse();
+        return new ProjectAccess(
+                access.every(), access.keys().stream().map(ProjectKey::value).collect(Collectors.toSet()));
+    }
+
+    @Override
+    public Set<String> approverRolesOf(String user, String project) {
+        DomainQueryResponse<Set<String>> response =
+                queries.push(new FindApproverRolesQuery(user, new ProjectKey(project)));
+        return response.getResponse();
+    }
+
+    @Override
+    public Set<String> riskClassesInUse() {
+        DomainQueryResponse<Set<String>> response = queries.push(new FindRiskClassesInUseQuery());
+        return response.getResponse();
+    }
+
+    private static ProjectView view(ProjectOutline project) {
+        return new ProjectView(
+                project.key().value(),
+                project.name(),
+                project.riskClass(),
+                project.workflow(),
+                project.budget().workItemUsd(),
+                project.budget().runUsd(),
+                project.approvals());
+    }
+}

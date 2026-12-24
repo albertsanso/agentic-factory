@@ -1,0 +1,100 @@
+{
+  "policy": "1.1.0",
+  "riskClasses": [
+    {
+      "name": "high",
+      "approvals": {
+        "code-owner": 1,
+        "security": 2
+      },
+      "specification": true,
+      "checks": [
+        "secrets"
+      ]
+    },
+    {
+      "name": "low",
+      "approvals": {},
+      "specification": false,
+      "checks": []
+    }
+  ],
+  "policiesWithClasses": [
+    "1.1.0"
+  ],
+  "templates": [
+    {
+      "workflow": "simple@2.0.0",
+      "title": "Simple",
+      "use": "For ordinary products.",
+      "stages": [
+        {
+          "id": "specify",
+          "agent": "analyst",
+          "gate": {
+            "requester": 0
+          },
+          "checks": [],
+          "minCoverage": null
+        },
+        {
+          "id": "implement",
+          "agent": "coder",
+          "gate": null,
+          "checks": [],
+          "minCoverage": null
+        },
+        {
+          "id": "test",
+          "agent": "tester",
+          "gate": {
+            "code-owner": 2,
+            "security": 3
+          },
+          "checks": [
+            "secrets",
+            "tests"
+          ],
+          "minCoverage": 80
+        }
+      ],
+      "checks": [
+        "secrets",
+        "tests"
+      ],
+      "specification": true,
+      "approvals": {
+        "code-owner": 1,
+        "security": 2
+      },
+      "approvalFrom": 1,
+      "choosable": true,
+      "reasons": []
+    },
+    {
+      "workflow": "simple@1.0.0",
+      "title": null,
+      "use": null,
+      "stages": [
+        {
+          "id": "implement",
+          "agent": "coder",
+          "gate": null,
+          "checks": [],
+          "minCoverage": null
+        }
+      ],
+      "checks": [],
+      "specification": false,
+      "approvals": {
+        "code-owner": 1,
+        "security": 2
+      },
+      "approvalFrom": 1,
+      "choosable": false,
+      "reasons": [
+        "The risk class 'high' requires an approved specification, and simple@1.0.0 has no gate for one"
+      ]
+    }
+  ]
+}

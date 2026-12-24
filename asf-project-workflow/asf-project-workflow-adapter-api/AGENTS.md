@@ -1,10 +1,11 @@
 # asf-project-workflow-adapter-api
 
-Serves `Workflows` to other contexts in the same process.
+Serves `Workflows` and `Projects` to other contexts in the same process.
 
 ## Contents
 
 - `WorkflowsAdapter`: implements `Workflows`
+- `ProjectsAdapter`: implements `Projects`
 
 ## Rules
 
@@ -17,4 +18,4 @@ Serves `Workflows` to other contexts in the same process.
 
 ## Tests
 
-No tests of its own. Covered by `FirstSliceTest` (`asf-control-plane-runtime`) and `WorkflowVersionsIT` (`asf-e2e-tests`).
+No tests of its own. Covered by `FirstSliceTest` (`asf-control-plane-runtime`) and `WorkflowVersionsIT` and `ProjectsIT` (`asf-e2e-tests`).

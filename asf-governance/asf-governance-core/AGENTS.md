@@ -9,10 +9,11 @@ The `Budget`, `Gate` and `PolicyActivation` aggregates, the policy, the risk ass
 - `BudgetRepository`: outbound port; it also publishes the events a budget recorded; in package `domain.port`
 - `RiskRules` with `RiskRule` and `LargeChange`; `RiskAssessment` with its `Risk` and `RiskReason`; in package `domain.model`
 - `AssessedFile`: what an assessment keeps of a changed file, its path and the numbers of its lines
-- `Policy` (`PolicyVersion`, `RiskRules`, the approvals, `PolicyExample`s), `PublishedPolicy`, `PolicyDecision`; `PolicyActivation`: aggregate root, one activation of a version, numbered; in package `domain.model`. It records `PolicyActivatedEvent`
+- `Policy` (`PolicyVersion`, `RiskRules`, the approvals, `RiskClass`es, `PolicyExample`s), `PublishedPolicy`, `PolicyDecision`; `PolicyActivation`: aggregate root, one activation of a version, numbered; in package `domain.model`. It records `PolicyActivatedEvent`
 - `PolicyEngine`: outbound port that evaluates a policy; `PathRulesEngine` implements it here, with path patterns and thresholds. `PolicyRepository`: outbound port of the versions and activations, both only added
+- `ProjectRequirements`: what the project of a change adds to the policy; `ProjectBudgets`: the budgets of a work item that has none yet
 - `MandatoryRules`, `PolicyExamples`: what keeps a version from being published
-- `PublishPoliciesCommand`, `ActivatePolicyCommand` (refused with a `PolicyRefusal`), `FindPoliciesQuery`, `FindPolicyQuery`, `FindPolicyComparisonQuery` (`PolicyComparer`, `PolicyComparison`), `FindPolicyActivationsQuery`: the way in to policies
+- `PublishPoliciesCommand`, `ActivatePolicyCommand` (refused with a `PolicyRefusal`), `FindPoliciesQuery`, `FindPolicyQuery`, `FindPolicyComparisonQuery` (`PolicyComparer`, `PolicyComparison`), `FindPolicyActivationsQuery`, `FindActivePolicyQuery` (`ActivePolicyDetails`): the way in to policies
 - `RiskAssessor`: computes the risk of a change and of an agent's claim by a policy, from the files that `PatchReader` of the kernel reads, and judges a stored one again (`replay`)
 - `RiskAssessmentRepository`: outbound port; one assessment per run; in package `domain.port`
 - `AssessRiskCommand`, `FindRiskQuery`: the way in to assessments
@@ -21,8 +22,8 @@ The `Budget`, `Gate` and `PolicyActivation` aggregates, the policy, the risk ass
 - `GateSubject`: whether a gate is about a change or a specification; in package `domain.model`
 - `FindWorkItemSpecificationsQuery` (`SpecificationVersion`): every version of a specification with who approved it
 - `GateRequestedEvent`, `GateDecidedEvent`: recorded by `Gate`; in package `domain.event`
-- `GateRepository`: outbound port; it also publishes the events a gate recorded; `Approvers`: the approver roles of a user, implemented by the runtime
-- `OpenGateCommand`, `WithdrawGatesCommand`, `ApproveGateCommand`, `RequestGateChangesCommand`, `FindGateQuery`, `FindWorkItemGatesQuery`, `FindDecidableGatesQuery`: the way in to gates
+- `GateRepository`: outbound port; it also publishes the events a gate recorded; `Approvers`: the approver roles of a user in the project of a work item, and all of them for policies, implemented by the runtime
+- `OpenGateCommand`, `WithdrawGatesCommand`, `ApproveGateCommand`, `RequestGateChangesCommand`, `FindGateQuery`, `FindWorkItemOfGateQuery` (for the separation of projects), `FindWorkItemGatesQuery`, `FindDecidableGatesQuery`: the way in to gates
 - `FindGateRecordQuery` with `GateHistory`: the assessment and decided gates of a work item
 - `GateDetails` also lists those authors and says whether the person who asks can decide (`Decidability`); `GateReader` composes it.
 - `FindTiersQuery`: the latest tier of many work items, in one query
@@ -33,13 +34,15 @@ The `Budget`, `Gate` and `PolicyActivation` aggregates, the policy, the risk ass
 ## Rules
 
 - Stores no cost: it asks `RunCosts` of agent execution each time.
-- The budget of a work item is stored at its first check, with the defaults of that moment, or earlier when a person sets it. A later change of the defaults does not reach it.
+- The budget of a work item is stored at its first check, with those of its project or the defaults of that moment, or earlier when a person sets it. A later change of either does not reach it.
 - A used up budget of the work item is named before that of the run.
 - The tier rests on the patch that people approve, not on a second source. A patch that does not parse completely is tier 3; never let the reader leave a file out.
 - A claim of an agent only raises the tier. The order of the rules has no meaning: the highest matching one wins.
 - An assessment is stored under its run and never changes, so that a repeated step of a workflow reads the same tier and roles. It names its policy version, null for one from before versions, which requires no role.
 - An assessment holds no line of a change. The comparison of policies replays it, so keep in it what the engine needs.
 - The active policy is read from the repository at each assessment, never cached, so an activation needs no restart. Without one the assessment fails, and nothing may take a tier in its place.
+- A risk class only adds: one that names a role from a higher tier on than every change needs it is refused. An assessment whose class the active policy does not define fails, and the work is blocked. An activation is refused if it lacks the class of a project.
+- The comparison judges each work item by the class of its assessment, leaves out what the project added by itself, and names work items only to those who see every project or have the role `security`.
 - `MandatoryRules` is code: never let configuration change it. It compares the text of patterns. Adding to it must not stop the start because of a published version, so only new versions and activations are checked; say so in the upgrade notes.
 - The role that activates a policy, `security`, is fixed in `ActivatePolicyCommandHandler`. A rule that a policy does not name (unreadable changes, claims of agents) is in `RiskAssessor`.
 - A gate is about a specification if its run stored one (`OpenGateCommandHandler`), whatever the workflow definition says. Then only the requester decides, for the built-in role `requester`; roles and commits do not matter. This is the one exception to the next rule, and it must never rest on configuration.
@@ -49,13 +52,13 @@ The `Budget`, `Gate` and `PolicyActivation` aggregates, the policy, the risk ass
 - Decisions belong to a version of a specification by its run and not by its digest: two versions can have the same text.
 - The approval in the provenance is that of the change; gates about a specification are listed with their subject.
 - The evidence is copied when the gate opens. Later runs do not change it.
-- The handler of a decision asks `Approvers`; it never takes roles from the caller.
+- The handler of a decision asks `Approvers` for the work item of the gate; it never takes roles from the caller. Use `rolesOf(user)` without a work item only for what concerns every project.
 - The journal is appended in the transaction of what it records (`OutboxRecorder` of the control plane); `append` is `MANDATORY` and repeating an event ID writes nothing.
 - A new handler must be registered in `BusConfiguration` (`asf-control-plane-runtime`).
 
 ## Dependencies
 
-- Uses: `asf-platform-kernel`, `asf-quality-api` (the findings in the evidence of a gate), `asf-agent-execution-api`, `asf-work-management-api`, `asf-change-delivery-api`, `commons-core`
+- Uses: `asf-platform-kernel`, `asf-quality-api` (the findings in the evidence of a gate), `asf-agent-execution-api`, `asf-work-management-api`, `asf-change-delivery-api`, `asf-project-workflow-api` (`Projects`), `commons-core`
 - Used by: `asf-governance-persistence`, `asf-governance-rest-api`
 
 ## Tests

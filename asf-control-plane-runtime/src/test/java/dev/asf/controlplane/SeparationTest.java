@@ -1,0 +1,82 @@
+package dev.asf.controlplane;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Every operation that a requester may call either is below one of the paths that {@link ProjectSeparation} covers, or
+ * is named here with the reason why it reveals and changes nothing of a project that the requester is not in.
+ * {@code FirstSliceTest.everyMappingHasARule} holds the operations of that list to those that exist.
+ */
+class SeparationTest {
+
+    private static final Map<String, String> SEPARATE_OTHERWISE = Map.of(
+            "POST /intents", "refuses a repository of another project like an unknown one",
+            "POST /pull-request-reviews", "refuses a repository of another project like an unknown one",
+            "POST /test-generations", "refuses a repository of another project like an unknown one",
+            "GET /repositories", "leaves out those of other projects",
+            "GET /work-items", "leaves out those of other projects",
+            "GET /gates", "leaves out those of other projects",
+            "GET /session", "is about the caller",
+            "GET /agents", "agents serve all projects and name none");
+
+    /** What the caller sees of projects themselves, and what every project can choose from. */
+    private static final Map<String, String> PROJECTS = Map.of(
+            "GET /projects", "leaves out other projects",
+            "GET /projects/{key}", "answers for another project as for an unknown one",
+            "GET /workflow-templates", "compares definitions and names no project");
+
+    /** The policy concerns every project, and its content names none. */
+    private static final Map<String, String> POLICY = Map.of(
+            "GET /policies", "",
+            "GET /policies/{version}", "",
+            "GET /policies/{version}/comparison", "names work items only to those who see all, or decide on policies",
+            "GET /policy-activations", "",
+            "POST /policy-activations", "asks for the approver role security");
+
+    @Test
+    void everyOperationOfRequestersKeepsProjectsApart() {
+        assertThat(uncovered(FirstSliceTest.ALLOWED)).isEmpty();
+    }
+
+    @Test
+    void anOperationThatNobodyThoughtAboutIsFound() {
+        var allowed = new java.util.HashMap<>(FirstSliceTest.ALLOWED);
+        allowed.put("GET /statistics", Set.of("requester"));
+        allowed.put("GET /work-items-export", Set.of("requester"));
+        allowed.put("GET /work-items/{id}/notes", Set.of("requester"));
+        allowed.put("GET /costs", Set.of("operator"));
+
+        assertThat(uncovered(allowed)).containsExactly("GET /statistics", "GET /work-items-export");
+    }
+
+    @Test
+    void nothingIsExcusedThatDoesNotExist() {
+        assertThat(FirstSliceTest.ALLOWED.keySet()).containsAll(SEPARATE_OTHERWISE.keySet()).containsAll(POLICY.keySet())
+                .containsAll(PROJECTS.keySet());
+    }
+
+    private static Set<String> uncovered(Map<String, Set<String>> operations) {
+        var uncovered = new TreeSet<String>();
+        operations.forEach((operation, callers) -> {
+            var path = operation.substring(operation.indexOf(' ') + 1);
+            if (callers.contains("requester")
+                    && !below(ProjectSeparation.WORK_ITEMS, path)
+                    && !below(ProjectSeparation.GATES, path)
+                    && !SEPARATE_OTHERWISE.containsKey(operation)
+                    && !POLICY.containsKey(operation)
+                    && !PROJECTS.containsKey(operation)) {
+                uncovered.add(operation);
+            }
+        });
+        return uncovered;
+    }
+
+    private static boolean below(String covered, String path) {
+        return path.equals(covered) || path.startsWith(covered + "/");
+    }
+}

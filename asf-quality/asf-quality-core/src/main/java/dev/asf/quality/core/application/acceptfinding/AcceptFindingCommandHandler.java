@@ -39,7 +39,7 @@ public class AcceptFindingCommandHandler extends DomainCommandHandler<AcceptFind
             return DomainCommandResponse.failResponse(AcceptRejection.NOT_FOUND);
         }
         // The roles come from the runtime, never from the caller.
-        if (!approvers.isSecurityApprover(command.actor())) {
+        if (!approvers.isSecurityApprover(command.actor(), command.workItemId())) {
             return DomainCommandResponse.failResponse(AcceptRejection.NOT_AN_APPROVER);
         }
         if (workItem.requester() != null && workItem.requester().equals(command.actor())) {

@@ -18,6 +18,8 @@ export interface Cost {
 export interface WorkItemSummary {
   id: string;
   repository: string;
+  /** The key of its project, for good. */
+  project: string;
   title: string;
   status: string;
   stage: string | null;
@@ -49,6 +51,7 @@ export interface Stage {
 export interface WorkItem {
   id: string;
   repository: string;
+  project: string;
   description: string;
   status: string;
   stage: string | null;
@@ -71,6 +74,7 @@ export interface OpenGate {
   id: string;
   workItemId: string;
   repository: string;
+  project: string;
   description: string;
   stage: string;
   /** SPECIFICATION or CHANGE. */
@@ -107,6 +111,7 @@ export interface Evidence {
 export interface Gate {
   id: string;
   workItemId: string;
+  project: string;
   stage: string;
   status: string;
   tier: number;
@@ -199,6 +204,8 @@ export interface Risk {
   tier: number;
   /** Null for an assessment from before policies had versions. */
   policyVersion: string | null;
+  /** That of the project at that time, or null if it had none. */
+  riskClass: string | null;
   reasons: RiskReason[];
   assessedAt: string;
 }
@@ -279,4 +286,98 @@ export interface Change {
   bytes: Uint8Array;
   digest: string | null;
   baseCommit: string | null;
+}
+
+/** What is wrong with the settings of a project. {@code step} is basics, template or people. */
+export interface SetupProblem {
+  step: string;
+  message: string;
+}
+
+export interface ProjectChecks {
+  problems: SetupProblem[];
+  /** They keep nobody from saving. */
+  warnings: SetupProblem[];
+}
+
+export interface Project {
+  key: string;
+  revision: number;
+  name: string;
+  riskClass: string;
+  workflow: string;
+  newerWorkflow: string | null;
+  repositories: string[];
+  members: string[];
+  /** Who approves for each role. */
+  approvers: Record<string, string[]>;
+  /** The roles that the project asks for in addition, each with its lowest tier. */
+  approvals: Record<string, number>;
+  /** Every role that a change can need, whoever asks for it. */
+  required: Record<string, number>;
+  workItemBudgetUsd: number | null;
+  runBudgetUsd: number | null;
+  /** What keeps some work from being approved by now. */
+  lacks: SetupProblem[];
+  warnings: SetupProblem[];
+}
+
+export interface Projects {
+  projects: Project[];
+  /** Null for those who set up no projects. */
+  setup: {
+    /** Null if they cannot be asked for at the moment. */
+    repositoriesWithoutProject: string[] | null;
+    drafts: string[];
+  } | null;
+}
+
+/** {@code content} is what the setup of the portal stored, and only it reads it. */
+export interface ProjectDraft {
+  key: string;
+  content: unknown;
+  changedBy: string;
+  changedAt: string;
+}
+
+export interface Person {
+  name: string;
+  approverRoles: string[];
+}
+
+export interface RiskClass {
+  name: string;
+  approvals: Record<string, number>;
+  specification: boolean;
+  checks: string[];
+}
+
+export interface TemplateStage {
+  id: string;
+  agent: string;
+  gate: Record<string, number> | null;
+  checks: string[];
+  minCoverage: number | null;
+}
+
+export interface WorkflowTemplate {
+  workflow: string;
+  title: string | null;
+  use: string | null;
+  stages: TemplateStage[];
+  checks: string[];
+  specification: boolean;
+  /** Those of the version, the policy and the risk class together. */
+  approvals: Record<string, number>;
+  /** The lowest tier from which people approve a change, or null if they never do. */
+  approvalFrom: number | null;
+  choosable: boolean;
+  reasons: string[];
+}
+
+export interface WorkflowTemplates {
+  policy: string;
+  riskClasses: RiskClass[];
+  policiesWithClasses: string[];
+  templates: WorkflowTemplate[];
 }

@@ -7,11 +7,16 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import { useRef } from 'react';
-import { ApiProblem, get, getChange, getIfAny, post } from './client';
+import { ApiProblem, get, getChange, getIfAny, post, sendAndRead } from './client';
 import type {
   Budget,
   Gate,
   OpenGate,
+  Person,
+  Project,
+  ProjectChecks,
+  ProjectDraft,
+  Projects,
   PullRequest,
   Report,
   Review,
@@ -22,6 +27,7 @@ import type {
   Verification,
   WorkItem,
   WorkItemPage,
+  WorkflowTemplates,
 } from './types';
 
 /** How often an open page asks again. Nothing else sets a pace. */
@@ -104,6 +110,44 @@ export const queries = {
       queryKey: ['gate', gate],
       queryFn: () => get<Gate>(`/gates/${id(gate)}`),
     }),
+  projects: queryOptions({
+    queryKey: ['projects'],
+    queryFn: () => get<Projects>('/projects'),
+  }),
+  project: (key: string) =>
+    queryOptions({
+      queryKey: ['project', key],
+      queryFn: () => get<Project>(`/projects/${id(key)}`),
+    }),
+  /** Not polled: a form takes its first entries from it. */
+  projectDraft: (key: string) =>
+    queryOptions({
+      queryKey: ['project-draft', key],
+      queryFn: () => getIfAny<ProjectDraft>(`/project-drafts/${id(key)}`),
+      refetchInterval: false,
+      refetchOnWindowFocus: false,
+      gcTime: 0,
+    }),
+  people: queryOptions({
+    queryKey: ['people'],
+    queryFn: () => get<Person[]>('/people'),
+    refetchInterval: false,
+  }),
+  /** For a risk class, or for none if it is empty. */
+  templates: (riskClass: string) =>
+    queryOptions({
+      queryKey: ['workflow-templates', riskClass],
+      queryFn: () => get<WorkflowTemplates>(`/workflow-templates${riskClass === '' ? '' : `?class=${id(riskClass)}`}`),
+      refetchInterval: false,
+    }),
+  /** What would keep these settings from being saved. It changes nothing. */
+  projectChecks: (settings: object) =>
+    queryOptions({
+      queryKey: ['project-checks', JSON.stringify(settings)],
+      queryFn: () => post<ProjectChecks>('/project-checks', settings),
+      refetchInterval: false,
+      gcTime: 0,
+    }),
   /**
    * The only large answer: it is not polled, and asked for again only when {@code about} differs, the run or gate
    * that the change belongs to. Null waits.
@@ -136,15 +180,20 @@ function optionalPart<T>(workItem: string, name: string) {
 
 /**
  * Sends something to the API once, however often the button is pressed meanwhile, and then asks again for everything
- * that is shown: whether it was accepted or refused, the state may differ now.
+ * that is shown: whether it was accepted or refused, the state may differ now. With {@code once}, nothing is sent after
+ * it was accepted, for a page that then leads elsewhere.
  */
-export function useSend<Input, Output>(path: (input: Input) => string, body: (input: Input) => unknown) {
+export function useSend<Input, Output>(
+  path: (input: Input) => string,
+  body: (input: Input) => unknown,
+  { method = 'POST', once = false }: { method?: 'POST' | 'PUT'; once?: boolean } = {},
+) {
   const client = useQueryClient();
   const sending = useRef(false);
   const mutation = useMutation({
-    mutationFn: (input: Input) => post<Output>(path(input), body(input)),
-    onSettled: () => {
-      sending.current = false;
+    mutationFn: (input: Input) => sendAndRead<Output>(method, path(input), body(input)),
+    onSettled: (_, error) => {
+      sending.current = once && error === null;
       void client.invalidateQueries({ predicate: (query) => query.queryKey[0] !== 'change' });
     },
   });

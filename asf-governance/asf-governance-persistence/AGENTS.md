@@ -14,6 +14,7 @@ Implementation of `BudgetRepository`, `RiskAssessmentRepository` and `GateReposi
 
 - `V5` adds `gate.subject`, `CHANGE` for rows from before
 - `V6` adds `policy_version` and `policy_activation`, and to `risk_assessment` the policy version and its roles, null for rows from before
+- `V7` adds the risk classes of a policy version, with the examples for them, in a column of their own (`RiskClassContent`), and the class of an assessment; both are null without a class
 
 ## Rules
 
@@ -22,7 +23,7 @@ Implementation of `BudgetRepository`, `RiskAssessmentRepository` and `GateReposi
 - Decisions are only ever inserted. Triggers in `V3` refuse updates, deletions and truncation of them, so never write one through JPA.
 - `update` of a gate locks its row, so that two decisions take turns and `GateDecided` is recorded once.
 - `governance.audit_entry` is only ever inserted: triggers in `V4` refuse updates, deletions and truncation. Never write it through JPA, and never add a delete (nothing deletes entries; a retention would need an exception in the trigger).
-- `policy_version` and `policy_activation` are only ever inserted: triggers in `V6` refuse the rest. A published policy is read back and compared with its files, so a change of the types in `PolicyContent` must still read what is stored.
+- `policy_version` and `policy_activation` are only ever inserted: triggers in `V6` refuse the rest. A published policy is read back and compared with its files, so a change of the types in `PolicyContent` must still read what is stored. Nothing about a class goes into `content`, which the previous release reads too.
 - `mostRecent` loads its rows one at a time, as rows of earlier releases can hold megabytes of code.
 - Events are appended in the same transaction as the state change.
 

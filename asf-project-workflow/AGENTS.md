@@ -1,14 +1,19 @@
 # asf-project-workflow
 
-Bounded context for projects and workflow definitions. So far only definitions exist: the control plane reads them from `config/workflows`, stores each version once and gives work items the one they follow. Runs inside the control plane.
+Bounded context for projects and workflow definitions. The control plane reads the definitions from `config/workflows`, stores each version once and gives work items the one they follow. People set up projects over HTTP: which repositories belong together, who sees and approves their work, and which workflow version, risk class and budgets it gets. Runs inside the control plane.
 
 ## Submodules
 
 | Submodule | Responsibility |
 | --- | --- |
-| [asf-project-workflow-api](asf-project-workflow-api/AGENTS.md) | Contract of the workflow definitions. |
-| [asf-project-workflow-core](asf-project-workflow-core/AGENTS.md) | Definitions, their validation and publication. |
-| [asf-project-workflow-adapter-api](asf-project-workflow-adapter-api/AGENTS.md) | Serves `Workflows` in process, through the buses. |
-| [asf-project-workflow-persistence](asf-project-workflow-persistence/AGENTS.md) | JPA implementation of `WorkflowDefinitionRepository`. |
+| [asf-project-workflow-api](asf-project-workflow-api/AGENTS.md) | Contracts of the workflow definitions and of projects. |
+| [asf-project-workflow-core](asf-project-workflow-core/AGENTS.md) | Definitions, their validation and publication; projects, who has access to them, and the checks of their settings. |
+| [asf-project-workflow-adapter-api](asf-project-workflow-adapter-api/AGENTS.md) | Serves `Workflows` and `Projects` in process, through the buses. |
+| [asf-project-workflow-persistence](asf-project-workflow-persistence/AGENTS.md) | Implementation of `WorkflowDefinitionRepository`, `ProjectRepository` and `ProjectDraftRepository`. |
+| [asf-project-workflow-rest-api](asf-project-workflow-rest-api/AGENTS.md) | HTTP side of projects, their setup and the templates. |
 
-Planned but not present yet: projects, templates and `-rest-api`.
+## How it fits together
+
+A repository that no project names belongs to the *default project*, which is a rule and never a row: it follows the settings of the factory, is open to everybody and has no risk class. Other contexts ask `Projects` and never decide by themselves which project something belongs to, who sees it or whose approver role counts. Work management stores the key of the project with each work item, for good; everything else about a project applies as it is at the moment.
+
+Planned but not present yet: editing the stages of a template, and the iterations of a project.

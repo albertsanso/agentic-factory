@@ -35,7 +35,7 @@ class WorkItemTest {
 
     @Test
     void aNewWorkItemTakesTheIntentAndAnnouncesItself() {
-        var workItem = WorkItem.createNew(intent, WORKFLOW);
+        var workItem = WorkItem.createNew(intent, "default", WORKFLOW);
 
         assertEquals(WorkItemStatus.RECEIVED, workItem.status());
         assertEquals(intent.id(), workItem.intentId());
@@ -879,9 +879,9 @@ class WorkItemTest {
 
     @Test
     void theDoneAndCancelledEventsSayWhenTheIntentArrived() {
-        var done = WorkItem.createNew(intent, WORKFLOW);
+        var done = WorkItem.createNew(intent, "default", WORKFLOW);
         done.complete(FIRST);
-        var cancelled = WorkItem.createNew(intent, WORKFLOW);
+        var cancelled = WorkItem.createNew(intent, "default", WORKFLOW);
         cancelled.cancel("ann");
         cancelled.cancel("ann");
 
@@ -959,6 +959,7 @@ class WorkItemTest {
                 new WorkItemId(UUID.randomUUID()),
                 UUID.randomUUID(),
                 "demo",
+                "default",
                 "text",
                 status,
                 stage,
@@ -978,6 +979,7 @@ class WorkItemTest {
                 new WorkItemId(UUID.randomUUID()),
                 UUID.randomUUID(),
                 "demo",
+                "default",
                 "text",
                 WorkItemStatus.IN_PROGRESS,
                 stage,
@@ -1065,7 +1067,7 @@ class WorkItemTest {
     private static final WorkflowRef REVIEW = new WorkflowRef("review", "1.0.0");
 
     private WorkItem review() {
-        return WorkItem.createReview(intent, REVIEW, 7, "https://example.test/pull/7");
+        return WorkItem.createReview(intent, "default", REVIEW, 7, "https://example.test/pull/7");
     }
 
     @Test
@@ -1165,6 +1167,7 @@ class WorkItemTest {
                 new WorkItemId(UUID.randomUUID()),
                 UUID.randomUUID(),
                 "demo",
+                "default",
                 "Add an endpoint",
                 status,
                 "test",

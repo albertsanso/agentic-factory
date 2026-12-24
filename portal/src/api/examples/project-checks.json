@@ -1,0 +1,14 @@
+{
+  "problems": [
+    {
+      "step": "people",
+      "message": "Nobody approves as 'security', which is required from tier 2 on: name a member who has this role"
+    }
+  ],
+  "warnings": [
+    {
+      "step": "people",
+      "message": "From tier 2 on, a change needs approvals as 'code-owner' and 'security' from different people, and too few are named for these roles: such a change cannot be approved"
+    }
+  ]
+}

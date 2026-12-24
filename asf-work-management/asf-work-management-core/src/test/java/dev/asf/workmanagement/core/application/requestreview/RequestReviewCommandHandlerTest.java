@@ -15,6 +15,7 @@ import dev.asf.projectworkflow.api.CompiledWorkflow;
 import dev.asf.projectworkflow.api.WorkKind;
 import dev.asf.projectworkflow.api.Workflows;
 import dev.asf.workmanagement.core.ReviewRejection;
+import dev.asf.workmanagement.core.application.FakeProjects;
 import dev.asf.workmanagement.core.domain.model.Intent;
 import dev.asf.workmanagement.core.domain.model.WorkItem;
 import dev.asf.workmanagement.core.domain.port.WorkItemRepository;
@@ -30,6 +31,7 @@ import org.junit.jupiter.api.Test;
 class RequestReviewCommandHandlerTest {
 
     private final List<WorkItem> created = new ArrayList<>();
+    private final FakeProjects projects = new FakeProjects();
     private Reviewability reviewability = new Reviewability.Reviewable("https://example.test/pull/7");
     private Optional<WorkItemId> otherReview = Optional.empty();
     private boolean available = true;
@@ -62,6 +64,19 @@ class RequestReviewCommandHandlerTest {
     }
 
     @Test
+    void aRepositoryOfAnotherProjectLooksLikeAnUnknownOne() {
+        projects.ofRepositories.put("demo", "theirs");
+        assertEquals(
+                new ReviewRejection.Invalid("The repository 'demo' is not configured for pull requests."),
+                handle().getResponse());
+        assertTrue(created.isEmpty());
+
+        projects.ofRepositories.put("demo", "mine");
+        assertTrue(handle().isSuccess());
+        assertEquals("mine", created.getFirst().project());
+    }
+
+    @Test
     void aMissingWorkflowForReviewsIsARefusal() {
         available = false;
 
@@ -81,7 +96,7 @@ class RequestReviewCommandHandlerTest {
     }
 
     private org.albertsanso.commons.command.DomainCommandResponse handle() {
-        return new RequestReviewCommandHandler(new Repository(), new Delivery(), new ReviewWorkflows(), Clock.systemUTC())
+        return new RequestReviewCommandHandler(new Repository(), new Delivery(), projects, new ReviewWorkflows(), Clock.systemUTC())
                 .handle(new RequestReviewCommand("api", "me", "demo", 7));
     }
 

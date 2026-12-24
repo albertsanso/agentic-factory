@@ -46,6 +46,8 @@ import dev.asf.quality.api.VerificationRecord;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.platform.kernel.WorkflowRef;
+import dev.asf.projectworkflow.api.ProjectAccess;
+import dev.asf.projectworkflow.api.Projects;
 import dev.asf.workmanagement.api.WorkItemApi;
 import dev.asf.workmanagement.api.WorkItemStatus;
 import dev.asf.workmanagement.api.WorkItemView;
@@ -346,6 +348,31 @@ class GateTest {
     }
 
     @Test
+    void anotherApproverOfTheProjectDecidesAnOpenGateAndTheFormerOneCannot() {
+        var gate = open("code-owner", "security");
+        assertEquals(Optional.empty(), approve(gate, "alice", "code-owner"));
+        roles.put("alice", Set.of());
+        roles.put("bob", Set.of());
+        roles.put("dave", Set.of("security"));
+
+        assertEquals(Optional.of(GateRejection.NOT_AN_APPROVER), approve(gate, "bob", "security"));
+        assertEquals(Optional.empty(), approve(gate, "dave", "security"));
+
+        // The approval of somebody who was replaced afterwards still counts.
+        assertEquals(GateStatus.APPROVED, gates.find(gate).orElseThrow().status());
+    }
+
+    @Test
+    void listsNothingOfAProjectThatTheCallerHasNoAccessTo() {
+        open("code-owner");
+        assertEquals(1, decidable("alice").size());
+
+        access = new ProjectAccess(false, Set.of("other"));
+
+        assertTrue(decidable("alice").isEmpty());
+    }
+
+    @Test
     void listsOnlyWhatTheCallerCanDecideNow() {
         var both = open("code-owner", "security");
         var security = open("security");
@@ -416,7 +443,7 @@ class GateTest {
 
     private void openWithId(UUID id, String... required) {
         assessments.insertIfAbsent(new RiskAssessment(
-                RUN, WORK_ITEM, risk, policyVersion, List.of("code-owner"), clock.instant()));
+                RUN, WORK_ITEM, risk, policyVersion, null, List.of("code-owner"), clock.instant()));
         StageResults results = new StageResults() {
             @Override
             public Results of(WorkItemId workItem) {
@@ -458,6 +485,12 @@ class GateTest {
         return new Approvers() {
             @Override
             public Set<String> rolesOf(String user) {
+                throw new AssertionError("What counts at a gate depends on the project of its work item");
+            }
+
+            @Override
+            public Set<String> rolesOf(String user, WorkItemId workItem) {
+                assertEquals(WORK_ITEM, workItem);
                 return GateTest.this.rolesOf(user);
             }
 
@@ -466,6 +499,18 @@ class GateTest {
                 return logins.get(user);
             }
         };
+    }
+
+    private ProjectAccess access = ProjectAccess.EVERY;
+
+    private Projects projects() {
+        return (Projects) java.lang.reflect.Proxy.newProxyInstance(
+                Projects.class.getClassLoader(), new Class<?>[] {Projects.class}, (_, method, _) -> {
+                    if (method.getName().equals("accessOf")) {
+                        return access;
+                    }
+                    throw new UnsupportedOperationException(method.getName());
+                });
     }
 
     private ChangeDeliveryApi delivery() {
@@ -500,7 +545,7 @@ class GateTest {
 
     @SuppressWarnings("unchecked")
     private List<UUID> decidable(String user) {
-        var response = new FindDecidableGatesQueryHandler(gates, reader())
+        var response = new FindDecidableGatesQueryHandler(gates, reader(), projects())
                 .handle(new FindDecidableGatesQuery(user));
         return ((List<GateDetails>) response.getResponse()).stream().map(GateDetails::id).toList();
     }
@@ -509,6 +554,7 @@ class GateTest {
         var view = new WorkItemView(
                 WORK_ITEM,
                 "demo",
+                "default",
                 "Do it",
                 WorkItemStatus.AWAITING_APPROVAL,
                 "test",

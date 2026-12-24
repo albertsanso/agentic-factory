@@ -81,7 +81,7 @@ class PullRequestReviewFlowTest {
         @Override
         public Optional<WorkItemView> find(WorkItemId id) {
             return Optional.of(new WorkItemView(
-                    id, "demo", "Review pull request #7", status, null, null, List.of(), 0,
+                    id, "demo", "default", "Review pull request #7", status, null, null, List.of(), 0,
                     new WorkflowRef("review", "1.0.0"), "requester", false));
         }
 

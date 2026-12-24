@@ -1,6 +1,7 @@
 {
   "tier": 2,
   "policyVersion": "1.0.0",
+  "riskClass": "high",
   "reasons": [
     {
       "rule": "default",

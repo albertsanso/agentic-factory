@@ -27,7 +27,7 @@ The system SHALL read workflow definitions with stages, agent roles and limits f
 
 ### Requirement: New work uses the highest version
 
-The system SHALL start new work items with the highest version of the configured workflow among the definition files: one workflow is configured for intents, one for reviews of pull requests and one for requests for tests. It SHALL compare versions by number, not as text.
+The system SHALL start new work items with the highest version of the configured workflow among the definition files: one workflow is configured for intents, one for reviews of pull requests and one for requests for tests. An intent to a project that was set up SHALL start with the version that the project chose instead. It SHALL compare versions by number, not as text.
 
 #### Scenario: Several versions
 
@@ -63,6 +63,11 @@ The system SHALL start new work items with the highest version of the configured
 
 - **WHEN** no file defines the workflow that is configured for requests for tests
 - **THEN** the system starts, its log says that tests cannot be requested, and a request is refused with that reason
+
+#### Scenario: Project with its own version
+
+- **WHEN** a project chose `simple@1.2.0` and the files also define `simple@2.0.0`
+- **THEN** an intent to a repository of that project starts with 1.2.0, and one to the default project with 2.0.0
 
 ### Requirement: Invalid definitions are rejected
 
@@ -285,3 +290,17 @@ The system SHALL let a definition that results in a change name the stage to whi
 
 - **WHEN** a definition that results in a review names a stage for feedback
 - **THEN** the system does not start, and names the file and the setting
+
+### Requirement: Definitions can be described
+
+The system SHALL let a definition say in its file what it is for, and SHALL show this with the version. The description is not part of what is published: changing it SHALL NOT need a new version.
+
+#### Scenario: Description changed
+
+- **WHEN** only the description in the file of a published version changes
+- **THEN** the system starts, and shows the new description
+
+#### Scenario: No description
+
+- **WHEN** a definition has no description
+- **THEN** it is valid, and is shown by its name, its version and its stages

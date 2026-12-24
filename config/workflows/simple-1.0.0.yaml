@@ -1,5 +1,9 @@
 workflow: simple
 version: 1.0.0
+description:
+  title: Simple without a gate
+  use: >-
+    For work that started before gates. Only the policy asks people. Prefer a higher version.
 stages:
   - id: implement
     agent: coder

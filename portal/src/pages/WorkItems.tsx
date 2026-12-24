@@ -3,6 +3,7 @@ import { useId } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { queries } from '../api/queries';
 import type { WorkItemSummary } from '../api/types';
+import { DEFAULT_PROJECT, projectName } from '../components/project';
 import { Problem } from '../components/Problem';
 import { describe, Status, Tier, WORK_ITEM_STATUSES } from '../components/Status';
 import { Untrusted } from '../components/Untrusted';
@@ -12,7 +13,7 @@ import { PageHeader } from '../shell/Page';
 import styles from './WorkItems.module.css';
 
 /** The filters and the page are in the address, so that it can be shared and survives a reload. */
-const PARAMETERS = ['repository', 'stage', 'status', 'before'];
+const PARAMETERS = ['project', 'repository', 'stage', 'status', 'before'];
 
 function apiSearch(address: URLSearchParams): string {
   const search = new URLSearchParams();
@@ -45,7 +46,7 @@ export function WorkItems() {
     return `?${next.toString()}`;
   }
 
-  const filtered = ['repository', 'stage', 'status'].some((name) => address.has(name));
+  const filtered = ['project', 'repository', 'stage', 'status'].some((name) => address.has(name));
   return (
     <>
       <PageHeader title="Work items">
@@ -94,11 +95,19 @@ function Filters({
   filter: (change: (parameters: URLSearchParams) => void) => void;
 }) {
   const repositories = useQuery(queries.repositories);
+  const projects = useQuery(queries.projects);
+  const project = address.get('project') ?? '';
   const repository = address.get('repository') ?? '';
   const chosen = address.getAll('status');
   const stage = address.get('stage') ?? '';
   // One that is no longer configured still has work.
   const names = new Set([...(repositories.data ?? []), ...(repository === '' ? [] : [repository])]);
+  // One that nobody told this user about is shown by its key: the list for it is empty, and says no more.
+  const keys = new Set([
+    DEFAULT_PROJECT,
+    ...(projects.data?.projects.map(({ key }) => key) ?? []),
+    ...(project === '' ? [] : [project]),
+  ]);
   const statuses = useId();
 
   function set(name: string, value: string) {
@@ -113,6 +122,22 @@ function Filters({
 
   return (
     <div role="search" className={styles.filters} aria-label="Filter work items">
+      <label className={ui.field}>
+        Project
+        <select
+          value={project}
+          onChange={(event) => {
+            set('project', event.target.value);
+          }}
+        >
+          <option value="">All</option>
+          {[...keys].map((key) => (
+            <option key={key} value={key}>
+              {projectName(key)}
+            </option>
+          ))}
+        </select>
+      </label>
       <label className={ui.field}>
         Repository
         <select
@@ -184,7 +209,7 @@ function Row({ workItem }: { workItem: WorkItemSummary }) {
           <Untrusted text={workItem.title} />
         </Link>
         <div className={ui.muted}>
-          {workItem.repository} · {workItem.requester} · <Moment at={workItem.receivedAt} />
+          {workItem.repository} · {projectName(workItem.project)} · {workItem.requester} · <Moment at={workItem.receivedAt} />
         </div>
         {workItem.blockedReason !== null && (
           <p className={styles.reason}>

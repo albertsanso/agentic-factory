@@ -11,6 +11,7 @@ import java.util.List;
 public record WorkItemDetails(
         WorkItemId id,
         String repository,
+        String project,
         String description,
         WorkItemStatus status,
         String stage,
@@ -28,6 +29,7 @@ public record WorkItemDetails(
         return new WorkItemDetails(
                 workItem.id(),
                 workItem.repository(),
+                workItem.project(),
                 workItem.description(),
                 workItem.status(),
                 workItem.stage(),

@@ -6,28 +6,29 @@ import dev.asf.governance.core.PolicyRejection;
 import dev.asf.governance.core.domain.model.PolicyVersion;
 import dev.asf.governance.core.domain.port.Approvers;
 import dev.asf.governance.core.domain.port.PolicyRepository;
+import dev.asf.projectworkflow.api.Projects;
 import java.time.Clock;
 import org.albertsanso.commons.command.DomainCommandHandler;
 import org.albertsanso.commons.command.DomainCommandResponse;
 
 public class ActivatePolicyCommandHandler extends DomainCommandHandler<ActivatePolicyCommand> {
 
-    /** Fixed: a setting for it would be a way around it. */
-    private static final String SECURITY = "security";
-
     private final PolicyRepository policies;
     private final Approvers approvers;
+    private final Projects projects;
     private final Clock clock;
 
-    public ActivatePolicyCommandHandler(PolicyRepository policies, Approvers approvers, Clock clock) {
+    public ActivatePolicyCommandHandler(
+            PolicyRepository policies, Approvers approvers, Projects projects, Clock clock) {
         this.policies = policies;
         this.approvers = approvers;
+        this.projects = projects;
         this.clock = clock;
     }
 
     @Override
     public DomainCommandResponse handle(ActivatePolicyCommand command) {
-        if (!approvers.rolesOf(command.actor()).contains(SECURITY)) {
+        if (!approvers.rolesOf(command.actor()).contains(Approvers.SECURITY)) {
             return refuse(
                     PolicyRejection.NOT_A_SECURITY_APPROVER,
                     "Only a person with the approver role 'security' can activate a policy version");
@@ -59,6 +60,16 @@ public class ActivatePolicyCommandHandler extends DomainCommandHandler<ActivateP
         var broken = MandatoryRules.problem(published.get().policy());
         if (broken.isPresent()) {
             return refuse(PolicyRejection.MANDATORY_RULE_BROKEN, broken.get());
+        }
+        var missing = projects.riskClassesInUse().stream()
+                .filter(name -> published.get().policy().riskClass(name).isEmpty())
+                .sorted()
+                .toList();
+        if (!missing.isEmpty()) {
+            return refuse(
+                    PolicyRejection.CLASS_IN_USE_MISSING,
+                    "Policy version %s does not define these risk classes that projects have: %s"
+                            .formatted(version, String.join(", ", missing)));
         }
         if (!policies.add(latest.followedBy(version, command.actor(), command.reason(), clock.instant()))) {
             var active = policies.latestActivation().orElseThrow().version();

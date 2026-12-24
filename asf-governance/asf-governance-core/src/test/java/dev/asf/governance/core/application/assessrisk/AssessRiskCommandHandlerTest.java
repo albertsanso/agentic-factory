@@ -10,6 +10,7 @@ import dev.asf.agentexecution.api.StageResults;
 import dev.asf.governance.core.PathRulesEngine;
 import dev.asf.governance.core.Policies;
 import dev.asf.governance.core.RiskAssessor;
+import dev.asf.governance.core.application.FakeProjects;
 import dev.asf.governance.core.application.InMemoryAssessments;
 import dev.asf.governance.core.application.InMemoryPolicies;
 import dev.asf.governance.core.domain.model.PolicyActivation;
@@ -19,10 +20,16 @@ import dev.asf.platform.kernel.Patch;
 import dev.asf.platform.kernel.RiskTier;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
+import dev.asf.platform.kernel.WorkflowRef;
+import dev.asf.workmanagement.api.WorkItemApi;
+import dev.asf.workmanagement.api.WorkItemStatus;
+import dev.asf.workmanagement.api.WorkItemView;
+import java.lang.reflect.Proxy;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -39,6 +46,8 @@ class AssessRiskCommandHandlerTest {
     private final Clock clock = Clock.fixed(Instant.parse("2026-12-23T10:00:00Z"), ZoneOffset.UTC);
     private final InMemoryPolicies policies = new InMemoryPolicies();
     private final InMemoryAssessments assessments = new InMemoryAssessments();
+    private final FakeProjects projects = new FakeProjects();
+    private String project = "default";
     private Optional<RiskClaim> claim = Optional.empty();
 
     @Test
@@ -72,10 +81,44 @@ class AssessRiskCommandHandlerTest {
     }
 
     @Test
+    void followsTheClassAndTheApprovalsOfTheProjectAndKeepsTheClass() {
+        var strict = Policies.withClasses(Policies.valid("1.0.0"), Policies.riskClass("high", "security", 2));
+        policies.add(List.of(strict), clock.instant());
+        policies.add(PolicyActivation.initial(strict.version(), clock.instant()));
+        project = "shop";
+        projects.add("shop", "high", null, null, Map.of("legal", new RiskTier(2)));
+
+        var first = assess(FIRST);
+
+        assertEquals("high", first.riskClass());
+        assertEquals(List.of("code-owner", "legal", "security"), first.requiredRoles());
+
+        // Another class from now on: the next assessment follows it, and the first one stays.
+        projects.add("shop", "missing", null, null, Map.of());
+        assertEquals(first, assess(FIRST));
+        assertThrows(IllegalStateException.class, () -> assess(SECOND));
+        assertEquals(Optional.empty(), assessments.find(SECOND));
+        project = "default";
+        assertEquals(List.of("code-owner"), assess(SECOND).requiredRoles());
+    }
+
+    @Test
     void failsWithoutAnActiveVersionAndStoresNothing() {
         assertThrows(IllegalStateException.class, () -> assess(FIRST));
 
         assertEquals(Optional.empty(), assessments.find(FIRST));
+    }
+
+    private WorkItemApi workItems() {
+        return (WorkItemApi) Proxy.newProxyInstance(
+                WorkItemApi.class.getClassLoader(), new Class<?>[] {WorkItemApi.class}, (_, method, _) -> {
+                    if (!method.getName().equals("find")) {
+                        throw new UnsupportedOperationException(method.getName());
+                    }
+                    return Optional.of(new WorkItemView(
+                            ID, "demo", project, "Do it", WorkItemStatus.IN_PROGRESS, "test", null, List.of(), 0,
+                            new WorkflowRef("simple", "1.0.0"), "requester", false));
+                });
     }
 
     private RiskAssessment assess(RunId run) {
@@ -91,7 +134,7 @@ class AssessRiskCommandHandlerTest {
             }
         };
         return (RiskAssessment) new AssessRiskCommandHandler(
-                        assessments, results, policies, new RiskAssessor(new PathRulesEngine()), clock)
+                        assessments, results, policies, new RiskAssessor(new PathRulesEngine()), workItems(), projects, clock)
                 .handle(new AssessRiskCommand(ID, run))
                 .getResponse();
     }

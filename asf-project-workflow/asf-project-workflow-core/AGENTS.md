@@ -1,6 +1,6 @@
 # asf-project-workflow-core
 
-Workflow definitions: what makes one valid, and which versions are published.
+Workflow definitions: what makes one valid, and which versions are published. Projects: their settings, who has access, and what they may choose.
 
 ## Contents
 
@@ -8,6 +8,17 @@ Workflow definitions: what makes one valid, and which versions are published.
 - `WorkflowCatalogue`: checks what the files declare (`DeclaredWorkflow`) against the known roles (`AgentRoles`: all, those that keep changes, those that write a specification, and those of which only some versions do), and picks the current version; `InvalidWorkflowException` names file and stage
 - `PublishWorkflowsCommand`, `FindCurrentWorkflowQuery`, `FindWorkflowQuery` and their handlers, each pair in its own `application.<use case>` package
 - `WorkflowDefinitionRepository`: outbound port, in package `domain.port`
+- `WorkflowDescription`: what a file says to people about its version. The catalogue holds it, and it is never published
+
+Projects:
+
+- Package `domain.model`: `Project` (aggregate root with a revision), `ProjectKey`, `ProjectSettings` (everything that can change), `ProjectBudget`, `ProjectChange` (one setting with old and new value), `Person`, `ProjectDraft`. `Project` records `ProjectSetUpEvent` and `ProjectChangedEvent`
+- `ProjectRepository`, `ProjectDraftRepository`, `People` (the users, implemented by the runtime): outbound ports
+- `ProjectAccessPolicy`: the one place that decides who sees which project and whose approver role counts there
+- `ProjectChecks`: every rule about the settings (`ProposedProject`), each `ProjectProblem` with its `SetupStep`; `ProjectFloor`: what the policy, the risk class and the workflow ask for together
+- `ProjectReader` (`ProjectDetails`), `TemplateReader` (`WorkflowTemplates`): what people read
+- `SetUpProjectCommand`, `ChangeProjectCommand` (refused with a `ProjectRefusal`), `CheckProjectQuery`, `FindProjectQuery`, `FindProjectsQuery` (`ProjectsOverview`), `FindPeopleQuery`, `FindWorkflowTemplatesQuery`, `SaveProjectDraftCommand` (`DraftRejection`), `DeleteProjectDraftCommand`, `FindProjectDraftQuery`: for people
+- `FindProjectOfRepositoryQuery`, `FindProjectOutlineQuery` (`ProjectOutline`), `FindProjectAccessQuery`, `FindApproverRolesQuery`, `FindRiskClassesInUseQuery`: for other contexts
 
 ## Rules
 
@@ -15,6 +26,11 @@ Workflow definitions: what makes one valid, and which versions are published.
 - Two definitions are the same if their content is, whatever their files look like.
 - New work follows the highest version by number among the files, not among the stored ones.
 - A setting that is not supported must be refused, never ignored.
+- The default project is a rule and never stored: `ProjectOutline.ofDefault`. The key `default` is reserved.
+- An approver role counts in a project if the user configuration gives it **and** the project assigns it. For what concerns every project, such as the right to weaken one, only the user configuration counts.
+- Only a person with the approver role `security` changes the risk class or takes a repository out (`ChangeProjectCommandHandler`). The role is fixed there; no setting may replace it.
+- A new rule about settings belongs in `ProjectChecks`, so that the setup, saving, the page of a project and the log of the start all follow it. The database alone decides about a repository that two projects want at once.
+- What a project lacks later (another policy, a removed user) is shown and logged, and never enforced: work waits at its gate.
 - Does not depend on `asf-project-workflow-api`; the adapter translates.
 - A new handler must be registered in `BusConfiguration` (`asf-control-plane-runtime`).
 - A definition has a `result` (`change`, the default, or `review`). A review has no `rework`, `exit` or `gate`, and no agent that keeps its changes. The catalogue picks the current workflow of each `WorkKind` (only that of intents must have a file) and refuses one with the wrong result. That of requests for tests must require the check `test-only` in a stage and have no agent that keeps its changes after it.
@@ -24,9 +40,9 @@ Workflow definitions: what makes one valid, and which versions are published.
 
 ## Dependencies
 
-- Uses: `asf-platform-kernel`, `commons-core`
-- Used by: `asf-project-workflow-adapter-api`, `asf-project-workflow-persistence`, `asf-control-plane-runtime`
+- Uses: `asf-platform-kernel`, `asf-governance-api` (`ActivePolicy`), `asf-quality-api` (`CoverageSupport`), `asf-execution-api` (the names of the repositories), `commons-core`
+- Used by: `asf-project-workflow-adapter-api`, `asf-project-workflow-persistence`, `asf-project-workflow-rest-api`, `asf-control-plane-runtime`
 
 ## Tests
 
-`./mvnw test -pl asf-project-workflow/asf-project-workflow-core -am` (`WorkflowCatalogueTest`, `PublishWorkflowsCommandHandlerTest`, `FindWorkflowQueryHandlerTest`).
+`./mvnw test -pl asf-project-workflow/asf-project-workflow-core -am` (`WorkflowCatalogueTest`, `PublishWorkflowsCommandHandlerTest`, `FindWorkflowQueryHandlerTest`; `ProjectTest`, `ProjectQueriesTest`, `ProjectChecksTest`, `ProjectSetupTest`).

@@ -1,13 +1,16 @@
-import type { Change } from './types';
+import type { Change, SetupProblem } from './types';
 
 /** An answer of the API that is not the one asked for. {@code message} is what the API says, for people to read. */
 export class ApiProblem extends Error {
   readonly status: number;
+  /** What is wrong with a project, each with its step. Empty for every other refusal. */
+  readonly problems: SetupProblem[];
 
-  constructor(status: number, detail: string) {
+  constructor(status: number, detail: string, problems: SetupProblem[] = []) {
     super(detail);
     this.name = 'ApiProblem';
     this.status = status;
+    this.problems = problems;
   }
 }
 
@@ -44,21 +47,23 @@ async function send(method: string, path: string, body?: unknown): Promise<Respo
     throw new Unreachable();
   }
   if (!response.ok) {
-    throw new ApiProblem(response.status, await detail(response));
+    const { detail, problems } = await refusal(response);
+    throw new ApiProblem(response.status, detail, problems);
   }
   return response;
 }
 
-async function detail(response: Response): Promise<string> {
+async function refusal(response: Response): Promise<{ detail: string; problems: SetupProblem[] }> {
   try {
     const problem: unknown = await response.json();
     if (typeof problem === 'object' && problem !== null && 'detail' in problem && typeof problem.detail === 'string') {
-      return problem.detail;
+      const problems = 'problems' in problem && Array.isArray(problem.problems) ? problem.problems : [];
+      return { detail: problem.detail, problems: problems as SetupProblem[] };
     }
   } catch {
     // Not every refusal has a body.
   }
-  return `The factory refused this (${String(response.status)}).`;
+  return { detail: `The factory refused this (${String(response.status)}).`, problems: [] };
 }
 
 export async function get<T>(path: string): Promise<T> {
@@ -78,7 +83,16 @@ export async function getIfAny<T>(path: string): Promise<T | null> {
 }
 
 export async function post<T>(path: string, body?: unknown): Promise<T> {
-  return (await (await send('POST', path, body)).json()) as T;
+  return sendAndRead('POST', path, body);
+}
+
+export async function sendAndRead<T>(method: 'POST' | 'PUT', path: string, body?: unknown): Promise<T> {
+  return (await (await send(method, path, body)).json()) as T;
+}
+
+/** Replaces what is there. The answer is not read, as not every one has a body. */
+export async function put(path: string, body: unknown): Promise<void> {
+  await send('PUT', path, body);
 }
 
 export async function remove(path: string): Promise<void> {

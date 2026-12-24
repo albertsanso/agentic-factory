@@ -9,7 +9,8 @@ import java.util.List;
 /**
  * What another policy version would say about the examples of both and about past changes: how many of each were
  * compared, and those that come out differently. Both sides follow from the rules alone. {@code raisedByAgents} counts
- * the compared changes whose tier an agent had raised, which is left out.
+ * the compared changes whose tier an agent had raised, which is left out. {@code workItemDifferences} is empty for
+ * somebody who may only know how many work items differ, {@code differingWorkItems}.
  */
 public record PolicyComparison(
         PolicyVersion active,
@@ -18,11 +19,18 @@ public record PolicyComparison(
         int workItems,
         int raisedByAgents,
         List<ExampleDifference> exampleDifferences,
+        int differingWorkItems,
         List<WorkItemDifference> workItemDifferences) {
 
     public PolicyComparison {
         exampleDifferences = List.copyOf(exampleDifferences);
         workItemDifferences = List.copyOf(workItemDifferences);
+    }
+
+    /** For somebody who does not see the work of every project. */
+    public PolicyComparison withoutWorkItems() {
+        return new PolicyComparison(
+                active, compared, examples, workItems, raisedByAgents, exampleDifferences, differingWorkItems, List.of());
     }
 
     /** An example that the version {@code of} holds. */

@@ -13,11 +13,11 @@ The system SHALL assign a cost budget in US dollars to every work item, and one 
 #### Scenario: No budget configured
 
 - **WHEN** a work item starts without its own budget
-- **THEN** the default budgets for work items and runs apply
+- **THEN** the budgets of its project apply, and the default budgets where the project sets none
 
 #### Scenario: Default changes later
 
-- **WHEN** the default budgets are changed after a work item made its first model call
+- **WHEN** the default budgets, or those of its project, are changed after a work item made its first model call
 - **THEN** the budgets of that work item stay the same
 
 #### Scenario: Second attempt

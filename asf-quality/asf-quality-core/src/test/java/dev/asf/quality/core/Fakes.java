@@ -178,7 +178,7 @@ public final class Fakes {
     /** Knows one work item, of {@link #REQUESTER}. */
     public static WorkItemApi workItems(WorkItemId id) {
         var view = new WorkItemView(
-                id, "demo", "Do it", WorkItemStatus.IN_PROGRESS, "test", null, List.of(), 0,
+                id, "demo", "default", "Do it", WorkItemStatus.IN_PROGRESS, "test", null, List.of(), 0,
                 new WorkflowRef("simple", "1.2.0"), REQUESTER, false);
         return (WorkItemApi) Proxy.newProxyInstance(
                 WorkItemApi.class.getClassLoader(), new Class<?>[] {WorkItemApi.class}, (proxy, method, args) -> {

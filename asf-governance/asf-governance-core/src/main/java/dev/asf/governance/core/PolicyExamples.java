@@ -19,7 +19,7 @@ public final class PolicyExamples {
             return Optional.of("Policy %s needs at least one example".formatted(policy.version()));
         }
         for (var example : policy.examples()) {
-            var decision = engine.decide(policy, example.change());
+            var decision = engine.decide(policy, example.riskClass(), example.change());
             var expected = List.copyOf(new TreeSet<>(example.approvals()));
             if (!decision.tier().equals(example.tier()) || !decision.requiredRoles().equals(expected)) {
                 return Optional.of("Policy %s, example '%s': expected %s, but the rules give %s"

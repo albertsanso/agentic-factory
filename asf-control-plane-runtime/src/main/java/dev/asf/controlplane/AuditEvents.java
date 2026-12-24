@@ -26,6 +26,9 @@ import dev.asf.knowledge.api.ArtifactStored;
 import dev.asf.platform.kernel.DomainEvent;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.messaging.EventReplayed;
+import dev.asf.projectworkflow.api.ProjectChanged;
+import dev.asf.projectworkflow.api.ProjectSetUp;
+import dev.asf.projectworkflow.api.ProjectSettingChange;
 import dev.asf.quality.api.EvaluationEnded;
 import dev.asf.quality.api.EvaluationRequested;
 import dev.asf.quality.api.FindingAccepted;
@@ -40,7 +43,9 @@ import dev.asf.workmanagement.api.WorkItemActionTaken;
 import dev.asf.workmanagement.api.WorkItemBlocked;
 import dev.asf.workmanagement.api.WorkItemCancelled;
 import dev.asf.workmanagement.api.WorkItemDone;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -127,6 +132,11 @@ final class AuditEvents {
                 e, null, null,
                 e.previous() == null ? null : e.actor(), e.previous() == null ? null : ActorSource.API,
                 "version", e.version(), "previous", e.previous()));
+        // Projects bind people, repositories and limits: names and amounts, and no content.
+        map(ProjectSetUp.class, e -> entry(
+                e, null, null, e.actor(), ActorSource.API, settings(e.project(), e.changes())));
+        map(ProjectChanged.class, e -> entry(
+                e, null, null, e.actor(), ActorSource.API, settings(e.project(), e.changes())));
         map(BudgetChanged.class, e -> entry(
                 e, e.workItemId(), null, e.actor(), ActorSource.API,
                 "workItemBudgetUsd", e.workItemBudgetUsd(), "runBudgetUsd", e.runBudgetUsd()));
@@ -155,6 +165,18 @@ final class AuditEvents {
     }
 
     private AuditEvents() {}
+
+    /** Each changed setting with its old and new value, such as {@code riskClass.from} and {@code riskClass.to}. */
+    private static Object[] settings(String project, List<ProjectSettingChange> changes) {
+        var fields = new ArrayList<Object>(List.of("project", project));
+        for (var change : changes) {
+            fields.add(change.setting() + ".from");
+            fields.add(change.from());
+            fields.add(change.setting() + ".to");
+            fields.add(change.to());
+        }
+        return fields.toArray();
+    }
 
     static Optional<Mapped> of(DomainEvent event) {
         var mapping = MAPPINGS.get(event.getClass());

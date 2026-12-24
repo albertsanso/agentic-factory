@@ -4,16 +4,20 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.asf.governance.core.PathRulesEngine;
 import dev.asf.governance.core.PolicyExamples;
+import dev.asf.projectworkflow.rest.ProjectController.ProjectRequest;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.config.YamlPropertiesFactoryBean;
 import org.springframework.core.env.PropertiesPropertySource;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.mock.env.MockEnvironment;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.json.JsonMapper;
 
 /** The examples of the README about checks, read by the readers of the control plane. */
 class ReadmeChecksTest {
@@ -70,6 +74,39 @@ class ReadmeChecksTest {
         var shipped = PolicyFiles.read(Path.of("../config/policies")).getFirst();
         assertThat(policy.approvals()).isEqualTo(shipped.approvals());
         assertThat(shipped.rules().rules()).containsAll(policy.rules().rules());
+    }
+
+    @Test
+    void theExampleOfRiskClassesHoldsTheShippedOnes() throws IOException {
+        var version = Files.createDirectories(directory.resolve("policies/1.1.0"));
+        Files.writeString(
+                version.resolve("policy.yaml"),
+                example("\n## Risk tiers\n", "default-tier:") + example("\n## Risk tiers\n", "risk-classes:"));
+        Files.writeString(version.resolve("tests.yaml"), example("\n## Risk tiers\n", "tests:"));
+
+        assertThat(PolicyFiles.read(version.getParent()).getFirst().classes())
+                .isNotEmpty()
+                .isEqualTo(PolicyFiles.read(Path.of("../config/policies")).getLast().classes());
+    }
+
+    /** The two requests about a project have the fields that the control plane reads, and no others. */
+    @Test
+    void theExamplesOfProjectsAreRead() throws IOException {
+        var readme = Files.readString(Path.of("../README.md"));
+        var strict = JsonMapper.builder().enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).build();
+        var requests = new ArrayList<ProjectRequest>();
+        for (var at = readme.indexOf("<<'JSON'\n"); at >= 0; at = readme.indexOf("<<'JSON'\n", at + 1)) {
+            var from = at + "<<'JSON'\n".length();
+            requests.add(strict.readValue(readme.substring(from, readme.indexOf("\nJSON\n", from)), ProjectRequest.class));
+        }
+
+        assertThat(requests).hasSize(2);
+        assertThat(requests.getFirst().key()).isEqualTo("payments");
+        assertThat(requests.getLast().revision()).isEqualTo(1);
+        for (var request : requests) {
+            assertThat(request.workflow()).isEqualTo("simple@2.0.0");
+            assertThat(request.approvers().values()).allMatch(users -> request.members().containsAll(users));
+        }
     }
 
     /** The first YAML block after {@code heading} that holds {@code marker}. */

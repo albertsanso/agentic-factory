@@ -29,6 +29,10 @@ class RiskAssessmentJPA {
     @Column(name = "policy_version")
     String policyVersion;
 
+    /** Null for a project without one. */
+    @Column(name = "risk_class")
+    String riskClass;
+
     @Column(name = "required_roles")
     String requiredRoles;
 }

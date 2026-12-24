@@ -19,6 +19,7 @@ import dev.asf.projectworkflow.api.WorkKind;
 import dev.asf.projectworkflow.api.Workflows;
 import dev.asf.workmanagement.core.TestsRejection;
 import dev.asf.workmanagement.core.domain.event.IntentReceivedEvent;
+import dev.asf.workmanagement.core.application.FakeProjects;
 import dev.asf.workmanagement.core.domain.model.Intent;
 import dev.asf.workmanagement.core.domain.model.WorkItem;
 import dev.asf.workmanagement.core.domain.port.WorkItemRepository;
@@ -34,6 +35,7 @@ class RequestTestsCommandHandlerTest {
 
     private final Repository repository = new Repository();
     private final Sandboxes sandboxes = new Sandboxes();
+    private final FakeProjects projects = new FakeProjects();
     private boolean workflowConfigured = true;
     private boolean measured = true;
 
@@ -48,6 +50,19 @@ class RequestTestsCommandHandlerTest {
         assertEquals("Raise the test coverage of src/main/java\n\nMind the edge cases", workItem.description());
         var event = assertInstanceOf(IntentReceivedEvent.class, workItem.getEvents().iterator().next());
         assertEquals("me", event.requester());
+    }
+
+    @Test
+    void aRepositoryOfAnotherProjectLooksLikeAnUnknownOne() {
+        projects.ofRepositories.put("demo", "theirs");
+        assertEquals(
+                new TestsRejection.Invalid("repository: 'demo' is not configured"),
+                handle("demo", ".", null).getResponse());
+
+        projects.ofRepositories.put("demo", "mine");
+        assertTrue(handle("demo", ".", null).isSuccess());
+        assertEquals("mine", repository.created.getFirst().project());
+        assertEquals("tests", repository.created.getFirst().workflow().name());
     }
 
     @Test
@@ -88,7 +103,7 @@ class RequestTestsCommandHandlerTest {
 
     private org.albertsanso.commons.command.DomainCommandResponse handle(String name, String path, String notes) {
         return new RequestTestsCommandHandler(
-                        repository, sandboxes, new TestsWorkflows(), _ -> measured, Clock.systemUTC())
+                        repository, sandboxes, projects, new TestsWorkflows(), _ -> measured, Clock.systemUTC())
                 .handle(new RequestTestsCommand("api", "me", name, path, notes));
     }
 

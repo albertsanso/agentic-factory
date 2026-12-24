@@ -150,6 +150,7 @@ public class ProvenanceComposer {
         return new Provenance(
                 id,
                 workItem.repository(),
+                workItem.project(),
                 workItem.description(),
                 workItem.requester(),
                 workItem.status().name(),

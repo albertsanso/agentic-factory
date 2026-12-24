@@ -8,12 +8,13 @@ import java.util.List;
  * {@code stage} is null until the first stage starts; {@code blockedReason} is set only when blocked.
  * {@code clarifications} are oldest first. {@code reworkRounds} counts the returns to an earlier stage since the
  * start, or since a person last retried, answered or asked for changes. {@code workflow} is the version that the work
- * item follows, {@code requester} who submitted its intent, and {@code delivering} whether it is, or was when it was
+ * item follows, {@code project} the key of the project that it stays in, {@code requester} who submitted its intent, and {@code delivering} whether it is, or was when it was
  * blocked, in delivery: a retry then delivers again and runs no agent.
  */
 public record WorkItemView(
         WorkItemId id,
         String repository,
+        String project,
         String description,
         WorkItemStatus status,
         String stage,
@@ -28,6 +29,7 @@ public record WorkItemView(
     public WorkItemView(
             WorkItemId id,
             String repository,
+            String project,
             String description,
             WorkItemStatus status,
             String stage,
@@ -37,7 +39,7 @@ public record WorkItemView(
             WorkflowRef workflow,
             String requester,
             boolean delivering) {
-        this(id, repository, description, status, stage, blockedReason, clarifications, reworkRounds, workflow, requester, delivering, false);
+        this(id, repository, project, description, status, stage, blockedReason, clarifications, reworkRounds, workflow, requester, delivering, false);
     }
 
     /**

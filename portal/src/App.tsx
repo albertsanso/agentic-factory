@@ -4,6 +4,9 @@ import { Approval } from './pages/Approval';
 import { Approvals } from './pages/Approvals';
 import { NewIntent } from './pages/NewIntent';
 import { NotFound } from './pages/NotFound';
+import { ProjectPage, Projects } from './pages/Projects';
+import { ProjectChange } from './pages/ProjectChange';
+import { ProjectSetup } from './pages/ProjectSetup';
 import { WorkItemPage } from './pages/WorkItem';
 import { WorkItems } from './pages/WorkItems';
 import { Login } from './shell/Login';
@@ -19,6 +22,10 @@ export const routes: RouteObject[] = [
       { path: '/work-items/:id', element: <WorkItemPage /> },
       { path: '/approvals', element: <Approvals /> },
       { path: '/approvals/:id', element: <Approval /> },
+      { path: '/projects', element: <Projects /> },
+      { path: '/projects/:key', element: <ProjectPage /> },
+      { path: '/projects/:key/change', element: <ProjectChange /> },
+      { path: '/project-setup', element: <ProjectSetup /> },
       { path: '/new', element: <NewIntent /> },
       { path: '*', element: <NotFound /> },
     ],

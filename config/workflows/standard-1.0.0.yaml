@@ -1,0 +1,47 @@
+# The stages of simple 2.0.0, for products where a mistake is expensive: people approve more of the changes. A code owner
+# decides from tier 1 on in place of 2, and security from tier 2 on in place of 3. Stages for design, planning and
+# release come with later versions.
+workflow: standard
+version: 1.0.0
+description:
+  title: Standard
+  use: >-
+    For products where a mistake is expensive. As Simple, and people approve every change that is more than harmless.
+feedback-to: implement
+stages:
+  - id: specify
+    agent: analyst
+    gate:
+      return-to: specify
+      approvers:
+        # The person who submitted the intent, at every tier. Nobody else can decide it, and they decide nothing else.
+        requester: 0
+  - id: implement
+    agent: coder
+  - id: test
+    agent: tester
+    rework:
+      stage: implement
+      max-rounds: 3
+    exit:
+      checks: [secrets, code, dependencies, tests]
+      fail-on: high
+  - id: review
+    agent: reviewer
+    rework:
+      stage: implement
+      max-rounds: 3
+    exit:
+      fail-on: high
+  - id: security
+    agent: security
+    rework:
+      stage: implement
+      max-rounds: 3
+    exit:
+      fail-on: high
+    gate:
+      return-to: implement
+      approvers:
+        code-owner: 1
+        security: 2

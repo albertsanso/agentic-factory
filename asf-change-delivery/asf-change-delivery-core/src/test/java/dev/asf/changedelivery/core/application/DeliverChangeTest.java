@@ -348,7 +348,7 @@ class DeliverChangeTest {
         @Override
         public Optional<WorkItemView> find(WorkItemId id) {
             return Optional.of(new WorkItemView(
-                    id, "demo", "Add an endpoint", status.get(), "test", null, List.of(), 0,
+                    id, "demo", "default", "Add an endpoint", status.get(), "test", null, List.of(), 0,
                     new WorkflowRef("simple", "1.1.0"), "requester", true));
         }
 

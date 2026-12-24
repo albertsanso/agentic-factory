@@ -61,6 +61,8 @@ class UpgradeIT {
     private static int apiPort;
     private static String operatorToken;
     private static String approverToken;
+    /** Of somebody who is in no project. */
+    private static String outsiderToken;
     private static RestClient api;
 
     @BeforeAll
@@ -89,6 +91,8 @@ class UpgradeIT {
         operatorToken = lastLine(run(install, Map.of(), "sh", "scripts/identities.sh", "add-user", "it", "operator"));
         approverToken = lastLine(run(install, Map.of(),
                 "sh", "scripts/identities.sh", "add-user", "it-approver", "requester", "code-owner", "security"));
+        outsiderToken = lastLine(run(install, Map.of(),
+                "sh", "scripts/identities.sh", "add-user", "it-outsider", "requester"));
         run(install, Map.of(), "sh", "deploy/prepare.sh");
 
         apiPort = freePort();
@@ -129,6 +133,9 @@ class UpgradeIT {
         Files.delete(install.resolve("config/workflows/tests-1.0.0.yaml"));
         // Nor the specifications, with the Analyst that writes them and the Tester that reports on their criteria.
         Files.delete(install.resolve("config/workflows/simple-2.0.0.yaml"));
+        // Nor what projects need: a policy with risk classes, and the second template.
+        Files.delete(install.resolve("config/workflows/standard-1.0.0.yaml"));
+        deleteTree(install.resolve("config/policies/1.1.0"));
         deleteTree(install.resolve("config/agents/analyst"));
         deleteTree(install.resolve("config/agents/tester/1.3.0"));
         var quality = install.resolve("config/quality.yaml");
@@ -420,6 +427,71 @@ class UpgradeIT {
         assertThat(version.path("coverage").path("criteria"))
                 .isNotEmpty()
                 .allSatisfy(criterion -> assertThat(criterion.path("state").asString()).isEqualTo("NOT_REPORTED"));
+    }
+
+    @Test
+    @Order(9)
+    void workInFlightStaysInTheDefaultProjectAndAProjectCanBeSetUpAfterwards() throws Exception {
+        claude.delayMillis = 3000;
+        var item = submit("In flight when projects arrive");
+        await().atMost(Duration.ofSeconds(60)).until(() -> !callsFor("In flight when projects arrive").isEmpty());
+
+        copy(ROOT.resolve("config/policies/1.1.0"), install.resolve("config/policies/1.1.0"));
+        Files.copy(
+                ROOT.resolve("config/workflows/standard-1.0.0.yaml"),
+                install.resolve("config/workflows/standard-1.0.0.yaml"));
+        // As deploy/upgrade.sh does it: the workers finish their runs before the control plane is replaced.
+        compose("stop", "agent-worker");
+        compose("restart", "control-plane");
+        await().atMost(Duration.ofMinutes(3)).pollInterval(Duration.ofSeconds(2)).until(() -> ready("control-plane"));
+        claude.delayMillis = 0;
+        compose("start", "agent-worker");
+        awaitDone(item, Duration.ofMinutes(8));
+
+        // Everybody sees it, and the policy is the one from before.
+        assertThat(project(outsiderToken, item)).isEqualTo("default");
+        assertThat(api.get().uri("/policies").retrieve().body(JsonNode.class).path("active").asString())
+                .isEqualTo("1.0.0");
+
+        var settings = Map.of(
+                "key", "shop",
+                "name", "Shop",
+                "riskClass", "low",
+                "workflow", "simple@1.2.0",
+                "repositories", List.of("demo"),
+                "members", List.of("it-approver"),
+                "approvers", Map.of("code-owner", List.of("it-approver"), "security", List.of("it-approver")));
+        assertThat(setUp(settings)).satisfies(answer -> {
+            assertThat(answer.get(0)).isEqualTo("400");
+            assertThat(answer.get(1)).contains("such as 1.1.0, must be activated first");
+        });
+        api.post().uri("/policy-activations")
+                .header("Authorization", "Bearer " + approverToken)
+                .body(Map.of("version", "1.1.0", "against", "1.0.0", "reason", "Projects"))
+                .retrieve().toBodilessEntity();
+        assertThat(setUp(settings).get(0)).isEqualTo("201");
+
+        var added = submit("Work of the first project");
+        awaitDone(added, Duration.ofMinutes(8));
+        assertThat(project(approverToken, added)).isEqualTo("shop");
+        assertThat(project(outsiderToken, added)).isEqualTo("404");
+        // What was there before stays where it was.
+        assertThat(project(outsiderToken, item)).isEqualTo("default");
+    }
+
+    private static List<String> setUp(Map<String, Object> project) {
+        return api.post().uri("/projects").body(project).exchange((_, response) -> List.of(
+                String.valueOf(response.getStatusCode().value()),
+                new String(response.getBody().readAllBytes(), StandardCharsets.UTF_8)));
+    }
+
+    /** That of a work item, or the status of the answer if it is none. */
+    private static String project(String token, String item) {
+        return api.get().uri("/work-items/{id}", item)
+                .header("Authorization", "Bearer " + token)
+                .exchange((_, response) -> response.getStatusCode().value() == 200
+                        ? response.bodyTo(JsonNode.class).path("project").asString()
+                        : String.valueOf(response.getStatusCode().value()));
     }
 
     private static JsonNode specifications(String item) {

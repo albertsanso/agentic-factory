@@ -10,7 +10,7 @@ The factory has no notion of a project. All repositories share the same workflow
 - **Hide the work of a project from requesters outside it.** Operators and auditors keep seeing all work.
 - Add risk classes to the policy about changes: each class can ask for more approvals, for an approved specification and for checks. A project has one class, and only templates that fit it can be chosen.
 - Describe and compare the templates, and ship a second one, Standard, which asks people earlier than Simple.
-- Guide operators through the setup in the portal, as in screen 02 of the [mockups](../../../docs/requirements/portal-screens.md).
+- Guide operators through the setup in the portal, as in screen 02 of the [mockups](../../../../docs/requirements/portal-screens.md).
 - Keep everything that has no project in the *default project*, which works as the whole factory does today. An upgrade changes nothing until somebody sets up a project.
 
 ## Capabilities

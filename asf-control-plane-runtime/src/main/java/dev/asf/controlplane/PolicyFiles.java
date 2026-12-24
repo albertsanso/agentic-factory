@@ -4,15 +4,18 @@ import dev.asf.governance.core.domain.model.LargeChange;
 import dev.asf.governance.core.domain.model.Policy;
 import dev.asf.governance.core.domain.model.PolicyExample;
 import dev.asf.governance.core.domain.model.PolicyVersion;
+import dev.asf.governance.core.domain.model.RiskClass;
 import dev.asf.governance.core.domain.model.RiskRule;
 import dev.asf.governance.core.domain.model.RiskRules;
 import dev.asf.platform.kernel.PathPattern;
+import dev.asf.platform.kernel.QualityCheck;
 import dev.asf.platform.kernel.RiskTier;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -73,12 +76,14 @@ final class PolicyFiles {
         }
         var file = folder.resolve(POLICY).toAbsolutePath();
         var where = file.toString();
-        var content = mapping(load(file), where, Set.of("default-tier", "large-change", "rules", "approvals"));
+        var content = mapping(
+                load(file), where, Set.of("default-tier", "large-change", "rules", "approvals"), Set.of("risk-classes"));
         var rules = rules(where, content);
         var approvals = approvals(where, content.get("approvals"));
+        var classes = classes(where, content);
         var examples = examples(folder.resolve(TESTS).toAbsolutePath());
         try {
-            return new Policy(version, rules, approvals, examples);
+            return new Policy(version, rules, approvals, classes, examples);
         } catch (IllegalArgumentException e) {
             throw invalid(where, e.getMessage());
         }
@@ -142,6 +147,50 @@ final class PolicyFiles {
         return approvals;
     }
 
+    /** Empty if the file has none. What a class may ask for is checked by {@link Policy}. */
+    private static List<RiskClass> classes(String file, Map<?, ?> policy) {
+        if (!policy.containsKey("risk-classes")) {
+            return List.of();
+        }
+        if (!(policy.get("risk-classes") instanceof Map<?, ?> content) || content.isEmpty()) {
+            throw invalid(file + ": 'risk-classes'", "must name at least one class, each with what it asks for or {}");
+        }
+        var classes = new ArrayList<RiskClass>();
+        for (var entry : content.entrySet()) {
+            var where = "%s: risk class '%s'".formatted(file, entry.getKey());
+            var riskClass = mapping(
+                    entry.getValue(), where, Set.of(), Set.of("approvals", "specification", "checks"));
+            Map<String, RiskTier> approvals =
+                    riskClass.containsKey("approvals") ? approvals(where, riskClass.get("approvals")) : Map.of();
+            var specification = riskClass.containsKey("specification") ? riskClass.get("specification") : false;
+            if (!(specification instanceof Boolean asked)) {
+                throw invalid(where, "'specification' must be true or false");
+            }
+            try {
+                classes.add(new RiskClass(String.valueOf(entry.getKey()), approvals, asked, checks(where, riskClass)));
+            } catch (IllegalArgumentException e) {
+                throw invalid(where, e.getMessage());
+            }
+        }
+        return classes;
+    }
+
+    private static Set<QualityCheck> checks(String where, Map<?, ?> riskClass) {
+        if (!riskClass.containsKey("checks")) {
+            return Set.of();
+        }
+        var labels = texts(riskClass.get("checks"));
+        if (labels == null) {
+            throw invalid(where, "'checks' must be a list of checks, such as secrets");
+        }
+        var checks = EnumSet.noneOf(QualityCheck.class);
+        for (var label : labels) {
+            checks.add(QualityCheck.of(label)
+                    .orElseThrow(() -> invalid(where, "there is no check '%s'".formatted(label))));
+        }
+        return checks;
+    }
+
     private static List<PolicyExample> examples(Path file) {
         var where = file.toString();
         var content = mapping(load(file), where, Set.of("tests"));
@@ -161,7 +210,7 @@ final class PolicyFiles {
 
     private static PolicyExample example(String file, int position, Object value) {
         var where = named(file, "test", position, value);
-        var content = mapping(value, where, Set.of("name", "files", "tier", "approvals"), Set.of("lines"));
+        var content = mapping(value, where, Set.of("name", "files", "tier", "approvals"), Set.of("lines", "class"));
         var name = name(content, where);
         var files = texts(content.get("files"));
         if (files == null || files.isEmpty()) {
@@ -178,8 +227,15 @@ final class PolicyFiles {
         if (approvals == null) {
             throw invalid(where, "'approvals' must be a list of approver roles, or [] for none");
         }
+        String riskClass = null;
+        if (content.containsKey("class")) {
+            if (!(content.get("class") instanceof String text)) {
+                throw invalid(where, "'class' must be the name of a risk class");
+            }
+            riskClass = text;
+        }
         return new PolicyExample(
-                name, files, lines, tier(content.get("tier"), where, "tier"), new HashSet<>(approvals));
+                name, files, lines, riskClass, tier(content.get("tier"), where, "tier"), new HashSet<>(approvals));
     }
 
     /** Null if the value is not a list of texts. */

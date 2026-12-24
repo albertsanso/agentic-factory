@@ -8,6 +8,7 @@ import dev.asf.projectworkflow.core.domain.model.WorkKind;
 import dev.asf.projectworkflow.core.domain.model.WorkflowDefinition;
 import dev.asf.projectworkflow.core.domain.model.WorkflowResult;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -22,6 +23,7 @@ import java.util.stream.IntStream;
 public class WorkflowCatalogue {
 
     private final List<WorkflowDefinition> definitions;
+    private final Map<WorkflowRef, WorkflowDescription> descriptions = new HashMap<>();
     private final Map<WorkKind, WorkflowRef> current = new EnumMap<>(WorkKind.class);
 
     /**
@@ -38,6 +40,9 @@ public class WorkflowCatalogue {
         this.definitions = declared.stream()
                 .map(file -> {
                     var definition = definition(file, roles);
+                    if (file.description() != null) {
+                        descriptions.put(definition.ref(), file.description());
+                    }
                     var other = files.put(definition.ref(), file.file());
                     if (other != null) {
                         throw new InvalidWorkflowException(
@@ -67,6 +72,23 @@ public class WorkflowCatalogue {
     /** The version that work of this kind starts with; empty if no file defines the workflow for it. */
     public Optional<WorkflowRef> current(WorkKind kind) {
         return Optional.ofNullable(current.get(kind));
+    }
+
+    /** Empty if no file defines this version, also if it was published once. */
+    public Optional<WorkflowDefinition> declared(WorkflowRef ref) {
+        return definitions.stream().filter(definition -> definition.ref().equals(ref)).findFirst();
+    }
+
+    /** What the file of this version says to people; empty if it says nothing. */
+    public Optional<WorkflowDescription> description(WorkflowRef ref) {
+        return Optional.ofNullable(descriptions.get(ref));
+    }
+
+    /** The highest version of the same workflow, if it is a higher one than this. */
+    public Optional<WorkflowRef> newer(WorkflowDefinition definition) {
+        return highest(definition.ref().name())
+                .filter(highest -> highest.compareVersion(definition) > 0)
+                .map(WorkflowDefinition::ref);
     }
 
     private Optional<WorkflowDefinition> highest(String workflow) {

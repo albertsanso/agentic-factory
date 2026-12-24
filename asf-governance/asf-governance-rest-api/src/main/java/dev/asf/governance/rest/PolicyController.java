@@ -11,8 +11,11 @@ import dev.asf.governance.core.application.findpolicy.FindPolicyQuery;
 import dev.asf.governance.core.application.findpolicyactivations.FindPolicyActivationsQuery;
 import dev.asf.governance.core.application.findpolicycomparison.FindPolicyComparisonQuery;
 import dev.asf.governance.core.domain.model.PolicyExample;
+import dev.asf.governance.core.domain.model.RiskClass;
 import dev.asf.governance.core.domain.model.RiskRule;
 import dev.asf.platform.kernel.PathPattern;
+import dev.asf.platform.kernel.QualityCheck;
+import dev.asf.platform.kernel.RiskTier;
 import java.security.Principal;
 import java.time.Instant;
 import java.util.List;
@@ -66,8 +69,9 @@ public class PolicyController {
 
     /** How this version would differ from the active one. */
     @GetMapping("/policies/{version}/comparison")
-    public ComparisonResponse compare(@PathVariable String version) {
-        DomainQueryResponse<PolicyComparison> response = queries.push(new FindPolicyComparisonQuery(version));
+    public ComparisonResponse compare(@PathVariable String version, Principal caller) {
+        DomainQueryResponse<PolicyComparison> response =
+                queries.push(new FindPolicyComparisonQuery(version, caller.getName()));
         if (!response.isSuccess()) {
             throw unknown(version);
         }
@@ -98,7 +102,7 @@ public class PolicyController {
             case NOT_A_SECURITY_APPROVER -> HttpStatus.FORBIDDEN;
             case NO_REASON -> HttpStatus.BAD_REQUEST;
             case UNKNOWN_VERSION -> HttpStatus.NOT_FOUND;
-            case NOT_THE_ACTIVE_VERSION, ALREADY_ACTIVE, MANDATORY_RULE_BROKEN -> HttpStatus.CONFLICT;
+            case NOT_THE_ACTIVE_VERSION, ALREADY_ACTIVE, MANDATORY_RULE_BROKEN, CLASS_IN_USE_MISSING -> HttpStatus.CONFLICT;
         };
         return ResponseEntity.of(ProblemDetail.forStatusAndDetail(status, refusal.message()))
                 .build();
@@ -138,7 +142,8 @@ public class PolicyController {
 
     /**
      * {@code approvals} has the lowest tier from which each role must approve. {@code mandatoryPaths} are the patterns
-     * that every version must have in a rule of tier 3.
+     * that every version must have in a rule of tier 3. {@code riskClasses} are those that a project can have; empty if
+     * the version defines none.
      */
     public record PolicyResponse(
             String version,
@@ -148,14 +153,13 @@ public class PolicyController {
             LargeChangeResponse largeChange,
             List<RuleResponse> rules,
             Map<String, Integer> approvals,
+            List<RiskClassResponse> riskClasses,
             List<ExampleResponse> examples,
             List<String> mandatoryPaths) {
 
         static PolicyResponse of(PolicyDetails details) {
             var policy = details.policy();
             var rules = policy.rules();
-            var approvals = new TreeMap<String, Integer>();
-            policy.approvals().forEach((role, tier) -> approvals.put(role, tier.level()));
             return new PolicyResponse(
                     policy.version().toString(),
                     details.active(),
@@ -164,9 +168,32 @@ public class PolicyController {
                     new LargeChangeResponse(
                             rules.largeChange().lines(), rules.largeChange().tier().level()),
                     rules.rules().stream().map(RuleResponse::of).toList(),
-                    approvals,
+                    levels(policy.approvals()),
+                    policy.classes().stream().map(RiskClassResponse::of).toList(),
                     policy.examples().stream().map(ExampleResponse::of).toList(),
                     details.mandatoryPaths());
+        }
+    }
+
+    private static Map<String, Integer> levels(Map<String, RiskTier> approvals) {
+        var levels = new TreeMap<String, Integer>();
+        approvals.forEach((role, tier) -> levels.put(role, tier.level()));
+        return levels;
+    }
+
+    /**
+     * What a class demands besides what every change needs: approvals, a specification that the requester approved, and
+     * checks of the factory.
+     */
+    public record RiskClassResponse(
+            String name, Map<String, Integer> approvals, boolean specification, List<String> checks) {
+
+        static RiskClassResponse of(RiskClass riskClass) {
+            return new RiskClassResponse(
+                    riskClass.name(),
+                    levels(riskClass.approvals()),
+                    riskClass.specification(),
+                    riskClass.checks().stream().sorted().map(QualityCheck::label).toList());
         }
     }
 
@@ -182,13 +209,16 @@ public class PolicyController {
         }
     }
 
-    public record ExampleResponse(String name, List<String> files, int lines, int tier, List<String> approvals) {
+    /** {@code riskClass} is null for an example of a project without one. */
+    public record ExampleResponse(
+            String name, List<String> files, int lines, String riskClass, int tier, List<String> approvals) {
 
         static ExampleResponse of(PolicyExample example) {
             return new ExampleResponse(
                     example.name(),
                     example.files(),
                     example.lines(),
+                    example.riskClass(),
                     example.tier().level(),
                     example.approvals().stream().sorted().toList());
         }
@@ -197,7 +227,8 @@ public class PolicyController {
     /**
      * The numbers say how many examples and work items were compared, and the lists hold only those that differ. Both
      * sides follow from the rules alone: {@code raisedByAgents} is the number of compared work items whose tier an
-     * agent had raised, which is left out.
+     * agent had raised, which is left out. {@code differingWorkItems} counts the work items that differ, which
+     * {@code workItems} names only to those who may see all of them.
      */
     public record ComparisonResponse(
             String active,
@@ -206,6 +237,7 @@ public class PolicyController {
             int comparedWorkItems,
             int raisedByAgents,
             List<ExampleDifference> examples,
+            int differingWorkItems,
             List<WorkItemDifference> workItems) {
 
         static ComparisonResponse of(PolicyComparison comparison) {
@@ -218,6 +250,7 @@ public class PolicyController {
                     comparison.exampleDifferences().stream()
                             .map(ExampleDifference::of)
                             .toList(),
+                    comparison.differingWorkItems(),
                     comparison.workItemDifferences().stream()
                             .map(WorkItemDifference::of)
                             .toList());
