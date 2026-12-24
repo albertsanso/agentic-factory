@@ -28,6 +28,7 @@ public class WorkItem extends Entity {
     private final WorkItemId id;
     private final UUID intentId;
     private final String repository;
+    private final String project;
     private final String description;
     private final WorkflowRef workflow;
     private WorkItemStatus status;
@@ -49,6 +50,7 @@ public class WorkItem extends Entity {
             WorkItemId id,
             UUID intentId,
             String repository,
+            String project,
             String description,
             WorkItemStatus status,
             String stage,
@@ -66,6 +68,7 @@ public class WorkItem extends Entity {
         this.id = Objects.requireNonNull(id, "id must not be null");
         this.intentId = Objects.requireNonNull(intentId, "intentId must not be null");
         this.repository = Objects.requireNonNull(repository, "repository must not be null");
+        this.project = Objects.requireNonNull(project, "project must not be null");
         this.description = Objects.requireNonNull(description, "description must not be null");
         this.status = Objects.requireNonNull(status, "status must not be null");
         this.stage = stage;
@@ -80,9 +83,9 @@ public class WorkItem extends Entity {
         this.inReview = inReview;
     }
 
-    /** The work that a new intent asks for. It follows {@code workflow} from start to end. */
-    public static WorkItem createNew(Intent intent, WorkflowRef workflow) {
-        var workItem = create(intent, workflow);
+    /** The work that a new intent asks for. It stays in {@code project} and follows {@code workflow} from start to end. */
+    public static WorkItem createNew(Intent intent, String project, WorkflowRef workflow) {
+        var workItem = create(intent, project, workflow);
         workItem.publishEvent(IntentReceivedEvent.of(workItem.id, intent.requester()));
         return workItem;
     }
@@ -91,8 +94,9 @@ public class WorkItem extends Entity {
      * The review of the pull request {@code number}, which a person asked for with {@code intent}. Its first stage
      * starts only when the pull request has been imported.
      */
-    public static WorkItem createReview(Intent intent, WorkflowRef workflow, int number, String url) {
-        var workItem = create(intent, workflow);
+    public static WorkItem createReview(
+            Intent intent, String project, WorkflowRef workflow, int number, String url) {
+        var workItem = create(intent, project, workflow);
         workItem.reviewNumber = number;
         workItem.reviewUrl = Objects.requireNonNull(url, "url must not be null");
         workItem.publishEvent(
@@ -107,11 +111,12 @@ public class WorkItem extends Entity {
         return this;
     }
 
-    private static WorkItem create(Intent intent, WorkflowRef workflow) {
+    private static WorkItem create(Intent intent, String project, WorkflowRef workflow) {
         return new WorkItem(
                 new WorkItemId(UUID.randomUUID()),
                 intent.id(),
                 intent.repository(),
+                project,
                 intent.text(),
                 WorkItemStatus.RECEIVED,
                 null,
@@ -132,6 +137,7 @@ public class WorkItem extends Entity {
             WorkItemId id,
             UUID intentId,
             String repository,
+            String project,
             String description,
             WorkItemStatus status,
             String stage,
@@ -148,6 +154,7 @@ public class WorkItem extends Entity {
                 id,
                 intentId,
                 repository,
+                project,
                 description,
                 status,
                 stage,
@@ -168,6 +175,7 @@ public class WorkItem extends Entity {
             WorkItemId id,
             UUID intentId,
             String repository,
+            String project,
             String description,
             WorkItemStatus status,
             String stage,
@@ -185,6 +193,7 @@ public class WorkItem extends Entity {
                 id,
                 intentId,
                 repository,
+                project,
                 description,
                 status,
                 stage,
@@ -613,6 +622,11 @@ public class WorkItem extends Entity {
 
     public UUID intentId() {
         return intentId;
+    }
+
+    /** The key of the project that the work belonged to when it was submitted. */
+    public String project() {
+        return project;
     }
 
     public String repository() {

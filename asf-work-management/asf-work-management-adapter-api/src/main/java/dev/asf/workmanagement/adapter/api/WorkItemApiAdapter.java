@@ -127,6 +127,7 @@ public class WorkItemApiAdapter implements WorkItemApi {
         return new WorkItemView(
                 workItem.id(),
                 workItem.repository(),
+                workItem.project(),
                 workItem.description(),
                 WorkItemStatus.valueOf(workItem.status().name()),
                 workItem.stage(),

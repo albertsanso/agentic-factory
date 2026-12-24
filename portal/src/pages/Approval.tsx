@@ -9,6 +9,7 @@ import { Findings } from '../components/findings';
 import { Problem } from '../components/Problem';
 import { Chip, Missing, Status, Tier } from '../components/Status';
 import { firstLine, reveal } from '../components/text';
+import { projectName } from '../components/project';
 import ui from '../components/ui.module.css';
 import { Untrusted, Words } from '../components/Untrusted';
 import { Elapsed, Moment } from '../components/values';
@@ -55,7 +56,7 @@ function Details({ gate }: { gate: Gate }) {
         name={<Untrusted text={title} />}
         above={
           <>
-            <Link to="/approvals">Approvals</Link> / {workItem.data?.repository} / after the stage {gate.stage}
+            <Link to="/approvals">Approvals</Link> / {projectName(gate.project)} / {workItem.data?.repository} / after the stage {gate.stage}
           </>
         }
         below={

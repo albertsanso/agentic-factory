@@ -28,6 +28,10 @@
     </dependency>
     <dependency>
       <groupId>dev.asf</groupId>
+      <artifactId>asf-project-workflow-api</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>dev.asf</groupId>
       <artifactId>asf-change-delivery-api</artifactId>
     </dependency>
     <dependency>

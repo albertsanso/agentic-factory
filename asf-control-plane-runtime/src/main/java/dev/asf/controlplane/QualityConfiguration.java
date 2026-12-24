@@ -23,6 +23,7 @@ import dev.asf.quality.core.CoverageCheck;
 import dev.asf.quality.core.SandboxCleanup;
 import dev.asf.quality.core.ScanCheck;
 import dev.asf.projectworkflow.api.Workflows;
+import dev.asf.projectworkflow.core.domain.port.ProjectRepository;
 import dev.asf.execution.api.SandboxApi;
 import org.albertsanso.commons.query.QueryBus;
 import org.springframework.beans.factory.ObjectProvider;
@@ -78,8 +79,9 @@ class QualityConfiguration {
 
     /** After the definitions are published, and before the web server takes intents. */
     @Bean
-    ApplicationRunner requireMeasurableCoverage(Workflows workflows, CoverageSettings coverage) {
-        return _ -> coverage.requireMeasurable(workflows.current());
+    ApplicationRunner requireMeasurableCoverage(
+            ProjectRepository projects, Workflows workflows, CoverageSettings coverage) {
+        return _ -> ProjectConfiguration.requireMeasurable(projects, workflows, coverage);
     }
 
     @Bean

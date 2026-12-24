@@ -112,6 +112,13 @@ class SecurityConfiguration {
                         "/policies/*/comparison",
                         "/policy-activations")
                 .hasAnyAuthority(requester, operator, auditor)
+                // Projects: read by those who have access to them, set up and changed by operators.
+                .requestMatchers(HttpMethod.GET, "/projects", "/projects/*", "/workflow-templates")
+                .hasAnyAuthority(requester, operator, auditor)
+                .requestMatchers(HttpMethod.POST, "/projects", "/project-checks").hasAuthority(operator)
+                .requestMatchers(HttpMethod.PUT, "/projects/*").hasAuthority(operator)
+                .requestMatchers(HttpMethod.GET, "/people").hasAuthority(operator)
+                .requestMatchers("/project-drafts/*").hasAuthority(operator)
                 // Only those with the approver role security, which governance asks for.
                 .requestMatchers(HttpMethod.POST, "/policy-activations").hasAnyAuthority(requester, operator)
                 // Content of conversations: operators and auditors only.

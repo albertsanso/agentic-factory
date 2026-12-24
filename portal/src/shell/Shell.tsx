@@ -78,6 +78,7 @@ function Navigation() {
           </span>
         )}
       </NavLink>
+      <NavLink to="/projects">Projects</NavLink>
       <NavLink to="/new">New intent</NavLink>
     </nav>
   );

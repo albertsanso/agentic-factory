@@ -15,7 +15,7 @@ import java.util.function.Predicate;
 public class PathRulesEngine implements PolicyEngine {
 
     @Override
-    public PolicyDecision decide(Policy policy, List<AssessedFile> files) {
+    public PolicyDecision decide(Policy policy, String riskClass, List<AssessedFile> files) {
         var rules = policy.rules();
         var reasons = new ArrayList<RiskReason>();
         for (var rule : rules.rules()) {
@@ -41,7 +41,7 @@ public class PathRulesEngine implements PolicyEngine {
                     "%d lines changed, more than %d".formatted(lines, large.lines())));
         }
         var tier = reasons.stream().map(RiskReason::tier).reduce(RiskTier.LOWEST, RiskTier::max);
-        return new PolicyDecision(tier, reasons, policy.rolesAt(tier));
+        return new PolicyDecision(tier, reasons, policy.rolesAt(tier, riskClass));
     }
 
     private static void add(

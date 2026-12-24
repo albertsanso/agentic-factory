@@ -14,11 +14,9 @@ import dev.asf.execution.api.SandboxId;
 import dev.asf.execution.api.SandboxSpec;
 import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.platform.kernel.WorkflowRef;
-import dev.asf.projectworkflow.api.CompiledWorkflow;
-import dev.asf.projectworkflow.api.WorkKind;
-import dev.asf.projectworkflow.api.Workflows;
 import dev.asf.workmanagement.core.IntentRejection.RepositoriesUnavailable;
 import dev.asf.workmanagement.core.IntentRejection.UnknownRepository;
+import dev.asf.workmanagement.core.application.FakeProjects;
 import dev.asf.workmanagement.core.domain.model.Intent;
 import dev.asf.workmanagement.core.domain.model.WorkItem;
 import dev.asf.workmanagement.core.domain.port.WorkItemRepository;
@@ -34,8 +32,9 @@ class SubmitIntentCommandHandlerTest {
 
     private final Repository repository = new Repository();
     private final Sandboxes sandboxes = new Sandboxes();
+    private final FakeProjects projects = new FakeProjects();
     private final SubmitIntentCommandHandler handler =
-            new SubmitIntentCommandHandler(repository, sandboxes, new CurrentWorkflow(), Clock.systemUTC());
+            new SubmitIntentCommandHandler(repository, sandboxes, projects, Clock.systemUTC());
 
     @Test
     void acceptsAConfiguredRepository() {
@@ -56,6 +55,28 @@ class SubmitIntentCommandHandlerTest {
     }
 
     @Test
+    void workStaysInTheProjectAndFollowsItsWorkflow() {
+        projects.ofRepositories.put("demo", "mine");
+        handler.handle(new SubmitIntentCommand("api", "me", "demo", "Do it"));
+        projects.ofRepositories.clear();
+        handler.handle(new SubmitIntentCommand("api", "me", "demo", "Do it"));
+
+        assertEquals("mine", repository.created.getFirst().project());
+        assertEquals(new WorkflowRef("simple", "1.1.0"), repository.created.getFirst().workflow());
+        assertEquals("default", repository.created.getLast().project());
+    }
+
+    @Test
+    void aRepositoryOfAnotherProjectLooksLikeAnUnknownOne() {
+        projects.ofRepositories.put("demo", "theirs");
+
+        var response = handler.handle(new SubmitIntentCommand("api", "me", "demo", "Do it"));
+
+        assertEquals(new UnknownRepository("demo"), response.getResponse());
+        assertTrue(repository.created.isEmpty());
+    }
+
+    @Test
     void refusesWhenTheRepositoriesCannotBeAskedFor() {
         sandboxes.failure = new SandboxException(Reason.UNAVAILABLE, "down");
 
@@ -63,24 +84,6 @@ class SubmitIntentCommandHandlerTest {
 
         assertEquals(new RepositoriesUnavailable(), response.getResponse());
         assertTrue(repository.created.isEmpty());
-    }
-
-    private static class CurrentWorkflow implements Workflows {
-
-        @Override
-        public CompiledWorkflow current() {
-            return new CompiledWorkflow("simple", "1.2.0", List.of(new CompiledWorkflow.Stage("implement", "coder")));
-        }
-
-        @Override
-        public Optional<CompiledWorkflow> current(WorkKind kind) {
-            return Optional.empty();
-        }
-
-        @Override
-        public Optional<CompiledWorkflow> find(WorkflowRef ref) {
-            throw new UnsupportedOperationException();
-        }
     }
 
     private static class Repository implements WorkItemRepository {

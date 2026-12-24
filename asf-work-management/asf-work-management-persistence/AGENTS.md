@@ -10,6 +10,7 @@ JPA implementation of `WorkItemRepository`.
 - `WorkItemRepositoryHelper`, `IntentRepositoryHelper`: Spring Data, used only here
 - `WorkItemListJdbc`: the list of work items in plain SQL, ordered by the arrival of the intent and the ID; `V12` has its indexes
 - `V11` adds the pull request that a work item reviews
+- `V13` adds the project, `default` for rows from before; the default stays, so that the previous release can insert
 
 ## Rules
 

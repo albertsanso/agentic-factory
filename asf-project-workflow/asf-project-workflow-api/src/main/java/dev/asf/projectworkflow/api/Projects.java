@@ -1,0 +1,23 @@
+package dev.asf.projectworkflow.api;
+
+import java.util.Optional;
+import java.util.Set;
+
+/** The projects, for other contexts. Each answer is the state of now, so a change applies at once. */
+public interface Projects {
+
+    /** The project that new work of this repository belongs to: the default one if no other names it. */
+    ProjectView ofRepository(String repository);
+
+    /** Also finds the default project. */
+    Optional<ProjectView> find(String key);
+
+    /** What this user may see. */
+    ProjectAccess accessOf(String user);
+
+    /** The approver roles that count for this user in this project. */
+    Set<String> approverRolesOf(String user, String project);
+
+    /** The risk classes that projects have. */
+    Set<String> riskClassesInUse();
+}

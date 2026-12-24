@@ -1,0 +1,10 @@
+{
+  "key": "shop",
+  "content": {
+    "name": "Shop",
+    "riskClass": "high",
+    "step": 2
+  },
+  "changedBy": "olga",
+  "changedAt": "2026-12-24T09:30:00Z"
+}

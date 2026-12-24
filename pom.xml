@@ -137,6 +137,11 @@
       </dependency>
       <dependency>
         <groupId>dev.asf</groupId>
+        <artifactId>asf-project-workflow-rest-api</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.asf</groupId>
         <artifactId>asf-project-workflow-adapter-api</artifactId>
         <version>${project.version}</version>
       </dependency>

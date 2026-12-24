@@ -3,6 +3,7 @@ package dev.asf.controlplane;
 import dev.asf.projectworkflow.core.DeclaredWorkflow;
 import dev.asf.platform.kernel.RiskTier;
 import dev.asf.projectworkflow.core.InvalidWorkflowException;
+import dev.asf.projectworkflow.core.WorkflowDescription;
 import dev.asf.projectworkflow.core.domain.model.Exit;
 import dev.asf.projectworkflow.core.domain.model.Gate;
 import dev.asf.projectworkflow.core.domain.model.Rework;
@@ -49,7 +50,7 @@ final class WorkflowFiles {
 
     private static DeclaredWorkflow workflow(String file, String text) {
         var content = mapping(load(file, text), file, "the file");
-        requireKeys(content, file, Set.of("workflow", "version", "stages"), Set.of("result", "feedback-to"));
+        requireKeys(content, file, Set.of("workflow", "version", "stages"), Set.of("result", "feedback-to", "description"));
         var stages = list(content.get("stages"), file, "'stages'");
         var declared = new ArrayList<Stage>();
         for (int i = 0; i < stages.size(); i++) {
@@ -61,7 +62,16 @@ final class WorkflowFiles {
                 text(content, "version", file),
                 declared,
                 content.containsKey("result") ? text(content, "result", file) : null,
-                content.containsKey("feedback-to") ? text(content, "feedback-to", file) : null);
+                content.containsKey("feedback-to") ? text(content, "feedback-to", file) : null,
+                content.containsKey("description") ? description(file, content.get("description")) : null);
+    }
+
+    /** Not part of what is published. */
+    private static WorkflowDescription description(String file, Object value) {
+        var declared = mapping(value, file, "'description'");
+        requireKeys(declared, file + ": 'description'", Set.of("title", "use"), Set.of());
+        return new WorkflowDescription(
+                text(declared, "title", file).strip(), text(declared, "use", file).strip());
     }
 
     private static Stage stage(String file, int position, Object value) {

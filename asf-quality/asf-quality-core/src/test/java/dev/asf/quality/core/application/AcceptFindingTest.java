@@ -113,7 +113,7 @@ class AcceptFindingTest {
     private Optional<AcceptRejection> accept(String actor, String reason) {
         var fingerprint = history().of(WORK).getLast().findings().getFirst().fingerprint();
         var response = new AcceptFindingCommandHandler(
-                        accepted, history(), user -> Set.of("guard", Fakes.REQUESTER).contains(user),
+                        accepted, history(), (user, workItem) -> workItem.equals(WORK) && Set.of("guard", Fakes.REQUESTER).contains(user),
                         Fakes.workItems(WORK), CLOCK)
                 .handle(new AcceptFindingCommand(WORK, fingerprint, reason, actor));
         return response.isSuccess() ? Optional.empty() : Optional.of((AcceptRejection) response.getResponse());

@@ -3,6 +3,10 @@
 # times in all. The gate is after the last stage, so what is approved is what the work item ends with.
 workflow: simple
 version: 1.2.0
+description:
+  title: Simple without a specification
+  use: >-
+    For small changes that need no written specification. The factory checks and reviews them, and people approve risky ones.
 stages:
   - id: implement
     agent: coder

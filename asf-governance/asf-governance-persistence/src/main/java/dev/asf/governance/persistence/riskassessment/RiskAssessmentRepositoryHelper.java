@@ -13,8 +13,9 @@ interface RiskAssessmentRepositoryHelper extends JpaRepository<RiskAssessmentJPA
 
     @Modifying
     @Query(nativeQuery = true, value = """
-            insert into governance.risk_assessment (run_id, work_item_id, assessed_at, risk, policy_version, required_roles)
-            values (:runId, :workItemId, :assessedAt, :risk, :policyVersion, :requiredRoles)
+            insert into governance.risk_assessment (run_id, work_item_id, assessed_at, risk, policy_version, risk_class,
+                                                    required_roles)
+            values (:runId, :workItemId, :assessedAt, :risk, :policyVersion, :riskClass, :requiredRoles)
             on conflict (run_id) do nothing""")
     void insertIfAbsent(
             UUID runId,
@@ -22,6 +23,7 @@ interface RiskAssessmentRepositoryHelper extends JpaRepository<RiskAssessmentJPA
             Instant assessedAt,
             String risk,
             String policyVersion,
+            String riskClass,
             String requiredRoles);
 
     Optional<RiskAssessmentJPA> findFirstByWorkItemIdOrderByAssessedAtDesc(UUID workItemId);

@@ -33,7 +33,7 @@ The verification of the exit criteria of a stage, the accepted findings, and the
 - The system decides from the findings, whatever the verdict of the agent. An accepted finding does not hold a stage and stays visible with the person and the reason.
 - `test-only` and `coverage-gain` answer with a `Criterion` and never with a `Finding`, as a person can accept a finding.
 - A withdrawn verification, or one claimed again, publishes nothing.
-- Accepting a finding needs the approver role `security` from the runtime, a reason, and a person who did not request the work.
+- Accepting a finding needs the approver role `security` in the project of the work item, from the runtime (`SecurityApprovers`), a reason, and a person who did not request the work.
 - A new handler must be registered in `BusConfiguration` (`asf-control-plane-runtime`).
 
 ## Tests

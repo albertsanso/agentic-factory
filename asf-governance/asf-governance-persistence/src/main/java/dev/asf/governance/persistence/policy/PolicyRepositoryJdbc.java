@@ -23,7 +23,7 @@ import tools.jackson.databind.json.JsonMapper;
 @Repository
 public class PolicyRepositoryJdbc implements PolicyRepository {
 
-    private static final String VERSIONS = "select version, content, published_at from governance.policy_version";
+    private static final String VERSIONS = "select version, content, risk_classes, published_at from governance.policy_version";
     private static final String ACTIVATIONS =
             "select sequence, version, previous_version, actor, activated_at, reason from governance.policy_activation";
 
@@ -41,10 +41,15 @@ public class PolicyRepositoryJdbc implements PolicyRepository {
     @Transactional
     public void add(List<Policy> policies, Instant publishedAt) {
         for (var policy : policies) {
-            jdbc.sql("insert into governance.policy_version (version, content, published_at) values (?, ?, ?)")
+            jdbc.sql("""
+                            insert into governance.policy_version (version, content, risk_classes, published_at)
+                            values (?, ?, ?, ?)""")
                     .params(
                             policy.version().toString(),
                             json.writeValueAsString(PolicyContent.of(policy)),
+                            policy.classes().isEmpty()
+                                    ? null
+                                    : json.writeValueAsString(RiskClassContent.of(policy)),
                             Timestamp.from(publishedAt))
                     .update();
         }
@@ -104,9 +109,12 @@ public class PolicyRepositoryJdbc implements PolicyRepository {
     }
 
     private PublishedPolicy policy(ResultSet row, int number) throws SQLException {
+        var classes = row.getString("risk_classes");
         return new PublishedPolicy(
                 json.readValue(row.getString("content"), PolicyContent.class)
-                        .toPolicy(PolicyVersion.parse(row.getString("version"))),
+                        .toPolicy(
+                                PolicyVersion.parse(row.getString("version")),
+                                classes == null ? null : json.readValue(classes, RiskClassContent.class)),
                 row.getTimestamp("published_at").toInstant());
     }
 

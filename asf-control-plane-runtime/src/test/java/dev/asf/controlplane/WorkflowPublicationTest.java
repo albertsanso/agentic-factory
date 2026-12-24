@@ -157,6 +157,63 @@ class WorkflowPublicationTest {
                 .hasStackTraceContaining("[bare]");
     }
 
+    /** Each version is held against the repositories whose work follows it, and what a project lacks is in the log. */
+    @Test
+    void holdsTheVersionOfAProjectAgainstItsOwnRepositoriesAndLogsWhatItLacks(CapturedOutput output) throws Exception {
+        var simple = Files.readString(Path.of("../config/workflows/simple-1.0.0.yaml"));
+        write("simple-1.0.0.yaml", simple);
+        write("covered-1.1.0.yaml", simple.replace("workflow: simple", "workflow: covered")
+                        .replace("version: 1.0.0", "version: 1.1.0")
+                        .stripTrailing()
+                + "\n    exit:\n      fail-on: high\n      min-coverage: 80\n");
+        start();
+        try (var connection = DriverManager.getConnection(
+                        POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+                var statement = connection.createStatement()) {
+            statement.execute("""
+                    insert into project_workflow.project
+                        (key, name, risk_class, workflow_name, workflow_version, revision)
+                    values ('shop', 'Shop', 'low', 'covered', '1.1.0', 1)""");
+            try {
+                String[] both = {
+                    "--asf.sandbox.repositories.bare.url=/r/bare", "--asf.sandbox.repositories.other.url=/r/other"
+                };
+                // Neither belongs to the project, and the workflow of the others asks for no coverage.
+                start("--asf.agents-dir=../config/agents", both);
+                assertThat(output).contains("Project 'shop': Nobody approves as 'code-owner'");
+
+                statement.execute("insert into project_workflow.project_repository values ('bare', 'shop')");
+                assertThatThrownBy(() -> start("--asf.agents-dir=../config/agents", both))
+                        .hasStackTraceContaining("The workflow covered@1.1.0 asks for a minimum coverage")
+                        .hasStackTraceContaining("[bare]");
+            } finally {
+                statement.execute("truncate project_workflow.project cascade");
+            }
+        }
+    }
+
+    @Test
+    void aDescriptionIsNotPublishedAndCanChange() throws Exception {
+        var described = Files.readString(Path.of("../config/workflows/simple-1.0.0.yaml"));
+        assertThat(described).contains("  title: Simple without a gate\n");
+        var file = write("simple-1.0.0.yaml", described);
+        start();
+
+        Files.writeString(file, described.replace("Simple without a gate", "Without a gate"));
+        start();
+        Files.writeString(file, described.replaceFirst("(?s)description:.*?stages:", "stages:"));
+        start();
+
+        for (var wrong : Map.of(
+                        described.replace("  title:", "  name:"), "unknown setting 'name'",
+                        described.replaceFirst("(?s)description:.*?stages:", "description: Simple\nstages:"),
+                        "'description' must be a list of keys and values")
+                .entrySet()) {
+            Files.writeString(file, wrong.getKey());
+            assertThatThrownBy(this::start).hasStackTraceContaining(wrong.getValue());
+        }
+    }
+
     /** A workflow without a gate still needs the roles of the policy. */
     @Test
     void warnsAboutARoleOfTheActivePolicyThatNobodyHas(CapturedOutput output) throws Exception {
@@ -165,8 +222,8 @@ class WorkflowPublicationTest {
         start();
 
         assertThat(output)
-                .contains("No user has the approver role 'code-owner' that the active policy 1.0.0 requires from tier 2 on")
-                .contains("No user has the approver role 'security' that the active policy 1.0.0 requires from tier 3 on")
+                .contains("No user has the approver role 'code-owner' that the active policy 1.1.0 requires from tier 2 on")
+                .contains("No user has the approver role 'security' that the active policy 1.1.0 requires from tier 3 on")
                 .doesNotContain("that the gate of stage 'test' of workflow simple@1.0.0");
     }
 

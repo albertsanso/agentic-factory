@@ -2,8 +2,8 @@ package dev.asf.governance.core.application.checkbudget;
 
 import dev.asf.agentexecution.api.RunCosts;
 import dev.asf.governance.core.BudgetStatus;
+import dev.asf.governance.core.ProjectBudgets;
 import dev.asf.governance.core.domain.model.Budget;
-import dev.asf.governance.core.domain.model.BudgetAmounts;
 import dev.asf.governance.core.domain.port.BudgetRepository;
 import java.util.concurrent.atomic.AtomicReference;
 import org.albertsanso.commons.command.DomainCommandHandler;
@@ -13,12 +13,12 @@ public class CheckBudgetCommandHandler extends DomainCommandHandler<CheckBudgetC
 
     private final BudgetRepository budgets;
     private final RunCosts costs;
-    private final BudgetAmounts defaults;
+    private final ProjectBudgets initial;
 
-    public CheckBudgetCommandHandler(BudgetRepository budgets, RunCosts costs, BudgetAmounts defaults) {
+    public CheckBudgetCommandHandler(BudgetRepository budgets, RunCosts costs, ProjectBudgets initial) {
         this.budgets = budgets;
         this.costs = costs;
-        this.defaults = defaults;
+        this.initial = initial;
     }
 
     @Override
@@ -30,8 +30,10 @@ public class CheckBudgetCommandHandler extends DomainCommandHandler<CheckBudgetC
         var workItemId = cost.get().workItemId();
         var runCost = cost.get().run().costUsd();
         var workItemCost = cost.get().workItem().costUsd();
-        // Keeps a budget that a person set, or that an earlier check stored.
-        budgets.insertIfAbsent(Budget.createNew(workItemId, defaults));
+        // A budget that a person set, or that an earlier check stored, stays whatever the project says now.
+        if (budgets.find(workItemId).isEmpty()) {
+            budgets.insertIfAbsent(Budget.createNew(workItemId, initial.of(workItemId)));
+        }
         var status = new AtomicReference<BudgetStatus>();
         budgets.update(workItemId, budget -> {
             budget.check(command.runId(), runCost, workItemCost);

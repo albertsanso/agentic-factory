@@ -15,6 +15,7 @@ import java.util.UUID;
 public record Provenance(
         WorkItemId workItemId,
         String repository,
+        String project,
         String intent,
         String requester,
         String status,

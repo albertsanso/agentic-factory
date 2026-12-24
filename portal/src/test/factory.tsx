@@ -59,6 +59,7 @@ export class FakeFactory {
       this.on('GET /session', () => answer(session));
     }
     this.on('GET /repositories', () => answer(['billing', 'my-service']));
+    this.on('GET /projects', () => answer({ projects: [], setup: null }));
     this.on('GET /gates', () => answer(example('gates')));
     vi.stubGlobal('fetch', (path: string, options: RequestInit) => this.fetch(path, options));
   }

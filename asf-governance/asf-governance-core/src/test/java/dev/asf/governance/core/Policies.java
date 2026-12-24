@@ -4,6 +4,7 @@ import dev.asf.governance.core.domain.model.LargeChange;
 import dev.asf.governance.core.domain.model.Policy;
 import dev.asf.governance.core.domain.model.PolicyExample;
 import dev.asf.governance.core.domain.model.PolicyVersion;
+import dev.asf.governance.core.domain.model.RiskClass;
 import dev.asf.governance.core.domain.model.RiskRule;
 import dev.asf.governance.core.domain.model.RiskRules;
 import dev.asf.platform.kernel.PathPattern;
@@ -56,19 +57,34 @@ public final class Policies {
                 policy.version(),
                 new RiskRules(defaultTier, policy.rules().largeChange(), rules),
                 policy.approvals(),
+                policy.classes(),
                 policy.examples());
     }
 
     /** With other approvals: role and tier in turn. */
     public static Policy withApprovals(Policy policy, Object... rolesAndTiers) {
+        return new Policy(
+                policy.version(), policy.rules(), approvals(rolesAndTiers), policy.classes(), policy.examples());
+    }
+
+    private static Map<String, RiskTier> approvals(Object... rolesAndTiers) {
         var approvals = new LinkedHashMap<String, RiskTier>();
         for (int i = 0; i < rolesAndTiers.length; i += 2) {
             approvals.put((String) rolesAndTiers[i], new RiskTier((Integer) rolesAndTiers[i + 1]));
         }
-        return new Policy(policy.version(), policy.rules(), approvals, policy.examples());
+        return approvals;
+    }
+
+    /** A class that asks for approvals only: role and tier in turn. */
+    public static RiskClass riskClass(String name, Object... rolesAndTiers) {
+        return new RiskClass(name, approvals(rolesAndTiers), false, Set.of());
+    }
+
+    public static Policy withClasses(Policy policy, RiskClass... classes) {
+        return new Policy(policy.version(), policy.rules(), policy.approvals(), List.of(classes), policy.examples());
     }
 
     public static Policy withExamples(Policy policy, PolicyExample... examples) {
-        return new Policy(policy.version(), policy.rules(), policy.approvals(), List.of(examples));
+        return new Policy(policy.version(), policy.rules(), policy.approvals(), policy.classes(), List.of(examples));
     }
 }

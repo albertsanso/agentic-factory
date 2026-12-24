@@ -6,6 +6,7 @@ import dev.asf.governance.core.domain.model.GateSubject;
 import dev.asf.governance.core.domain.model.RiskAssessment;
 import dev.asf.governance.core.domain.port.Approvers;
 import dev.asf.governance.core.domain.port.RiskAssessmentRepository;
+import dev.asf.projectworkflow.api.ProjectAccess;
 import dev.asf.workmanagement.api.WorkItemApi;
 import java.util.List;
 import java.util.Optional;
@@ -34,9 +35,13 @@ public class GateReader {
         return details(gate, user, authors(gate));
     }
 
-    /** Empty if {@code user} cannot decide the gate now. */
-    public Optional<GateDetails> showDecidable(Gate gate, String user) {
-        var roles = approvers.rolesOf(user);
+    /** Empty if {@code user}, who sees the projects of {@code access}, cannot decide the gate now. */
+    public Optional<GateDetails> showDecidable(Gate gate, String user, ProjectAccess access) {
+        // Also a requester who is no longer a member decides nothing.
+        if (!access.allows(workItems.find(gate.workItemId()).orElseThrow().project())) {
+            return Optional.empty();
+        }
+        var roles = approvers.rolesOf(user, gate.workItemId());
         var login = approvers.loginOf(user);
         // The authors are looked up only for a gate that nothing else keeps from the user.
         if (!gate.canDecide(user, roles, login, Set.of())) {
@@ -59,6 +64,6 @@ public class GateReader {
                 workItems.find(gate.workItemId()).orElseThrow(),
                 assessments.find(gate.runId()).map(RiskAssessment::policyVersion).orElse(null),
                 authors,
-                gate.decidableBy(user, approvers.rolesOf(user), approvers.loginOf(user), Set.copyOf(authors)));
+                gate.decidableBy(user, approvers.rolesOf(user, gate.workItemId()), approvers.loginOf(user), Set.copyOf(authors)));
     }
 }

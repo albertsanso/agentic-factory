@@ -78,6 +78,11 @@ import dev.asf.projectworkflow.api.CompiledWorkflow;
 import dev.asf.projectworkflow.api.CompiledWorkflow.Rework;
 import dev.asf.projectworkflow.api.CompiledWorkflow.Stage;
 import dev.asf.projectworkflow.api.Workflows;
+import dev.asf.projectworkflow.core.domain.model.Project;
+import dev.asf.projectworkflow.core.domain.model.ProjectBudget;
+import dev.asf.projectworkflow.core.domain.model.ProjectKey;
+import dev.asf.projectworkflow.core.domain.model.ProjectSettings;
+import dev.asf.projectworkflow.core.domain.port.ProjectRepository;
 import dev.asf.agentexecution.rest.UsageController;
 import dev.asf.agentexecution.api.ContextPackLedger;
 import dev.asf.agentexecution.api.ContextPackReport;
@@ -636,16 +641,17 @@ class FirstSliceTest {
         });
     }
 
-    /** The shipped version, which is active, and two lower ones: a stricter and a laxer one. */
+    /** The shipped rules and classes as 1.0.0, which is active, and two lower ones: a stricter and a laxer one. */
     @DynamicPropertySource
     static void policies(DynamicPropertyRegistry registry) {
         registry.add("asf.policies-dir", () -> {
             var policies = directory.resolve("policies");
             try {
-                var policy = Files.readString(Path.of("../config/policies/1.0.0/policy.yaml"));
-                var tests = Files.readString(Path.of("../config/policies/1.0.0/tests.yaml"));
+                var policy = Files.readString(Path.of("../config/policies/1.1.0/policy.yaml"));
+                var tests = Files.readString(Path.of("../config/policies/1.1.0/tests.yaml"));
                 var example = "tests:\n  - {name: code, files: [App.java], tier: 2, approvals: [code-owner]}\n";
                 writePolicy(policies.resolve("1.0.0"), policy, tests);
+                policy = policy.substring(0, policy.indexOf("risk-classes:"));
                 writePolicy(
                         policies.resolve("0.9.0"),
                         policy.replace("default-tier: 2", "default-tier: 3"),
@@ -731,6 +737,9 @@ class FirstSliceTest {
     GateApi gates;
 
     @Autowired
+    ProjectRepository projects;
+
+    @Autowired
     GateRecords gateRecords;
 
     @Autowired
@@ -797,7 +806,7 @@ class FirstSliceTest {
     }
 
     /** Who may do what, as the design of the authentication says. */
-    private static final Map<String, Set<String>> ALLOWED = allowed();
+    static final Map<String, Set<String>> ALLOWED = allowed();
 
     /** What everybody may call, as signing in is for those who are not signed in; the tests of the portal check it. */
     private static final Set<String> OPEN = Set.of("POST /session", "DELETE /session");
@@ -855,6 +864,16 @@ class FirstSliceTest {
                 Map.entry("GET /policy-activations", readers),
                 // Of these, only those with the approver role security: the body of this test names no version.
                 Map.entry("POST /policy-activations", users),
+                Map.entry("GET /projects", readers),
+                Map.entry("GET /projects/{key}", readers),
+                Map.entry("POST /projects", operators),
+                Map.entry("PUT /projects/{key}", operators),
+                Map.entry("POST /project-checks", operators),
+                Map.entry("GET /workflow-templates", readers),
+                Map.entry("GET /people", operators),
+                Map.entry("GET /project-drafts/{key}", operators),
+                Map.entry("PUT /project-drafts/{key}", operators),
+                Map.entry("DELETE /project-drafts/{key}", operators),
                 Map.entry("GET /gates", readers),
                 Map.entry("GET /gates/{id}", readers),
                 Map.entry("POST /gates/{id}/approve", users),
@@ -917,6 +936,357 @@ class FirstSliceTest {
                 assertThat(status(client, operation)).as(caller + " " + operation).isEqualTo(403);
             }
         }));
+    }
+
+    /** Colleague is a member and owner approves for the code; gh-owner has nothing to do with it. */
+    private ProjectSettings apart(String... repositories) {
+        return new ProjectSettings(
+                "Apart", "low", workflows.current().ref(), Set.of(repositories), Set.of("colleague", "owner"),
+                Map.of("code-owner", Set.of("owner")), Map.of(), ProjectBudget.DEFAULTS);
+    }
+
+    private void removeProjects() {
+        jdbc.sql("truncate project_workflow.project cascade").update();
+    }
+
+    @Test
+    void thoseOutsideAProjectGetTheSameAnswersAsForWorkThatDoesNotExist() {
+        assertThat(projects.add(Project.createNew(new ProjectKey("apart"), apart("demo"), "ops")))
+                .isEqualTo(ProjectRepository.Saved.SAVED);
+        try {
+            var id = runToGate("Work of a project", SOURCE);
+            var gate = openGate(id);
+            var gateId = gate.path("id").asString();
+            var outsider = asUser(githubOwnerToken);
+            var unknown = UUID.randomUUID().toString();
+            var bodies = List.of(
+                    "{}",
+                    """
+                            {"answer":"yes","role":"code-owner","change":"%s","comment":"No","fingerprint":"f","reason":"r"}"""
+                            .formatted(gate.path("change").asString()));
+            ALLOWED.forEach((operation, callers) -> {
+                var path = operation.substring(operation.indexOf(' ') + 1);
+                if (!callers.contains("requester") || !path.contains("{id}")) {
+                    return;
+                }
+                var method = HttpMethod.valueOf(operation.substring(0, operation.indexOf(' ')));
+                var real = path.startsWith("/gates/") ? gateId : id.toString();
+                for (var body : method.equals(HttpMethod.GET) ? List.of("") : bodies) {
+                    var replies = java.util.stream.Stream.of(real, unknown)
+                            .map(one -> {
+                                var request = outsider.method(method).uri(path.replace("{id}", one));
+                                if (!body.isEmpty()) {
+                                    request.contentType(MediaType.APPLICATION_JSON).body(body);
+                                }
+                                var answer = reply(request);
+                                return new Reply(
+                                        answer.status(),
+                                        answer.body()
+                                                .replace(one, "ID")
+                                                .replaceAll("\"timestamp\":\"[^\"]*\"", "\"timestamp\":\"T\""));
+                            })
+                            .toList();
+                    assertThat(replies.getFirst()).as(operation + " " + body).isEqualTo(replies.getLast());
+                    assertThat(replies.getFirst().body()).as(operation).doesNotContain("Work of a project");
+                }
+                // Members and those who work for the whole factory see it.
+                if (method.equals(HttpMethod.GET) && !path.endsWith("/pull-request") && !path.endsWith("/review")) {
+                    for (var token : List.of(requesterToken, opsToken, auditorToken)) {
+                        assertThat(reply(asUser(token).get().uri(path.replace("{id}", real))).status())
+                                .as(operation)
+                                .isEqualTo(200);
+                    }
+                }
+            });
+            assertThat(awaitStatus(id, "AWAITING_APPROVAL").project()).isEqualTo("apart");
+            assertThat(openGate(id).path("decisions").isEmpty()).isTrue();
+
+            // In lists nothing says that it exists.
+            assertThat(listed(githubOwnerToken, id)).isNull();
+            assertThat(listed(ownerToken, id)).isNotNull();
+            assertThat(reply(outsider.get().uri("/repositories")).body()).isEqualTo("[\"pr\"]");
+            assertThat(reply(asUser(requesterToken).get().uri("/repositories")).body())
+                    .isEqualTo("[\"demo\",\"pr\"]");
+            assertThat(reply(outsider.get().uri("/work-items?limit=100")).body()).doesNotContain(id.toString());
+            assertThat(json.readTree(reply(outsider.get().uri("/work-items?project=apart")).body()).toString())
+                    .isEqualTo("{\"items\":[],\"next\":null}");
+            assertThat(reply(asUser(requesterToken).get().uri("/work-items?project=apart")).body())
+                    .contains(id.toString(), "\"project\":\"apart\"");
+            // A page is as full as if the work of the project were not there.
+            for (int i = 0; i < 2; i++) {
+                var other = reply(http.post().uri("/intents").body(new IntentRequest("pr", "Other work")));
+                assertThat(other.status()).isEqualTo(202);
+                act(UUID.fromString(json.readTree(other.body()).path("id").asString()), "cancel");
+            }
+            assertThat(json.readTree(reply(outsider.get().uri("/work-items?limit=2")).body()).path("items"))
+                    .hasSize(2);
+
+            for (var text : List.of("demo", "nowhere")) {
+                var refused = reply(outsider.post().uri("/intents").body(new IntentRequest(text, "Do it")));
+                assertThat(refused.status()).isEqualTo(400);
+                assertThat(refused.body()).contains("repository: '" + text + "' is not configured");
+            }
+
+            // Who has the role and is not named by the project does not approve, though an operator sees the gate.
+            refused(approve(securityToken, gate, "code-owner"), 403, "");
+            assertThat(approve(ownerToken, gate, "code-owner").status()).isEqualTo(200);
+            awaitStatus(id, "DONE");
+
+            // Somebody who leaves the project sees nothing of it any more, and the work stays in it.
+            var project = projects.find(new ProjectKey("apart")).orElseThrow();
+            project.change(new ProjectSettings(
+                    "Apart", "low", workflows.current().ref(), Set.of(), Set.of("owner"),
+                    Map.of("code-owner", Set.of("owner")), Map.of(), ProjectBudget.DEFAULTS), "ops");
+            assertThat(projects.update(project)).isEqualTo(ProjectRepository.Saved.SAVED);
+            assertThat(reply(asUser(requesterToken).get().uri("/work-items/{id}", id)).status()).isEqualTo(404);
+            assertThat(awaitStatus(id, "DONE").project()).isEqualTo("apart");
+        } finally {
+            removeProjects();
+        }
+    }
+
+    /** A project of the class low, with the changes of a test. */
+    private Map<String, Object> project(String key, Map<String, Object> changes) {
+        var project = new java.util.HashMap<String, Object>(Map.of(
+                "key", key,
+                "name", "Shop",
+                "riskClass", "low",
+                "workflow", "simple@1.1.0",
+                "repositories", List.of("demo"),
+                "members", List.of("colleague", "owner", "lead"),
+                "approvers", Map.of("code-owner", List.of("owner"), "security", List.of("lead"))));
+        project.putAll(changes);
+        return project;
+    }
+
+    private Reply setUp(String token, Map<String, Object> project) {
+        return reply(asUser(token).post().uri("/projects").body(project));
+    }
+
+    private Reply change(String token, String key, Map<String, Object> project) {
+        return reply(asUser(token).put().uri("/projects/{key}", key).body(project));
+    }
+
+    @Test
+    void operatorsSetUpProjectsAndEachRefusalSaysWhy() {
+        try {
+            refused(setUp(requesterToken, project("shop", Map.of())), 403, "");
+            refused(setUp(auditorToken, project("shop", Map.of())), 403, "");
+            refused(setUp(opsToken, project("default", Map.of())), 400, "'default'");
+            refused(setUp(opsToken, Map.of()), 400, "A project needs a name");
+            var wrong = setUp(opsToken, project("shop", Map.of("riskClass", "high", "members", List.of("owner"))));
+            refused(wrong, 400, "requires an approved specification, and simple@1.1.0 has no gate for one");
+            assertThat(json.readTree(wrong.body()).path("problems")).extracting(p -> p.path("step").asString())
+                    .contains("template", "people");
+            refused(setUp(opsToken, project("shop", Map.of("repositories", java.util.Arrays.asList("demo", null)))),
+                    400, "");
+            executionDown = true;
+            try {
+                refused(setUp(opsToken, project("shop", Map.of())), 503, "cannot be checked");
+                assertThat(reply(asUser(opsToken).post().uri("/project-checks").body(project("shop", Map.of())))
+                                .status())
+                        .isEqualTo(503);
+            } finally {
+                executionDown = false;
+            }
+            assertThat(projects.all()).isEmpty();
+
+            // Checking saves nothing.
+            assertThat(reply(asUser(opsToken).post().uri("/project-checks").body(project("shop", Map.of()))).body())
+                    .isEqualTo("{\"problems\":[],\"warnings\":[]}");
+            assertThat(projects.all()).isEmpty();
+
+            var created = setUp(opsToken, project("shop", Map.of("workItemBudgetUsd", 40)));
+            assertThat(created.status()).as(created.body()).isEqualTo(201);
+            var project = json.readTree(created.body());
+            assertThat(project.path("revision").asInt()).isEqualTo(1);
+            assertThat(project.path("workItemBudgetUsd").toString()).isEqualTo("40");
+            assertThat(project.path("required").toString()).isEqualTo("{\"code-owner\":2,\"security\":3}");
+            assertThat(project.path("lacks").isEmpty()).isTrue();
+
+            refused(setUp(opsToken, project("shop", Map.of("repositories", List.of("pr")))), 409, "already");
+            refused(setUp(opsToken, project("other", Map.of())), 409, "belongs to the project 'shop'");
+        } finally {
+            removeProjects();
+        }
+    }
+
+    @Test
+    void onlyThoseWhoSeeAProjectReadItAndOthersCannotTellItFromAnUnknownOne() {
+        try {
+            assertThat(setUp(opsToken, project("shop", Map.of())).status()).isEqualTo(201);
+
+            for (var token : List.of(requesterToken, opsToken, auditorToken)) {
+                assertThat(reply(asUser(token).get().uri("/projects/shop")).status()).isEqualTo(200);
+                assertThat(reply(asUser(token).get().uri("/projects")).body()).contains("\"key\":\"shop\"");
+            }
+            var outsider = asUser(githubOwnerToken);
+            var hidden = reply(outsider.get().uri("/projects/shop"));
+            var unknown = reply(outsider.get().uri("/projects/nope"));
+            assertThat(hidden.status()).isEqualTo(404);
+            assertThat(hidden.body().replace("shop", "nope")).isEqualTo(unknown.body());
+            assertThat(reply(outsider.get().uri("/projects")).body()).isEqualTo("{\"projects\":[],\"setup\":null}");
+
+            // Only operators learn what is left to set up.
+            assertThat(json.readTree(reply(asUser(opsToken).get().uri("/projects")).body()).path("setup").toString())
+                    .isEqualTo("{\"repositoriesWithoutProject\":[\"pr\"],\"drafts\":[]}");
+            assertThat(json.readTree(reply(asUser(auditorToken).get().uri("/projects")).body()).path("setup").isNull())
+                    .isTrue();
+            assertThat(reply(asUser(opsToken).get().uri("/people")).body())
+                    .contains("{\"name\":\"guard\",\"approverRoles\":[\"security\"]}");
+        } finally {
+            removeProjects();
+        }
+    }
+
+    @Test
+    void aChangeNamesTheRevisionAndWeakensOnlyWithTheRoleSecurity() {
+        try {
+            assertThat(setUp(opsToken, project("shop", Map.of())).status()).isEqualTo(201);
+            var named = project("shop", Map.of("revision", 1, "name", "Shop and cart"));
+
+            refused(change(requesterToken, "shop", named), 403, "");
+            refused(change(opsToken, "shop", project("shop", Map.of())), 400, "revision is required");
+            refused(change(opsToken, "nope", project("nope", Map.of("revision", 1))), 404, "no project 'nope'");
+            refused(change(opsToken, "shop", project("cart", Map.of("revision", 1))), 400, "cannot change");
+            assertThat(change(opsToken, "shop", named).status()).isEqualTo(200);
+            refused(change(opsToken, "shop", named), 409, "read it again");
+
+            var weaker = project("shop", Map.of("revision", 2, "repositories", List.of()));
+            refused(change(opsToken, "shop", weaker), 403, "approver role 'security'");
+            var medium = project("shop", Map.of("revision", 2, "riskClass", "medium"));
+            refused(change(opsToken, "shop", medium), 403, "Changing the risk class");
+            refused(change(securityToken, "shop", medium), 400, "requires the check 'secrets'");
+            assertThat(change(securityToken, "shop", weaker).status()).isEqualTo(200);
+
+            var entries = jdbc.sql("""
+                            select actor, detail from governance.audit_entry
+                            where type in ('ProjectSetUp', 'ProjectChanged') order by seq desc limit 3""")
+                    .query()
+                    .listOfRows();
+            assertThat(entries).extracting(entry -> entry.get("actor")).containsExactly("guard", "ops", "ops");
+            assertThat(json.readTree(entries.get(1).get("detail").toString()))
+                    .isEqualTo(json.readTree("""
+                            {"project":"shop","name.from":"Shop","name.to":"Shop and cart"}"""));
+        } finally {
+            removeProjects();
+        }
+    }
+
+    @Test
+    void aProjectDecidesAboutTheBudgetAndTheApproversOfItsWork() {
+        try {
+            assertThat(setUp(opsToken, project("shop", Map.of(
+                                    "workItemBudgetUsd", 12, "approvals", Map.of("security", 2))))
+                            .status())
+                    .isEqualTo(201);
+            var id = runToGate("Work of the shop", SOURCE);
+            assertThat(json.readTree(reply(http.get().uri("/work-items/{id}/budget", id)).body())
+                            .path("workItemBudgetUsd").toString())
+                    .isEqualTo("12");
+            assertThat(json.readTree(reply(http.get().uri("/work-items/{id}/risk", id)).body())
+                            .path("riskClass").asString())
+                    .isEqualTo("low");
+
+            // The project asks for security from tier 2 on, and an open gate keeps its roles while the people change.
+            var gate = openGate(id);
+            assertThat(gate.path("project").asString()).isEqualTo("shop");
+            assertThat(gate.path("requiredRoles").toString()).isEqualTo("[\"code-owner\",\"security\"]");
+            refused(approve(securityToken, gate, "security"), 403, "");
+            assertThat(change(opsToken, "shop", project("shop", Map.of(
+                                    "revision", 1, "workItemBudgetUsd", 20,
+                                    "members", List.of("colleague", "owner", "guard", "lead"),
+                                    "approvers", Map.of(
+                                            "code-owner", List.of("lead"), "security", List.of("guard")))))
+                            .status())
+                    .isEqualTo(200);
+            refused(approve(ownerToken, gate, "code-owner"), 403, "");
+            assertThat(approve(leadToken, gate, "code-owner").status()).isEqualTo(200);
+            assertThat(approve(securityToken, gate, "security").status()).isEqualTo(200);
+            awaitStatus(id, "DONE");
+        } finally {
+            removeProjects();
+        }
+    }
+
+    @Test
+    void aPolicyVersionThatLacksTheClassOfAProjectIsNotActivated() {
+        try {
+            assertThat(setUp(opsToken, project("shop", Map.of())).status()).isEqualTo(201);
+
+            refused(activate(securityToken, "0.9.0", "1.0.0", "Because"), 409, "that projects have: low");
+
+            assertThat(json.readTree(reply(http.get().uri("/policies")).body()).path("active").asString())
+                    .isEqualTo("1.0.0");
+        } finally {
+            removeProjects();
+        }
+    }
+
+    @Test
+    void everybodyComparesTheTemplates() {
+        var found = json.readTree(reply(asUser(requesterToken).get().uri("/workflow-templates?class=high")).body());
+
+        assertThat(found.path("policy").asString()).isEqualTo("1.0.0");
+        assertThat(found.path("riskClasses")).extracting(c -> c.path("name").asString())
+                .containsExactly("high", "low", "medium");
+        assertThat(found.path("templates")).extracting(t -> t.path("workflow").asString())
+                .containsExactly("simple@1.1.0", "simple@1.0.0", "tests@1.0.0");
+        var simple = found.path("templates").get(0);
+        assertThat(simple.path("title").asString()).isEqualTo("Simple without checks");
+        assertThat(simple.path("approvals").toString()).isEqualTo("{\"code-owner\":1,\"security\":2}");
+        assertThat(simple.path("approvalFrom").asInt()).isEqualTo(1);
+        assertThat(simple.path("choosable").asBoolean()).isFalse();
+        assertThat(simple.path("reasons").toString()).contains("approved specification");
+        assertThat(simple.path("stages").get(1).path("gate").toString())
+                .isEqualTo("{\"code-owner\":2,\"security\":3}");
+        assertThat(found.path("templates").get(2).path("title").isNull()).isTrue();
+
+        var without = json.readTree(reply(asUser(auditorToken).get().uri("/workflow-templates")).body());
+        assertThat(without.path("templates")).allMatch(template -> template.path("choosable").asBoolean());
+        refused(reply(http.get().uri("/workflow-templates?class=extreme")), 400, "'extreme'");
+    }
+
+    @Test
+    void operatorsShareTheDraftOfAProjectUntilItIsSetUp() {
+        var drafts = "/project-drafts/{key}";
+        try {
+            var kept = "{\"name\":\"Shop\",\"step\":2}";
+            assertThat(reply(json(asUser(opsToken).put().uri(drafts, "shop"), kept)).status()).isEqualTo(204);
+            var found = json.readTree(reply(asUser(securityToken).get().uri(drafts, "shop")).body());
+            assertThat(found.path("content").toString()).isEqualTo(kept);
+            assertThat(found.path("changedBy").asString()).isEqualTo("ops");
+            assertThat(json.readTree(reply(asUser(opsToken).get().uri("/projects")).body())
+                            .path("setup").path("drafts").toString())
+                    .isEqualTo("[\"shop\"]");
+            assertThat(projects.all()).isEmpty();
+            for (var client : List.of(asUser(requesterToken), asUser(auditorToken))) {
+                assertThat(reply(client.get().uri(drafts, "shop")).status()).isEqualTo(403);
+            }
+
+            var large = "{\"name\":\"" + "x".repeat(64 * 1024) + "\"}";
+            refused(reply(json(asUser(opsToken).put().uri(drafts, "shop"), large)), 413, "64 KB");
+            refused(reply(json(asUser(opsToken).put().uri(drafts, "shop"), "[1]")), 400, "JSON object");
+            refused(reply(json(asUser(opsToken).put().uri(drafts, "Not A Key"), kept)), 400, "cannot be the key");
+
+            // Setting up the project ends its draft, and a refused setup keeps it.
+            refused(setUp(opsToken, project("shop", Map.of("name", " "))), 400, "");
+            assertThat(reply(asUser(opsToken).get().uri(drafts, "shop")).status()).isEqualTo(200);
+            assertThat(setUp(opsToken, project("shop", Map.of())).status()).isEqualTo(201);
+            assertThat(reply(asUser(opsToken).get().uri(drafts, "shop")).status()).isEqualTo(404);
+            refused(reply(json(asUser(opsToken).put().uri(drafts, "shop"), kept)), 409, "exists already");
+
+            assertThat(reply(json(asUser(opsToken).put().uri(drafts, "cart"), kept)).status()).isEqualTo(204);
+            assertThat(reply(asUser(opsToken).delete().uri(drafts, "cart")).status()).isEqualTo(204);
+            assertThat(reply(asUser(opsToken).get().uri(drafts, "cart")).status()).isEqualTo(404);
+        } finally {
+            removeProjects();
+            jdbc.sql("delete from project_workflow.project_draft").update();
+        }
+    }
+
+    private static RestClient.RequestHeadersSpec<?> json(RestClient.RequestBodySpec request, String body) {
+        return request.contentType(MediaType.APPLICATION_JSON).body(body);
     }
 
     @Test
@@ -1274,7 +1644,7 @@ class FirstSliceTest {
     }
 
     private JsonNode comparison(String version) {
-        return json.readTree(reply(asUser(requesterToken).get().uri("/policies/{version}/comparison", version))
+        return json.readTree(reply(asUser(auditorToken).get().uri("/policies/{version}/comparison", version))
                 .body());
     }
 
@@ -1302,6 +1672,8 @@ class FirstSliceTest {
         assertThat(policy.path("approvals").toString()).isEqualTo("{\"code-owner\":2,\"security\":3}");
         assertThat(policy.path("rules").toString()).contains("\"name\":\"ci\"", "**/Jenkinsfile");
         assertThat(policy.path("examples").toString()).contains("a workflow of CI");
+        assertThat(policy.path("riskClasses").toString()).contains("{\"name\":\"high\",\"approvals\":{\"code-owner\":1,"
+                + "\"security\":2},\"specification\":true,\"checks\":[\"secrets\",\"code\",\"dependencies\",\"tests\"]}");
         assertThat(policy.path("mandatoryPaths").toString()).contains(".github/**", "config/**");
         assertThat(reply(http.get().uri("/policies/{version}", "7.0.0")).status()).isEqualTo(404);
         assertThat(reply(http.get().uri("/policies/{version}/comparison", "7.0.0")).status()).isEqualTo(404);
@@ -1322,6 +1694,13 @@ class FirstSliceTest {
                 .singleElement()
                 .satisfies(item -> assertThat(item.path("weaker").asBoolean()).isFalse());
         assertThat(comparison("1.0.0").path("workItems").isEmpty()).isTrue();
+        // Those who see one project only learn how many work items differ.
+        var counted = json.readTree(reply(
+                        asUser(requesterToken).get().uri("/policies/{version}/comparison", "0.8.0"))
+                .body());
+        assertThat(counted.path("workItems").isEmpty()).isTrue();
+        assertThat(counted.path("differingWorkItems").asInt()).isEqualTo(weaker.path("workItems").size());
+        assertThat(counted.path("examples")).isEqualTo(weaker.path("examples"));
 
         assertThat(approve(ownerToken, gate, "code-owner").status()).isEqualTo(200);
         awaitStatus(id, "DONE");

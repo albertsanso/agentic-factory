@@ -3,6 +3,7 @@ package dev.asf.controlplane;
 import dev.asf.platform.kernel.RiskTier;
 import dev.asf.platform.kernel.WorkflowRef;
 import dev.asf.projectworkflow.core.DeclaredWorkflow;
+import dev.asf.projectworkflow.core.WorkflowDescription;
 import dev.asf.projectworkflow.core.InvalidWorkflowException;
 import dev.asf.platform.kernel.WorkflowRef;
 import dev.asf.projectworkflow.core.domain.model.Exit;
@@ -77,10 +78,14 @@ class WorkflowFilesTest {
 
             // Later versions are files of their own; the one that the schema starts with never changes.
             assertThat(shipped)
-                    .contains(new DeclaredWorkflow("simple-1.0.0.yaml", "simple", "1.0.0", stored))
+                    .contains(new DeclaredWorkflow(
+                            "simple-1.0.0.yaml", "simple", "1.0.0", stored, null, null, new WorkflowDescription(
+                                    "Simple without a gate",
+                                    "For work that started before gates. Only the policy asks people. Prefer a higher "
+                                            + "version.")))
                     .extracting(d -> d.name() + "@" + d.version())
                     .containsExactly("review@1.0.0", "simple@1.0.0", "simple@1.1.0", "simple@1.2.0", "simple@2.0.0",
-                            "tests@1.0.0");
+                            "standard@1.0.0", "tests@1.0.0");
         }
     }
 

@@ -1,0 +1,28 @@
+.settings { margin: 0; display: flex; flex-direction: column; gap: 10px; }
+.settings > div { display: flex; flex-wrap: wrap; gap: 2px 16px; }
+.settings dt { flex: 0 0 200px; font-weight: 600; font-size: 13px; }
+.settings dd { flex: 1 1 260px; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+
+.problems { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; overflow-wrap: anywhere; }
+
+.steps { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.step { composes: button from '../components/ui.module.css'; border-radius: 999px; }
+.step[aria-current='step'] { background: var(--ink); border-color: var(--ink); color: #fff; }
+
+.group { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.group > legend { font-weight: 600; font-size: 13px; padding: 0; margin-bottom: 6px; }
+.choice { display: flex; align-items: flex-start; gap: 8px; font-size: 14px; overflow-wrap: anywhere; }
+
+.templates { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 12px; }
+.template { border: 1px solid var(--line); border-radius: 10px; padding: 14px; display: flex; flex-direction: column; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+.template:has(input:checked) { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.template h4 { margin: 0; font-size: 15px; }
+.template dl { margin: 0; font-size: 13px; }
+.template dt { font-weight: 600; margin-top: 6px; }
+.template dd { margin: 0; }
+.budgets { display: flex; flex-wrap: wrap; gap: 16px; }
+.budgets > div { flex: 0 1 240px; }
+
+.differences { width: 100%; border-collapse: collapse; font-size: 14px; table-layout: fixed; }
+.differences th,
+.differences td { text-align: left; vertical-align: top; padding: 8px 8px 8px 0; border-top: 1px solid var(--line-soft); overflow-wrap: anywhere; }

@@ -10,9 +10,17 @@ import dev.asf.governance.core.domain.model.PolicyVersion;
 import dev.asf.governance.core.domain.port.AuditEntryRepository;
 import dev.asf.governance.core.domain.port.PolicyRepository;
 import dev.asf.platform.kernel.WorkItemId;
+import dev.asf.platform.kernel.WorkflowRef;
+import dev.asf.projectworkflow.core.domain.model.Project;
+import dev.asf.projectworkflow.core.domain.model.ProjectBudget;
+import dev.asf.projectworkflow.core.domain.model.ProjectKey;
+import dev.asf.projectworkflow.core.domain.model.ProjectSettings;
+import dev.asf.projectworkflow.core.domain.port.ProjectRepository;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -115,7 +123,7 @@ class AuditJournalTest {
             var next = PolicyVersion.parse("1.99.0");
             var active = policies.active().orElseThrow().policy();
             policies.add(
-                    List.of(new Policy(next, active.rules(), active.approvals(), active.examples())), Instant.now());
+                    List.of(new Policy(next, active.rules(), active.approvals(), active.classes(), active.examples())), Instant.now());
 
             assertThat(policies.add(latest.followedBy(next, "guard", "SECRET reason", Instant.now()))).isTrue();
 
@@ -129,6 +137,50 @@ class AuditJournalTest {
                     .contains("\"version\":\"1.99.0\"", "\"previous\":\"" + latest.version() + "\"");
             assertThat(stored.toString()).doesNotContain("SECRET");
         }
+    }
+
+    @Test
+    void aProjectLeavesEachChangedSettingWithItsOldAndNewValue() {
+        try (var context = new SpringApplicationBuilder(ControlPlaneApplication.class)
+                .run(Identities.in(identities).and(
+                        "--server.port=0",
+                        "--spring.datasource.url=" + POSTGRES.getJdbcUrl(),
+                        "--spring.datasource.username=" + POSTGRES.getUsername(),
+                        "--spring.datasource.password=" + POSTGRES.getPassword(),
+                        "--asf.workflows-dir=../config/workflows",
+                        "--asf.agents-dir=../config/agents",
+                        "--asf.artifact-types-dir=../config/artifact-types",
+                        "--asf.policies-dir=../config/policies",
+                        "--asf.quality-file=../config/quality.yaml"))) {
+            var projects = context.getBean(ProjectRepository.class);
+            var key = new ProjectKey("shop");
+            projects.add(Project.createNew(key, settings("low", "ann"), "olga"));
+            var project = projects.find(key).orElseThrow();
+            project.change(settings("high", "bob"), "guard");
+            projects.update(project);
+
+            var stored = context.getBean(JdbcClient.class)
+                    .sql("""
+                            select type, actor, actor_source, work_item_id, detail from governance.audit_entry
+                            where type in ('ProjectSetUp', 'ProjectChanged') order by seq""")
+                    .query()
+                    .listOfRows();
+            assertThat(stored).extracting(row -> row.get("actor")).containsExactly("olga", "guard");
+            assertThat(stored).allMatch(row -> row.get("work_item_id") == null && row.get("actor_source").equals("API"));
+            assertThat(stored.getFirst().get("detail").toString())
+                    .contains("\"project\":\"shop\"", "\"riskClass.to\":\"low\"");
+            assertThat(stored.getLast().get("detail").toString())
+                    .contains(
+                            "\"riskClass.from\":\"low\",\"riskClass.to\":\"high\"",
+                            "\"approvers.from\":\"code-owner: ann\",\"approvers.to\":\"code-owner: bob\"")
+                    .doesNotContain("repositories");
+        }
+    }
+
+    private static ProjectSettings settings(String riskClass, String approver) {
+        return new ProjectSettings(
+                "Shop", riskClass, new WorkflowRef("simple", "2.0.0"), Set.of("demo"), Set.of("ann", "bob"),
+                Map.of("code-owner", Set.of(approver)), Map.of(), ProjectBudget.DEFAULTS);
     }
 
     private static AuditEntry entry(String type) {

@@ -7,14 +7,18 @@ import dev.asf.governance.core.MandatoryRules;
 import dev.asf.governance.core.PathRulesEngine;
 import dev.asf.governance.core.PolicyExamples;
 import dev.asf.governance.core.domain.model.Policy;
+import dev.asf.governance.core.domain.model.PolicyExample;
+import dev.asf.governance.core.domain.model.RiskClass;
 import dev.asf.governance.core.domain.model.RiskReason;
 import dev.asf.governance.core.domain.model.RiskRule;
+import dev.asf.platform.kernel.QualityCheck;
 import dev.asf.platform.kernel.RiskTier;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -46,9 +50,83 @@ class PolicyFilesTest {
 
         assertThat(MandatoryRules.problem(shipped)).isEmpty();
         assertThat(PolicyExamples.problem(new PathRulesEngine(), shipped)).isEmpty();
-        assertThat(shipped.version()).hasToString("1.0.0");
+        assertThat(shipped.version()).hasToString("1.1.0");
         assertThat(shipped.approvals())
                 .isEqualTo(Map.of("code-owner", new RiskTier(2), "security", new RiskTier(3)));
+    }
+
+    @Test
+    void theShippedVersionsDifferOnlyInTheClassesAndTheirExamples() throws IOException {
+        var before = shipped("1.0.0");
+        var shipped = shipped();
+
+        assertThat(before.classes()).isEmpty();
+        assertThat(shipped.rules()).isEqualTo(before.rules());
+        assertThat(shipped.approvals()).isEqualTo(before.approvals());
+        // Every example of 1.0.0 is one of 1.1.0, whose rules give each of them the same result.
+        var withoutClass = shipped.examples().stream().filter(example -> example.riskClass() == null).toList();
+        assertThat(withoutClass).hasSameSizeAs(before.examples());
+        for (int i = 0; i < withoutClass.size(); i++) {
+            var change = before.examples().get(i).change();
+            assertThat(withoutClass.get(i).name()).isEqualTo(before.examples().get(i).name());
+            assertThat(new PathRulesEngine().decide(shipped, null, change))
+                    .isEqualTo(new PathRulesEngine().decide(before, null, change));
+        }
+    }
+
+    @Test
+    void theShippedClassesAskForMoreFromLowToHighAndEachHasAnExample() throws IOException {
+        var shipped = shipped();
+        var checks = Set.of(
+                QualityCheck.SECRETS, QualityCheck.CODE, QualityCheck.DEPENDENCIES, QualityCheck.TESTS);
+
+        assertThat(shipped.classes()).containsExactlyInAnyOrder(
+                new RiskClass("low", Map.of(), false, Set.of()),
+                new RiskClass("medium", Map.of(), false, checks),
+                new RiskClass(
+                        "high", Map.of("code-owner", new RiskTier(1), "security", new RiskTier(2)), true, checks));
+        assertThat(shipped.examples()).extracting(PolicyExample::riskClass).contains("low", "medium", "high");
+    }
+
+    @Test
+    void readsTheClassesAndTheExamplesForThem() throws IOException {
+        write("1.0.0", POLICY + """
+                risk-classes:
+                  low: {}
+                  high: {approvals: {security: 2}, specification: true, checks: [secrets]}
+                """, TESTS + "  - {name: strict, class: high, files: [App.java], tier: 2, approvals: [code-owner, security]}\n");
+
+        var policy = PolicyFiles.read(directory).getFirst();
+
+        assertThat(policy.riskClass("low").orElseThrow().approvals()).isEmpty();
+        assertThat(policy.riskClass("high").orElseThrow().specification()).isTrue();
+        assertThat(PolicyExamples.problem(new PathRulesEngine(), policy)).isEmpty();
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', quoteCharacter = '"', textBlock = """
+            {high: {approvals: {code-owner: 3}}} | Risk class 'high' requires 'code-owner' from tier 3 on, but every change needs it from tier 2 on
+            {high: {approvals: {code-owner: 0}}} | risk class 'high': 'approvals': 'code-owner' must be required from a tier from 1 to 3 on
+            {high: {checks: [spelling]}}         | risk class 'high': there is no check 'spelling'
+            {high: {checks: secrets}}            | risk class 'high': 'checks' must be a list
+            {high: {specification: maybe}}       | risk class 'high': 'specification' must be true or false
+            {high: {budget: 3}}                  | risk class 'high': unknown setting 'budget'
+            {high: }                             | risk class 'high': must be a list of keys and values
+            {Very High: {}}                      | 'Very High' is not the name of a risk class
+            {}                                   | 'risk-classes': must name at least one class
+            [high]                               | 'risk-classes': must name at least one class
+            """)
+    void aWrongClassStopsTheStartAndIsNamed(String classes, String message) throws IOException {
+        write("1.0.0", POLICY + "risk-classes: " + classes + "\n", TESTS);
+
+        refused("1.0.0/policy.yaml", message);
+    }
+
+    @Test
+    void anExampleOfAnUnknownClassStopsTheStartAndIsNamed() throws IOException {
+        write("1.0.0", POLICY, TESTS.replace("name: code,", "name: code, class: high,"));
+
+        refused("1.0.0/policy.yaml", "Example 'code' names the risk class 'high'");
     }
 
     @Test
@@ -56,7 +134,8 @@ class PolicyFilesTest {
         var shipped = shipped();
 
         var shown = shipped.examples().stream()
-                .flatMap(example -> new PathRulesEngine().decide(shipped, example.change()).reasons().stream())
+                .flatMap(example -> new PathRulesEngine()
+                        .decide(shipped, example.riskClass(), example.change()).reasons().stream())
                 .map(RiskReason::rule)
                 .collect(Collectors.toSet());
 
@@ -195,9 +274,14 @@ class PolicyFilesTest {
         return folder;
     }
 
+    /** The highest version. */
     private static Policy shipped() throws IOException {
+        return shipped("1.1.0");
+    }
+
+    private static Policy shipped(String version) throws IOException {
         return PolicyFiles.read(SHIPPED).stream()
-                .filter(policy -> policy.version().toString().equals("1.0.0"))
+                .filter(policy -> policy.version().toString().equals(version))
                 .findFirst()
                 .orElseThrow();
     }

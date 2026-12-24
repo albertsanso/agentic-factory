@@ -3,7 +3,9 @@ package dev.asf.governance.core;
 import dev.asf.governance.core.PolicyComparison.Difference;
 import dev.asf.governance.core.PolicyComparison.ExampleDifference;
 import dev.asf.governance.core.PolicyComparison.WorkItemDifference;
+import dev.asf.governance.core.domain.model.AssessedFile;
 import dev.asf.governance.core.domain.model.Policy;
+import dev.asf.governance.core.domain.model.PolicyDecision;
 import dev.asf.governance.core.domain.model.RiskAssessment;
 import dev.asf.governance.core.domain.port.PolicyEngine;
 import java.util.ArrayList;
@@ -28,7 +30,8 @@ public class PolicyComparer {
             for (var example : policy.examples()) {
                 examples++;
                 var change = example.change();
-                var difference = Difference.of(engine.decide(active, change), engine.decide(other, change));
+                var difference = Difference.of(
+                        decide(active, example.riskClass(), change), decide(other, example.riskClass(), change));
                 if (difference.exists()) {
                     ofExamples.add(new ExampleDifference(policy.version(), example.name(), difference));
                 }
@@ -41,12 +44,21 @@ public class PolicyComparer {
             if (risk.raisedByAgent()) {
                 raised++;
             }
-            var difference = Difference.of(assessor.replay(active, risk), assessor.replay(other, risk));
+            var difference = Difference.of(
+                    assessor.replay(active, assessment.riskClass(), risk),
+                    assessor.replay(other, assessment.riskClass(), risk));
             if (difference.exists()) {
                 ofWorkItems.add(new WorkItemDifference(assessment.workItemId(), risk.raisedByAgent(), difference));
             }
         }
         return new PolicyComparison(
-                active.version(), other.version(), examples, past.size(), raised, ofExamples, ofWorkItems);
+                active.version(), other.version(), examples, past.size(), raised, ofExamples, ofWorkItems.size(),
+                ofWorkItems);
+    }
+
+    /** A class that only the other version defines demands nothing here. */
+    private PolicyDecision decide(Policy policy, String riskClass, List<AssessedFile> change) {
+        var known = riskClass != null && policy.riskClass(riskClass).isPresent() ? riskClass : null;
+        return engine.decide(policy, known, change);
     }
 }

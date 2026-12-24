@@ -41,6 +41,7 @@ public class RiskAssessmentRepositoryJpa implements RiskAssessmentRepository {
                 assessment.assessedAt(),
                 json.writeValueAsString(assessment.risk()),
                 assessment.policyVersion() == null ? null : assessment.policyVersion().toString(),
+                assessment.riskClass(),
                 assessment.policyVersion() == null ? null : String.join(",", assessment.requiredRoles()));
         return find(assessment.runId()).orElseThrow();
     }

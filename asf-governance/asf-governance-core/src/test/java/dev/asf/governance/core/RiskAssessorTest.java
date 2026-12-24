@@ -8,6 +8,7 @@ import dev.asf.platform.kernel.PathPattern;
 import dev.asf.governance.core.domain.model.Policy;
 import dev.asf.governance.core.domain.model.PolicyVersion;
 import dev.asf.governance.core.domain.model.Risk;
+import dev.asf.governance.core.domain.model.RiskClass;
 import dev.asf.governance.core.domain.model.RiskReason;
 import dev.asf.governance.core.domain.model.RiskRule;
 import dev.asf.governance.core.domain.model.RiskRules;
@@ -16,11 +17,13 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RiskAssessorTest {
@@ -37,6 +40,8 @@ class RiskAssessorTest {
                     rule("agent-instructions", 3, "**/AGENTS.md"))),
             Map.of("code-owner", new RiskTier(2), "security", new RiskTier(3)),
             List.of());
+
+    private static final CodeChange UNREADABLE = new CodeChange("base", Patch.of("not a patch\n".getBytes()));
 
     @TempDir
     Path directory;
@@ -121,7 +126,7 @@ class RiskAssessorTest {
 
     @Test
     void noChangeIsTierZero() {
-        assertEquals(RiskTier.LOWEST, ASSESSOR.assess(POLICY, Optional.empty(), Optional.empty()).risk().tier());
+        assertEquals(RiskTier.LOWEST, ASSESSOR.assess(POLICY, ProjectRequirements.NONE, Optional.empty(), Optional.empty()).risk().tier());
         assertEquals(RiskTier.LOWEST, assess().tier());
     }
 
@@ -160,7 +165,7 @@ class RiskAssessorTest {
     void anAgentCanRaiseTheTierAndItsReasonIsAmongTheReasons() {
         repository.write("Code.java", "class Code { int x; }\n");
 
-        var risk = ASSESSOR.assess(POLICY, Optional.of(current()), claim(3, "It decides who may log in")).risk();
+        var risk = ASSESSOR.assess(POLICY, ProjectRequirements.NONE, Optional.of(current()), claim(3, "It decides who may log in")).risk();
 
         assertEquals(RiskTier.HIGHEST, risk.tier());
         assertEquals(
@@ -173,7 +178,7 @@ class RiskAssessorTest {
         repository.write(".github/build.yml", "on: pull_request\n");
 
         for (var tier : List.of(1, 3)) {
-            var risk = ASSESSOR.assess(POLICY, Optional.of(current()), claim(tier, "Harmless")).risk();
+            var risk = ASSESSOR.assess(POLICY, ProjectRequirements.NONE, Optional.of(current()), claim(tier, "Harmless")).risk();
 
             assertEquals(RiskTier.HIGHEST, risk.tier());
             assertTrue(risk.reasons().stream().noneMatch(r -> r.rule().equals(RiskReason.AGENT)));
@@ -189,16 +194,58 @@ class RiskAssessorTest {
         assertEquals(List.of("code-owner", "security"), roles(claim(3, "It decides who may log in")));
         assertEquals(List.of("code-owner", "security"), unreadable().requiredRoles());
         assertEquals(
-                List.of(), ASSESSOR.assess(POLICY, Optional.empty(), Optional.empty()).requiredRoles());
+                List.of(), ASSESSOR.assess(POLICY, ProjectRequirements.NONE, Optional.empty(), Optional.empty()).requiredRoles());
+    }
+
+    @Test
+    void theClassAndTheProjectAddRolesEachFromItsTierOn() {
+        repository.write("Code.java", "class Code { int x; }\n");
+        var strict = new Policy(
+                POLICY.version(),
+                POLICY.rules(),
+                POLICY.approvals(),
+                List.of(new RiskClass("high", Map.of("security", new RiskTier(2)), false, Set.of())),
+                List.of());
+        var ofClass = new ProjectRequirements("high", Map.of());
+        var ofProject = new ProjectRequirements(null, Map.of("legal", new RiskTier(2), "privacy", RiskTier.HIGHEST));
+        var both = new ProjectRequirements("high", ofProject.approvals());
+
+        assertEquals(List.of("code-owner"), roles(strict, ProjectRequirements.NONE, Optional.empty()));
+        assertEquals(List.of("code-owner", "security"), roles(strict, ofClass, Optional.empty()));
+        assertEquals(List.of("code-owner", "legal"), roles(strict, ofProject, Optional.empty()));
+        assertEquals(List.of("code-owner", "legal", "security"), roles(strict, both, Optional.empty()));
+        // At the tier that an agent raised, and for what nobody can read.
+        assertEquals(
+                List.of("code-owner", "legal", "privacy", "security"),
+                roles(strict, both, claim(3, "It decides who may log in")));
+        assertEquals(
+                List.of("code-owner", "legal", "privacy", "security"),
+                ASSESSOR.assess(strict, both, Optional.of(UNREADABLE), Optional.empty()).requiredRoles());
+        // Below the tiers, nobody.
+        assertEquals(
+                List.of(), ASSESSOR.assess(strict, both, Optional.empty(), Optional.empty()).requiredRoles());
+    }
+
+    @Test
+    void aClassThatThePolicyDoesNotDefineGivesNoAssessment() {
+        var unknown = new ProjectRequirements("high", Map.of());
+
+        assertTrue(assertThrows(IllegalStateException.class, () -> roles(POLICY, unknown, Optional.empty()))
+                .getMessage()
+                .contains("'high'"));
+    }
+
+    private List<String> roles(Policy policy, ProjectRequirements project, Optional<RiskClaim> claim) {
+        return ASSESSOR.assess(policy, project, Optional.of(current()), claim).requiredRoles();
     }
 
     private List<String> roles(Optional<RiskClaim> claim) {
-        return ASSESSOR.assess(POLICY, Optional.of(current()), claim).requiredRoles();
+        return ASSESSOR.assess(POLICY, ProjectRequirements.NONE, Optional.of(current()), claim).requiredRoles();
     }
 
     private static RiskAssessor.Assessed unreadable() {
         return ASSESSOR.assess(
-                POLICY, Optional.of(new CodeChange("base", Patch.of("not a patch\n".getBytes()))), Optional.empty());
+                POLICY, ProjectRequirements.NONE, Optional.of(UNREADABLE), Optional.empty());
     }
 
     private static Optional<RiskClaim> claim(int tier, String reason) {
@@ -210,7 +257,7 @@ class RiskAssessorTest {
     }
 
     private static Risk assess(CodeChange change) {
-        return ASSESSOR.assess(POLICY, Optional.of(change), Optional.empty()).risk();
+        return ASSESSOR.assess(POLICY, ProjectRequirements.NONE, Optional.of(change), Optional.empty()).risk();
     }
 
     private CodeChange current() {

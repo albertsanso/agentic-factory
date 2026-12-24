@@ -3,8 +3,10 @@ package dev.asf.governance.core.application.findpolicycomparison;
 import dev.asf.governance.core.PolicyComparer;
 import dev.asf.governance.core.PolicyComparison;
 import dev.asf.governance.core.PublishedPolicies;
+import dev.asf.governance.core.domain.port.Approvers;
 import dev.asf.governance.core.domain.port.PolicyRepository;
 import dev.asf.governance.core.domain.port.RiskAssessmentRepository;
+import dev.asf.projectworkflow.api.Projects;
 import org.albertsanso.commons.query.DomainQueryHandler;
 import org.albertsanso.commons.query.DomainQueryResponse;
 
@@ -17,12 +19,20 @@ public class FindPolicyComparisonQueryHandler
     private final PolicyRepository policies;
     private final RiskAssessmentRepository assessments;
     private final PolicyComparer comparer;
+    private final Projects projects;
+    private final Approvers approvers;
 
     public FindPolicyComparisonQueryHandler(
-            PolicyRepository policies, RiskAssessmentRepository assessments, PolicyComparer comparer) {
+            PolicyRepository policies,
+            RiskAssessmentRepository assessments,
+            PolicyComparer comparer,
+            Projects projects,
+            Approvers approvers) {
         this.policies = policies;
         this.assessments = assessments;
         this.comparer = comparer;
+        this.projects = projects;
+        this.approvers = approvers;
     }
 
     @Override
@@ -33,7 +43,10 @@ public class FindPolicyComparisonQueryHandler
         }
         var active = policies.active()
                 .orElseThrow(() -> new IllegalStateException("No policy version is active"));
-        return DomainQueryResponse.sucessResponse(comparer.compare(
-                active.policy(), other.get().policy(), assessments.mostRecent(WORK_ITEMS)));
+        var comparison =
+                comparer.compare(active.policy(), other.get().policy(), assessments.mostRecent(WORK_ITEMS));
+        var all = projects.accessOf(query.user()).every()
+                || approvers.rolesOf(query.user()).contains(Approvers.SECURITY);
+        return DomainQueryResponse.sucessResponse(all ? comparison : comparison.withoutWorkItems());
     }
 }

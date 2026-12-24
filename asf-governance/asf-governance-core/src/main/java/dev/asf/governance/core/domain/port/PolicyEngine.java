@@ -8,5 +8,8 @@ import java.util.List;
 /** Evaluates a policy. The same policy and files always give the same decision. */
 public interface PolicyEngine {
 
-    PolicyDecision decide(Policy policy, List<AssessedFile> files);
+    /**
+     * @param riskClass that of the project, or null for none; the policy must define it
+     */
+    PolicyDecision decide(Policy policy, String riskClass, List<AssessedFile> files);
 }

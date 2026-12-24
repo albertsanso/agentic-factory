@@ -512,7 +512,8 @@ final class Factory implements AutoCloseable {
         var workflows = Files.createDirectory(directory.resolve("shipped-workflows"));
         try (var files = Files.newDirectoryStream(shippedWorkflows(), "*.yaml")) {
             for (var file : files) {
-                if (!file.endsWith("simple-2.0.0.yaml")) {
+                // Both need the Analyst, which some tests leave out.
+                if (!file.endsWith("simple-2.0.0.yaml") && !file.endsWith("standard-1.0.0.yaml")) {
                     Files.copy(file, workflows.resolve(file.getFileName()));
                 }
             }

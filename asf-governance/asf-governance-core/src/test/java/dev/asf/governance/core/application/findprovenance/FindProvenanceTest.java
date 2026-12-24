@@ -86,7 +86,7 @@ class FindProvenanceTest {
     @Test
     void anAssessmentFromBeforePoliciesHadVersionsShowsNone() {
         complete();
-        assessment = new RiskAssessment(TEST_RUN, ID, assessment.risk(), null, List.of(), T);
+        assessment = new RiskAssessment(TEST_RUN, ID, assessment.risk(), null, null, List.of(), T);
 
         var provenance = ask();
 
@@ -117,7 +117,7 @@ class FindProvenanceTest {
     void aChangeThatNeededNoApprovalSaysSoAndNamesNoMissingLink() {
         complete();
         gates.clear();
-        assessment = new RiskAssessment(RUN, ID, new Risk(new RiskTier(0), List.of(), List.of()), PolicyVersion.parse("1.2.0"), List.of(), T);
+        assessment = new RiskAssessment(RUN, ID, new Risk(new RiskTier(0), List.of(), List.of()), PolicyVersion.parse("1.2.0"), null, List.of(), T);
 
         var provenance = ask();
 
@@ -136,10 +136,10 @@ class FindProvenanceTest {
                 GateSubject.SPECIFICATION,
                 specified,
                 List.of(new Decision("requester", "ann", true, null, "digest", T))));
-        assessment = new RiskAssessment(specified, ID, new Risk(new RiskTier(0), List.of(), List.of()), PolicyVersion.parse("1.2.0"), List.of(), T);
+        assessment = new RiskAssessment(specified, ID, new Risk(new RiskTier(0), List.of(), List.of()), PolicyVersion.parse("1.2.0"), null, List.of(), T);
         assertEquals("NONE_YET", ask().approval().state());
 
-        assessment = new RiskAssessment(RUN, ID, new Risk(new RiskTier(0), List.of(), List.of()), PolicyVersion.parse("1.2.0"), List.of(), T);
+        assessment = new RiskAssessment(RUN, ID, new Risk(new RiskTier(0), List.of(), List.of()), PolicyVersion.parse("1.2.0"), null, List.of(), T);
         var provenance = ask();
 
         assertEquals("NOT_NEEDED", provenance.approval().state());
@@ -229,7 +229,7 @@ class FindProvenanceTest {
         runs.clear();
         runs.add(run(RUN, "implement", "coder", "SUCCEEDED", List.of(modelCall(CALL, true)), List.of(artifact())));
         runs.add(run(TEST_RUN, "test", "tester", "SUCCEEDED", List.of(modelCall(TEST_CALL, true)), List.of(artifact())));
-        assessment = new RiskAssessment(TEST_RUN, ID, new Risk(new RiskTier(2), List.of(), List.of()), PolicyVersion.parse("1.2.0"), List.of(), T);
+        assessment = new RiskAssessment(TEST_RUN, ID, new Risk(new RiskTier(2), List.of(), List.of()), PolicyVersion.parse("1.2.0"), null, List.of(), T);
         gates.clear();
         gates.add(gate(GateStatus.APPROVED, new Decision("code-owner", "bob", true, null, "digest", T)));
         pullRequest = new PullRequestView(
@@ -291,7 +291,7 @@ class FindProvenanceTest {
 
     private WorkItemApi workItems(boolean known) {
         var view = new WorkItemView(
-                ID, "demo", "Add a health check", status, "test", null, List.of(), 0,
+                ID, "demo", "default", "Add a health check", status, "test", null, List.of(), 0,
                 new WorkflowRef("simple", "1.1.0"), "ann", false);
         return (WorkItemApi) java.lang.reflect.Proxy.newProxyInstance(
                 WorkItemApi.class.getClassLoader(), new Class<?>[] {WorkItemApi.class}, (proxy, method, arguments) -> {

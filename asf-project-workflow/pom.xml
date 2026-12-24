@@ -15,5 +15,6 @@
     <module>asf-project-workflow-core</module>
     <module>asf-project-workflow-adapter-api</module>
     <module>asf-project-workflow-persistence</module>
+    <module>asf-project-workflow-rest-api</module>
   </modules>
 </project>

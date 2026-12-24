@@ -2,7 +2,7 @@ package dev.asf.workmanagement.core.application.submitintent;
 
 import dev.asf.execution.api.SandboxApi;
 import dev.asf.execution.api.SandboxException;
-import dev.asf.projectworkflow.api.Workflows;
+import dev.asf.projectworkflow.api.Projects;
 import dev.asf.workmanagement.core.IntentRejection.RepositoriesUnavailable;
 import dev.asf.workmanagement.core.IntentRejection.UnknownRepository;
 import dev.asf.workmanagement.core.domain.model.Intent;
@@ -16,14 +16,14 @@ public class SubmitIntentCommandHandler extends DomainCommandHandler<SubmitInten
 
     private final WorkItemRepository repository;
     private final SandboxApi sandboxes;
-    private final Workflows workflows;
+    private final Projects projects;
     private final Clock clock;
 
     public SubmitIntentCommandHandler(
-            WorkItemRepository repository, SandboxApi sandboxes, Workflows workflows, Clock clock) {
+            WorkItemRepository repository, SandboxApi sandboxes, Projects projects, Clock clock) {
         this.repository = repository;
         this.sandboxes = sandboxes;
-        this.workflows = workflows;
+        this.projects = projects;
         this.clock = clock;
     }
 
@@ -36,9 +36,14 @@ public class SubmitIntentCommandHandler extends DomainCommandHandler<SubmitInten
         } catch (SandboxException e) {
             return DomainCommandResponse.failResponse(new RepositoriesUnavailable());
         }
+        var project = projects.ofRepository(command.repository());
+        // The same answer as for a repository that does not exist.
+        if (!projects.accessOf(command.requester()).allows(project.key())) {
+            return DomainCommandResponse.failResponse(new UnknownRepository(command.repository()));
+        }
         var intent = Intent.createNew(
                 command.channel(), command.requester(), command.repository(), command.text(), clock.instant());
-        var workItem = WorkItem.createNew(intent, workflows.current().ref());
+        var workItem = WorkItem.createNew(intent, project.key(), project.workflow());
         repository.create(intent, workItem);
         return DomainCommandResponse.successResponse(workItem.id());
     }

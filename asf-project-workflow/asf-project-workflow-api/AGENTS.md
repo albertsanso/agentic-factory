@@ -1,12 +1,14 @@
 # asf-project-workflow-api
 
-Contract of the workflow definitions.
+Contracts of the workflow definitions and of projects.
 
 ## Contents
 
 - `CompiledWorkflow`: name, version and ordered `Stage`s (id, agent role, optional `Rework`: the earlier stage that defects lead back to, and the most rounds; optional `Gate`: the stage that requested changes return to, and the lowest risk tier at which each approver role is required), ready to interpret
 - `Workflows`: the version that new work starts with, and any published version by its `WorkflowRef`
 - `CompiledWorkflow.feedbackStage()`: where feedback of the pull request returns, the first stage if the definition names none
+- `Projects`: the project of a repository, a project by its key (`ProjectView`, also of the default one), what a user may see (`ProjectAccess`), the approver roles that count for a user in a project, and the risk classes in use
+- `ProjectSetUp`, `ProjectChanged` (with a `ProjectSettingChange` for each setting): events for the audit journal
 - `CompiledWorkflow.Result`; `Workflows.current(WorkKind)`, empty if that kind of work has no workflow
 
 ## Rules
@@ -16,10 +18,13 @@ Contract of the workflow definitions.
 - `Rework` must name an earlier stage and allow at least one round.
 - `Gate` names its own stage or an earlier one and at least one approver role.
 
+- `Projects` answers with the state of now: do not keep an answer. `ProjectView.DEFAULT` is the key of the default project, whose `riskClass` is null; a null budget is the default of the factory.
+- `ProjectSetUp` and `ProjectChanged` are matched by their simple class names, so renaming one strands pending ones.
+
 ## Dependencies
 
 - Uses: `asf-platform-kernel`
-- Used by: `asf-orchestrator-core`, `asf-orchestrator-dbos`, `asf-work-management-core`, `asf-project-workflow-adapter-api`
+- Used by: `asf-orchestrator-core`, `asf-orchestrator-dbos`, `asf-work-management-core`, `asf-governance-core`, `asf-project-workflow-adapter-api`, `asf-project-workflow-persistence`
 
 ## Tests
 

@@ -81,22 +81,43 @@ class PolicyPublicationTest {
     void theShippedVersionBecomesActiveAndTheJournalSaysThatNoPersonDidIt(CapturedOutput output) {
         try (var context = start(Path.of("../config/policies"))) {
             var policies = context.getBean(PolicyRepository.class);
-            assertThat(versions(policies)).containsExactly("1.0.0");
+            assertThat(versions(policies)).containsExactly("1.0.0", "1.1.0");
             var activation = policies.latestActivation().orElseThrow();
-            assertThat(activation.version()).hasToString("1.0.0");
+            assertThat(activation.version()).hasToString("1.1.0");
             assertThat(activation.actor()).isEqualTo("system");
             var entry = context.getBean(JdbcClient.class)
                     .sql("select actor, detail from governance.audit_entry where type = 'PolicyActivated'")
                     .query()
                     .singleRow();
             assertThat(entry.get("actor")).isNull();
-            assertThat(entry.get("detail")).isEqualTo("{\"version\":\"1.0.0\"}");
+            assertThat(entry.get("detail")).isEqualTo("{\"version\":\"1.1.0\"}");
         }
         // The users of these tests have no approver role.
         assertThat(output).contains(
-                "No user has the approver role 'code-owner' that the active policy 1.0.0 requires from tier 2 on",
-                "No user has the approver role 'security' that the active policy 1.0.0 requires from tier 3 on",
-                "nobody can activate another policy version than 1.0.0");
+                "No user has the approver role 'code-owner' that the active policy 1.1.0 requires from tier 2 on",
+                "No user has the approver role 'security' that the active policy 1.1.0 requires from tier 3 on",
+                "nobody can activate another policy version than 1.1.0");
+    }
+
+    @Test
+    void anInstallationKeepsItsVersionActiveWhenTheOneWithClassesArrivesAndReadsBothBackEqual() throws IOException {
+        copy("1.0.0");
+        start(directory).close();
+
+        try (var context = start(Path.of("../config/policies"))) {
+            assertThat(versions(context.getBean(PolicyRepository.class))).containsExactly("1.0.0", "1.1.0");
+            assertThat(active(context)).isEqualTo("1.0.0");
+            // The previous release reads this column only, so nothing in it is about a class.
+            var rows = context.getBean(JdbcClient.class)
+                    .sql("select content, risk_classes from governance.policy_version order by version")
+                    .query()
+                    .listOfRows();
+            assertThat(rows.getFirst().get("risk_classes")).isNull();
+            assertThat(rows.getLast().get("risk_classes").toString()).contains("\"high\"", "of high risk");
+            assertThat(rows.getLast().get("content").toString()).doesNotContain("riskClass", "of high risk");
+        }
+        // Published versions are compared with their files.
+        start(Path.of("../config/policies")).close();
     }
 
     @Test
@@ -239,6 +260,7 @@ class PolicyPublicationTest {
                 new WorkItemId(new UUID(1, workItem)),
                 new Risk(new RiskTier(3), List.of(), List.of()),
                 PolicyVersion.parse("1.0.0"),
+                "high",
                 List.of("code-owner", "security"),
                 T.plusSeconds(second));
     }

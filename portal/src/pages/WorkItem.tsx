@@ -18,6 +18,7 @@ import type {
 } from '../api/types';
 import { Card, Loaded } from '../components/Card';
 import { Problem } from '../components/Problem';
+import { projectName } from '../components/project';
 import { ComparedCriteria, CoveredCriteria, SpecificationText } from '../components/specification';
 import { Chip, describe, Missing, Status, Tier } from '../components/Status';
 import { firstLine, reveal } from '../components/text';
@@ -80,7 +81,8 @@ function Details({ workItem }: { workItem: WorkItem }) {
         name={<Untrusted text={title} />}
         above={
           <>
-            <Link to="/work-items">Work items</Link> / {workItem.repository} /{' '}
+            <Link to="/work-items">Work items</Link> / {projectName(workItem.project)} /{' '}
+            {workItem.repository} /{' '}
             <span className={ui.code}>{workItem.id}</span>
           </>
         }

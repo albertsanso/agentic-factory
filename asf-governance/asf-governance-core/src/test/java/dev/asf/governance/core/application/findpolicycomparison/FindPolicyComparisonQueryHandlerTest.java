@@ -10,6 +10,7 @@ import dev.asf.governance.core.PolicyComparer;
 import dev.asf.governance.core.PolicyComparison;
 import dev.asf.governance.core.PolicyComparison.Result;
 import dev.asf.governance.core.RiskAssessor;
+import dev.asf.governance.core.application.FakeProjects;
 import dev.asf.governance.core.application.InMemoryAssessments;
 import dev.asf.governance.core.application.InMemoryPolicies;
 import dev.asf.governance.core.domain.model.AssessedFile;
@@ -18,11 +19,14 @@ import dev.asf.governance.core.domain.model.PolicyActivation;
 import dev.asf.governance.core.domain.model.Risk;
 import dev.asf.governance.core.domain.model.RiskAssessment;
 import dev.asf.governance.core.domain.model.RiskReason;
+import dev.asf.governance.core.domain.port.Approvers;
 import dev.asf.platform.kernel.RiskTier;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
+import dev.asf.projectworkflow.api.ProjectAccess;
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.albertsanso.commons.query.DomainQueryResponse;
 import org.junit.jupiter.api.Test;
@@ -35,6 +39,10 @@ class FindPolicyComparisonQueryHandlerTest {
 
     private final InMemoryPolicies policies = new InMemoryPolicies();
     private final InMemoryAssessments assessments = new InMemoryAssessments();
+    private final FakeProjects projects = new FakeProjects();
+    /** Of the user who asks, whatever projects assign. */
+    private Set<String> roles = Set.of();
+    private String riskClass;
     private int count;
 
     @Test
@@ -145,6 +153,52 @@ class FindPolicyComparisonQueryHandlerTest {
         assertTrue(policies.events.isEmpty());
     }
 
+    @Test
+    void judgesEachWorkItemByTheClassThatItsAssessmentHad() {
+        riskClass = "high";
+        var strict = assessed(List.of(), "App.java");
+        riskClass = null;
+        assessed(List.of(), "App.java");
+
+        var comparison = compare(Policies.withClasses(NEXT, Policies.riskClass("high", "security", 2)));
+
+        assertEquals(1, comparison.differingWorkItems());
+        var difference = comparison.workItemDifferences().getFirst();
+        assertEquals(strict, difference.workItemId());
+        assertEquals(result(2, "code-owner"), difference.difference().active());
+        assertEquals(result(2, "code-owner", "security"), difference.difference().compared());
+    }
+
+    @Test
+    void namesWorkItemsOnlyToThoseWhoSeeAllProjectsOrDecideAboutPolicies() {
+        assessed(List.of(), "App.java");
+        projects.access = new ProjectAccess(false, Set.of("default"));
+
+        var counted = compare(Policies.withDefault(NEXT, 1));
+        assertTrue(counted.workItemDifferences().isEmpty());
+        assertEquals(1, counted.differingWorkItems());
+        assertEquals(2, counted.exampleDifferences().size());
+
+        roles = Set.of("code-owner");
+        assertTrue(find("1.1.0").getResponse().workItemDifferences().isEmpty());
+        roles = Set.of("security");
+        assertEquals(1, find("1.1.0").getResponse().workItemDifferences().size());
+    }
+
+    private Approvers approvers() {
+        return new Approvers() {
+            @Override
+            public Set<String> rolesOf(String user) {
+                return roles;
+            }
+
+            @Override
+            public Set<String> rolesOf(String user, WorkItemId workItem) {
+                throw new UnsupportedOperationException();
+            }
+        };
+    }
+
     private PolicyComparison compare(Policy next) {
         policies.add(List.of(ACTIVE, next), T);
         if (policies.latestActivation().isEmpty()) {
@@ -156,8 +210,8 @@ class FindPolicyComparisonQueryHandlerTest {
     private DomainQueryResponse<PolicyComparison> find(String version) {
         var engine = new PathRulesEngine();
         return new FindPolicyComparisonQueryHandler(
-                        policies, assessments, new PolicyComparer(engine, new RiskAssessor(engine)))
-                .handle(new FindPolicyComparisonQuery(version));
+                        policies, assessments, new PolicyComparer(engine, new RiskAssessor(engine)), projects, approvers())
+                .handle(new FindPolicyComparisonQuery(version, "ann"));
     }
 
     private WorkItemId assessed(List<RiskReason> reasons, String... paths) {
@@ -170,6 +224,7 @@ class FindPolicyComparisonQueryHandlerTest {
                 id,
                 new Risk(new RiskTier(3), reasons, files),
                 null,
+                riskClass,
                 List.of(),
                 T.plusSeconds(count)));
         return id;

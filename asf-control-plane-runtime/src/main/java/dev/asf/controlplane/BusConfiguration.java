@@ -1,160 +1,127 @@
 package dev.asf.controlplane;
 
 import dev.asf.agentexecution.api.AgentReleases;
-import dev.asf.quality.api.AgentEvaluations;
-import dev.asf.quality.core.EvaluationReports;
-import dev.asf.quality.core.SuiteCatalogue;
-import dev.asf.quality.core.TrialGrader;
-import dev.asf.quality.core.domain.port.EvaluationRepository;
-import dev.asf.quality.core.domain.port.SuiteVersions;
-import dev.asf.quality.core.domain.port.TrialStages;
-import dev.asf.quality.core.application.publishsuiteversions.PublishSuiteVersionsCommandHandler;
-import dev.asf.quality.core.application.requestevaluation.RequestEvaluationCommandHandler;
-import dev.asf.quality.core.application.stopevaluation.StopEvaluationCommandHandler;
-import dev.asf.quality.core.application.recordtrialend.RecordTrialEndCommandHandler;
-import dev.asf.quality.core.application.starttrials.StartTrialsCommandHandler;
-import dev.asf.quality.core.application.claimtrialgrading.ClaimTrialGradingCommandHandler;
-import dev.asf.quality.core.application.renewtrialgrading.RenewTrialGradingCommandHandler;
-import dev.asf.quality.core.application.gradetrial.GradeTrialCommandHandler;
-import dev.asf.quality.core.application.endevaluations.EndEvaluationsCommandHandler;
-import dev.asf.quality.core.application.findevaluations.FindEvaluationsQueryHandler;
-import dev.asf.quality.core.application.findevaluation.FindEvaluationQueryHandler;
-import dev.asf.quality.core.application.findstanding.FindStandingQueryHandler;
-import dev.asf.quality.api.VerificationRecords;
-import dev.asf.quality.core.SandboxCleanup;
-import dev.asf.quality.core.VerificationHistory;
-import dev.asf.quality.core.application.removechecksandboxes.RemoveCheckSandboxesCommandHandler;
-import dev.asf.quality.core.Verifier;
-import dev.asf.quality.core.application.acceptfinding.AcceptFindingCommandHandler;
-import dev.asf.quality.core.application.claimverification.ClaimVerificationCommandHandler;
-import dev.asf.quality.core.application.evaluateverification.EvaluateVerificationCommandHandler;
-import dev.asf.quality.core.application.findlatestverifications.FindLatestVerificationsQueryHandler;
-import dev.asf.quality.core.application.findverifications.FindVerificationsQueryHandler;
-import dev.asf.quality.core.application.renewverification.RenewVerificationCommandHandler;
-import dev.asf.quality.core.application.requestverification.RequestVerificationCommandHandler;
-import dev.asf.quality.core.application.withdrawverifications.WithdrawVerificationsCommandHandler;
-import dev.asf.quality.core.domain.port.AcceptedFindingRepository;
-import dev.asf.quality.core.domain.port.SecurityApprovers;
-import dev.asf.quality.core.domain.port.VerificationRepository;
-import dev.asf.controlplane.AgentConfiguration.PricedModels;
+import dev.asf.agentexecution.api.RunApi;
+import dev.asf.agentexecution.api.RunCosts;
+import dev.asf.agentexecution.api.RunHistory;
+import dev.asf.agentexecution.api.StageResults;
 import dev.asf.agentexecution.core.RunArtifacts;
-import dev.asf.agentexecution.core.application.findagentreports.FindAgentReportsQueryHandler;
 import dev.asf.agentexecution.core.SandboxCleaner;
 import dev.asf.agentexecution.core.Specifications;
 import dev.asf.agentexecution.core.StageReports;
-import dev.asf.agentexecution.core.application.findspecifications.FindSpecificationsQueryHandler;
-import dev.asf.agentexecution.core.application.findrunmodel.FindRunModelQueryHandler;
-import dev.asf.agentexecution.core.application.publishagentversions.PublishAgentVersionsCommandHandler;
-import dev.asf.agentexecution.core.domain.port.AgentPinRepository;
-import dev.asf.agentexecution.core.domain.port.AgentVersionRepository;
 import dev.asf.agentexecution.core.application.admittoolcall.AdmitToolCallCommandHandler;
-import dev.asf.agentexecution.core.application.finishtoolcall.FinishToolCallCommandHandler;
-import dev.asf.agentexecution.core.application.failexhaustedruns.FailExhaustedRunsCommandHandler;
-import dev.asf.agentexecution.core.application.removesandboxes.RemoveSandboxesCommandHandler;
-import dev.asf.agentexecution.core.application.recordegress.RecordEgressCommandHandler;
-import dev.asf.agentexecution.core.domain.port.EgressRequestRepository;
-import dev.asf.agentexecution.core.domain.port.ContextPackRepository;
-import dev.asf.agentexecution.core.application.findcontextpacks.FindContextPacksQueryHandler;
-import dev.asf.agentexecution.core.application.recordcontextpack.RecordContextPackCommandHandler;
-import dev.asf.agentexecution.core.domain.port.SandboxRemovalRepository;
-import dev.asf.agentexecution.core.application.sweeptoolcalls.SweepToolCallsCommandHandler;
 import dev.asf.agentexecution.core.application.cancelruns.CancelRunsCommandHandler;
 import dev.asf.agentexecution.core.application.claimrun.ClaimRunCommandHandler;
+import dev.asf.agentexecution.core.application.deleteexpiredtranscripts.DeleteExpiredTranscriptsCommandHandler;
+import dev.asf.agentexecution.core.application.failexhaustedruns.FailExhaustedRunsCommandHandler;
+import dev.asf.agentexecution.core.application.findagentreleases.FindAgentReleasesQueryHandler;
+import dev.asf.agentexecution.core.application.findagentreports.FindAgentReportsQueryHandler;
+import dev.asf.agentexecution.core.application.findagents.FindAgentsQueryHandler;
 import dev.asf.agentexecution.core.application.findchanges.FindChangesQueryHandler;
+import dev.asf.agentexecution.core.application.findcontextpacks.FindContextPacksQueryHandler;
+import dev.asf.agentexecution.core.application.findimportedchanges.FindImportedChangesQueryHandler;
+import dev.asf.agentexecution.core.application.findpreviouschanges.FindPreviousChangesQueryHandler;
 import dev.asf.agentexecution.core.application.findruncost.FindRunCostQueryHandler;
 import dev.asf.agentexecution.core.application.findrunhistory.FindRunHistoryQueryHandler;
-import dev.asf.agentexecution.core.application.findpreviouschanges.FindPreviousChangesQueryHandler;
+import dev.asf.agentexecution.core.application.findrunmodel.FindRunModelQueryHandler;
+import dev.asf.agentexecution.core.application.findspecifications.FindSpecificationsQueryHandler;
 import dev.asf.agentexecution.core.application.findstageresults.FindStageResultsQueryHandler;
-import dev.asf.agentexecution.core.application.findimportedchanges.FindImportedChangesQueryHandler;
 import dev.asf.agentexecution.core.application.findstartingchange.FindStartingChangeQueryHandler;
 import dev.asf.agentexecution.core.application.findtokengrant.FindTokenGrantQueryHandler;
-import dev.asf.agentexecution.core.application.deleteexpiredtranscripts.DeleteExpiredTranscriptsCommandHandler;
 import dev.asf.agentexecution.core.application.findtranscript.FindTranscriptQueryHandler;
 import dev.asf.agentexecution.core.application.findusage.FindUsageQueryHandler;
-import dev.asf.agentexecution.core.application.recordtranscriptread.RecordTranscriptReadCommandHandler;
-import dev.asf.agentexecution.core.application.recordworkitemend.RecordWorkItemEndCommandHandler;
-import dev.asf.agentexecution.core.domain.port.TranscriptRepository;
 import dev.asf.agentexecution.core.application.findworkitemcost.FindWorkItemCostQueryHandler;
+import dev.asf.agentexecution.core.application.findworkitemcosts.FindWorkItemCostsQueryHandler;
 import dev.asf.agentexecution.core.application.finishrun.FinishRunCommandHandler;
+import dev.asf.agentexecution.core.application.finishtoolcall.FinishToolCallCommandHandler;
 import dev.asf.agentexecution.core.application.importchange.ImportChangeCommandHandler;
 import dev.asf.agentexecution.core.application.openworkspace.OpenWorkspaceCommandHandler;
+import dev.asf.agentexecution.core.application.publishagentversions.PublishAgentVersionsCommandHandler;
+import dev.asf.agentexecution.core.application.recordcontextpack.RecordContextPackCommandHandler;
+import dev.asf.agentexecution.core.application.recordegress.RecordEgressCommandHandler;
 import dev.asf.agentexecution.core.application.recordmodelcall.RecordModelCallCommandHandler;
+import dev.asf.agentexecution.core.application.recordtranscriptread.RecordTranscriptReadCommandHandler;
+import dev.asf.agentexecution.core.application.recordworkitemend.RecordWorkItemEndCommandHandler;
 import dev.asf.agentexecution.core.application.releaseagentversion.ReleaseAgentVersionCommandHandler;
-import dev.asf.agentexecution.core.application.findagentreleases.FindAgentReleasesQueryHandler;
-import dev.asf.agentexecution.core.application.findagents.FindAgentsQueryHandler;
-import dev.asf.agentexecution.core.domain.port.ReleasedVersions;
+import dev.asf.agentexecution.core.application.removesandboxes.RemoveSandboxesCommandHandler;
 import dev.asf.agentexecution.core.application.renewlease.RenewLeaseCommandHandler;
 import dev.asf.agentexecution.core.application.requestrun.RequestRunCommandHandler;
 import dev.asf.agentexecution.core.application.requesttrial.RequestTrialCommandHandler;
+import dev.asf.agentexecution.core.application.sweeptoolcalls.SweepToolCallsCommandHandler;
+import dev.asf.agentexecution.core.domain.port.AgentPinRepository;
+import dev.asf.agentexecution.core.domain.port.AgentVersionRepository;
+import dev.asf.agentexecution.core.domain.port.ContextPackRepository;
+import dev.asf.agentexecution.core.domain.port.EgressRequestRepository;
 import dev.asf.agentexecution.core.domain.port.ModelCallRepository;
+import dev.asf.agentexecution.core.domain.port.ReleasedVersions;
 import dev.asf.agentexecution.core.domain.port.RunHistoryReader;
 import dev.asf.agentexecution.core.domain.port.RunRepository;
 import dev.asf.agentexecution.core.domain.port.RunTimeline;
+import dev.asf.agentexecution.core.domain.port.SandboxRemovalRepository;
 import dev.asf.agentexecution.core.domain.port.ToolCallRepository;
-import dev.asf.agentexecution.api.RunApi;
-import dev.asf.agentexecution.api.RunCosts;
-import dev.asf.execution.api.SandboxApi;
-import dev.asf.agentexecution.api.RunHistory;
-import dev.asf.agentexecution.api.StageResults;
-import dev.asf.governance.core.ProvenanceComposer;
-import dev.asf.governance.core.PolicyComparer;
-import dev.asf.governance.core.RiskAssessor;
-import dev.asf.governance.core.application.activatepolicy.ActivatePolicyCommandHandler;
-import dev.asf.governance.core.application.findpolicies.FindPoliciesQueryHandler;
-import dev.asf.governance.core.application.findpolicy.FindPolicyQueryHandler;
-import dev.asf.governance.core.application.findpolicyactivations.FindPolicyActivationsQueryHandler;
-import dev.asf.governance.core.application.findpolicycomparison.FindPolicyComparisonQueryHandler;
-import dev.asf.governance.core.application.publishpolicies.PublishPoliciesCommandHandler;
-import dev.asf.governance.core.domain.port.PolicyEngine;
-import dev.asf.governance.core.domain.port.PolicyRepository;
-import dev.asf.governance.core.application.approvegate.ApproveGateCommandHandler;
+import dev.asf.agentexecution.core.domain.port.TranscriptRepository;
 import dev.asf.changedelivery.api.ChangeDeliveryApi;
+import dev.asf.changedelivery.core.FactoryAddress;
+import dev.asf.changedelivery.core.ReviewPosting;
 import dev.asf.changedelivery.core.application.checkpullrequest.CheckPullRequestCommandHandler;
 import dev.asf.changedelivery.core.application.deliverchange.DeliverChangeCommandHandler;
 import dev.asf.changedelivery.core.application.findauthors.FindAuthorsQueryHandler;
 import dev.asf.changedelivery.core.application.findbycommit.FindByCommitQueryHandler;
-import dev.asf.changedelivery.core.application.findfollowed.FindFollowedQueryHandler;
 import dev.asf.changedelivery.core.application.finddelivers.FindDeliversQueryHandler;
+import dev.asf.changedelivery.core.application.findfollowed.FindFollowedQueryHandler;
 import dev.asf.changedelivery.core.application.findpullrequest.FindPullRequestQueryHandler;
-import dev.asf.changedelivery.core.application.withdrawchangeset.WithdrawChangeSetCommandHandler;
-import dev.asf.changedelivery.core.domain.port.ChangeSetRepository;
-import dev.asf.changedelivery.core.ReviewPosting;
 import dev.asf.changedelivery.core.application.findreview.FindReviewQueryHandler;
 import dev.asf.changedelivery.core.application.findreviewability.FindReviewabilityQueryHandler;
 import dev.asf.changedelivery.core.application.importpullrequest.ImportPullRequestCommandHandler;
 import dev.asf.changedelivery.core.application.openreview.OpenReviewCommandHandler;
-import dev.asf.changedelivery.core.domain.port.ReviewRepository;
-import dev.asf.workmanagement.core.application.requestreview.RequestReviewCommandHandler;
-import dev.asf.workmanagement.core.application.requesttests.RequestTestsCommandHandler;
-import dev.asf.quality.api.CoverageSupport;
-import dev.asf.quality.core.domain.port.CoverageRules;
-import dev.asf.quality.core.application.findcoveragesupport.FindCoverageSupportQueryHandler;
+import dev.asf.changedelivery.core.application.withdrawchangeset.WithdrawChangeSetCommandHandler;
+import dev.asf.changedelivery.core.domain.port.ChangeSetRepository;
 import dev.asf.changedelivery.core.domain.port.DeliveryTargets;
+import dev.asf.changedelivery.core.domain.port.ReviewRepository;
 import dev.asf.changedelivery.core.domain.port.SourceHost;
 import dev.asf.changedelivery.core.domain.port.Workspace;
+import dev.asf.controlplane.AgentConfiguration.PricedModels;
+import dev.asf.execution.api.SandboxApi;
 import dev.asf.governance.api.GateRecords;
-import dev.asf.governance.core.application.finddecidablegates.FindDecidableGatesQueryHandler;
-import dev.asf.governance.core.application.findauditentries.FindAuditEntriesQueryHandler;
-import dev.asf.governance.core.application.findprovenance.FindProvenanceQueryHandler;
-import dev.asf.governance.core.application.findprovenancebycommit.FindProvenanceByCommitQueryHandler;
-import dev.asf.governance.core.application.findgate.FindGateQueryHandler;
-import dev.asf.governance.core.application.findgaterecord.FindGateRecordQueryHandler;
-import dev.asf.governance.core.application.findworkitemgates.FindWorkItemGatesQueryHandler;
-import dev.asf.governance.core.application.findworkitemspecifications.FindWorkItemSpecificationsQueryHandler;
-import dev.asf.governance.core.application.opengate.OpenGateCommandHandler;
-import dev.asf.governance.core.application.requestgatechanges.RequestGateChangesCommandHandler;
-import dev.asf.governance.core.application.withdrawgates.WithdrawGatesCommandHandler;
-import dev.asf.governance.core.domain.port.Approvers;
-import dev.asf.governance.core.application.recordauditentry.RecordAuditEntryCommandHandler;
-import dev.asf.governance.core.domain.port.AuditEntryRepository;
-import dev.asf.governance.core.domain.port.GateRepository;
+import dev.asf.governance.api.RiskTiers;
+import dev.asf.governance.core.GateReader;
+import dev.asf.governance.core.PolicyComparer;
+import dev.asf.governance.core.ProjectBudgets;
+import dev.asf.governance.core.ProvenanceComposer;
+import dev.asf.governance.core.RiskAssessor;
+import dev.asf.governance.core.application.activatepolicy.ActivatePolicyCommandHandler;
+import dev.asf.governance.core.application.approvegate.ApproveGateCommandHandler;
 import dev.asf.governance.core.application.assessrisk.AssessRiskCommandHandler;
 import dev.asf.governance.core.application.checkbudget.CheckBudgetCommandHandler;
+import dev.asf.governance.core.application.findauditentries.FindAuditEntriesQueryHandler;
 import dev.asf.governance.core.application.findbudget.FindBudgetQueryHandler;
+import dev.asf.governance.core.application.finddecidablegates.FindDecidableGatesQueryHandler;
+import dev.asf.governance.core.application.findgate.FindGateQueryHandler;
+import dev.asf.governance.core.application.findgaterecord.FindGateRecordQueryHandler;
+import dev.asf.governance.core.application.findpolicies.FindPoliciesQueryHandler;
+import dev.asf.governance.core.application.findpolicy.FindPolicyQueryHandler;
+import dev.asf.governance.core.application.findpolicyactivations.FindPolicyActivationsQueryHandler;
+import dev.asf.governance.core.application.findpolicycomparison.FindPolicyComparisonQueryHandler;
+import dev.asf.governance.core.application.findprovenance.FindProvenanceQueryHandler;
+import dev.asf.governance.core.application.findprovenancebycommit.FindProvenanceByCommitQueryHandler;
 import dev.asf.governance.core.application.findrisk.FindRiskQueryHandler;
+import dev.asf.governance.core.application.findtiers.FindTiersQueryHandler;
+import dev.asf.governance.core.application.findworkitemgates.FindWorkItemGatesQueryHandler;
+import dev.asf.governance.core.application.findworkitemofgate.FindWorkItemOfGateQueryHandler;
+import dev.asf.governance.core.application.findworkitemspecifications.FindWorkItemSpecificationsQueryHandler;
+import dev.asf.governance.core.application.opengate.OpenGateCommandHandler;
+import dev.asf.governance.core.application.publishpolicies.PublishPoliciesCommandHandler;
+import dev.asf.governance.core.application.recordauditentry.RecordAuditEntryCommandHandler;
+import dev.asf.governance.core.application.requestgatechanges.RequestGateChangesCommandHandler;
 import dev.asf.governance.core.application.setbudget.SetBudgetCommandHandler;
+import dev.asf.governance.core.application.withdrawgates.WithdrawGatesCommandHandler;
 import dev.asf.governance.core.domain.model.BudgetAmounts;
+import dev.asf.governance.core.domain.port.Approvers;
+import dev.asf.governance.core.domain.port.AuditEntryRepository;
 import dev.asf.governance.core.domain.port.BudgetRepository;
+import dev.asf.governance.core.domain.port.GateRepository;
+import dev.asf.governance.core.domain.port.PolicyEngine;
+import dev.asf.governance.core.domain.port.PolicyRepository;
 import dev.asf.governance.core.domain.port.RiskAssessmentRepository;
 import dev.asf.knowledge.api.ArtifactStore;
 import dev.asf.knowledge.api.ArtifactTypes;
@@ -171,42 +138,101 @@ import dev.asf.knowledge.core.domain.port.ArtifactRepository;
 import dev.asf.knowledge.core.domain.port.ArtifactTypeRepository;
 import dev.asf.orchestrator.core.application.chooseaction.ChooseActionQueryHandler;
 import dev.asf.orchestrator.core.application.composeinstructions.ComposeInstructionsQueryHandler;
+import dev.asf.platform.portal.PortalFiles;
+import dev.asf.projectworkflow.api.Projects;
 import dev.asf.projectworkflow.api.Workflows;
+import dev.asf.projectworkflow.core.ProjectAccessPolicy;
 import dev.asf.projectworkflow.core.WorkflowCatalogue;
+import dev.asf.governance.core.application.findactivepolicy.FindActivePolicyQueryHandler;
+import dev.asf.projectworkflow.core.ProjectChecks;
+import dev.asf.projectworkflow.core.ProjectReader;
+import dev.asf.projectworkflow.core.TemplateReader;
+import dev.asf.projectworkflow.core.domain.port.ProjectDraftRepository;
+import dev.asf.projectworkflow.core.application.setupproject.SetUpProjectCommandHandler;
+import dev.asf.projectworkflow.core.application.changeproject.ChangeProjectCommandHandler;
+import dev.asf.projectworkflow.core.application.saveprojectdraft.SaveProjectDraftCommandHandler;
+import dev.asf.projectworkflow.core.application.deleteprojectdraft.DeleteProjectDraftCommandHandler;
+import dev.asf.projectworkflow.core.application.checkproject.CheckProjectQueryHandler;
+import dev.asf.projectworkflow.core.application.findproject.FindProjectQueryHandler;
+import dev.asf.projectworkflow.core.application.findprojects.FindProjectsQueryHandler;
+import dev.asf.projectworkflow.core.application.findpeople.FindPeopleQueryHandler;
+import dev.asf.projectworkflow.core.application.findprojectdraft.FindProjectDraftQueryHandler;
+import dev.asf.projectworkflow.core.application.findworkflowtemplates.FindWorkflowTemplatesQueryHandler;
+import dev.asf.projectworkflow.core.application.findapproverroles.FindApproverRolesQueryHandler;
 import dev.asf.projectworkflow.core.application.findcurrentworkflow.FindCurrentWorkflowQueryHandler;
+import dev.asf.projectworkflow.core.application.findprojectaccess.FindProjectAccessQueryHandler;
+import dev.asf.projectworkflow.core.application.findprojectofrepository.FindProjectOfRepositoryQueryHandler;
+import dev.asf.projectworkflow.core.application.findprojectoutline.FindProjectOutlineQueryHandler;
+import dev.asf.projectworkflow.core.application.findriskclassesinuse.FindRiskClassesInUseQueryHandler;
 import dev.asf.projectworkflow.core.application.findworkflow.FindWorkflowQueryHandler;
 import dev.asf.projectworkflow.core.application.publishworkflows.PublishWorkflowsCommandHandler;
+import dev.asf.projectworkflow.core.domain.port.People;
+import dev.asf.projectworkflow.core.domain.port.ProjectRepository;
 import dev.asf.projectworkflow.core.domain.port.WorkflowDefinitionRepository;
+import dev.asf.quality.api.AgentEvaluations;
+import dev.asf.quality.api.CoverageSupport;
+import dev.asf.quality.api.VerificationRecords;
+import dev.asf.quality.core.EvaluationReports;
+import dev.asf.quality.core.SandboxCleanup;
+import dev.asf.quality.core.SuiteCatalogue;
+import dev.asf.quality.core.TrialGrader;
+import dev.asf.quality.core.VerificationHistory;
+import dev.asf.quality.core.Verifier;
+import dev.asf.quality.core.application.acceptfinding.AcceptFindingCommandHandler;
+import dev.asf.quality.core.application.claimtrialgrading.ClaimTrialGradingCommandHandler;
+import dev.asf.quality.core.application.claimverification.ClaimVerificationCommandHandler;
+import dev.asf.quality.core.application.endevaluations.EndEvaluationsCommandHandler;
+import dev.asf.quality.core.application.evaluateverification.EvaluateVerificationCommandHandler;
+import dev.asf.quality.core.application.findcoveragesupport.FindCoverageSupportQueryHandler;
+import dev.asf.quality.core.application.findevaluation.FindEvaluationQueryHandler;
+import dev.asf.quality.core.application.findevaluations.FindEvaluationsQueryHandler;
+import dev.asf.quality.core.application.findlatestverifications.FindLatestVerificationsQueryHandler;
+import dev.asf.quality.core.application.findstanding.FindStandingQueryHandler;
+import dev.asf.quality.core.application.findverifications.FindVerificationsQueryHandler;
+import dev.asf.quality.core.application.gradetrial.GradeTrialCommandHandler;
+import dev.asf.quality.core.application.publishsuiteversions.PublishSuiteVersionsCommandHandler;
+import dev.asf.quality.core.application.recordtrialend.RecordTrialEndCommandHandler;
+import dev.asf.quality.core.application.removechecksandboxes.RemoveCheckSandboxesCommandHandler;
+import dev.asf.quality.core.application.renewtrialgrading.RenewTrialGradingCommandHandler;
+import dev.asf.quality.core.application.renewverification.RenewVerificationCommandHandler;
+import dev.asf.quality.core.application.requestevaluation.RequestEvaluationCommandHandler;
+import dev.asf.quality.core.application.requestverification.RequestVerificationCommandHandler;
+import dev.asf.quality.core.application.starttrials.StartTrialsCommandHandler;
+import dev.asf.quality.core.application.stopevaluation.StopEvaluationCommandHandler;
+import dev.asf.quality.core.application.withdrawverifications.WithdrawVerificationsCommandHandler;
+import dev.asf.quality.core.domain.port.AcceptedFindingRepository;
+import dev.asf.quality.core.domain.port.CoverageRules;
+import dev.asf.quality.core.domain.port.EvaluationRepository;
+import dev.asf.quality.core.domain.port.SecurityApprovers;
+import dev.asf.quality.core.domain.port.SuiteVersions;
+import dev.asf.quality.core.domain.port.TrialStages;
+import dev.asf.quality.core.domain.port.VerificationRepository;
 import dev.asf.workmanagement.api.WorkItemApi;
 import dev.asf.workmanagement.core.application.answerworkitem.AnswerWorkItemCommandHandler;
 import dev.asf.workmanagement.core.application.awaitapproval.AwaitApprovalCommandHandler;
 import dev.asf.workmanagement.core.application.awaitdelivery.AwaitDeliveryCommandHandler;
-import dev.asf.workmanagement.core.application.blockworkitem.BlockWorkItemCommandHandler;
-import dev.asf.workmanagement.core.application.cancelworkitem.CancelWorkItemCommandHandler;
 import dev.asf.workmanagement.core.application.awaitreview.AwaitReviewCommandHandler;
 import dev.asf.workmanagement.core.application.blockinreview.BlockInReviewCommandHandler;
+import dev.asf.workmanagement.core.application.blockworkitem.BlockWorkItemCommandHandler;
+import dev.asf.workmanagement.core.application.cancelworkitem.CancelWorkItemCommandHandler;
 import dev.asf.workmanagement.core.application.closeworkitem.CloseWorkItemCommandHandler;
 import dev.asf.workmanagement.core.application.completeworkitem.CompleteWorkItemCommandHandler;
 import dev.asf.workmanagement.core.application.countworkitems.CountWorkItemsQueryHandler;
-import dev.asf.workmanagement.core.application.mergeworkitem.MergeWorkItemCommandHandler;
-import dev.asf.workmanagement.core.application.revisework.ReviseWorkCommandHandler;
 import dev.asf.workmanagement.core.application.enterstage.EnterStageCommandHandler;
 import dev.asf.workmanagement.core.application.findrepositories.FindRepositoriesQueryHandler;
 import dev.asf.workmanagement.core.application.findworkitem.FindWorkItemQueryHandler;
-import dev.asf.workmanagement.core.application.pauseworkitem.PauseWorkItemCommandHandler;
-import dev.asf.workmanagement.core.application.resumeworkitem.ResumeWorkItemCommandHandler;
-import dev.asf.workmanagement.core.application.retryworkitem.RetryWorkItemCommandHandler;
-import dev.asf.workmanagement.core.application.requestchanges.RequestChangesCommandHandler;
-import dev.asf.workmanagement.core.application.rework.ReworkCommandHandler;
-import dev.asf.workmanagement.core.application.submitintent.SubmitIntentCommandHandler;
-import dev.asf.agentexecution.core.application.findworkitemcosts.FindWorkItemCostsQueryHandler;
-import dev.asf.changedelivery.core.FactoryAddress;
-import dev.asf.governance.api.RiskTiers;
-import dev.asf.platform.portal.PortalFiles;
-import dev.asf.governance.core.GateReader;
-import dev.asf.governance.core.application.findtiers.FindTiersQueryHandler;
 import dev.asf.workmanagement.core.application.findworkitemprogress.FindWorkItemProgressQueryHandler;
 import dev.asf.workmanagement.core.application.findworkitems.FindWorkItemsQueryHandler;
+import dev.asf.workmanagement.core.application.mergeworkitem.MergeWorkItemCommandHandler;
+import dev.asf.workmanagement.core.application.pauseworkitem.PauseWorkItemCommandHandler;
+import dev.asf.workmanagement.core.application.requestchanges.RequestChangesCommandHandler;
+import dev.asf.workmanagement.core.application.requestreview.RequestReviewCommandHandler;
+import dev.asf.workmanagement.core.application.requesttests.RequestTestsCommandHandler;
+import dev.asf.workmanagement.core.application.resumeworkitem.ResumeWorkItemCommandHandler;
+import dev.asf.workmanagement.core.application.retryworkitem.RetryWorkItemCommandHandler;
+import dev.asf.workmanagement.core.application.revisework.ReviseWorkCommandHandler;
+import dev.asf.workmanagement.core.application.rework.ReworkCommandHandler;
+import dev.asf.workmanagement.core.application.submitintent.SubmitIntentCommandHandler;
 import dev.asf.workmanagement.core.domain.port.WorkItemCounts;
 import dev.asf.workmanagement.core.domain.port.WorkItemList;
 import dev.asf.workmanagement.core.domain.port.WorkItemRepository;
@@ -266,6 +292,11 @@ class BusConfiguration {
             @Lazy WorkItemApi workItemApi,
             BudgetAmounts defaultBudgets,
             WorkflowDefinitionRepository definitions,
+            ProjectRepository projects,
+            ProjectDraftRepository projectDrafts,
+            ProjectChecks projectChecks,
+            People people,
+            @Lazy Projects projectApi,
             @Lazy Workflows workflows,
             RiskAssessmentRepository assessments,
             @Lazy StageResults stageResults,
@@ -312,9 +343,13 @@ class BusConfiguration {
                 new PublishArtifactTypesCommandHandler(artifactTypes),
                 new StoreArtifactCommandHandler(artifacts, artifactTypes),
                 new PublishWorkflowsCommandHandler(definitions),
-                new SubmitIntentCommandHandler(workItems, sandboxes, workflows, clock),
-                new RequestReviewCommandHandler(workItems, changeDelivery, workflows, clock),
-                new RequestTestsCommandHandler(workItems, sandboxes, workflows, coverageSupport, clock),
+                new SetUpProjectCommandHandler(projects, projectChecks),
+                new ChangeProjectCommandHandler(projects, projectChecks, people),
+                new SaveProjectDraftCommandHandler(projectDrafts, clock),
+                new DeleteProjectDraftCommandHandler(projectDrafts),
+                new SubmitIntentCommandHandler(workItems, sandboxes, projectApi, clock),
+                new RequestReviewCommandHandler(workItems, changeDelivery, projectApi, workflows, clock),
+                new RequestTestsCommandHandler(workItems, sandboxes, projectApi, workflows, coverageSupport, clock),
                 new EnterStageCommandHandler(workItems),
                 new ReworkCommandHandler(workItems),
                 new AwaitApprovalCommandHandler(workItems),
@@ -357,12 +392,13 @@ class BusConfiguration {
                 new RecordEgressCommandHandler(egressRequests),
                 new RecordContextPackCommandHandler(runs, contextPacks),
                 new SweepToolCallsCommandHandler(toolCalls),
-                new CheckBudgetCommandHandler(budgets, costs, defaultBudgets),
+                new CheckBudgetCommandHandler(budgets, costs, new ProjectBudgets(workItemApi, projectApi, defaultBudgets)),
                 new SetBudgetCommandHandler(budgets, workItemApi),
                 new RecordAuditEntryCommandHandler(auditEntries),
-                new AssessRiskCommandHandler(assessments, stageResults, policies, riskAssessor, clock),
+                new AssessRiskCommandHandler(
+                        assessments, stageResults, policies, riskAssessor, workItemApi, projectApi, clock),
                 new PublishPoliciesCommandHandler(policies, policyEngine, clock),
-                new ActivatePolicyCommandHandler(policies, approvers, clock),
+                new ActivatePolicyCommandHandler(policies, approvers, projectApi, clock),
                 new OpenGateCommandHandler(
                         gates, assessments, stageResults, workItemApi, verificationRecords, clock),
                 new WithdrawGatesCommandHandler(gates),
@@ -425,6 +461,13 @@ class BusConfiguration {
             CoverageRules coverageRules,
             WorkflowCatalogue catalogue,
             WorkflowDefinitionRepository definitions,
+            ProjectRepository projects,
+            ProjectDraftRepository projectDrafts,
+            ProjectChecks projectChecks,
+            ProjectReader projectReader,
+            TemplateReader templateReader,
+            People people,
+            @Lazy Projects projectApi,
             BudgetRepository budgets,
             @Lazy RunCosts costs,
             @Lazy WorkItemApi workItemApi,
@@ -451,11 +494,12 @@ class BusConfiguration {
         var stageReports = new StageReports(artifactStore);
         var provenance = new ProvenanceComposer(
                 workItemApi, runHistoryApi, changeDelivery, assessments, gates, auditEntries);
+        var projectAccess = new ProjectAccessPolicy(projects, people);
         var gateReader = new GateReader(approvers, workItemApi, changeDelivery, assessments);
         return new SynchronousQueryBus(List.of(
                 new FindWorkItemQueryHandler(workItems),
                 new FindWorkItemProgressQueryHandler(workItems, workflows),
-                new FindWorkItemsQueryHandler(workItemList, riskTiers, costs),
+                new FindWorkItemsQueryHandler(workItemList, riskTiers, costs, projectApi),
                 new CountWorkItemsQueryHandler(workItemCounts),
                 new FindArtifactQueryHandler(artifacts, artifactContents),
                 new FindLatestArtifactQueryHandler(artifacts, artifactContents),
@@ -463,7 +507,7 @@ class BusConfiguration {
                 new FindWorkItemArtifactsQueryHandler(artifacts, artifactContents),
                 new FindArtifactVersionsQueryHandler(artifacts),
                 new FindArtifactTypeQueryHandler(artifactTypes),
-                new FindRepositoriesQueryHandler(sandboxes),
+                new FindRepositoriesQueryHandler(sandboxes, projectApi),
                 new FindTokenGrantQueryHandler(runs, agentVersions, stageReports, clock),
                 new FindStartingChangeQueryHandler(runs, stageReports, clock),
                 new FindRunModelQueryHandler(runs, agentVersions),
@@ -494,18 +538,33 @@ class BusConfiguration {
                 new FindWorkflowQueryHandler(definitions),
                 new ChooseActionQueryHandler(),
                 new ComposeInstructionsQueryHandler(),
-                new FindBudgetQueryHandler(budgets, costs, workItemApi, defaultBudgets),
+                new FindBudgetQueryHandler(
+                        budgets, costs, workItemApi, new ProjectBudgets(workItemApi, projectApi, defaultBudgets)),
                 new FindRiskQueryHandler(assessments),
                 new FindPoliciesQueryHandler(policies),
                 new FindPolicyQueryHandler(policies),
                 new FindPolicyActivationsQueryHandler(policies),
-                new FindPolicyComparisonQueryHandler(policies, assessments, policyComparer),
+                new FindPolicyComparisonQueryHandler(policies, assessments, policyComparer, projectApi, approvers),
                 new FindTiersQueryHandler(assessments),
                 new FindGateQueryHandler(gates, gateReader),
                 new FindGateRecordQueryHandler(assessments, gates),
                 new FindWorkItemSpecificationsQueryHandler(stageResults, gates, workItemApi),
                 new FindWorkItemGatesQueryHandler(gates, workItemApi, gateReader),
-                new FindDecidableGatesQueryHandler(gates, gateReader),
+                new FindDecidableGatesQueryHandler(gates, gateReader, projectApi),
+                new FindWorkItemOfGateQueryHandler(gates),
+                new FindProjectOfRepositoryQueryHandler(projects, catalogue),
+                new FindProjectOutlineQueryHandler(projects, catalogue),
+                new FindProjectAccessQueryHandler(projectAccess),
+                new FindApproverRolesQueryHandler(projectAccess),
+                new FindRiskClassesInUseQueryHandler(projects),
+                new CheckProjectQueryHandler(projects, projectChecks),
+                new FindProjectQueryHandler(projects, projectAccess, projectReader),
+                new FindProjectsQueryHandler(
+                        projects, projectDrafts, projectAccess, projectReader, people, sandboxes),
+                new FindPeopleQueryHandler(people),
+                new FindProjectDraftQueryHandler(projectDrafts),
+                new FindWorkflowTemplatesQueryHandler(templateReader),
+                new FindActivePolicyQueryHandler(policies),
                 new FindVerificationsQueryHandler(verificationHistory, workItemApi),
                 new FindLatestVerificationsQueryHandler(verificationHistory),
                 new FindDeliversQueryHandler(deliveryTargets),

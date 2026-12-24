@@ -10,5 +10,7 @@ public enum PolicyRejection {
     NOT_THE_ACTIVE_VERSION,
     ALREADY_ACTIVE,
     /** The version lacks a mandatory rule, which a later release than that of its publication may have added. */
-    MANDATORY_RULE_BROKEN
+    MANDATORY_RULE_BROKEN,
+    /** A project has a risk class that the version does not define. */
+    CLASS_IN_USE_MISSING
 }

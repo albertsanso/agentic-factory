@@ -6,13 +6,22 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.asf.agentexecution.api.RunCosts;
 import dev.asf.governance.core.BudgetStatus;
+import dev.asf.governance.core.ProjectBudgets;
+import dev.asf.governance.core.application.FakeProjects;
 import dev.asf.governance.core.application.InMemoryBudgets;
 import dev.asf.governance.core.domain.model.Budget;
 import dev.asf.governance.core.domain.model.BudgetAmounts;
 import dev.asf.governance.core.domain.model.BudgetScope;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
+import dev.asf.platform.kernel.WorkflowRef;
+import dev.asf.workmanagement.api.WorkItemApi;
+import dev.asf.workmanagement.api.WorkItemStatus;
+import dev.asf.workmanagement.api.WorkItemView;
+import java.lang.reflect.Proxy;
 import java.math.BigDecimal;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -24,6 +33,8 @@ class CheckBudgetCommandHandlerTest {
     private static final RunId UNKNOWN = new RunId(new UUID(0, 3));
 
     private final InMemoryBudgets budgets = new InMemoryBudgets();
+    private final FakeProjects projects = new FakeProjects();
+    private String project = "default";
     private BigDecimal runCost = BigDecimal.ZERO;
     private BigDecimal workItemCost = BigDecimal.ZERO;
 
@@ -55,6 +66,26 @@ class CheckBudgetCommandHandlerTest {
         assertEquals(status("6", "1.5", "40", "2.5"), check("40", "6"));
         assertEquals(status("6", "1.5", "40", "2.5"), check("50", "8"));
         assertEquals(amounts("40", "6"), budgets.find(WORK_ITEM).orElseThrow().amounts());
+    }
+
+    @Test
+    void theFirstCheckStoresTheBudgetsOfTheProjectAndLaterOnesKeepThem() {
+        project = "shop";
+        projects.add("shop", "low", new BigDecimal("15"), null, Map.of());
+        // Before the first model call, a change of the project counts.
+        projects.add("shop", "low", new BigDecimal("12"), null, Map.of());
+
+        assertEquals(status("6", "0", "12", "0"), check("40", "6"));
+
+        projects.add("shop", "low", new BigDecimal("99"), new BigDecimal("9"), Map.of());
+        assertEquals(status("6", "0", "12", "0"), check("40", "6"));
+    }
+
+    @Test
+    void aTrialWhichIsNoWorkItemGetsTheDefaults() {
+        project = null;
+
+        assertEquals(status("6", "0", "40", "0"), check("40", "6"));
     }
 
     @Test
@@ -93,7 +124,21 @@ class CheckBudgetCommandHandlerTest {
     }
 
     private CheckBudgetCommandHandler handler(String workItemDefault, String runDefault) {
-        return new CheckBudgetCommandHandler(budgets, costs, amounts(workItemDefault, runDefault));
+        return new CheckBudgetCommandHandler(
+                budgets, costs, new ProjectBudgets(workItems(), projects, amounts(workItemDefault, runDefault)));
+    }
+
+    /** Knows the work item only if it has a project. */
+    private WorkItemApi workItems() {
+        return (WorkItemApi) Proxy.newProxyInstance(
+                WorkItemApi.class.getClassLoader(), new Class<?>[] {WorkItemApi.class}, (_, method, _) -> {
+                    if (!method.getName().equals("find")) {
+                        throw new UnsupportedOperationException(method.getName());
+                    }
+                    return Optional.ofNullable(project).map(key -> new WorkItemView(
+                            WORK_ITEM, "demo", key, "Do it", WorkItemStatus.IN_PROGRESS, "test", null, List.of(), 0,
+                            new WorkflowRef("simple", "1.0.0"), "requester", false));
+                });
     }
 
     private static BudgetAmounts amounts(String workItem, String run) {

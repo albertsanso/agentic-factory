@@ -3,6 +3,7 @@ package dev.asf.workmanagement.core.application.requesttests;
 import dev.asf.execution.api.SandboxApi;
 import dev.asf.execution.api.SandboxException;
 import dev.asf.projectworkflow.api.WorkKind;
+import dev.asf.projectworkflow.api.Projects;
 import dev.asf.projectworkflow.api.Workflows;
 import dev.asf.quality.api.CoverageSupport;
 import dev.asf.workmanagement.core.TestsRejection;
@@ -24,6 +25,7 @@ public class RequestTestsCommandHandler extends DomainCommandHandler<RequestTest
 
     private final WorkItemRepository repository;
     private final SandboxApi sandboxes;
+    private final Projects projects;
     private final Workflows workflows;
     private final CoverageSupport coverage;
     private final Clock clock;
@@ -31,11 +33,13 @@ public class RequestTestsCommandHandler extends DomainCommandHandler<RequestTest
     public RequestTestsCommandHandler(
             WorkItemRepository repository,
             SandboxApi sandboxes,
+            Projects projects,
             Workflows workflows,
             CoverageSupport coverage,
             Clock clock) {
         this.repository = repository;
         this.sandboxes = sandboxes;
+        this.projects = projects;
         this.workflows = workflows;
         this.coverage = coverage;
         this.clock = clock;
@@ -54,10 +58,15 @@ public class RequestTestsCommandHandler extends DomainCommandHandler<RequestTest
         var name = command.repository();
         try {
             if (!sandboxes.repositories().contains(name)) {
-                return refused(new TestsRejection.Invalid("repository: '%s' is not configured".formatted(name)));
+                return refused(notConfigured(name));
             }
         } catch (SandboxException e) {
             return refused(new TestsRejection.Unavailable());
+        }
+        var project = projects.ofRepository(name).key();
+        // The same answer as for a repository that does not exist.
+        if (!projects.accessOf(command.requester()).allows(project)) {
+            return refused(notConfigured(name));
         }
         var workflow = workflows.current(WorkKind.TESTS).orElse(null);
         if (workflow == null) {
@@ -76,9 +85,13 @@ public class RequestTestsCommandHandler extends DomainCommandHandler<RequestTest
                 name,
                 "Raise the test coverage of " + path + (notes.isEmpty() ? "" : "\n\n" + notes),
                 clock.instant());
-        var workItem = WorkItem.createNew(intent, workflow.ref());
+        var workItem = WorkItem.createNew(intent, project, workflow.ref());
         repository.create(intent, workItem);
         return DomainCommandResponse.successResponse(workItem.id());
+    }
+
+    private static TestsRejection notConfigured(String repository) {
+        return new TestsRejection.Invalid("repository: '%s' is not configured".formatted(repository));
     }
 
     private static DomainCommandResponse refused(TestsRejection rejection) {

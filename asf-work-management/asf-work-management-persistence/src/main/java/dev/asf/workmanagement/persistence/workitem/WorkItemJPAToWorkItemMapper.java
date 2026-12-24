@@ -19,6 +19,7 @@ class WorkItemJPAToWorkItemMapper implements Function<WorkItemJPA, WorkItem> {
                         new WorkItemId(jpa.id),
                         jpa.intentId,
                         jpa.repository,
+                        jpa.project,
                         jpa.description,
                         jpa.status,
                         jpa.stage,

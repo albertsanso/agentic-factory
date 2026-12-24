@@ -324,6 +324,24 @@ class WorkflowInterpreterTest {
                 specifying.next(succeeded("specify", RiskTier.HIGHEST, "code-owner", "security")));
     }
 
+    /** The last stage of {@code standard@1.0.0}, which people approve one tier earlier than that of {@code simple}. */
+    @Test
+    void theStandardWorkflowAsksACodeOwnerFromTierOneAndSecurityFromTierTwoOn() {
+        var security = new Stage(
+                "security", "security", new Rework("implement", 3),
+                new Gate("implement", Map.of("code-owner", new RiskTier(1), "security", new RiskTier(2))));
+        var standard =
+                new WorkflowInterpreter(new CompiledWorkflow("standard", "1.0.0", List.of(IMPLEMENT, TEST, security)));
+
+        assertEquals(new Action.Complete(), standard.next(succeeded("security", RiskTier.LOWEST)));
+        assertEquals(
+                new Action.OpenGate(security, List.of("code-owner")),
+                standard.next(succeeded("security", new RiskTier(1))));
+        assertEquals(
+                new Action.OpenGate(security, List.of("code-owner", "security")),
+                standard.next(succeeded("security", TIER)));
+    }
+
     @Test
     void changesRequestedAtAGateOfThePolicyReturnToTheStageOfFeedback() {
         assertEquals(

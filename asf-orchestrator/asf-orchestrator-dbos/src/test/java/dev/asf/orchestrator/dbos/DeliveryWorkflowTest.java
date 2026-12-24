@@ -818,6 +818,6 @@ class DeliveryWorkflowTest {
 
     private static Optional<WorkItemView> view(WorkItemStatus status, int reworkRounds, WorkflowRef workflow) {
         return Optional.of(new WorkItemView(
-                ID, "demo", "Do it", status, "implement", null, List.of(), reworkRounds, workflow, "requester", false));
+                ID, "demo", "default", "Do it", status, "implement", null, List.of(), reworkRounds, workflow, "requester", false));
     }
 }

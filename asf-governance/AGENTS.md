@@ -10,14 +10,14 @@ Bounded context that keeps autonomous work within limits that people set. It own
 | [asf-governance-core](asf-governance-core/AGENTS.md) | The `Budget`, `Gate` and `PolicyActivation` aggregates, policies and the assessment by them, and the use cases. |
 | [asf-governance-persistence](asf-governance-persistence/AGENTS.md) | JPA implementation of the repositories. |
 | [asf-governance-rest-api](asf-governance-rest-api/AGENTS.md) | HTTP side: the check, budgets, risk, policies, gates and the audit trail. |
-| [asf-governance-adapter-api](asf-governance-adapter-api/AGENTS.md) | Serves `GateApi` in process, through the buses. |
+| [asf-governance-adapter-api](asf-governance-adapter-api/AGENTS.md) | Serves `GateApi` and `ActivePolicy` in process, through the buses. |
 | [asf-governance-client](asf-governance-client/AGENTS.md) | HTTP implementation of `BudgetGuard`. |
 
 ## How it fits together
 
 Before each model call the LLM gateway asks `BudgetGuard` for the run. Governance stores no cost: it asks agent execution (`RunCosts`) and compares it with the budgets it owns. A person shows and sets budgets over HTTP; governance asks `WorkItemApi` whether the work item exists.
 
-After every stage that succeeds the orchestrator asks `GateApi` for the risk tier of the change and the roles that must approve it at least. Governance reads the changes, reports and risk claims from agent execution (`StageResults`), judges them by the active version of the policy, and keeps one assessment per run, with that version and those roles.
+After every stage that succeeds the orchestrator asks `GateApi` for the risk tier of the change and the roles that must approve it at least. Governance reads the changes, reports and risk claims from agent execution (`StageResults`), judges them by the active version of the policy, and keeps one assessment per run, with that version and those roles. The [project](../asf-project-workflow/AGENTS.md) of the work item adds what its risk class and it itself ask for.
 
 Policy versions come from `config/policies`, which the control plane publishes at startup. A person with the approver role `security` compares a version with the active one, on its examples and on past assessments, and activates it.
 

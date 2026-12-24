@@ -62,7 +62,7 @@ class FindWorkItemProgressQueryHandlerTest {
                             new Exit(Set.of(QualityCheck.TEST_ONLY), Severity.HIGH, null))));
 
     private final Intent intent = Intent.createNew("api", "ann", "demo", "Do it", Instant.EPOCH);
-    private WorkItem workItem = WorkItem.createNew(intent, SIMPLE.ref());
+    private WorkItem workItem = WorkItem.createNew(intent, "default", SIMPLE.ref());
 
     @Test
     void nothingIsDoneBeforeTheFirstStage() {
@@ -152,15 +152,15 @@ class FindWorkItemProgressQueryHandlerTest {
 
     @Test
     void theKindFollowsFromWhatWasAskedFor() {
-        workItem = WorkItem.createReview(intent, SIMPLE.ref(), 7, "https://example.test/pull/7");
+        workItem = WorkItem.createReview(intent, "default", SIMPLE.ref(), 7, "https://example.test/pull/7");
         assertEquals(WorkItemKind.REVIEW, progress().kind());
-        workItem = WorkItem.createNew(intent, TESTS.ref());
+        workItem = WorkItem.createNew(intent, "default", TESTS.ref());
         assertEquals(WorkItemKind.TESTS, progress().kind());
     }
 
     @Test
     void aVersionThatIsNotKnownHasNoStages() {
-        workItem = WorkItem.createNew(intent, new WorkflowRef("other", "1.0.0"));
+        workItem = WorkItem.createNew(intent, "default", new WorkflowRef("other", "1.0.0"));
 
         assertTrue(progress().stages().isEmpty());
         assertFalse(progress().actions().isEmpty());

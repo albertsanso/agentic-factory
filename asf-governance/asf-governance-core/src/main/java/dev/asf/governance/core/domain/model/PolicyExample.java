@@ -8,9 +8,15 @@ import java.util.stream.IntStream;
 
 /**
  * A change with the tier and the approver roles that a policy is meant to give it. {@code lines} is the number of
- * changed lines of all {@code files} together.
+ * changed lines of all {@code files} together, and {@code riskClass} that of the project, or null for none.
  */
-public record PolicyExample(String name, List<String> files, int lines, RiskTier tier, Set<String> approvals) {
+public record PolicyExample(
+        String name, List<String> files, int lines, String riskClass, RiskTier tier, Set<String> approvals) {
+
+    /** An example for a project without a risk class. */
+    public PolicyExample(String name, List<String> files, int lines, RiskTier tier, Set<String> approvals) {
+        this(name, files, lines, null, tier, approvals);
+    }
 
     public PolicyExample {
         if (name == null || name.isBlank()) {

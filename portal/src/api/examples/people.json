@@ -1,0 +1,19 @@
+[
+  {
+    "name": "ann",
+    "approverRoles": []
+  },
+  {
+    "name": "bob",
+    "approverRoles": [
+      "code-owner"
+    ]
+  },
+  {
+    "name": "carol",
+    "approverRoles": [
+      "code-owner",
+      "security"
+    ]
+  }
+]

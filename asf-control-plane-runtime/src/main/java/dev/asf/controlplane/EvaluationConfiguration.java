@@ -7,6 +7,7 @@ import dev.asf.execution.api.SandboxApi;
 import dev.asf.projectworkflow.api.CompiledWorkflow;
 import dev.asf.projectworkflow.api.WorkKind;
 import dev.asf.projectworkflow.api.Workflows;
+import dev.asf.projectworkflow.core.domain.port.ProjectRepository;
 import dev.asf.quality.adapter.api.EvaluationAdapter;
 import dev.asf.quality.api.AgentEvaluations;
 import dev.asf.quality.core.EvaluationReports;
@@ -17,6 +18,7 @@ import dev.asf.quality.core.domain.port.TrialStages;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.stream.Stream;
 import org.albertsanso.commons.query.QueryBus;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -38,11 +40,12 @@ class EvaluationConfiguration {
                 SuiteFiles.read(Path.of(suitesDir)), agents.roles(), agents.rolesThatKeepChanges());
     }
 
-    /** The stage of the role in the workflows that new work follows, and {@code implement} if it has none. */
+    /** The stage of the role in the workflows that new work follows, those of projects last, and {@code implement} if it has none. */
     @Bean
-    TrialStages trialStages(@Lazy Workflows workflows) {
-        return role -> Arrays.stream(WorkKind.values())
-                .flatMap(kind -> workflows.current(kind).stream())
+    TrialStages trialStages(@Lazy Workflows workflows, ProjectRepository projects) {
+        return role -> Stream.concat(
+                        Arrays.stream(WorkKind.values()).flatMap(kind -> workflows.current(kind).stream()),
+                        ProjectConfiguration.versionsInUse(projects, workflows))
                 .flatMap(workflow -> workflow.stages().stream())
                 .filter(stage -> stage.agentRole().equals(role))
                 .map(CompiledWorkflow.Stage::id)

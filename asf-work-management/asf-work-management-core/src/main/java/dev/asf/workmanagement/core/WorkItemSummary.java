@@ -8,6 +8,7 @@ import java.time.Instant;
 public record WorkItemSummary(
         WorkItemId id,
         String repository,
+        String project,
         String title,
         WorkItemStatus status,
         String stage,

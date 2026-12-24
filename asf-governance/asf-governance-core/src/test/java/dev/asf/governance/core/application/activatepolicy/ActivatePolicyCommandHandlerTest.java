@@ -6,10 +6,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.asf.governance.core.Policies;
 import dev.asf.governance.core.PolicyRefusal;
 import dev.asf.governance.core.PolicyRejection;
+import dev.asf.governance.core.application.FakeProjects;
 import dev.asf.governance.core.application.InMemoryPolicies;
 import dev.asf.governance.core.domain.event.PolicyActivatedEvent;
 import dev.asf.governance.core.domain.model.PolicyActivation;
 import dev.asf.governance.core.domain.model.PolicyVersion;
+import dev.asf.governance.core.domain.port.Approvers;
+import dev.asf.platform.kernel.WorkItemId;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -21,6 +24,7 @@ import org.junit.jupiter.api.Test;
 class ActivatePolicyCommandHandlerTest {
 
     private final Clock clock = Clock.fixed(Instant.parse("2026-12-23T10:00:00Z"), ZoneOffset.UTC);
+    private final FakeProjects projects = new FakeProjects();
     /** Runs before the next activation is stored. */
     private Runnable meanwhile = () -> {};
 
@@ -81,6 +85,19 @@ class ActivatePolicyCommandHandlerTest {
     }
 
     @Test
+    void refusesAVersionThatLacksTheClassOfAProjectAndNamesIt() {
+        policies.add(
+                List.of(Policies.withClasses(Policies.valid("1.3.0"), Policies.riskClass("low"))), clock.instant());
+        projects.classesInUse = Set.of("low", "high");
+
+        assertEquals(PolicyRejection.CLASS_IN_USE_MISSING, refused("1.3.0", "1.0.0", "Because", "guard"));
+        assertTrue(((PolicyRefusal) push("1.3.0", "1.0.0", "Because", "guard")).message().endsWith(": high"));
+
+        projects.classesInUse = Set.of("low");
+        assertEquals("1.3.0", activate("1.3.0", "1.0.0", "Classes", "guard"));
+    }
+
+    @Test
     void saysWhichVersionIsActiveWhenTheComparisonIsOutdated() {
         activate("1.1.0", "1.0.0", "Stricter", "guard");
 
@@ -116,14 +133,30 @@ class ActivatePolicyCommandHandlerTest {
     private Object push(String version, String against, String reason, String actor) {
         return new ActivatePolicyCommandHandler(
                         policies,
-                        user -> switch (user) {
-                            case "guard" -> Set.of("security");
-                            case "owner" -> Set.of("code-owner");
-                            default -> Set.of();
-                        },
+                        approvers(),
+                        projects,
                         clock)
                 .handle(new ActivatePolicyCommand(version, against, reason, actor))
                 .getResponse();
+    }
+
+    /** Here only what the users file says counts, whatever projects assign. */
+    private static Approvers approvers() {
+        return new Approvers() {
+            @Override
+            public Set<String> rolesOf(String user) {
+                return switch (user) {
+                    case "guard" -> Set.of("security");
+                    case "owner" -> Set.of("code-owner");
+                    default -> Set.of();
+                };
+            }
+
+            @Override
+            public Set<String> rolesOf(String user, WorkItemId workItem) {
+                throw new UnsupportedOperationException();
+            }
+        };
     }
 
     private String active() {

@@ -6,6 +6,7 @@ import { Chip, Tier } from '../components/Status';
 import { firstLine } from '../components/text';
 import ui from '../components/ui.module.css';
 import { Untrusted } from '../components/Untrusted';
+import { projectName } from '../components/project';
 import { Elapsed } from '../components/values';
 import { PageHeader } from '../shell/Page';
 
@@ -31,7 +32,7 @@ export function Approvals() {
                       </Link>
                       <br />
                       <span className={ui.muted}>
-                        {gate.repository} · after the stage {gate.stage} · needs {gate.missingRoles.join(' and ')}
+                        {gate.repository} · {projectName(gate.project)} · after the stage {gate.stage} · needs {gate.missingRoles.join(' and ')}
                       </span>
                     </span>
                     <span className={ui.chips}>

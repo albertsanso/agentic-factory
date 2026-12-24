@@ -8,14 +8,16 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * The tier of the change of a work item after one run succeeded, and the roles that the policy requires at it. It does
+ * The tier of the change of a work item after one run succeeded, and the roles that the policy and the project require at it. It does
  * not change afterwards. {@code policyVersion} is null for one from before policies had versions, which requires no role.
+ * {@code riskClass} is that of the project at that time, or null for none.
  */
 public record RiskAssessment(
         RunId runId,
         WorkItemId workItemId,
         Risk risk,
         PolicyVersion policyVersion,
+        String riskClass,
         List<String> requiredRoles,
         Instant assessedAt) {
 

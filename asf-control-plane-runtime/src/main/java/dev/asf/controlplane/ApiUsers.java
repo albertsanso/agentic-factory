@@ -1,12 +1,12 @@
 package dev.asf.controlplane;
 
-import dev.asf.governance.core.domain.port.Approvers;
 import dev.asf.platform.portal.PortalUsers;
 import dev.asf.platform.security.InvalidTokenException;
 import dev.asf.platform.web.Caller;
 import dev.asf.platform.web.TokenAuthenticator;
 import dev.asf.projectworkflow.core.domain.model.Gate;
-import dev.asf.quality.core.domain.port.SecurityApprovers;
+import dev.asf.projectworkflow.core.domain.model.Person;
+import dev.asf.projectworkflow.core.domain.port.People;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -15,6 +15,7 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
@@ -34,7 +35,7 @@ import org.yaml.snakeyaml.error.YAMLException;
  * hashes of their tokens, which is enough for a value of 32 random bytes. No message repeats what the file
  * holds apart from names, in case somebody puts a token into it.
  */
-final class ApiUsers implements TokenAuthenticator, Approvers, SecurityApprovers, PortalUsers {
+final class ApiUsers implements TokenAuthenticator, PortalUsers, People {
 
     /** What API tokens start with, which tells them from the tokens of the services. */
     static final String PREFIX = "asf_";
@@ -60,6 +61,11 @@ final class ApiUsers implements TokenAuthenticator, Approvers, SecurityApprovers
 
         Caller caller() {
             return new Caller(name, "user " + name, List.of(role.authority()));
+        }
+
+        /** Operators and auditors work for the factory as a whole. */
+        Person person() {
+            return new Person(name, role != Role.REQUESTER, role == Role.OPERATOR, approves);
         }
 
         PortalUser inPortal() {
@@ -139,7 +145,17 @@ final class ApiUsers implements TokenAuthenticator, Approvers, SecurityApprovers
     }
 
     @Override
-    public Set<String> rolesOf(String name) {
+    public Optional<Person> find(String name) {
+        return users.stream().filter(user -> user.name().equals(name)).findFirst().map(User::person);
+    }
+
+    @Override
+    public List<Person> all() {
+        return users.stream().sorted(Comparator.comparing(User::name)).map(User::person).toList();
+    }
+
+    /** The approver roles that the file gives to this user, wherever they count. */
+    Set<String> rolesOf(String name) {
         return users.stream()
                 .filter(user -> user.name().equals(name))
                 .findFirst()
@@ -147,13 +163,7 @@ final class ApiUsers implements TokenAuthenticator, Approvers, SecurityApprovers
                 .orElse(Set.of());
     }
 
-    @Override
-    public boolean isSecurityApprover(String name) {
-        return rolesOf(name).contains("security");
-    }
-
-    @Override
-    public String loginOf(String name) {
+    String loginOf(String name) {
         return users.stream()
                 .filter(user -> user.name().equals(name))
                 .findFirst()

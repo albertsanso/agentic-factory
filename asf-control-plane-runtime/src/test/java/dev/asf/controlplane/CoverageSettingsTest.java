@@ -50,10 +50,12 @@ class CoverageSettingsTest {
     void doesNotStartWhenTheNewWorkAsksForCoverageThatARepositoryCannotMeasure() {
         var settings = CoverageSettings.read(environment);
 
-        assertThatThrownBy(() -> settings.requireMeasurable(workflow(80)))
+        assertThatThrownBy(() -> settings.requireMeasurable(workflow(80), ALL))
                 .hasMessageContaining("[bare]")
                 .hasMessageContaining("test");
-        settings.requireMeasurable(workflow(null));
+        settings.requireMeasurable(workflow(null), ALL);
+        // That of a project without the repository.
+        settings.requireMeasurable(workflow(80), List.of("measured"));
     }
 
     @Test
@@ -64,10 +66,12 @@ class CoverageSettingsTest {
                 new Stage("test", "tester", new Rework("implement", 3), null,
                         new Exit(Set.of(QualityCheck.COVERAGE_GAIN), Severity.HIGH, null))));
 
-        assertThatThrownBy(() -> settings.requireMeasurable(gain))
+        assertThatThrownBy(() -> settings.requireMeasurable(gain, ALL))
                 .hasMessageContaining("a gain in coverage")
                 .hasMessageContaining("[bare]");
     }
+
+    private static final List<String> ALL = List.of("measured", "bare");
 
     private static CompiledWorkflow workflow(Integer coverage) {
         return new CompiledWorkflow("simple", "1.2.0", List.of(

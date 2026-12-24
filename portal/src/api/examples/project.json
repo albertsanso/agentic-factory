@@ -1,0 +1,46 @@
+{
+  "key": "payments",
+  "revision": 3,
+  "name": "Payments",
+  "riskClass": "high",
+  "workflow": "simple@2.0.0",
+  "newerWorkflow": "simple@2.1.0",
+  "repositories": [
+    "billing"
+  ],
+  "members": [
+    "ann",
+    "bob",
+    "carol"
+  ],
+  "approvers": {
+    "code-owner": [
+      "bob"
+    ],
+    "security": [
+      "carol"
+    ]
+  },
+  "approvals": {
+    "legal": 3
+  },
+  "required": {
+    "code-owner": 1,
+    "legal": 3,
+    "security": 2
+  },
+  "workItemBudgetUsd": 20,
+  "runBudgetUsd": 4,
+  "lacks": [
+    {
+      "step": "people",
+      "message": "Nobody approves as 'legal', which is required from tier 3 on: name a member who has this role"
+    }
+  ],
+  "warnings": [
+    {
+      "step": "template",
+      "message": "The file of simple@2.0.0 is gone: the project keeps this version, and it can no longer be chosen"
+    }
+  ]
+}

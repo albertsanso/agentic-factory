@@ -7,6 +7,7 @@ import dev.asf.workmanagement.core.application.findworkitems.FindWorkItemsQuery;
 import dev.asf.workmanagement.core.domain.model.WorkItemStatus;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.security.Principal;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.Base64;
@@ -36,13 +37,15 @@ public class WorkItemListController {
     /** Newest first. {@code before} is the {@code next} of the page before; {@code status} can be repeated. */
     @GetMapping("/work-items")
     public PageResponse list(
+            Principal caller,
+            @RequestParam(required = false) String project,
             @RequestParam(required = false) String repository,
             @RequestParam(required = false) String stage,
             @RequestParam(required = false) List<String> status,
             @RequestParam(required = false) String before,
             @RequestParam(defaultValue = "25") String limit) {
         DomainQueryResponse<WorkItemPage> response = queries.push(new FindWorkItemsQuery(
-                blankToNull(repository), blankToNull(stage), statuses(status), start(before), limit(limit)));
+                caller.getName(), blankToNull(project), blankToNull(repository), blankToNull(stage), statuses(status), start(before), limit(limit)));
         return PageResponse.of(response.getResponse());
     }
 
@@ -118,6 +121,7 @@ public class WorkItemListController {
     public record ItemResponse(
             UUID id,
             String repository,
+            String project,
             String title,
             String status,
             String stage,
@@ -132,6 +136,7 @@ public class WorkItemListController {
             return new ItemResponse(
                     workItem.id().value(),
                     workItem.repository(),
+                    workItem.project(),
                     workItem.title(),
                     workItem.status().name(),
                     workItem.stage(),

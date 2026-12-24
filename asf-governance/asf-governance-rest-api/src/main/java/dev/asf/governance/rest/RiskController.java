@@ -35,12 +35,17 @@ public class RiskController {
         return new RiskResponse(
                 assessment.tier().level(),
                 assessment.policyVersion() == null ? null : assessment.policyVersion().toString(),
+                assessment.riskClass(),
                 assessment.risk().reasons().stream().map(Reason::of).toList(),
                 assessment.assessedAt());
     }
 
-    /** {@code policyVersion} is null for an assessment from before policies had versions. */
-    public record RiskResponse(int tier, String policyVersion, List<Reason> reasons, Instant assessedAt) {}
+    /**
+     * {@code policyVersion} is null for an assessment from before policies had versions, and {@code riskClass}, that of
+     * the project, if it had none.
+     */
+    public record RiskResponse(
+            int tier, String policyVersion, String riskClass, List<Reason> reasons, Instant assessedAt) {}
 
     public record Reason(String rule, int tier, List<String> files, String detail) {
 

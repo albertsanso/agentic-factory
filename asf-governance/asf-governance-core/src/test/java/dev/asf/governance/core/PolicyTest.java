@@ -6,10 +6,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.asf.governance.core.domain.model.AssessedFile;
 import dev.asf.governance.core.domain.model.Policy;
+import dev.asf.governance.core.domain.model.PolicyExample;
 import dev.asf.governance.core.domain.model.PolicyVersion;
+import dev.asf.governance.core.domain.model.RiskClass;
 import dev.asf.platform.kernel.RiskTier;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 /** What a policy version may say, and what every one must. */
@@ -54,12 +57,12 @@ class PolicyTest {
 
     @Test
     void theEngineGivesTheRolesOfTheTier() {
-        assertEquals(List.of(), engine.decide(VALID, List.of()).requiredRoles());
-        assertEquals(List.of(), engine.decide(VALID, List.of(file("README.md", 5))).requiredRoles());
-        assertEquals(List.of("code-owner"), engine.decide(VALID, List.of(file("README.md", 501))).requiredRoles());
+        assertEquals(List.of(), engine.decide(VALID, null, List.of()).requiredRoles());
+        assertEquals(List.of(), engine.decide(VALID, null, List.of(file("README.md", 5))).requiredRoles());
+        assertEquals(List.of("code-owner"), engine.decide(VALID, null, List.of(file("README.md", 501))).requiredRoles());
         assertEquals(
                 List.of("code-owner", "security"),
-                engine.decide(VALID, List.of(file("Dockerfile", 1))).requiredRoles());
+                engine.decide(VALID, null, List.of(file("Dockerfile", 1))).requiredRoles());
     }
 
     @Test
@@ -121,6 +124,51 @@ class PolicyTest {
         assertTrue(PolicyExamples.problem(engine, Policies.withExamples(VALID))
                 .orElseThrow()
                 .contains("at least one example"));
+    }
+
+    @Test
+    void aClassAddsRolesOrAsksEarlierAndNeverForLess() {
+        var policy = Policies.withClasses(
+                VALID, riskClass("low"), riskClass("high", "code-owner", 1, "security", 2, "legal", 3));
+
+        assertEquals(List.of("code-owner"), policy.rolesAt(new RiskTier(2), null));
+        assertEquals(List.of("code-owner"), policy.rolesAt(new RiskTier(2), "low"));
+        assertEquals(List.of("code-owner"), policy.rolesAt(new RiskTier(1), "high"));
+        assertEquals(List.of("code-owner", "security"), policy.rolesAt(new RiskTier(2), "high"));
+        assertEquals(List.of("code-owner", "legal", "security"), policy.rolesAt(new RiskTier(3), "high"));
+        // The tier that applies anyway says nothing new, and is no contradiction.
+        assertEquals(1, Policies.withClasses(VALID, riskClass("same", "code-owner", 2)).classes().size());
+
+        var weaker = assertThrows(
+                IllegalArgumentException.class,
+                () -> Policies.withClasses(VALID, riskClass("odd", "code-owner", 3)));
+        assertEquals(
+                "Risk class 'odd' requires 'code-owner' from tier 3 on, but every change needs it from tier 2 on",
+                weaker.getMessage());
+        assertThrows(
+                IllegalArgumentException.class, () -> Policies.withClasses(VALID, riskClass("a"), riskClass("a")));
+        assertThrows(
+                IllegalArgumentException.class, () -> Policies.withClasses(VALID, riskClass("a", "requester", 1)));
+    }
+
+    @Test
+    void anExampleOfAClassIsTestedWithWhatTheClassRequires() {
+        var policy = Policies.withClasses(VALID, riskClass("high", "security", 2));
+        var ofClass = new PolicyExample(
+                "strict", List.of("App.java"), 1, "high", new RiskTier(2), Set.of("code-owner", "security"));
+        assertEquals(Optional.empty(), PolicyExamples.problem(engine, Policies.withExamples(policy, ofClass)));
+
+        var wrong = new PolicyExample("strict", List.of("App.java"), 1, "high", new RiskTier(2), Set.of("code-owner"));
+        assertTrue(PolicyExamples.problem(engine, Policies.withExamples(policy, wrong))
+                .orElseThrow()
+                .contains("example 'strict'"));
+
+        var unknown = assertThrows(IllegalArgumentException.class, () -> Policies.withExamples(VALID, ofClass));
+        assertTrue(unknown.getMessage().contains("Example 'strict' names the risk class 'high'"));
+    }
+
+    private static RiskClass riskClass(String name, Object... rolesAndTiers) {
+        return Policies.riskClass(name, rolesAndTiers);
     }
 
     private static AssessedFile file(String path, int lines) {

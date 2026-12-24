@@ -5,7 +5,7 @@ What other projects may call and consume.
 ## Contents
 
 - `WorkItemApi`: find, enter stage, rework, await approval, request changes, await delivery, complete, block; and for work in review: `inReview`, `revise` (feedback returns to a stage), `blockInReview` (the rounds are used up), `merged`, `closed`
-- `WorkItemView` (with the clarifications of people, answers or requested changes, the count of rework rounds, the workflow version and the requester), `WorkItemStatus`: `RECEIVED`, `IN_PROGRESS`, `BLOCKED`, `PAUSED`, `AWAITING_APPROVAL`, `DELIVERING`, `IN_REVIEW`, `DONE`, `CANCELLED`; its `inReview` flag and the `Kind` of a clarification (`ANSWER`, `REQUESTED_CHANGE`, `REVIEW`, `CHECKS`, `CONFLICT`)
+- `WorkItemView` (with the clarifications of people, answers or requested changes, the count of rework rounds, the workflow version, the project and the requester), `WorkItemStatus`: `RECEIVED`, `IN_PROGRESS`, `BLOCKED`, `PAUSED`, `AWAITING_APPROVAL`, `DELIVERING`, `IN_REVIEW`, `DONE`, `CANCELLED`; its `inReview` flag and the `Kind` of a clarification (`ANSWER`, `REQUESTED_CHANGE`, `REVIEW`, `CHECKS`, `CONFLICT`)
 - `IntentReceived` (with the `requester`, null in events from before it was named), `WorkItemActionTaken` (a person answered, retried, cancelled, paused or resumed, and it took effect; with their name), `StageRequested`, `DeliveryRequested`, `WorkItemCancelled`: domain events
 - `ReviewRequested` (with the requester, null when a retry asks for the import again, the repository and the pull request)
 

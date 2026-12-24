@@ -9,6 +9,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -26,8 +27,19 @@ public class WorkItemListJdbc implements WorkItemList {
 
     @Override
     public List<WorkItemSummary> find(
-            String repository, String stage, Set<WorkItemStatus> statuses, PageStart before, int limit) {
+            Optional<Set<String>> projects,
+            String repository,
+            String stage,
+            Set<WorkItemStatus> statuses,
+            PageStart before,
+            int limit) {
+        if (projects.filter(Set::isEmpty).isPresent()) {
+            return List.of();
+        }
         var conditions = new ArrayList<String>();
+        if (projects.isPresent()) {
+            conditions.add("w.project in (:projects)");
+        }
         if (repository != null) {
             conditions.add("w.repository = :repository");
         }
@@ -41,7 +53,7 @@ public class WorkItemListJdbc implements WorkItemList {
             conditions.add("(i.received_at, w.id) < (:receivedAt, :id)");
         }
         var statement = jdbc.sql("""
-                        select w.id, w.repository, split_part(ltrim(w.description, E' \\t\\r\\n'), E'\\n', 1) as title,
+                        select w.id, w.repository, w.project, split_part(ltrim(w.description, E' \\t\\r\\n'), E'\\n', 1) as title,
                                w.status, w.stage, w.blocked_reason, i.requester, i.received_at
                         from work_management.work_item w
                         join work_management.intent i on i.id = w.intent_id
@@ -50,6 +62,9 @@ public class WorkItemListJdbc implements WorkItemList {
                         limit :limit""".formatted(
                         conditions.isEmpty() ? "" : "where " + String.join(" and ", conditions)))
                 .param("limit", limit);
+        if (projects.isPresent()) {
+            statement = statement.param("projects", projects.get());
+        }
         if (repository != null) {
             statement = statement.param("repository", repository);
         }
@@ -68,6 +83,7 @@ public class WorkItemListJdbc implements WorkItemList {
                 .query((row, _) -> new WorkItemSummary(
                         new WorkItemId(row.getObject("id", UUID.class)),
                         row.getString("repository"),
+                        row.getString("project"),
                         row.getString("title").strip(),
                         WorkItemStatus.valueOf(row.getString("status")),
                         row.getString("stage"),
