@@ -43,7 +43,7 @@ Spring Boot process, port 8080: all authoritative state and the orchestrator.
 - An operation that a requester may call is below `/work-items/{id}` or `/gates/{id}`, or `SeparationTest` names it with the reason why it reveals nothing of another project.
 - A new endpoint needs a rule in `SecurityConfiguration` and in the table of `FirstSliceTest`; without one it answers 403.
 - A handler that is missing in `BusConfiguration` shows up as a `NullPointerException` when its message is pushed.
-- With `github` on a repository and no valid `ASF_GITHUB_APP_ID` and `ASF_GITHUB_APP_KEY_FILE`, it does not start; the message names the repository and the setting. The key file is read only here.
+- With `github` on a repository and no valid `ASF_GITHUB_APP_ID` and `ASF_GITHUB_APP_KEY_FILE`, it does not start; the message names the repository and the setting. Nor does it start with `github` and without Git (`GitWorkspace.requireGit`), as each push would be retried like a failure that passes. The key file is read only here.
 - A `DeliveryRequestedEvent` is handled by a subscription that pushes `DeliverChangeCommand` and throws on failure, so that the outbox repeats it.
 - `ASF_GITHUB_POLL_INTERVAL` under 30 seconds (1 second if `ASF_GITHUB_API_URL` is on this machine, as in the end-to-end tests), and a `checks` that is not a list of names, stop the start and name the setting. `ASF_FEEDBACK_MAX_CHARS` limits one round of feedback.
 - `ASF_PORTAL_DIR` without `index.html` and an `ASF_PORTAL_SESSION` under a second stop the start. `ASF_PUBLIC_URL` decides whether the cookie is `Secure`, and with a portal the link in pull requests leads to it.

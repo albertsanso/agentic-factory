@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.asf.changedelivery.core.DeliveryTarget;
+import dev.asf.changedelivery.github.GitWorkspace;
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -15,6 +17,17 @@ import org.springframework.boot.env.YamlPropertySourceLoader;
 
 /** What {@code config/repositories.yaml} says about the checks that count, as the control plane reads it. */
 class DeliveryTargetsTest {
+
+    @Test
+    void onlyARepositoryWithGithubNeedsGit() {
+        var withoutGit = new GitWorkspace(
+                "/nowhere/git", "https://github.com", "a", "a@example.org", Duration.ofMinutes(1), 1);
+
+        DeliveryConfiguration.requireGit(List.of(), withoutGit);
+        assertThatThrownBy(() -> DeliveryConfiguration.requireGit(List.of("api"), withoutGit))
+                .hasMessageContaining("Repository 'api' has github")
+                .hasMessageContaining("cannot run Git");
+    }
 
     private static DeliveryTarget target(Map<String, Object> properties) {
         var environment = new StandardEnvironment();

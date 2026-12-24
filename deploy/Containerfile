@@ -59,7 +59,8 @@ RUN npm run build
 
 FROM jre AS process
 
-# Packages that only some processes need: the execution process needs Git, tar and the container command line.
+# Packages that only some processes need: the control plane needs Git, and the execution process
+# Git, tar and the container command line.
 ARG EXTRA_PACKAGES=""
 RUN if [ -n "$EXTRA_PACKAGES" ]; then \
         apt-get update \
