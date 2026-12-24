@@ -153,7 +153,8 @@ public class IterationReports {
     private IterationReport.Review review(
             Iteration iteration, List<RequirementWork> work, BigDecimal estimatedHours) {
         int decisions = 0;
-        long waited = 0;
+        // In whole minutes only at the end, or many short waits would count as none.
+        var waited = Duration.ZERO;
         for (var item : work) {
             for (var gate : gates.find(item.id()).map(GateRecord::gates).orElse(List.of())) {
                 var during = gate.decisions().stream()
@@ -161,13 +162,14 @@ public class IterationReports {
                         .filter(at -> !at.isBefore(iteration.startedAt()))
                         .toList();
                 decisions += during.size();
-                waited += during.stream()
+                waited = during.stream()
                         .max(Comparator.naturalOrder())
-                        .map(last -> Duration.between(gate.openedAt(), last).toMinutes())
-                        .orElse(0L);
+                        .map(last -> Duration.between(gate.openedAt(), last))
+                        .map(waited::plus)
+                        .orElse(waited);
             }
         }
-        return new IterationReport.Review(estimatedHours, decisions, waited);
+        return new IterationReport.Review(estimatedHours, decisions, waited.toMinutes());
     }
 
     private List<IterationReport.Unplanned> unplanned(Iteration iteration) {

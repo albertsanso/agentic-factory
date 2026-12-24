@@ -150,6 +150,18 @@ class IterationReportsTest {
     }
 
     @Test
+    void addsUpShortWaitsBeforeItRoundsThem() {
+        requirement(1, "AC-1");
+        run(1);
+        gates.put(shop.workOf(1, "S1").id(), new GateRecord(null, List.of(
+                gate(start.plusSeconds(60), start.plusSeconds(60 + 50)),
+                gate(start.plusSeconds(600), start.plusSeconds(600 + 40)),
+                gate(start.plusSeconds(900), start.plusSeconds(900 + 45)))));
+
+        assertEquals(2, report().review().waitedMinutes());
+    }
+
+    @Test
     void listsWorkOutsideTheScopeThatArrivedDuringTheIteration() {
         requirement(1, "AC-1");
         intent("Before", start.minusSeconds(1), null);
