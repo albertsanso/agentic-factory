@@ -50,7 +50,7 @@ The system SHALL state for each figure how many work items it counts, and SHALL 
 
 ### Requirement: Acceptance without changes is defined
 
-The system SHALL count a pull request as accepted without changes only if it was merged and no person requested a change at a gate about the change, requested changes on the pull request, or committed to its branch. Failed checks, conflicts and merges of the base branch SHALL NOT count against it.
+The system SHALL count a pull request as accepted without changes only if it was merged and no person requested a change at a gate about the change, requested changes on the pull request, or committed to its branch. A merge commit in which a person altered the delivered change SHALL count as such a commit. Failed checks, conflicts and merges that only bring in the base branch SHALL NOT count against it.
 
 #### Scenario: Fixed right before the merge
 
@@ -61,6 +61,11 @@ The system SHALL count a pull request as accepted without changes only if it was
 
 - **WHEN** a person only merges the base branch into the branch and then merges the pull request
 - **THEN** it counts as accepted without changes
+
+#### Scenario: Changed while resolving a conflict
+
+- **WHEN** a person rewrites the delivered code in the merge commit that resolves a conflict, and then merges the pull request
+- **THEN** it does not count as accepted without changes, and the reason is that people committed to the branch
 
 #### Scenario: Specification returned
 
