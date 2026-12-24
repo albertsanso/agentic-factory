@@ -18,8 +18,7 @@ Phases are those of the [technical overview](../docs/requirements/initial/techni
 
 | Change | Unblocks | Waits for |
 | --- | --- | --- |
-| [run-tasks-in-parallel](changes/run-tasks-in-parallel/proposal.md) | 4 | nothing |
-| [plan-iterations](changes/plan-iterations/proposal.md) | 2 | `run-tasks-in-parallel` |
+| [plan-iterations](changes/plan-iterations/proposal.md) | 2 | nothing |
 | [add-chat-notifications](changes/add-chat-notifications/proposal.md) | 1 | nothing |
 | [release-agents-gradually](changes/release-agents-gradually/proposal.md) | 1 | nothing |
 | [add-agent-console](changes/add-agent-console/proposal.md) | 0 | `release-agents-gradually` |
@@ -36,5 +35,5 @@ Phases are those of the [technical overview](../docs/requirements/initial/techni
 | Change | Unblocks | Waits for |
 | --- | --- | --- |
 | [merge-low-risk-changes](changes/merge-low-risk-changes/proposal.md) | 0 | nothing |
-| [modernise-legacy-code](changes/modernise-legacy-code/proposal.md) | 0 | `run-tasks-in-parallel` |
+| [modernise-legacy-code](changes/modernise-legacy-code/proposal.md) | 0 | nothing |
 | [respond-to-incidents](changes/respond-to-incidents/proposal.md) | 0 | `connect-external-mcp-tools`, `add-chat-notifications` |
