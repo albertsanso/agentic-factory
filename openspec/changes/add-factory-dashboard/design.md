@@ -81,7 +81,7 @@ The candidates are the work items that ended in the period, in the chosen projec
 - Lead time is a median, as one work item that waited over a holiday would move an average by days. For an even number it is the mean of the two in the middle.
 - Cost is an average, so that times the count it gives what was spent. It covers all runs of the work item, those of rework included.
 - Closed pull requests count in the share. Without them, ten closed ones and a clean merge would be 100 %.
-- *Accepted without changes* is `false` with reasons `CLOSED`, `GATE`, `REVIEW` and `COMMITS`, `true`, or unknown. One reason is enough for `false`, also if another is unknown.
+- *Accepted without changes* is `false` with reasons `CLOSED`, `GATE`, `REVIEW` and `COMMITS`, `true`, or unknown. One reason is enough for `false`, also if another is unknown. The owner confirmed two consequences on Dec 24, 2026: a request for changes after the merge does not count, and neither does rework of the factory that no person asked for.
 
 The change to the period before is better or worse by the direction of the figure: less time, a higher share, less cost. Equal values are neither. If either side has no data, or either cost is a lower bound, there is no verdict, and the answer says why.
 
