@@ -158,12 +158,12 @@ class PublishAgentVersionsCommandHandlerTest {
     @Test
     void refusesATypeThatIsNotPublishedAndPublishesNothing() {
         var settings = new LinkedHashMap<>(SETTINGS);
-        settings.put("produces", Map.of("type", "plan", "version", "1.0.0"));
+        settings.put("produces", Map.of("type", "sketch", "version", "1.0.0"));
 
         var response = publish(agent("tester", "1.0.0", SETTINGS), agent("coder", "1.1.0", settings));
 
         assertFalse(response.isSuccess());
-        assertTrue(String.valueOf(response.getResponse()).contains("coder@1.1.0 produces plan@1.0.0"));
+        assertTrue(String.valueOf(response.getResponse()).contains("coder@1.1.0 produces sketch@1.0.0"));
         assertTrue(published.isEmpty());
     }
 

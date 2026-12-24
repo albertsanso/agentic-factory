@@ -34,6 +34,9 @@ The agent registry, and the `Run`, `ModelCall` and `ToolCall` aggregates with th
 - `FindImportedChangesQuery`: the change that delivery imported last
 - `ReportDetails` and `FindAgentReportsQuery`: the latest reports with findings, suggested tests and verdicts on earlier findings
 
+- `TaskMerge` (aggregate; `TaskMergeStatus`): brings the change of one run of a task into that of the work item, with attempts like a run; `TaskMergedEvent`, `TaskMergeConflictEvent`, `TaskMergeFailedEvent`; port `TaskMergeRepository`; `RequestMergeCommand`, `MergeNextTaskCommand` (pushed by `MergeSweep` of the control plane), `FindStartingMergeQuery` (`StartingMerge`); `TaskChanges` finds the sides of a merge
+- `RunStart`: the pinned state of a run of a task (commit, change set, hash, and the merge whose conflict it resolves); `RunTask.planTask` and `artifactStage()`
+- `PlanDetails`, `PlanRules` (what the schema of a plan cannot say) and `FindPlanQuery`; `ConflictMarkers` finds markers in the lines that a patch adds
 - `Specifications`, `SpecificationDetails`, `CriteriaCoverage` and `FindSpecificationsQuery`: the versions of a specification, and which tests cover each criterion according to the Tester
 
 ## Rules
@@ -46,6 +49,14 @@ The agent registry, and the `Run`, `ModelCall` and `ToolCall` aggregates with th
 - `ArtifactContents.reportText` adds the `findings` of a `report@2.0.0` as text after its `output`, so later runs, gates and pull requests get them with the report; the text of a defects outcome is made the same way. A finding with a line below 0 or without a problem fails the run.
 - A `specification` is no report: `ArtifactNames.HISTORY` leaves it out, so no later run finds it among the claims of agents. What its schema cannot say (a summary, at least one criterion, texts, unique IDs) is checked in `ArtifactContents.specificationProblem`; a run that breaks it, or that reports defects in place of a specification, fails and stores nothing.
 - The coverage of a version comes from the latest report after it and before the next one, by a `report@4.0.0` or by a role of which some version reports on criteria. It is null before that. Unknown IDs count for nothing, a claim without a test is not covered, and of two claims the worse counts. It is a claim of an agent and holds nothing.
+- A plan is checked against the approved specification when its run ends (`PlanRules`): 1 to 12 tasks, short unique IDs, known dependencies, no circle, every criterion served. It is stored with the base commit of its sandbox, so a run that opened none is refused; its changes are discarded. `AgentCatalogue` requires `changes: discard` and a context pack of every version that produces a plan.
+- `RequestRunCommandHandler` pins a run of a task when it is stored: to the newest change set or, before the first merge, the commit of the plan; for a conflict, to the change that the task conflicted with. Every attempt uses it. Runs without a task start from the newest change set, as ever.
+- `MergeNextTaskCommandHandler`: if nothing was merged since the task started, its change becomes that of the work item, without a sandbox. Otherwise Git merges in a fresh sandbox. The result is stored in the transaction that ends the merge, so a withdrawn or replaced attempt stores nothing. A rejection fails the merge at once; other trouble is tried again up to `asf.task-merges.max-attempts`.
+- The sandbox of a merge has the ID of the merge in place of a run. Every attempt that ends records `AttemptEndedEvent`, so its removal follows the same rules.
+- A change set that a merge wrote names the run of the task and attempt 0; those of runs count from 1.
+- A run that resolves a conflict fails if it leaves markers in a file that was in conflict, or never opened its sandbox: taken for a run without changes, it would lose the task.
+- `ClaimRunCommandHandler` gives a run of a task no report of another task. Later stages and gates get the latest report of each task.
+- `CancelRunsCommand` withdraws the pending merges too.
 - A version that names no `produces` produces `report@1.0.0`; `PublishAgentVersionsCommandHandler` refuses a version whose type is not published.
 - A new handler must be registered in `BusConfiguration` (`asf-control-plane-runtime`).
 - An agent version may set `context.tokens` (1,000 to 50,000), the limit of the context pack of its runs; without it `contextTokens` is 0 and they get none.
@@ -79,4 +90,4 @@ The agent registry, and the `Run`, `ModelCall` and `ToolCall` aggregates with th
 
 ## Tests
 
-`./mvnw test -pl asf-agent-execution/asf-agent-execution-core -am` (`RunTest`, `SandboxCleanerTest`, `RemoveSandboxesCommandHandlerTest`, `FinishRunCommandHandlerTest`, `CancelRunsCommandHandlerTest`, `RecordModelCallCommandHandlerTest`, `AdmitToolCallCommandHandlerTest`, which also covers finishing, `SweepToolCallsCommandHandlerTest`, `PublishAgentVersionsCommandHandlerTest`, `RequestRunCommandHandlerTest`, `FindTokenGrantQueryHandlerTest`, `FindStartingChangeQueryHandlerTest`, `ImportChangeCommandHandlerTest`, `SpecificationsTest`, `ArtifactContentsTest`).
+`./mvnw test -pl asf-agent-execution/asf-agent-execution-core -am` (`RunTest`, `SandboxCleanerTest`, `RemoveSandboxesCommandHandlerTest`, `FinishRunCommandHandlerTest`, `CancelRunsCommandHandlerTest`, `RecordModelCallCommandHandlerTest`, `AdmitToolCallCommandHandlerTest`, which also covers finishing, `SweepToolCallsCommandHandlerTest`, `PublishAgentVersionsCommandHandlerTest`, `RequestRunCommandHandlerTest`, `FindTokenGrantQueryHandlerTest`, `FindStartingChangeQueryHandlerTest`, `ImportChangeCommandHandlerTest`, `SpecificationsTest`, `ArtifactContentsTest`, `StageReportsTest`, `MergeNextTaskCommandHandlerTest`).

@@ -8,6 +8,7 @@ import org.albertsanso.commons.event.DomainEvent;
 /** The run ended without success. Other contexts see it as {@code RunFailed}. */
 public class RunFailedEvent extends DomainEvent {
 
+    private final String task;
     private final RunId runId;
     private final WorkItemId workItemId;
     private final String stage;
@@ -15,8 +16,9 @@ public class RunFailedEvent extends DomainEvent {
     private final String agentRole;
     private final int attempts;
 
-    private RunFailedEvent(RunId runId, WorkItemId workItemId, String stage, String reason, String agentRole, int attempts) {
+    private RunFailedEvent(RunId runId, WorkItemId workItemId, String stage, String reason, String agentRole, int attempts, String task) {
         super(ZonedDateTime.now(), runId.toString());
+        this.task = task;
         this.agentRole = agentRole;
         this.attempts = attempts;
         this.runId = runId;
@@ -26,8 +28,8 @@ public class RunFailedEvent extends DomainEvent {
     }
 
     public static RunFailedEvent of(
-            RunId runId, WorkItemId workItemId, String stage, String reason, String agentRole, int attempts) {
-        return new RunFailedEvent(runId, workItemId, stage, reason, agentRole, attempts);
+            RunId runId, WorkItemId workItemId, String stage, String reason, String agentRole, int attempts, String task) {
+        return new RunFailedEvent(runId, workItemId, stage, reason, agentRole, attempts, task);
     }
 
     public RunId runId() {
@@ -53,5 +55,10 @@ public class RunFailedEvent extends DomainEvent {
     /** How often the run was claimed. */
     public int attempts() {
         return attempts;
+    }
+
+    /** The ID of the task of a plan that the run worked on, or null. */
+    public String task() {
+        return task;
     }
 }

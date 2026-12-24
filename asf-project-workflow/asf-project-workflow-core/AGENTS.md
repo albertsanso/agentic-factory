@@ -4,8 +4,8 @@ Workflow definitions: what makes one valid, and which versions are published. Pr
 
 ## Contents
 
-- Package `domain.model`: `WorkflowDefinition`, `Stage`, `Rework`, `Gate`, `Exit`, `WorkKind` (the kinds of work, each with its setting and the result it needs) (values); `Exit` is validated: known checks and severity, a percentage, and a rework stage
-- `WorkflowCatalogue`: checks what the files declare (`DeclaredWorkflow`) against the known roles (`AgentRoles`: all, those that keep changes, those that write a specification, and those of which only some versions do), and picks the current version; `InvalidWorkflowException` names file and stage
+- Package `domain.model`: `WorkflowDefinition`, `Stage`, `Rework`, `Gate`, `Exit`, `Tasks` (how many tasks of a plan run at a time), `WorkKind` (the kinds of work, each with its setting and the result it needs) (values); `Exit` is validated: known checks and severity, a percentage, and a rework stage
+- `WorkflowCatalogue`: checks what the files declare (`DeclaredWorkflow`) against the known roles (`AgentRoles`: all, those that keep changes, those that write a specification, those that write a plan, and those of which only some versions do either), and picks the current version; `InvalidWorkflowException` names file and stage
 - `PublishWorkflowsCommand`, `FindCurrentWorkflowQuery`, `FindWorkflowQuery` and their handlers, each pair in its own `application.<use case>` package
 - `WorkflowDefinitionRepository`: outbound port, in package `domain.port`
 - `WorkflowDescription`: what a file says to people about its version. The catalogue holds it, and it is never published
@@ -36,6 +36,7 @@ Projects:
 - A definition has a `result` (`change`, the default, or `review`). A review has no `rework`, `exit` or `gate`, and no agent that keeps its changes. The catalogue picks the current workflow of each `WorkKind` (only that of intents must have a file) and refuses one with the wrong result. That of requests for tests must require the check `test-only` in a stage and have no agent that keeps its changes after it.
 
 - `Gate.REQUESTER` is a built-in approver: only of the first stage, alone and from tier 0 (`WorkflowDefinition`), and only if every version of the agent of that stage writes a specification and has its changes discarded (`WorkflowCatalogue`). A stage with such an agent needs exactly this gate.
+- A stage with `tasks` needs a plan from the stage right before it and a stage after it, and nothing from it on, `feedback-to` included, returns to the plan or before it: `WorkflowDefinition` checks what a definition alone shows, `WorkflowCatalogue.plan` what depends on the agents. A planning stage has no `gate` and no `exit`.
 - `feedbackTo` names a stage of a definition that results in a change. It is null, not the first stage, where a file names none, so that definitions from before stay equal to their files.
 
 ## Dependencies

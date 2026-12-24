@@ -1,5 +1,8 @@
 package dev.asf.agentexecution.core;
 
+import dev.asf.agentexecution.core.domain.model.RunStart;
+import dev.asf.agentexecution.core.domain.model.RunTask;
+import dev.asf.platform.kernel.Patch;
 import dev.asf.agentexecution.core.domain.model.ChangeRef;
 import dev.asf.agentexecution.core.domain.model.RunChanges;
 import dev.asf.agentexecution.core.domain.model.StageReport;
@@ -21,6 +24,11 @@ public class StageReports {
 
     public static final String BASE_COMMIT = "baseCommit";
     public static final String THREE_WAY = "threeWay";
+
+    /** The attempt of a change set that a merge wrote; those of runs count from 1. */
+    static final int MERGE_ATTEMPT = 0;
+
+    private static final String EMPTY_SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 
     private final ArtifactStore artifacts;
 
@@ -51,6 +59,68 @@ public class StageReports {
         return report(artifacts.all(workItemId, ArtifactNames.HISTORY));
     }
 
+    /**
+     * As {@link #history(WorkItemId)}, for a run of {@code task}: without the reports of other tasks, which may speak of
+     * code that is not in its sandbox.
+     */
+    public List<StageReport> history(RunTask task) {
+        return task.planTask() == null
+                ? history(task.workItemId())
+                : report(artifacts.all(task.workItemId(), ArtifactNames.HISTORY).stream()
+                        .filter(artifact -> !artifact.record().stage().contains("/")
+                                || artifact.record().stage().equals(task.artifactStage()))
+                        .toList());
+    }
+
+    /** The latest plan of the work item. */
+    public Optional<PlanDetails> plan(WorkItemId workItemId) {
+        return artifacts.latest(workItemId, ArtifactNames.PLAN)
+                .map(artifact -> new PlanDetails(
+                        artifact.record().runId(),
+                        artifact.record().attributes().get(BASE_COMMIT),
+                        ArtifactContents.plan(artifact.content())));
+    }
+
+    /**
+     * The state that a run of a task starts from if it starts now: the newest change set, or the commit that was planned
+     * on. The content of a change set is not read.
+     */
+    public RunStart startOfTask(WorkItemId workItemId) {
+        return newest(workItemId).orElseGet(() -> artifacts
+                .latestRecord(workItemId, ArtifactNames.PLAN)
+                .map(plan -> new RunStart(plan.attributes().get(BASE_COMMIT), null, null, null))
+                .orElseThrow(() -> new IllegalStateException("Work item " + workItemId.value() + " has no plan")));
+    }
+
+    /** The newest change set as a starting point. */
+    public Optional<RunStart> newest(WorkItemId workItemId) {
+        return artifacts.latestRecord(workItemId, ArtifactNames.CHANGE_SET)
+                .map(record -> new RunStart(
+                        record.attributes().get(BASE_COMMIT), record.id(), record.sha256(), null));
+    }
+
+    /** The changes that {@code start} names; none but the commit if it names no change set. */
+    public RunChanges changes(RunStart start) {
+        if (start.changeSet() == null) {
+            return new RunChanges(start.baseCommit(), Patch.of(new byte[0]));
+        }
+        return artifacts.find(start.changeSet())
+                .map(ArtifactContents::changeSet)
+                .orElseThrow(() -> new IllegalStateException("There is no change set " + start.changeSet()));
+    }
+
+    /** Names what a run starts from, without its content: its pinned start, or the newest change set. */
+    public Optional<ChangeRef> startRef(RunTask task) {
+        var start = task.start();
+        return start == null
+                ? changeRef(task.workItemId())
+                : Optional.of(new ChangeRef(
+                        start.baseCommit(),
+                        start.sha256() == null ? EMPTY_SHA256 : start.sha256(),
+                        false,
+                        start.merge() != null));
+    }
+
     private static List<StageReport> report(List<StoredArtifact> artifacts) {
         return artifacts.stream()
                 .map(artifact -> new StageReport(
@@ -75,11 +145,21 @@ public class StageReports {
                 .map(ArtifactContents::changeSet);
     }
 
-    /** The change set of the latest run of {@code stage} other than {@code current}. */
+    /**
+     * The change set of the latest run of {@code stage} other than {@code current}. If {@code current} is no run but the
+     * tasks of the stage, whose merges wrote the latest one, there was no round before it.
+     */
     public Optional<RunChanges> previousChanges(WorkItemId workItemId, String stage, RunId current) {
-        return artifacts.all(workItemId, List.of(ArtifactNames.CHANGE_SET)).stream()
-                .filter(artifact -> artifact.record().stage().equals(stage)
-                        && !current.equals(artifact.record().runId()))
+        var ofStage = artifacts.all(workItemId, List.of(ArtifactNames.CHANGE_SET)).stream()
+                .filter(artifact -> artifact.record().stage().equals(stage))
+                .toList();
+        if (!ofStage.isEmpty()
+                && ofStage.getLast().record().attempt() == MERGE_ATTEMPT
+                && ofStage.getLast().record().runId() != null) {
+            return Optional.empty();
+        }
+        return ofStage.stream()
+                .filter(artifact -> !current.equals(artifact.record().runId()))
                 .reduce((_, later) -> later)
                 .map(ArtifactContents::changeSet);
     }

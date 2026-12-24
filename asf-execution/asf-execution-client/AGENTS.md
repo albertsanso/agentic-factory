@@ -9,6 +9,7 @@ HTTP implementation of `SandboxApi`, used by the control plane and the tool gate
 ## Rules
 
 - Transport only. Turns the status codes back into `SandboxException` reasons.
+- A merge has a path of its own (`/merge`), so that an execution process that does not know it refuses the request and never starts a sandbox without it.
 - A patch is a raw body. Whether there is one is told by the status and `X-Base-Commit`, never by an empty body. Requests for bytes also accept `application/problem+json`, so that the reason of a refusal arrives.
 
 ## Dependencies

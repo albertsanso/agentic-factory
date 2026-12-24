@@ -20,17 +20,20 @@
     {
       "stage": "implement",
       "state": "DONE",
-      "approvers": []
+      "approvers": [],
+      "runsTasks": false
     },
     {
       "stage": "test",
       "state": "CURRENT",
-      "approvers": []
+      "approvers": [],
+      "runsTasks": false
     },
     {
       "stage": "review",
       "state": "UPCOMING",
-      "approvers": []
+      "approvers": [],
+      "runsTasks": false
     },
     {
       "stage": "security",
@@ -44,7 +47,8 @@
           "role": "security",
           "fromTier": 3
         }
-      ]
+      ],
+      "runsTasks": false
     }
   ]
 }

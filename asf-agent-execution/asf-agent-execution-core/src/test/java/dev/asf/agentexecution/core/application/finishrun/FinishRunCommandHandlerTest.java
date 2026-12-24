@@ -7,7 +7,11 @@ import dev.asf.agentexecution.core.domain.model.FailureCause;
 import dev.asf.knowledge.api.NewArtifact;
 import dev.asf.agentexecution.core.FakeAgents;
 import dev.asf.agentexecution.core.FakeArtifacts;
+import dev.asf.agentexecution.core.FakeMerges;
 import dev.asf.agentexecution.core.FakeToolCalls;
+import dev.asf.agentexecution.core.Specifications;
+import dev.asf.agentexecution.core.domain.model.RunStart;
+import dev.asf.agentexecution.core.domain.model.TaskMerge;
 import dev.asf.agentexecution.core.RunArtifacts;
 import dev.asf.agentexecution.core.SandboxCleaner;
 import dev.asf.agentexecution.core.domain.model.RiskClaim;
@@ -53,13 +57,16 @@ class FinishRunCommandHandlerTest {
     private final dev.asf.agentexecution.core.FakeEgressRequests egressRequests =
             new dev.asf.agentexecution.core.FakeEgressRequests();
     private final FakeAgents agents = new FakeAgents();
+    private final FakeMerges merges = new FakeMerges();
     private final FinishRunCommandHandler handler = new FinishRunCommandHandler(
             repository,
             toolCalls,
             sandboxes,
             new SandboxCleaner(sandboxes, dev.asf.agentexecution.core.domain.port.SandboxRemovalRepository.NONE, egressRequests),
             agents,
-            new RunArtifacts(artifacts));
+            new RunArtifacts(artifacts),
+            new Specifications(artifacts, agents),
+            merges);
 
     @Test
     void storesTheRequestsOfTheProxyBeforeCollectingTheChangesAndSurvivesAFailedRead() {
@@ -241,6 +248,170 @@ class FinishRunCommandHandlerTest {
         assertEquals(
                 new RunOutcome.Failed("An agent that writes a specification cannot report defects", FailureCause.AGENT),
                 repository.run.result());
+        assertTrue(artifacts.stored.isEmpty());
+    }
+
+    private static final WorkItemId ITEM = new WorkItemId(new UUID(0, 2));
+
+    private static String task(String id, String dependsOn, String criteria) {
+        return """
+                {"id":"%s","title":"t","description":"d","dependsOn":[%s],"criteria":[%s],"areas":["src"]}"""
+                .formatted(id, dependsOn, criteria);
+    }
+
+    private static String plan(String... tasks) {
+        return "{\"summary\":\"s\",\"tasks\":[" + String.join(",", tasks) + "]}";
+    }
+
+    private void planning() {
+        agents.produces = new dev.asf.agentexecution.core.domain.model.ProducedType("plan", "1.0.0");
+        agents.changes = ChangePolicy.DISCARD;
+        sandboxes.changes = Optional.of(new ChangeSet("abc", Patch.of("what the planner wrote".getBytes())));
+        artifacts.store(new NewArtifact(
+                new UUID(0, 8), ITEM, "specify", "specification", "1.0.0", null, 1, java.util.Map.of(),
+                SPECIFICATION.getBytes()));
+    }
+
+    private RunOutcome finish(String report) {
+        repository.reopen();
+        handler.handle(new FinishRunCommand(RUN, 1, new RunOutcome.Succeeded("s", report, null, report)));
+        return repository.run.result();
+    }
+
+    private List<String> storedTypes() {
+        return artifacts.stored.values().stream().map(NewArtifact::type).toList();
+    }
+
+    @Test
+    void storesAPlanWithTheCommitThatItWasMadeOnAndNothingThatThePlannerWrote() {
+        planning();
+        var plan = plan(task("T1", "", "\"AC-1\""), task("T2", "\"T1\"", "\"AC-2\""));
+
+        finish(plan);
+        var outcome = finish(plan);
+
+        assertEquals(RunStatus.SUCCEEDED, repository.run.status(), outcome.toString());
+        assertEquals(List.of("specification", "plan"), storedTypes());
+        var details = new dev.asf.agentexecution.core.StageReports(artifacts).plan(ITEM).orElseThrow();
+        assertEquals("abc", details.baseCommit());
+        assertEquals(RUN, details.runId());
+        assertEquals(List.of("T1"), details.content().tasks().getLast().dependsOn());
+    }
+
+    @Test
+    void failsARunWhosePlanCannotBeCarriedOutNamesTheReasonAndStoresNothing() {
+        planning();
+        var all = "\"AC-1\",\"AC-2\"";
+        var thirteen = java.util.stream.IntStream.rangeClosed(1, 13)
+                .mapToObj(i -> task("T" + i, "", all))
+                .toArray(String[]::new);
+        var wrong = java.util.Map.of(
+                plan(), "has no tasks",
+                plan(thirteen), "has 13 tasks",
+                plan(task("T1", "", all), task("T1", "", all)), "two tasks with the ID T1",
+                plan(task("T1", "\"T7\"", all)), "T1 of the plan depends on T7",
+                plan(task("T0", "", all), task("T1", "\"T2\"", all), task("T2", "\"T1\"", all)), "circle, so none of them can start: T1, T2",
+                plan(task("T1", "\"T1\"", all)), "circle, so none of them can start: T1",
+                plan(task("T1", "", "\"AC-1\"")), "acceptance criterion AC-2",
+                plan(task("a/b", "", all)), "'a/b'",
+                plan(task("T1", "", all).replace("\"t\"", "\" \"")), "T1 of the plan has no title");
+        wrong.forEach((report, reason) -> {
+            var failed = (RunOutcome.Failed) finish(report);
+
+            assertTrue(failed.reason().contains(reason), failed.reason());
+            assertEquals(FailureCause.AGENT, failed.cause());
+            assertEquals(List.of("specification"), storedTypes());
+        });
+    }
+
+    @Test
+    void takesNoPlanFromARunThatNeverOpenedItsSandboxOrThatReportsDefects() {
+        planning();
+        var plan = plan(task("T1", "", "\"AC-1\",\"AC-2\""));
+        repository.run = Run.createExisting(
+                RUN, repository.run.task(), new AgentVersionNumber(1, 0, 0), RunStatus.RUNNING, 1, Instant.MAX, "hash",
+                false, null);
+        handler.handle(new FinishRunCommand(RUN, 1, new RunOutcome.Succeeded("s", plan, null, plan)));
+        assertTrue(((RunOutcome.Failed) repository.run.result()).reason().contains("without looking at the repository"));
+
+        repository.reopen();
+        handler.handle(new FinishRunCommand(RUN, 1, new RunOutcome.DefectsFound("s", plan, null, plan)));
+        assertTrue(((RunOutcome.Failed) repository.run.result()).reason().contains("cannot report defects"));
+        assertEquals(List.of("specification"), storedTypes());
+    }
+
+    @Test
+    void storesTheChangeAndTheReportOfATaskApartFromThoseOfTheWorkItem() {
+        repository.run = ofTask(new RunStart("abc", null, null, null));
+        sandboxes.changes = Optional.of(new ChangeSet("abc", Patch.of("diff".getBytes())));
+
+        handler.handle(new FinishRunCommand(RUN, 1, SUCCESS));
+
+        assertEquals(List.of("report", "task-change-set"), storedTypes());
+        assertEquals(
+                java.util.Set.of("implement/T1"),
+                artifacts.stored.values().stream().map(NewArtifact::stage).collect(java.util.stream.Collectors.toSet()));
+        assertTrue(new dev.asf.agentexecution.core.StageReports(artifacts).changes(ITEM).isEmpty());
+    }
+
+    private static Run ofTask(RunStart start) {
+        return Run.createExisting(
+                RUN,
+                new RunTask(ITEM, "implement", "coder", "demo", "Do it", "T1", start),
+                new AgentVersionNumber(1, 0, 0), RunStatus.RUNNING, 1, Instant.MAX, "hash", true, null);
+    }
+
+    private static Patch adding(String path, String line) {
+        return Patch.of("""
+                diff --git a/%1$s b/%1$s
+                new file mode 100644
+                index 0000000..1111111
+                --- /dev/null
+                +++ b/%1$s
+                @@ -0,0 +1 @@
+                +%2$s
+                """.formatted(path, line).getBytes());
+    }
+
+    @Test
+    void failsARunThatLeavesMarkersInAFileInConflictAndNoOther() {
+        var merge = new UUID(0, 7);
+        var start = new RunStart("abc", new UUID(0, 6), "sha", merge);
+        merges.stored.put(merge, TaskMerge.createExisting(
+                merge, ITEM, "implement", "T1", new RunId(new UUID(0, 5)), "demo",
+                dev.asf.agentexecution.core.domain.model.TaskMergeStatus.CONFLICT, 1, Instant.EPOCH,
+                new RunStart("abc", new UUID(0, 6), "sha", null), List.of("a.txt")));
+        for (var marker : List.of("<<<<<<< HEAD", ">>>>>>> 1234 (state)", "||||||| base")) {
+            repository.run = ofTask(start);
+            sandboxes.changes = Optional.of(new ChangeSet("abc", adding("a.txt", marker)));
+
+            handler.handle(new FinishRunCommand(RUN, 1, SUCCESS));
+
+            assertEquals(
+                    new RunOutcome.Failed("Conflict markers are left in a.txt", FailureCause.AGENT),
+                    repository.run.result());
+            assertTrue(artifacts.stored.isEmpty());
+        }
+        for (var allowed : List.of(adding("a.txt", "======="), adding("git.md", "<<<<<<< HEAD"))) {
+            repository.run = ofTask(start);
+            sandboxes.changes = Optional.of(new ChangeSet("abc", allowed));
+
+            handler.handle(new FinishRunCommand(RUN, 1, SUCCESS));
+
+            assertEquals(SUCCESS, repository.run.result());
+        }
+    }
+
+    @Test
+    void failsARunThatNeverLookedAtTheConflictThatItHadToResolve() {
+        repository.run = Run.createExisting(
+                RUN,
+                ofTask(new RunStart("abc", new UUID(0, 6), "sha", new UUID(0, 7))).task(),
+                new AgentVersionNumber(1, 0, 0), RunStatus.RUNNING, 1, Instant.MAX, "hash", false, null);
+
+        handler.handle(new FinishRunCommand(RUN, 1, SUCCESS));
+
+        assertEquals(RunStatus.FAILED, repository.run.status());
         assertTrue(artifacts.stored.isEmpty());
     }
 

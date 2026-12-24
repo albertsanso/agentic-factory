@@ -125,7 +125,7 @@ asf:
 
 ## Change the workflow
 
-Which stages an intent goes through, with which agent, and how often defects may send the work back, is configuration. [config/workflows](config/workflows) holds one file per version of a workflow. The one that new work follows is [simple-2.0.0.yaml](config/workflows/simple-2.0.0.yaml). [standard-1.0.0.yaml](config/workflows/standard-1.0.0.yaml) has the same stages and asks people one tier earlier, for [projects](#projects) that choose it. [simple-1.2.0.yaml](config/workflows/simple-1.2.0.yaml) is the same without a [specification](#specifications); [simple-1.1.0.yaml](config/workflows/simple-1.1.0.yaml) has no checks and no review, and [simple-1.0.0.yaml](config/workflows/simple-1.0.0.yaml) no gate either:
+Which stages an intent goes through, with which agent, and how often defects may send the work back, is configuration. [config/workflows](config/workflows) holds one file per version of a workflow. The one that new work follows is [simple-2.0.0.yaml](config/workflows/simple-2.0.0.yaml). [standard-1.0.0.yaml](config/workflows/standard-1.0.0.yaml) has the same stages and asks people one tier earlier, for [projects](#projects) that choose it. [planned-1.0.0.yaml](config/workflows/planned-1.0.0.yaml) splits the work into [tasks](#tasks-that-run-in-parallel) that run at the same time. [simple-1.2.0.yaml](config/workflows/simple-1.2.0.yaml) is the same without a [specification](#specifications); [simple-1.1.0.yaml](config/workflows/simple-1.1.0.yaml) has no checks and no review, and [simple-1.0.0.yaml](config/workflows/simple-1.0.0.yaml) no gate either:
 
 ```yaml
 workflow: simple
@@ -181,6 +181,7 @@ stages:
 - `requester` is a built-in approver, the person who submitted the intent. It can only be the single approver, from tier 0, of the first stage, whose agent writes a [specification](#specifications); and a stage with such an agent must be the first and have exactly this gate. No other gate can name it.
 - `feedback-to` is optional and names the stage to which [feedback from the pull request](#review-on-github) returns. Without it, that is the first stage.
 - `exit` is optional and holds the stage until its criteria are met, before its gate opens: see [checks of a change](#checks-of-a-change). It needs `rework`, as unmet criteria must lead somewhere. `fail-on` is `low`, `medium` or `high`; `checks` (`secrets`, `code`, `dependencies`, `tests`, `test-only`, `coverage-gain`) and `min-coverage` (a percentage) are optional.
+- `tasks` is optional and makes a stage carry out the [tasks of a plan](#tasks-that-run-in-parallel), at most `max-parallel` of them (1 to 8) at the same time. The stage right before it must be the only one whose agent writes a plan, without `gate` or `exit`, and a stage after it must verify the result. Nothing after the plan may return to it or before it, so `feedback-to` must name the stage with `tasks` or a later one.
 - `result` is optional, `change` or `review`, and `change` if it is left out. `review` is for [reviews of pull requests that people wrote](#review-a-pull-request-of-a-person): its stages report findings and never send work back, so none of them may have `rework`, `exit` or `gate`, their agents must have `changes: discard`, and there is no `feedback-to`.
 - No other settings are supported. A definition that uses one, also within `gate` or `exit`, is rejected and not run without it.
 
@@ -254,7 +255,61 @@ To have it changed, send the same with a `comment` to `/gates/<gate>/request-cha
 
 **What it cost.** On 23 December 2026, `claude-opus-5-5` was given two intents for a repository with one small script. For a vague one it asked four numbered questions, for $0.064 in 4 calls; for a clear one it wrote a specification with four criteria, for $0.063 in 3 calls. Each took 23 seconds. Every answer and every request for changes runs the Analyst again, and a larger repository takes more reading.
 
-**To work without specifications**, do not deploy `config/workflows/simple-2.0.0.yaml`. New work then follows `simple@1.2.0`. If you do not deploy the Analyst (`config/agents/analyst`) either, leave out `standard-1.0.0.yaml` too: the control plane does not start with a workflow that names an unknown agent.
+**To work without specifications**, do not deploy `config/workflows/simple-2.0.0.yaml`. New work then follows `simple@1.2.0`. If you do not deploy the Analyst (`config/agents/analyst`) either, leave out `standard-1.0.0.yaml` and `planned-1.0.0.yaml` too: the control plane does not start with a workflow that names an unknown agent.
+
+## Tasks that run in parallel
+
+Work that is too large for one agent and its budget can follow the shipped `planned@1.0.0`. After the requester approved the [specification](#specifications), the Planner splits it into tasks. Several Coders carry these out at the same time, each in a sandbox of its own, and the factory merges what they did into one change. From there on it is one piece of work, as in `simple@2.0.0`: one test, one review, one approval and one pull request.
+
+**When to choose it:** for an intent with parts that touch different files, or one that a single run does not finish. For small work it only adds the run of the Planner. Tasks cost more than one run that does the same, as each agent reads the code anew. Nothing uses it until you choose it, for a [project](#projects) with `"workflow": "planned@1.0.0"`, or for all new work in the default project with `ASF_WORKFLOW=planned`.
+
+**Nobody approves the plan.** The requester approved what the work must be, and people approve the combined change. A plan has 1 to 12 tasks. One with unknown or circular dependencies, or that leaves out an acceptance criterion, fails the run with the reason; [retry](#blocked-paused-and-unwanted-work) to plan again.
+
+**How the tasks run:**
+
+- All of them start from the commit that was planned on, also if the default branch moves meanwhile.
+- A task starts once the changes of all tasks that it depends on are merged, and no more than `max-parallel` (3) of one work item run at the same time.
+- The factory merges one task after the other. If two changed the same lines, a Coder gets the conflict in a sandbox and resolves it.
+- Once all are merged, defects, requested changes and feedback of the pull request go to one Coder with the whole change. The plan and its tasks do not run again. If the plan itself was wrong, cancel the work and submit it again.
+
+See the tasks with their state (`WAITING`, `RUNNING`, `MERGING`, `BLOCKED` with a `reason`, or `DONE`), also in the [portal](#web-portal). The list is empty for work without a plan:
+
+```bash
+curl -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/work-items/<id>/tasks
+```
+
+```json
+[
+  {
+    "id": "T1",
+    "title": "Add the table of country codes",
+    "state": "DONE",
+    "dependsOn": [],
+    "criteria": ["AC-1"],
+    "reason": null,
+    "runs": ["5f0c6a7e-2b1d-4c53-9a0e-3d2f8b6c1a90"]
+  }
+]
+```
+
+**When a task is blocked**, the others go on, and the work item is `BLOCKED` only when nothing runs or can start any more. `blockedReason` then names every blocked task with its reason. One [answer or retry](#blocked-paused-and-unwanted-work) is for all of them: it runs the blocked tasks again, on top of what is merged, and never a finished one. A pause lets running tasks and their merges finish and starts no other.
+
+**Before you choose it, look at three limits:**
+
+- **Budget.** The [budget](#budgets) of the work item is for all tasks together, and $40 is tight for many of them: raise it, such as to $100, in the project or for the work item. Each run that works at the same time can exceed it by one call.
+- **Workers.** An agent worker does 4 runs at a time (`ASF_WORKER_CONCURRENCY`), and the queue serves whoever came first. One planned work item can take 3 of the 4, so [add workers](#scaling).
+- **Memory.** A work item has up to `max-parallel` sandboxes for tasks and one for a merge, each with up to `ASF_SANDBOX_MEMORY` (4 GB): 16 GB with the shipped limit.
+
+**What it cost.** On 24 December 2026, `claude-opus-5-5` was given two intents on `planned@1.0.0`, for a repository with one small script, its tests and a README. The [demo task](#smoke-test) on `simple@1.2.0`, which has no specification, cost $0.49 and took 2 minutes and 14 seconds.
+
+| Intent | Plan | Cost | Duration |
+| --- | --- | --- | --- |
+| Small: a usage message in place of a division by zero | 1 task | $0.68, of which $0.07 for the Planner | 3 minutes and 15 seconds, done in one round |
+| Larger: three more scripts that share their input handling, a test runner, a CI job and the README | 2 tasks, one after the other | $2.62, of which $0.15 for the Planner and $0.78 for the tasks | 12 minutes and 3 seconds, with one rework round after a defect that the Tester found in the combined change |
+
+The split is the decision of a model and varies. An earlier attempt at the larger intent got three tasks, two of which ran side by side, and merged without a conflict; it stopped at $2.05, in its first rework round, when the credit of the account ran out.
+
+`ASF_MERGE_PARALLELISM` (2) is how many merges of all work items run at a time. A merge that is interrupted is taken over after `ASF_MERGE_LEASE` (`5m`), and one that cannot run blocks its task after 5 attempts.
 
 ## Checks of a change
 
@@ -1327,8 +1382,8 @@ lists the work items, newest first, filtered by `project`, `repository`, `stage`
   ],
   "actions": ["CANCEL", "PAUSE"],
   "stages": [
-    { "stage": "implement", "state": "DONE", "approvers": [] },
-    { "stage": "test", "state": "CURRENT", "approvers": [{ "role": "code-owner", "fromTier": 2 }, { "role": "security", "fromTier": 3 }] }
+    { "stage": "implement", "state": "DONE", "approvers": [], "runsTasks": false },
+    { "stage": "test", "state": "CURRENT", "approvers": [{ "role": "code-owner", "fromTier": 2 }, { "role": "security", "fromTier": 3 }], "runsTasks": false }
   ]
 }
 ```
@@ -1383,7 +1438,8 @@ curl -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/work-items/<id>/usage
       "outputTokens": 3100,
       "costUsd": 0.1652,
       "costComplete": true,
-      "models": ["claude-opus-5-5"]
+      "models": ["claude-opus-5-5"],
+      "task": null
     },
     {
       "runId": "c7a4d1e2-8f63-4b0a-b5d9-1e6a2c4f7b38",
@@ -1399,7 +1455,8 @@ curl -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/work-items/<id>/usage
       "outputTokens": 800,
       "costUsd": 0.067,
       "costComplete": true,
-      "models": ["claude-opus-5-5"]
+      "models": ["claude-opus-5-5"],
+      "task": null
     }
   ]
 }
@@ -1446,11 +1503,11 @@ Both amounts are required and above zero, otherwise the answer is 400. An unknow
 
 **What counts** is the [recorded cost](#usage-and-cost): every attempt of a run counts towards the budget of the run, and every run of a work item, also for a later stage, a rework round or a retry, towards that of the work item. A call to a model without a price counts as free; `costComplete` then shows `false`, and the limit of 100 calls per run still applies. A work item gets the default budgets that apply at its first model call, and keeps them when the defaults change later.
 
-**A budget can be exceeded by one call.** A call is allowed as long as anything is left, and is not cut off. With the default model and output limit, that is at most $1.28 for the output, plus the input.
+**A budget can be exceeded by one call**, and that of a work item by one call for each of its [tasks](#tasks-that-run-in-parallel) that run at the same time. A call is allowed as long as anything is left, and is not cut off. With the default model and output limit, that is at most $1.28 for the output, plus the input.
 
 **When a budget is used up**, the call is refused without reaching Claude, the run fails and the work item is `BLOCKED`. `blockedReason` says which budget it is, how large it is and what was spent, for example `Stage 'implement' failed: The budget of this run is used up: $6.12 of $6.00 spent`. `BudgetExceeded` is recorded in the outbox; nothing sends a message yet. As for any failed run, the unfinished work of the stage is lost. Raise the budget and then [retry](#blocked-paused-and-unwanted-work). A retry has the full budget of a run again. A retry without raising the budget of a work item that used it up is blocked again, without a model call.
 
-**While the control plane is unreachable**, agents keep working only within what was left when the gateway last checked their run, less what their calls cost since. After that, and for a run that the gateway never checked, a call is answered with 503 and the worker tries again, so the recorded cost decides once the control plane is back. If the outage outlasts the retries of the worker, the attempt is lost.
+**While the control plane is unreachable**, agents keep working only within what was left when the gateway last checked their run, less what their calls cost since. After that, and for a run that the gateway never checked, a call is answered with 503 and the worker tries again, so the recorded cost decides once the control plane is back. If the outage outlasts the retries of the worker, the attempt is lost. The gateway keeps count for each run on its own, so runs of [tasks](#tasks-that-run-in-parallel) that work at the same time can together exceed the budget of the work item then, and none of them its own by more than one call.
 
 ### Rework rounds
 
@@ -1728,6 +1785,16 @@ Going back to a release from before rework rounds works only while no run is `DE
 
 Going back to a release from before retry, cancel and pause (`dbos.application.version` 1) works only while no work item is `PAUSED` or `CANCELLED` and no run is `CANCELLED`: it does not know these values.
 
+To a release with [tasks that run in parallel](#tasks-that-run-in-parallel), replace execution first, then the tool gateway, then the control plane with `config/artifact-types`, `config/agents` and `config/workflows`: each accepts what the older ones send. The agent workers can stay. No workflow has to finish first, as `dbos.application.version` stays the same. The first start adds three tables and some columns, publishes `planned@1.0.0` with the types that it needs, and releases the Planner. **New work follows the same workflow as before** until somebody chooses `planned@1.0.0`. An installation without the Analyst must leave out `planned-1.0.0.yaml`, which names it.
+
+To go back, let projects choose another workflow, and let the work on `planned@1.0.0` end or cancel it, as the old release does not know its settings; this must count 0:
+
+```bash
+podman exec asf-db psql -U asf -d asf -c "select count(*) from work_management.work_item where status not in ('DONE', 'CANCELLED') and workflow_name = 'planned'"
+```
+
+Then remove `config/workflows/planned-1.0.0.yaml`, `config/agents/planner`, `config/artifact-types/plan` and `config/artifact-types/task-change-set`, and deploy the old release. The tables and columns can stay.
+
 To a release with [projects](#projects), replace the control plane only, with `config/policies` and `config/workflows`. No workflow has to finish first, as `dbos.application.version` stays the same. The first start adds six tables and three columns, and publishes the policy `1.1.0` and `standard@1.0.0`. **Nothing changes until you set up a project**: all work is in the default project, and the active policy stays. An installation without the Analyst must leave out `standard-1.0.0.yaml`, which names it. For projects, compare and activate `1.1.0`, whose rules are those of `1.0.0`.
 
 **Going back shows all work to every user**, because the old release knows no projects. Before that, remove users who must not see everything. The old release also applies no risk class and no approvals or budgets of a project, and lets whoever has a role approve. Then deploy it with its own `config/`: it does not start with the `description` of a workflow, nor with the `risk-classes` of a policy. The tables and columns can stay. Projects apply again after the next upgrade, and what was submitted meanwhile is in the default project.
@@ -1835,6 +1902,8 @@ Every call is authenticated with [keys and API tokens](#keys-and-users), and the
 | `ASF_EVALUATION_PARALLELISM` | Control plane | `2` | How many runs of [evaluations](#evaluate-agents) are queued or worked on at a time, at least 1 |
 | `ASF_EVALUATION_SWEEP_INTERVAL` | Control plane | `2s` | How often evaluations are moved on, above zero |
 | `ASF_VERIFICATION_PARALLELISM` | Control plane | `2` | How many verifications run at a time |
+| `ASF_MERGE_PARALLELISM` | Control plane | `2` | How many merges of [tasks](#tasks-that-run-in-parallel) run at a time, at least 1 |
+| `ASF_MERGE_LEASE` | Control plane | `5m` | How long a merge may take before another attempt takes over, above zero |
 | `ASF_SANDBOX_SCANNER_IMAGE` | Execution | none | The [scanner image](#the-scanner-image); without it scans are rejected |
 | `ASF_POLICIES_DIR` | Control plane | `config/policies` | The versions of the [policy](#risk-tiers), read at startup |
 | `ASF_LLM_MAX_OUTPUT_TOKENS` | LLM gateway | `64000` | Longest answer to one model call |

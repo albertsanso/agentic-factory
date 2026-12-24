@@ -133,6 +133,10 @@ class UpgradeIT {
         Files.delete(install.resolve("config/workflows/tests-1.0.0.yaml"));
         // Nor the specifications, with the Analyst that writes them and the Tester that reports on their criteria.
         Files.delete(install.resolve("config/workflows/simple-2.0.0.yaml"));
+        // Nor plans, with the Planner and the types of what it and the tasks produce.
+        Files.delete(install.resolve("config/workflows/planned-1.0.0.yaml"));
+        deleteTree(install.resolve("config/agents/planner"));
+        deleteTree(install.resolve("config/artifact-types/plan"));
         // Nor what projects need: a policy with risk classes, and the second template.
         Files.delete(install.resolve("config/workflows/standard-1.0.0.yaml"));
         deleteTree(install.resolve("config/policies/1.1.0"));
@@ -431,6 +435,41 @@ class UpgradeIT {
 
     @Test
     @Order(9)
+    void workInFlightFinishesWithTheSameStepsAndNobodyIsPlannedForWhenPlansArrive() throws Exception {
+        claude.delayMillis = 3000;
+        // Follows simple@2.0.0.
+        var item = submit("In flight when plans arrive");
+        await().atMost(Duration.ofSeconds(60)).until(() -> !callsFor("In flight when plans arrive").isEmpty());
+
+        copy(ROOT.resolve("config/artifact-types/plan"), install.resolve("config/artifact-types/plan"));
+        copy(ROOT.resolve("config/agents/planner"), install.resolve("config/agents/planner"));
+        Files.copy(
+                ROOT.resolve("config/workflows/planned-1.0.0.yaml"),
+                install.resolve("config/workflows/planned-1.0.0.yaml"));
+        // As deploy/upgrade.sh does it: the workers finish their runs before the control plane is replaced.
+        compose("stop", "agent-worker");
+        compose("restart", "control-plane");
+        await().atMost(Duration.ofMinutes(3)).pollInterval(Duration.ofSeconds(2)).until(() -> ready("control-plane"));
+        claude.delayMillis = 0;
+        compose("start", "agent-worker");
+        awaitDone(item, Duration.ofMinutes(8));
+
+        var later = submit("Submitted after plans arrived");
+        awaitDone(later, Duration.ofMinutes(8));
+        for (var id : List.of(item, later)) {
+            assertThat(attempts(List.of(id))).hasSize(5).containsOnly("1");
+            assertThat(agentVersions(id)).noneMatch(agent -> agent.startsWith("planner"));
+            assertThat(api.get().uri("/work-items/{id}/tasks", id).retrieve().body(JsonNode.class)).isEmpty();
+        }
+        // No workflow took a step that only stages with tasks have.
+        assertThat(run(ROOT, Map.of(), cli, "exec", container("postgres"), "psql", "-U", "asf", "-d", "asf", "-tA", "-c",
+                        "select count(*) from dbos.operation_outputs "
+                                + "where function_name in ('findTasks', 'startTasks', 'recordTask')")
+                .strip()).isEqualTo("0");
+    }
+
+    @Test
+    @Order(10)
     void workInFlightStaysInTheDefaultProjectAndAProjectCanBeSetUpAfterwards() throws Exception {
         claude.delayMillis = 3000;
         var item = submit("In flight when projects arrive");

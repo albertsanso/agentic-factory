@@ -66,7 +66,8 @@ class SecurityConfiguration {
                 .hasAuthority(agentWorker)
                 .requestMatchers(HttpMethod.POST, "/run-grants").hasAuthority(toolGateway)
                 .requestMatchers(HttpMethod.PUT, "/runs/*/attempts/*/workspace").hasAuthority(toolGateway)
-                .requestMatchers(HttpMethod.POST, "/runs/*/attempts/*/start").hasAuthority(toolGateway)
+                .requestMatchers(HttpMethod.POST, "/runs/*/attempts/*/start", "/runs/*/attempts/*/start/merge")
+                .hasAuthority(toolGateway)
                 .requestMatchers(HttpMethod.POST, "/runs/*/attempts/*/tool-calls").hasAuthority(toolGateway)
                 .requestMatchers(HttpMethod.PUT, "/runs/*/attempts/*/tool-calls/*/outcome").hasAuthority(toolGateway)
                 .requestMatchers(HttpMethod.POST, "/runs/*/attempts/*/context-pack").hasAuthority(toolGateway)
@@ -87,6 +88,7 @@ class SecurityConfiguration {
                         "/work-items",
                         "/work-items/*",
                         "/work-items/*/changes",
+                        "/work-items/*/tasks",
                         "/work-items/*/reports",
                         "/work-items/*/usage",
                         "/work-items/*/budget",

@@ -29,7 +29,9 @@ public class FindStartingChangeQueryHandler
                 .findByTokenHash(RunToken.hash(query.token()))
                 .filter(run -> run.isActive(clock.instant()))
                 .filter(run -> run.id().equals(query.runId()) && run.attempt() == query.attempt())
-                .map(run -> reports.changes(run.task().workItemId()))
+                .map(run -> run.task().start() == null
+                        ? reports.changes(run.task().workItemId())
+                        : Optional.of(reports.changes(run.task().start())))
                 .map(DomainQueryResponse::sucessResponse)
                 .orElseGet(() -> DomainQueryResponse.failResponse(null));
     }

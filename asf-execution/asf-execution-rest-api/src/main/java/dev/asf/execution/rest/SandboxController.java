@@ -12,16 +12,19 @@ import dev.asf.execution.core.SandboxFailure;
 import dev.asf.execution.core.application.createsandbox.CreateSandboxCommand;
 import dev.asf.execution.core.application.destroysandbox.DestroySandboxCommand;
 import dev.asf.execution.core.application.drainegress.DrainEgressCommand;
+import dev.asf.execution.core.application.findconflicts.FindConflictsQuery;
 import dev.asf.execution.core.application.findsandboxchanges.FindSandboxChangesQuery;
 import dev.asf.execution.core.application.readsandboxfile.ReadSandboxFileQuery;
 import dev.asf.execution.core.application.runprogram.RunProgramCommand;
 import dev.asf.execution.core.domain.model.Changes;
+import dev.asf.execution.core.domain.model.Merge;
 import dev.asf.execution.core.domain.model.EgressRecord;
 import dev.asf.execution.core.domain.model.Program;
 import dev.asf.execution.core.domain.model.Purpose;
 import dev.asf.execution.core.domain.model.ProgramResult;
 import dev.asf.execution.core.domain.model.SandboxKey;
 import dev.asf.platform.kernel.RunId;
+import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 import org.albertsanso.commons.command.CommandBus;
@@ -79,6 +82,44 @@ public class SandboxController {
                 baseCommit == null ? null : new Changes(baseCommit, Patch.of(bytes), threeWay),
                 purpose(purpose)));
         return ResponseEntity.noContent().build();
+    }
+
+    /**
+     * As {@link #create}, and merges a change into the start. The body holds three patches against
+     * {@code X-Base-Commit}, one after the other: the start with a length of {@code ours}, the common ancestor with a
+     * length of {@code ancestor}, and the change to merge.
+     */
+    @PutMapping("/{runId}/{attempt}/merge")
+    public ResponseEntity<ProblemDetail> merge(
+            @PathVariable UUID runId,
+            @PathVariable int attempt,
+            @RequestParam String repository,
+            @RequestParam int ours,
+            @RequestParam int ancestor,
+            @RequestHeader(name = "X-Base-Commit") String baseCommit,
+            @RequestBody(required = false) byte[] patches) {
+        var bytes = patches == null ? new byte[0] : patches;
+        if (ours < 0 || ancestor < 0 || (long) ours + ancestor > bytes.length) {
+            var problem = ProblemDetail.forStatusAndDetail(
+                    HttpStatus.BAD_REQUEST, "The lengths do not fit the patches in the body");
+            return ResponseEntity.badRequest().body(problem);
+        }
+        push(new CreateSandboxCommand(
+                key(runId, attempt),
+                repository,
+                new Changes(baseCommit, Patch.of(Arrays.copyOfRange(bytes, 0, ours))),
+                Purpose.WORK,
+                new Merge(
+                        Patch.of(Arrays.copyOfRange(bytes, ours, ours + ancestor)),
+                        Patch.of(Arrays.copyOfRange(bytes, ours + ancestor, bytes.length)))));
+        return ResponseEntity.noContent().build();
+    }
+
+    /** The files that the merge of a new sandbox left in conflict. */
+    @GetMapping("/{runId}/{attempt}/conflicts")
+    public List<String> conflicts(@PathVariable UUID runId, @PathVariable int attempt) {
+        DomainQueryResponse<List<String>> response = queries.push(new FindConflictsQuery(key(runId, attempt)));
+        return response.getResponse();
     }
 
     private static Purpose purpose(String name) {

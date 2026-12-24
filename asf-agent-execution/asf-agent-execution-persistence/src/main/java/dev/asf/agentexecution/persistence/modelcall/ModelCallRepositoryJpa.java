@@ -119,7 +119,8 @@ public class ModelCallRepositoryJpa implements ModelCallRepository {
                 row.status(),
                 row.attempt(),
                 row.callId(),
-                usage);
+                usage,
+                row.task());
     }
 
     /** What other contexts see. The outbox stores these records, so their shape and name must stay stable. */

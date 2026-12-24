@@ -72,6 +72,11 @@ class AuditEventsTest {
         var events = List.<DomainEvent>of(
                 new DefectsFound(RUN, WORK_ITEM, "test", "SECRET findings", "tester", 1),
                 new RunFailed(RUN, WORK_ITEM, "implement", "SECRET reason", "coder", 1),
+                new dev.asf.workmanagement.api.TasksBlocked(WORK_ITEM, "implement", RUN, "SECRET reason"),
+                new dev.asf.agentexecution.api.TaskMergeFailed(
+                        UUID.randomUUID(), WORK_ITEM, "implement", "T1", RUN, "SECRET reason"),
+                new dev.asf.agentexecution.api.TaskMergeConflict(
+                        UUID.randomUUID(), WORK_ITEM, "implement", "T1", RUN, List.of("SECRET.txt")),
                 new DeliveryFailed(WORK_ITEM, RUN, "SECRET reason"),
                 new WorkItemBlocked(WORK_ITEM, "repo", "SECRET reason"),
                 new PullRequestFeedback(
@@ -84,6 +89,24 @@ class AuditEventsTest {
             assertThat(mapped.detail().toString()).as(mapped.type()).doesNotContain("SECRET");
             assertThat(String.valueOf(mapped.actor())).as(mapped.type()).doesNotContain("SECRET");
         }
+    }
+
+    @Test
+    void aPlanIsRecordedWithTheNumberOfItsTasksAndARunWithItsTask() {
+        var plan = AuditEvents.of(new dev.asf.workmanagement.api.PlanCreated(WORK_ITEM, RUN, 3)).orElseThrow();
+        assertThat(plan.runId()).isEqualTo(RUN);
+        assertThat(plan.detail()).isEqualTo(java.util.Map.of("tasks", 3));
+
+        var run = AuditEvents.of(new dev.asf.agentexecution.api.RunStarted(
+                        RUN, WORK_ITEM, "implement", 1, "coder", "1.2.0", "T1"))
+                .orElseThrow();
+        assertThat(run.detail()).containsEntry("task", "T1");
+
+        // The work item waits for a pass through the stage, which is not shown as a run.
+        var finished = AuditEvents.of(new dev.asf.workmanagement.api.TasksFinished(WORK_ITEM, "implement", RUN))
+                .orElseThrow();
+        assertThat(finished.runId()).isNull();
+        assertThat(finished.detail()).containsEntry("pass", RUN.value());
     }
 
     @Test

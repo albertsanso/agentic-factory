@@ -59,7 +59,8 @@ public class UsageController {
                 figures.outputTokens(),
                 figures.costUsd(),
                 figures.costComplete(),
-                figures.models());
+                figures.models(),
+                run.task());
     }
 
     public record UsageResponse(Total total, List<Agent> agents, List<Run> runs) {}
@@ -77,6 +78,7 @@ public class UsageController {
             boolean costComplete,
             List<String> models) {}
 
+    /** {@code task} is the task of a plan that the run worked on, or null. */
     public record Run(
             UUID runId,
             String stage,
@@ -91,5 +93,6 @@ public class UsageController {
             long outputTokens,
             BigDecimal costUsd,
             boolean costComplete,
-            List<String> models) {}
+            List<String> models,
+            String task) {}
 }

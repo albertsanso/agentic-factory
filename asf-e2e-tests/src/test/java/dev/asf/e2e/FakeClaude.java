@@ -207,6 +207,13 @@ class FakeClaude implements AutoCloseable {
         if (request.path("system").asString().contains("You are the Analyst agent")) {
             return specify(model, task, step);
         }
+        if (request.path("system").asString().contains("You are the Planner agent")) {
+            return plan(model, task, step);
+        }
+        var assigned = ASSIGNED.matcher(task);
+        if (coder && assigned.find()) {
+            return doTask(model, task, assigned.group(1), step);
+        }
         if (request.path("system").asString().contains("You are the Test Writer agent")) {
             return writeTests(model, task, step);
         }
@@ -344,6 +351,71 @@ class FakeClaude implements AutoCloseable {
      * The Analyst. It asks two questions about an "Unclear intent" until a person has answered, and writes a file that
      * nobody may see later. A comment on its first version leads to a second one.
      */
+    /** In the JSON of a request, the task of a plan that a Coder is given. */
+    private static final Pattern ASSIGNED = Pattern.compile("Your task: (T[0-9]+):");
+
+    /** The file that the Planner writes in its sandbox, where nothing is kept. */
+    static final String PLANNER_FILE = "planner-notes.txt";
+
+    /** One that every task of a "Conflicting plan" changes. */
+    static final String SHARED_FILE = "shared.txt";
+
+    /** What the agent that resolves the conflict writes there. */
+    static final String RESOLVED = "resolved by an agent";
+
+    /** Two tasks that do not depend on each other and a third that needs both; each writes a file with its ID. */
+    private String plan(String model, String task, long step) {
+        if (step == 0) {
+            return use(model, "run_command", Map.of("command", "echo notes > " + PLANNER_FILE));
+        }
+        var tasks = List.of(planned("T1", List.of()), planned("T2", List.of()), planned("T3", List.of("T1", "T2")));
+        if (task.contains("Independent plan")) {
+            tasks = List.of(planned("T1", List.of()), planned("T2", List.of()), planned("T3", List.of()));
+        }
+        return stream(
+                model,
+                "end_turn",
+                Map.of("type", "text", "text", ""),
+                Map.of("type", "text_delta", "text", json.writeValueAsString(Map.of(
+                        "outcome", "done",
+                        "summary", "Planned",
+                        "report", Map.of("summary", "Three parts", "tasks", tasks),
+                        "risk_tier", "none",
+                        "risk_reason", ""))));
+    }
+
+    private static Map<String, Object> planned(String id, List<String> dependsOn) {
+        return Map.of(
+                "id", id,
+                "title", "Write the file of " + id,
+                "description", "Write " + id + ".txt",
+                "dependsOn", dependsOn,
+                "criteria", List.of("AC-1", "AC-2"),
+                "areas", List.of(id + ".txt"));
+    }
+
+    private String doTask(String model, String task, String id, long step) {
+        if (task.contains("Vague " + id) && !task.contains("Answer of the person")) {
+            return finish(model, "blocked", "What belongs into " + id + "?", "");
+        }
+        if (step > 0) {
+            return finish(model, "done", "Finished", "did " + id);
+        }
+        if (task.contains("Resolve the conflict")) {
+            // It fails unless the sandbox holds the conflict and both sides of it.
+            return use(model, "run_command", Map.of("command", "grep -q '<<<<<<<' " + SHARED_FILE
+                    + " && grep -q 'T1 was here' " + SHARED_FILE + " && grep -q 'T2 was here' " + SHARED_FILE
+                    + " && echo '" + RESOLVED + "' > " + SHARED_FILE));
+        }
+        // What was there before, so that a test sees what the task started from.
+        var command = "before=$(ls T*.txt 2>/dev/null | tr '\\n' ' '); { echo \"started with $before\"; echo from " + id
+                + "; } > " + id + ".txt";
+        return use(model, "run_command", Map.of(
+                "command", task.contains("Conflicting plan") && !id.equals("T3")
+                        ? command + "; echo " + id + " was here > " + SHARED_FILE
+                        : command));
+    }
+
     private String specify(String model, String task, long step) {
         if (task.contains("Unclear intent") && !task.contains("Answer of the person")) {
             return finish(model, "blocked", "1. Whom do we greet? I suggest: everybody.\n2. In which language?", "");

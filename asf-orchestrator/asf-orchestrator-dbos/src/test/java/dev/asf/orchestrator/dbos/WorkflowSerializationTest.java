@@ -27,6 +27,28 @@ class WorkflowSerializationTest {
     }
 
     @Test
+    void aWorkflowWithTasksAndTheArgumentsOfItsWorkflowsSurviveBeingStored() {
+        var workflow = new CompiledWorkflow(
+                "planned",
+                "1.0.0",
+                List.of(new Stage("implement", "coder", null, null, null, new CompiledWorkflow.Tasks(3))));
+        var serializer = DBOSJavaSerializer.INSTANCE;
+
+        assertEquals(workflow, serializer.deserialize(serializer.serialize(workflow)));
+
+        // As an earlier release stored a stage.
+        var stored = serializer.serialize(new CompiledWorkflow("simple", "1.0.0", List.of(new Stage("a", "coder"))));
+        var before = stored.replaceAll(",\\\\?\"tasks\\\\?\":null", "");
+        assertEquals(false, before.contains("tasks"), before);
+        assertEquals(serializer.deserialize(stored), serializer.deserialize(before));
+
+        // The arguments of taskConflicted, as DBOS stores those of a workflow.
+        var arguments = new Object[] {"event", null, new String[] {"a b.txt", "ü"}};
+        var read = (Object[]) serializer.deserialize(serializer.serialize(arguments));
+        org.junit.jupiter.api.Assertions.assertArrayEquals((String[]) arguments[2], (String[]) read[2]);
+    }
+
+    @Test
     void aWorkflowWithAGateSurvivesBeingStored() {
         var gate = new Gate("implement", Map.of("code-owner", new RiskTier(2), "security", new RiskTier(3)));
         var workflow = new CompiledWorkflow(

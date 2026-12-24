@@ -30,4 +30,7 @@ class WorkflowStageJPA {
 
     @Column(name = "exit_min_coverage")
     Integer exitMinCoverage;
+
+    @Column(name = "tasks_max_parallel")
+    Integer tasksMaxParallel;
 }

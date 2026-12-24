@@ -51,6 +51,30 @@ class OlderReleasesTest {
     }
 
     @Test
+    void eventsOfRunsFromBeforeThereWereTasksHaveNone() {
+        var workItem = new WorkItemId(UUID.randomUUID());
+        var run = new RunId(UUID.randomUUID());
+        var completed = new CompletedBefore(run, workItem, "implement", "coder", 1);
+        assertThat(json.readValue(json.writeValueAsString(completed), dev.asf.agentexecution.api.RunCompleted.class))
+                .isEqualTo(new dev.asf.agentexecution.api.RunCompleted(run, workItem, "implement", "coder", 1));
+        assertThat(json.readValue(
+                                json.writeValueAsString(new dev.asf.agentexecution.api.RunCompleted(
+                                        run, workItem, "implement", "coder", 1, "T1")),
+                                CompletedBefore.class))
+                .isEqualTo(completed);
+
+        // A reference in the grant of an older control plane names no merge.
+        assertThat(json.readValue(
+                                "{\"baseCommit\":\"abc\",\"sha256\":\"f\",\"threeWay\":false}",
+                                dev.asf.agentexecution.api.ChangeReference.class)
+                        .merge())
+                .isFalse();
+    }
+
+    private record CompletedBefore(
+            RunId runId, WorkItemId workItemId, String stage, String agentRole, Integer attempts) {}
+
+    @Test
     void aFailureWithoutACauseIsThatOfTheFactory() {
         assertThat(json.readValue("{\"reason\":\"It broke\"}", RunResult.Failed.class))
                 .isEqualTo(new RunResult.Failed("It broke", FailureCause.FACTORY));

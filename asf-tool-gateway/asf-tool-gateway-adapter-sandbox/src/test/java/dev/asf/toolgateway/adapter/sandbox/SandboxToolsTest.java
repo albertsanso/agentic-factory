@@ -3,6 +3,7 @@ package dev.asf.toolgateway.adapter.sandbox;
 import dev.asf.platform.kernel.Patch;
 import dev.asf.agentexecution.api.ChangeReference;
 import dev.asf.agentexecution.api.CodeChange;
+import dev.asf.agentexecution.api.CodeMerge;
 import dev.asf.agentexecution.api.RunAccess;
 import dev.asf.agentexecution.api.RunNotHeldException;
 import dev.asf.agentexecution.api.RunGrant;
@@ -12,6 +13,7 @@ import dev.asf.execution.api.CommandResult;
 import dev.asf.execution.api.SandboxApi;
 import dev.asf.execution.api.SandboxException;
 import dev.asf.execution.api.SandboxId;
+import dev.asf.execution.api.SandboxMerge;
 import dev.asf.execution.api.SandboxSpec;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.toolgateway.core.domain.model.ToolResult;
@@ -31,6 +33,7 @@ class SandboxToolsTest {
     private boolean opened;
     /** How often the gateway asked for the content of the starting change set. */
     private int fetches;
+    private int mergeFetches;
     private ChangeReference start;
     private boolean refused;
 
@@ -53,6 +56,23 @@ class SandboxToolsTest {
         assertEquals(1, fetches);
         assertEquals(1, sandbox.created);
         assertEquals(new ChangeSet("abc", Patch.of("diff".getBytes()), true), sandbox.created().start());
+        assertEquals(0, mergeFetches);
+        assertEquals(null, sandbox.created().merge());
+    }
+
+    @Test
+    void opensTheSandboxOfARunThatResolvesAConflictWithTheMergeAndTheGrantHoldsNoneOfIt() {
+        start = new ChangeReference("abc", "f".repeat(64), false, true);
+
+        call("run_command", Map.of("command", "ls"));
+        call("run_command", Map.of("command", "ls"));
+
+        assertEquals(1, fetches);
+        assertEquals(1, mergeFetches);
+        assertEquals(
+                new SandboxMerge(Patch.of("ancestor".getBytes()), Patch.of("theirs".getBytes())),
+                sandbox.created().merge());
+        assertFalse(start.toString().contains("theirs"));
     }
 
     @Test
@@ -129,6 +149,12 @@ class SandboxToolsTest {
             @Override
             public boolean openWorkspace(RunId runId, int attempt) {
                 return !opened;
+            }
+
+            @Override
+            public Optional<CodeMerge> startingMerge(String token, RunId runId, int attempt) {
+                mergeFetches++;
+                return Optional.of(new CodeMerge(Patch.of("ancestor".getBytes()), Patch.of("theirs".getBytes())));
             }
 
             @Override

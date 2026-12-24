@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.stream.IntStream;
 
 /**
  * One version of a workflow. It never changes: two definitions with the same content are equal, however
@@ -53,6 +54,7 @@ public record WorkflowDefinition(WorkflowRef ref, List<Stage> stages, WorkflowRe
         if (feedbackTo != null && !earlier.contains(feedbackTo)) {
             throw new IllegalArgumentException("'feedback-to' names the unknown stage '%s'".formatted(feedbackTo));
         }
+        validateTasks(stages, feedbackTo);
     }
 
     public WorkflowDefinition(WorkflowRef ref, List<Stage> stages, WorkflowResult result) {
@@ -67,7 +69,7 @@ public record WorkflowDefinition(WorkflowRef ref, List<Stage> stages, WorkflowRe
     /** Findings are the result of a review: nothing returns to an earlier stage, and nobody approves a change. */
     private static void validateReviewStage(Stage stage) {
         var setting = stage.rework() != null ? "rework" : stage.exit() != null ? "exit"
-                : stage.gate() != null ? "gate" : null;
+                : stage.gate() != null ? "gate" : stage.tasks() != null ? "tasks" : null;
         if (setting != null) {
             throw new IllegalArgumentException("Stage '%s': a workflow that results in a review cannot have '%s'"
                     .formatted(stage.id(), setting));
@@ -107,6 +109,54 @@ public record WorkflowDefinition(WorkflowRef ref, List<Stage> stages, WorkflowRe
         if (rework.maxRounds() < 1) {
             throw new IllegalArgumentException("Stage '%s' needs at least one rework round".formatted(stage.id()));
         }
+    }
+
+    /**
+     * What a definition alone can show about a stage with tasks; which agent writes a plan is known to the catalogue. Once
+     * tasks have started, nothing returns to the plan or before it: a work item has one plan at most.
+     */
+    private static void validateTasks(List<Stage> stages, String feedbackTo) {
+        var positions = IntStream.range(0, stages.size()).filter(i -> stages.get(i).tasks() != null).toArray();
+        if (positions.length == 0) {
+            return;
+        }
+        if (positions.length > 1) {
+            throw new IllegalArgumentException("Stage '%s': only one stage can have 'tasks', and '%s' has them already"
+                    .formatted(stages.get(positions[1]).id(), stages.get(positions[0]).id()));
+        }
+        var position = positions[0];
+        var stage = stages.get(position);
+        if (stage.tasks().maxParallel() < 1 || stage.tasks().maxParallel() > Tasks.MOST) {
+            throw new IllegalArgumentException("Stage '%s': 'max-parallel' must be from 1 to %d, not %d"
+                    .formatted(stage.id(), Tasks.MOST, stage.tasks().maxParallel()));
+        }
+        if (position == 0) {
+            throw new IllegalArgumentException(
+                    "Stage '%s': 'tasks' needs a stage before it that writes a plan".formatted(stage.id()));
+        }
+        if (position == stages.size() - 1) {
+            throw new IllegalArgumentException(
+                    "Stage '%s': 'tasks' needs a stage after it that verifies what the tasks come to together"
+                            .formatted(stage.id()));
+        }
+        var before = stages.subList(0, position).stream().map(Stage::id).toList();
+        for (var later : stages.subList(position, stages.size())) {
+            if (later.rework() != null && before.contains(later.rework().stage())) {
+                throw returnsToThePlan(later, later.rework().stage());
+            }
+            if (later.gate() != null && before.contains(later.gate().returnTo())) {
+                throw returnsToThePlan(later, later.gate().returnTo());
+            }
+        }
+        if (feedbackTo == null || before.contains(feedbackTo)) {
+            throw new IllegalArgumentException(("'feedback-to' must name '%s' or a stage after it: once its tasks have "
+                            + "started, nothing returns to the plan").formatted(stage.id()));
+        }
+    }
+
+    private static IllegalArgumentException returnsToThePlan(Stage stage, String returnTo) {
+        return new IllegalArgumentException(("Stage '%s' cannot return to '%s': once the tasks of a plan have started, "
+                        + "nothing returns to it or before it").formatted(stage.id(), returnTo));
     }
 
     private static void validateExit(Stage stage) {

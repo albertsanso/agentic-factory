@@ -56,6 +56,7 @@ public class RunRepositoryJpa implements RunRepository {
     @Transactional
     public void insertIfAbsent(Run run) {
         var task = run.task();
+        var start = task.start();
         helper.insertIfAbsent(
                 run.id().value(),
                 task.workItemId().value(),
@@ -65,7 +66,12 @@ public class RunRepositoryJpa implements RunRepository {
                 task.repository(),
                 task.instructions(),
                 run.status().name(),
-                run.trial());
+                run.trial(),
+                task.planTask(),
+                start == null ? null : start.baseCommit(),
+                start == null ? null : start.changeSet(),
+                start == null ? null : start.sha256(),
+                start == null ? null : start.merge());
     }
 
     @Override
@@ -136,14 +142,14 @@ public class RunRepositoryJpa implements RunRepository {
     private static DomainEvent published(Event event) {
         return switch (event) {
             case RunStartedEvent e -> new RunStarted(
-                    e.runId(), e.workItemId(), e.stage(), e.attempt(), e.agentRole(), e.agentVersion());
+                    e.runId(), e.workItemId(), e.stage(), e.attempt(), e.agentRole(), e.agentVersion(), e.task());
             case TranscriptReadEvent e -> new TranscriptRead(e.runId(), e.workItemId(), e.actor());
             case RunCompletedEvent e -> new RunCompleted(
-                    e.runId(), e.workItemId(), e.stage(), e.agentRole(), e.attempts());
+                    e.runId(), e.workItemId(), e.stage(), e.agentRole(), e.attempts(), e.task());
             case RunFailedEvent e -> new RunFailed(
-                    e.runId(), e.workItemId(), e.stage(), e.reason(), e.agentRole(), e.attempts());
+                    e.runId(), e.workItemId(), e.stage(), e.reason(), e.agentRole(), e.attempts(), e.task());
             case DefectsFoundEvent e -> new DefectsFound(
-                    e.runId(), e.workItemId(), e.stage(), e.findings(), e.agentRole(), e.attempts());
+                    e.runId(), e.workItemId(), e.stage(), e.findings(), e.agentRole(), e.attempts(), e.task());
             case TrialEndedEvent e -> new TrialEnded(
                     e.runId(),
                     e.trialId(),

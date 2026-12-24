@@ -10,6 +10,7 @@ import dev.asf.execution.core.SandboxService;
 import dev.asf.execution.core.application.createsandbox.CreateSandboxCommandHandler;
 import dev.asf.execution.core.application.destroysandbox.DestroySandboxCommandHandler;
 import dev.asf.execution.core.application.drainegress.DrainEgressCommandHandler;
+import dev.asf.execution.core.application.findconflicts.FindConflictsQueryHandler;
 import dev.asf.execution.core.application.findrepositories.FindRepositoriesQueryHandler;
 import dev.asf.execution.core.application.findsandboxchanges.FindSandboxChangesQueryHandler;
 import dev.asf.execution.core.application.readsandboxfile.ReadSandboxFileQueryHandler;
@@ -53,6 +54,7 @@ public class ExecutionApplication {
     QueryBus queryBus(SandboxService sandboxes) {
         return new SynchronousQueryBus(List.of(
                 new FindSandboxChangesQueryHandler(sandboxes),
+                new FindConflictsQueryHandler(sandboxes),
                 new ReadSandboxFileQueryHandler(sandboxes),
                 new FindRepositoriesQueryHandler(sandboxes)));
     }

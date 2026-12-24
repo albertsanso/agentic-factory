@@ -23,4 +23,4 @@ Implements the ports with the Docker or Podman command line and with Git.
 
 ## Tests
 
-`./mvnw clean verify -pl asf-execution/asf-execution-adapter-docker -am` (`ProcessesTest`, and `SandboxIT` and `SandboxEgressIT` with real containers; the latter builds the proxy image from the jar of `asf-execution-egress-proxy`, and skips the cases that need a public host without internet access: the proxy never connects to a private address, so a test server in a container cannot be a listed host).
+`./mvnw clean verify -pl asf-execution/asf-execution-adapter-docker -am` (`ProcessesTest`, and `SandboxIT`, which also merges changes, and `SandboxEgressIT` with real containers; the latter builds the proxy image from the jar of `asf-execution-egress-proxy`, and skips the cases that need a public host without internet access: the proxy never connects to a private address, so a test server in a container cannot be a listed host).

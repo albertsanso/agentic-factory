@@ -54,6 +54,14 @@ class FindProvenanceTest {
     private final List<StoredAuditEntry> entries = new ArrayList<>();
     private final List<Gate> gates = new ArrayList<>();
     private final List<RunHistory.RunRecord> runs = new ArrayList<>();
+    private final List<dev.asf.workmanagement.api.TaskView> planned = new ArrayList<>();
+    private final dev.asf.workmanagement.api.TaskApi tasks =
+            (dev.asf.workmanagement.api.TaskApi) java.lang.reflect.Proxy.newProxyInstance(
+                    getClass().getClassLoader(), new Class<?>[] {dev.asf.workmanagement.api.TaskApi.class},
+                    (_, method, _) -> {
+                        assertEquals("tasks", method.getName());
+                        return List.copyOf(planned);
+                    });
     private RiskAssessment assessment;
     private PullRequestView pullRequest;
     private WorkItemStatus status = WorkItemStatus.DONE;
@@ -81,6 +89,41 @@ class FindProvenanceTest {
         assertEquals(
                 List.of("ann", "bob", "merger-gh"), provenance.actions().stream().map(Provenance.Action::actor).toList());
         assertTrue(provenance.missing().isEmpty(), provenance.missing().toString());
+    }
+
+    @Test
+    void plannedWorkNamesThePlanItsTasksAndTheRunsThatResolvedConflicts() {
+        complete();
+        assertNull(ask().plan());
+        var planner = new RunId(new UUID(0, 20));
+        var done = new RunId(new UUID(0, 21));
+        var resolved = new RunId(new UUID(0, 22));
+        runs.add(new RunHistory.RunRecord(
+                planner, "plan", "planner", "1.0.0", "SUCCEEDED", 1, T, List.of(modelCall(CALL, true)), List.of(),
+                List.of(new RunHistory.ArtifactRecord(UUID.randomUUID(), "plan", 1, 1, "f".repeat(64), 10, T))));
+        runs.add(new RunHistory.RunRecord(
+                done, "implement", "coder", "1.2.0", "SUCCEEDED", 1, T, List.of(modelCall(CALL, true)), List.of(),
+                List.of(artifact()), "T2", false));
+        runs.add(new RunHistory.RunRecord(
+                resolved, "implement", "coder", "1.2.0", "SUCCEEDED", 1, T, List.of(modelCall(CALL, true)), List.of(),
+                List.of(artifact()), "T2", true));
+        planned.add(new dev.asf.workmanagement.api.TaskView(
+                "T2", "Add the page", List.of(), List.of(), dev.asf.workmanagement.api.TaskView.State.DONE, null,
+                List.of(done, resolved), List.of()));
+        // What the tasks came to together was assessed for a pass through their stage, which is no run.
+        assessment = new RiskAssessment(
+                new RunId(new UUID(0, 99)), ID, assessment.risk(), assessment.policyVersion(), null, List.of(), T);
+
+        var provenance = ask();
+
+        assertEquals(planner, provenance.plan().runId());
+        var task = provenance.plan().tasks().getFirst();
+        assertEquals("T2", task.id());
+        assertEquals(List.of(done, resolved), task.runs());
+        var ofTask = provenance.runs().stream().filter(run -> "T2".equals(run.task())).toList();
+        assertEquals(List.of(false, true), ofTask.stream().map(Provenance.Run::resolvesConflict).toList());
+        assertNull(provenance.risk().runId());
+        assertEquals(List.of(), provenance.missing());
     }
 
     @Test
@@ -211,7 +254,7 @@ class FindProvenanceTest {
     @Test
     void anUnknownWorkItemFails() {
         var response = new FindProvenanceQueryHandler(new ProvenanceComposer(
-                        workItems(false), history(), delivery(), assessments(), gateRepository(), journal()))
+                        workItems(false), tasks, history(), delivery(), assessments(), gateRepository(), journal()))
                 .handle(new FindProvenanceQuery(ID));
 
         assertFalse(response.isSuccess());
@@ -282,7 +325,7 @@ class FindProvenanceTest {
 
     private Provenance ask() {
         return (Provenance) new FindProvenanceQueryHandler(new ProvenanceComposer(
-                        workItems(true), history(), delivery(), assessments(), gateRepository(), journal()))
+                        workItems(true), tasks, history(), delivery(), assessments(), gateRepository(), journal()))
                 .handle(new FindProvenanceQuery(ID))
                 .getResponse();
     }

@@ -6,6 +6,7 @@ import dev.asf.agentexecution.api.RunApi;
 import dev.asf.agentexecution.core.application.cancelruns.CancelRunsCommand;
 import dev.asf.agentexecution.core.application.findchanges.FindChangesQuery;
 import dev.asf.agentexecution.core.application.importchange.ImportChangeCommand;
+import dev.asf.agentexecution.core.application.requestmerge.RequestMergeCommand;
 import dev.asf.agentexecution.core.application.requestrun.RequestRunCommand;
 import dev.asf.agentexecution.core.application.requesttrial.RequestTrialCommand;
 import dev.asf.agentexecution.core.domain.model.RunChanges;
@@ -34,7 +35,9 @@ public class RunApiAdapter implements RunApi {
         var response = commands.push(new RequestRunCommand(
                 runId,
                 new RunTask(
-                        task.workItemId(), task.stage(), task.agentRole(), task.repository(), task.instructions())));
+                        task.workItemId(), task.stage(), task.agentRole(), task.repository(), task.instructions(),
+                        task.task(), null),
+                task.merge()));
         if (!response.isSuccess()) {
             throw new IllegalStateException(String.valueOf(response.getResponse()));
         }
@@ -48,6 +51,15 @@ public class RunApiAdapter implements RunApi {
                         task.workItemId(), task.stage(), task.agentRole(), task.repository(), task.instructions()),
                 version,
                 baseCommit));
+        if (!response.isSuccess()) {
+            throw new IllegalStateException(String.valueOf(response.getResponse()));
+        }
+    }
+
+    @Override
+    public void requestMerge(
+            UUID mergeId, WorkItemId workItemId, String stage, String task, RunId runId, String repository) {
+        var response = commands.push(new RequestMergeCommand(mergeId, workItemId, stage, task, runId, repository));
         if (!response.isSuccess()) {
             throw new IllegalStateException(String.valueOf(response.getResponse()));
         }

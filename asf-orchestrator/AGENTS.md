@@ -13,4 +13,6 @@ Moves work items through workflow stages. Coordinates the contexts and owns none
 
 Decisions live in `core`, execution in `dbos`. A change of engine rewrites only `dbos`.
 
+A stage with `tasks` requests the runs and merges of the tasks of a plan while there are open ones (`TaskApi` of work management decides which), and a single run afterwards.
+
 A stage with exit criteria is followed by a verification (`VerificationApi` of quality); the workflow ends and `StageVerified` starts the next.

@@ -29,6 +29,14 @@ class RunToRunJPAMapper implements Function<Run, RunJPA> {
         jpa.tokenHash = run.tokenHash();
         jpa.workspaceOpened = run.workspaceOpened();
         jpa.trial = run.trial();
+        jpa.task = run.task().planTask();
+        var start = run.task().start();
+        if (start != null) {
+            jpa.startCommit = start.baseCommit();
+            jpa.startChange = start.changeSet();
+            jpa.startSha256 = start.sha256();
+            jpa.startMerge = start.merge();
+        }
         switch (run.result()) {
             case null -> {}
             case RunOutcome.Succeeded(var summary, var output, var risk, _) -> {

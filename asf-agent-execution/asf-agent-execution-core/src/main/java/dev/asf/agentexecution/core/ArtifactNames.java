@@ -31,6 +31,16 @@ public final class ArtifactNames {
     public static final String CHANGE_SET = "change-set";
     public static final String CHANGE_SET_VERSION = "2.0.0";
 
+    /** How a planning agent split the work into tasks. No report either: a later run gets its task with its instructions. */
+    public static final String PLAN = "plan";
+
+    /**
+     * The change of a run that worked on one task. It becomes part of a {@code change-set}, which is what everybody else
+     * reads, only when it is merged.
+     */
+    public static final String TASK_CHANGE_SET = "task-change-set";
+    public static final String TASK_CHANGE_SET_VERSION = "1.0.0";
+
     /** The stage of the change sets that no run produced: those that delivery imports from a branch. */
     public static final String DELIVERY_STAGE = "delivery";
 

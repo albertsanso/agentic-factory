@@ -5,9 +5,13 @@ import ui from '../components/ui.module.css';
 import { Untrusted, Words } from '../components/Untrusted';
 import { Moment, plural } from '../components/values';
 
-/** Work that returned has results of stages that it has not reached again: they are about an earlier change. */
+/**
+ * Work that returned has results of stages that it has not reached again: they are about an earlier change. A report of
+ * a task has the name of its stage, a slash and the ID of the task.
+ */
 export function isOutdated(stages: Stage[], stage: string): boolean {
-  return stages.some((other) => other.stage === stage && other.state === 'UPCOMING');
+  const [ofTask] = stage.split('/');
+  return stages.some((other) => other.stage === ofTask && other.state === 'UPCOMING');
 }
 
 function Earlier() {

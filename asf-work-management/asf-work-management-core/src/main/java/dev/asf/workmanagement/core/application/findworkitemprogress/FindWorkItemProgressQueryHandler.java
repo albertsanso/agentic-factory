@@ -71,7 +71,8 @@ public class FindWorkItemProgressQueryHandler
             positions.add(new StagePosition(
                     stage.id(),
                     current ? State.CURRENT : state,
-                    stage.gate() == null ? new TreeMap<>() : new TreeMap<>(stage.gate().approvers())));
+                    stage.gate() == null ? new TreeMap<>() : new TreeMap<>(stage.gate().approvers()),
+                    stage.tasks() != null));
             if (current) {
                 state = State.UPCOMING;
             }

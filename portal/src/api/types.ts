@@ -46,6 +46,8 @@ export interface Stage {
   stage: string;
   state: string;
   approvers: { role: string; fromTier: number }[];
+  /** Whether it carries out the tasks of the plan that the stage before it writes. */
+  runsTasks: boolean;
 }
 
 export interface WorkItem {
@@ -184,6 +186,20 @@ export interface Run extends UsageFigures {
   agentVersion: string;
   status: string;
   attempts: number;
+  /** The task of a plan that it worked on, or null. */
+  task: string | null;
+}
+
+/** One task of the plan that the work was split into, in its order. */
+export interface Task {
+  id: string;
+  title: string;
+  state: string;
+  dependsOn: string[];
+  criteria: string[];
+  /** Null unless it is blocked. */
+  reason: string | null;
+  runs: string[];
 }
 
 export interface Usage {

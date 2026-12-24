@@ -34,6 +34,32 @@ class WorkItemTest {
     private final Intent intent = Intent.createNew("api", "requester", "demo", "Add an endpoint", Instant.EPOCH);
 
     @Test
+    void aPauseRemembersTheStageOfATaskThatBecameReadyAndAResumeRequestsItOnce() {
+        var pass = new RunId(UUID.randomUUID());
+        var workItem = WorkItem.createNew(intent, "default", WORKFLOW);
+        workItem.enterStage("implement", pass, null);
+        assertTrue(workItem.mayStartTasks(pass));
+        assertFalse(workItem.mayStartTasks(new RunId(UUID.randomUUID())));
+
+        workItem.pause("ann");
+        assertFalse(workItem.mayStartTasks(new RunId(UUID.randomUUID())));
+        assertNull(workItem.dueStage());
+        assertFalse(workItem.mayStartTasks(pass));
+        assertFalse(workItem.mayStartTasks(pass));
+        assertEquals("implement", workItem.dueStage());
+
+        workItem.resume("ann");
+        assertEquals(
+                1, workItem.getEvents().stream().filter(StageRequestedEvent.class::isInstance).count());
+        assertFalse(workItem.mayStartTasks(pass));
+        assertTrue(workItem.enterStage("implement", workItem.runId(), workItem.runId()));
+        assertTrue(workItem.mayStartTasks(workItem.runId()));
+
+        workItem.cancel("ann");
+        assertFalse(workItem.mayStartTasks(workItem.runId()));
+    }
+
+    @Test
     void aNewWorkItemTakesTheIntentAndAnnouncesItself() {
         var workItem = WorkItem.createNew(intent, "default", WORKFLOW);
 

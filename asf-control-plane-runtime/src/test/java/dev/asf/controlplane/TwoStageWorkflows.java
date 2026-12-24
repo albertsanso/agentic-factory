@@ -24,7 +24,7 @@ final class TwoStageWorkflows {
         try (var files = Files.walk(from)) {
             for (var file : files.filter(Files::isRegularFile).toList()) {
                 var name = from.relativize(file);
-                if (!name.startsWith("analyst") && !name.startsWith("tester/1.3.0")) {
+                if (!name.startsWith("analyst") && !name.startsWith("planner") && !name.startsWith("tester/1.3.0")) {
                     Files.createDirectories(to.resolve(name).getParent());
                     Files.copy(file, to.resolve(name), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
                 }

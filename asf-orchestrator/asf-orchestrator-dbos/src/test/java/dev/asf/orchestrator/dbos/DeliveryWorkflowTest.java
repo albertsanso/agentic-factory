@@ -1,5 +1,12 @@
 package dev.asf.orchestrator.dbos;
 
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import dev.asf.agentexecution.api.Plan;
+import dev.asf.workmanagement.api.TaskApi;
+import dev.asf.workmanagement.api.TaskView;
+import dev.asf.workmanagement.api.TaskWork;
 import dev.asf.agentexecution.api.RunApi;
 import dev.asf.agentexecution.api.Specification;
 import dev.asf.agentexecution.api.StageResults;
@@ -70,6 +77,7 @@ class DeliveryWorkflowTest {
     private final ChangeDeliveryApi changeDelivery = mock(ChangeDeliveryApi.class);
     private final VerificationApi verifications = mock(VerificationApi.class);
     private final StageResults stageResults = mock(StageResults.class);
+    private final TaskApi tasks = mock(TaskApi.class);
     private final DeliveryWorkflow delivery = new DeliveryWorkflow(
             dbos,
             new SynchronousQueryBus(
@@ -80,7 +88,8 @@ class DeliveryWorkflowTest {
             gates,
             changeDelivery,
             verifications,
-            stageResults);
+            stageResults,
+            tasks);
 
     @BeforeEach
     void workflowOfTheWorkItem() {
@@ -160,6 +169,180 @@ class DeliveryWorkflowTest {
         delivery.reviewPosted(EVENT.toString(), ID.toString(), TESTED.value().toString());
 
         verify(workItems).complete(ID, TESTED);
+    }
+
+    private static final CompiledWorkflow PLANNED = new CompiledWorkflow(
+            "planned",
+            "1.0.0",
+            List.of(
+                    new Stage("plan", "planner"),
+                    new Stage("implement", "coder", null, null, null, new CompiledWorkflow.Tasks(2)),
+                    new Stage("test", "tester", new Rework("implement", 3))),
+            CompiledWorkflow.Result.CHANGE,
+            "implement");
+    private static final RunId FIRST = new RunId(new UUID(1, 1));
+    private static final RunId SECOND = new RunId(new UUID(1, 2));
+    private static final UUID MERGE = new UUID(1, 3);
+    private static final TaskWork TWO_RUNS = new TaskWork(
+            List.of(new TaskWork.Run("T1", FIRST, null, List.of()), new TaskWork.Run("T2", SECOND, null, List.of())),
+            null);
+
+    private void planned(WorkItemStatus... statuses) {
+        var items = java.util.Arrays.stream(statuses).map(status -> view(status, 0, PLANNED.ref())).toList();
+        when(workItems.find(ID)).thenReturn(items.getFirst(), items.subList(1, items.size()).toArray(Optional[]::new));
+        when(workflows.find(PLANNED.ref())).thenReturn(Optional.of(PLANNED));
+        when(stageResults.plan(ID)).thenReturn(Optional.of(new Plan(
+                TESTED, "abc", "s",
+                List.of(
+                        new Plan.Task("T1", "First", "Do one", List.of(), List.of("AC-1"), List.of()),
+                        new Plan.Task("T2", "Second", "Do two", List.of(), List.of(), List.of())))));
+        when(tasks.tasks(ID)).thenReturn(List.of(
+                task("T1", "First", TaskView.State.DONE), task("T2", "Second", TaskView.State.RUNNING)));
+    }
+
+    private static TaskView task(String id, String title, TaskView.State state) {
+        return new TaskView(id, title, List.of(), List.of(), state, null, List.of(), List.of());
+    }
+
+    /** The names of the steps, in their order. */
+    private List<String> stepNames() {
+        return org.mockito.Mockito.mockingDetails(dbos).getInvocations().stream()
+                .filter(call -> call.getMethod().getName().equals("runStep"))
+                .map(call -> call.<StepOptions>getArgument(1).name())
+                .toList();
+    }
+
+    @Test
+    void aWorkflowWithoutTasksTakesTheStepsThatItAlwaysTook() {
+        var inProgress = view(WorkItemStatus.IN_PROGRESS);
+        when(workItems.find(ID)).thenReturn(inProgress);
+        when(workItems.enterStage(any(), any(), any(), any())).thenReturn(true);
+        when(workItems.rework(any(), any(), any(), any())).thenReturn(true);
+        when(workItems.requestChanges(any(), any(), any(), any(), any())).thenReturn(true);
+        when(workItems.revise(any(), any(), any(), any(), any(), any(), anyBoolean())).thenReturn(true);
+        var event = EVENT.toString();
+        var item = ID.toString();
+        var run = TESTED.value().toString();
+
+        delivery.started(event, item);
+        delivery.stageSucceeded(event, item, "implement", run);
+        delivery.stageRequested(event, item, "test", run);
+        delivery.defectsFound(event, item, "test", "a bug", run);
+        delivery.gateDecided(event, item, "test", run, false, "change it");
+        delivery.feedbackReceived(event, item, run, "REVIEW", "text", false);
+
+        assertEquals(
+                List.of(
+                        "findWorkflow", "enterStage", "requestRun",
+                        "assessRisk", "findWorkflow", "enterStage", "requestRun",
+                        "findWorkflow", "enterStage", "requestRun",
+                        "findWorkflow", "countReworkRounds", "findWorkflow", "rework", "requestRun",
+                        "findWorkflow", "requestChanges", "requestRun",
+                        "countReworkRounds", "findWorkflow", "revise", "requestRun"),
+                stepNames());
+        verifyNoInteractions(tasks);
+    }
+
+    @Test
+    void thePlanStartsItsTasksInPlaceOfARunAndARepeatRequestsTheSame() {
+        planned(WorkItemStatus.IN_PROGRESS);
+        when(workItems.enterStage(ID, "implement", RUN, TESTED)).thenReturn(true);
+        when(tasks.runsTasks(ID, RUN)).thenReturn(true);
+        when(tasks.enter(eq(ID), eq("implement"), eq(RUN), eq(2), any())).thenReturn(TWO_RUNS);
+
+        delivery.stageSucceeded(EVENT.toString(), ID.toString(), "plan", TESTED.value().toString());
+        delivery.stageSucceeded(EVENT.toString(), ID.toString(), "plan", TESTED.value().toString());
+
+        // Every request names the runs that the plan chose, so the second one queues nothing.
+        verify(runs, times(2)).request(eq(FIRST), argThat(task -> task.task().equals("T1")
+                && task.stage().equals("implement")
+                && task.instructions().contains("Do one")
+                && !task.instructions().contains("Do two")));
+        verify(runs, times(2)).request(eq(SECOND), argThat(task -> task.task().equals("T2")));
+        verify(runs, never()).request(eq(RUN), any());
+        verify(tasks, times(2)).enter(eq(ID), eq("implement"), eq(RUN), eq(2), argThat(plan ->
+                plan.runId().equals(TESTED) && plan.tasks().size() == 2));
+    }
+
+    @Test
+    void theOutcomeOfATaskIsRecordedAndWhatFollowsIsRequestedAgainByARepeat() {
+        planned(WorkItemStatus.IN_PROGRESS);
+        var merge = new TaskWork(List.of(), new TaskWork.Merge(MERGE, "T1", FIRST));
+        when(tasks.succeeded(ID, "T1", FIRST)).thenReturn(merge);
+        when(tasks.failed(ID, "T1", FIRST, "why")).thenReturn(TWO_RUNS);
+        when(tasks.mergeFailed(ID, "T1", MERGE, "why")).thenReturn(TWO_RUNS);
+        when(tasks.merged(ID, "T1", MERGE)).thenReturn(TWO_RUNS);
+        var event = EVENT.toString();
+        var item = ID.toString();
+        for (int i = 0; i < 2; i++) {
+            delivery.taskSucceeded(event, item, "implement", "T1", FIRST.value().toString());
+            delivery.taskFailed(event, item, "implement", "T1", FIRST.value().toString(), null, "why");
+            delivery.taskFailed(event, item, "implement", "T1", null, MERGE.toString(), "why");
+            delivery.taskMerged(event, item, "implement", "T1", MERGE.toString());
+        }
+
+        verify(runs, times(2)).requestMerge(MERGE, ID, "implement", "T1", FIRST, "demo");
+        verify(runs, times(6)).request(eq(SECOND), any());
+        // Only the end of all tasks concerns the work item.
+        verify(workItems, never()).block(any(), any(), any());
+        verify(workItems, never()).enterStage(any(), any(), any(), any());
+        verifyNoInteractions(gates);
+    }
+
+    @Test
+    void anAgentGetsAConflictWithBothTasksAndTheFiles() {
+        planned(WorkItemStatus.IN_PROGRESS);
+        when(tasks.conflicted(ID, "T2", MERGE, List.of("a.txt"))).thenReturn(new TaskWork(
+                List.of(new TaskWork.Run("T2", SECOND, MERGE, List.of("a.txt"))), null));
+
+        delivery.taskConflicted(
+                EVENT.toString(), ID.toString(), "implement", "T2", MERGE.toString(), new String[] {"a.txt"});
+
+        verify(runs).request(eq(SECOND), argThat(task -> task.merge().equals(MERGE)
+                && task.instructions().contains("- a.txt")
+                && task.instructions().contains("T2: Second")
+                && task.instructions().contains("The tasks on the other side:\n```\n- T1: First\n```")));
+    }
+
+    @Test
+    void afterAllTasksOneRunWorksOnTheWholeChange() {
+        planned(WorkItemStatus.IN_PROGRESS);
+        when(tasks.runsTasks(ID, RUN)).thenReturn(false);
+        when(workItems.rework(ID, "implement", RUN, TESTED)).thenReturn(true);
+        when(workItems.requestChanges(ID, "implement", RUN, TESTED, "change it")).thenReturn(true);
+        when(workItems.revise(any(), any(), any(), any(), any(), any(), anyBoolean())).thenReturn(true);
+        var run = TESTED.value().toString();
+
+        delivery.defectsFound(EVENT.toString(), ID.toString(), "test", "a bug", run);
+        delivery.gateDecided(EVENT.toString(), ID.toString(), "test", run, false, "change it");
+        delivery.feedbackReceived(EVENT.toString(), ID.toString(), run, "CHECKS", "red", true);
+
+        verify(runs, times(3)).request(eq(RUN), argThat(task -> task.task() == null && task.merge() == null));
+        verify(tasks, never()).enter(any(), any(), any(), anyInt(), any());
+    }
+
+    @Test
+    void aCancelBetweenTheRequestsOfTwoTasksStopsBoth() {
+        planned(WorkItemStatus.IN_PROGRESS, WorkItemStatus.IN_PROGRESS, WorkItemStatus.CANCELLED);
+        when(tasks.merged(ID, "T1", MERGE)).thenReturn(TWO_RUNS);
+
+        delivery.taskMerged(EVENT.toString(), ID.toString(), "implement", "T1", MERGE.toString());
+
+        var order = inOrder(runs);
+        order.verify(runs).request(eq(FIRST), any());
+        order.verify(runs).request(eq(SECOND), any());
+        order.verify(runs).cancel(ID);
+    }
+
+    @Test
+    void aRepeatThatFindsTheWorkCancelledStillStopsWhatWasRequestedBefore() {
+        planned(WorkItemStatus.CANCELLED);
+        when(tasks.merged(ID, "T1", MERGE)).thenReturn(new TaskWork(List.of(), null));
+
+        delivery.taskMerged(EVENT.toString(), ID.toString(), "implement", "T1", MERGE.toString());
+
+        verify(runs).cancel(ID);
+        verify(runs, never()).request(any(), any());
     }
 
     @Test

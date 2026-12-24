@@ -93,6 +93,26 @@ public class AgentCatalogue {
                 .collect(Collectors.toUnmodifiableSet());
     }
 
+    /** The roles of which every version writes a plan. */
+    public Set<String> rolesThatPlan() {
+        return roles().stream()
+                .filter(role -> ofRole(role).allMatch(AgentCatalogue::writesPlan))
+                .collect(Collectors.toUnmodifiableSet());
+    }
+
+    /** The roles of which some version writes a plan, but which are not {@link #rolesThatPlan}. */
+    public Set<String> rolesThatSometimesPlan() {
+        var always = rolesThatPlan();
+        return roles().stream()
+                .filter(role -> !always.contains(role))
+                .filter(role -> ofRole(role).anyMatch(AgentCatalogue::writesPlan))
+                .collect(Collectors.toUnmodifiableSet());
+    }
+
+    private static boolean writesPlan(AgentVersion version) {
+        return version.produces().type().equals(ArtifactNames.PLAN);
+    }
+
     private Stream<AgentVersion> ofRole(String role) {
         return versions.stream().filter(version -> version.role().equals(role));
     }
@@ -136,11 +156,24 @@ public class AgentCatalogue {
             var produces = settings.containsKey("produces") ? produces(settings.get("produces")) : null;
             var changes = settings.containsKey("changes") ? changes(settings.get("changes")) : ChangePolicy.COLLECT;
             var context = settings.containsKey("context") ? contextTokens(settings.get("context")) : 0;
+            if (produces != null && produces.type().equals(ArtifactNames.PLAN)) {
+                requirePlanner(changes, context);
+            }
             return new AgentVersion(
                     agent.role(), number, model, level, agent.prompt(), tools, limit, rules, agent.contentHash(),
                     produces, changes, context);
         } catch (IllegalArgumentException e) {
             throw new InvalidAgentException("%s: %s".formatted(agent.folder(), e.getMessage()));
+        }
+    }
+
+    /** A planner builds nothing, and has to have opened its sandbox, which a context pack does, to name a commit. */
+    private static void requirePlanner(ChangePolicy changes, int contextTokens) {
+        if (changes != ChangePolicy.DISCARD) {
+            throw new IllegalArgumentException("An agent that produces a plan needs 'changes: discard'");
+        }
+        if (contextTokens == 0) {
+            throw new IllegalArgumentException("An agent that produces a plan needs a context pack: 'context.tokens'");
         }
     }
 

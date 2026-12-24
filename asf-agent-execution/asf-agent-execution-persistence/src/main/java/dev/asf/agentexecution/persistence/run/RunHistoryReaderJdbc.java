@@ -27,7 +27,8 @@ public class RunHistoryReaderJdbc implements RunHistoryReader {
     @Transactional(readOnly = true)
     public List<RunHistoryReport.Run> runsOf(WorkItemId workItemId) {
         var runs = jdbc.sql("""
-                        select id, stage, agent_role, agent_version, status, attempt, requested_at
+                        select id, stage, agent_role, agent_version, status, attempt, requested_at, task,
+                               start_merge is not null as resolves_conflict
                         from agent_execution.run where work_item_id = ? order by requested_at, id""")
                 .param(workItemId.value())
                 .query((rs, _) -> new Header(
@@ -37,7 +38,9 @@ public class RunHistoryReaderJdbc implements RunHistoryReader {
                         rs.getString("agent_version"),
                         rs.getString("status"),
                         rs.getInt("attempt"),
-                        rs.getTimestamp("requested_at").toInstant()))
+                        rs.getTimestamp("requested_at").toInstant(),
+                        rs.getString("task"),
+                        rs.getBoolean("resolves_conflict")))
                 .list();
         var result = new ArrayList<RunHistoryReport.Run>();
         for (var run : runs) {
@@ -51,7 +54,9 @@ public class RunHistoryReaderJdbc implements RunHistoryReader {
                     run.requestedAt(),
                     modelCalls(run.id()),
                     toolCalls(run.id()),
-                    List.of()));
+                    List.of(),
+                    run.task(),
+                    run.resolvesConflict()));
         }
         return result;
     }
@@ -112,5 +117,7 @@ public class RunHistoryReaderJdbc implements RunHistoryReader {
             String agentVersion,
             String status,
             int attempts,
-            java.time.Instant requestedAt) {}
+            java.time.Instant requestedAt,
+            String task,
+            boolean resolvesConflict) {}
 }

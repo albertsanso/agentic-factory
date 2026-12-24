@@ -1,5 +1,11 @@
 package dev.asf.controlplane;
 
+import dev.asf.agentexecution.api.TaskMergeConflict;
+import dev.asf.agentexecution.api.TaskMergeFailed;
+import dev.asf.agentexecution.api.TaskMerged;
+import dev.asf.workmanagement.api.PlanCreated;
+import dev.asf.workmanagement.api.TasksBlocked;
+import dev.asf.workmanagement.api.TasksFinished;
 import dev.asf.agentexecution.api.AgentVersionReleased;
 import dev.asf.agentexecution.api.DefectsFound;
 import dev.asf.agentexecution.api.ModelUsageRecorded;
@@ -85,16 +91,35 @@ final class AuditEvents {
         map(RunStarted.class, e -> entry(
                 e, e.workItemId(), e.runId(), null, null,
                 "stage", e.stage(), "attempt", e.attempt(), "agentRole", e.agentRole(),
-                "agentVersion", e.agentVersion()));
+                "agentVersion", e.agentVersion(), "task", e.task()));
         map(RunCompleted.class, e -> entry(
                 e, e.workItemId(), e.runId(), null, null,
-                "stage", e.stage(), "agentRole", e.agentRole(), "attempts", e.attempts()));
+                "stage", e.stage(), "agentRole", e.agentRole(), "attempts", e.attempts(),
+                "task", e.task()));
         map(DefectsFound.class, e -> entry(
                 e, e.workItemId(), e.runId(), null, null,
-                "stage", e.stage(), "agentRole", e.agentRole(), "attempts", e.attempts()));
+                "stage", e.stage(), "agentRole", e.agentRole(), "attempts", e.attempts(),
+                "task", e.task()));
         map(RunFailed.class, e -> entry(
                 e, e.workItemId(), e.runId(), null, null,
-                "stage", e.stage(), "agentRole", e.agentRole(), "attempts", e.attempts()));
+                "stage", e.stage(), "agentRole", e.agentRole(), "attempts", e.attempts(),
+                "task", e.task()));
+        // Of a plan and its tasks only the numbers and IDs: their texts are what agents wrote. What the work item waits for
+        // while tasks run looks like a run and is none, so it is a detail.
+        map(PlanCreated.class, e -> entry(e, e.workItemId(), e.runId(), null, null, "tasks", e.tasks()));
+        map(TaskMerged.class, e -> entry(
+                e, e.workItemId(), e.runId(), null, null,
+                "stage", e.stage(), "task", e.task(), "mergeId", e.mergeId()));
+        map(TaskMergeConflict.class, e -> entry(
+                e, e.workItemId(), e.runId(), null, null,
+                "stage", e.stage(), "task", e.task(), "mergeId", e.mergeId(), "files", e.files().size()));
+        map(TaskMergeFailed.class, e -> entry(
+                e, e.workItemId(), e.runId(), null, null,
+                "stage", e.stage(), "task", e.task(), "mergeId", e.mergeId()));
+        map(TasksFinished.class, e -> entry(
+                e, e.workItemId(), null, null, null, "stage", e.stage(), "pass", e.runId().value()));
+        map(TasksBlocked.class, e -> entry(
+                e, e.workItemId(), null, null, null, "stage", e.stage(), "pass", e.runId().value()));
         // A trial has no work item: its ID stands for one.
         map(TrialEnded.class, e -> entry(
                 e, e.trialId(), e.runId(), null, null,

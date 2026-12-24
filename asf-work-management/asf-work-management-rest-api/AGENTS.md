@@ -5,6 +5,7 @@ Public HTTP entry point of the factory.
 ## Contents
 
 - `WorkItemController`: `POST /intents` (202 with `Location`), `GET /work-items/{id}`, `GET /repositories`, and `POST /work-items/{id}/answer`, `/retry`, `/cancel`, `/pause`, `/resume` (200, 404, 409 with the status; 400 for an empty answer). `GET` shows `inReview`; answers and retries of work in review are 409
+- `TaskController`: `GET /work-items/{id}/tasks`, in the order of the plan; an empty list without one, 404 for an unknown work item
 - `WorkItemListController`: `GET /work-items` with `project`, `repository`, `stage`, `status` (repeatable), `before` and `limit`; its `next` is opaque
 - `GET /work-items/{id}` also answers requester, time, kind, rework rounds, clarifications, `actions` and `stages`
 - `POST /test-generations` (`repository`, `path`, optional `notes`; 202; 400, 409 or 503 with the reason)

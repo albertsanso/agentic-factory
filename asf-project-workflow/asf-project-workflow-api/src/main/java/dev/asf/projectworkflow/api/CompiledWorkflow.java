@@ -103,9 +103,14 @@ public record CompiledWorkflow(String name, String version, List<Stage> stages, 
 
     /**
      * {@code rework} is null if the stage has nothing to return to when it finds defects, {@code gate} if no
-     * person decides after it, and {@code exit} if it has no criteria to meet.
+     * person decides after it, and {@code exit} if it has no criteria to meet. {@code tasks} is null for a stage that one
+     * agent works on; with it, the stage first runs the tasks of the plan that the stage before it wrote.
      */
-    public record Stage(String id, String agentRole, Rework rework, Gate gate, Exit exit) {
+    public record Stage(String id, String agentRole, Rework rework, Gate gate, Exit exit, Tasks tasks) {
+
+        public Stage(String id, String agentRole, Rework rework, Gate gate, Exit exit) {
+            this(id, agentRole, rework, gate, exit, null);
+        }
 
         public Stage(String id, String agentRole) {
             this(id, agentRole, null, null, null);
@@ -150,6 +155,9 @@ public record CompiledWorkflow(String name, String version, List<Stage> stages, 
                     .toList();
         }
     }
+
+    /** At most {@code maxParallel} tasks of one work item run at the same time. */
+    public record Tasks(int maxParallel) {}
 
     /** Where defects lead: back to {@code stage}, at most {@code maxRounds} times. */
     public record Rework(String stage, int maxRounds) {}

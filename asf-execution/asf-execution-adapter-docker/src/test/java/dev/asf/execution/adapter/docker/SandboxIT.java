@@ -6,6 +6,7 @@ import dev.asf.execution.core.SandboxFailure;
 import dev.asf.execution.core.SandboxFailure.Reason;
 import dev.asf.execution.core.SandboxService;
 import dev.asf.execution.core.domain.model.Changes;
+import dev.asf.execution.core.domain.model.Merge;
 import dev.asf.execution.core.domain.model.Program;
 import dev.asf.execution.core.domain.model.ProgramResult;
 import dev.asf.execution.core.domain.model.Purpose;
@@ -213,6 +214,92 @@ class SandboxIT {
         assertTrue(patch.contains("+c"), patch);
         assertFalse(patch.contains("<<<<<<<"), patch);
         assertNotEquals(base, newBase);
+    }
+
+    /** What a script makes of the repository, from the head or on top of a state. */
+    private static Changes changed(Changes start, String script) {
+        var id = create(start);
+        var result = sh(id, script);
+        assertEquals(0, result.exitCode(), result.stderr());
+        return sandboxes.changes(id).orElseThrow();
+    }
+
+    private static SandboxKey merged(Changes ancestor, Changes ours, Changes theirs) {
+        var id = new SandboxKey(new RunId(UUID.randomUUID()), 1);
+        CREATED.add(id);
+        sandboxes.create(id, "demo", ours, Purpose.WORK, new Merge(ancestor.patch(), theirs.patch()));
+        return id;
+    }
+
+    @Test
+    void mergesChangesWithACommonPartByteForByte() {
+        // The common part is in both sides, as every change is the whole difference from the base commit.
+        var ancestor = changed(null, """
+                seq 1 20 > lines.txt; printf 'a\\r\\nb\\r\\nc\\r\\nd\\r\\ne\\r\\n' > crlf.txt; echo common > common.txt""");
+        var ours = changed(ancestor, "sed -i 's/^2$/two/' lines.txt; echo ours > ours.txt; sed -i 's/^a/A/' crlf.txt");
+        var theirs = changed(ancestor, """
+                sed -i 's/^19$/nineteen/' lines.txt; rm removed.txt; sed -i 's/^e/E/' crlf.txt
+                head -c 5000 /dev/zero | tr '\\0' '\\351' > data.bin; printf '\\0\\377' >> data.bin""");
+
+        var id = merged(ancestor, ours, theirs);
+
+        assertEquals(List.of(), sandboxes.conflicts(id));
+        assertEquals(head, sh(id, "git rev-parse HEAD").stdout().strip());
+        assertFalse(sh(id, "git status").stdout().contains("cherry-pick"));
+        var result = sandboxes.changes(id).orElseThrow();
+        assertEquals(head, result.baseCommit());
+        var next = create(result);
+        assertEquals(result, sandboxes.changes(next).orElseThrow());
+        assertEquals(
+                "ok\n",
+                sh(next, """
+                        seq 1 20 | sed 's/^2$/two/; s/^19$/nineteen/' | cmp - lines.txt &&
+                        printf 'A\\r\\nb\\r\\nc\\r\\nd\\r\\nE\\r\\n' | cmp - crlf.txt &&
+                        { head -c 5000 /dev/zero | tr '\\0' '\\351'; printf '\\0\\377'; } | cmp - data.bin &&
+                        [ ! -e removed.txt ] && [ -e ours.txt ] && [ -e common.txt ] && echo ok""").stdout());
+    }
+
+    @Test
+    void mergesASideWithoutChanges() {
+        var none = new Changes(head, Patch.of(new byte[0]));
+        var ours = changed(null, "echo ours > ours.txt");
+
+        assertEquals(ours, sandboxes.changes(merged(none, ours, none)).orElseThrow());
+        assertEquals(ours, sandboxes.changes(merged(none, none, ours)).orElseThrow());
+    }
+
+    @Test
+    void namesTheFilesInConflictAndLeavesThemToBeResolved() {
+        var none = new Changes(head, Patch.of(new byte[0]));
+        var ours = changed(null, "echo ours > kept.txt; echo changed > removed.txt; echo ours > 'n ü.txt'; echo x > x.txt");
+        var theirs = changed(null, "echo theirs > kept.txt; rm removed.txt; echo theirs > 'n ü.txt'; echo y > y.txt");
+
+        var id = merged(none, ours, theirs);
+
+        assertEquals(List.of("kept.txt", "n ü.txt", "removed.txt"), sandboxes.conflicts(id));
+        assertTrue(sh(id, "cat kept.txt").stdout().contains("<<<<<<<"));
+        assertEquals("x\ny\n", sh(id, "cat x.txt y.txt").stdout());
+
+        sh(id, "echo both > kept.txt; echo both > 'n ü.txt'; rm removed.txt");
+        var next = create(sandboxes.changes(id).orElseThrow());
+        assertEquals("both\nboth\nx\ny\n", sh(next, "cat kept.txt 'n ü.txt' x.txt y.txt").stdout());
+        assertNotEquals(0, sh(next, "test -e removed.txt").exitCode());
+    }
+
+    @Test
+    void refusesToMergeAPatchThatDoesNotFitTheBaseCommit() {
+        var none = new Changes(head, Patch.of(new byte[0]));
+        var other = new Changes(head, Patch.of("""
+                diff --git a/kept.txt b/kept.txt
+                --- a/kept.txt
+                +++ b/kept.txt
+                @@ -1,1 +1,1 @@
+                -something else
+                +new
+                """.getBytes()));
+
+        assertEquals(
+                Reason.REJECTED, assertThrows(SandboxFailure.class, () -> merged(none, none, other)).reason());
     }
 
     @Test

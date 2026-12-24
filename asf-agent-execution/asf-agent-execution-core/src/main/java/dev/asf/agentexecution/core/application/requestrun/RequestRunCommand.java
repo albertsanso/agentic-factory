@@ -11,15 +11,26 @@ public class RequestRunCommand extends DomainCommand {
 
     private final RunId runId;
     private final RunTask task;
+    private final UUID merge;
 
     public RequestRunCommand(RunId runId, RunTask task) {
+        this(runId, task, null);
+    }
+
+    /** {@code merge} is the merge whose conflict the run resolves, or null. */
+    public RequestRunCommand(RunId runId, RunTask task, UUID merge) {
         super(ZonedDateTime.now(), UUID.randomUUID().toString());
         this.runId = runId;
         this.task = task;
+        this.merge = merge;
     }
 
     public RunId runId() {
         return runId;
+    }
+
+    public UUID merge() {
+        return merge;
     }
 
     public RunTask task() {

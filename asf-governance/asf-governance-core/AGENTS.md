@@ -50,6 +50,7 @@ The `Budget`, `Gate` and `PolicyActivation` aggregates, the policy, the risk ass
 - `Gate.decidableBy` is the one rule of who can decide: the list of gates, `decidable` of a gate and the decisions follow it.
 - A decision must name the digest of its gate: that of the change, or the SHA-256 of the specification. A closed gate takes no decision.
 - Decisions belong to a version of a specification by its run and not by its digest: two versions can have the same text.
+- The provenance names the plan of a work item with its tasks and their runs, and each run its task and whether it resolved a conflict. What the work item waits for while tasks run has the ID of a run and is none: it can have an assessment and a gate, and the provenance never shows it as a run.
 - The approval in the provenance is that of the change; gates about a specification are listed with their subject.
 - The evidence is copied when the gate opens. Later runs do not change it.
 - The handler of a decision asks `Approvers` for the work item of the gate; it never takes roles from the caller. Use `rolesOf(user)` without a work item only for what concerns every project.

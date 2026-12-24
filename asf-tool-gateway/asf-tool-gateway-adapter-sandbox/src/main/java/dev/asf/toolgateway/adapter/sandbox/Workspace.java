@@ -1,6 +1,5 @@
 package dev.asf.toolgateway.adapter.sandbox;
 
-import dev.asf.agentexecution.api.CodeChange;
 import dev.asf.agentexecution.api.RunAccess;
 import dev.asf.agentexecution.api.RunNotHeldException;
 import dev.asf.agentexecution.api.RunGrant;
@@ -11,8 +10,9 @@ import dev.asf.execution.api.SandboxApi;
 import dev.asf.execution.api.SandboxException;
 import dev.asf.execution.api.SandboxException.Reason;
 import dev.asf.execution.api.SandboxId;
+import dev.asf.execution.api.SandboxMerge;
 import dev.asf.execution.api.SandboxSpec;
-import java.util.Optional;
+import java.util.function.Supplier;
 
 /**
  * Runs commands in the sandbox of a run, and creates that sandbox when the run first needs it: for its context
@@ -28,9 +28,27 @@ public class Workspace {
         this.sandboxes = sandboxes;
     }
 
-    private Optional<CodeChange> fetch(RunGrant grant) {
+    private ChangeSet start(RunGrant grant) {
+        return grant.start() == null
+                ? null
+                : fetch(() -> runs.startingChange(grant.token(), grant.runId(), grant.attempt()))
+                        .map(change -> new ChangeSet(change.baseCommit(), change.patch(), change.threeWay()))
+                        .orElse(null);
+    }
+
+    /** The conflict that the run resolves is not content that is handed over: the sandbox merges again. */
+    private SandboxMerge merge(RunGrant grant) {
+        return grant.start() == null || !grant.start().merge()
+                ? null
+                : fetch(() -> runs.startingMerge(grant.token(), grant.runId(), grant.attempt()))
+                        .map(merge -> new SandboxMerge(merge.ancestor(), merge.theirs()))
+                        .orElseThrow(() -> new SandboxException(
+                                Reason.REJECTED, "The control plane does not say what the run has to merge"));
+    }
+
+    private static <T> T fetch(Supplier<T> content) {
         try {
-            return runs.startingChange(grant.token(), grant.runId(), grant.attempt());
+            return content.get();
         } catch (RunNotHeldException e) {
             throw new SandboxException(Reason.LOST, "The run has ended or moved to another worker");
         }
@@ -56,12 +74,7 @@ public class Workspace {
         // a fresh one must not silently take its place.
         if (!grant.workspaceOpened()) {
             // Fetched here and only here: the grant of every other call holds no content.
-            var start = grant.start() == null ? Optional.<CodeChange>empty() : fetch(grant);
-            sandboxes.create(new SandboxSpec(
-                    id,
-                    grant.repository(),
-                    start.map(change -> new ChangeSet(change.baseCommit(), change.patch(), change.threeWay()))
-                            .orElse(null)));
+            sandboxes.create(new SandboxSpec(id, grant.repository(), start(grant), merge(grant)));
             if (!runs.openWorkspace(grant.runId(), grant.attempt())) {
                 sandboxes.destroy(id);
                 throw new SandboxException(Reason.LOST, "The run has ended or moved to another worker");

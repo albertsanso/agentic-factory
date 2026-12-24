@@ -15,7 +15,8 @@ public record RunHistoryReport(List<Run> runs) {
         runs = List.copyOf(runs);
     }
 
-    /** Oldest first. {@code attempts} is how many attempts began. */
+    /** Oldest first. {@code attempts} is how many attempts began, {@code task} the task of a plan or null. {@code resolvesConflict} if it
+     * did not do that task but resolved the conflict of its changes. */
     public record Run(
             RunId runId,
             String stage,
@@ -26,7 +27,9 @@ public record RunHistoryReport(List<Run> runs) {
             Instant requestedAt,
             List<ModelCall> modelCalls,
             List<ToolCall> toolCalls,
-            List<Artifact> artifacts) {
+            List<Artifact> artifacts,
+            String task,
+            boolean resolvesConflict) {
 
         public Run {
             modelCalls = List.copyOf(modelCalls);
@@ -35,7 +38,8 @@ public record RunHistoryReport(List<Run> runs) {
         }
 
         public Run withArtifacts(List<Artifact> produced) {
-            return new Run(runId, stage, agentRole, agentVersion, status, attempts, requestedAt, modelCalls, toolCalls, produced);
+            return new Run(runId, stage, agentRole, agentVersion, status, attempts, requestedAt, modelCalls, toolCalls, produced,
+                    task, resolvesConflict);
         }
     }
 

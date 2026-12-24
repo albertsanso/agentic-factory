@@ -16,6 +16,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class AgentFilesTest {
@@ -53,8 +54,8 @@ class AgentFilesTest {
         var versions = read(Path.of("../config/agents"));
 
         assertThat(versions).extracting(AgentVersion::toString).containsExactly(
-                "analyst@1.0.0", "coder@1.0.0", "coder@1.1.0", "coder@1.2.0", "pull-request-reviewer@1.0.0",
-                "pull-request-security@1.0.0", "reviewer@1.0.0", "reviewer@1.1.0", "security@1.0.0",
+                "analyst@1.0.0", "coder@1.0.0", "coder@1.1.0", "coder@1.2.0", "planner@1.0.0",
+                "pull-request-reviewer@1.0.0", "pull-request-security@1.0.0", "reviewer@1.0.0", "reviewer@1.1.0", "security@1.0.0",
                 "security@1.1.0", "test-reviewer@1.0.0", "test-writer@1.0.0", "tester@1.0.0", "tester@1.1.0",
                 "tester@1.2.0", "tester@1.3.0");
         // The versions that ask for a context pack; those before them stay as they were published.
@@ -65,7 +66,7 @@ class AgentFilesTest {
                     assertThat(version.prompt()).contains("<repository-context-");
                 })
                 .extracting(AgentVersion::toString)
-                .containsExactly("analyst@1.0.0", "coder@1.2.0", "pull-request-reviewer@1.0.0",
+                .containsExactly("analyst@1.0.0", "coder@1.2.0", "planner@1.0.0", "pull-request-reviewer@1.0.0",
                         "pull-request-security@1.0.0",
                         "reviewer@1.1.0", "security@1.1.0", "test-reviewer@1.0.0", "test-writer@1.0.0", "tester@1.2.0",
                         "tester@1.3.0");
@@ -75,15 +76,17 @@ class AgentFilesTest {
             assertThat(version.callLimit()).isEqualTo(500);
             assertThat(version.rules()).isEmpty();
             var ofPullRequests = version.role().startsWith("pull-request-");
-            // The Analyst does not review, but it cannot keep a change either.
+            // The Analyst and the Planner do not review, but they cannot keep a change either.
             var reviews = ofPullRequests
                     || version.role().equals("analyst")
+                    || version.role().equals("planner")
                     || version.role().equals("reviewer")
                     || version.role().equals("security")
                     || version.role().equals("test-reviewer");
             assertThat(version.changes()).isEqualTo(reviews ? ChangePolicy.DISCARD : ChangePolicy.COLLECT);
             assertThat(version.produces().toString())
                     .isEqualTo(version.role().equals("analyst") ? "specification@1.0.0"
+                            : version.role().equals("planner") ? "plan@1.0.0"
                             : version.toString().equals("tester@1.3.0") ? "report@4.0.0"
                             : ofPullRequests ? "report@3.0.0"
                             : reviews || version.role().equals("test-writer") ? "report@2.0.0" : "report@1.0.0");
@@ -98,7 +101,7 @@ class AgentFilesTest {
         var versions = read(Path.of("../config/agents"));
         var coder = prompt(versions, "coder@1.2.0");
 
-        for (var version : List.of("analyst@1.0.0", "tester@1.3.0")) {
+        for (var version : List.of("analyst@1.0.0", "planner@1.0.0", "tester@1.3.0")) {
             for (var rule : List.of("A tool returns what it found", "Your first message may hold")) {
                 var paragraph = coder.lines().filter(line -> line.startsWith(rule)).findFirst().orElseThrow();
                 assertThat(prompt(versions, version)).as(version).contains(paragraph);
@@ -156,6 +159,24 @@ class AgentFilesTest {
         assertThatThrownBy(() -> read(directory))
                 .isInstanceOf(InvalidAgentException.class)
                 .hasMessageStartingWith(folder + ": ");
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+        "context: {tokens: 8000}                    | changes: discard",
+        "changes: collect; context: {tokens: 8000}  | changes: discard",
+        "changes: discard                           | context.tokens"
+    })
+    void stopsOnAnAgentThatPlansAndBuildsOrNeverLooksAtTheRepository(String settings, String missing)
+            throws IOException {
+        var folder = write("planner/1.0.0",
+                "model: claude\ntools: [read_file]\nproduces: {type: plan, version: 1.0.0}\n"
+                        + settings.replace("; ", "\n") + "\n");
+
+        assertThatThrownBy(() -> read(directory))
+                .isInstanceOf(InvalidAgentException.class)
+                .hasMessageStartingWith(folder + ": ")
+                .hasMessageContaining(missing);
     }
 
     @Test

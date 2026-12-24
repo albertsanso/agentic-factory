@@ -14,7 +14,7 @@ public class CreateSandboxCommandHandler extends DomainCommandHandler<CreateSand
 
     @Override
     public DomainCommandResponse handle(CreateSandboxCommand command) {
-        sandboxes.create(command.key(), command.repository(), command.start(), command.purpose());
+        sandboxes.create(command.key(), command.repository(), command.start(), command.purpose(), command.merge());
         return DomainCommandResponse.successResponse(command.key());
     }
 }

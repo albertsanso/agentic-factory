@@ -20,6 +20,9 @@ Durable workflows with DBOS, started by domain events.
 - When the steps of a workflow change, change `dbos.application.version` in `asf-control-plane-runtime`.
 - `PullRequestImported` starts the first stage as `IntentReceived` does; `PostReview` awaits delivery whatever `delivers` says; `ReviewPosted` completes the work item. In a review the risk is assessed also after defects.
 
+- `begin` starts the work of a stage: for one with `tasks`, `findTasks` and then `startTasks` while the plan has open tasks, else `requestRun`. A definition without tasks takes the same steps as before there were any: keep it so.
+- `taskSucceeded`, `taskFailed`, `taskMerged` and `taskConflicted` record the outcome and request what `TaskWork` names in one step, `recordTask`. A repeat records nothing and requests the same IDs. The work item is read again at the end, also when nothing was requested.
+- `WorkflowStarter` sends a run event with a `task` to these and never to those of a stage. `TasksFinished` and `TasksBlocked` start `stageSucceeded` and `stageFailed`, with the ID of the pass in place of a run.
 - `requestRun` reads the latest specification (`StageResults`) inside its step. It is the approved one for every stage but the one that wrote it.
 
 ## Dependencies

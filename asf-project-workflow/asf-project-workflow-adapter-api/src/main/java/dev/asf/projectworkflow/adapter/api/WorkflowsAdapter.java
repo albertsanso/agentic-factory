@@ -67,7 +67,10 @@ public class WorkflowsAdapter implements Workflows {
                                                         .map(check -> QualityCheck.of(check).orElseThrow())
                                                         .collect(Collectors.toUnmodifiableSet()),
                                                 Severity.of(stage.exit().failOn()).orElseThrow(),
-                                                stage.exit().minCoverage())))
+                                                stage.exit().minCoverage()),
+                                stage.tasks() == null
+                                        ? null
+                                        : new CompiledWorkflow.Tasks(stage.tasks().maxParallel())))
                         .toList(),
                 CompiledWorkflow.Result.valueOf(definition.result().name()),
                 definition.feedbackTo());

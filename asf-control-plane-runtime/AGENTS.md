@@ -27,6 +27,7 @@ Spring Boot process, port 8080: all authoritative state and the orchestrator.
 - `DeliveryConfiguration`: reads `github`, `base` and `checks` of `config/repositories.yaml` and the GitHub App settings, builds `SourceHost` and `Workspace`, or a refusing host when no repository has `github`
 - `ExhaustedRunSweep`: pushes `FailExhaustedRunsCommand` every `asf.exhausted-runs.sweep-interval` (15s), at a fixed rate and not with a fixed delay, so that a removal of a sandbox that hangs does not stop the outbox relay, which shares the one thread of the tasks with a fixed delay; zero or less stops the start
 - `SandboxRemovalSweep`: pushes `RemoveSandboxesCommand` every `asf.sandbox-removals.sweep-interval` (15s), at a fixed rate for the same reason as `ExhaustedRunSweep`, to remove sandboxes whose first removal failed and those of a control plane that stopped before it tried; zero or less stops the start
+- `MergeSweep`: pushes `MergeNextTaskCommand` on threads of its own (`ASF_MERGE_PARALLELISM`) every `asf.task-merges.sweep-interval` (1s) until no merge is due; a merge that was interrupted is due again after `ASF_MERGE_LEASE`
 - `ToolCallSweep`: pushes `SweepToolCallsCommand` every `asf.tool-calls.sweep-interval` (1m); zero or less stops the start
 - `PlatformConfiguration`: clock, outbox relay, failed events and cleanup with their schedules, JPA scanning, one Flyway history per schema
 

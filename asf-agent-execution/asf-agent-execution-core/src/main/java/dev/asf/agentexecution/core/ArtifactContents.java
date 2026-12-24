@@ -134,6 +134,41 @@ public final class ArtifactContents {
                 specification.path("designNotes").asString(""));
     }
 
+    static PlanDetails.Content plan(byte[] content) {
+        return plan(JSON.readTree(new String(content, StandardCharsets.UTF_8)));
+    }
+
+    private static PlanDetails.Content plan(JsonNode plan) {
+        var tasks = new ArrayList<PlanDetails.Task>();
+        plan.path("tasks").forEach(task -> tasks.add(new PlanDetails.Task(
+                task.path("id").asString("").strip(),
+                task.path("title").asString(""),
+                task.path("description").asString(""),
+                ids(task.path("dependsOn")),
+                ids(task.path("criteria")),
+                texts(task.path("areas")))));
+        return new PlanDetails.Content(plan.path("summary").asString(""), tasks);
+    }
+
+    private static List<String> ids(JsonNode list) {
+        return texts(list).stream().map(String::strip).distinct().toList();
+    }
+
+    /**
+     * What the schema of a plan cannot say about it.
+     *
+     * @param criteria the IDs of the approved acceptance criteria
+     * @return what is wrong with it, or empty
+     */
+    public static Optional<String> planProblem(String report, List<String> criteria) {
+        try {
+            return PlanRules.problem(plan(JSON.readTree(report)), criteria);
+        } catch (JacksonException e) {
+            // The store rejects it against its schema.
+            return Optional.empty();
+        }
+    }
+
     private static List<String> texts(JsonNode list) {
         var texts = new ArrayList<String>();
         list.forEach(entry -> {
@@ -259,6 +294,9 @@ public final class ArtifactContents {
      */
     public static RunChanges changeSet(StoredArtifact artifact) {
         var record = artifact.record();
+        if (record.type().equals(ArtifactNames.TASK_CHANGE_SET)) {
+            return attributed(artifact);
+        }
         return switch (record.schemaVersion()) {
             case "1.0.0" -> {
                 JsonNode change = JSON.readTree(new String(artifact.content(), StandardCharsets.UTF_8));
@@ -267,11 +305,16 @@ public final class ArtifactContents {
                         Patch.of(change.get("patch").asString().getBytes(StandardCharsets.UTF_8)),
                         change.get("threeWay").asBoolean());
             }
-            case "2.0.0" -> new RunChanges(
-                    record.attributes().get(StageReports.BASE_COMMIT),
-                    Patch.of(artifact.content()),
-                    Boolean.parseBoolean(record.attributes().get(StageReports.THREE_WAY)));
+            case "2.0.0" -> attributed(artifact);
             default -> throw new IllegalStateException("Cannot read a change set of version " + record.schemaVersion());
         };
+    }
+
+    private static RunChanges attributed(StoredArtifact artifact) {
+        var attributes = artifact.record().attributes();
+        return new RunChanges(
+                attributes.get(StageReports.BASE_COMMIT),
+                Patch.of(artifact.content()),
+                Boolean.parseBoolean(attributes.get(StageReports.THREE_WAY)));
     }
 }

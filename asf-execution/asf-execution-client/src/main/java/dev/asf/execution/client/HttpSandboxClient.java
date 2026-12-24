@@ -14,6 +14,7 @@ import dev.asf.execution.api.SandboxException.Reason;
 import dev.asf.execution.api.SandboxId;
 import dev.asf.execution.api.SandboxPurpose;
 import dev.asf.execution.api.SandboxSpec;
+import java.nio.ByteBuffer;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Supplier;
@@ -32,6 +33,10 @@ public class HttpSandboxClient implements SandboxApi {
 
     @Override
     public void create(SandboxSpec spec) {
+        if (spec.merge() != null) {
+            merge(spec);
+            return;
+        }
         var start = spec.start();
         call(() -> {
             var request = http.put()
@@ -51,6 +56,39 @@ public class HttpSandboxClient implements SandboxApi {
                     .retrieve()
                     .toBodilessEntity();
         });
+    }
+
+    /** A path of its own, so that an execution process of the previous release refuses it and does not ignore it. */
+    private void merge(SandboxSpec spec) {
+        var ours = spec.start().patch().bytes();
+        var ancestor = spec.merge().ancestor().bytes();
+        var theirs = spec.merge().theirs().bytes();
+        var body = ByteBuffer.allocate(Math.addExact(Math.addExact(ours.length, ancestor.length), theirs.length))
+                .put(ours)
+                .put(ancestor)
+                .put(theirs)
+                .array();
+        call(() -> http.put()
+                .uri(
+                        "/sandboxes/{runId}/{attempt}/merge?repository={repository}&ours={ours}&ancestor={ancestor}",
+                        spec.id().runId().value(),
+                        spec.id().attempt(),
+                        spec.repository(),
+                        ours.length,
+                        ancestor.length)
+                .contentType(MediaType.APPLICATION_OCTET_STREAM)
+                .header("X-Base-Commit", spec.start().baseCommit())
+                .body(body)
+                .retrieve()
+                .toBodilessEntity());
+    }
+
+    @Override
+    public List<String> conflicts(SandboxId id) {
+        return List.of(call(() -> http.get()
+                .uri("/sandboxes/{runId}/{attempt}/conflicts", id.runId(), id.attempt())
+                .retrieve()
+                .body(String[].class)));
     }
 
     @Override

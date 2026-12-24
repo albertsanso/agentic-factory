@@ -7,7 +7,13 @@ import dev.asf.workmanagement.api.DeliveryRequested;
 import dev.asf.workmanagement.api.IntentReceived;
 import dev.asf.workmanagement.api.ReviewRequested;
 import dev.asf.workmanagement.api.ReworkRoundStarted;
+import dev.asf.workmanagement.api.PlanCreated;
 import dev.asf.workmanagement.api.StageRequested;
+import dev.asf.workmanagement.api.TasksBlocked;
+import dev.asf.workmanagement.api.TasksFinished;
+import dev.asf.workmanagement.core.domain.event.PlanCreatedEvent;
+import dev.asf.workmanagement.core.domain.event.TasksBlockedEvent;
+import dev.asf.workmanagement.core.domain.event.TasksFinishedEvent;
 import dev.asf.workmanagement.api.WorkItemActionTaken;
 import dev.asf.workmanagement.api.WorkItemBlocked;
 import dev.asf.workmanagement.api.WorkItemCancelled;
@@ -101,7 +107,7 @@ public class WorkItemRepositoryJpa implements WorkItemRepository {
     }
 
     /** What other contexts see. The outbox stores these records, so their shape and name must stay stable. */
-    private static DomainEvent published(Event event) {
+    public static DomainEvent published(Event event) {
         return switch (event) {
             case IntentReceivedEvent e -> new IntentReceived(e.workItemId(), e.requester());
             case ReviewRequestedEvent e -> new ReviewRequested(
@@ -114,6 +120,9 @@ public class WorkItemRepositoryJpa implements WorkItemRepository {
             case WorkItemDoneEvent e -> new WorkItemDone(
                     e.workItemId(), e.repository(), e.workflow(), e.receivedAt());
             case WorkItemBlockedEvent e -> new WorkItemBlocked(e.workItemId(), e.repository(), name(e.cause()));
+            case PlanCreatedEvent e -> new PlanCreated(e.workItemId(), e.runId(), e.tasks());
+            case TasksFinishedEvent e -> new TasksFinished(e.workItemId(), e.stage(), e.pass());
+            case TasksBlockedEvent e -> new TasksBlocked(e.workItemId(), e.stage(), e.pass(), e.reason());
             case ReworkRoundStartedEvent e -> new ReworkRoundStarted(
                     e.workItemId(), e.repository(), e.workflow(), name(e.cause()));
             default -> throw new IllegalStateException("No published form of " + event.getClass());

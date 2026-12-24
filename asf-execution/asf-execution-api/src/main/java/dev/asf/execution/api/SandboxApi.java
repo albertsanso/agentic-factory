@@ -11,6 +11,14 @@ public interface SandboxApi {
 
     CommandResult run(SandboxId id, Command command);
 
+    /**
+     * The files that the merge of a new sandbox left in conflict, sorted; empty if it was clean. Only meaningful before
+     * anything else touches the index, so before {@link #changes}.
+     */
+    default List<String> conflicts(SandboxId id) {
+        throw new UnsupportedOperationException();
+    }
+
     /** Everything that differs from the base commit, or empty if the sandbox no longer exists. */
     Optional<ChangeSet> changes(SandboxId id);
 

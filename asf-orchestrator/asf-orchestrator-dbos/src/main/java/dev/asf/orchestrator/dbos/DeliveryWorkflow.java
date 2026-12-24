@@ -1,5 +1,11 @@
 package dev.asf.orchestrator.dbos;
 
+import dev.asf.agentexecution.api.Plan;
+import dev.asf.orchestrator.core.domain.model.TaskAssignment;
+import dev.asf.workmanagement.api.TaskApi;
+import dev.asf.workmanagement.api.TaskView;
+import dev.asf.workmanagement.api.TaskWork;
+import java.util.function.Function;
 import dev.asf.agentexecution.api.AgentTask;
 import dev.asf.agentexecution.api.RunApi;
 import dev.asf.agentexecution.api.StageResults;
@@ -49,6 +55,7 @@ public class DeliveryWorkflow {
     private final ChangeDeliveryApi changeDelivery;
     private final VerificationApi verifications;
     private final StageResults stageResults;
+    private final TaskApi tasks;
     private final Spans spans;
 
     public DeliveryWorkflow(
@@ -60,8 +67,10 @@ public class DeliveryWorkflow {
             GateApi gates,
             ChangeDeliveryApi changeDelivery,
             VerificationApi verifications,
-            StageResults stageResults) {
-        this(dbos, queries, workItems, runs, workflows, gates, changeDelivery, verifications, stageResults, Spans.none());
+            StageResults stageResults,
+            TaskApi tasks) {
+        this(dbos, queries, workItems, runs, workflows, gates, changeDelivery, verifications, stageResults, tasks,
+                Spans.none());
     }
 
     public DeliveryWorkflow(
@@ -74,7 +83,9 @@ public class DeliveryWorkflow {
             ChangeDeliveryApi changeDelivery,
             VerificationApi verifications,
             StageResults stageResults,
+            TaskApi tasks,
             Spans spans) {
+        this.tasks = tasks;
         this.stageResults = stageResults;
         this.spans = spans;
         this.dbos = dbos;
@@ -196,6 +207,49 @@ public class DeliveryWorkflow {
         });
     }
 
+    /**
+     * The run {@code runId} did the task {@code task} of a plan: its changes are to be merged. This and the other workflows
+     * of tasks record the outcome and request what follows from it in one step. Repeating it records nothing again and
+     * requests the same.
+     */
+    @Workflow(name = "taskSucceeded")
+    public void taskSucceeded(String eventId, String workItemId, String stage, String task, String runId) {
+        task("taskSucceeded", workItemId, stage, id -> tasks.succeeded(id, task, runId(runId)));
+    }
+
+    /** The run {@code runId} or the merge {@code mergeId} of a task failed; the other one of the two is null. */
+    @Workflow(name = "taskFailed")
+    public void taskFailed(
+            String eventId, String workItemId, String stage, String task, String runId, String mergeId, String reason) {
+        task("taskFailed", workItemId, stage, id -> runId == null
+                ? tasks.mergeFailed(id, task, UUID.fromString(mergeId), reason)
+                : tasks.failed(id, task, runId(runId), reason));
+    }
+
+    @Workflow(name = "taskMerged")
+    public void taskMerged(String eventId, String workItemId, String stage, String task, String mergeId) {
+        task("taskMerged", workItemId, stage, id -> tasks.merged(id, task, UUID.fromString(mergeId)));
+    }
+
+    /** The changes of the task conflict in {@code files} with those merged before: an agent resolves it. */
+    @Workflow(name = "taskConflicted")
+    public void taskConflicted(
+            String eventId, String workItemId, String stage, String task, String mergeId, String[] files) {
+        task("taskConflicted", workItemId, stage,
+                id -> tasks.conflicted(id, task, UUID.fromString(mergeId), List.of(files)));
+    }
+
+    private void task(String name, String workItemId, String stageId, Function<WorkItemId, TaskWork> outcome) {
+        transition(name, workItemId, () -> {
+            var id = WorkItemId.parse(workItemId);
+            var stage = findWorkflow(id).stages().stream()
+                    .filter(candidate -> candidate.id().equals(stageId))
+                    .findFirst()
+                    .orElseThrow();
+            step("recordTask", () -> request(id, stage, outcome.apply(id)));
+        });
+    }
+
     @Workflow(name = "cancelled")
     public void cancelled(String eventId, String workItemId) {
         transition("cancelled", workItemId, () -> {
@@ -252,7 +306,7 @@ public class DeliveryWorkflow {
                             () -> workItems.revise(id, stage.id(), runId(eventId), after, feedbackKind, text, counts),
                             options("revise"));
                     if (mayRequest) {
-                        step("requestRun", () -> requestRun(id, stage, runId(eventId)));
+                        begin(id, stage, runId(eventId));
                     }
                 }
                 case Action.Block(var reason) -> step(
@@ -327,14 +381,14 @@ public class DeliveryWorkflow {
                 boolean mayRequest = dbos.runStep(
                         () -> workItems.enterStage(id, stage.id(), newRun, run), options("enterStage"));
                 if (mayRequest) {
-                    step("requestRun", () -> requestRun(id, stage, newRun));
+                    begin(id, stage, newRun);
                 }
             }
             case Action.Rework(var stage) -> {
                 boolean mayRequest = dbos.runStep(
                         () -> workItems.rework(id, stage.id(), newRun, run), options("rework"));
                 if (mayRequest) {
-                    step("requestRun", () -> requestRun(id, stage, newRun));
+                    begin(id, stage, newRun);
                 }
             }
             case Action.OpenGate(var stage, var roles) -> {
@@ -350,7 +404,7 @@ public class DeliveryWorkflow {
                         () -> workItems.requestChanges(id, stage.id(), newRun, run, comment),
                         options("requestChanges"));
                 if (mayRequest) {
-                    step("requestRun", () -> requestRun(id, stage, newRun));
+                    begin(id, stage, newRun);
                 }
             }
             case Action.Revise _ -> throw new IllegalStateException("Feedback is handled by feedbackReceived");
@@ -440,19 +494,136 @@ public class DeliveryWorkflow {
         return Clarification.Kind.valueOf(kind.name());
     }
 
-    private void requestRun(WorkItemId id, CompiledWorkflow.Stage stage, RunId runId) {
+    /**
+     * The work of a stage that the work item has just entered with {@code run}. A stage with tasks works on those until
+     * all are done; from then on it is like any other, with one agent for the whole change.
+     */
+    private void begin(WorkItemId id, CompiledWorkflow.Stage stage, RunId run) {
+        if (stage.tasks() != null) {
+            boolean runsTasks = dbos.runStep(() -> tasks.runsTasks(id, run), options("findTasks"));
+            if (runsTasks) {
+                step("startTasks", () -> request(id, stage, enterTasks(id, stage, run)));
+                return;
+            }
+        }
+        step("requestRun", () -> requestRun(id, stage, run));
+    }
+
+    private TaskWork enterTasks(WorkItemId id, CompiledWorkflow.Stage stage, RunId run) {
+        var plan = plan(id);
+        return tasks.enter(
+                id,
+                stage.id(),
+                run,
+                stage.tasks().maxParallel(),
+                new TaskApi.NewPlan(
+                        plan.runId(),
+                        plan.tasks().stream()
+                                .map(task -> new TaskApi.NewTask(
+                                        task.id(), task.title(), task.dependsOn(), task.criteria()))
+                                .toList()));
+    }
+
+    private Plan plan(WorkItemId id) {
+        return stageResults.plan(id)
+                .orElseThrow(() -> new IllegalStateException("Work item " + id + " has no plan"));
+    }
+
+    /** Requests every run of {@code work}, and its merge, also those that were requested before. */
+    private void request(WorkItemId id, CompiledWorkflow.Stage stage, TaskWork work) {
         var workItem = workItems.find(id).orElseThrow();
+        if (!work.runs().isEmpty()) {
+            var plan = plan(id);
+            var specification = specification(id, stage);
+            var views = tasks.tasks(id);
+            for (var run : work.runs()) {
+                var instructions = instructions(
+                        id, workItem, stage, specification, assignment(run, plan, specification, views));
+                runs.request(
+                        run.runId(),
+                        new AgentTask(
+                                id, stage.id(), stage.agentRole(), workItem.repository(), instructions, null,
+                                run.task(), run.resolves()));
+            }
+        }
+        if (work.merge() != null) {
+            var merge = work.merge();
+            runs.requestMerge(
+                    merge.mergeId(), id, stage.id(), merge.task(), merge.runId(), workItem.repository());
+        }
+        // As for a single run, and also if nothing was requested: a repeat finds nothing to do in cancelled work, but
+        // the attempt before it may have requested some of its runs.
+        if (ended(workItems.find(id).orElseThrow().status())) {
+            runs.cancel(id);
+        }
+    }
+
+    private static TaskAssignment assignment(
+            TaskWork.Run run, Plan plan, IntentSpecification specification, List<TaskView> views) {
+        var task = plan.tasks().stream()
+                .filter(candidate -> candidate.id().equals(run.task()))
+                .findFirst()
+                .orElseThrow();
+        var others = views.stream()
+                .filter(view -> !view.id().equals(run.task()))
+                .map(view -> new TaskAssignment.Other(view.id(), view.title(), place(view.state())))
+                .toList();
+        var included = views.stream()
+                .filter(view -> view.id().equals(run.task()))
+                .flatMap(view -> view.included().stream())
+                .toList();
+        return new TaskAssignment(
+                task.id(),
+                task.title(),
+                task.description(),
+                specification == null
+                        ? List.of()
+                        : specification.criteria().stream()
+                                .filter(criterion -> task.criteria().contains(criterion.id()))
+                                .toList(),
+                task.areas(),
+                others,
+                run.files(),
+                run.resolves() == null
+                        ? List.of()
+                        : others.stream()
+                                .filter(other -> other.place() == TaskAssignment.Place.IN_SANDBOX)
+                                .filter(other -> !included.contains(other.id()))
+                                .toList());
+    }
+
+    private static TaskAssignment.Place place(TaskView.State state) {
+        return switch (state) {
+            case DONE -> TaskAssignment.Place.IN_SANDBOX;
+            case RUNNING, MERGING -> TaskAssignment.Place.BEING_DONE;
+            case WAITING, BLOCKED -> TaskAssignment.Place.LATER;
+        };
+    }
+
+    private String instructions(
+            WorkItemId id,
+            WorkItemView workItem,
+            CompiledWorkflow.Stage stage,
+            IntentSpecification specification,
+            TaskAssignment task) {
         DomainQueryResponse<String> instructions = queries.push(new ComposeInstructionsQuery(
                 workItem.description(),
                 workItem.clarifications().stream()
                         .map(c -> new Clarification(c.question(), c.answer(), kind(c.kind())))
                         .toList(),
                 changeDelivery.review(id).map(review -> reviewed(review, stage.agentRole())).orElse(null),
-                specification(id, stage)));
+                specification,
+                task));
+        return instructions.getResponse();
+    }
+
+    private void requestRun(WorkItemId id, CompiledWorkflow.Stage stage, RunId runId) {
+        var workItem = workItems.find(id).orElseThrow();
         runs.request(
                 runId,
                 new AgentTask(
-                        id, stage.id(), stage.agentRole(), workItem.repository(), instructions.getResponse()));
+                        id, stage.id(), stage.agentRole(), workItem.repository(),
+                        instructions(id, workItem, stage, specification(id, stage), null)));
         // A cancel or a merge may have come in between. Read again: whichever comes last sees the other.
         if (ended(workItems.find(id).orElseThrow().status())) {
             runs.cancel(id);

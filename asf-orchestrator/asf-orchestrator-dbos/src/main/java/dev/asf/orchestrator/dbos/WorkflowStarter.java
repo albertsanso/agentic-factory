@@ -1,5 +1,12 @@
 package dev.asf.orchestrator.dbos;
 
+import dev.asf.agentexecution.api.TaskMergeConflict;
+import dev.asf.agentexecution.api.TaskMergeFailed;
+import dev.asf.agentexecution.api.TaskMerged;
+import dev.asf.platform.kernel.RunId;
+import dev.asf.platform.kernel.WorkItemId;
+import dev.asf.workmanagement.api.TasksBlocked;
+import dev.asf.workmanagement.api.TasksFinished;
 import dev.asf.agentexecution.api.DefectsFound;
 import dev.asf.agentexecution.api.RunCompleted;
 import dev.asf.agentexecution.api.RunFailed;
@@ -48,11 +55,24 @@ public class WorkflowStarter {
     }
 
     public void on(UUID eventId, RunCompleted event) {
+        if (event.task() != null) {
+            start(eventId, id -> delivery.taskSucceeded(
+                    id,
+                    event.workItemId().toString(),
+                    event.stage(),
+                    event.task(),
+                    event.runId().value().toString()));
+            return;
+        }
         start(eventId, id -> delivery.stageSucceeded(
                 id, event.workItemId().toString(), event.stage(), event.runId().value().toString()));
     }
 
     public void on(UUID eventId, RunFailed event) {
+        if (event.task() != null) {
+            taskFailed(eventId, event.workItemId(), event.stage(), event.task(), event.runId(), event.reason());
+            return;
+        }
         start(eventId, id -> delivery.stageFailed(
                 id,
                 event.workItemId().toString(),
@@ -61,12 +81,64 @@ public class WorkflowStarter {
                 event.runId().value().toString()));
     }
 
+    /** Whoever does a task has nothing to return it to: what it found is the reason of the block. */
     public void on(UUID eventId, DefectsFound event) {
+        if (event.task() != null) {
+            taskFailed(eventId, event.workItemId(), event.stage(), event.task(), event.runId(), event.findings());
+            return;
+        }
         start(eventId, id -> delivery.defectsFound(
                 id,
                 event.workItemId().toString(),
                 event.stage(),
                 event.findings(),
+                event.runId().value().toString()));
+    }
+
+    private void taskFailed(
+            UUID eventId, WorkItemId workItemId, String stage, String task, RunId runId, String reason) {
+        start(eventId, id -> delivery.taskFailed(
+                id, workItemId.toString(), stage, task, runId.value().toString(), null, reason));
+    }
+
+    public void on(UUID eventId, TaskMerged event) {
+        start(eventId, id -> delivery.taskMerged(
+                id, event.workItemId().toString(), event.stage(), event.task(), event.mergeId().toString()));
+    }
+
+    public void on(UUID eventId, TaskMergeConflict event) {
+        start(eventId, id -> delivery.taskConflicted(
+                id,
+                event.workItemId().toString(),
+                event.stage(),
+                event.task(),
+                event.mergeId().toString(),
+                event.files().toArray(String[]::new)));
+    }
+
+    public void on(UUID eventId, TaskMergeFailed event) {
+        start(eventId, id -> delivery.taskFailed(
+                id,
+                event.workItemId().toString(),
+                event.stage(),
+                event.task(),
+                null,
+                event.mergeId().toString(),
+                event.reason()));
+    }
+
+    /** All tasks together are what a run is for other stages. */
+    public void on(UUID eventId, TasksFinished event) {
+        start(eventId, id -> delivery.stageSucceeded(
+                id, event.workItemId().toString(), event.stage(), event.runId().value().toString()));
+    }
+
+    public void on(UUID eventId, TasksBlocked event) {
+        start(eventId, id -> delivery.stageFailed(
+                id,
+                event.workItemId().toString(),
+                event.stage(),
+                event.reason(),
                 event.runId().value().toString()));
     }
 

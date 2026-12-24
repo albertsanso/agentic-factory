@@ -4,7 +4,7 @@ Plain Java interpreter of a compiled workflow.
 
 ## Contents
 
-- Package `domain.model`: `Action`, `Trigger`, `Clarification`, `IntentSpecification` (entities and value objects)
+- Package `domain.model`: `Action`, `Trigger`, `Clarification`, `IntentSpecification`, `TaskAssignment` (entities and value objects)
 - `WorkflowInterpreter`: maps a `Trigger` to the next `Action` of one workflow, which `ChooseActionQuery` carries
 - `ChooseActionQuery`, `ComposeInstructionsQuery` and their handlers: the way in; each pair in its own `application.<use case>` package
 - `Trigger`: started, stage requested (by a person), stage succeeded and stage verified (with the risk tier and the roles that the policy requires), stage failed, defects found (with the rework rounds used), gate decided (approved or not), feedback received (from the pull request, whether it counts as a round, and the rounds used)
@@ -24,6 +24,7 @@ Plain Java interpreter of a compiled workflow.
 - In a workflow that results in a review, defects lead on like a success, and the last stage gives `PostReview`.
 - The instructions of a review also hold title and description of the pull request, cut and fenced as words of its author, and the earlier findings of the role, as claims to check.
 
+- A task of a plan comes after the specification: its own text in full and fenced, the titles of the others by where their changes are, and for a conflict its files and the tasks on the other side. Without one the instructions do not change by a byte.
 - A specification comes right after the description, fenced, as an agent wrote it: as approved for later stages, where it wins over the description, and as the last version for the stage that writes the next one. What people said comes after it, as it can be newer. Without one the instructions do not change by a byte.
 
 ## Dependencies

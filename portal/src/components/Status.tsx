@@ -31,6 +31,13 @@ const STATUSES = {
     FAILED: ['Failed', 'red'],
     CANCELLED: ['Cancelled', 'neutral'],
   },
+  task: {
+    WAITING: ['Waiting', 'neutral'],
+    RUNNING: ['Running', 'blue'],
+    MERGING: ['Being merged', 'blue'],
+    BLOCKED: ['Blocked', 'red'],
+    DONE: ['Done', 'green'],
+  },
   verification: {
     PENDING: ['Waiting to be checked', 'neutral'],
     RUNNING: ['Being checked', 'blue'],

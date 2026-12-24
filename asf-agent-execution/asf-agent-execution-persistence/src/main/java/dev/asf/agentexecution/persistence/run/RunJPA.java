@@ -76,6 +76,22 @@ class RunJPA {
     @Column(name = "trial", nullable = false)
     boolean trial;
 
+    @Column(name = "task")
+    String task;
+
+    /** The pinned start of a run of a task; all null for a run of a whole stage. */
+    @Column(name = "start_commit")
+    String startCommit;
+
+    @Column(name = "start_change")
+    UUID startChange;
+
+    @Column(name = "start_sha256")
+    String startSha256;
+
+    @Column(name = "start_merge")
+    UUID startMerge;
+
     /** Orders the queue. The database sets it, so the domain only reads it. */
     @Column(name = "requested_at", nullable = false, insertable = false, updatable = false)
     Instant requestedAt;

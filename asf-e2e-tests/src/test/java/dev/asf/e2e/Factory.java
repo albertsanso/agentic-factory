@@ -414,7 +414,9 @@ final class Factory implements AutoCloseable {
         var runs = new ArrayList<String>();
         try (var connection = database();
                 var statement = connection.createStatement();
-                var rows = statement.executeQuery("select id::text from agent_execution.run")) {
+                var rows = statement.executeQuery("""
+                        select id::text from agent_execution.run
+                        union select id::text from agent_execution.task_merge""")) {
             while (rows.next()) {
                 runs.add("asf-" + rows.getString(1) + "-");
             }
@@ -512,8 +514,9 @@ final class Factory implements AutoCloseable {
         var workflows = Files.createDirectory(directory.resolve("shipped-workflows"));
         try (var files = Files.newDirectoryStream(shippedWorkflows(), "*.yaml")) {
             for (var file : files) {
-                // Both need the Analyst, which some tests leave out.
-                if (!file.endsWith("simple-2.0.0.yaml") && !file.endsWith("standard-1.0.0.yaml")) {
+                // All three need the Analyst, which some tests leave out.
+                if (!file.endsWith("simple-2.0.0.yaml") && !file.endsWith("planned-1.0.0.yaml")
+                        && !file.endsWith("standard-1.0.0.yaml")) {
                     Files.copy(file, workflows.resolve(file.getFileName()));
                 }
             }

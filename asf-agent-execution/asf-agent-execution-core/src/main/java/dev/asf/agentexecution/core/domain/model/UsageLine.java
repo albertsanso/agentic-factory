@@ -15,4 +15,5 @@ public record UsageLine(
         RunStatus status,
         int attempts,
         UUID callId,
-        ModelUsage usage) {}
+        ModelUsage usage,
+        String task) {}
