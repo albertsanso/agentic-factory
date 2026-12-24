@@ -190,7 +190,7 @@ All invariants held, including the one on sandboxes. The sequence of faults is t
 
 ## Recovery test in CI
 
-The [recovery workflow](../.github/workflows/recovery.yml) runs the whole build and `RecoveryIT`, with 100 intents, on Docker every night. Its [first run](https://github.com/albertsanso/agentic-factory/actions/runs/49147705668), started by hand on 2026-12-13 on commit `cb8db48`, passed in 8 minutes 39 seconds.
+The [recovery workflow](../.github/workflows/recovery.yml) runs `RecoveryIT`, with 100 intents, on Docker every night. Until 2026-12-24 it ran the whole build too, which then took longer than the hour that it had. Its [first run](https://github.com/albertsanso/agentic-factory/actions/runs/49147705668), started by hand on 2026-12-13 on commit `cb8db48`, passed in 8 minutes 39 seconds.
 
 
 ## Comparing two agent versions
