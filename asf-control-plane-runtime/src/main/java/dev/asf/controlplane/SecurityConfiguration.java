@@ -85,6 +85,9 @@ class SecurityConfiguration {
                 .requestMatchers(
                         HttpMethod.GET,
                         "/repositories",
+                        "/overview",
+                        "/delivery-figures",
+                        "/delivery-figures/work-items",
                         "/work-items",
                         "/work-items/*",
                         "/work-items/*/changes",

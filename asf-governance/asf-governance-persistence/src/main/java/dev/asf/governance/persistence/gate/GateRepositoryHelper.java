@@ -42,4 +42,10 @@ interface GateRepositoryHelper extends JpaRepository<GateJPA, UUID> {
     List<GateJPA> findByStatusOrderByOpenedAtAscIdAsc(GateStatus status);
 
     List<GateJPA> findByWorkItemIdOrderByOpenedAtDescIdDesc(UUID workItemId);
+
+    /** The IDs are one array, as a statement takes only so many parameters. */
+    @Query(nativeQuery = true, value = """
+            select distinct work_item_id from governance.gate
+            where work_item_id = any(:workItemIds) and subject = 'CHANGE' and status = 'CHANGES_REQUESTED'""")
+    List<UUID> findWithChangesRequested(UUID[] workItemIds);
 }

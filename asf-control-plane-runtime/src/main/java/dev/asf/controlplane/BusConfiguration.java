@@ -2,6 +2,7 @@ package dev.asf.controlplane;
 
 import dev.asf.workmanagement.core.Proposals;
 import dev.asf.workmanagement.core.application.applyproposal.ApplyProposalCommandHandler;
+import dev.asf.workmanagement.core.application.findoverview.FindOverviewQueryHandler;
 import dev.asf.workmanagement.core.application.findproposalcandidates.FindProposalCandidatesQueryHandler;
 import dev.asf.agentexecution.core.application.requestproposal.RequestProposalCommandHandler;
 import dev.asf.agentexecution.core.application.findscopeproposal.FindScopeProposalQueryHandler;
@@ -18,6 +19,8 @@ import dev.asf.workmanagement.core.IterationPlans;
 import dev.asf.workmanagement.core.IterationEnds;
 import dev.asf.workmanagement.core.application.findrunningiteration.FindRunningIterationQueryHandler;
 import dev.asf.workmanagement.core.application.findscopeapprovals.FindScopeApprovalsQueryHandler;
+import dev.asf.workmanagement.core.application.finddeliveryfigures.FindDeliveryFiguresQueryHandler;
+import dev.asf.workmanagement.core.application.findfigurework.FindFigureWorkQueryHandler;
 import dev.asf.workmanagement.core.application.finditeration.FindIterationQueryHandler;
 import dev.asf.workmanagement.core.application.finditerations.FindIterationsQueryHandler;
 import dev.asf.workmanagement.core.application.endoverdueiterations.EndOverdueIterationsCommandHandler;
@@ -37,7 +40,9 @@ import dev.asf.workmanagement.core.application.startdueslices.StartDueSlicesComm
 import dev.asf.workmanagement.core.application.recordcoverage.RecordCoverageCommandHandler;
 import dev.asf.workmanagement.core.application.findrequirements.FindRequirementsQueryHandler;
 import dev.asf.workmanagement.core.application.findrequirement.FindRequirementQueryHandler;
+import dev.asf.workmanagement.core.ActiveIterations;
 import dev.asf.workmanagement.core.Backlogs;
+import dev.asf.workmanagement.core.EndedChanges;
 import dev.asf.workmanagement.core.PlannedProjects;
 import dev.asf.workmanagement.core.RequirementReader;
 import dev.asf.workmanagement.core.RequirementRules;
@@ -121,6 +126,7 @@ import dev.asf.changedelivery.core.application.findbycommit.FindByCommitQueryHan
 import dev.asf.changedelivery.core.application.finddelivers.FindDeliversQueryHandler;
 import dev.asf.changedelivery.core.application.findfollowed.FindFollowedQueryHandler;
 import dev.asf.changedelivery.core.application.findpullrequest.FindPullRequestQueryHandler;
+import dev.asf.changedelivery.core.application.findpullrequestends.FindPullRequestEndsQueryHandler;
 import dev.asf.changedelivery.core.application.findreview.FindReviewQueryHandler;
 import dev.asf.changedelivery.core.application.findreviewability.FindReviewabilityQueryHandler;
 import dev.asf.changedelivery.core.application.importpullrequest.ImportPullRequestCommandHandler;
@@ -135,6 +141,7 @@ import dev.asf.controlplane.AgentConfiguration.PricedModels;
 import dev.asf.execution.api.SandboxApi;
 import dev.asf.governance.api.GateRecords;
 import dev.asf.governance.api.RiskTiers;
+import dev.asf.governance.api.WorkHistory;
 import dev.asf.governance.core.GateReader;
 import dev.asf.governance.core.PolicyComparer;
 import dev.asf.governance.core.ProjectBudgets;
@@ -147,14 +154,17 @@ import dev.asf.governance.core.application.checkbudget.CheckBudgetCommandHandler
 import dev.asf.governance.core.application.findauditentries.FindAuditEntriesQueryHandler;
 import dev.asf.governance.core.application.findbudget.FindBudgetQueryHandler;
 import dev.asf.governance.core.application.finddecidablegates.FindDecidableGatesQueryHandler;
+import dev.asf.governance.core.application.findendedwork.FindEndedWorkQueryHandler;
 import dev.asf.governance.core.application.findgate.FindGateQueryHandler;
 import dev.asf.governance.core.application.findgaterecord.FindGateRecordQueryHandler;
+import dev.asf.governance.core.application.findlastblocked.FindLastBlockedQueryHandler;
 import dev.asf.governance.core.application.findpolicies.FindPoliciesQueryHandler;
 import dev.asf.governance.core.application.findpolicy.FindPolicyQueryHandler;
 import dev.asf.governance.core.application.findpolicyactivations.FindPolicyActivationsQueryHandler;
 import dev.asf.governance.core.application.findpolicycomparison.FindPolicyComparisonQueryHandler;
 import dev.asf.governance.core.application.findprovenance.FindProvenanceQueryHandler;
 import dev.asf.governance.core.application.findprovenancebycommit.FindProvenanceByCommitQueryHandler;
+import dev.asf.governance.core.application.findreturnedwork.FindReturnedWorkQueryHandler;
 import dev.asf.governance.core.application.findrisk.FindRiskQueryHandler;
 import dev.asf.governance.core.application.findtiers.FindTiersQueryHandler;
 import dev.asf.governance.core.application.findworkitemgates.FindWorkItemGatesQueryHandler;
@@ -292,6 +302,7 @@ import dev.asf.workmanagement.core.application.revisework.ReviseWorkCommandHandl
 import dev.asf.workmanagement.core.application.rework.ReworkCommandHandler;
 import dev.asf.workmanagement.core.application.submitintent.SubmitIntentCommandHandler;
 import dev.asf.workmanagement.core.domain.port.WorkItemCounts;
+import dev.asf.workmanagement.core.domain.port.WorkFigures;
 import dev.asf.workmanagement.core.domain.port.WorkItemList;
 import dev.asf.workmanagement.core.domain.port.WorkItemRepository;
 import java.math.BigDecimal;
@@ -566,6 +577,10 @@ class BusConfiguration {
             WorkItemRepository workItems,
             WorkItemCounts workItemCounts,
             WorkItemList workItemList,
+            WorkFigures workFigures,
+            EndedChanges endedChanges,
+            ActiveIterations activeIterations,
+            @Lazy WorkHistory workHistory,
             @Lazy Workflows workflows,
             @Lazy RiskTiers riskTiers,
             @Lazy ArtifactStore artifactStore,
@@ -645,6 +660,9 @@ class BusConfiguration {
                 new FindWorkItemProgressQueryHandler(workItems, workflows),
                 new FindWorkItemsQueryHandler(workItemList, riskTiers, costs, projectApi),
                 new CountWorkItemsQueryHandler(workItemCounts),
+                new FindOverviewQueryHandler(workFigures, workflows, projectApi, workHistory, activeIterations),
+                new FindDeliveryFiguresQueryHandler(endedChanges),
+                new FindFigureWorkQueryHandler(endedChanges),
                 new FindArtifactQueryHandler(artifacts, artifactContents),
                 new FindLatestArtifactQueryHandler(artifacts, artifactContents),
                 new FindStageArtifactsQueryHandler(artifacts, artifactContents),
@@ -698,6 +716,9 @@ class BusConfiguration {
                 new FindTiersQueryHandler(assessments),
                 new FindGateQueryHandler(gates, gateReader),
                 new FindGateRecordQueryHandler(assessments, gates),
+                new FindReturnedWorkQueryHandler(gates),
+                new FindEndedWorkQueryHandler(auditEntries),
+                new FindLastBlockedQueryHandler(auditEntries),
                 new FindWorkItemSpecificationsQueryHandler(stageResults, gates, workItemApi),
                 new FindWorkItemGatesQueryHandler(gates, workItemApi, gateReader),
                 new FindDecidableGatesQueryHandler(gates, gateReader, projectApi),
@@ -722,6 +743,7 @@ class BusConfiguration {
                 new FindReviewabilityQueryHandler(deliveryTargets, changeSets, reviews, sourceHost),
                 new FindReviewQueryHandler(reviews),
                 new FindPullRequestQueryHandler(changeSets),
+                new FindPullRequestEndsQueryHandler(changeSets),
                 new FindAuthorsQueryHandler(changeSets),
                 new FindFollowedQueryHandler(changeSets)));
     }

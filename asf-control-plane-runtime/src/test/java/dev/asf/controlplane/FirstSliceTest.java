@@ -843,6 +843,9 @@ class FirstSliceTest {
                 Map.entry("GET /session", readers),
                 Map.entry("GET /repositories", readers),
                 Map.entry("GET /work-items", readers),
+                Map.entry("GET /overview", readers),
+                Map.entry("GET /delivery-figures", readers),
+                Map.entry("GET /delivery-figures/work-items", readers),
                 Map.entry("GET /work-items/{id}", readers),
                 Map.entry("GET /work-items/{id}/changes", readers),
                 Map.entry("GET /work-items/{id}/reports", readers),
@@ -5926,6 +5929,309 @@ class FirstSliceTest {
         assertThat(item.path("cost").isNull()).isTrue();
     }
 
+    /** As {@link #stored(String, String, String, java.time.Instant)}, in a project. */
+    private UUID stored(String project, String repository, String status, String stage, java.time.Instant at) {
+        var id = stored(repository, status, stage, at);
+        jdbc.sql("update work_management.work_item set project = ? where id = ?").params(project, id).update();
+        return id;
+    }
+
+    /** Two projects, of which colleague is only in the first. */
+    private void twoProjects() {
+        for (var key : List.of("counted", "hidden")) {
+            var settings = new ProjectSettings(
+                    key, "low", workflows.current().ref(), Set.of(),
+                    key.equals("counted") ? Set.of("colleague", "owner") : Set.of("owner"),
+                    Map.of("code-owner", Set.of("owner")), Map.of(), ProjectBudget.DEFAULTS);
+            assertThat(projects.add(Project.createNew(new ProjectKey(key), settings, "ops")))
+                    .isEqualTo(ProjectRepository.Saved.SAVED);
+        }
+    }
+
+    private void removeStored(List<UUID> workItems) {
+        workItems.forEach(id -> {
+            var intent = jdbc.sql("select intent_id from work_management.work_item where id = ?")
+                    .param(id).query(UUID.class).single();
+            jdbc.sql("delete from work_management.work_item where id = ?").param(id).update();
+            jdbc.sql("delete from work_management.intent where id = ?").param(intent).update();
+        });
+    }
+
+    private JsonNode asked(String token, String path) {
+        var answer = reply(asUser(token).get().uri(URI.create(url() + path)));
+        assertThat(answer.status()).as(path + " " + answer.body()).isEqualTo(200);
+        return json.readTree(answer.body());
+    }
+
+    /** The IDs on all pages. */
+    private List<UUID> listedBy(String token, String query) {
+        var found = new java.util.ArrayList<UUID>();
+        String next = null;
+        do {
+            var page = asked(token, "/work-items?" + query + "&limit=2" + (next == null ? "" : "&before=" + next));
+            found.addAll(ids(page));
+            next = page.path("next").asString(null);
+        } while (next != null);
+        return found;
+    }
+
+    @Test
+    void filtersTheListBySeveralProjectsAndByWhatHasNotStarted() {
+        var stored = new java.util.ArrayList<UUID>();
+        try {
+            twoProjects();
+            var at = java.time.Instant.parse("2020-02-01T00:00:00Z");
+            var received = stored("counted", "a", "RECEIVED", null, at.plusSeconds(5));
+            var blocked = stored("counted", "a", "BLOCKED", null, at.plusSeconds(4));
+            var testing = stored("counted", "a", "IN_PROGRESS", "test", at.plusSeconds(3));
+            var hidden = stored("hidden", "a", "RECEIVED", null, at.plusSeconds(2));
+            stored.addAll(List.of(received, blocked, testing, hidden));
+
+            // One project as before, and paging through several.
+            assertThat(listedBy(operatorToken, "project=hidden")).containsExactly(hidden);
+            assertThat(listedBy(operatorToken, "project=counted&project=hidden"))
+                    .containsExactly(received, blocked, testing, hidden);
+            // One that the caller may not see adds nothing, as one that does not exist.
+            assertThat(listedBy(requesterToken, "project=counted&project=hidden&project=nowhere"))
+                    .containsExactly(received, blocked, testing);
+            assertThat(listedBy(requesterToken, "project=hidden")).isEmpty();
+
+            assertThat(listedBy(requesterToken, "project=counted&started=false")).containsExactly(received, blocked);
+            assertThat(listedBy(requesterToken, "project=counted&started=false&status=BLOCKED"))
+                    .containsExactly(blocked);
+            assertThat(listedBy(requesterToken, "project=counted&started=true")).containsExactly(testing);
+        } finally {
+            removeStored(stored);
+            removeProjects();
+        }
+    }
+
+    /** The filter of the list for each number of the overview: the portal links to the same. */
+    private static Map<String, String> filters(JsonNode row) {
+        var stage = "stage=" + row.path("stage").asString("");
+        return switch (row.path("place").asString()) {
+            case "NOT_STARTED" -> Map.of(
+                    "working", "started=false&status=RECEIVED",
+                    "blocked", "started=false&status=BLOCKED",
+                    "paused", "started=false&status=PAUSED");
+            case "STAGE" -> Map.of(
+                    "working", stage + "&status=IN_PROGRESS",
+                    "waiting", stage + "&status=AWAITING_APPROVAL",
+                    "blocked", stage + "&status=BLOCKED",
+                    "paused", stage + "&status=PAUSED");
+            case "DELIVERY" -> Map.of("working", "status=DELIVERING");
+            case "REVIEW" -> Map.of("waiting", "status=IN_REVIEW");
+            default -> throw new IllegalArgumentException(row.toString());
+        };
+    }
+
+    private void eachCountLeadsToWhatItCounts(String token, JsonNode overview, String projects) {
+        int all = 0;
+        for (var row : overview.path("stages")) {
+            for (var column : List.of("working", "waiting", "blocked", "paused")) {
+                var count = row.path(column).asInt();
+                var filter = filters(row).get(column);
+                assertThat(count == 0 || filter != null).as(row + " " + column).isTrue();
+                if (filter != null) {
+                    assertThat(listedBy(token, filter + projects)).as(filter).hasSize(count);
+                }
+                all += count;
+            }
+        }
+        assertThat(overview.path("open").asInt()).isEqualTo(all);
+    }
+
+    @Test
+    void theOverviewCountsWhatTheListShowsAndNothingOfOtherProjects() throws IOException {
+        var stored = new java.util.ArrayList<UUID>();
+        try {
+            twoProjects();
+            var at = java.time.Instant.parse("2020-02-01T00:00:00Z");
+            for (var project : List.of("counted", "hidden")) {
+                for (var one : List.of(
+                        "RECEIVED,", "BLOCKED,", "PAUSED,", "IN_PROGRESS,implement", "IN_PROGRESS,implement",
+                        "IN_PROGRESS,test", "AWAITING_APPROVAL,test", "BLOCKED,test", "PAUSED,test",
+                        "IN_PROGRESS,gone", "DELIVERING,test", "IN_REVIEW,test", "IN_REVIEW,test", "DONE,test",
+                        "CANCELLED,test")) {
+                    var parts = one.split(",");
+                    stored.add(stored(project, "a", parts[0], parts.length == 1 ? null : parts[1], at));
+                }
+            }
+            var named = "&project=counted&project=hidden";
+
+            var member = asked(requesterToken, "/overview?project=counted&project=hidden");
+            var operator = asked(operatorToken, "/overview?project=counted&project=hidden");
+
+            assertThat(member.path("open").asInt()).isEqualTo(13);
+            assertThat(operator.path("open").asInt()).isEqualTo(26);
+            assertThat(member.path("awaitingDecision").asInt()).isEqualTo(1);
+            eachCountLeadsToWhatItCounts(requesterToken, member, named);
+            eachCountLeadsToWhatItCounts(operatorToken, operator, named);
+            // The other project changes nothing for a member.
+            assertThat(member).isEqualTo(asked(requesterToken, "/overview?project=counted"));
+            assertThat(asked(requesterToken, "/overview?project=hidden"))
+                    .isEqualTo(asked(requesterToken, "/overview?project=nowhere"));
+            // Without a name, everything that they may see. Work of other tests may go on meanwhile.
+            await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> eachCountLeadsToWhatItCounts(
+                    requesterToken, asked(requesterToken, "/overview"), ""));
+
+            // Blocked work, for those who can act on it.
+            assertThat(member.path("blocked").path("count").asInt()).isEqualTo(2);
+            assertThat(operator.path("blocked").path("count").asInt()).isEqualTo(4);
+            var first = member.path("blocked").path("items").get(0);
+            assertThat(first.path("exact").asBoolean()).isFalse();
+            assertThat(first.path("since").asString()).isEqualTo("2020-02-01T00:00:00Z");
+            var auditor = asked(auditorToken, "/overview?project=counted&project=hidden");
+            assertThat(auditor.path("blocked").path("count").asInt()).isZero();
+            assertThat(auditor.path("stages")).isEqualTo(operator.path("stages"));
+
+            var example = readme("GET /overview");
+            assertThat(shape(member.path("stages"))).isEqualTo(shape(example.path("stages")));
+            assertThat(shape(member.path("blocked"))).isEqualTo(shape(example.path("blocked")));
+            assertThat(member.propertyNames()).containsExactlyElementsOf(example.propertyNames());
+        } finally {
+            removeStored(stored);
+            removeProjects();
+        }
+    }
+
+    @Test
+    void theOverviewSaysSinceWhenWorkThatWasBlockedAgainWaits() {
+        var id = submit("Block it twice");
+        for (var reason : List.of("first", "second")) {
+            var run = claim(id);
+            runs.finish(run.runId(), run.attempt(), new RunResult.Failed(reason));
+            assertThat(awaitStatus(id, "BLOCKED").blockedReason()).contains(reason);
+            if (reason.equals("first")) {
+                act(id, "retry");
+            }
+        }
+        try {
+            // Alone in a project, so that no other blocked work pushes it out of the first ones.
+            twoProjects();
+            jdbc.sql("update work_management.work_item set project = 'counted' where id = ?").param(id).update();
+
+            var blocked = asked(requesterToken, "/overview?project=counted").path("blocked");
+
+            var times = jdbc.sql("""
+                            select recorded_at from governance.audit_entry
+                            where type = 'WorkItemBlocked' and work_item_id = ? order by seq""")
+                    .param(id)
+                    .query((row, _) -> row.getTimestamp(1).toInstant())
+                    .list();
+            assertThat(times).hasSize(2);
+            assertThat(blocked.path("count").asInt()).isEqualTo(1);
+            var item = blocked.path("items").get(0);
+            assertThat(java.time.Instant.parse(item.path("since").asString())).isEqualTo(times.getLast());
+            assertThat(item.path("exact").asBoolean()).isTrue();
+        } finally {
+            act(id, "cancel");
+            jdbc.sql("update work_management.work_item set project = 'default' where id = ?").param(id).update();
+            removeProjects();
+        }
+    }
+
+    /** Work that ended in the past, as rows. */
+    private UUID ended(String project, String type, java.time.Instant at, String pullRequest) {
+        var id = stored(project, "a", type.equals("WorkItemDone") ? "DONE" : "CANCELLED", "test", at.minusSeconds(3600));
+        jdbc.sql("""
+                        insert into governance.audit_entry (event_id, recorded_at, type, work_item_id, detail)
+                        values (?, ?, ?, ?, '{}')""")
+                .params(UUID.randomUUID(), at.atOffset(java.time.ZoneOffset.UTC), type, id)
+                .update();
+        if (pullRequest != null) {
+            jdbc.sql("""
+                            insert into change_delivery.change_set
+                                (work_item_id, run_id, repository, branch, number, url, status, created_at, people_committed)
+                            values (?, ?, 'a', 'asf/x', 1, 'https://example.test/pull/1', ?, now(), false)""")
+                    .params(id, UUID.randomUUID(), pullRequest)
+                    .update();
+        }
+        return id;
+    }
+
+    @Test
+    void theFiguresAndTheListsBehindThemRestOnTheSameWorkAndNotOnWhatEndsLater() throws IOException {
+        // In a time in which nothing else ended.
+        var until = java.time.Instant.parse("2019-06-30T00:00:00Z");
+        var stored = new java.util.ArrayList<UUID>();
+        try {
+            twoProjects();
+            var merged = ended("counted", "WorkItemDone", until.minusSeconds(10), "MERGED");
+            var closed = ended("counted", "WorkItemCancelled", until.minusSeconds(20), "CLOSED");
+            var done = ended("counted", "WorkItemDone", until.minusSeconds(30), null);
+            var before = ended("counted", "WorkItemDone", until.minus(Duration.ofDays(8)), "MERGED");
+            var hidden = ended("hidden", "WorkItemDone", until.minusSeconds(40), "MERGED");
+            stored.addAll(List.of(merged, closed, done, before, hidden));
+            var period = "days=7&until=" + until;
+
+            var figures = asked(requesterToken, "/delivery-figures?" + period);
+            var accepted = asked(requesterToken, "/delivery-figures/work-items?figure=acceptance&" + period);
+
+            assertThat(shape(figures)).isEqualTo(shape(readme("GET /delivery-figures")));
+            assertThat(shape(accepted)).isEqualTo(shape(readme("GET /delivery-figures/work-items")));
+            assertThat(figures.path("until").asString()).isEqualTo("2019-06-30T00:00:00Z");
+            assertThat(figures.path("from").asString()).isEqualTo("2019-06-23T00:00:00Z");
+            assertThat(figures.path("leadTime").path("count").asInt()).isEqualTo(2);
+            assertThat(figures.path("leadTime").path("medianSeconds").asInt()).isEqualTo(3600);
+            assertThat(figures.path("leadTime").path("change").path("verdict").asString()).isEqualTo("EQUAL");
+            assertThat(figures.path("acceptance").path("share").asDouble()).isEqualTo(0.5);
+            assertThat(figures.path("acceptance").path("change").path("verdict").asString()).isEqualTo("WORSE");
+            assertThat(figures.path("cost").path("count").asInt()).isEqualTo(1);
+            assertThat(figures.path("cost").path("cameToNothing").path("count").asInt()).isEqualTo(1);
+            assertThat(ids(accepted)).containsExactly(merged, closed);
+            assertThat(accepted.path("items").get(1).path("reasons").get(0).asString()).isEqualTo("CLOSED");
+            assertThat(ids(asked(requesterToken, "/delivery-figures/work-items?figure=lead-time&" + period)))
+                    .containsExactly(merged, done);
+            assertThat(ids(asked(requesterToken, "/delivery-figures/work-items?figure=cost&" + period)))
+                    .containsExactly(merged);
+
+            // Those who see every project count what others do not know of, which looks like one that is not there.
+            for (var token : List.of(operatorToken, auditorToken)) {
+                assertThat(ids(asked(token, "/delivery-figures/work-items?figure=cost&" + period)))
+                        .containsExactly(merged, hidden);
+            }
+            assertThat(asked(requesterToken, "/delivery-figures?project=hidden&" + period))
+                    .isEqualTo(asked(requesterToken, "/delivery-figures?project=nowhere&" + period));
+            assertThat(asked(requesterToken, "/delivery-figures?project=hidden&project=counted&" + period))
+                    .isEqualTo(figures);
+
+            // A merge after the end changes neither answer.
+            stored.add(ended("counted", "WorkItemDone", until, "MERGED"));
+            stored.add(ended("counted", "WorkItemDone", until.plusSeconds(1), "MERGED"));
+            assertThat(asked(requesterToken, "/delivery-figures?" + period)).isEqualTo(figures);
+            assertThat(asked(requesterToken, "/delivery-figures/work-items?figure=acceptance&" + period))
+                    .isEqualTo(accepted);
+        } finally {
+            removeStored(stored);
+            removeProjects();
+        }
+    }
+
+    @Test
+    void refusesWrongParametersOfTheFiguresWithTheirReason() {
+        var future = java.time.Instant.now().plusSeconds(3600);
+        for (var path : List.of("/delivery-figures?", "/delivery-figures/work-items?figure=cost&")) {
+            Map.of(
+                            "days=8", "days: must be one of [7, 14, 30, 90]",
+                            "days=many", "days: must be one of",
+                            "until=yesterday", "until: must be a time such as",
+                            "until=-1000000-01-01T00:00:00Z", "until: must",
+                            "until=" + future, "until: must not be in the future")
+                    .forEach((query, reason) -> {
+                        var refused = reply(http.get().uri(path + query));
+                        assertThat(refused.status()).as(path + query).isEqualTo(400);
+                        assertThat(refused.body()).as(path + query).contains(reason);
+                    });
+        }
+        for (var query : List.of("", "?figure=speed")) {
+            var refused = reply(http.get().uri("/delivery-figures/work-items" + query));
+            assertThat(refused.status()).as(query).isEqualTo(400);
+            assertThat(refused.body()).as(query).contains("figure: must be one of [acceptance, cost, lead-time]");
+        }
+        assertThat(asked(operatorToken, "/delivery-figures").path("days").asInt()).isEqualTo(30);
+    }
+
     @Test
     void noWorkItemIsLostOrRepeatedWhenWorkArrivesBetweenTwoPages() {
         var repository = "pages-" + UUID.randomUUID();
@@ -5956,6 +6262,7 @@ class FirstSliceTest {
         Map.of(
                         "status=DOING", "status: must be one of",
                         "before=nonsense", "before: must be the 'next'",
+                        "started=maybe", "started: must be true or false",
                         "limit=0", "limit: must be a number from 1 to 100",
                         "limit=101", "limit: must be a number from 1 to 100",
                         "limit=many", "limit: must be a number from 1 to 100")

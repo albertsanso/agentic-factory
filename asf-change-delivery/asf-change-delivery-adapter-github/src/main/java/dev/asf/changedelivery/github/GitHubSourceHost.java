@@ -189,7 +189,8 @@ public class GitHubSourceHost implements SourceHost {
                     login(node.path("author")),
                     git.path("author").path("name").asString(null),
                     login(node.path("committer")),
-                    git.path("committer").path("name").asString(null)));
+                    git.path("committer").path("name").asString(null),
+                    node.path("parents").size()));
         }
         return commits;
     }

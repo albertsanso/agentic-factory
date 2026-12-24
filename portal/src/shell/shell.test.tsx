@@ -32,7 +32,7 @@ describe('signing in', () => {
   it('opens only pages of the portal afterwards', () => {
     expect(pageToOpen('/approvals?x=1')).toBe('/approvals?x=1');
     for (const elsewhere of ['//evil.example', '/\\evil.example', 'https://evil.example', '/a\\b', 'javascript:alert(1)', '', null, '/login?to=/login']) {
-      expect(pageToOpen(elsewhere)).toBe('/work-items');
+      expect(pageToOpen(elsewhere)).toBe('/');
     }
   });
 
@@ -52,14 +52,13 @@ describe('signing in', () => {
 
   it('leaves the token in neither storage of the browser, nor in the page', async () => {
     const factory = new FakeFactory(null);
-    factory.on('POST /session', () => answer(example('session')));
-    factory.on('GET /work-items', () => answer(example('work-items')));
+    factory.on('POST /session', () => answer(example('session'))).dashboard();
     const page = open('/');
     const user = userEvent.setup();
 
     await user.type(await screen.findByLabelText('API token'), TOKEN);
     await user.click(screen.getByRole('button', { name: 'Sign in' }));
-    await screen.findByRole('heading', { name: 'Work items' });
+    await screen.findByRole('heading', { name: 'Dashboard' });
 
     expect(JSON.stringify({ ...localStorage })).not.toContain(TOKEN);
     expect(JSON.stringify({ ...sessionStorage })).not.toContain(TOKEN);

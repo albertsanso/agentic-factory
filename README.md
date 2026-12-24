@@ -1462,7 +1462,7 @@ curl -i -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/work-items/<id>/cha
 curl -H "Authorization: Bearer $ASF_TOKEN" "localhost:8080/work-items?repository=my-service&status=BLOCKED&status=PAUSED"
 ```
 
-lists the work items, newest first, filtered by `project`, `repository`, `stage` and `status` if you name them; `status` can be repeated. A page has 25 of them, or as many as `limit` says (1 to 100). `next` is null on the last page; otherwise send it back as `before`, with the same filters, to get the following one. New work that arrives meanwhile moves nothing.
+lists the work items, newest first, filtered by `project`, `repository`, `stage` and `status` if you name them; `project` and `status` can be repeated. `started=false` finds work that has had no stage yet. A page has 25 of them, or as many as `limit` says (1 to 100). `next` is null on the last page; otherwise send it back as `before`, with the same filters, to get the following one. New work that arrives meanwhile moves nothing.
 
 <!-- example: GET /work-items -->
 ```json
@@ -1531,6 +1531,133 @@ Review it before you apply it with `git apply`: an agent wrote it. Unless the wo
 ```bash
 podman exec asf-db psql -U asf -d asf -c "select stage, status, result, output from agent_execution.run order by requested_at"
 ```
+
+### See where work is
+
+```bash
+curl -H "Authorization: Bearer $ASF_TOKEN" "localhost:8080/overview?project=payments"
+```
+
+counts the open work items of the projects that you may see, or of those among them that you name with `project`, which can be repeated. A project that you may not see adds nothing, like one that does not exist.
+
+<!-- example: GET /overview -->
+```json
+{
+  "open": 9,
+  "awaitingDecision": 2,
+  "stages": [
+    { "place": "NOT_STARTED", "stage": null, "working": 1, "waiting": 0, "blocked": 0, "paused": 0 },
+    { "place": "STAGE", "stage": "implement", "working": 3, "waiting": 0, "blocked": 1, "paused": 1 },
+    { "place": "STAGE", "stage": "security", "working": 0, "waiting": 2, "blocked": 0, "paused": 0 },
+    { "place": "REVIEW", "stage": null, "working": 0, "waiting": 1, "blocked": 0, "paused": 0 }
+  ],
+  "blocked": {
+    "count": 1,
+    "items": [
+      {
+        "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+        "title": "Validate the IBAN checksum in the payment form",
+        "project": "payments",
+        "repository": "my-service",
+        "stage": "implement",
+        "reason": "Which country codes are allowed?",
+        "actions": ["ANSWER", "CANCEL", "RETRY"],
+        "since": "2026-12-15T10:30:00Z",
+        "exact": true
+      }
+    ]
+  },
+  "iterations": [
+    {
+      "project": "payments",
+      "number": 3,
+      "goal": "Customers can pay by bank transfer",
+      "endsAt": "2026-12-24T09:00:00Z",
+      "committed": 5,
+      "finished": 2
+    }
+  ]
+}
+```
+
+Each open work item is counted once: before its first stage (`NOT_STARTED`), in its `STAGE`, while the factory opens its pull request (`DELIVERY`), or while people look at that (`REVIEW`). Work that is blocked or paused in delivery or in review is counted at its last stage. Places without work are left out. In each place, `working` counts what agents or the factory work on, and `waiting` what waits for a person. `awaitingDecision` is how many wait at a gate, whoever may decide it; [`GET /gates`](#gates-and-approvals) lists those that you can decide.
+
+`blocked` has the work that you can answer or retry: how many there are, and the 20 that have waited the longest since they were blocked the last time. It is empty for an auditor. With `exact` false that time is not known, as the work was blocked before the [audit journal](#audit-trail) existed, and `since` is when its intent arrived. `iterations` has the active ones, with how many of their committed requirements are delivered.
+
+### See how delivery goes
+
+```bash
+curl -H "Authorization: Bearer $ASF_TOKEN" "localhost:8080/delivery-figures?days=14&project=payments"
+```
+
+compares the last `days` (7, 14, 30 or 90; 30 if you name none) with the same time before. `project` is as in the overview. The period ends at `until`, which is not part of it: now, or a time that you send.
+
+<!-- example: GET /delivery-figures -->
+```json
+{
+  "days": 14,
+  "from": "2026-12-01T09:10:00Z",
+  "until": "2026-12-15T09:10:00Z",
+  "leadTime": {
+    "count": 12,
+    "medianSeconds": 93600,
+    "change": { "previous": 108000, "verdict": "BETTER", "reason": null }
+  },
+  "acceptance": {
+    "count": 10,
+    "accepted": 7,
+    "unknown": 1,
+    "share": 0.7,
+    "change": { "previous": 0.75, "verdict": "WORSE", "reason": null }
+  },
+  "cost": {
+    "count": 9,
+    "averageUsd": 4.2,
+    "complete": false,
+    "cameToNothing": { "count": 2, "cost": { "usd": 3.15, "complete": true } },
+    "change": { "previous": 4.9, "verdict": null, "reason": "LOWER_BOUND" }
+  }
+}
+```
+
+- **Lead time** is the median time from the intent to the merge of the pull request, or to the end of the work in a repository without pull requests. It includes the time that work waited for people.
+- **Acceptance** is the share of the pull requests that people merged or closed in this time that were accepted without changes: merged, and nobody asked for changes at a gate about the change, asked for them in a review that returned the work, or committed to the branch. Failed checks, conflicts, merges of the base branch and a specification that its requester returned do not count against it. `unknown` merged pull requests are left out, as it is not known whether people committed to them: they are from before the factory recorded that, or GitHub did not answer after the merge.
+- **Cost** is the average cost of the work items whose pull request was merged, over all their runs. `cameToNothing` is the work that was cancelled, also by closing its pull request. With `complete` false, a model call had no known price, and the amount is a lower bound.
+
+Each figure says how many work items it counts. Without any, its value is null, never zero. `verdict` is `BETTER`, `WORSE` or `EQUAL`, or null for a `reason`: `NO_DATA`, `NO_PREVIOUS_DATA` or `LOWER_BOUND`. Reviews of pull requests that people wrote are not counted. The figures reach back as far as the [audit journal](#audit-trail).
+
+```bash
+curl -H "Authorization: Bearer $ASF_TOKEN" "localhost:8080/delivery-figures/work-items?figure=acceptance&days=14&until=2026-12-15T09:10:00Z"
+```
+
+lists the work items that a figure counts: `lead-time`, `acceptance` or `cost`. Send the `until` of the figures, and work that ends meanwhile changes nothing.
+
+<!-- example: GET /delivery-figures/work-items -->
+```json
+{
+  "figure": "acceptance",
+  "days": 14,
+  "from": "2026-12-01T09:10:00Z",
+  "until": "2026-12-15T09:10:00Z",
+  "items": [
+    {
+      "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+      "title": "Validate the IBAN checksum in the payment form",
+      "project": "payments",
+      "repository": "my-service",
+      "pullRequest": "https://github.com/acme/my-service/pull/7",
+      "receivedAt": "2026-12-13T09:10:00Z",
+      "endedAt": "2026-12-14T11:10:00Z",
+      "leadTimeSeconds": null,
+      "accepted": false,
+      "reasons": ["GATE", "COMMITS"],
+      "cost": null
+    }
+  ]
+}
+```
+
+`leadTimeSeconds`, `accepted` with its `reasons`, and `cost` have a value only for their own figure. The reasons are `CLOSED`, `GATE`, `REVIEW` and `COMMITS`.
 
 ### Usage and cost
 
@@ -1706,7 +1833,7 @@ Delivered events are removed 30 days after their delivery, or after `ASF_OUTBOX_
 
 ## Web portal
 
-People who do not work with the API use the portal, which the control plane serves under `/portal`: a list of the work items, the page of each one, the approvals that wait for you, a form for intents, the [specification](#specifications) that they become, and the [projects](#projects). Their [requirements](#requirements-and-backlog) and [iterations](#iterations) are planned here too. Operators set projects up in five steps, and can leave and go on later, also in another browser. It shows and does what the API lets you do, and the rules stay in the control plane.
+People who do not work with the API use the portal, which the control plane serves under `/portal`: a dashboard, a list of the work items, the page of each one, the approvals that wait for you, a form for intents, the [specification](#specifications) that they become, and the [projects](#projects). Their [requirements](#requirements-and-backlog) and [iterations](#iterations) are planned here too. Operators set projects up in five steps, and can leave and go on later, also in another browser. It shows and does what the API lets you do, and the rules stay in the control plane.
 
 Build it once, with Node 22.22 or later, and name the result when you start the control plane:
 
@@ -1725,6 +1852,8 @@ Then open [localhost:8080/portal/](http://localhost:8080/portal/) and sign in wi
 **Before you offer it to others**, put a proxy that ends TLS in front of the control plane, as [described above](#between-machines), and set `ASF_PUBLIC_URL` to its `https` address. Without TLS, tokens and sessions can be read on the network. Without the address, the cookie is not restricted to `https`; the log at the start says which it is. With both, [pull requests](#pull-requests) link to the page of their work item.
 
 **What you see.** Pages update by themselves every 5 seconds while their tab is visible, and say since when they are out of date if the factory does not answer. What an agent wrote is marked as its words and shown as plain text, and characters that cannot be seen, or that change how text is read, are shown as marks such as `[U+202E]`. A decision at a gate is offered only next to the change that it is about.
+
+**The dashboard** is the first page. It shows [how delivery goes](#see-how-delivery-goes) in a period and for the projects that you choose, both kept in the address so that you can share it, with the work items behind each figure; [where the open work is](#see-where-work-is), each number leading to its list; what you can act on, the longest waiting first; and the active iterations. The figures are calculated when you open it and when you ask for it, and not every 5 seconds.
 
 **What still needs the API:**
 
@@ -1877,6 +2006,8 @@ To a release with context packs, see [context packs](#context-packs): the contro
 To a release that keeps long model calls alive, no order is needed; see [proxies between agent workers and the LLM gateway](#proxies-between-agent-workers-and-the-llm-gateway).
 
 To a release that shortens long conversations, see [long conversations](#long-conversations): the LLM gateway first, then the agent workers.
+
+To a release with the dashboard, replace the control plane only. No workflow has to finish first, as `dbos.application.version` stays the same; the first start adds an index to the audit journal and a column to the change sets. The figures cover the time before the upgrade as far as the journal reaches. Pull requests that were merged before it count as unknown in the acceptance, unless feedback had made commits of people known. To go back, deploy the old release, which ignores both; what is merged meanwhile is unknown later too.
 
 To a release with the web portal, replace the control plane only. No workflow has to finish first, as `dbos.application.version` stays the same; the first start adds the schema `portal` and two indexes. If others than this machine use the factory, check that `ASF_PUBLIC_URL` is its `https` address. To go back, deploy the old release, which ignores the schema; links to the portal in pull requests that were opened meanwhile then lead nowhere.
 

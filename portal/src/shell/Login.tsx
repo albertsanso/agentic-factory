@@ -10,7 +10,7 @@ import styles from './Shell.module.css';
 /** Only a page of the portal: an address that starts with two slashes, or anything else, would lead elsewhere. */
 export function pageToOpen(to: string | null): string {
   if (to === null || !/^\/(?![/\\])/.test(to) || to.includes('\\') || to.startsWith('/login')) {
-    return '/work-items';
+    return '/';
   }
   return to;
 }

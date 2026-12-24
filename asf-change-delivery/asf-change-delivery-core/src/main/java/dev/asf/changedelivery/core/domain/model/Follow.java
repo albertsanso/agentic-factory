@@ -15,7 +15,9 @@ import java.util.Set;
  * change conflicts with it. {@code authors} are the people who wrote commits up to {@code importedHead};
  * {@code factoryCommits} the commits that the factory pushed itself. {@code lastReviewId}, {@code lastChecksHead}
  * and {@code lastConflictBase} mark what was returned. {@code roundAt} is the date of the commit of the current
- * round, which stays the same however often the round is delivered.
+ * round, which stays the same however often the round is delivered. {@code peopleCommitted} says whether the merged
+ * branch holds commits of people, other than merges of the base branch; it is null before the merge and if that is not
+ * known.
  */
 public record Follow(
         String importedHead,
@@ -28,11 +30,12 @@ public record Follow(
         String lastConflictBase,
         Instant checkedAt,
         String mergeCommit,
+        Boolean peopleCommitted,
         Instant roundAt,
         List<FeedbackRecord> feedback) {
 
     public static final Follow NONE =
-            new Follow(null, null, false, Set.of(), Set.of(), 0, null, null, null, null, null, List.of());
+            new Follow(null, null, false, Set.of(), Set.of(), 0, null, null, null, null, null, null, List.of());
 
     public Follow {
         authors = Set.copyOf(authors);
@@ -45,25 +48,31 @@ public record Follow(
         all.addAll(commits);
         return new Follow(
                 importedHead, importedBase, importedConflict, authors, all, lastReviewId, lastChecksHead,
-                lastConflictBase, checkedAt, mergeCommit, roundAt, feedback);
+                lastConflictBase, checkedAt, mergeCommit, peopleCommitted, roundAt, feedback);
     }
 
     public Follow withCheckedAt(Instant at) {
         return new Follow(
                 importedHead, importedBase, importedConflict, authors, factoryCommits, lastReviewId, lastChecksHead,
-                lastConflictBase, at, mergeCommit, roundAt, feedback);
+                lastConflictBase, at, mergeCommit, peopleCommitted, roundAt, feedback);
     }
 
     public Follow withMergeCommit(String commit) {
         return new Follow(
                 importedHead, importedBase, importedConflict, authors, factoryCommits, lastReviewId, lastChecksHead,
-                lastConflictBase, checkedAt, commit, roundAt, feedback);
+                lastConflictBase, checkedAt, commit, peopleCommitted, roundAt, feedback);
+    }
+
+    public Follow withPeopleCommitted(boolean committed) {
+        return new Follow(
+                importedHead, importedBase, importedConflict, authors, factoryCommits, lastReviewId, lastChecksHead,
+                lastConflictBase, checkedAt, mergeCommit, committed, roundAt, feedback);
     }
 
     public Follow withRoundAt(Instant at) {
         return new Follow(
                 importedHead, importedBase, importedConflict, authors, factoryCommits, lastReviewId, lastChecksHead,
-                lastConflictBase, checkedAt, mergeCommit, at, feedback);
+                lastConflictBase, checkedAt, mergeCommit, peopleCommitted, at, feedback);
     }
 
     /** The branch that people and the factory have written so far is the starting point of the next round. */
@@ -82,6 +91,6 @@ public record Follow(
                 head, base, conflict, people, factoryCommits, Math.max(lastReviewId, reviewId),
                 checksHead == null ? lastChecksHead : checksHead,
                 conflictBase == null ? lastConflictBase : conflictBase,
-                checkedAt, mergeCommit, roundAt, all);
+                checkedAt, mergeCommit, peopleCommitted, roundAt, all);
     }
 }

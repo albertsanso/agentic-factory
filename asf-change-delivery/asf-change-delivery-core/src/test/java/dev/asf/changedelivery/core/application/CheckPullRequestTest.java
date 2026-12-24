@@ -157,6 +157,63 @@ class CheckPullRequestTest {
         assertEquals(ChangeSetStatus.MERGED, changeSets.stored().status());
     }
 
+    // ---------------------------------------------------------------- commits of people before the merge
+
+    @Test
+    void aMergeOfWhatOnlyTheFactoryWroteHoldsNoCommitsOfPeople() {
+        assertEquals(false, committedAfterMergeOf("c-factory", Set.of(), FACTORY));
+    }
+
+    @Test
+    void aMergeWhoseHeadIsOfTheFactoryStillHoldsWhatPeopleCommittedBeforeIt() {
+        assertEquals(true, committedAfterMergeOf("c-factory", Set.of("alice"), PERSON, FACTORY));
+        // The factory merged what was pushed during its round, which no feedback has made known.
+        assertEquals(true, committedAfterMergeOf("c-factory", Set.of(), PERSON, FACTORY));
+    }
+
+    @Test
+    void aCommitThatAPersonPushedRightBeforeTheMergeIsNoticed() {
+        assertEquals(true, committedAfterMergeOf("c-person", Set.of(), FACTORY, PERSON));
+        assertTrue(changeSets.stored().follow().authors().isEmpty(), "Who may approve is no longer asked");
+    }
+
+    @Test
+    void aMergeOfTheBaseBranchIsNoChangeByPeople() {
+        assertEquals(false, committedAfterMergeOf("c-base", Set.of(), FACTORY, BASE_MERGED));
+        // Also if feedback has made its author known.
+        assertEquals(false, committedAfterMergeOf("c-factory", Set.of("alice"), BASE_MERGED, FACTORY));
+    }
+
+    @Test
+    void aMergeIsRecordedAndItStaysUnknownWhoCommittedIfTheCommitsCannotBeRead() {
+        host.commitsUnavailable = new IllegalStateException("GitHub did not answer");
+
+        assertNull(committedAfterMergeOf("c-person", Set.of(), FACTORY, PERSON));
+
+        assertInstanceOf(PullRequestMergedEvent.class, changeSets.published.getFirst());
+        // A merged pull request is not followed, so nobody asks again.
+        host.commitsUnavailable = null;
+        checkNow();
+        assertNull(changeSets.stored().follow().peopleCommitted());
+    }
+
+    private static final Commit FACTORY = new Commit("c-factory", null, "asf[bot]", null, "asf[bot]");
+    private static final Commit PERSON = new Commit("c-person", "alice", "Alice", "alice", "Alice");
+    private static final Commit BASE_MERGED = new Commit("c-base", "alice", "Alice", "web-flow", "GitHub", 2);
+
+    private Boolean committedAfterMergeOf(String head, Set<String> authors, Commit... commits) {
+        var known = new Follow(
+                null, null, false, authors, Set.of("c-factory"), 0, null, null, null, null, null, null, List.of());
+        changeSets.rows.put(ID, existing(ChangeSetStatus.OPEN, known));
+        host.state = new PullRequestState(false, true, "merge-1", head, "main", "clean", null);
+        host.commits = List.of(commits);
+
+        checkNow();
+
+        assertEquals(ChangeSetStatus.MERGED, changeSets.stored().status());
+        return changeSets.stored().follow().peopleCommitted();
+    }
+
     // ---------------------------------------------------------------- feedback
 
     @Test

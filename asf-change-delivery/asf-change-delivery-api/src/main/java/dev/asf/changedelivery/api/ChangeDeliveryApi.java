@@ -1,7 +1,9 @@
 package dev.asf.changedelivery.api;
 
 import dev.asf.platform.kernel.WorkItemId;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /** Used by the orchestrator, and by work management when a review is requested. */
@@ -39,6 +41,12 @@ public interface ChangeDeliveryApi {
 
     /** The review that a work item performs; empty for one that changes something. */
     Optional<ReviewView> review(WorkItemId workItemId);
+
+    /**
+     * How the pull request of each of these work items ended, in one lookup. A work item whose delivery was never
+     * requested is missing.
+     */
+    Map<WorkItemId, PullRequestOutcome> outcomes(Collection<WorkItemId> workItemIds);
 
     /** Empty before delivery was requested. */
     Optional<PullRequestView> find(WorkItemId workItemId);

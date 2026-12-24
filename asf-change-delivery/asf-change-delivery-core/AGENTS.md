@@ -10,6 +10,7 @@ The domain of delivery. Plain Java, no framework.
 - `application.deliverchange`: `DeliverChangeCommand` and its handler, the whole delivery
 - `application.checkpullrequest`: `CheckPullRequestCommand` and its handler, the look at a pull request
 - `application.withdrawchangeset`, `findpullrequest`, `finddelivers`, `findauthors`, `findfollowed`
+- `application.findpullrequestends` with `PullRequestEnd`: how far the pull requests of many work items came, in one lookup
 - `FeedbackText`: the text of the feedback, with its fences and limits; `Withdrawal`: closes the pull request and keeps a branch that holds commits of people; `PullRequestDescription`: title, commit message and body; `DeliveryRefused`: a failure that repeating cannot fix
 - `PullRequestReview` (states `REQUESTED`, `IMPORTED`, `POSTED`, `FAILED`, `WITHDRAWN`) with `ReviewFinding`, and the port `ReviewRepository`
 - `application.findreviewability`, `openreview`, `importpullrequest`, `findreview`; the services `ReviewPosting` and `ReviewText`, and `DiffLines` (the lines that accept a comment)
@@ -22,6 +23,7 @@ The domain of delivery. Plain Java, no framework.
 - Everything agents wrote goes into the description in code spans, so that mentions, issue numbers and closing keywords do nothing. The body is cut at 65,536 characters.
 - The commit is deterministic (author `asf[bot]`, date `createdAt`), so a repeated push changes nothing. So is the commit of a round: its date is `Follow.roundAt`, fixed when the round is first delivered, and its message names the run.
 - A check runs under the lock of its work item. It records a merge or a closing in every followed status, and feedback only for an `OPEN` change set whose work item is in review (`WorkItemView.inReview`): during a round, feedback stays on the platform until the next push. Each review returns once (`lastReviewId`), a head with failed checks once (`lastChecksHead`), a conflict once per head of the base branch (`lastConflictBase`). An error of the platform skips the check and changes nothing.
+- After a merge was recorded, the same check reads the commits of the pull request and stores whether people wrote any (`Follow.peopleCommitted`): one that the factory did not push and that is no merge. It reads them whatever made the head, as the known authors end with the last feedback and include who only merged the base branch. If reading fails it stays null, unknown, and is not tried again. `authors` does not change, as it decides who may approve.
 - The import of the branch and `PullRequestFeedback` are stored in one transaction (`ChangeSetRepository.update` with `alongside`).
 - The commits of the factory are known by their IDs (`Follow.factoryCommits`), not by their author, which anybody can write. Authors are everyone else's logins, or names where the platform linked no account.
 - Text from the platform is data: reviews name the reviewer, logs are in fences that nothing inside can close, and all of it is cut at `ASF_FEEDBACK_MAX_CHARS`.
@@ -39,4 +41,4 @@ The domain of delivery. Plain Java, no framework.
 
 ## Tests
 
-`./mvnw test -pl asf-change-delivery/asf-change-delivery-core -am` (`DeliverChangeTest`, `PullRequestDescriptionTest`).
+`./mvnw test -pl asf-change-delivery/asf-change-delivery-core -am` (`DeliverChangeTest`, `CheckPullRequestTest`, `PullRequestDescriptionTest`).

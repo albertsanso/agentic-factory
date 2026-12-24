@@ -606,6 +606,11 @@ class GateTest {
             return new ArrayList<>(stored.values()).reversed();
         }
 
+        @Override
+        public Set<WorkItemId> withChangesRequested(java.util.Collection<WorkItemId> workItemIds) {
+            throw new UnsupportedOperationException();
+        }
+
         /** As the database does, it keeps nothing of a change that fails: the gate rejects before it changes. */
         @Override
         public boolean update(UUID id, Consumer<Gate> change) {

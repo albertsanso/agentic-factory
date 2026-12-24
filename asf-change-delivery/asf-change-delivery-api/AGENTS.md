@@ -7,6 +7,7 @@ Contracts of the delivery of a change as a pull request.
 - `ChangeDeliveryApi`: `delivers(repository)` (whether a repository has pull requests), `withdraw(workItem)`, `find(workItem)` and `authors(workItem)` (who wrote the commits that people pushed to the branch)
 - `PullRequestView`, `DeliveryStatus`: what the HTTP answer and the callers see (`REQUESTED`, `OPEN`, `REVISING`, `FAILED`, `WITHDRAWN`, `EMPTY`, `MERGED`, `CLOSED`), with the head, the merge commit, the time of the last check and the feedback returned
 - `PullRequestOpened`, `DeliveryFailed`, `PullRequestFeedback` (with `FeedbackKind`), `PullRequestMerged` (with `mergedBy`, the login of the account that merged it, null when the platform names none), `PullRequestClosed`: the events that the orchestrator subscribes to
+- `ChangeDeliveryApi.outcomes` (`PullRequestOutcome`): how the pull requests of many work items ended, for figures; `peopleCommitted` is null if it is not known
 - `ChangeDeliveryApi.reviewability` (`Reviewability`), `openReview` and `review` (`ReviewView`): for the reviews of pull requests of people
 - `PullRequestImported`, `ReviewPosted`: events of a review
 
@@ -19,7 +20,7 @@ Contracts of the delivery of a change as a pull request.
 ## Dependencies
 
 - Uses: `asf-platform-kernel`
-- Used by: the other submodules of this context, `asf-orchestrator-dbos`, `asf-control-plane-runtime`
+- Used by: the other submodules of this context, `asf-orchestrator-dbos`, `asf-governance-core`, `asf-work-management-core`, `asf-control-plane-runtime`
 
 ## Tests
 

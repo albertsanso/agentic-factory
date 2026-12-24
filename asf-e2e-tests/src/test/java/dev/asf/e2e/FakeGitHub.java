@@ -589,9 +589,12 @@ final class FakeGitHub implements AutoCloseable {
             return;
         }
         try {
+            var merged = merges.get(repository + "#" + number);
+            // After a merge the platform still lists the commits that were merged.
+            var range = merged == null ? pr.base() + "..refs/heads/" + pr.head() : merged + "^1.." + merged + "^2";
             var log = run(
-                    repository(repository), "git", "log", "--reverse", "--format=%H%x09%an%x09%ae%x09%cn%x09%ce",
-                    pr.base() + "..refs/heads/" + pr.head());
+                    repository(repository), "git", "log", "--reverse", "--format=%H%x09%an%x09%ae%x09%cn%x09%ce%x09%P",
+                    range);
             var list = new ArrayList<Map<String, Object>>();
             for (var line : log.lines().filter(l -> !l.isBlank()).toList()) {
                 var f = line.split("\t", -1);
@@ -600,6 +603,10 @@ final class FakeGitHub implements AutoCloseable {
                 entry.put("author", login(f[2]) == null ? null : Map.of("login", login(f[2])));
                 entry.put("committer", login(f[4]) == null ? null : Map.of("login", login(f[4])));
                 entry.put("commit", Map.of("author", Map.of("name", f[1]), "committer", Map.of("name", f[3])));
+                entry.put("parents", java.util.Arrays.stream(f[5].split(" "))
+                        .filter(parent -> !parent.isEmpty())
+                        .map(parent -> Map.of("sha", parent))
+                        .toList());
                 list.add(entry);
             }
             send(exchange, 200, list);
@@ -778,6 +785,19 @@ final class FakeGitHub implements AutoCloseable {
         run(bare, "git", "update-ref", "refs/heads/" + pr.base(), commit);
         merges.put(repository + "#" + number, commit);
         setState(repository, number, "closed");
+    }
+
+    /** Merges {@code base} into the branch, as the button "Update branch" does for {@code login}. */
+    synchronized void updateBranch(String repository, String branch, String base, String login) throws Exception {
+        var bare = repository(repository);
+        var head = "refs/heads/" + branch;
+        var tree = run(bare, "git", "merge-tree", "--write-tree", head, base).lines().findFirst().orElseThrow();
+        var commit = run(
+                        bare, "git", "-c", "user.name=" + login,
+                        "-c", "user.email=" + login + "@users.noreply.github.com",
+                        "commit-tree", tree, "-p", head, "-p", base, "-m", "Merge " + base + " into " + branch)
+                .strip();
+        run(bare, "git", "update-ref", head, commit);
     }
 
     /** Closes the pull request without merging it, as a person does. */

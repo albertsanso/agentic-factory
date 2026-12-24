@@ -398,6 +398,12 @@ public class IterationRepositoryJdbc implements IterationRepository {
 
     @Override
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public List<Iteration> active() {
+        return read("where status = 'ACTIVE' order by ends_at, project");
+    }
+
+    @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public List<Iteration> overdue(Instant now) {
         return read("where status = 'ACTIVE' and ends_at <= ? order by ends_at", at(now));
     }

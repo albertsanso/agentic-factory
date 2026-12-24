@@ -8,6 +8,7 @@ import dev.asf.agentexecution.api.RunFailed;
 import dev.asf.changedelivery.api.DeliveryFailed;
 import dev.asf.changedelivery.api.PullRequestFeedback;
 import dev.asf.changedelivery.api.FeedbackKind;
+import dev.asf.governance.core.JournalTypes;
 import dev.asf.governance.api.GateDecided;
 import dev.asf.governance.api.PolicyActivated;
 import dev.asf.platform.kernel.DomainEvent;
@@ -57,6 +58,21 @@ class AuditEventsTest {
                     .as("%s is neither mapped nor excluded", type.getName())
                     .isTrue();
         }
+    }
+
+    /** Figures about work read the journal by these names. */
+    @Test
+    void whatEndsAndBlocksWorkIsRecordedUnderTheNamesThatFiguresRead() {
+        assertThat(typeOf(new dev.asf.workmanagement.api.WorkItemDone(WORK_ITEM, "repo", null, null))).isEqualTo(JournalTypes.DONE);
+        assertThat(typeOf(new dev.asf.workmanagement.api.WorkItemCancelled(WORK_ITEM, "repo", null, null)))
+                .isEqualTo(JournalTypes.CANCELLED);
+        assertThat(typeOf(new WorkItemBlocked(WORK_ITEM, "repo", "stage"))).isEqualTo(JournalTypes.BLOCKED);
+    }
+
+    private static String typeOf(DomainEvent event) {
+        var mapped = AuditEvents.of(event).orElseThrow();
+        assertThat(mapped.workItemId()).isEqualTo(WORK_ITEM);
+        return mapped.type();
     }
 
     @Test

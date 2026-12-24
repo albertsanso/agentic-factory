@@ -1,11 +1,12 @@
 # asf-governance-adapter-api
 
-Serves `GateApi` and `GateRecords` to other contexts in the same process.
+Serves `GateApi`, `GateRecords`, `WorkHistory` and others to other contexts in the same process.
 
 ## Contents
 
 - `GateApiAdapter`: implements `GateApi`
 - `GateRecordsAdapter`: implements `GateRecords`
+- `WorkHistoryAdapter`: implements `WorkHistory`
 - `RiskTiersAdapter`: implements `RiskTiers`
 - `ActivePolicyAdapter`: implements `ActivePolicy`
 

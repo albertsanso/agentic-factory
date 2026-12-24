@@ -8,26 +8,28 @@ import java.util.UUID;
 import org.albertsanso.commons.query.DomainQuery;
 
 /**
- * Answers with a {@code WorkItemPage} of what {@code user} has access to. A filter of null, or without a status, leaves nothing out, and a
- * {@code before} of null starts with the newest.
+ * Answers with a {@code WorkItemPage} of what {@code user} has access to. A filter of null, or
+ * without a project or status, leaves nothing out, and a {@code before} of null starts with the newest.
  */
 public class FindWorkItemsQuery extends DomainQuery {
 
     public static final int MAX_LIMIT = 100;
 
     private final String user;
-    private final String project;
+    private final Set<String> projects;
     private final String repository;
     private final String stage;
+    private final Boolean started;
     private final Set<WorkItemStatus> statuses;
     private final PageStart before;
     private final int limit;
 
     public FindWorkItemsQuery(
             String user,
-            String project,
+            Set<String> projects,
             String repository,
             String stage,
+            Boolean started,
             Set<WorkItemStatus> statuses,
             PageStart before,
             int limit) {
@@ -36,9 +38,10 @@ public class FindWorkItemsQuery extends DomainQuery {
             throw new IllegalArgumentException("limit must be from 1 to " + MAX_LIMIT);
         }
         this.user = user;
-        this.project = project;
+        this.projects = Set.copyOf(projects);
         this.repository = repository;
         this.stage = stage;
+        this.started = started;
         this.statuses = Set.copyOf(statuses);
         this.before = before;
         this.limit = limit;
@@ -48,8 +51,8 @@ public class FindWorkItemsQuery extends DomainQuery {
         return user;
     }
 
-    public String project() {
-        return project;
+    public Set<String> projects() {
+        return projects;
     }
 
     public String repository() {
@@ -58,6 +61,11 @@ public class FindWorkItemsQuery extends DomainQuery {
 
     public String stage() {
         return stage;
+    }
+
+    /** False for work that has had no stage yet. */
+    public Boolean started() {
+        return started;
     }
 
     public Set<WorkItemStatus> statuses() {

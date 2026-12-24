@@ -34,7 +34,7 @@ import org.albertsanso.commons.command.DomainCommandResponse;
  * Looks at one pull request, under the lock of its work item, in this order: merged, closed, then, if the work
  * item waits in review, the feedback that was not returned yet. A merge and a closing are recorded in any status;
  * feedback only for a pull request that is {@code OPEN}. Nothing the platform does or fails to do changes a work
- * item: an unavailable platform skips the check.
+ * item: an unavailable platform skips the check. After a merge it also records whether people committed to the branch.
  */
 public class CheckPullRequestCommandHandler extends DomainCommandHandler<CheckPullRequestCommand> {
 
@@ -102,6 +102,11 @@ public class CheckPullRequestCommandHandler extends DomainCommandHandler<CheckPu
         var now = clock.instant();
         if (pullRequest.merged()) {
             changeSets.update(id, current -> current.merged(pullRequest.mergeCommit(), pullRequest.mergedBy(), now));
+            // Only once the merge is recorded, as this may fail: then it stays unknown, and is not tried again.
+            var commits = host.commits(credential, repository, changeSet.number());
+            var committed = commits.stream()
+                    .anyMatch(commit -> !commit.merge() && !changeSet.follow().factoryCommits().contains(commit.sha()));
+            changeSets.update(id, current -> current.mergedWith(committed));
             return;
         }
         if (!pullRequest.open()) {

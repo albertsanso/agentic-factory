@@ -115,6 +115,22 @@ const STATUSES = {
     FAILED: ['Could not be posted', 'red'],
     WITHDRAWN: ['Withdrawn', 'neutral'],
   },
+  place: {
+    NOT_STARTED: ['Not started', 'neutral'],
+    DELIVERY: ['Opening the pull request', 'neutral'],
+    REVIEW: ['Pull request in review', 'neutral'],
+  },
+  verdict: {
+    BETTER: ['Better', 'green'],
+    WORSE: ['Worse', 'red'],
+    EQUAL: ['The same', 'neutral'],
+  },
+  notAccepted: {
+    CLOSED: ['Closed without a merge', 'neutral'],
+    GATE: ['Changes were requested at an approval', 'neutral'],
+    REVIEW: ['A review requested changes', 'neutral'],
+    COMMITS: ['People committed to the branch', 'neutral'],
+  },
   severity: {
     high: ['High', 'red'],
     medium: ['Medium', 'purple'],
@@ -130,6 +146,8 @@ const STATUSES = {
 export type StatusKind = keyof typeof STATUSES;
 
 export const WORK_ITEM_STATUSES = Object.keys(STATUSES.workItem);
+
+export const OPEN_STATUSES = WORK_ITEM_STATUSES.filter((status) => status !== 'DONE' && status !== 'CANCELLED');
 
 /** A status that only a newer server has is shown by its name, in grey. */
 export function describe(kind: StatusKind, value: string): { words: string; tone: Tone } {

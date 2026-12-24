@@ -1,8 +1,10 @@
 package dev.asf.changedelivery.core.application;
 
+import dev.asf.changedelivery.core.PullRequestEnd;
 import dev.asf.changedelivery.core.domain.model.ChangeSet;
 import dev.asf.changedelivery.core.domain.port.ChangeSetRepository;
 import dev.asf.platform.kernel.WorkItemId;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
@@ -86,6 +88,11 @@ final class InMemoryChangeSets implements ChangeSetRepository {
                 .map(ChangeSet::repository)
                 .distinct()
                 .toList();
+    }
+
+    @Override
+    public List<PullRequestEnd> ends(Collection<WorkItemId> workItemIds) {
+        throw new UnsupportedOperationException();
     }
 
     @Override

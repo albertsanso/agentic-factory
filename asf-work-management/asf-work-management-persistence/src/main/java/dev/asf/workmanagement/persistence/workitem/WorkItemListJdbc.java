@@ -30,6 +30,7 @@ public class WorkItemListJdbc implements WorkItemList {
             Optional<Set<String>> projects,
             String repository,
             String stage,
+            Boolean started,
             Set<WorkItemStatus> statuses,
             PageStart before,
             int limit) {
@@ -45,6 +46,9 @@ public class WorkItemListJdbc implements WorkItemList {
         }
         if (stage != null) {
             conditions.add("w.stage = :stage");
+        }
+        if (started != null) {
+            conditions.add(started ? "w.stage is not null" : "w.stage is null");
         }
         if (!statuses.isEmpty()) {
             conditions.add("w.status in (:statuses)");

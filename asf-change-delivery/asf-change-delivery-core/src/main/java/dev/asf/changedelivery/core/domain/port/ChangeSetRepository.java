@@ -1,7 +1,9 @@
 package dev.asf.changedelivery.core.domain.port;
 
+import dev.asf.changedelivery.core.PullRequestEnd;
 import dev.asf.changedelivery.core.domain.model.ChangeSet;
 import dev.asf.platform.kernel.WorkItemId;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
@@ -41,6 +43,9 @@ public interface ChangeSetRepository {
 
     /** The repositories, by their configured names, for which the factory opened a pull request with this number. */
     List<String> repositoriesWithPullRequest(int number);
+
+    /** How far the pull request of each of these work items came, in one lookup; without those that have none. */
+    List<PullRequestEnd> ends(Collection<WorkItemId> workItemIds);
 
     /** The work items whose pull request is followed: open, being revised, or whose update failed. */
     List<WorkItemId> findFollowed();

@@ -14,16 +14,19 @@ import org.junit.jupiter.api.Test;
  */
 class SeparationTest {
 
-    private static final Map<String, String> SEPARATE_OTHERWISE = Map.of(
-            "POST /intents", "refuses a repository of another project like an unknown one",
-            "POST /pull-request-reviews", "refuses a repository of another project like an unknown one",
-            "POST /test-generations", "refuses a repository of another project like an unknown one",
-            "GET /repositories", "leaves out those of other projects",
-            "GET /work-items", "leaves out those of other projects",
-            "GET /gates", "leaves out those of other projects",
-            "GET /scope-approvals", "leaves out those of other projects",
-            "GET /session", "is about the caller",
-            "GET /agents", "agents serve all projects and name none");
+    private static final Map<String, String> SEPARATE_OTHERWISE = Map.ofEntries(
+            Map.entry("POST /intents", "refuses a repository of another project like an unknown one"),
+            Map.entry("POST /pull-request-reviews", "refuses a repository of another project like an unknown one"),
+            Map.entry("POST /test-generations", "refuses a repository of another project like an unknown one"),
+            Map.entry("GET /repositories", "leaves out those of other projects"),
+            Map.entry("GET /work-items", "leaves out those of other projects"),
+            Map.entry("GET /overview", "counts and names the work and iterations of the caller's projects only"),
+            Map.entry("GET /delivery-figures", "rests on the caller's projects only"),
+            Map.entry("GET /delivery-figures/work-items", "leaves out those of other projects"),
+            Map.entry("GET /gates", "leaves out those of other projects"),
+            Map.entry("GET /scope-approvals", "leaves out those of other projects"),
+            Map.entry("GET /session", "is about the caller"),
+            Map.entry("GET /agents", "agents serve all projects and name none"));
 
     /** What the caller sees of projects themselves, and what every project can choose from. */
     private static final Map<String, String> PROJECTS = Map.of(

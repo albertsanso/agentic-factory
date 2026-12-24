@@ -42,6 +42,23 @@ export function Elapsed({ since }: { since: string }) {
   );
 }
 
+/** Such as "26 h", for how long something took. */
+export function duration(seconds: number): string {
+  if (seconds < 60) {
+    return `${String(Math.round(seconds))} s`;
+  }
+  const minutes = seconds / 60;
+  if (minutes < 60) {
+    return `${String(Math.round(minutes))} min`;
+  }
+  const hours = minutes / 60;
+  return hours < 48 ? `${tenths(hours)} h` : `${tenths(hours / 24)} days`;
+}
+
+function tenths(value: number): string {
+  return String(Math.round(value * 10) / 10);
+}
+
 export function usd(amount: number): string {
   return `$${amount.toFixed(amount !== 0 && Math.abs(amount) < 0.01 ? 4 : 2)}`;
 }

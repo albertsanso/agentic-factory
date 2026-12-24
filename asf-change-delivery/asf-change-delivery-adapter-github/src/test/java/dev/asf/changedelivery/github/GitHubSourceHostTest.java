@@ -402,19 +402,19 @@ class GitHubSourceHostTest {
     }
 
     @Test
-    void readsTheCommitsWithTheirAuthorsAndCommitters() {
+    void readsTheCommitsWithTheirAuthorsCommittersAndParents() {
         answers = _ -> new Answer(200, """
                 [{"sha":"c1","author":{"login":"alice"},"committer":{"login":"web-flow"},
-                  "commit":{"author":{"name":"Alice"},"committer":{"name":"GitHub"}}},
+                  "parents":[{"sha":"p1"},{"sha":"p2"}],"commit":{"author":{"name":"Alice"},"committer":{"name":"GitHub"}}},
                  {"sha":"c2","author":null,"committer":null,
-                  "commit":{"author":{"name":"Carol Unlinked"},"committer":{"name":"Carol Unlinked"}}}]""");
+                  "parents":[{"sha":"c1"}],"commit":{"author":{"name":"Carol Unlinked"},"committer":{"name":"Carol Unlinked"}}}]""");
 
         var commits = host.commits(credential(), "acme/demo", 7);
 
         assertEquals(
                 List.of(
-                        new SourceHost.Commit("c1", "alice", "Alice", "web-flow", "GitHub"),
-                        new SourceHost.Commit("c2", null, "Carol Unlinked", null, "Carol Unlinked")),
+                        new SourceHost.Commit("c1", "alice", "Alice", "web-flow", "GitHub", 2),
+                        new SourceHost.Commit("c2", null, "Carol Unlinked", null, "Carol Unlinked", 1)),
                 commits);
         assertEquals(PULL + "/commits?per_page=100&page=1", calls.getFirst().path());
     }

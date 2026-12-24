@@ -11,11 +11,14 @@ import { ApiProblem, get, getChange, getIfAny, post, sendAndRead } from './clien
 import type {
   Backlog,
   Budget,
+  DeliveryFigures,
+  FigureWork,
   Gate,
   Impact,
   Iteration,
   Iterations,
   OpenGate,
+  Overview,
   Person,
   Project,
   ProjectChecks,
@@ -93,6 +96,27 @@ export const queries = {
     queryOptions({
       queryKey: ['work-items', search],
       queryFn: () => get<WorkItemPage>(`/work-items${search}`),
+    }),
+  overview: (search: string) =>
+    queryOptions({
+      queryKey: ['overview', search],
+      queryFn: () => get<Overview>(`/overview${search}`),
+    }),
+  /** Not polled: it rests on much work and hardly changes in seconds. The page has a button to ask again. */
+  deliveryFigures: (search: string) =>
+    queryOptions({
+      queryKey: ['delivery-figures', search],
+      queryFn: () => get<DeliveryFigures>(`/delivery-figures${search}`),
+      refetchInterval: false,
+      refetchOnWindowFocus: false,
+    }),
+  /** Not polled: its period has ended. */
+  figureWork: (search: string) =>
+    queryOptions({
+      queryKey: ['delivery-figures', 'work-items', search],
+      queryFn: () => get<FigureWork>(`/delivery-figures/work-items${search}`),
+      refetchInterval: false,
+      refetchOnWindowFocus: false,
     }),
   workItem: (workItem: string) =>
     queryOptions({

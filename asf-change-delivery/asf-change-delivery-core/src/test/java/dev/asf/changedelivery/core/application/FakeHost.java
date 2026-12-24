@@ -31,6 +31,8 @@ final class FakeHost implements SourceHost {
     String mergeBase = "merge-base-1";
     List<Check> checks = new ArrayList<>();
     RuntimeException unavailable;
+    /** Fails only the reading of the commits. */
+    RuntimeException commitsUnavailable;
 
     @Override
     public Credential credential(String repository) {
@@ -69,6 +71,9 @@ final class FakeHost implements SourceHost {
     @Override
     public List<Commit> commits(Credential credential, String repository, int number) {
         fail();
+        if (commitsUnavailable != null) {
+            throw commitsUnavailable;
+        }
         return commits;
     }
 

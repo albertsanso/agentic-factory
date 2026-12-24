@@ -9,7 +9,7 @@ Bounded context that owns intents, work items, their lifecycle and the tasks of 
 | [asf-work-management-api](asf-work-management-api/AGENTS.md) | What other projects may call and consume. |
 | [asf-work-management-core](asf-work-management-core/AGENTS.md) | Domain model and use cases of work items. |
 | [asf-work-management-adapter-api](asf-work-management-adapter-api/AGENTS.md) | Serves `WorkItemApi`, `TaskApi` and `IterationApi` in process, through the buses. |
-| [asf-work-management-persistence](asf-work-management-persistence/AGENTS.md) | JPA implementation of `WorkItemRepository`; requirements and iterations with JDBC. |
+| [asf-work-management-persistence](asf-work-management-persistence/AGENTS.md) | JPA implementation of `WorkItemRepository`; requirements, iterations and figures with JDBC. |
 | [asf-work-management-rest-api](asf-work-management-rest-api/AGENTS.md) | Public HTTP entry point of the factory. |
 
 ## How it fits together
@@ -19,5 +19,7 @@ Bounded context that owns intents, work items, their lifecycle and the tasks of 
 In a stage with tasks, the work item waits for one pass through the stage, as for a run, and `TaskPlan` waits for the runs and merges of the tasks (`TaskApi`). `TasksFinished` or `TasksBlocked` ends the pass.
 
 A requirement becomes work items through `RequirementWorkStarter`, which works out what is due whenever somebody starts something and whenever a work item is done. It is the only place that creates them, in continuous flow and in iterations alike.
+
+This context also reports on the work of all projects that a person may see: the overview (open work by stage, blocked work, active iterations) and the figures of delivery (lead time, acceptance, cost), with the work items behind each. Both are computed on request from its own rows and one lookup each in governance, change delivery and agent execution; nothing is stored for them.
 
 Planned but not present yet: classifier and Jira adapters.

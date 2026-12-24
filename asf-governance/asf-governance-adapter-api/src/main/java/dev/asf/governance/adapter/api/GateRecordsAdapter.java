@@ -4,8 +4,11 @@ import dev.asf.governance.api.GateRecord;
 import dev.asf.governance.api.GateRecords;
 import dev.asf.governance.core.GateHistory;
 import dev.asf.governance.core.application.findgaterecord.FindGateRecordQuery;
+import dev.asf.governance.core.application.findreturnedwork.FindReturnedWorkQuery;
 import dev.asf.platform.kernel.WorkItemId;
+import java.util.Collection;
 import java.util.Optional;
+import java.util.Set;
 import org.albertsanso.commons.query.DomainQueryResponse;
 import org.albertsanso.commons.query.QueryBus;
 
@@ -22,6 +25,12 @@ public class GateRecordsAdapter implements GateRecords {
     public Optional<GateRecord> find(WorkItemId workItemId) {
         DomainQueryResponse<GateHistory> response = queries.push(new FindGateRecordQuery(workItemId));
         return response.isSuccess() ? Optional.of(record(response.getResponse())) : Optional.empty();
+    }
+
+    @Override
+    public Set<WorkItemId> returned(Collection<WorkItemId> workItemIds) {
+        DomainQueryResponse<Set<WorkItemId>> response = queries.push(new FindReturnedWorkQuery(workItemIds));
+        return response.getResponse();
     }
 
     private static GateRecord record(GateHistory history) {

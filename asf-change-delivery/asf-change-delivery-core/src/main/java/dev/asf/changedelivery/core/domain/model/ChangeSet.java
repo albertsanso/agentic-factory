@@ -221,6 +221,13 @@ public class ChangeSet extends Entity {
         return true;
     }
 
+    /** What the commits of the merged branch show: whether people wrote any but merges of the base branch. */
+    public void mergedWith(boolean commitsOfPeople) {
+        if (status == ChangeSetStatus.MERGED) {
+            follow = follow.withPeopleCommitted(commitsOfPeople);
+        }
+    }
+
     /** People closed the pull request without merging it. Returns whether this recorded it. */
     public boolean closed(Instant at) {
         if (!followed()) {
