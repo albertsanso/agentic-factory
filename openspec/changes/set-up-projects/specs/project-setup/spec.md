@@ -6,79 +6,214 @@ Lets teams adopt the factory with the degree of control that their product needs
 
 ## ADDED Requirements
 
+### Requirement: Projects bind repositories to settings
+
+The system SHALL let an operator set up a project with a key, a name, a risk class, a workflow version, repositories, members and approvers, and optionally budgets and additional approvals. A repository SHALL belong to one project at most. The key SHALL NOT change afterwards.
+
+#### Scenario: Repository taken
+
+- **WHEN** an operator adds a repository that belongs to another project
+- **THEN** it is refused, and the repository and that project are named
+
+#### Scenario: Repository that is not configured
+
+- **WHEN** an operator adds a repository that is not configured
+- **THEN** it is refused, and the repository is named
+
+#### Scenario: Two people change a project
+
+- **WHEN** an operator saves a change to a project that somebody else changed after they had read it
+- **THEN** it is refused, and nothing is overwritten
+
+### Requirement: Work without a project belongs to the default project
+
+The system SHALL treat every configured repository that no project names, and all work from before projects existed, as part of the default project. That project SHALL be open to every user, SHALL follow the highest version of the configured workflow and the default budgets, SHALL have no risk class, and SHALL NOT be changed through the setup.
+
+#### Scenario: Upgrade
+
+- **WHEN** a factory without projects is upgraded to a release with projects
+- **THEN** every user sees the same work, and new work gets the same workflow, budgets and approvers as before
+
+#### Scenario: New repository
+
+- **WHEN** a repository is added to the configuration and no project names it
+- **THEN** it belongs to the default project
+
+### Requirement: Work stays in its project
+
+The system SHALL record the project of a work item when it is submitted, and SHALL NOT change it afterwards.
+
+#### Scenario: Repository moves
+
+- **WHEN** a repository is moved to another project
+- **THEN** new work of it belongs to the new project, and the work that exists stays where it is
+
 ### Requirement: Projects choose a template
 
-The system SHALL bind a project to one version of a workflow template, with its own overrides.
+The system SHALL bind a project to one version of a workflow template, and SHALL offer only versions that result in a change and whose definition file exists.
 
 #### Scenario: New template version
 
 - **WHEN** a newer version of the template is published
-- **THEN** the project keeps its version until someone upgrades it
+- **THEN** the project keeps its version until an operator upgrades it, and the project shows that a newer one exists
 
-### Requirement: Mandatory gates stay
+#### Scenario: Template changed
 
-The system SHALL reject an override that removes a gate that is mandatory for the project's risk class.
+- **WHEN** an operator chooses another version or template
+- **THEN** new work follows it, and work that has started keeps its version
 
-#### Scenario: Gate removed
+#### Scenario: File removed
 
-- **WHEN** a custom template removes the human approval for tier 3
-- **THEN** it is rejected and the missing gate is named
+- **WHEN** the definition file of the version that a project uses is removed
+- **THEN** the project keeps using it, and shows that it can no longer be chosen
 
-#### Scenario: Gate added
+#### Scenario: Coverage cannot be measured
 
-- **WHEN** an override adds a gate or requires a signature
-- **THEN** it is accepted
-
-### Requirement: Projects are separate
-
-The system SHALL keep the work, knowledge and budgets of a project hidden from people outside it.
-
-#### Scenario: Outsider
-
-- **WHEN** a user who is not in a project asks for its work items
-- **THEN** the request is refused
+- **WHEN** the chosen version requires a coverage, and the system has no settings to measure it for a repository of the project
+- **THEN** the project is rejected, and the repository is named
 
 ### Requirement: Templates can be compared
 
-The system SHALL describe each template version by its use, stages, human gates, agent autonomy, iteration mode and the rules it enforces, and SHALL offer only those allowed for the risk class.
+The system SHALL describe each template version by its use, its stages, its human gates with the tiers from which they ask, and the checks that it enforces. For a risk class it SHALL show the approvals that apply together with those of the policy, and which versions cannot be chosen, with the reason.
 
 #### Scenario: High risk class
 
-- **WHEN** a person chooses the risk class High
-- **THEN** templates that lack a gate mandatory for that class cannot be chosen, and the reason is shown
+- **WHEN** a person chooses a class that requires an approved specification
+- **THEN** versions without a gate for the specification cannot be chosen, and the reason is shown
+
+#### Scenario: No description
+
+- **WHEN** a version says nothing about its use
+- **THEN** it is shown with everything else, and that its use is not described
+
+### Requirement: The risk class sets the floor
+
+The system SHALL reject a project whose workflow version lacks a gate for the specification or a check that its risk class requires, and one whose class the active policy does not define. A project can add approvals; it SHALL NOT be able to remove one that the policy, the class or the workflow requires.
+
+#### Scenario: Check missing
+
+- **WHEN** the class requires the check `secrets` and no stage of the chosen version has it
+- **THEN** the project is rejected, and the missing check is named
+
+#### Scenario: Approval removed
+
+- **WHEN** a project names `code-owner` from tier 3 on, and the policy requires it from tier 2 on for the class of the project
+- **THEN** it is rejected, and the role with the lower tier is named
+
+#### Scenario: Approval added
+
+- **WHEN** a project requires a further role, or a role from a lower tier on
+- **THEN** it is accepted, and applies to the next assessment
+
+#### Scenario: No classes yet
+
+- **WHEN** the active policy version defines no risk class
+- **THEN** no project can be set up, and the answer says that a policy version with classes must be activated first
+
+### Requirement: Weakening a project needs a security approver
+
+The system SHALL let only an operator who also has the approver role `security` change the risk class of a project or take a repository out of it.
+
+#### Scenario: Lower class
+
+- **WHEN** an operator without the approver role `security` changes the class of a project from `high` to `low`
+- **THEN** it is refused, and the class stays
+
+#### Scenario: Repository taken out
+
+- **WHEN** an operator without the approver role `security` removes a repository from a project
+- **THEN** it is refused, and the repository stays
+
+### Requirement: Projects are separate
+
+The system SHALL give requesters access to the default project and to the projects that they are a member of. Work items of other projects, everything that belongs to them, and those projects themselves SHALL be answered as if they did not exist, also for changes. Operators and auditors SHALL have access to every project.
+
+#### Scenario: Outsider
+
+- **WHEN** a requester who is not a member of a project asks for one of its work items, its changes, its cost or its gates, or tries to cancel it
+- **THEN** the answer is the same as for a work item that does not exist, and nothing changes
+
+#### Scenario: Lists
+
+- **WHEN** a requester lists work items, open gates, repositories or projects
+- **THEN** nothing of a project that they are not a member of is in the list or in a count
+
+#### Scenario: Member removed
+
+- **WHEN** a requester is removed from a project
+- **THEN** their next request for its work is answered as for an outsider, also for work that they submitted
+
+#### Scenario: Operator
+
+- **WHEN** an operator who is not a member retries a blocked work item of a project
+- **THEN** it is retried
 
 ### Requirement: Every gate has an approver
 
-The system SHALL complete the setup of a project only when each human gate of its workflow names people or groups that can approve it.
+The system SHALL complete the setup of a project, or a change to it, only when each approver role that its workflow, the policy, its risk class or the project itself can require at any tier is assigned to at least one member who has that role in the user configuration. The requester of a specification is always known and is not assigned.
 
-#### Scenario: No release approver
+#### Scenario: Nobody named
 
-- **WHEN** the workflow has a release gate and nobody is named for it
-- **THEN** the setup cannot be completed, and the gate is named
+- **WHEN** the policy requires `security` at tier 3 and no member is named for it
+- **THEN** the setup cannot be completed, and the role is named with the tier from which it is required
+
+#### Scenario: Member without the role
+
+- **WHEN** a member is named for a role that the user configuration does not give them
+- **THEN** it is refused, and the member and the role are named
+
+#### Scenario: One person for two roles
+
+- **WHEN** roles that are required together are assigned to too few different people
+- **THEN** the setup says that such changes cannot be approved, and can still be completed
+
+#### Scenario: Approver missing later
+
+- **WHEN** another policy version or a removed user leaves a required role of a project without anybody
+- **THEN** the project and the log name the role, and work that needs it waits
+
+### Requirement: Changes of approvers apply to open gates
+
+The system SHALL decide who may approve by the approvers that the project has at that moment. The roles that an open gate requires, and decisions that were made, SHALL stay.
+
+#### Scenario: Approver replaced
+
+- **WHEN** a project replaces the person for `code-owner` while a gate waits for that role
+- **THEN** the new person can decide it, and the former one can no longer
 
 ### Requirement: Projects set their limits
 
-The system SHALL apply the budget per work item of a project to its new work items.
+The system SHALL apply the budgets of a project to its new work items.
 
 #### Scenario: Budget changed
 
 - **WHEN** the budget of a project changes
-- **THEN** new work items get the new budget, and running ones keep theirs
-
-### Requirement: Templates change between iterations
-
-The system SHALL switch a project to another template only while none of its iterations is active.
-
-#### Scenario: Active iteration
-
-- **WHEN** a person switches the template during an iteration
-- **THEN** the switch is refused, and the end of the iteration is named as the earliest time
+- **THEN** work items that have not made a model call yet get the new budget, and the others keep theirs
 
 ### Requirement: Setup is guided
 
-The portal SHALL lead through basics, workflow template, repositories and approvers, iterations and a final review, and SHALL create the project only when the review is confirmed.
+The portal SHALL lead an operator through basics with the risk class, workflow template, repositories with members and approvers, and a final review, and SHALL create the project only when the review is confirmed. It SHALL name what is missing at the step where it belongs.
 
 #### Scenario: Interrupted setup
 
-- **WHEN** a person leaves the setup and returns later
+- **WHEN** an operator leaves the setup and returns later, also from another browser
 - **THEN** their entries are still there, and no project exists yet
+
+#### Scenario: Something changed meanwhile
+
+- **WHEN** a repository was given to another project between the setup and its confirmation
+- **THEN** no project is created, and the review names the repository
+
+#### Scenario: Requester opens the setup
+
+- **WHEN** a requester opens the address of the setup
+- **THEN** they get no form, and the portal says that operators set up projects
+
+### Requirement: Projects can be read
+
+The system SHALL show each project to those who have access to it, with its settings, its members and approvers, and what it lacks.
+
+#### Scenario: Member
+
+- **WHEN** a member opens their project
+- **THEN** they see its workflow version, risk class, approvers and budgets, and no action that they may not take
