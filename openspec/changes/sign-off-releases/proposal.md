@@ -9,6 +9,7 @@
 - Collect merged work items of a project in a numbered release.
 - Require the sign-off of every named approver before the release continues.
 - Produce release notes and, where the template asks for it, an audit pack.
+- Ship the Regulated template, whose gates need signatures and which ends with a release.
 - Record the deployment for the work items of the release.
 
 ## Capabilities
@@ -30,6 +31,7 @@ None.
 
 ## Open Questions
 
+- How many stages and which signatures does the Regulated template have? Its card says 12 stages, all signed; the workflow editor shows 10, of which 3 are signed. (From `set-up-projects`, which ships Simple and Standard.)
 - Does the factory start the deployment in the team's CI/CD, or only learn about it?
 - Does every work item of the Standard template wait for a release, or is each merge one?
 - How long must audit packs be kept?

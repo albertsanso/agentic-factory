@@ -43,8 +43,8 @@ The specs follow the third column. Rows marked **open** are also open questions 
 
 | Where | Contradiction | Assumed in the specs |
 | --- | --- | --- |
-| 02, 03, 05 | The Regulated template has 12 stages on its card, 10 in the editor and 9 in the work item, where Design is missing | **Open**, `set-up-projects` |
-| 02, 03 | The card promises a signature at every stage; the editor has 3 signed gates, 2 unsigned ones and 5 automatic stages | **Open**, `set-up-projects` |
+| 02, 03, 05 | The Regulated template has 12 stages on its card, 10 in the editor and 9 in the work item, where Design is missing | **Open**, `sign-off-releases`, which ships that template |
+| 02, 03 | The card promises a signature at every stage; the editor has 3 signed gates, 2 unsigned ones and 5 automatic stages | **Open**, `sign-off-releases` |
 | 07, overview | At tier 3 the overview asks for a code owner and security; one code owner approves here | Decided: a code owner at tier 2, a code owner and security at tier 3, each another person. The shipped `simple@1.1.0` says so |
 | 03, 07 | Separation of duties is a setting per gate and off for the Standard template at tier 2; the existing spec always enforces it | Decided: always on for a change. The requester cannot decide, and each role needs another person. The one exception is the specification of their own intent, which only the requester decides |
 | 08, overview | The overview lets the registry promote a canary; the screen has a button | Decided: people promote (`evaluate-agents`), falling back is automatic (`release-agents-gradually`) |
@@ -64,7 +64,7 @@ The specs follow the third column. Rows marked **open** are also open questions 
 | A form for intents | `add-web-portal` |
 | Signing in, and what a user without rights sees | `add-web-portal`: a login screen that takes the API token. An identity provider has no change yet |
 | The overview pages behind Projects, Workflows, Iterations, Work items and Agent runs: the menu leads to single examples | Work items: `add-web-portal`. The others belong to the change of their screen, and have no requirement yet |
-| Steps 1 and 3 to 5 of the project setup | `set-up-projects`, without a design |
+| Steps 1 and 3 to 5 of the project setup | `set-up-projects`, without a mockup; the step about iterations comes with `plan-iterations` |
 | Review and closing of an iteration: only the finished report is shown | `plan-iterations`, without a design |
 | The change itself: approvers see figures and a pull request number | `add-web-portal` shows the difference |
 | Managing campaigns, incidents, policies and the audit trail | Not planned as screens |

@@ -10,6 +10,7 @@ Intents are independent of each other. There are no requirements, priorities, it
 - Plan, run and close iterations, with a scope that the Planner proposes and people adjust.
 - Control changes to the scope of a running iteration.
 - Trace requirements to tests and deployments, by linking each specification of `specify-intents` to the requirement that it implements.
+- Let a project choose how it iterates, as a step of its setup, and change its template only between iterations.
 - Show backlog, scope, capacity and report in the portal, as in screen 04 of the [mockups](../../../docs/requirements/portal-screens.md).
 
 ## Capabilities
@@ -21,7 +22,7 @@ Intents are independent of each other. There are no requirements, priorities, it
 
 ### Modified Capabilities
 
-None.
+- `project-setup`: the iterations of a project
 
 ## Impact
 
