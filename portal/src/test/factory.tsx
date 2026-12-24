@@ -4,6 +4,7 @@ import { createMemoryRouter } from 'react-router';
 import { expect, vi } from 'vitest';
 import { App, routes } from '../App';
 import type { Session } from '../api/types';
+import { OPEN_STATUSES } from '../components/Status';
 import { createSessionClient } from '../shell/session';
 
 const files = import.meta.glob('../api/examples/*.json', { eager: true, import: 'default' });
@@ -21,6 +22,9 @@ export function example<T>(name: string, changes: Partial<T> = {}): T {
 export const WORK_ITEM = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
 export const GATE = '0d0f8d2e-6f4a-3b1a-9a57-2f7f0b9d1c11';
 export const DIGEST = '9f2c4a0d6a1f3e7b8c5d2e1f0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b';
+
+/** The statuses of open work, as a filter. */
+export const OPEN = OPEN_STATUSES.map((status) => `status=${status}`).join('&');
 
 type Answer = Response | Error | Promise<Response>;
 
@@ -67,6 +71,14 @@ export class FakeFactory {
 
   on(operation: string, respond: (call: Call) => Answer): this {
     this.answers.set(operation, respond);
+    return this;
+  }
+
+  /** The answers of the dashboard, without a filter. */
+  dashboard(): this {
+    this.on('GET /overview', () => answer(example('overview')));
+    this.on('GET /delivery-figures?days=30', () => answer(example('delivery-figures')));
+    this.on(`GET /work-items?${OPEN}&limit=5`, () => answer(example('work-items')));
     return this;
   }
 

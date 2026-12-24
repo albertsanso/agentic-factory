@@ -14,10 +14,13 @@ import dev.asf.platform.kernel.RiskTier;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.platform.messaging.Outbox;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 import org.albertsanso.commons.event.Event;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -79,6 +82,14 @@ public class GateRepositoryJpa implements GateRepository {
         return gates.findByWorkItemIdOrderByOpenedAtDescIdDesc(workItemId.value()).stream()
                 .map(this::toDomain)
                 .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Set<WorkItemId> withChangesRequested(Collection<WorkItemId> workItemIds) {
+        return gates.findWithChangesRequested(workItemIds.stream().map(WorkItemId::value).toArray(UUID[]::new)).stream()
+                .map(WorkItemId::new)
+                .collect(Collectors.toSet());
     }
 
     /** The lock makes the decisions about one gate take turns, so the last approval is recorded once. */

@@ -1,9 +1,13 @@
 package dev.asf.governance.core.domain.port;
 
+import dev.asf.governance.core.WorkEnd;
 import dev.asf.governance.core.domain.model.AuditEntry;
 import dev.asf.governance.core.domain.model.StoredAuditEntry;
 import dev.asf.platform.kernel.WorkItemId;
+import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /** The journal. It can only append and read: there is no update and no delete. */
@@ -19,4 +23,10 @@ public interface AuditEntryRepository {
     List<StoredAuditEntry> ofWorkItem(WorkItemId workItemId);
 
     Optional<StoredAuditEntry> findByEventId(java.util.UUID eventId);
+
+    /** The work items that were done or cancelled at or after {@code from} and before {@code until}, oldest first. */
+    List<WorkEnd> workEnded(Instant from, Instant until);
+
+    /** When each of them was blocked the last time; one without such an entry is missing. */
+    Map<WorkItemId, Instant> lastBlocked(Collection<WorkItemId> workItemIds);
 }

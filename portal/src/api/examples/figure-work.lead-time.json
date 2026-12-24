@@ -1,0 +1,34 @@
+{
+  "figure": "lead-time",
+  "days": 30,
+  "from": "2026-11-15T09:10:00Z",
+  "until": "2026-12-15T09:10:00Z",
+  "items": [
+    {
+      "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+      "title": "Validate the IBAN checksum in the payment form",
+      "project": "payments",
+      "repository": "my-service",
+      "pullRequest": "https://github.com/acme/my-service/pull/7",
+      "receivedAt": "2026-12-13T09:10:00Z",
+      "endedAt": "2026-12-14T11:10:00Z",
+      "leadTimeSeconds": 93600,
+      "accepted": null,
+      "reasons": [],
+      "cost": null
+    },
+    {
+      "id": "b1c2d3e4-0000-4000-8000-000000000002",
+      "title": "Add a health check",
+      "project": "default",
+      "repository": "billing",
+      "pullRequest": null,
+      "receivedAt": "2026-12-13T09:10:00Z",
+      "endedAt": "2026-12-14T11:10:00Z",
+      "leadTimeSeconds": 1800,
+      "accepted": null,
+      "reasons": [],
+      "cost": null
+    }
+  ]
+}

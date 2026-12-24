@@ -46,6 +46,9 @@ public interface IterationRepository {
     /** Those of every project whose scope waits for a decision. */
     List<Iteration> submitted();
 
+    /** The active ones of every project, the first to end first. */
+    List<Iteration> active();
+
     /** The active ones of every project whose time was over at {@code now}. */
     List<Iteration> overdue(Instant now);
 

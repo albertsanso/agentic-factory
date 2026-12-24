@@ -36,8 +36,18 @@ Iterations:
 - `ImpactAnalysis` (pure) and `ScopeChanges`: what a change does, and applying it
 - `ScopeSelection` (pure): from the judgments of the agent to a scope and the reason of each `Deferral`; `Proposals`, `ProposalText`
 
+Reporting:
+
+- `DeliveryFigures` (pure): what each `DeliveryFigure` counts in a `Period`, its value, the comparison with the period before and the list behind it; `EndedChanges` collects the `EndedChange`s from the other contexts; `FindDeliveryFiguresQuery`, `FindFigureWorkQuery`
+- `StageCounts` (pure): open work by place, in the order of the stages; `ActiveIterations`; `FindOverviewQuery` (`Overview`)
+- `WorkFigures`: outbound port that reads many work items at once; `VisibleProjects`: the projects that a list or figure covers
+
 ## Rules
 
+- A figure and the list behind it come from the same filter in `DeliveryFigures`. Never decide elsewhere what counts.
+- What is not known is left out and counted (`unknown`), or a lower bound (`complete`); without data a value is null. Never report zero for any of them, nor a verdict.
+- `StageCounts` groups exactly as the list of work items filters. A new status needs a place in both, and in the filters of the dashboard in the portal.
+- Figures ask each context once, however many work items there are.
 - `WorkItemDone`, `WorkItemCancelled`, `WorkItemBlocked` and `ReworkRoundStarted` are recorded only on a change of state, for the metrics. A block names where it happened (`BlockCause`), not its reason. `WorkItemCounts` is the port of `CountWorkItemsQuery`.
 - Does not depend on `asf-work-management-api`; adapters translate.
 - A new handler must be registered in `BusConfiguration` (`asf-control-plane-runtime`).
@@ -69,9 +79,9 @@ Iterations:
 
 ## Dependencies
 
-- Uses: `asf-platform-kernel`, `asf-execution-api`, `asf-project-workflow-api`, `asf-change-delivery-api`, `asf-quality-api`, `asf-agent-execution-api` (`RunCosts`), `asf-governance-api` (`RiskTiers`), `commons-core`
+- Uses: `asf-platform-kernel`, `asf-execution-api`, `asf-project-workflow-api`, `asf-change-delivery-api`, `asf-quality-api`, `asf-agent-execution-api` (`RunCosts`), `asf-governance-api` (`RiskTiers`, `GateRecords`, `WorkHistory`), `commons-core`
 - Used by: `asf-work-management-adapter-api`, `asf-work-management-persistence`, `asf-work-management-rest-api`
 
 ## Tests
 
-`./mvnw test -pl asf-work-management/asf-work-management-core -am` (`WorkItemTest`, `TaskPlanTest`, `FindWorkItemProgressQueryHandlerTest`, `SubmitIntentCommandHandlerTest`). The use cases are covered by `FirstSliceTest` (`asf-control-plane-runtime`) and `DeliveryIT` (`asf-e2e-tests`).
+`./mvnw test -pl asf-work-management/asf-work-management-core -am` (`WorkItemTest`, `TaskPlanTest`, `FindWorkItemProgressQueryHandlerTest`, `SubmitIntentCommandHandlerTest`, `DeliveryFiguresTest`, `StageCountsTest`, `FindDeliveryFiguresQueryHandlerTest`, `FindOverviewQueryHandlerTest`). The use cases are covered by `FirstSliceTest` (`asf-control-plane-runtime`) and `DeliveryIT` (`asf-e2e-tests`).

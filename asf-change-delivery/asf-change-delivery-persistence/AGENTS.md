@@ -14,6 +14,8 @@ JPA implementation of `ChangeSetRepository`.
 - Events are appended in the same transaction as the state change, translated to the types in `api`.
 - `update(…, alongside)` runs the work of another context (the import of a branch) in the same transaction: the repositories of the other contexts join the one that is running.
 - `V2` adds what is known of a followed pull request, `change_set_author`, `change_set_factory_commit` and `feedback`.
+- `V5` adds `people_committed`, null for merges from before; then known authors still tell that people committed (`PullRequestEnd.of`).
+- `ends` reads many change sets with one statement and loads none of them.
 - `insertUnlessInProgress` joins the transaction of the caller, so that a review and its work item are stored together or not at all.
 
 ## Dependencies
@@ -23,4 +25,4 @@ JPA implementation of `ChangeSetRepository`.
 
 ## Tests
 
-No tests of its own. Covered by `FirstSliceTest` (`asf-control-plane-runtime`) and `PullRequestIT` (`asf-e2e-tests`).
+No tests of its own. Covered by `WorkFactsPersistenceTest` and `FirstSliceTest` (`asf-control-plane-runtime`) and `PullRequestIT` (`asf-e2e-tests`).

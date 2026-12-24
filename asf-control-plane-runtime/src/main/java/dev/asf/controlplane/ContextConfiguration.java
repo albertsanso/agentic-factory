@@ -22,9 +22,11 @@ import dev.asf.governance.api.ActivePolicy;
 import dev.asf.governance.adapter.api.GateApiAdapter;
 import dev.asf.governance.adapter.api.GateRecordsAdapter;
 import dev.asf.governance.adapter.api.RiskTiersAdapter;
+import dev.asf.governance.adapter.api.WorkHistoryAdapter;
 import dev.asf.governance.api.GateApi;
 import dev.asf.governance.api.GateRecords;
 import dev.asf.governance.api.RiskTiers;
+import dev.asf.governance.api.WorkHistory;
 import dev.asf.knowledge.adapter.api.ArtifactStoreAdapter;
 import dev.asf.knowledge.adapter.api.ArtifactTypesAdapter;
 import dev.asf.knowledge.api.ArtifactStore;
@@ -157,6 +159,11 @@ class ContextConfiguration {
     @Bean
     GateRecords gateRecords(QueryBus queries) {
         return new GateRecordsAdapter(queries);
+    }
+
+    @Bean
+    WorkHistory workHistory(QueryBus queries) {
+        return new WorkHistoryAdapter(queries);
     }
 
     @Bean

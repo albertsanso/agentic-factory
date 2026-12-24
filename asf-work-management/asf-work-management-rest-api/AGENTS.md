@@ -6,7 +6,8 @@ Public HTTP entry point of the factory.
 
 - `WorkItemController`: `POST /intents` (202 with `Location`), `GET /work-items/{id}`, `GET /repositories`, and `POST /work-items/{id}/answer`, `/retry`, `/cancel`, `/pause`, `/resume` (200, 404, 409 with the status; 400 for an empty answer). `GET` shows `inReview`; answers and retries of work in review are 409
 - `TaskController`: `GET /work-items/{id}/tasks`, in the order of the plan; an empty list without one, 404 for an unknown work item
-- `WorkItemListController`: `GET /work-items` with `project`, `repository`, `stage`, `status` (repeatable), `before` and `limit`; its `next` is opaque
+- `WorkItemListController`: `GET /work-items` with `project` and `status` (repeatable), `repository`, `stage`, `started`, `before` and `limit`; its `next` is opaque
+- `OverviewController`: `GET /overview`; `DeliveryFiguresController`: `GET /delivery-figures` and `GET /delivery-figures/work-items`; 400 names the parameter that is wrong. They filter by the projects of the caller, and a project that they may not see adds nothing
 - `GET /work-items/{id}` also answers requester, time, kind, rework rounds, clarifications, `actions` and `stages`
 - `POST /test-generations` (`repository`, `path`, optional `notes`; 202; 400, 409 or 503 with the reason)
 - `POST /pull-request-reviews` (202; 400, 409 or 503 with the reason), and `pullRequest` of a work item that reviews one

@@ -1,0 +1,36 @@
+{
+  "open": 9,
+  "awaitingDecision": 2,
+  "stages": [
+    { "place": "NOT_STARTED", "stage": null, "working": 1, "waiting": 0, "blocked": 0, "paused": 0 },
+    { "place": "STAGE", "stage": "implement", "working": 3, "waiting": 0, "blocked": 1, "paused": 1 },
+    { "place": "STAGE", "stage": "security", "working": 0, "waiting": 2, "blocked": 0, "paused": 0 },
+    { "place": "REVIEW", "stage": null, "working": 0, "waiting": 1, "blocked": 0, "paused": 0 }
+  ],
+  "blocked": {
+    "count": 1,
+    "items": [
+      {
+        "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+        "title": "Validate the IBAN checksum in the payment form",
+        "project": "payments",
+        "repository": "my-service",
+        "stage": "implement",
+        "reason": "Stage 'implement' failed: Which country codes are allowed?",
+        "actions": ["ANSWER", "CANCEL", "RETRY"],
+        "since": "2026-12-15T10:30:00Z",
+        "exact": true
+      }
+    ]
+  },
+  "iterations": [
+    {
+      "project": "payments",
+      "number": 3,
+      "goal": "Customers can pay by bank transfer",
+      "endsAt": "2026-12-24T09:00:00Z",
+      "committed": 5,
+      "finished": 2
+    }
+  ]
+}

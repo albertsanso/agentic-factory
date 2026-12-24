@@ -1,7 +1,9 @@
 import { type QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { type createBrowserRouter, Navigate, RouterProvider, type RouteObject } from 'react-router';
+import { type createBrowserRouter, RouterProvider, type RouteObject } from 'react-router';
 import { Approval } from './pages/Approval';
 import { Approvals } from './pages/Approvals';
+import { Dashboard } from './pages/Dashboard';
+import { Figures } from './pages/Figures';
 import { NewIntent } from './pages/NewIntent';
 import { NotFound } from './pages/NotFound';
 import { ProjectPage, Projects } from './pages/Projects';
@@ -23,7 +25,8 @@ export const routes: RouteObject[] = [
   {
     element: <Shell />,
     children: [
-      { path: '/', element: <Navigate to="/work-items" replace /> },
+      { path: '/', element: <Dashboard /> },
+      { path: '/figures', element: <Figures /> },
       { path: '/work-items', element: <WorkItems /> },
       { path: '/work-items/:id', element: <WorkItemPage /> },
       { path: '/approvals', element: <Approvals /> },

@@ -90,6 +90,16 @@ class RecordAuditEntryCommandHandlerTest {
         }
 
         @Override
+        public List<dev.asf.governance.core.WorkEnd> workEnded(Instant from, Instant until) {
+            return List.of();
+        }
+
+        @Override
+        public Map<WorkItemId, Instant> lastBlocked(java.util.Collection<WorkItemId> workItemIds) {
+            return Map.of();
+        }
+
+        @Override
         public Optional<StoredAuditEntry> findByEventId(UUID eventId) {
             return Optional.empty();
         }

@@ -34,18 +34,23 @@ public class WorkItemListController {
         this.queries = queries;
     }
 
-    /** Newest first. {@code before} is the {@code next} of the page before; {@code status} can be repeated. */
+    /**
+     * Newest first. {@code before} is the {@code next} of the page before; {@code project} and {@code status} can be
+     * repeated. {@code started=false} finds what has had no stage yet.
+     */
     @GetMapping("/work-items")
     public PageResponse list(
             Principal caller,
-            @RequestParam(required = false) String project,
+            @RequestParam(required = false) List<String> project,
             @RequestParam(required = false) String repository,
             @RequestParam(required = false) String stage,
+            @RequestParam(required = false) String started,
             @RequestParam(required = false) List<String> status,
             @RequestParam(required = false) String before,
             @RequestParam(defaultValue = "25") String limit) {
         DomainQueryResponse<WorkItemPage> response = queries.push(new FindWorkItemsQuery(
-                caller.getName(), blankToNull(project), blankToNull(repository), blankToNull(stage), statuses(status), start(before), limit(limit)));
+                caller.getName(), ReportFilters.projects(project), blankToNull(repository), blankToNull(stage),
+                started(started), statuses(status), start(before), limit(limit)));
         return PageResponse.of(response.getResponse());
     }
 
@@ -53,6 +58,15 @@ public class WorkItemListController {
     @ExceptionHandler
     ProblemDetail refused(ResponseStatusException e) {
         return e.getBody();
+    }
+
+    private static Boolean started(String value) {
+        return switch (value == null ? "" : value) {
+            case "" -> null;
+            case "true" -> true;
+            case "false" -> false;
+            default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "started: must be true or false");
+        };
     }
 
     private static Set<WorkItemStatus> statuses(List<String> names) {

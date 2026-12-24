@@ -1,0 +1,21 @@
+package dev.asf.workmanagement.core;
+
+import java.time.Instant;
+import java.util.List;
+
+/** The open work of the projects that somebody may see, and what they can act on. */
+public record Overview(StageCounts stages, Blocked blocked, List<ActiveIteration> iterations) {
+
+    /** Those that the caller can answer or retry: how many there are, and those that wait the longest. */
+    public record Blocked(int count, List<Waiting> longest) {}
+
+    /**
+     * {@code since} is when it was blocked the last time. If that is not known, {@code exact} is false and it is when
+     * its intent arrived.
+     */
+    public record Waiting(BlockedWork work, Instant since, boolean exact) {}
+
+    /** {@code finished} of its {@code committed} requirements are delivered, by the rule of its report. */
+    public record ActiveIteration(
+            String project, int number, String goal, Instant endsAt, int committed, int finished) {}
+}

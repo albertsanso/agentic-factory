@@ -1,5 +1,9 @@
 package dev.asf.changedelivery.persistence.changeset;
 
+import java.util.UUID;
+import java.util.Collection;
+import dev.asf.changedelivery.core.domain.model.ChangeSetStatus;
+import dev.asf.changedelivery.core.PullRequestEnd;
 import dev.asf.changedelivery.api.DeliveryFailed;
 import dev.asf.changedelivery.api.FeedbackKind;
 import dev.asf.changedelivery.api.PullRequestClosed;
@@ -149,6 +153,30 @@ public class ChangeSetRepositoryJpa implements ChangeSetRepository {
         return changeSets.findFollowed().stream().map(WorkItemId::new).toList();
     }
 
+    /** It does not load the change sets, which have three collections each. The IDs are one array. */
+    @Override
+    @Transactional(propagation = Propagation.REQUIRES_NEW, readOnly = true)
+    public List<PullRequestEnd> ends(Collection<WorkItemId> workItemIds) {
+        return jdbc.sql("""
+                        select c.work_item_id, c.status, c.url, c.people_committed,
+                               exists (select 1 from change_delivery.feedback f
+                                       where f.work_item_id = c.work_item_id
+                                         and 'REVIEW' = any(string_to_array(f.kinds, ','))) as returned,
+                               exists (select 1 from change_delivery.change_set_author a
+                                       where a.work_item_id = c.work_item_id) as authors
+                        from change_delivery.change_set c
+                        where c.work_item_id = any(?)""")
+                .param(workItemIds.stream().map(WorkItemId::value).toArray(UUID[]::new))
+                .query((rs, _) -> PullRequestEnd.of(
+                        new WorkItemId(rs.getObject("work_item_id", UUID.class)),
+                        ChangeSetStatus.valueOf(rs.getString("status")),
+                        rs.getString("url"),
+                        rs.getBoolean("returned"),
+                        rs.getObject("people_committed", Boolean.class),
+                        rs.getBoolean("authors")))
+                .list();
+    }
+
     /** What the delivery was created with stays. */
     private static void store(ChangeSetJPA jpa, ChangeSet changeSet) {
         jpa.runId = changeSet.runId().value();
@@ -168,6 +196,7 @@ public class ChangeSetRepositoryJpa implements ChangeSetRepository {
         jpa.lastConflictBase = follow.lastConflictBase();
         jpa.checkedAt = follow.checkedAt();
         jpa.mergeCommit = follow.mergeCommit();
+        jpa.peopleCommitted = follow.peopleCommitted();
         jpa.roundAt = follow.roundAt();
         jpa.authors.clear();
         jpa.authors.addAll(follow.authors());
@@ -199,6 +228,7 @@ public class ChangeSetRepositoryJpa implements ChangeSetRepository {
                 jpa.lastConflictBase,
                 jpa.checkedAt,
                 jpa.mergeCommit,
+                jpa.peopleCommitted,
                 jpa.roundAt,
                 jpa.feedback.stream()
                         .map(row -> new FeedbackRecord(

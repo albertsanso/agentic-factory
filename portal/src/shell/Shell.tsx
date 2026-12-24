@@ -69,6 +69,9 @@ function Navigation() {
   const waiting = (gates.data?.length ?? 0) + (scopes.data?.length ?? 0);
   return (
     <nav aria-label="Main" className={styles.nav}>
+      <NavLink to="/" end>
+        Dashboard
+      </NavLink>
       <NavLink to="/work-items">Work items</NavLink>
       <NavLink to="/approvals">
         Approvals

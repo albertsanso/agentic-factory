@@ -13,7 +13,7 @@ import { PageHeader } from '../shell/Page';
 import styles from './WorkItems.module.css';
 
 /** The filters and the page are in the address, so that it can be shared and survives a reload. */
-const PARAMETERS = ['project', 'repository', 'stage', 'status', 'before'];
+const PARAMETERS = ['project', 'repository', 'stage', 'started', 'status', 'before'];
 
 function apiSearch(address: URLSearchParams): string {
   const search = new URLSearchParams();
@@ -46,7 +46,7 @@ export function WorkItems() {
     return `?${next.toString()}`;
   }
 
-  const filtered = ['project', 'repository', 'stage', 'status'].some((name) => address.has(name));
+  const filtered = ['project', 'repository', 'stage', 'started', 'status'].some((name) => address.has(name));
   return (
     <>
       <PageHeader title="Work items">
@@ -64,7 +64,7 @@ export function WorkItems() {
         <ul className={ui.list}>
           {page.data?.items.map((workItem) => (
             <li key={workItem.id}>
-              <Row workItem={workItem} />
+              <WorkItemRow workItem={workItem} />
             </li>
           ))}
         </ul>
@@ -96,7 +96,9 @@ function Filters({
 }) {
   const repositories = useQuery(queries.repositories);
   const projects = useQuery(queries.projects);
-  const project = address.get('project') ?? '';
+  const chosenProjects = address.getAll('project').filter((key) => key !== '');
+  // Several come from the dashboard; choosing one here replaces them.
+  const project = chosenProjects.join(' ');
   const repository = address.get('repository') ?? '';
   const chosen = address.getAll('status');
   const stage = address.get('stage') ?? '';
@@ -106,7 +108,7 @@ function Filters({
   const keys = new Set([
     DEFAULT_PROJECT,
     ...(projects.data?.projects.map(({ key }) => key) ?? []),
-    ...(project === '' ? [] : [project]),
+    ...chosenProjects,
   ]);
   const statuses = useId();
 
@@ -131,6 +133,7 @@ function Filters({
           }}
         >
           <option value="">All</option>
+          {chosenProjects.length > 1 && <option value={project}>{chosenProjects.map(projectName).join(', ')}</option>}
           {[...keys].map((key) => (
             <option key={key} value={key}>
               {projectName(key)}
@@ -176,6 +179,18 @@ function Filters({
           />
         </label>
       </form>
+      {address.has('started') && (
+        <label className={styles.started}>
+          <input
+            type="checkbox"
+            checked
+            onChange={() => {
+              set('started', '');
+            }}
+          />
+          {address.get('started') === 'false' ? 'Only what has not started' : 'Only what has started'}
+        </label>
+      )}
       <fieldset className={styles.statuses} aria-labelledby={statuses}>
         <legend id={statuses}>Status</legend>
         {[...new Set([...WORK_ITEM_STATUSES, ...chosen])].map((status) => (
@@ -201,7 +216,7 @@ function Filters({
   );
 }
 
-function Row({ workItem }: { workItem: WorkItemSummary }) {
+export function WorkItemRow({ workItem }: { workItem: WorkItemSummary }) {
   return (
     <div className={styles.item}>
       <div className={styles.what}>

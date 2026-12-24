@@ -311,6 +311,13 @@ public class FakePlanning
     }
 
     @Override
+    public List<Iteration> active() {
+        return iterations("shop").stream()
+                .filter(one -> one.status() == IterationStatus.ACTIVE)
+                .toList();
+    }
+
+    @Override
     public List<Iteration> overdue(Instant now) {
         return iterations("shop").stream()
                 .filter(one -> one.status() == IterationStatus.ACTIVE && !one.endsAt().isAfter(now))

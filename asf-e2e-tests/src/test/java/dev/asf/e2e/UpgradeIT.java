@@ -583,6 +583,43 @@ class UpgradeIT {
         assertThat(post(iteration + "/end", Map.of()).path("report").path("work")).hasSize(1);
     }
 
+    @Test
+    @Order(12)
+    void workThatThePreviousReleaseFinishedIsInTheFiguresAfterTheUpgrade() throws Exception {
+        var done = api.get().uri("/work-items?status=DONE&limit=100").retrieve().body(JsonNode.class).path("items");
+        var finished = done.valueStream().map(item -> item.path("id").asString()).toList();
+        assertThat(finished).hasSizeGreaterThan(6);
+        var merged = finished.getLast();
+
+        // The database as the previous release leaves it, with a pull request that people merged: it did not record
+        // whether they had committed to it.
+        compose("stop", "control-plane");
+        sql("drop index governance.audit_entry_by_type");
+        sql("delete from governance.flyway_schema_history where version = '8'");
+        sql("alter table change_delivery.change_set drop column people_committed");
+        sql("delete from change_delivery.flyway_schema_history where version = '5'");
+        sql("insert into change_delivery.change_set (work_item_id, run_id, repository, branch, number, url, status, created_at) "
+                + "values ('" + merged + "', gen_random_uuid(), 'demo', 'asf/x', 1, 'https://github.test/pull/1', 'MERGED', now())");
+        compose("start", "control-plane");
+        await().atMost(Duration.ofMinutes(3)).pollInterval(Duration.ofSeconds(2)).until(() -> ready("control-plane"));
+
+        var figures = api.get().uri("/delivery-figures?days=7").retrieve().body(JsonNode.class);
+        assertThat(figures.path("leadTime").path("count").asInt()).isEqualTo(finished.size());
+        assertThat(figures.path("leadTime").path("medianSeconds").asLong()).isPositive();
+        assertThat(figures.path("cost").path("count").asInt()).isEqualTo(1);
+        assertThat(figures.path("acceptance").path("unknown").asInt()).isEqualTo(1);
+        assertThat(figures.path("acceptance").path("count").asInt()).isZero();
+        assertThat(figures.path("acceptance").path("share").isNull()).isTrue();
+        var behind = api.get().uri("/delivery-figures/work-items?figure=lead-time&days=7").retrieve().body(JsonNode.class);
+        assertThat(behind.path("items").valueStream().map(item -> item.path("id").asString()))
+                .containsExactlyInAnyOrderElementsOf(finished);
+    }
+
+    private static void sql(String statement) throws Exception {
+        run(ROOT, Map.of(), cli, "exec", container("postgres"), "psql", "-U", "asf", "-d", "asf", "-v", "ON_ERROR_STOP=1",
+                "-c", statement);
+    }
+
     private static JsonNode post(String path, Object body) {
         return api.post().uri(path).body(body).retrieve().body(JsonNode.class);
     }

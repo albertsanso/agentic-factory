@@ -1,0 +1,24 @@
+{
+  "days": 30,
+  "from": "2026-11-15T09:10:00Z",
+  "until": "2026-12-15T09:10:00Z",
+  "leadTime": {
+    "count": 12,
+    "medianSeconds": 93600,
+    "change": { "previous": 108000, "verdict": "BETTER", "reason": null }
+  },
+  "acceptance": {
+    "count": 10,
+    "accepted": 7,
+    "unknown": 1,
+    "share": 0.7,
+    "change": { "previous": 0.75, "verdict": "WORSE", "reason": null }
+  },
+  "cost": {
+    "count": 9,
+    "averageUsd": 4.2,
+    "complete": false,
+    "cameToNothing": { "count": 2, "cost": { "usd": 3.15, "complete": true } },
+    "change": { "previous": 4.9, "verdict": null, "reason": "LOWER_BOUND" }
+  }
+}

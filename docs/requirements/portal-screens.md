@@ -11,7 +11,7 @@ A screen belongs to the change that delivers its content, if that change comes n
 | Screen | Delivered by | Needs data from |
 | --- | --- | --- |
 | Navigation, lists of work items | `add-web-portal` | `authenticate-services` |
-| 01 Dashboard | `add-factory-dashboard` (new) | `deliver-pull-requests`, `meter-model-usage`, `plan-iterations`, `set-up-projects`; campaign rows from `run-maintenance-campaigns` |
+| 01 Dashboard | `add-factory-dashboard` | Exists today in the portal and the API; see the table after the next one |
 | 02 Project setup | `set-up-projects` | `configure-workflows`, `manage-policies-as-code`, `add-run-budgets` |
 | 03 Workflow editor | `edit-workflow-definitions` (new) | `set-up-projects`, `evaluate-agents` (replay); exit criteria from `add-review-agents` |
 | 04 Iteration planning | `plan-iterations` | `specify-intents`, `run-tasks-in-parallel` (Planner) |
@@ -36,6 +36,16 @@ The work item screen fills up as other changes arrive. Until then the portal lea
 | Requirement and iteration | Exists today in the portal and the API, from `plan-iterations`: backlog, requirements, iterations with scope, capacity, changes and report. *Verified* waits for `sign-off-releases`: a requirement is *Delivered* when its work is merged and tests cover its criteria |
 | Deployment | `sign-off-releases` |
 | Check after the deployment | `respond-to-incidents` |
+
+The dashboard exists today in the portal and the API (`GET /overview`, `GET /delivery-figures`), from `add-factory-dashboard`. What it leaves out waits for other changes:
+
+| Part of the dashboard | Change |
+| --- | --- |
+| Lead time, pull requests accepted without changes, cost per merged pull request, each compared with the period before and with its work items | Exists today. Lead time ends with the merge; the time to the deployment comes with `sign-off-releases`. Cost has no target yet |
+| Work by stage, newest open work, what needs the user, active iterations | Exists today; ready items of iterations stay on the page of the iteration |
+| Escaped defects | `respond-to-incidents` |
+| Campaigns | `run-maintenance-campaigns` |
+| Canaries among the things to act on | `release-agents-gradually` |
 
 ## Contradictions
 

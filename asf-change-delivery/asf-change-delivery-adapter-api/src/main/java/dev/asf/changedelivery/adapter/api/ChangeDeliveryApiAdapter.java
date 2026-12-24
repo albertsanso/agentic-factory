@@ -3,6 +3,7 @@ package dev.asf.changedelivery.adapter.api;
 import dev.asf.changedelivery.api.ChangeDeliveryApi;
 import dev.asf.changedelivery.api.DeliveryStatus;
 import dev.asf.changedelivery.api.FeedbackKind;
+import dev.asf.changedelivery.api.PullRequestOutcome;
 import dev.asf.changedelivery.api.PullRequestView;
 import dev.asf.changedelivery.api.ReviewView;
 import dev.asf.changedelivery.api.Reviewability;
@@ -12,14 +13,19 @@ import dev.asf.changedelivery.core.application.findreview.FindReviewQuery;
 import dev.asf.changedelivery.core.application.findreviewability.FindReviewabilityQuery;
 import dev.asf.changedelivery.core.application.openreview.OpenReviewCommand;
 import dev.asf.changedelivery.core.PullRequestDetails;
+import dev.asf.changedelivery.core.PullRequestEnd;
 import dev.asf.changedelivery.core.application.finddelivers.FindDeliversQuery;
 import dev.asf.changedelivery.core.application.findauthors.FindAuthorsQuery;
 import dev.asf.changedelivery.core.application.findbycommit.FindByCommitQuery;
 import dev.asf.changedelivery.core.application.findpullrequest.FindPullRequestQuery;
+import dev.asf.changedelivery.core.application.findpullrequestends.FindPullRequestEndsQuery;
 import dev.asf.changedelivery.core.application.withdrawchangeset.WithdrawChangeSetCommand;
 import dev.asf.platform.kernel.WorkItemId;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
 import org.albertsanso.commons.command.CommandBus;
 import org.albertsanso.commons.query.DomainQueryResponse;
 import org.albertsanso.commons.query.QueryBus;
@@ -117,6 +123,23 @@ public class ChangeDeliveryApiAdapter implements ChangeDeliveryApi {
     public Optional<PullRequestView> find(WorkItemId workItemId) {
         DomainQueryResponse<PullRequestDetails> response = queries.push(new FindPullRequestQuery(workItemId));
         return response.isSuccess() ? Optional.of(view(response.getResponse())) : Optional.empty();
+    }
+
+    @Override
+    public Map<WorkItemId, PullRequestOutcome> outcomes(Collection<WorkItemId> workItemIds) {
+        DomainQueryResponse<List<PullRequestEnd>> response = queries.push(new FindPullRequestEndsQuery(workItemIds));
+        return response.getResponse().stream()
+                .collect(Collectors.toMap(
+                        PullRequestEnd::workItemId,
+                        end -> new PullRequestOutcome(
+                                switch (end.status()) {
+                                    case MERGED -> PullRequestOutcome.Ending.MERGED;
+                                    case CLOSED -> PullRequestOutcome.Ending.CLOSED;
+                                    default -> PullRequestOutcome.Ending.NONE;
+                                },
+                                end.returnedByReview(),
+                                end.peopleCommitted(),
+                                end.url())));
     }
 
     private static PullRequestView view(PullRequestDetails details) {

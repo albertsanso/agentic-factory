@@ -15,6 +15,7 @@ Implementation of `BudgetRepository`, `RiskAssessmentRepository` and `GateReposi
 - `V5` adds `gate.subject`, `CHANGE` for rows from before
 - `V6` adds `policy_version` and `policy_activation`, and to `risk_assessment` the policy version and its roles, null for rows from before
 - `V7` adds the risk classes of a policy version, with the examples for them, in a column of their own (`RiskClassContent`), and the class of an assessment; both are null without a class
+- `V8` adds the index of the journal by type and time, for `workEnded`
 
 ## Rules
 
@@ -34,4 +35,4 @@ Implementation of `BudgetRepository`, `RiskAssessmentRepository` and `GateReposi
 
 ## Tests
 
-`GateRepositoryJpaTest`; `RiskAssessmentJPAToRiskAssessmentMapperTest`: the rows of every release, read with the JSON mapper of the application. Also covered by `PolicyPublicationTest` and `FirstSliceTest` (`asf-control-plane-runtime`) and `DeliveryIT` (`asf-e2e-tests`).
+`GateRepositoryJpaTest`; `RiskAssessmentJPAToRiskAssessmentMapperTest`: the rows of every release, read with the JSON mapper of the application. `WorkFactsPersistenceTest` (`asf-control-plane-runtime`): the lookups of many work items. Also covered by `PolicyPublicationTest` and `FirstSliceTest` (`asf-control-plane-runtime`) and `DeliveryIT` (`asf-e2e-tests`).

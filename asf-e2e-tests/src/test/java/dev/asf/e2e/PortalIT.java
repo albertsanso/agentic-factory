@@ -221,6 +221,59 @@ class PortalIT {
     }
 
     @Test
+    void theDashboardLeadsToADecisionAndTheMergedWorkIsBehindTheLeadTime() throws Exception {
+        var title = "Pull request intent: from the dashboard";
+        var item = factory.api().post().uri("/intents").body(Map.of("repository", "pr", "text", title)).retrieve()
+                .body(JsonNode.class)
+                .path("id")
+                .asString();
+        try (var wide = context(1280); var narrow = context(360)) {
+            // After signing in without an address, the dashboard is the first page.
+            var page = page(wide);
+            page.navigate("/portal/");
+            page.getByLabel("API token").fill(factory.approverToken("code-owner"));
+            button(page, "Sign in").click();
+            assertThat(heading(page, "Dashboard")).isVisible();
+            assertThat(page).hasURL(Pattern.compile("/portal/?$"));
+
+            var needs = page.getByRole(AriaRole.REGION, new Page.GetByRoleOptions().setName("Needs you"));
+            assertThat(link(needs, "Decide about the change: " + title)).isVisible(slow());
+            assertThat(page.getByText("Loading…")).isHidden();
+            accessible(page);
+            var phone = signedIn(narrow, factory.approverToken("code-owner"), "/portal/");
+            assertThat(link(phone, "Decide about the change: " + title)).isVisible();
+            assertThat(phone.getByText("Loading…")).isHidden();
+            fits(phone);
+            accessible(phone);
+
+            tabTo(page, link(needs, "Decide about the change: " + title));
+            page.keyboard().press("Enter");
+            button(page, "Approve as code-owner").click();
+            assertThat(page.getByText("The gate is already decided or withdrawn")).isVisible();
+            link(page.getByRole(AriaRole.NAVIGATION), "Dashboard").click();
+            assertThat(link(needs, "Decide about the change: " + title)).isHidden(hiddenSlow());
+
+            await().atMost(Duration.ofSeconds(90))
+                    .until(() -> workItem(item).path("status").asString().equals("IN_REVIEW"));
+            var pull = factory.api().get().uri("/work-items/{id}/pull-request", item).retrieve().body(JsonNode.class);
+            factory.github().merge("acme/pr", pull.path("number").asInt());
+            await().atMost(Duration.ofSeconds(90)).until(() -> workItem(item).path("status").asString().equals("DONE"));
+
+            // The figures are not polled: they are calculated again on request.
+            button(page, "Calculate again").click();
+            link(page.getByRole(AriaRole.REGION, new Page.GetByRoleOptions().setName("Lead time")), "Based on").click();
+            assertThat(heading(page, "Lead time")).isFocused();
+            assertThat(link(page, title)).isVisible();
+            accessible(page);
+            phone.navigate("/portal/figures?figure=lead-time");
+            assertThat(link(phone, title)).isVisible();
+            fits(phone);
+            link(page, title).click();
+            assertThat(heading(page, title)).isVisible();
+        }
+    }
+
+    @Test
     void requestedChangesReturnTheWorkOnANarrowScreen() {
         var title = "CI intent: sent back from a phone";
         var item = submit(title);

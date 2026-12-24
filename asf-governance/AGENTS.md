@@ -10,7 +10,7 @@ Bounded context that keeps autonomous work within limits that people set. It own
 | [asf-governance-core](asf-governance-core/AGENTS.md) | The `Budget`, `Gate` and `PolicyActivation` aggregates, policies and the assessment by them, and the use cases. |
 | [asf-governance-persistence](asf-governance-persistence/AGENTS.md) | JPA implementation of the repositories. |
 | [asf-governance-rest-api](asf-governance-rest-api/AGENTS.md) | HTTP side: the check, budgets, risk, policies, gates and the audit trail. |
-| [asf-governance-adapter-api](asf-governance-adapter-api/AGENTS.md) | Serves `GateApi` and `ActivePolicy` in process, through the buses. |
+| [asf-governance-adapter-api](asf-governance-adapter-api/AGENTS.md) | Serves `GateApi`, `ActivePolicy`, `GateRecords`, `RiskTiers` and `WorkHistory` in process, through the buses. |
 | [asf-governance-client](asf-governance-client/AGENTS.md) | HTTP implementation of `BudgetGuard`. |
 
 ## How it fits together
@@ -24,5 +24,7 @@ Policy versions come from `config/policies`, which the control plane publishes a
 A gate is about a change or about a specification (`GateSubject`). Only the requester decides about a specification, and never about a change.
 
 `GateRecords` gives change delivery the assessment and the decided gates of a work item, for the pull request. It also keeps the audit journal (`governance.audit_entry`): one entry per event, written in the transaction of the event by `AuditRecorder` of the control plane.
+
+`WorkHistory` tells work management when work items ended and were blocked, from the journal, and `GateRecords.returned` which of many had their change returned at a gate: both for the figures and the overview of work.
 
 The evidence of a gate holds the findings of the latest verification of each stage (`VerificationRecords` of quality).

@@ -77,7 +77,7 @@ public class IterationReader {
     /** The median of what the last finished work items of the project cost. */
     private BigDecimal usualCost(String project) {
         var done = workItems.find(
-                Optional.of(Set.of(project)), null, null, Set.of(WorkItemStatus.DONE), null, USUAL);
+                Optional.of(Set.of(project)), null, null, null, Set.of(WorkItemStatus.DONE), null, USUAL);
         var known = costs.ofWorkItems(done.stream().map(WorkItemSummary::id).toList()).values().stream()
                 .map(RunCosts.Cost::costUsd)
                 .sorted()

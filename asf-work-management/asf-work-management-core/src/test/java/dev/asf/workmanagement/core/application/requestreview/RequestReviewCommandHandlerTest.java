@@ -171,6 +171,12 @@ class RequestReviewCommandHandlerTest {
         }
 
         @Override
+        public java.util.Map<WorkItemId, dev.asf.changedelivery.api.PullRequestOutcome> outcomes(
+                java.util.Collection<WorkItemId> workItemIds) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
         public Optional<PullRequestView> find(WorkItemId workItemId) {
             throw new UnsupportedOperationException();
         }

@@ -392,6 +392,11 @@ class FindProvenanceTest {
     private GateRepository gateRepository() {
         return new GateRepository() {
             @Override
+            public java.util.Set<WorkItemId> withChangesRequested(java.util.Collection<WorkItemId> workItemIds) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
             public void insertIfAbsent(Gate gate) {
                 throw new UnsupportedOperationException();
             }
@@ -420,6 +425,16 @@ class FindProvenanceTest {
 
     private AuditEntryRepository journal() {
         return new AuditEntryRepository() {
+            @Override
+            public List<dev.asf.governance.core.WorkEnd> workEnded(Instant from, Instant until) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public java.util.Map<WorkItemId, Instant> lastBlocked(java.util.Collection<WorkItemId> workItemIds) {
+                throw new UnsupportedOperationException();
+            }
+
             @Override
             public boolean append(AuditEntry entry) {
                 throw new UnsupportedOperationException();

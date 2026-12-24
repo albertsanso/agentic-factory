@@ -7,6 +7,8 @@ Contracts of the budget check, the risk assessment and the gates.
 - `BudgetGuard`: for the LLM gateway, asked before each model call
 - `GateApi`: for the orchestrator; assesses the change after a stage (`Assessment`: the tier, and the roles that the policy and the project require at it), opens a gate and withdraws those of a work item
 - `GateRecords`, `GateRecord`: for change delivery; the assessment and the decided gates of a work item, with who decided and about what (`Subject`); `aboutTheChange()` leaves out those about a specification, which approve no change
+- `GateRecords.returned`: which of many work items had a request for changes at a gate about the change
+- `WorkHistory`: which work items ended in a period, and when each of many was blocked the last time; for the figures and the overview of work management
 - `RiskTiers`: the latest tier of many work items, for their list
 - `ActivePolicy` with `PolicyDemands`: for setting up projects; the approvals and risk classes of the active version, and which versions define classes
 - `BudgetCheck`: the budgets that apply to a run and what was spent of them, and the model and effort of its agent version
@@ -17,6 +19,7 @@ Contracts of the budget check, the risk assessment and the gates.
 
 ## Rules
 
+- The answers of `WorkHistory` come from the journal and reach back as far as it does. A work item without an entry is missing, never guessed.
 - `GateDecided` says when its gate opened; null in an event of an older release.
 - A budget is used up when its cost has reached it.
 - `open` is idempotent for its gate ID, which the caller chooses.
@@ -26,7 +29,7 @@ Contracts of the budget check, the risk assessment and the gates.
 ## Dependencies
 
 - Uses: `asf-platform-kernel`
-- Used by: `asf-governance-client`, `asf-governance-persistence`, `asf-governance-rest-api`, `asf-governance-adapter-api`, `asf-llm-gateway-core`, `asf-orchestrator-dbos`, `asf-project-workflow-core`, `asf-project-workflow-rest-api`
+- Used by: `asf-governance-client`, `asf-governance-persistence`, `asf-governance-rest-api`, `asf-governance-adapter-api`, `asf-llm-gateway-core`, `asf-orchestrator-dbos`, `asf-project-workflow-core`, `asf-project-workflow-rest-api`, `asf-change-delivery-core`, `asf-work-management-core`
 
 ## Tests
 

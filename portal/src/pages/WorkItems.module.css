@@ -10,3 +10,4 @@
 .title { font-weight: 600; font-size: 15px; overflow-wrap: anywhere; }
 .reason { margin: 6px 0 0; padding-left: 10px; border-left: 3px solid #f59e0b; white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
 .state { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; align-content: flex-start; flex: 0 1 340px; }
+.started { display: flex; align-items: center; gap: 6px; font-size: 13px; padding-top: 28px; }

@@ -620,6 +620,11 @@ public class WorkItem extends Entity {
      * repeated {@link #cancel} is not refused, but it does nothing, so it is not among them.
      */
     public Set<WorkItemAction> allowedActions() {
+        return actionsIn(status, stage, delivering);
+    }
+
+    /** The same rule for lists, which do not load work items. */
+    public static Set<WorkItemAction> actionsIn(WorkItemStatus status, String stage, boolean delivering) {
         return switch (status) {
             case RECEIVED, IN_PROGRESS, AWAITING_APPROVAL, IN_REVIEW ->
                 EnumSet.of(WorkItemAction.CANCEL, WorkItemAction.PAUSE);

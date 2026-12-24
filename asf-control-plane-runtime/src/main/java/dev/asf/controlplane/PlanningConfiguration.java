@@ -7,11 +7,13 @@ import dev.asf.workmanagement.core.IterationEnds;
 import dev.asf.workmanagement.core.IterationPlans;
 import dev.asf.workmanagement.core.IterationReader;
 import dev.asf.workmanagement.core.domain.port.IterationRepository;
+import dev.asf.workmanagement.core.domain.port.WorkFigures;
 import dev.asf.workmanagement.core.domain.port.WorkItemList;
 import java.time.Duration;
 import org.springframework.beans.factory.annotation.Value;
 import dev.asf.agentexecution.api.StageResults;
 import dev.asf.governance.api.GateRecords;
+import dev.asf.governance.api.WorkHistory;
 import dev.asf.quality.api.VerificationRecords;
 import dev.asf.workmanagement.core.IterationClosing;
 import dev.asf.workmanagement.core.IterationReports;
@@ -25,7 +27,9 @@ import dev.asf.platform.messaging.Subscription;
 import dev.asf.projectworkflow.api.Projects;
 import dev.asf.projectworkflow.api.Workflows;
 import dev.asf.workmanagement.api.WorkItemDone;
+import dev.asf.workmanagement.core.ActiveIterations;
 import dev.asf.workmanagement.core.Backlogs;
+import dev.asf.workmanagement.core.EndedChanges;
 import dev.asf.workmanagement.core.PlannedProjects;
 import dev.asf.workmanagement.core.RequirementReader;
 import dev.asf.workmanagement.core.RequirementRules;
@@ -83,6 +87,23 @@ class PlanningConfiguration {
     @Bean
     IterationEnds iterationEnds(IterationRepository iterations, RequirementRepository requirements, Clock clock) {
         return new IterationEnds(iterations, requirements, clock);
+    }
+
+    @Bean
+    ActiveIterations activeIterations(IterationRepository iterations, Backlogs backlogs) {
+        return new ActiveIterations(iterations, backlogs);
+    }
+
+    /** For the figures of delivery, which cover all work and not only what was planned. */
+    @Bean
+    EndedChanges endedChanges(
+            @Lazy Projects projects,
+            @Lazy WorkHistory history,
+            WorkFigures workItems,
+            @Lazy GateRecords gates,
+            @Lazy ChangeDeliveryApi delivery,
+            @Lazy RunCosts costs) {
+        return new EndedChanges(projects, history, workItems, gates, delivery, costs);
     }
 
     @Bean

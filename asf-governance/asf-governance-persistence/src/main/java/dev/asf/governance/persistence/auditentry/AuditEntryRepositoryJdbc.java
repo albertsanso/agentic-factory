@@ -1,5 +1,7 @@
 package dev.asf.governance.persistence.auditentry;
 
+import dev.asf.governance.core.JournalTypes;
+import dev.asf.governance.core.WorkEnd;
 import dev.asf.governance.core.domain.model.ActorSource;
 import dev.asf.governance.core.domain.model.AuditEntry;
 import dev.asf.governance.core.domain.model.StoredAuditEntry;
@@ -8,10 +10,15 @@ import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Propagation;
@@ -82,6 +89,35 @@ public class AuditEntryRepositoryJdbc implements AuditEntryRepository {
                 .param(eventId)
                 .query(this::stored)
                 .optional();
+    }
+
+    @Override
+    public List<WorkEnd> workEnded(Instant from, Instant until) {
+        return jdbc.sql("""
+                        select work_item_id, recorded_at, type from governance.audit_entry
+                        where type in (?, ?) and recorded_at >= ? and recorded_at < ?
+                        order by recorded_at, seq""")
+                .params(JournalTypes.DONE, JournalTypes.CANCELLED, Timestamp.from(from), Timestamp.from(until))
+                .query((rs, _) -> new WorkEnd(
+                        new WorkItemId(rs.getObject("work_item_id", UUID.class)),
+                        rs.getTimestamp("recorded_at").toInstant(),
+                        rs.getString("type").equals(JournalTypes.DONE)))
+                .list();
+    }
+
+    /** The IDs are one array, as a statement takes only so many parameters. */
+    @Override
+    public Map<WorkItemId, Instant> lastBlocked(Collection<WorkItemId> workItemIds) {
+        var times = new HashMap<WorkItemId, Instant>();
+        jdbc.sql("""
+                        select work_item_id, max(recorded_at) as blocked_at from governance.audit_entry
+                        where work_item_id = any(?) and type = ?
+                        group by work_item_id""")
+                .params(workItemIds.stream().map(WorkItemId::value).toArray(UUID[]::new), JournalTypes.BLOCKED)
+                .query((RowCallbackHandler) rs -> times.put(
+                        new WorkItemId(rs.getObject("work_item_id", UUID.class)),
+                        rs.getTimestamp("blocked_at").toInstant()));
+        return times;
     }
 
     private StoredAuditEntry stored(ResultSet rs, int row) throws SQLException {

@@ -104,7 +104,7 @@ class UpdatePullRequestTest {
 
     private static Follow imported(boolean conflict) {
         return new Follow(
-                "head-1", "merge-base-1", conflict, Set.of(), Set.of("head-1"), 0, null, null, null, null, null,
+                "head-1", "merge-base-1", conflict, Set.of(), Set.of("head-1"), 0, null, null, null, null, null, null,
                 List.of());
     }
 
@@ -324,7 +324,7 @@ class UpdatePullRequestTest {
         assertEquals(List.of(), handler.handle(new FindAuthorsQuery(ID)).getResponse());
 
         revising(
-                new Follow("h", "b", false, Set.of("bob", "alice"), Set.of(), 0, null, null, null, null, null, List.of()),
+                new Follow("h", "b", false, Set.of("bob", "alice"), Set.of(), 0, null, null, null, null, null, null, List.of()),
                 ChangeSetStatus.OPEN);
 
         assertEquals(List.of("alice", "bob"), handler.handle(new FindAuthorsQuery(ID)).getResponse());

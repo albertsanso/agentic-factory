@@ -83,6 +83,33 @@ class IterationReportsTest {
         assertEquals(0, new BigDecimal(9).compareTo(report.review().estimatedHours()));
     }
 
+    /** The dashboard says how far an iteration is by the same rule, and without its costs and findings. */
+    @Test
+    void theProgressOfAnActiveIterationCountsWhatItsReportCallsDelivered() {
+        requirement(1, "AC-1");
+        requirement(2, "AC-1", "AC-2");
+        requirement(3, "AC-1");
+        var number = run(1, 2, 3);
+        shop.finish(shop.workOf(1, "S1"), "AC-1");
+        // Its work is done, but no test covers one of its criteria.
+        shop.finish(shop.workOf(2, "S1"), "AC-1");
+        var active = new ActiveIterations(shop, shop.backlogs());
+
+        var progress = active.of(Optional.empty());
+
+        assertEquals(1, progress.size());
+        assertEquals(number, progress.getFirst().number());
+        assertEquals(3, progress.getFirst().committed());
+        assertEquals(1, progress.getFirst().finished());
+        assertEquals(report().delivered().size(), progress.getFirst().finished());
+        assertEquals(shop.running("shop").orElseThrow().endsAt(), progress.getFirst().endsAt());
+        assertEquals(progress, active.of(Optional.of(java.util.Set.of("shop"))));
+        assertEquals(List.of(), active.of(Optional.of(java.util.Set.of("other"))));
+
+        end(number);
+        assertEquals(List.of(), active.of(Optional.empty()), "In review, its page asks for decisions");
+    }
+
     @Test
     void addsUpTheCostAndSaysWhenItIsALowerBound() {
         requirement(1, "AC-1");

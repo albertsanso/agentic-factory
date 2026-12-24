@@ -19,9 +19,9 @@ Phases are those of the [technical overview](../docs/requirements/initial/techni
 | Change | Unblocks | Waits for |
 | --- | --- | --- |
 | [add-chat-notifications](changes/add-chat-notifications/proposal.md) | 1 | nothing |
+| [add-factory-dashboard](changes/add-factory-dashboard/proposal.md) | 1 | nothing |
 | [release-agents-gradually](changes/release-agents-gradually/proposal.md) | 1 | nothing |
 | [add-agent-console](changes/add-agent-console/proposal.md) | 0 | `release-agents-gradually` |
-| [add-factory-dashboard](changes/add-factory-dashboard/proposal.md) | 0 | nothing |
 | [detect-duplicate-intents](changes/detect-duplicate-intents/proposal.md) | 0 | nothing |
 | [edit-workflow-definitions](changes/edit-workflow-definitions/proposal.md) | 0 | nothing |
 | [run-maintenance-campaigns](changes/run-maintenance-campaigns/proposal.md) | 0 | nothing |
@@ -35,4 +35,4 @@ Phases are those of the [technical overview](../docs/requirements/initial/techni
 | --- | --- | --- |
 | [merge-low-risk-changes](changes/merge-low-risk-changes/proposal.md) | 0 | nothing |
 | [modernise-legacy-code](changes/modernise-legacy-code/proposal.md) | 0 | nothing |
-| [respond-to-incidents](changes/respond-to-incidents/proposal.md) | 0 | `connect-external-mcp-tools`, `add-chat-notifications` |
+| [respond-to-incidents](changes/respond-to-incidents/proposal.md) | 0 | `connect-external-mcp-tools`, `add-chat-notifications`, `add-factory-dashboard` |

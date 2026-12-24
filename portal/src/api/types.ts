@@ -35,6 +35,97 @@ export interface WorkItemPage {
   next: string | null;
 }
 
+/** How much open work is in one place, by what happens to it. */
+export interface StageCount {
+  /** NOT_STARTED, STAGE, DELIVERY or REVIEW. */
+  place: string;
+  /** Null unless the place is a stage. */
+  stage: string | null;
+  working: number;
+  waiting: number;
+  blocked: number;
+  paused: number;
+}
+
+export interface BlockedWork {
+  id: string;
+  title: string;
+  project: string;
+  repository: string;
+  stage: string | null;
+  reason: string | null;
+  actions: string[];
+  since: string;
+  /** False if it is not known when it was blocked: {@code since} is then when its intent arrived. */
+  exact: boolean;
+}
+
+export interface ActiveIteration {
+  project: string;
+  number: number;
+  goal: string;
+  endsAt: string;
+  committed: number;
+  finished: number;
+}
+
+export interface Overview {
+  open: number;
+  /** How many wait at a gate, whoever may decide it. */
+  awaitingDecision: number;
+  stages: StageCount[];
+  /** What the reader can answer or retry: how many, and those that wait the longest. */
+  blocked: { count: number; items: BlockedWork[] };
+  iterations: ActiveIteration[];
+}
+
+/** Compared with the period before. Without a {@code verdict} (BETTER, WORSE or EQUAL) there is a {@code reason}. */
+export interface FigureChange {
+  previous: number | null;
+  verdict: string | null;
+  /** NO_DATA, NO_PREVIOUS_DATA or LOWER_BOUND. */
+  reason: string | null;
+}
+
+export interface DeliveryFigures {
+  days: number;
+  from: string;
+  until: string;
+  leadTime: { count: number; medianSeconds: number | null; change: FigureChange };
+  /** {@code share} is from 0 to 1; {@code unknown} ones are left out. */
+  acceptance: { count: number; accepted: number; unknown: number; share: number | null; change: FigureChange };
+  cost: {
+    count: number;
+    averageUsd: number | null;
+    complete: boolean;
+    cameToNothing: { count: number; cost: Cost };
+    change: FigureChange;
+  };
+}
+
+/** Only what belongs to the figure has a value. */
+export interface FigureItem {
+  id: string;
+  title: string;
+  project: string;
+  repository: string;
+  pullRequest: string | null;
+  receivedAt: string;
+  endedAt: string;
+  leadTimeSeconds: number | null;
+  accepted: boolean | null;
+  reasons: string[];
+  cost: Cost | null;
+}
+
+export interface FigureWork {
+  figure: string;
+  days: number;
+  from: string;
+  until: string;
+  items: FigureItem[];
+}
+
 export interface Clarification {
   stage: string;
   kind: string;

@@ -86,6 +86,9 @@ class ChangeSetJPA {
     @Column(name = "merge_commit")
     String mergeCommit;
 
+    @Column(name = "people_committed")
+    Boolean peopleCommitted;
+
     @Column(name = "round_at")
     Instant roundAt;
 

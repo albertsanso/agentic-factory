@@ -6,7 +6,7 @@ Bounded context that takes an approved change out of the factory: it pushes it t
 
 | Submodule | Responsibility |
 | --- | --- |
-| [asf-change-delivery-api](asf-change-delivery-api/AGENTS.md) | `ChangeDeliveryApi` (also the authors of the commits that people pushed), the view of a pull request and the events `PullRequestOpened`, `DeliveryFailed`, `PullRequestFeedback`, `PullRequestMerged` and `PullRequestClosed`. |
+| [asf-change-delivery-api](asf-change-delivery-api/AGENTS.md) | `ChangeDeliveryApi` (also the authors of the commits that people pushed, and how the pull requests of many work items ended), the view of a pull request and the events `PullRequestOpened`, `DeliveryFailed`, `PullRequestFeedback`, `PullRequestMerged` and `PullRequestClosed`. |
 | [asf-change-delivery-core](asf-change-delivery-core/AGENTS.md) | The `ChangeSet` aggregate, the delivery use cases, the ports, and the description of a pull request. |
 | [asf-change-delivery-persistence](asf-change-delivery-persistence/AGENTS.md) | JPA implementation of `ChangeSetRepository`, in the schema `change_delivery`. |
 | [asf-change-delivery-rest-api](asf-change-delivery-rest-api/AGENTS.md) | `GET /work-items/{id}/pull-request`. |
@@ -23,6 +23,6 @@ One `ChangeSet` exists per work item, and delivery repeats safely: the commit is
 
 The installation token lives for one delivery, reaches Git only in environment variables, and is redacted from every message.
 
-After the pull request opens, a scheduler of the control plane pushes `CheckPullRequestCommand` for each followed change set (`OPEN`, `REVISING`, or `FAILED` with a pull request). A check records, in this order, a merge (`MERGED`), a closing (`CLOSED`) and, for an `OPEN` change set whose work item waits in review, the feedback that was not returned yet. Feedback imports the branch: its head `H` becomes the start of the next round through `RunApi.importChange`, in the same transaction as `PullRequestFeedback`, and the change set is `REVISING`. The next `DeliveryRequested` then adds a commit on top of `H` (`Workspace.update`), and the pull request is `OPEN` again.
+After the pull request opens, a scheduler of the control plane pushes `CheckPullRequestCommand` for each followed change set (`OPEN`, `REVISING`, or `FAILED` with a pull request). A check records, in this order, a merge (`MERGED`, and right after it whether people committed to the branch), a closing (`CLOSED`) and, for an `OPEN` change set whose work item waits in review, the feedback that was not returned yet. Feedback imports the branch: its head `H` becomes the start of the next round through `RunApi.importChange`, in the same transaction as `PullRequestFeedback`, and the change set is `REVISING`. The next `DeliveryRequested` then adds a commit on top of `H` (`Workspace.update`), and the pull request is `OPEN` again.
 
 The description of a pull request lists the open and accepted findings of the checks (`VerificationRecords` of quality).

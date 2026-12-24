@@ -108,7 +108,19 @@ public interface SourceHost {
     }
 
     /** A login is null when the platform could not link the address of the commit to an account. */
-    record Commit(String sha, String authorLogin, String authorName, String committerLogin, String committerName) {}
+    record Commit(
+            String sha, String authorLogin, String authorName, String committerLogin, String committerName, int parents) {
+
+        /** A commit with one parent. */
+        public Commit(String sha, String authorLogin, String authorName, String committerLogin, String committerName) {
+            this(sha, authorLogin, authorName, committerLogin, committerName, 1);
+        }
+
+        /** Whether it brings two lines of commits together, as a merge of the base branch does. */
+        public boolean merge() {
+            return parents > 1;
+        }
+    }
 
     record Review(long id, String login, String state, String body, List<ReviewComment> comments, String url) {
 

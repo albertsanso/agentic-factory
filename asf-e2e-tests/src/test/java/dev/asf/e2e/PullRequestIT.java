@@ -314,6 +314,38 @@ class PullRequestIT {
     }
 
     @Test
+    void aCommitThatAPersonPushesAndMergesBetweenTwoChecksIsNoticedAndAMergeOfTheBaseBranchIsNoChange() throws Exception {
+        // One after the other: both change the same line.
+        var updated = inReview("Pull request intent: add a note, only brought up to date");
+        factory.github().commit(PLATFORM_REPOSITORY, "main", "elsewhere.txt", "moved on\n", "maintainer");
+        factory.github().updateBranch(PLATFORM_REPOSITORY, "asf/" + updated, "main", "committer-gh");
+        factory.github().merge(PLATFORM_REPOSITORY, number(updated));
+        awaitStatus(updated, "DONE", 90);
+
+        // A check between the two would find no feedback, and so would not learn of the commit either.
+        var changed = inReview("Pull request intent: add a note, fixed right before the merge");
+        factory.github().commit(PLATFORM_REPOSITORY, "asf/" + changed, "fixed.txt", "by a person\n", "committer-gh");
+        factory.github().merge(PLATFORM_REPOSITORY, number(changed));
+        awaitStatus(changed, "DONE", 90);
+
+        // The merge is recorded first, and who committed right after it.
+        await().atMost(Duration.ofSeconds(30)).untilAsserted(() -> {
+            assertThat(acceptance(changed)).isEqualTo("false [\"COMMITS\"]");
+            assertThat(acceptance(updated)).isEqualTo("true []");
+        });
+    }
+
+    /** Whether it was accepted without changes, and why not; null if it is not counted. */
+    private static String acceptance(String item) {
+        return http.get().uri("/delivery-figures/work-items?figure=acceptance&days=7").retrieve().body(JsonNode.class)
+                .path("items").valueStream()
+                .filter(one -> one.path("id").asString().equals(item))
+                .map(one -> one.path("accepted").asBoolean() + " " + one.path("reasons"))
+                .findFirst()
+                .orElse(null);
+    }
+
+    @Test
     void theProvenanceOfTheMergeCommitLeadsFromTheIntentThroughARoundAndAnApprovalToTheMerger() throws Exception {
         var item = inReview("Pull request intent: add a note, with a red build, and trace it");
         var head = branch(item);
