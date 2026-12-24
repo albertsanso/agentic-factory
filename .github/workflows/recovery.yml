@@ -1,6 +1,7 @@
 name: recovery
 
-# Kills and freezes processes of the factory while it works, which takes too long for every push.
+# Kills and freezes processes of the factory while it works, which takes too long for every push. Only
+# that: build.yml has run every other test for the same commit.
 on:
   schedule:
     - cron: "17 2 * * *"
@@ -17,8 +18,8 @@ env:
 jobs:
   recovery:
     runs-on: ubuntu-24.04
-    # The whole build (about 25 minutes) and RecoveryIT (about 11) run here.
-    timeout-minutes: 60
+    # RecoveryIT takes about 18 minutes; the limit leaves room for a slow runner.
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -27,11 +28,12 @@ jobs:
       - uses: ./.github/actions/prepare-tests
 
       # The seed of the faults is in the output, to repeat them.
-      - name: Build and test, with the recovery test
-        run: ./mvnw -B -ntp verify -Precovery
+      - name: Build and run the recovery test
+        run: scripts/verify.sh RecoveryIT
 
+      # A job that runs past its time limit is cancelled, not failed.
       - name: Upload logs
-        if: failure()
+        if: failure() || cancelled()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: logs
