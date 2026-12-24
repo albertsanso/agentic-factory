@@ -44,6 +44,7 @@ import tools.jackson.databind.JsonNode;
 class UpgradeIT {
 
     private static final Path ROOT = Path.of(System.getProperty("asf.root", "..")).toAbsolutePath().normalize();
+    private static final String PASSWORD = "the password of the operator";
     private static final String OLD = "it-old";
     private static final String NEW = "it-new";
     private static final String[] SERVICES = {"control-plane", "llm-gateway", "tool-gateway", "execution", "agent-worker"};
@@ -93,6 +94,8 @@ class UpgradeIT {
                 "sh", "scripts/identities.sh", "add-user", "it-approver", "requester", "code-owner", "security"));
         outsiderToken = lastLine(run(install, Map.of(),
                 "sh", "scripts/identities.sh", "add-user", "it-outsider", "requester"));
+        run(install, Map.of("PASSWORD", PASSWORD), "sh", "-c",
+                "printf '%s\\n' \"$PASSWORD\" | sh scripts/identities.sh set-password it");
         run(install, Map.of(), "sh", "deploy/prepare.sh");
 
         apiPort = freePort();
@@ -375,7 +378,7 @@ class UpgradeIT {
                 HttpRequest.newBuilder(URI.create(root + "/session"))
                         .header("X-Asf-Portal", "1")
                         .header("Content-Type", "application/json")
-                        .POST(HttpRequest.BodyPublishers.ofString("{\"token\":\"" + operatorToken + "\"}"))
+                        .POST(HttpRequest.BodyPublishers.ofString("{\"name\":\"it\",\"password\":\"" + PASSWORD + "\"}"))
                         .build(),
                 HttpResponse.BodyHandlers.ofString());
         assertThat(signedIn.statusCode()).isEqualTo(200);

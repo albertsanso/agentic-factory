@@ -72,7 +72,7 @@ The specs follow the third column. Rows marked **open** are also open questions 
 | --- | --- |
 | Blocked work: not among the stages, no reason, no way to answer or retry. It is the most common case that needs a person today | The API answers and retries; showing it is `add-web-portal` and `add-factory-dashboard` |
 | A form for intents | `add-web-portal` |
-| Signing in, and what a user without rights sees | `add-web-portal`: a login screen that takes the API token. An identity provider has no change yet |
+| Signing in, and what a user without rights sees | `add-web-portal`: a login screen, which takes a user name and a password since `sign-in-with-password`. An identity provider has no change yet |
 | The overview pages behind Projects, Workflows, Iterations, Work items and Agent runs: the menu leads to single examples | Work items: `add-web-portal`. The others belong to the change of their screen, and have no requirement yet |
 | Steps 1 and 3 to 5 of the project setup | `set-up-projects`, without a mockup; the step about iterations from `plan-iterations` |
 | Review and closing of an iteration: only the finished report is shown | `plan-iterations`, without a design |

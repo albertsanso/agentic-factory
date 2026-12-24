@@ -301,6 +301,7 @@ class FirstSliceTest {
             auditorToken = identities.addUser("auditor", "auditor");
             // Who wrote commits to a pull request, and who did not.
             committerToken = identities.addUser("committer", "requester", "code-owner", "--github", "committer-gh");
+            identities.addUserWithoutPassword("api-only", "requester");
             githubOwnerToken = identities.addUser("gh-owner", "requester", "code-owner", "--github", "gh-owner");
         }
         return identities;
@@ -6360,11 +6361,16 @@ class FirstSliceTest {
     }
 
     private ResponseEntity<String> signIn(String token, boolean fromPortal) {
+        var name = Identities.nameOf(token);
+        return signIn(name, Identities.passwordOf(name), fromPortal);
+    }
+
+    private ResponseEntity<String> signIn(String name, String password, boolean fromPortal) {
         var request = RestClient.create(url()).post().uri("/session").contentType(MediaType.APPLICATION_JSON);
         if (fromPortal) {
             request.header("X-Asf-Portal", "1");
         }
-        return request.body(Map.of("token", token))
+        return request.body(Map.of("name", name, "password", password))
                 .exchange((_, response) -> ResponseEntity.status(response.getStatusCode())
                         .headers(response.getHeaders())
                         .body(new String(response.getBody().readAllBytes(), StandardCharsets.UTF_8)));
@@ -6461,16 +6467,22 @@ class FirstSliceTest {
     }
 
     @Test
-    void whatIsNoTokenOfAUserStartsNoSession(CapturedOutput output) {
-        var service = TokenIssuer.read(
-                        ServiceName.AGENT_WORKER, identities().keyFile(ServiceName.AGENT_WORKER), Clock.systemUTC())
-                .issue(ServiceName.CONTROL_PLANE)
-                .value();
-        var unknown = "asf_" + "1".repeat(64);
+    void whoeverHasNotTheNameAndPasswordOfAUserGetsNoSession(CapturedOutput output) {
+        var right = Identities.passwordOf("requester");
         var bodies = new java.util.HashSet<String>();
-        for (var token : List.of(unknown, service, "", "asfs_" + "2".repeat(64))) {
-            var refused = signIn(token, true);
-            assertThat(refused.getStatusCode().value()).isEqualTo(401);
+        for (var attempt : List.of(
+                List.of("requester", "not the password"),
+                // A token is for the API alone.
+                List.of("requester", operatorToken),
+                List.of("requester", ""),
+                List.of("nobody", right),
+                List.of("", right),
+                List.of("requester", "x".repeat(201)),
+                // Has a token and no password.
+                List.of("api-only", ""),
+                List.of("api-only", Identities.passwordOf("api-only")))) {
+            var refused = signIn(attempt.getFirst(), attempt.getLast(), true);
+            assertThat(refused.getStatusCode().value()).as(attempt.toString()).isEqualTo(401);
             assertThat(refused.getHeaders().containsHeader("Set-Cookie")).isFalse();
             bodies.add(refused.getBody());
         }
@@ -6488,7 +6500,22 @@ class FirstSliceTest {
 
         assertThat(output)
                 .contains("Refused a sign-in")
-                .doesNotContain(unknown, service, operatorToken, cookie.split("=")[1]);
+                .doesNotContain(right, "not the password", operatorToken, cookie.split("=")[1]);
+    }
+
+    @Test
+    void afterSomeWrongPasswordsTheNextTryForThisNameWaitsAlsoWithTheRightOne() {
+        for (int i = 0; i < 5; i++) {
+            assertThat(signIn("auditor", "guess " + i, true).getStatusCode().value()).isEqualTo(401);
+        }
+
+        var paused = signIn("auditor", Identities.passwordOf("auditor"), true);
+
+        assertThat(paused.getStatusCode().value()).isEqualTo(429);
+        assertThat(paused.getHeaders().containsHeader("Set-Cookie")).isFalse();
+        // Others are not held up, and the API token still works.
+        assertThat(signIn(leadToken, true).getStatusCode().value()).isEqualTo(200);
+        assertThat(reply(asUser(auditorToken).get().uri("/session")).status()).isEqualTo(200);
     }
 
     @Test

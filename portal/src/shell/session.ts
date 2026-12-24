@@ -72,13 +72,13 @@ export function useExpired(): boolean {
   return useSyncExternalStore(expiry.subscribe, expiry.isExpired);
 }
 
-/** Exchanges the token for a session. The token is sent once and kept nowhere. */
-export function useSignIn(): (token: string) => Promise<void> {
+/** Starts a session. The password is sent once and kept nowhere. */
+export function useSignIn(): (name: string, password: string) => Promise<void> {
   const client = useQueryClient();
   const expiry = useExpiry();
   return useCallback(
-    async (token: string) => {
-      const session = await post<Session>('/session', { token });
+    async (name: string, password: string) => {
+      const session = await post<Session>('/session', { name, password });
       client.setQueryData(queries.session.queryKey, session);
       expiry.set(false);
       await client.invalidateQueries({ predicate: (query) => query.queryKey[0] !== 'session' });

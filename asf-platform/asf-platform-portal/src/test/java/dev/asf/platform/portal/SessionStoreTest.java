@@ -54,16 +54,16 @@ class SessionStoreTest {
     @Test
     void aSessionIsFoundUntilItsEndAndNotAfter() {
         var value = sessions.start(TOKEN);
-        assertThat(sessions.tokenHashOf(value)).hasValueSatisfying(hash -> assertThat(hash).isEqualTo(TOKEN));
+        assertThat(sessions.keyOf(value)).hasValueSatisfying(hash -> assertThat(hash).isEqualTo(TOKEN));
         assertThat(jdbc.sql("select ends_at - started_at = interval '12 hours' from portal.session")
                         .query(Boolean.class)
                         .single())
                 .isTrue();
 
         endIn("1 minute");
-        assertThat(sessions.tokenHashOf(value)).isPresent();
+        assertThat(sessions.keyOf(value)).isPresent();
         endIn("0 seconds");
-        assertThat(sessions.tokenHashOf(value)).isEmpty();
+        assertThat(sessions.keyOf(value)).isEmpty();
     }
 
     @Test
@@ -71,7 +71,7 @@ class SessionStoreTest {
         var value = sessions.start(TOKEN);
         var end = jdbc.sql("select ends_at from portal.session").query(java.time.OffsetDateTime.class).single();
 
-        sessions.tokenHashOf(value);
+        sessions.keyOf(value);
 
         assertThat(jdbc.sql("select ends_at from portal.session").query(java.time.OffsetDateTime.class).single())
                 .isEqualTo(end);
@@ -87,8 +87,8 @@ class SessionStoreTest {
         var third = sessions.start(TOKEN);
 
         assertThat(rows()).isEqualTo(2);
-        assertThat(sessions.tokenHashOf(other)).isPresent();
-        assertThat(sessions.tokenHashOf(third)).isPresent();
+        assertThat(sessions.keyOf(other)).isPresent();
+        assertThat(sessions.keyOf(third)).isPresent();
     }
 
     @Test
@@ -98,8 +98,8 @@ class SessionStoreTest {
 
         sessions.end(one);
 
-        assertThat(sessions.tokenHashOf(one)).isEmpty();
-        assertThat(sessions.tokenHashOf(other)).isPresent();
+        assertThat(sessions.keyOf(one)).isEmpty();
+        assertThat(sessions.keyOf(other)).isPresent();
     }
 
     @Test
@@ -115,7 +115,7 @@ class SessionStoreTest {
         assertThat(row).doesNotContain(value, value.substring(5), "asf_token");
         assertThat(new String(bytes, StandardCharsets.ISO_8859_1)).doesNotContain(value, "asf_token");
         // The hash is no value either.
-        assertThat(sessions.tokenHashOf("asfs_" + java.util.HexFormat.of().formatHex(Sha256.of(value)))).isEmpty();
+        assertThat(sessions.keyOf("asfs_" + java.util.HexFormat.of().formatHex(Sha256.of(value)))).isEmpty();
     }
 
     @Test

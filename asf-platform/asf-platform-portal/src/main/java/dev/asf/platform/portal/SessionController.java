@@ -22,19 +22,25 @@ public class SessionController {
 
     private static final Logger log = LoggerFactory.getLogger(SessionController.class);
 
+    /** Of a name and of a password; {@code scripts/identities.sh} accepts no longer one. */
+    private static final int MOST_CHARACTERS = 200;
+
     private final SessionStore sessions;
     private final SessionCookie cookie;
     private final PortalUsers users;
     private final PortalFiles files;
+    private final SignInLimit limit;
 
-    SessionController(SessionStore sessions, SessionCookie cookie, PortalUsers users, PortalFiles files) {
+    SessionController(
+            SessionStore sessions, SessionCookie cookie, PortalUsers users, PortalFiles files, SignInLimit limit) {
         this.sessions = sessions;
         this.cookie = cookie;
         this.users = users;
         this.files = files;
+        this.limit = limit;
     }
 
-    /** Refuses every token that is not that of a user in the same way, and says no more. */
+    /** Refuses a wrong password, an unknown name and a user without a password in the same way, and says no more. */
     @PostMapping("/session")
     public ResponseEntity<?> start(@RequestBody SignIn signIn, HttpServletRequest request) {
         if (!files.served()) {
@@ -45,15 +51,24 @@ public class SessionController {
             log.warn("Refused a sign-in without the header {}", SessionCookie.HEADER);
             return refused(HttpStatus.FORBIDDEN, "Only the portal can start a session");
         }
-        var token = signIn.token() == null ? "" : signIn.token().strip();
-        var hash = Sha256.of(token);
-        var user = users.byTokenHash(hash).orElse(null);
+        var name = signIn.name() == null ? "" : signIn.name().strip();
+        var password = signIn.password() == null ? "" : signIn.password();
+        PortalUser user;
+        try {
+            user = name.length() > MOST_CHARACTERS || password.length() > MOST_CHARACTERS
+                    ? null
+                    : limit.check(name, () -> users.signIn(name, password)).orElse(null);
+        } catch (SignInLimit.TooManyAttemptsException e) {
+            log.warn("Refused a sign-in without checking it: there were too many attempts");
+            return refused(HttpStatus.TOO_MANY_REQUESTS, "Too many attempts. Wait half a minute, and try again");
+        }
         if (user == null) {
-            log.warn("Refused a sign-in: it is not the token of a user");
-            return refused(HttpStatus.UNAUTHORIZED, "This token is not valid");
+            // Without the name: people type their password into the wrong field.
+            log.warn("Refused a sign-in: no user has this name and password");
+            return refused(HttpStatus.UNAUTHORIZED, "The user name or the password is wrong");
         }
         return ResponseEntity.ok()
-                .header(HttpHeaders.SET_COOKIE, cookie.holding(sessions.start(hash)).toString())
+                .header(HttpHeaders.SET_COOKIE, cookie.holding(sessions.start(user.sessionKey())).toString())
                 .body(SessionResponse.of(user));
     }
 
@@ -81,9 +96,9 @@ public class SessionController {
         return ResponseEntity.of(ProblemDetail.forStatusAndDetail(status, detail)).build();
     }
 
-    public record SignIn(String token) {
+    public record SignIn(String name, String password) {
 
-        /** Without the token, in case somebody logs it. */
+        /** Without the password, in case somebody logs it. */
         @Override
         public String toString() {
             return "SignIn";

@@ -1119,7 +1119,7 @@ It does not protect against:
 
 ## Keys and users
 
-Every call to the factory is authenticated. The processes sign their calls with keys of their own, and people and systems call the public API with an API token. No process starts without the keys that it needs, and there is no setting that turns this off.
+Every call to the factory is authenticated. The processes sign their calls with keys of their own, and people and systems call the public API with an API token. In the [web portal](#web-portal) people sign in with a password. No process starts without the keys that it needs, and there is no setting that turns this off.
 
 Create the keys once, from the repository root:
 
@@ -1132,6 +1132,14 @@ It writes into `.asf/`, which Git ignores, readable only by you: a key pair for 
 ```bash
 export ASF_TOKEN=$(scripts/identities.sh add-user me operator)
 ```
+
+To use the [web portal](#web-portal), give yourself a password too. The script asks for it twice, without showing it, and stores only a hash that is slow to guess from:
+
+```bash
+scripts/identities.sh set-password me
+```
+
+Run it again to replace the password. Restart the control plane after each, which ends the sessions of that user. A user without a password can only call the API.
 
 | Role | May |
 | --- | --- |
@@ -1147,7 +1155,7 @@ Deciding a [gate](#gates-and-approvals) takes an approver role, which any user c
 export ASF_APPROVER_TOKEN=$(scripts/identities.sh add-user alice requester code-owner)
 ```
 
-It is `approves: [code-owner]` in the entry of the user. `requester` is no approver role that a user can have: it stands for whoever submitted the work, and with it in the file the control plane does not start. Nobody can approve the code of what they submitted, so **working alone needs a second user**: submit and approve the [specification](#specifications) with one token, and approve the code with the other. A change of tier 3 needs two different approvers besides the requester. The factory cannot know that two users are one person, so whoever adds users must see to that.
+It is `approves: [code-owner]` in the entry of the user. Somebody with every right is an `operator` with all approver roles. `requester` is no approver role that a user can have: it stands for whoever submitted the work, and with it in the file the control plane does not start. Nobody can approve the code of what they submitted, so **working alone needs a second user**: submit and approve the [specification](#specifications) with one token, and approve the code with the other. A change of tier 3 needs two different approvers besides the requester. The factory cannot know that two users are one person, so whoever adds users must see to that.
 
 At startup the control plane warns about each approver role of the current workflow and the active policy that no user has, about what a [project](#projects) lacks, and if nobody has `security`. Work that reaches such a gate waits until you have added one, or cancel it.
 
@@ -1845,9 +1853,9 @@ Build it once, with Node 22.22 or later, and name the result when you start the 
 export ASF_PORTAL_DIR=portal/dist
 ```
 
-Then open [localhost:8080/portal/](http://localhost:8080/portal/) and sign in with your [API token](#keys-and-users). The [images of the deployment](#deploy-with-containers) bring the portal, and building them needs no Node. Without `ASF_PORTAL_DIR` the API works as before and nobody can sign in; the log says at the start whether the portal is served.
+Then open [localhost:8080/portal/](http://localhost:8080/portal/) and sign in with your user name and [password](#keys-and-users). The [images of the deployment](#deploy-with-containers) bring the portal, and building them needs no Node. Without `ASF_PORTAL_DIR` the API works as before and nobody can sign in; the log says at the start whether the portal is served.
 
-**Signing in.** The page sends the token once and keeps it nowhere. The browser gets a session in a cookie that scripts cannot read and that no other site can use. It lasts 12 hours (`ASF_PORTAL_SESSION`) from the sign-in, also across a restart of the control plane, and ends when you sign out, when you are removed from the users file or when your token there is replaced (read at the next restart). The database holds only hashes of sessions.
+**Signing in.** The page sends the password once and keeps it nowhere. After five wrong ones in a row, a name has to wait for 30 seconds. The browser gets a session in a cookie that scripts cannot read and that no other site can use. It lasts 12 hours (`ASF_PORTAL_SESSION`) from the sign-in, also across a restart of the control plane, and ends when you sign out, when you are removed from the users file or when your password or token there is replaced (read at the next restart). The database holds only hashes of sessions.
 
 **Before you offer it to others**, put a proxy that ends TLS in front of the control plane, as [described above](#between-machines), and set `ASF_PUBLIC_URL` to its `https` address. Without TLS, tokens and sessions can be read on the network. Without the address, the cookie is not restricted to `https`; the log at the start says which it is. With both, [pull requests](#pull-requests) link to the page of their work item.
 
@@ -2006,6 +2014,8 @@ To a release with context packs, see [context packs](#context-packs): the contro
 To a release that keeps long model calls alive, no order is needed; see [proxies between agent workers and the LLM gateway](#proxies-between-agent-workers-and-the-llm-gateway).
 
 To a release that shortens long conversations, see [long conversations](#long-conversations): the LLM gateway first, then the agent workers.
+
+To a release where people sign in to the portal with a password, [set one](#keys-and-users) for each of them with the script of that release, then replace the control plane. An API token no longer starts a session, and everybody signs in again. To go back, remove the lines `password:` from the users file first: the older release does not start with them.
 
 To a release with the dashboard, replace the control plane only. No workflow has to finish first, as `dbos.application.version` stays the same; the first start adds an index to the audit journal and a column to the change sets. The figures cover the time before the upgrade as far as the journal reaches. Pull requests that were merged before it count as unknown in the acceptance, unless feedback had made commits of people known. To go back, deploy the old release, which ignores both; what is merged meanwhile is unknown later too.
 

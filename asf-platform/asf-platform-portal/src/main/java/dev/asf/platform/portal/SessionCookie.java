@@ -55,8 +55,8 @@ public class SessionCookie implements CredentialSource {
     }
 
     private dev.asf.platform.web.Caller holder(String value) {
-        return sessions.tokenHashOf(value)
-                .flatMap(users::byTokenHash)
+        return sessions.keyOf(value)
+                .flatMap(users::bySessionKey)
                 .map(PortalUsers.PortalUser::caller)
                 .orElseThrow(() -> new InvalidTokenException("its session is unknown or has ended"));
     }

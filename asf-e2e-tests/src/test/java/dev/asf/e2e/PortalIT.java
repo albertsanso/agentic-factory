@@ -95,22 +95,24 @@ class PortalIT {
     }
 
     @Test
-    void aPersonSignsInAndOutAndAWrongTokenOpensNothing() {
+    void aPersonSignsInAndOutAndAWrongPasswordOpensNothing() {
         var item = submit("Sign in to read me");
         try (var context = context(1280)) {
             var page = page(context);
             page.navigate("/portal/work-items/" + item);
 
-            var token = page.getByLabel("API token");
-            assertThat(token).isVisible();
+            var login = factory.loginOf(factory.requesterToken());
+            var password = page.getByLabel("Password");
+            assertThat(password).isVisible();
             accessible(page);
-            token.fill("asf_" + "0".repeat(64));
+            page.getByLabel("User name").fill(login.name());
+            password.fill("not the password");
             button(page, "Sign in").click();
-            assertThat(page.getByText("This token is not valid.")).isVisible();
+            assertThat(page.getByText("The user name or the password is wrong.")).isVisible();
             assertThat(context.cookies()).isEmpty();
             assertThat(page.content()).doesNotContain("Sign in to read me");
 
-            token.fill(factory.requesterToken());
+            password.fill(login.password());
             button(page, "Sign in").click();
             assertThat(heading(page, "Sign in to read me")).isVisible();
             assertThat(page.url()).endsWith("/portal/work-items/" + item);
@@ -123,12 +125,12 @@ class PortalIT {
             assertThat(context.cookies()).singleElement().satisfies(cookie -> {
                 assertThat(cookie.name).isEqualTo("asf_session");
                 assertThat(cookie.httpOnly).isTrue();
-                assertThat(cookie.value).isNotEqualTo(factory.requesterToken());
+                assertThat(cookie.value).doesNotContain(login.password()).isNotEqualTo(factory.requesterToken());
             });
             var cookie = context.cookies().getFirst().value;
 
             button(page, "Sign out").click();
-            assertThat(page.getByLabel("API token")).isVisible();
+            assertThat(page.getByLabel("Password")).isVisible();
             assertThat(context.cookies()).isEmpty();
             var status = factory.client(Service.CONTROL_PLANE).build().get().uri("/session")
                     .header("Cookie", "asf_session=" + cookie)
@@ -231,8 +233,7 @@ class PortalIT {
             // After signing in without an address, the dashboard is the first page.
             var page = page(wide);
             page.navigate("/portal/");
-            page.getByLabel("API token").fill(factory.approverToken("code-owner"));
-            button(page, "Sign in").click();
+            fillIn(page, factory.approverToken("code-owner"));
             assertThat(heading(page, "Dashboard")).isVisible();
             assertThat(page).hasURL(Pattern.compile("/portal/?$"));
 
@@ -590,16 +591,23 @@ class PortalIT {
         return page;
     }
 
-    /** Opens a page of the portal; with a token it signs in first, as the login screen asks for. */
+    /** Opens a page of the portal; with the token of a user it signs in first, as the login screen asks for. */
     private Page signedIn(BrowserContext context, String token, String address) {
         var page = page(context);
         page.navigate(address);
         if (token != null) {
-            page.getByLabel("API token").fill(token);
-            button(page, "Sign in").click();
+            fillIn(page, token);
         }
         assertThat(button(page, "Sign out")).isVisible();
         return page;
+    }
+
+    /** Signs in the user who has this token for the API. */
+    private static void fillIn(Page page, String token) {
+        var login = factory.loginOf(token);
+        page.getByLabel("User name").fill(login.name());
+        page.getByLabel("Password").fill(login.password());
+        button(page, "Sign in").click();
     }
 
     private static Locator button(Page page, String name) {

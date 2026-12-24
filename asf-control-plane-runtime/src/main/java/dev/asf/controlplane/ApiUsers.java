@@ -1,6 +1,7 @@
 package dev.asf.controlplane;
 
 import dev.asf.platform.portal.PortalUsers;
+import dev.asf.platform.security.PasswordHash;
 import dev.asf.platform.security.InvalidTokenException;
 import dev.asf.platform.web.Caller;
 import dev.asf.platform.web.TokenAuthenticator;
@@ -32,7 +33,8 @@ import org.yaml.snakeyaml.error.YAMLException;
 
 /**
  * The users of the public API, from the file that {@code scripts/identities.sh} writes. It holds the SHA-256
- * hashes of their tokens, which is enough for a value of 32 random bytes. No message repeats what the file
+ * hashes of their tokens, which is enough for a value of 32 random bytes, and a slow hash of the password with which
+ * somebody signs in to the portal. No message repeats what the file
  * holds apart from names, in case somebody puts a token into it.
  */
 final class ApiUsers implements TokenAuthenticator, PortalUsers, People {
@@ -57,7 +59,15 @@ final class ApiUsers implements TokenAuthenticator, PortalUsers, People {
         }
     }
 
-    private record User(String name, Role role, byte[] tokenHash, Set<String> approves, String github) {
+    /** {@code password} is null for a user who only calls the API. {@code sessionKey} is as in {@link PortalUser}. */
+    private record User(
+            String name,
+            Role role,
+            byte[] tokenHash,
+            PasswordHash password,
+            byte[] sessionKey,
+            Set<String> approves,
+            String github) {
 
         Caller caller() {
             return new Caller(name, "user " + name, List.of(role.authority()));
@@ -69,7 +79,7 @@ final class ApiUsers implements TokenAuthenticator, PortalUsers, People {
         }
 
         PortalUser inPortal() {
-            return new PortalUser(caller(), role.id, approves.stream().sorted().toList());
+            return new PortalUser(caller(), role.id, approves.stream().sorted().toList(), sessionKey);
         }
     }
 
@@ -80,7 +90,7 @@ final class ApiUsers implements TokenAuthenticator, PortalUsers, People {
     /** A login on GitHub: up to 39 letters, digits and single hyphens, which neither start nor end it. */
     private static final Pattern GITHUB_LOGIN = Pattern.compile("[A-Za-z0-9]+(-[A-Za-z0-9]+)*");
 
-    private static final Set<String> KEYS = Set.of("name", "role", "token-sha256", "approves", "github");
+    private static final Set<String> KEYS = Set.of("name", "role", "token-sha256", "password", "approves", "github");
 
     private final List<User> users;
 
@@ -124,8 +134,19 @@ final class ApiUsers implements TokenAuthenticator, PortalUsers, People {
     }
 
     @Override
-    public Optional<PortalUser> byTokenHash(byte[] sha256) {
-        return find(sha256).map(User::inPortal);
+    public Optional<PortalUser> signIn(String name, String password) {
+        var user = users.stream().filter(one -> one.name().equals(name)).findFirst();
+        var stored = user.map(User::password).orElse(PasswordHash.OF_NOBODY);
+        // Checked also if nobody has the name, or the time that it takes would tell who exists.
+        return stored.matches(password) ? user.map(User::inPortal) : Optional.empty();
+    }
+
+    @Override
+    public Optional<PortalUser> bySessionKey(byte[] key) {
+        return users.stream()
+                .filter(user -> MessageDigest.isEqual(user.sessionKey(), key))
+                .findFirst()
+                .map(User::inPortal);
     }
 
     @Override
@@ -208,7 +229,7 @@ final class ApiUsers implements TokenAuthenticator, PortalUsers, People {
         }
         var named = "user '%s' (%s)".formatted(name, numbered);
         if (!KEYS.containsAll(entry.keySet())) {
-            throw invalid(where, named + " has a setting other than name, role, token-sha256, approves and github");
+            throw invalid(where, named + " has a setting other than name, role, token-sha256, password, approves and github");
         }
         Role role = null;
         for (var candidate : Role.values()) {
@@ -226,7 +247,33 @@ final class ApiUsers implements TokenAuthenticator, PortalUsers, People {
         if (role == Role.AUDITOR && !approves.isEmpty()) {
             throw invalid(where, named + " is an auditor, who reads and decides nothing, so it cannot have approves");
         }
-        return new User(name, role, HexFormat.of().parseHex(hash), approves, github(where, named, entry));
+        var tokenHash = HexFormat.of().parseHex(hash);
+        var password = password(where, named, entry);
+        return new User(
+                name, role, tokenHash, password, sessionKey(tokenHash, entry.get("password")), approves,
+                github(where, named, entry));
+    }
+
+    private static PasswordHash password(String where, String named, Map<?, ?> entry) {
+        if (!entry.containsKey("password")) {
+            return null;
+        }
+        if (entry.get("password") instanceof String stored) {
+            try {
+                return PasswordHash.parse(stored);
+            } catch (IllegalArgumentException e) {
+                // Answered below, without what the file holds: it could be a password.
+            }
+        }
+        throw invalid(
+                where,
+                named + " has a password that is no hash: remove it and run scripts/identities.sh set-password "
+                        + entry.get("name"));
+    }
+
+    /** Another token or another password makes another key. */
+    private static byte[] sessionKey(byte[] tokenHash, Object password) {
+        return sha256(HexFormat.of().formatHex(tokenHash) + " " + password);
     }
 
     private static String github(String where, String named, Map<?, ?> entry) {

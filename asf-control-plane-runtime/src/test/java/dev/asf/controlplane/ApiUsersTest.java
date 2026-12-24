@@ -88,6 +88,16 @@ class ApiUsersTest {
     }
 
     @Test
+    void refusesAPasswordThatIsNoHashWithoutRepeatingIt() throws IOException {
+        var alice = user("alice", "operator", HASH);
+
+        rejects("users:\n" + alice + "    password: hunter2-in-clear\n", "user 'alice' (entry 1) has a password that is no hash");
+        rejects("users:\n" + alice + "    password: 12345\n", "has a password that is no hash");
+        var file = file("users:\n" + alice + "    password: hunter2-in-clear\n");
+        assertThatThrownBy(() -> ApiUsers.read(file)).satisfies(e -> assertThat(e.toString()).doesNotContain("hunter2"));
+    }
+
+    @Test
     void repeatsNothingOfTheFileThatCouldBeAToken() throws IOException {
         var token = "asf_" + "3".repeat(64);
         for (var content : new String[] {

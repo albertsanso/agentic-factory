@@ -1,10 +1,10 @@
 #!/bin/sh
-# Creates the keys of the processes and the tokens of API users, in .asf of the current directory.
+# Creates the keys of the processes, the tokens of API users and their passwords for the portal, in .asf of the current directory.
 # Needs only a shell and OpenSSL.
 set -eu
 
 usage() {
-    echo "Usage: $0 init | add-user <name> <requester|operator|auditor> [<approver role>...] [--github <login>]" >&2
+    echo "Usage: $0 init | add-user <name> <requester|operator|auditor> [<approver role>...] [--github <login>] | set-password <name>" >&2
     exit 2
 }
 
@@ -99,6 +99,69 @@ add_user() {
     echo "$token"
 }
 
+# The password is read from the terminal without showing it, or from the first line of the input: never from an argument,
+# which every user of the machine can see.
+read_password() {
+    if [ -t 0 ]; then
+        trap 'stty echo; echo >&2; exit 130' INT TERM
+        stty -echo
+        printf 'Password: ' >&2
+        IFS= read -r password || true
+        printf '\nThe same again: ' >&2
+        IFS= read -r repeated || true
+        stty echo
+        trap - INT TERM
+        echo >&2
+        [ "$password" = "$repeated" ] || fail "The two differ. Nothing was changed."
+    else
+        IFS= read -r password || true
+    fi
+    [ -n "$password" ] || fail "The password is empty. Nothing was changed."
+    [ ${#password} -le 200 ] || fail "A password has at most 200 characters"
+}
+
+set_password() {
+    name=$1
+    [ -f "$users" ] || fail "$users is missing. Run '$0 init' first."
+    sed -n 's/^[ -]*name:[ ]*//p' "$users" | tr -d "\"'\r" | sed 's/[ ]*$//' | grep -qxF -- "$name" \
+        || fail "There is no user '$name'. Add one with '$0 add-user'."
+    read_password
+    iterations=600000
+    salt=$(openssl rand -hex 8)
+    # The first 32 bytes of what OpenSSL derives as a key are PBKDF2 with HMAC-SHA-256. It encrypts nothing here.
+    hash=$(printf '%s\n' "$password" | openssl enc -aes-256-cbc -pbkdf2 -iter "$iterations" -md sha256 -S "$salt" -P -pass stdin \
+        | sed -n 's/^key *= *//p' | tr 'A-F' 'a-f')
+    [ ${#hash} -eq 64 ] || fail "OpenSSL could not derive a hash. Nothing was changed."
+    new=$users.new
+    # An entry starts with a hyphen and lasts until the next one. An earlier password in it is replaced.
+    WANTED=$name STORED="pbkdf2-sha256:$iterations:$salt:$hash" awk '
+        function flush(  i, last) {
+            last = 0
+            for (i = 1; i <= count; i++) if (lines[i] !~ /^[ \t\r]*(#.*)?$/) last = i
+            for (i = 1; i <= count; i++) {
+                if (!(mine && lines[i] ~ /^ *password:/)) print lines[i]
+                if (mine && i == last) printf "%s  password: \"%s\"\n", indent, ENVIRON["STORED"]
+            }
+            count = 0
+            mine = 0
+        }
+        /^ *- / { flush(); indent = $0; sub(/-.*/, "", indent) }
+        {
+            lines[++count] = $0
+            if ($0 ~ /^[ -]*name:/) {
+                value = $0
+                sub(/^[ -]*name:[ ]*/, "", value)
+                gsub(/["\047\r]/, "", value)
+                sub(/[ ]*$/, "", value)
+                if (value == ENVIRON["WANTED"]) mine = 1
+            }
+        }
+        END { flush() }' "$users" > "$new"
+    mv "$new" "$users"
+    [ ${#password} -ge 12 ] || echo "Warning: this password has fewer than 12 characters, so it is easy to guess." >&2
+    echo "Set the password of $name. Restart the control plane, which reads the users when it starts." >&2
+}
+
 case ${1-} in
     init)
         [ $# -eq 1 ] || usage
@@ -108,6 +171,10 @@ case ${1-} in
         [ $# -ge 3 ] || usage
         shift
         add_user "$@"
+        ;;
+    set-password)
+        [ $# -eq 2 ] || usage
+        set_password "$2"
         ;;
     *) usage ;;
 esac

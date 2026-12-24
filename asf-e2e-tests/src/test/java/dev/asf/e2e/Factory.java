@@ -628,21 +628,39 @@ final class Factory implements AutoCloseable {
 
     /** Keys, one user of each role and an approver for each role of the gates, as an installation creates them. */
     private void createIdentities() throws Exception {
-        identities("init");
-        operatorToken = identities("add-user", "e2e", "operator");
-        requesterToken = identities("add-user", "e2e-requester", "requester");
+        identities("", "init");
+        operatorToken = user("e2e", "operator");
+        requesterToken = user("e2e-requester", "requester");
         // With the logins that the approvers have on the platform: needed when people committed to a pull request.
-        codeOwnerToken = identities("add-user", "e2e-code-owner", "requester", "code-owner", "--github", "code-owner-gh");
-        securityToken = identities("add-user", "e2e-security", "requester", "security", "--github", "security-gh");
+        codeOwnerToken = user("e2e-code-owner", "requester", "code-owner", "--github", "code-owner-gh");
+        securityToken = user("e2e-security", "requester", "security", "--github", "security-gh");
         // Somebody who writes to a pull request, and who then may not approve it.
         // Has the role security and requests work of its own, for what a requester may not do about it.
-        leadToken = identities("add-user", "e2e-lead", "requester", "security");
+        leadToken = user("e2e-lead", "requester", "security");
         // Approves the scope of iterations.
-        productOwnerToken = identities("add-user", "e2e-product-owner", "requester", "product-owner");
-        committerToken = identities("add-user", "e2e-committer", "requester", "code-owner", "--github", "committer-gh");
+        productOwnerToken = user("e2e-product-owner", "requester", "product-owner");
+        committerToken = user("e2e-committer", "requester", "code-owner", "--github", "committer-gh");
     }
 
-    private String identities(String... arguments) throws Exception {
+    /** The name and password with which the holder of this token signs in to the portal. */
+    Login loginOf(String token) {
+        return new Login(names.get(token), "the password of " + names.get(token));
+    }
+
+    record Login(String name, String password) {}
+
+    private final Map<String, String> names = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private String user(String name, String... roleAndMore) throws Exception {
+        var arguments = new ArrayList<>(List.of("add-user", name));
+        arguments.addAll(List.of(roleAndMore));
+        var token = identities("", arguments.toArray(String[]::new));
+        names.put(token, name);
+        identities(loginOf(token).password() + "\n", "set-password", name);
+        return token;
+    }
+
+    private String identities(String input, String... arguments) throws Exception {
         var command = new ArrayList<>(
                 List.of("sh", ROOT.resolve("scripts/identities.sh").toString()));
         command.addAll(List.of(arguments));
@@ -650,6 +668,9 @@ final class Factory implements AutoCloseable {
                 .directory(directory.toFile())
                 .redirectError(ProcessBuilder.Redirect.INHERIT)
                 .start();
+        try (var in = process.getOutputStream()) {
+            in.write(input.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        }
         var output = new String(process.getInputStream().readAllBytes()).strip();
         assertThat(process.waitFor()).isZero();
         return output;
