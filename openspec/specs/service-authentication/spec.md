@@ -65,7 +65,7 @@ The system SHALL allow each process only the operations its role needs, and SHAL
 
 ### Requirement: API users are authenticated
 
-The system SHALL accept calls to the public API only with the token of a configured user, or with a valid session that was started with such a token.
+The system SHALL accept calls to the public API only with the token of a configured user, or with a valid session that a configured user started.
 
 #### Scenario: No token
 
@@ -134,6 +134,11 @@ Each process SHALL refuse to start if a key or user configuration that it needs 
 - **WHEN** a process that calls others starts without its key
 - **THEN** it stops with a message that names the missing file
 
+#### Scenario: Password in readable form
+
+- **WHEN** the user configuration has a password that is no hash
+- **THEN** the control plane stops with a message that names the entry and does not repeat the password
+
 #### Scenario: Invalid user
 
 - **WHEN** the user configuration has an unknown role, or the same name or token twice
@@ -141,7 +146,7 @@ Each process SHALL refuse to start if a key or user configuration that it needs 
 
 ### Requirement: Credentials stay secret
 
-The system SHALL NOT store API tokens in readable form, and SHALL NOT write tokens or private keys to logs or error responses.
+The system SHALL NOT store API tokens or passwords in readable form, SHALL store passwords only as salted hashes that are slow to compute, and SHALL NOT write tokens, passwords or private keys to logs or error responses.
 
 #### Scenario: Refused call is logged
 
@@ -194,7 +199,7 @@ The system SHALL let the user configuration give requesters and operators approv
 
 ### Requirement: Sessions are limited
 
-The system SHALL end a session when its user signs out, when its time is over, and when the token that started it is no longer valid. A session SHALL survive a restart of the control plane.
+The system SHALL end a session when its user signs out, when its time is over, and when the password or the API token of the user was replaced. A session SHALL survive a restart of the control plane.
 
 #### Scenario: Sign out
 
@@ -206,10 +211,15 @@ The system SHALL end a session when its user signs out, when its time is over, a
 - **WHEN** a session is used after its time is over
 - **THEN** the call is refused as unauthenticated
 
+#### Scenario: Password replaced
+
+- **WHEN** the password of a user was replaced and the control plane was restarted
+- **THEN** sessions started with the old password are refused
+
 #### Scenario: Token replaced
 
 - **WHEN** the token of a user was replaced in the configuration and the control plane was restarted
-- **THEN** sessions started with the old token are refused
+- **THEN** the sessions of that user are refused
 
 #### Scenario: Restart
 
@@ -218,7 +228,7 @@ The system SHALL end a session when its user signs out, when its time is over, a
 
 ### Requirement: Sessions cannot be stolen or misused by a page
 
-The system SHALL keep the session out of reach of scripts, SHALL NOT let the browser store the API token, and SHALL refuse a call that changes something with a session unless the portal itself sent it.
+The system SHALL keep the session out of reach of scripts, SHALL NOT keep the password in the page or its storage, and SHALL refuse a call that changes something with a session unless the portal itself sent it.
 
 #### Scenario: Another site
 
@@ -228,7 +238,7 @@ The system SHALL keep the session out of reach of scripts, SHALL NOT let the bro
 #### Scenario: Script in the portal
 
 - **WHEN** a script reads everything that the browser keeps for the portal
-- **THEN** it finds neither the API token nor the session
+- **THEN** it finds neither the password nor the session
 
 #### Scenario: Stolen database
 
@@ -237,14 +247,38 @@ The system SHALL keep the session out of reach of scripts, SHALL NOT let the bro
 
 ### Requirement: Only people start sessions
 
-The system SHALL start a session only for the token of a configured user, and SHALL NOT say why it refused another one.
+The system SHALL start a session only for the name and password of a configured user, SHALL NOT say why it refused another attempt, and SHALL take as long to refuse an unknown name as a wrong password.
+
+#### Scenario: Wrong password or unknown name
+
+- **WHEN** somebody signs in with a wrong password, or with a name that no user has
+- **THEN** no session starts, the answer is the same for both, and neither it nor the log holds the password
+
+#### Scenario: User without a password
+
+- **WHEN** somebody signs in with the name of a user who has only an API token
+- **THEN** it is refused like a wrong password
 
 #### Scenario: Unknown token
 
-- **WHEN** somebody signs in with an unknown token
+- **WHEN** somebody signs in with an API token in place of a password, known or unknown
 - **THEN** no session starts, and neither the answer nor the log holds the token
 
 #### Scenario: Process signs in
 
 - **WHEN** a session is requested with the proof of identity of a process
 - **THEN** it is refused
+
+### Requirement: Passwords cannot be guessed quickly
+
+The system SHALL refuse further attempts to sign in under a name for a short time after several wrong passwords in a row, whether a user has that name or not, and SHALL NOT end existing sessions or refuse API tokens because of it.
+
+#### Scenario: Right password during the pause
+
+- **WHEN** somebody enters the right password right after several wrong ones
+- **THEN** it is not checked, and they are told to try again later
+
+#### Scenario: Other users
+
+- **WHEN** attempts under one name are being refused
+- **THEN** another user can still sign in
