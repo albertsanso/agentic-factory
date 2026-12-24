@@ -20,7 +20,10 @@ import dev.asf.changedelivery.core.domain.port.SourceHost.Commit;
 import dev.asf.changedelivery.core.domain.port.SourceHost.PullRequestState;
 import dev.asf.changedelivery.core.domain.port.SourceHost.Review;
 import dev.asf.changedelivery.core.domain.port.SourceHost.ReviewComment;
+import dev.asf.changedelivery.core.domain.port.Workspace.Conflict;
 import dev.asf.changedelivery.core.domain.port.Workspace.ImportedChange;
+import dev.asf.changedelivery.core.domain.port.Workspace.RedoneMerge;
+import dev.asf.changedelivery.core.domain.port.Workspace.ResolvedFile;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.platform.kernel.WorkflowRef;
@@ -179,9 +182,89 @@ class CheckPullRequestTest {
 
     @Test
     void aMergeOfTheBaseBranchIsNoChangeByPeople() {
+        workspace.redone.put("c-base", CLEAN);
+
         assertEquals(false, committedAfterMergeOf("c-base", Set.of(), FACTORY, BASE_MERGED));
         // Also if feedback has made its author known.
         assertEquals(false, committedAfterMergeOf("c-factory", Set.of("alice"), BASE_MERGED, FACTORY));
+        assertEquals("c-base: c-factory base-1 merge-base-1", workspace.redoneMerges.getFirst());
+    }
+
+    @Test
+    void aConflictThatAPersonResolvedAndThatKeepsTheChangeIsNoChangeByPeople() {
+        workspace.redone.put("c-base", resolved("of the base", "of the factory"));
+
+        assertEquals(false, committedAfterMergeOf("c-base", Set.of(), FACTORY, BASE_MERGED));
+    }
+
+    @Test
+    void aConflictThatAPersonResolvedByRewritingTheChangeIsAChangeByPeople() {
+        workspace.redone.put("c-base", resolved("of a person"));
+
+        assertEquals(true, committedAfterMergeOf("c-base", Set.of(), FACTORY, BASE_MERGED));
+    }
+
+    @Test
+    void anEditInAMergeWithoutAConflictIsAChangeByPeople() {
+        workspace.redone.put("c-base", new RedoneMerge(false, List.of()));
+
+        assertEquals(true, committedAfterMergeOf("c-base", Set.of(), FACTORY, BASE_MERGED));
+    }
+
+    @Test
+    void everyMergeOfAPersonIsCompared() {
+        workspace.redone.put("c-base", CLEAN);
+        workspace.redone.put("c-again", new RedoneMerge(false, List.of()));
+        var again = new Commit("c-again", "bob", "Bob", "bob", "Bob", List.of("c-base", "base-2"));
+
+        assertEquals(true, committedAfterMergeOf("c-again", Set.of(), FACTORY, BASE_MERGED, again));
+        assertEquals(2, workspace.redoneMerges.size());
+    }
+
+    @Test
+    void theOrderOfTheParentsDoesNotMatter() {
+        workspace.redone.put("c-base", CLEAN);
+        var turned = new Commit("c-base", "alice", "Alice", "alice", "Alice", List.of("base-1", "c-factory"));
+
+        assertEquals(false, committedAfterMergeOf("c-base", Set.of(), FACTORY, turned));
+        assertEquals("c-base: c-factory base-1 merge-base-1", workspace.redoneMerges.getFirst());
+    }
+
+    @Test
+    void aMergeOfTheFactoryIsNotCompared() {
+        var ofFactory = new Commit("c-factory", null, "asf[bot]", null, "asf[bot]", List.of("c-0", "base-1"));
+
+        assertEquals(false, committedAfterMergeOf("c-factory", Set.of(), ofFactory));
+        assertTrue(workspace.redoneMerges.isEmpty());
+    }
+
+    @Test
+    void aCommitOfAPersonDecidesWithoutAComparison() {
+        assertEquals(true, committedAfterMergeOf("c-base", Set.of(), FACTORY, PERSON, BASE_MERGED));
+        assertTrue(workspace.redoneMerges.isEmpty());
+    }
+
+    @Test
+    void aMergeIsRecordedAndItStaysUnknownWhoCommittedIfAMergeCommitCannotBeCompared() {
+        // The workspace fails.
+        assertNull(committedAfterMergeOf("c-base", Set.of(), FACTORY, BASE_MERGED));
+        assertEquals(1, workspace.redoneMerges.size());
+        assertInstanceOf(PullRequestMergedEvent.class, changeSets.published.getFirst());
+
+        // The platform does not tell where the two parted.
+        workspace.redone.put("c-base", CLEAN);
+        host.mergeBaseUnavailable = new IllegalStateException("GitHub did not answer");
+        assertNull(committedAfterMergeOf("c-base", Set.of(), FACTORY, BASE_MERGED));
+        host.mergeBaseUnavailable = null;
+
+        // It merges no base branch: both parents or none are of the pull request, or there are three.
+        for (var parents : List.of(
+                List.of("c-factory", "c-other"), List.of("base-1", "base-2"), List.of("c-factory", "base-1", "base-2"))) {
+            var strange = new Commit("c-base", "alice", "Alice", "alice", "Alice", parents);
+            var other = new Commit("c-other", "bob", "Bob", "bob", "Bob", List.of("c-factory", "base-1"));
+            workspace.redone.put("c-other", CLEAN);
+            assertNull(committedAfterMergeOf("c-base", Set.of(), FACTORY, other, strange), parents.toString());
+        }
     }
 
     @Test
@@ -199,7 +282,14 @@ class CheckPullRequestTest {
 
     private static final Commit FACTORY = new Commit("c-factory", null, "asf[bot]", null, "asf[bot]");
     private static final Commit PERSON = new Commit("c-person", "alice", "Alice", "alice", "Alice");
-    private static final Commit BASE_MERGED = new Commit("c-base", "alice", "Alice", "web-flow", "GitHub", 2);
+    private static final Commit BASE_MERGED = new Commit("c-base", "alice", "Alice", "web-flow", "GitHub", List.of("c-factory", "base-1"));
+    private static final RedoneMerge CLEAN = new RedoneMerge(true, List.of());
+
+    /** A merge with one conflict, which a person resolved with these lines. */
+    private static RedoneMerge resolved(String... lines) {
+        var conflict = new Conflict(List.of("of the factory"), List.of("before"), List.of("of the base"));
+        return new RedoneMerge(true, List.of(new ResolvedFile("src/A.java", List.of(conflict), List.of(lines))));
+    }
 
     private Boolean committedAfterMergeOf(String head, Set<String> authors, Commit... commits) {
         var known = new Follow(

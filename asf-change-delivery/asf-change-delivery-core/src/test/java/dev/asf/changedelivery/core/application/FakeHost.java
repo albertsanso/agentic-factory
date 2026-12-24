@@ -33,6 +33,8 @@ final class FakeHost implements SourceHost {
     RuntimeException unavailable;
     /** Fails only the reading of the commits. */
     RuntimeException commitsUnavailable;
+    /** Fails only the question where two commits parted. */
+    RuntimeException mergeBaseUnavailable;
 
     @Override
     public Credential credential(String repository) {
@@ -131,6 +133,9 @@ final class FakeHost implements SourceHost {
 
     @Override
     public String mergeBase(Credential credential, String repository, String base, String head) {
+        if (mergeBaseUnavailable != null) {
+            throw mergeBaseUnavailable;
+        }
         return mergeBase;
     }
 

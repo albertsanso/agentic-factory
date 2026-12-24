@@ -2,7 +2,7 @@ package dev.asf.changedelivery.api;
 
 /**
  * How the pull request of a work item ended. {@code returnedByReview} says whether a review of a person sent the work
- * back. {@code peopleCommitted} says whether a merged branch holds commits of people, other than merges of the base
+ * back. {@code peopleCommitted} says whether a merged branch was changed by people, other than by merges of the base
  * branch, and is null if that is not known or it was not merged. {@code url} is null without a pull request.
  */
 public record PullRequestOutcome(Ending ending, boolean returnedByReview, Boolean peopleCommitted, String url) {

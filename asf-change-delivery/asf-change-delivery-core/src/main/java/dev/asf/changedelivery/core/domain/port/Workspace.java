@@ -61,6 +61,37 @@ public interface Workspace {
             String message,
             Instant date);
 
+    /**
+     * Merges {@code branchParent} and {@code baseParent}, the parents of the commit {@code merge}, again as Git does
+     * it by itself, and compares that with {@code merge}. {@code mergeBase} is the commit that the two have in
+     * common. Changes nothing on the platform. Throws if that cannot be done.
+     */
+    RedoneMerge redoMerge(
+            Credential credential,
+            String repository,
+            String branchParent,
+            String baseParent,
+            String mergeBase,
+            String merge);
+
+    /**
+     * How a merge commit differs from the merge that Git makes. {@code restAsMerged} says whether everything but
+     * the files in {@code resolved} is as Git merges it, where a file that conflicts as a whole, as one that is
+     * removed on one side, must be as in the branch. {@code resolved} are the files with conflicts between lines.
+     */
+    record RedoneMerge(boolean restAsMerged, List<ResolvedFile> resolved) {}
+
+    /** {@code merged} are the parts of the file as Git merges it, {@code lines} the lines that the commit has. */
+    record ResolvedFile(String path, List<Part> merged, List<String> lines) {}
+
+    sealed interface Part {}
+
+    /** Lines that merge by themselves. */
+    record Agreed(List<String> lines) implements Part {}
+
+    /** Lines that both sides changed: those of the branch, of the common ancestor and of the base branch. */
+    record Conflict(List<String> branch, List<String> ancestor, List<String> base) implements Part {}
+
     /** The change that a round starts from. {@code threeWay}, with the files in {@code conflictFiles}, if it conflicts
      * with {@code baseCommit}.
      */

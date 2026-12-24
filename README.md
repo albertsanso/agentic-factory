@@ -15,7 +15,7 @@ The factory never changes your repository: it works on a clone. Only for a repos
 ## Requirements
 
 - JDK 25, with `JAVA_HOME` pointing to it
-- Git
+- Git, 2.40 or later for the control plane if it follows [pull requests](#pull-requests)
 - OpenSSL, to create the [keys and API tokens](#keys-and-users)
 - `commons-core` and the in-memory buses from [albertsanso/commons](https://github.com/albertsanso/commons) in the local Maven repository: clone it and run `mvn install`, because they are not on Maven Central
 - Docker or Podman, for PostgreSQL and the sandboxes
@@ -1629,7 +1629,7 @@ compares the last `days` (7, 14, 30 or 90; 30 if you name none) with the same ti
 ```
 
 - **Lead time** is the median time from the intent to the merge of the pull request, or to the end of the work in a repository without pull requests. It includes the time that work waited for people.
-- **Acceptance** is the share of the pull requests that people merged or closed in this time that were accepted without changes: merged, and nobody asked for changes at a gate about the change, asked for them in a review that returned the work, or committed to the branch. Failed checks, conflicts, merges of the base branch and a specification that its requester returned do not count against it. `unknown` merged pull requests are left out, as it is not known whether people committed to them: they are from before the factory recorded that, or GitHub did not answer after the merge.
+- **Acceptance** is the share of the pull requests that people merged or closed in this time that were accepted without changes: merged, and nobody asked for changes at a gate about the change, asked for them in a review that returned the work, or committed to the branch. Failed checks, conflicts and a specification that its requester returned do not count against it. Neither does a merge commit that only brings in the base branch, also if a person resolved a conflict in it and kept the lines of the factory as they were. A merge commit in which a person rewrote, dropped or added anything counts as a commit, also if the conflict left them no other way than to combine both edits in one line. `unknown` merged pull requests are left out, as it is not known whether people committed to them: they are from before the factory recorded that, GitHub did not answer after the merge, or a merge commit could not be compared.
 - **Cost** is the average cost of the work items whose pull request was merged, over all their runs. `cameToNothing` is the work that was cancelled, also by closing its pull request. With `complete` false, a model call had no known price, and the amount is a lower bound.
 
 Each figure says how many work items it counts. Without any, its value is null, never zero. `verdict` is `BETTER`, `WORSE` or `EQUAL`, or null for a `reason`: `NO_DATA`, `NO_PREVIOUS_DATA` or `LOWER_BOUND`. Reviews of pull requests that people wrote are not counted. The figures reach back as far as the [audit journal](#audit-trail).

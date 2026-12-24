@@ -23,6 +23,7 @@ Phases are those of the [technical overview](../docs/requirements/initial/techni
 | [add-agent-console](changes/add-agent-console/proposal.md) | 0 | `release-agents-gradually` |
 | [detect-duplicate-intents](changes/detect-duplicate-intents/proposal.md) | 0 | nothing |
 | [edit-workflow-definitions](changes/edit-workflow-definitions/proposal.md) | 0 | nothing |
+| [notice-changes-in-merge-commits](changes/notice-changes-in-merge-commits/proposal.md) | 0 | nothing |
 | [run-maintenance-campaigns](changes/run-maintenance-campaigns/proposal.md) | 0 | nothing |
 | [sign-in-with-password](changes/sign-in-with-password/proposal.md) | 0 | nothing |
 | [sign-off-releases](changes/sign-off-releases/proposal.md) | 0 | nothing |

@@ -335,6 +335,34 @@ class PullRequestIT {
         });
     }
 
+    @Test
+    void aConflictThatAPersonResolvesCountsOnlyIfTheyAlterTheChange() throws Exception {
+        var note = "src/main/Note.java";
+        // One after the other: both change the same line.
+        var kept = inReview("Pull request intent: add a note, kept in a conflict");
+        var ofFactory = git(factory.github().repository(PLATFORM_REPOSITORY), "show", "asf/" + kept + ":" + note);
+        factory.github().resolveConflict(
+                PLATFORM_REPOSITORY, "asf/" + kept, "main", note, "class Note { /* first move */ }\n", ofFactory,
+                "committer-gh");
+        factory.github().merge(PLATFORM_REPOSITORY, number(kept));
+        awaitStatus(kept, "DONE", 90);
+
+        var altered = inReview("Pull request intent: add a note, rewritten in a conflict");
+        factory.github().resolveConflict(
+                PLATFORM_REPOSITORY, "asf/" + altered, "main", note, "class Note { /* second move */ }\n",
+                "class Note { /* by a person */ }\n", "committer-gh");
+        factory.github().merge(PLATFORM_REPOSITORY, number(altered));
+        awaitStatus(altered, "DONE", 90);
+
+        await().atMost(Duration.ofSeconds(30)).untilAsserted(() -> {
+            assertThat(acceptance(kept)).isEqualTo("true []");
+            assertThat(acceptance(altered)).isEqualTo("false [\"COMMITS\"]");
+        });
+        // The factory saw no conflict of its own to resolve.
+        assertThat(pullRequest(kept).path("feedback")).isEmpty();
+        assertThat(pullRequest(altered).path("feedback")).isEmpty();
+    }
+
     /** Whether it was accepted without changes, and why not; null if it is not counted. */
     private static String acceptance(String item) {
         return http.get().uri("/delivery-figures/work-items?figure=acceptance&days=7").retrieve().body(JsonNode.class)
