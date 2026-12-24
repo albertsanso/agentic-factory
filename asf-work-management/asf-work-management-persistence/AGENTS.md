@@ -18,6 +18,7 @@ JPA implementation of `WorkItemRepository`.
 
 - Owns the `work_management` schema. Add a new `V<n>__*.sql`; never edit an applied migration.
 - Do not read tables of other schemas. Events go to the outbox in the same transaction.
+- Whatever reads one object from several tables with plain JDBC does so with `Isolation.REPEATABLE_READ`: readers take no lock, and would otherwise see half of what others store meanwhile.
 - An event the translation does not know fails the write: add a case when an aggregate records a new one.
 
 ## Dependencies

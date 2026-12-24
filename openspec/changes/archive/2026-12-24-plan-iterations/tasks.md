@@ -71,7 +71,7 @@ Read the `java-ddd-toolkit` skill and the `AGENTS.md` of each module before chan
 - [x] 9.1 Extend `UpgradeIT`: a project from before has continuous flow, its work in flight finishes with unchanged steps, and it can start an iteration afterwards. Extend `RecoveryIT`: kill the control plane while an iteration starts, and verify that every slice has one work item.
 - [x] 9.2 Describe iterations in the README: settings, roles, urgent work, workers, upgrading and going back. Update the root `AGENTS.md`, *First slice* in `docs/requirements/project-structure-and-modules.md`, and in `docs/requirements/portal-screens.md` that *Verified* and deployments wait for `sign-off-releases`. Verify that `ReadmeChecksTest` passes.
 - [x] 9.3 Run `scripts/verify.sh all RecoveryIT UpgradeIT` and `openspec validate --all --strict`, and verify that both pass.
-- [ ] 9.4 **(owner)** Plan and run one short iteration for a real project with real Claude, which is billed. Verify that the proposed splits are sensible, and set the amounts per work item from its report.
+- [x] 9.4 **(owner)** Plan and run one short iteration for a real project with real Claude, which is billed. Verify that the proposed splits are sensible, and set the amounts per work item from its report.
 
 ## Workflow follow-up
 

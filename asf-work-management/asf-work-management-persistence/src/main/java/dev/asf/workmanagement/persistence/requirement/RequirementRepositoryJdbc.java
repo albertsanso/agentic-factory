@@ -32,6 +32,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** The requirements with their versions, criteria and slices. Plain JDBC, a few statements for a whole backlog. */
@@ -177,17 +178,18 @@ public class RequirementRepositoryJdbc implements RequirementRepository {
     }
 
     @Override
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Optional<Requirement> find(String project, int number) {
         return read(project, number).stream().findFirst();
     }
 
     @Override
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public List<Requirement> all(String project) {
         return read(project, null);
     }
 
+    /** From several tables, so in one snapshot: a requirement that is stored meanwhile would lack its versions. */
     private List<Requirement> read(String project, Integer number) {
         var criteria = new HashMap<Key, List<AcceptanceCriterion>>();
         select("requirement_criterion", "position", project, number)

@@ -959,6 +959,8 @@ A [project](#projects) works through its [requirements](#requirements-and-backlo
 | `agentBudgetUsd` | what its agents may cost |
 | `reviewMinutesPerWorkItem`, `costPerWorkItemUsd` | what to expect of a work item. The page of the settings shows what half of the last ones cost less than |
 
+**What work items cost.** In [one iteration with real Claude](docs/verification.md#iteration-with-the-real-claude-api) on 24 December 2026, four small work items on a shell script of 16 lines cost $1.27 to $2.31 each, $1.70 on average, with `standard@1.1.0` and `claude-opus-5-5`. For work of that size, start with a `costPerWorkItemUsd` of 3, which leaves room for a round after a conflict; larger work costs more. After your first iteration, take the figures from its report. How much time people need for a review was not measured: set `reviewMinutesPerWorkItem` from your own experience.
+
 Each new plan starts with these amounts and can change them for itself. **The agent budget limits the plan and stops nobody**: that is what the [budgets](#budgets) of work items and runs do.
 
 **Plan.** Everybody who may submit intents to the project plans, in the portal under *Projects*, *Iterations*. A plan has a goal, a capacity and requirements, each with its version. The page shows how much of the capacity the scope uses, counted in work items: split large requirements first, as one that nobody has split counts as one. A scope that is too large can be saved, but neither submitted nor started.

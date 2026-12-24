@@ -50,6 +50,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -281,6 +282,34 @@ class PlanningSliceTest {
         var elsewhere = post(requester, "/projects/other/requirements", Map.of("level", "epic", "title", "Epic"));
         assertThat(elsewhere.status()).as(elsewhere.body()).isEqualTo(201);
         assertThat(JSON.readTree(elsewhere.body()).path("summary").path("number").asInt()).isEqualTo(1);
+    }
+
+    /** What is read comes from several tables, and others store a requirement in all of them meanwhile. */
+    @Test
+    void whoReadsWhileOthersWriteSeesOnlyWholeRequirements() throws Exception {
+        write(story("Alone", "AC-1"));
+        try (var threads = Executors.newFixedThreadPool(8)) {
+            var writers = new ArrayList<Future<?>>();
+            for (int i = 0; i < 4; i++) {
+                writers.add(threads.submit(() -> {
+                    for (int n = 0; n < 40; n++) {
+                        write(story("Together", "AC-1"));
+                    }
+                }));
+            }
+            var readers = new ArrayList<Future<?>>();
+            for (int i = 0; i < 4; i++) {
+                readers.add(threads.submit(() -> {
+                    while (!writers.stream().allMatch(Future::isDone)) {
+                        var read = get(requester, shop + "/requirements");
+                        assertThat(read.status()).as(read.body()).isEqualTo(200);
+                    }
+                }));
+            }
+            for (var one : Stream.concat(writers.stream(), readers.stream()).toList()) {
+                one.get();
+            }
+        }
     }
 
     @Test

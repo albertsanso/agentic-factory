@@ -31,6 +31,7 @@ import java.util.stream.Collectors;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -212,13 +213,13 @@ public class IterationRepositoryJdbc implements IterationRepository {
     }
 
     @Override
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public List<ScopeChange> changes(String project, int iteration) {
         return readChanges("where c.project = ? and c.iteration = ? order by c.id", project, iteration);
     }
 
     @Override
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public List<ScopeChange> submittedChanges() {
         return readChanges("""
                 join work_management.iteration i on i.project = c.project and i.number = c.iteration
@@ -366,37 +367,37 @@ public class IterationRepositoryJdbc implements IterationRepository {
     }
 
     @Override
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Optional<Iteration> findIteration(String project, int number) {
         return read("where project = ? and number = ?", project, number).stream().findFirst();
     }
 
     @Override
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public List<Iteration> iterations(String project) {
         return read("where project = ? order by number desc", project);
     }
 
     @Override
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Optional<Iteration> planned(String project) {
         return read("where project = ? and status in ('PLANNED', 'SUBMITTED')", project).stream().findFirst();
     }
 
     @Override
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Optional<Iteration> running(String project) {
         return read("where project = ? and status in ('ACTIVE', 'IN_REVIEW')", project).stream().findFirst();
     }
 
     @Override
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public List<Iteration> submitted() {
         return read("where status = 'SUBMITTED' order by submitted_at");
     }
 
     @Override
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public List<Iteration> overdue(Instant now) {
         return read("where status = 'ACTIVE' and ends_at <= ? order by ends_at", at(now));
     }

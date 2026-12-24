@@ -125,6 +125,28 @@ The costs differ as expected: the proxy takes the highest rates, the factory the
 }
 ```
 
+## Iteration with the real Claude API
+
+One [iteration](../README.md#iterations) from the proposal to its closing, on 24 December 2026, at the commit `9e6b578`, with `claude-opus-5-5`, `standard@1.1.0` and the real scanners. The project was a clone of [demo-app-1-repository](https://github.com/albertsanso/demo-app-1-repository): a shell script of 16 lines that averages numbers, with its tests. `FakeGitHub` stood in for GitHub, so nothing reached the repository. A proxy limited the cost to $10. An agent, Claude, decided at every gate in place of people, on behalf of the project owner. It is one observation of a very small project.
+
+**The proposal.** Of four requirements, the Iteration Planner took the three that serve the goal and left out a calendar script, which had been added to test that. It split one requirement in two, the check of the input before decimals, in the right order, covered every criterion, and cost $0.05. A second proposal for the same requirements took and split them the same way.
+
+| Work item | Rounds after defects | Rounds after conflicts | Cost | At the end |
+| --- | --- | --- | --- | --- |
+| Read a file without running its name | 1 | 1 | $2.31 | Merged |
+| Reject input that is not a number | 1 | 0 | $1.27 | Merged |
+| Accept decimal numbers | 0 | 1, not finished | $1.89 | Stopped by the limit, carried over |
+| Add `--help` | 0 | 1 | $1.34 | Waited for approval, carried over |
+
+The report said $6.81 for the work items, against an estimate of $8. The proxy, which counts at higher prices, stopped the last one at $9.26.
+
+**What it showed**
+
+- **Specifications and tests were thorough.** The Tester found two real defects that the Coder then fixed: a file named `-` was read from standard input, and some locales accept digits other than 0 to 9.
+- **Requirements that change the same files conflict.** All four work items added tests to one file, so all that were merged after the first needed another round. The Planner can only order the work items of one requirement. Let requirements that change the same code depend on each other with `dependsOn`.
+- **A defect of the report:** each wait for a decision was rounded down to whole minutes before they were added up, so nine waits of 2.7 minutes in all counted as 0. It is fixed.
+- **Not shown:** how long people need for a review, and how the Planner splits larger work.
+
 ## Recovery test with many intents
 
 `RecoveryIT` delivers intents to a factory with two agent workers while it kills processes and freezes workers at random, and then checks the five invariants of [its design](../openspec/changes/archive/2026-12-13-verify-on-real-environments/design.md). The model is fake.
