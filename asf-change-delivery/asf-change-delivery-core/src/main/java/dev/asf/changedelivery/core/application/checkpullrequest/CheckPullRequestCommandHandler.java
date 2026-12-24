@@ -3,6 +3,7 @@ package dev.asf.changedelivery.core.application.checkpullrequest;
 import dev.asf.agentexecution.api.CodeChange;
 import dev.asf.agentexecution.api.RunApi;
 import dev.asf.changedelivery.core.domain.model.FeedbackKind;
+import dev.asf.changedelivery.core.ConflictResolution;
 import dev.asf.changedelivery.core.DeliveryTarget;
 import dev.asf.changedelivery.core.FeedbackText;
 import dev.asf.changedelivery.core.domain.model.ChangeSet;
@@ -27,6 +28,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.albertsanso.commons.command.DomainCommandHandler;
 import org.albertsanso.commons.command.DomainCommandResponse;
 
@@ -34,7 +36,7 @@ import org.albertsanso.commons.command.DomainCommandResponse;
  * Looks at one pull request, under the lock of its work item, in this order: merged, closed, then, if the work
  * item waits in review, the feedback that was not returned yet. A merge and a closing are recorded in any status;
  * feedback only for a pull request that is {@code OPEN}. Nothing the platform does or fails to do changes a work
- * item: an unavailable platform skips the check. After a merge it also records whether people committed to the branch.
+ * item: an unavailable platform skips the check. After a merge it also records whether people changed the branch.
  */
 public class CheckPullRequestCommandHandler extends DomainCommandHandler<CheckPullRequestCommand> {
 
@@ -104,8 +106,7 @@ public class CheckPullRequestCommandHandler extends DomainCommandHandler<CheckPu
             changeSets.update(id, current -> current.merged(pullRequest.mergeCommit(), pullRequest.mergedBy(), now));
             // Only once the merge is recorded, as this may fail: then it stays unknown, and is not tried again.
             var commits = host.commits(credential, repository, changeSet.number());
-            var committed = commits.stream()
-                    .anyMatch(commit -> !commit.merge() && !changeSet.follow().factoryCommits().contains(commit.sha()));
+            var committed = changedByPeople(credential, repository, commits, changeSet.follow().factoryCommits());
             changeSets.update(id, current -> current.mergedWith(committed));
             return;
         }
@@ -120,6 +121,34 @@ public class CheckPullRequestCommandHandler extends DomainCommandHandler<CheckPu
             return;
         }
         collect(id, changeSet, target, credential, pullRequest);
+    }
+
+    /** Whether people committed, or altered the change in a merge commit. Throws if a merge cannot be compared. */
+    private boolean changedByPeople(
+            Credential credential, String repository, List<Commit> commits, Set<String> factoryCommits) {
+        var ofPeople = commits.stream()
+                .filter(commit -> !factoryCommits.contains(commit.sha()))
+                .toList();
+        if (ofPeople.stream().anyMatch(commit -> !commit.merge())) {
+            return true;
+        }
+        var branch = commits.stream().map(Commit::sha).collect(Collectors.toSet());
+        return ofPeople.stream().anyMatch(merge -> !keepsTheChange(credential, repository, merge, branch));
+    }
+
+    /** Whether {@code merge} only brings the base branch into the branch, whose commits are {@code branch}. */
+    private boolean keepsTheChange(Credential credential, String repository, Commit merge, Set<String> branch) {
+        var parents = merge.parents();
+        // The commits of a pull request are those that its base branch does not have.
+        if (parents.size() != 2 || branch.contains(parents.get(0)) == branch.contains(parents.get(1))) {
+            throw new IllegalStateException(
+                    "The merge commit " + merge.sha() + " does not merge the base branch into the branch");
+        }
+        var ours = parents.get(branch.contains(parents.get(0)) ? 0 : 1);
+        var theirs = parents.get(branch.contains(parents.get(0)) ? 1 : 0);
+        var mergeBase = host.mergeBase(credential, repository, theirs, ours);
+        return ConflictResolution.keepsTheChange(
+                workspace.redoMerge(credential, repository, ours, theirs, mergeBase, merge.sha()));
     }
 
     private void collect(

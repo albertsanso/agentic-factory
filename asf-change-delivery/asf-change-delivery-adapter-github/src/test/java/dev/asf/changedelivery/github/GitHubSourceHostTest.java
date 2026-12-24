@@ -413,8 +413,8 @@ class GitHubSourceHostTest {
 
         assertEquals(
                 List.of(
-                        new SourceHost.Commit("c1", "alice", "Alice", "web-flow", "GitHub", 2),
-                        new SourceHost.Commit("c2", null, "Carol Unlinked", null, "Carol Unlinked", 1)),
+                        new SourceHost.Commit("c1", "alice", "Alice", "web-flow", "GitHub", List.of("p1", "p2")),
+                        new SourceHost.Commit("c2", null, "Carol Unlinked", null, "Carol Unlinked", List.of("c1"))),
                 commits);
         assertEquals(PULL + "/commits?per_page=100&page=1", calls.getFirst().path());
     }

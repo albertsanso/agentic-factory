@@ -221,7 +221,7 @@ public class ChangeSet extends Entity {
         return true;
     }
 
-    /** What the commits of the merged branch show: whether people wrote any but merges of the base branch. */
+    /** What the commits of the merged branch show: whether people changed anything but bring in the base branch. */
     public void mergedWith(boolean commitsOfPeople) {
         if (status == ChangeSetStatus.MERGED) {
             follow = follow.withPeopleCommitted(commitsOfPeople);
