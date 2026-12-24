@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Plan",
+  "description": "How an agent split an approved specification into tasks, which other agents carry out, at the same time where they do not depend on each other. The rules that this schema does not express, such as the number of tasks, unique IDs, no circles and every acceptance criterion served, are checked when the run ends.",
+  "type": "object",
+  "properties": {
+    "summary": {
+      "type": "string",
+      "description": "How the work is split and why, in a few sentences."
+    },
+    "tasks": {
+      "type": "array",
+      "description": "The tasks, at least 1 and at most 12, those that others depend on first. One task is a good plan for small work.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "A short ID that is unique in the plan, such as T1: letters, digits, - and _."
+          },
+          "title": {
+            "type": "string",
+            "description": "What the task does, in one line. The agents of the other tasks see it."
+          },
+          "description": {
+            "type": "string",
+            "description": "All that the agent of this task needs to know beyond the specification, in Markdown."
+          },
+          "dependsOn": {
+            "type": "array",
+            "description": "The IDs of the tasks whose changes this one needs before it can start.",
+            "items": { "type": "string" }
+          },
+          "criteria": {
+            "type": "array",
+            "description": "The IDs of the acceptance criteria that this task serves. Every criterion needs at least one task.",
+            "items": { "type": "string" }
+          },
+          "areas": {
+            "type": "array",
+            "description": "The paths that the task is expected to touch.",
+            "items": { "type": "string" }
+          }
+        },
+        "required": ["id", "title", "description", "dependsOn", "criteria", "areas"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["summary", "tasks"],
+  "additionalProperties": false
+}

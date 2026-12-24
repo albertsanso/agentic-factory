@@ -40,6 +40,11 @@ public interface StageResults {
         throw new UnsupportedOperationException();
     }
 
+    /** The latest plan of the work item, or empty if no run wrote one. */
+    default Optional<Plan> plan(WorkItemId workItemId) {
+        throw new UnsupportedOperationException();
+    }
+
     /**
      * {@code changes} are those after the last finished stage that had any. {@code reports} holds the latest
      * report of each stage, in the order in which these were written. {@code claim} is the highest that any

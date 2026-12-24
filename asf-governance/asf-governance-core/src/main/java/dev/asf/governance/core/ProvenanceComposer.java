@@ -11,6 +11,7 @@ import dev.asf.governance.core.domain.port.AuditEntryRepository;
 import dev.asf.governance.core.domain.port.GateRepository;
 import dev.asf.governance.core.domain.port.RiskAssessmentRepository;
 import dev.asf.platform.kernel.WorkItemId;
+import dev.asf.workmanagement.api.TaskApi;
 import dev.asf.workmanagement.api.WorkItemApi;
 import dev.asf.workmanagement.api.WorkItemView;
 import java.util.ArrayList;
@@ -31,9 +32,12 @@ public class ProvenanceComposer {
     private static final String REVIEW_REQUESTED = "ReviewRequested";
     private static final String MODEL_USAGE_RECORDED = "ModelUsageRecorded";
     private static final String PULL_REQUEST_MERGED = "PullRequestMerged";
+    /** The type of the artifact that a plan is stored as. */
+    private static final String PLAN = "plan";
     private static final int MAX_ACTIONS = 1000;
 
     private final WorkItemApi workItems;
+    private final TaskApi tasks;
     private final RunHistory history;
     private final ChangeDeliveryApi delivery;
     private final RiskAssessmentRepository assessments;
@@ -42,12 +46,14 @@ public class ProvenanceComposer {
 
     public ProvenanceComposer(
             WorkItemApi workItems,
+            TaskApi tasks,
             RunHistory history,
             ChangeDeliveryApi delivery,
             RiskAssessmentRepository assessments,
             GateRepository gates,
             AuditEntryRepository journal) {
         this.workItems = workItems;
+        this.tasks = tasks;
         this.history = history;
         this.delivery = delivery;
         this.assessments = assessments;
@@ -131,7 +137,9 @@ public class ProvenanceComposer {
                                     artifact.sha256(),
                                     artifact.size(),
                                     artifact.createdAt()))
-                            .toList()));
+                            .toList(),
+                    run.task(),
+                    run.resolvesConflict()));
         }
 
         var assessment = assessments.latest(id);
@@ -155,11 +163,12 @@ public class ProvenanceComposer {
                 workItem.requester(),
                 workItem.status().name(),
                 runs,
+                plan(id, runs),
                 assessment
                         .map(a -> new Provenance.Risk(
                                 a.tier().level(),
                                 a.policyVersion() == null ? null : a.policyVersion().toString(),
-                                a.runId(),
+                                runs.stream().anyMatch(run -> run.runId().equals(a.runId())) ? a.runId() : null,
                                 a.assessedAt()))
                         .orElse(null),
                 new Provenance.Approval(approval(assessment.orElse(null), allGates)),
@@ -185,6 +194,25 @@ public class ProvenanceComposer {
                                         .orElse(null)))
                         .orElse(null),
                 missing);
+    }
+
+    /** Null if the work has no tasks. The run of the plan is the last one that wrote one: only that was carried out. */
+    private Provenance.Plan plan(WorkItemId id, List<Provenance.Run> runs) {
+        var planned = tasks.tasks(id);
+        if (planned.isEmpty()) {
+            return null;
+        }
+        var planner = runs.stream()
+                .filter(run -> run.artifacts().stream().anyMatch(artifact -> PLAN.equals(artifact.type())))
+                .reduce((_, later) -> later)
+                .map(Provenance.Run::runId)
+                .orElse(null);
+        return new Provenance.Plan(
+                planner,
+                planned.stream()
+                        .map(task -> new Provenance.Task(
+                                task.id(), task.title(), task.state().name(), task.runs()))
+                        .toList());
     }
 
     /** The hash of each model call, from the entries of {@code ModelUsageRecorded}; calls without one are left out. */

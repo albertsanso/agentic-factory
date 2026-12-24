@@ -39,7 +39,8 @@
       "costComplete": true,
       "models": [
         "claude-opus-5-5"
-      ]
+      ],
+      "task": null
     },
     {
       "runId": "00000000-0000-4000-8000-000000000002",
@@ -57,7 +58,8 @@
       "costComplete": false,
       "models": [
         "some-fallback-model"
-      ]
+      ],
+      "task": null
     }
   ]
 }

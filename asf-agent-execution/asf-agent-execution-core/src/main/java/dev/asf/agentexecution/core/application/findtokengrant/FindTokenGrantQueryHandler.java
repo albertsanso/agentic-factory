@@ -44,7 +44,7 @@ public class FindTokenGrantQueryHandler extends DomainQueryHandler<FindTokenGran
                 run.attempt(),
                 run.task().agentRole(),
                 run.task().repository(),
-                reports.changeRef(run.task().workItemId()).orElse(null),
+                reports.startRef(run.task()).orElse(null),
                 run.workspaceOpened(),
                 agent.tools(),
                 agent.callLimit(),

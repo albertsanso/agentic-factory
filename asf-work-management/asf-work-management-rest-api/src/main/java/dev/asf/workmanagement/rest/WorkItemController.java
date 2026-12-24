@@ -264,7 +264,7 @@ public class WorkItemController {
     }
 
     /** A stage of the workflow version of the work item; {@code approvers} is empty if it has no gate. */
-    public record StageResponse(String stage, String state, List<ApproverResponse> approvers) {
+    public record StageResponse(String stage, String state, List<ApproverResponse> approvers, boolean runsTasks) {
 
         static StageResponse of(StagePosition position) {
             return new StageResponse(
@@ -272,7 +272,8 @@ public class WorkItemController {
                     position.state().name(),
                     position.approvers().entrySet().stream()
                             .map(entry -> new ApproverResponse(entry.getKey(), entry.getValue().level()))
-                            .toList());
+                            .toList(),
+                    position.runsTasks());
         }
     }
 

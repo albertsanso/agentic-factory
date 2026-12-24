@@ -105,7 +105,7 @@ public class ClaimRunCommandHandler extends DomainCommandHandler<ClaimRunCommand
                 token,
                 run.task(),
                 agent.prompt(),
-                reports.history(run.task().workItemId()),
+                reports.history(run.task()),
                 lease,
                 new ReportShape(type.type(), type.version(), type.schema()));
     }

@@ -197,6 +197,84 @@ class RecoveryIT {
         }
     }
 
+    /** Killed once while two tasks run and once while Git merges the second one, the factory merges each task once. */
+    @Test
+    void killsWhileTasksRunAndWhileOneIsMergedStillMergeEveryTaskOnce() throws Exception {
+        var before = sandboxes(Factory.containerCli());
+        var bothRun = new CompletableFuture<Void>();
+        var goOn = new CompletableFuture<Void>();
+        var running = java.util.concurrent.ConcurrentHashMap.<String>newKeySet();
+
+        try (var claude = new FakeClaude();
+                var factory = new Factory(
+                                claude.url(), repositories, DemoRepository::createIn, "test-key",
+                                Map.of(Service.CONTROL_PLANE, Map.of(
+                                        "ASF_RUN_LEASE", "10s",
+                                        "ASF_MERGE_LEASE", "10s",
+                                        "ASF_WORKFLOWS_DIR", Factory.shippedWorkflows().toString(),
+                                        "ASF_WORKFLOW", "planned")))
+                        .workers(2)) {
+            claude.gate = request -> {
+                var task = request.path("messages").path(0).toString();
+                for (var id : List.of("T1", "T2")) {
+                    if (task.contains("Your task: " + id + ":") && request.path("messages").size() > 1) {
+                        running.add(id);
+                        if (running.size() == 2) {
+                            bothRun.complete(null);
+                        }
+                        return goOn;
+                    }
+                }
+                return CompletableFuture.completedFuture(null);
+            };
+            try {
+                factory.start();
+                var http = factory.api();
+                var id = submit(http, "Greet people in three parts");
+                await().atMost(Duration.ofSeconds(90)).until(() -> factory.approve(id));
+                bothRun.get(120, TimeUnit.SECONDS);
+
+                factory.kill(Service.CONTROL_PLANE);
+                goOn.complete(null);
+                factory.start(Service.CONTROL_PLANE);
+
+                // The first merge takes the change as it is. The second one needs Git, and so a sandbox.
+                var merge = await().atMost(Duration.ofSeconds(120)).pollInterval(Duration.ofMillis(20))
+                        .until(() -> query(factory, """
+                                select id::text from agent_execution.task_merge
+                                where status = 'PENDING' and attempt = 1
+                                and exists (select 1 from agent_execution.task_merge where status = 'MERGED')"""),
+                                found -> !found.isEmpty())
+                        .getFirst();
+                factory.kill(Service.CONTROL_PLANE);
+                assertThat(query(factory, "select status from agent_execution.task_merge where id = '" + merge + "'"))
+                        .as("the kill came too late to interrupt the merge")
+                        .containsExactly("PENDING");
+                factory.start(Service.CONTROL_PLANE);
+
+                var ended = approveAndAwaitEnd(factory, http, Map.of(id, ""));
+                assertThat(ended.get(id).path("status").asString()).isEqualTo("DONE");
+                assertThat(query(factory, "select task || ' ' || status from agent_execution.task_merge order by task"))
+                        .containsExactly("T1 MERGED", "T2 MERGED", "T3 MERGED");
+                assertThat(query(factory, "select attempt from agent_execution.task_merge where id = '" + merge + "'"))
+                        .containsExactly("2");
+                assertThat(query(factory, "select task from agent_execution.run where task is not null order by task"))
+                        .containsExactly("T1", "T2", "T3");
+                assertThat(query(factory, """
+                                select version::text from knowledge.artifact
+                                where stage = 'implement' and type = 'change-set' order by version"""))
+                        .containsExactly("1", "2", "3");
+                assertThat(http.get().uri("/work-items/{id}/changes", id).retrieve().body(String.class))
+                        .contains("+from T1", "+from T2", "+from T3");
+                // The sandbox of the merge that was interrupted too.
+                await().atMost(Duration.ofMinutes(3)).until(() -> newSandboxes(factory.cli(), before).isEmpty());
+            } finally {
+                goOn.complete(null);
+                removeNewSandboxes(factory, before);
+            }
+        }
+    }
+
     @Test
     void aGateIsDecidedAfterARestartOfTheControlPlaneAndTheWorkGoesOnOnce() throws Exception {
         var before = sandboxes(Factory.containerCli());

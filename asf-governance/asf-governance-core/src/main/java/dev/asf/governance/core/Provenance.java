@@ -10,7 +10,7 @@ import java.util.UUID;
 /**
  * Where the change of a work item came from: its intent and requester, the runs with their agent versions, models
  * and calls, the risk, the approvals, what people did, and the pull request with the merge. It holds no content of
- * conversations, tool calls, comments or findings. {@code missing} names each link that should exist and does not.
+ * conversations, tool calls, comments or findings. {@code plan} is null for work that was not split into tasks. {@code missing} names each link that should exist and does not.
  */
 public record Provenance(
         WorkItemId workItemId,
@@ -20,6 +20,7 @@ public record Provenance(
         String requester,
         String status,
         List<Run> runs,
+        Plan plan,
         Risk risk,
         Approval approval,
         List<Gate> gates,
@@ -34,6 +35,26 @@ public record Provenance(
         missing = List.copyOf(missing);
     }
 
+    /** {@code runId} is the run that wrote the plan. The tasks are in its order. */
+    public record Plan(RunId runId, List<Task> tasks) {
+
+        public Plan {
+            tasks = List.copyOf(tasks);
+        }
+    }
+
+    /** {@code runs} are those that worked on the task, oldest first; {@code runs} of the provenance tells what each did. */
+    public record Task(String id, String title, String state, List<RunId> runs) {
+
+        public Task {
+            runs = List.copyOf(runs);
+        }
+    }
+
+    /**
+     * {@code task} is the task of the plan that the run worked on, or null. With {@code resolvesConflict} it resolved the
+     * conflict of the changes of that task with those of others.
+     */
     public record Run(
             RunId runId,
             String stage,
@@ -44,7 +65,9 @@ public record Provenance(
             Instant requestedAt,
             List<ModelCall> modelCalls,
             List<ToolCall> toolCalls,
-            List<Artifact> artifacts) {
+            List<Artifact> artifacts,
+            String task,
+            boolean resolvesConflict) {
 
         public Run {
             modelCalls = List.copyOf(modelCalls);
@@ -79,7 +102,8 @@ public record Provenance(
 
     /**
      * The tier of the latest assessment, which can be null before the first one. {@code policyVersion} is null if it
-     * is not known, for one from before policies had versions.
+     * is not known, for one from before policies had versions. {@code runId} is null if the change is that of the tasks of
+     * a plan, which no single run made.
      */
     public record Risk(int tier, String policyVersion, RunId runId, Instant assessedAt) {}
 

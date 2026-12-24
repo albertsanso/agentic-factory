@@ -1,0 +1,55 @@
+# As simple 2.0.0, with a Planner between the approved specification and the code. It splits the work into tasks, which
+# several Coders carry out at the same time, and the factory merges what they did. From there on the change is one: it is
+# tested, checked, reviewed and approved as in simple. Nothing returns to the Planner once tasks have started.
+workflow: planned
+version: 1.0.0
+# What people read when they choose a version. It is not published, so it can change without a new version.
+description:
+  title: Planned
+  use: >-
+    For work that is too large for one agent. It is split into tasks that run at the same time, which costs more and
+    needs a higher budget. Otherwise as Simple.
+feedback-to: implement
+stages:
+  - id: specify
+    agent: analyst
+    gate:
+      return-to: specify
+      approvers:
+        # The person who submitted the intent, at every tier. Nobody else can decide it, and they decide nothing else.
+        requester: 0
+  - id: plan
+    agent: planner
+  - id: implement
+    agent: coder
+    # Runs the tasks of the plan, at most so many at the same time. Once all are merged, it is one Coder for the whole
+    # change: that is where defects, requested changes and feedback return to.
+    tasks:
+      max-parallel: 3
+  - id: test
+    agent: tester
+    rework:
+      stage: implement
+      max-rounds: 3
+    exit:
+      checks: [secrets, code, dependencies, tests]
+      fail-on: high
+  - id: review
+    agent: reviewer
+    rework:
+      stage: implement
+      max-rounds: 3
+    exit:
+      fail-on: high
+  - id: security
+    agent: security
+    rework:
+      stage: implement
+      max-rounds: 3
+    exit:
+      fail-on: high
+    gate:
+      return-to: implement
+      approvers:
+        code-owner: 2
+        security: 3

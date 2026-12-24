@@ -34,6 +34,7 @@ class CancelRunsCommandHandlerTest {
     private static final WorkItemId WORK_ITEM = new WorkItemId(new UUID(0, 9));
 
     private final Run queued = Run.createNew(new RunId(new UUID(0, 1)), task(), new AgentVersionNumber(1, 0, 0));
+    private final dev.asf.agentexecution.core.FakeMerges merges = new dev.asf.agentexecution.core.FakeMerges();
     private final Run running = Run.createExisting(
             new RunId(new UUID(0, 2)), task(), new AgentVersionNumber(1, 0, 0), RunStatus.RUNNING, 2, Instant.MAX, "hash", true, null);
     private final List<SandboxId> destroyed = new ArrayList<>();
@@ -60,10 +61,15 @@ class CancelRunsCommandHandlerTest {
     }
 
     private void handle() {
+        merges.insertIfAbsent(dev.asf.agentexecution.core.domain.model.TaskMerge.createNew(
+                new UUID(0, 7), WORK_ITEM, "implement", "T1", new RunId(new UUID(0, 8)), "demo", Instant.EPOCH));
         var response = new CancelRunsCommandHandler(
-                        new FakeRepository(), toolCalls, new SandboxCleaner(new FakeSandboxes()))
+                        new FakeRepository(), toolCalls, new SandboxCleaner(new FakeSandboxes()), merges)
                 .handle(new CancelRunsCommand(WORK_ITEM));
         assertEquals(true, response.isSuccess());
+        assertEquals(
+                dev.asf.agentexecution.core.domain.model.TaskMergeStatus.WITHDRAWN,
+                merges.stored.values().iterator().next().status());
     }
 
     private static RunTask task() {

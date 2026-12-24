@@ -3,6 +3,7 @@ package dev.asf.execution.core;
 import dev.asf.platform.kernel.Patch;
 import dev.asf.execution.core.SandboxFailure.Reason;
 import dev.asf.execution.core.domain.model.Changes;
+import dev.asf.execution.core.domain.model.Merge;
 import dev.asf.execution.core.domain.model.Purpose;
 import dev.asf.execution.core.domain.model.Scanner;
 import dev.asf.execution.core.domain.model.EgressRecord;
@@ -115,6 +116,84 @@ class SandboxServiceTest {
 
         // No exception: the conflict is left for the agent to resolve.
         sandboxes(containers).create(ID, "demo", new Changes("abc", Patch.of("diff".getBytes()), true));
+    }
+
+    private static final Merge MERGE = new Merge(Patch.of("ancestor".getBytes()), Patch.of("theirs".getBytes()));
+    private static final Changes OURS = new Changes("abc", Patch.of("ours".getBytes()));
+
+    /** The Git commands without "git -C <workspace>". */
+    private static List<String> gitCommands(Containers containers, Changes start, Merge merge) {
+        var commands = new java.util.ArrayList<String>();
+        containers.canStart = true;
+        containers.recorder = program ->
+                commands.add(String.join(" ", program.arguments().subList(3, program.arguments().size())));
+        if (containers.script == null) {
+            containers.script = _ -> new ProgramResult(0, "id\n", "", false, false);
+        }
+        sandboxes(containers).create(ID, "demo", start, Purpose.WORK, merge);
+        return commands;
+    }
+
+    @Test
+    void mergesWholeStatesAndLeavesTheHeadAtTheBaseCommit() {
+        var identity = "-c user.name=asf -c user.email=asf@localhost ";
+        var apply = "apply --index --whitespace=nowarn -";
+
+        assertEquals(
+                List.of(
+                        "update-index -q --refresh",
+                        "reset --hard -q abc", apply, "write-tree", identity + "commit-tree id -p abc -m state",
+                        "reset --hard -q abc", apply, "write-tree", identity + "commit-tree id -p id -m state",
+                        "reset --hard -q abc", apply, "write-tree", identity + "commit-tree id -p abc -m state",
+                        "reset --hard -q id",
+                        identity + "cherry-pick --no-commit id",
+                        "update-ref HEAD abc"),
+                gitCommands(new Containers(), OURS, MERGE));
+    }
+
+    @Test
+    void withoutAMergeTheGitCommandsAreTheOldOnes() {
+        assertEquals(
+                List.of("update-index -q --refresh", "apply --index --whitespace=nowarn -"),
+                gitCommands(new Containers(), OURS, null));
+        assertEquals(List.of("update-index -q --refresh"), gitCommands(new Containers(), null, null));
+    }
+
+    @Test
+    void namesTheFilesInConflictOnceEach() {
+        var containers = new Containers();
+        containers.onRun = () -> new ProgramResult(
+                0,
+                "100644 a 1\tz ü.txt\0" + "100644 b 2\tz ü.txt\0" + "100644 c 3\tz ü.txt\0" + "100644 d 2\ta\tb\0",
+                "", false, false);
+
+        assertEquals(List.of("a\tb", "z ü.txt"), service(containers).conflicts(ID));
+
+        containers.onRun = () -> new ProgramResult(0, "", "", false, false);
+        assertEquals(List.of(), service(containers).conflicts(ID));
+    }
+
+    @Test
+    void aPatchThatDoesNotFitIsRefusedAndNoConflict() {
+        var containers = new Containers();
+        containers.script = program -> program.arguments().contains("apply")
+                ? new ProgramResult(1, "", "error: patch failed", false, false)
+                : new ProgramResult(0, "id\n", "", false, false);
+
+        var failure = assertThrows(SandboxFailure.class, () -> gitCommands(containers, OURS, MERGE));
+
+        assertEquals(Reason.REJECTED, failure.reason());
+    }
+
+    @Test
+    void refusesAMergeWithoutAPlainStart() {
+        var containers = new Containers();
+        for (var start : java.util.Arrays.asList(null, new Changes("abc", OURS.patch(), true))) {
+            var failure = assertThrows(
+                    SandboxFailure.class,
+                    () -> sandboxes(containers).create(ID, "demo", start, Purpose.WORK, MERGE));
+            assertEquals(Reason.REJECTED, failure.reason());
+        }
     }
 
     @Test

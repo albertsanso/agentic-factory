@@ -9,6 +9,12 @@ import dev.asf.agentexecution.core.RunArtifacts;
 import dev.asf.agentexecution.core.SandboxCleaner;
 import dev.asf.agentexecution.core.Specifications;
 import dev.asf.agentexecution.core.StageReports;
+import dev.asf.agentexecution.core.TaskChanges;
+import dev.asf.agentexecution.core.application.findplan.FindPlanQueryHandler;
+import dev.asf.agentexecution.core.application.findstartingmerge.FindStartingMergeQueryHandler;
+import dev.asf.agentexecution.core.application.mergenexttask.MergeNextTaskCommandHandler;
+import dev.asf.agentexecution.core.application.requestmerge.RequestMergeCommandHandler;
+import dev.asf.agentexecution.core.domain.port.TaskMergeRepository;
 import dev.asf.agentexecution.core.application.admittoolcall.AdmitToolCallCommandHandler;
 import dev.asf.agentexecution.core.application.cancelruns.CancelRunsCommandHandler;
 import dev.asf.agentexecution.core.application.claimrun.ClaimRunCommandHandler;
@@ -218,7 +224,14 @@ import dev.asf.workmanagement.core.application.cancelworkitem.CancelWorkItemComm
 import dev.asf.workmanagement.core.application.closeworkitem.CloseWorkItemCommandHandler;
 import dev.asf.workmanagement.core.application.completeworkitem.CompleteWorkItemCommandHandler;
 import dev.asf.workmanagement.core.application.countworkitems.CountWorkItemsQueryHandler;
+import dev.asf.workmanagement.api.TaskApi;
+import dev.asf.workmanagement.core.TaskPlans;
 import dev.asf.workmanagement.core.application.enterstage.EnterStageCommandHandler;
+import dev.asf.workmanagement.core.application.entertasks.EnterTasksCommandHandler;
+import dev.asf.workmanagement.core.application.findtaskpass.FindTaskPassQueryHandler;
+import dev.asf.workmanagement.core.application.findtasks.FindTasksQueryHandler;
+import dev.asf.workmanagement.core.application.recordtaskoutcome.RecordTaskOutcomeCommandHandler;
+import dev.asf.workmanagement.core.domain.port.TaskPlanRepository;
 import dev.asf.workmanagement.core.application.findrepositories.FindRepositoriesQueryHandler;
 import dev.asf.workmanagement.core.application.findworkitem.FindWorkItemQueryHandler;
 import dev.asf.workmanagement.core.application.findworkitemprogress.FindWorkItemProgressQueryHandler;
@@ -334,11 +347,17 @@ class BusConfiguration {
             @Lazy AgentEvaluations agentEvaluations,
             @Lazy TrialStages trialStages,
             @Lazy TrialGrader trialGrader,
+            TaskPlanRepository taskPlans,
+            TaskMergeRepository taskMerges,
+            @Value("${asf.task-merges.lease}") Duration mergeLease,
+            @Value("${asf.task-merges.retry-delay}") Duration mergeRetryDelay,
+            @Value("${asf.task-merges.max-attempts}") int mergeMaxAttempts,
             @Value("${asf.run-lease}") Duration lease,
             @Value("${asf.run-max-attempts}") int maxAttempts) {
         var cleaner = new SandboxCleaner(sandboxes, sandboxRemovals, egressRequests);
         var stageReports = new StageReports(artifactStore);
         var runArtifacts = new RunArtifacts(artifactStore);
+        var specifications = new Specifications(artifactStore, agentVersions);
         return new SynchronousCommandBus(List.of(
                 new PublishArtifactTypesCommandHandler(artifactTypes),
                 new StoreArtifactCommandHandler(artifacts, artifactTypes),
@@ -351,6 +370,8 @@ class BusConfiguration {
                 new RequestReviewCommandHandler(workItems, changeDelivery, projectApi, workflows, clock),
                 new RequestTestsCommandHandler(workItems, sandboxes, projectApi, workflows, coverageSupport, clock),
                 new EnterStageCommandHandler(workItems),
+                new EnterTasksCommandHandler(new TaskPlans(taskPlans)),
+                new RecordTaskOutcomeCommandHandler(new TaskPlans(taskPlans)),
                 new ReworkCommandHandler(workItems),
                 new AwaitApprovalCommandHandler(workItems),
                 new AwaitDeliveryCommandHandler(workItems),
@@ -367,11 +388,23 @@ class BusConfiguration {
                 new CancelWorkItemCommandHandler(workItems),
                 new PauseWorkItemCommandHandler(workItems),
                 new ResumeWorkItemCommandHandler(workItems),
-                new CancelRunsCommandHandler(runs, toolCalls, cleaner, timeline, clock),
+                new CancelRunsCommandHandler(runs, toolCalls, cleaner, taskMerges, timeline, clock),
                 new PublishAgentVersionsCommandHandler(
                         agentVersions, releases, pricedModels.names(), artifactTypeApi, clock),
                 new ReleaseAgentVersionCommandHandler(agentVersions, releases, agentEvaluations, clock),
-                new RequestRunCommandHandler(runs, agentPins, releases),
+                new RequestRunCommandHandler(runs, agentPins, releases, stageReports, taskMerges),
+                new RequestMergeCommandHandler(taskMerges, clock),
+                new MergeNextTaskCommandHandler(
+                        taskMerges,
+                        new TaskChanges(runs, taskMerges, stageReports, runArtifacts),
+                        stageReports,
+                        runArtifacts,
+                        sandboxes,
+                        cleaner,
+                        clock,
+                        mergeLease,
+                        mergeRetryDelay,
+                        mergeMaxAttempts),
                 new ClaimRunCommandHandler(
                         runs, agentVersions, toolCalls, stageReports, artifactTypeApi, clock, lease,
                         maxAttempts, timeline),
@@ -386,7 +419,8 @@ class BusConfiguration {
                 new RecordWorkItemEndCommandHandler(transcripts, clock),
                 new DeleteExpiredTranscriptsCommandHandler(transcripts, clock, retention.value()),
                 new FinishRunCommandHandler(
-                        runs, toolCalls, sandboxes, cleaner, agentVersions, runArtifacts, timeline, clock),
+                        runs, toolCalls, sandboxes, cleaner, agentVersions, runArtifacts, specifications,
+                        taskMerges, timeline, clock),
                 new AdmitToolCallCommandHandler(runs, toolCalls, clock),
                 new FinishToolCallCommandHandler(runs, toolCalls),
                 new RecordEgressCommandHandler(egressRequests),
@@ -482,6 +516,7 @@ class BusConfiguration {
             SourceHost sourceHost,
             DeliveryTargets deliveryTargets,
             @Lazy ChangeDeliveryApi changeDelivery,
+            @Lazy TaskApi taskApi,
             @Lazy RunHistory runHistoryApi,
             @Lazy StageResults stageResults,
             AuditEntryRepository auditEntries,
@@ -490,14 +525,18 @@ class BusConfiguration {
             EvaluationRepository evaluations,
             SuiteCatalogue suites,
             @Lazy AgentEvaluations agentEvaluations,
+            TaskMergeRepository taskMerges,
+            TaskPlanRepository taskPlans,
             @Lazy EvaluationReports evaluationReports) {
         var stageReports = new StageReports(artifactStore);
         var provenance = new ProvenanceComposer(
-                workItemApi, runHistoryApi, changeDelivery, assessments, gates, auditEntries);
+                workItemApi, taskApi, runHistoryApi, changeDelivery, assessments, gates, auditEntries);
         var projectAccess = new ProjectAccessPolicy(projects, people);
         var gateReader = new GateReader(approvers, workItemApi, changeDelivery, assessments);
         return new SynchronousQueryBus(List.of(
                 new FindWorkItemQueryHandler(workItems),
+                new FindTasksQueryHandler(workItems, taskPlans),
+                new FindTaskPassQueryHandler(taskPlans),
                 new FindWorkItemProgressQueryHandler(workItems, workflows),
                 new FindWorkItemsQueryHandler(workItemList, riskTiers, costs, projectApi),
                 new CountWorkItemsQueryHandler(workItemCounts),
@@ -510,6 +549,11 @@ class BusConfiguration {
                 new FindRepositoriesQueryHandler(sandboxes, projectApi),
                 new FindTokenGrantQueryHandler(runs, agentVersions, stageReports, clock),
                 new FindStartingChangeQueryHandler(runs, stageReports, clock),
+                new FindStartingMergeQueryHandler(
+                        runs,
+                        new TaskChanges(runs, taskMerges, stageReports, new RunArtifacts(artifactStore)),
+                        clock),
+                new FindPlanQueryHandler(stageReports),
                 new FindRunModelQueryHandler(runs, agentVersions),
                 new FindChangesQueryHandler(stageReports),
                 new FindStageResultsQueryHandler(runs, stageReports),

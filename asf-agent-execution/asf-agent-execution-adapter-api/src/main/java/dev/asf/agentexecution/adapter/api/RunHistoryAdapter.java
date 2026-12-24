@@ -56,7 +56,9 @@ public class RunHistoryAdapter implements RunHistory {
                                         artifact.sha256(),
                                         artifact.size(),
                                         artifact.createdAt()))
-                                .toList()))
+                                .toList(),
+                        run.task(),
+                        run.resolvesConflict()))
                 .toList();
     }
 }

@@ -52,6 +52,7 @@ class PortalExamplesTest {
             Map.entry("gate", GateResponse.class),
             Map.entry("specifications", SpecificationResponse.class),
             Map.entry("usage", UsageResponse.class),
+            Map.entry("tasks", dev.asf.workmanagement.rest.TaskController.TaskResponse.class),
             Map.entry("budget", BudgetResponse.class),
             Map.entry("risk", RiskResponse.class),
             Map.entry("reports", ReportResponse.class),

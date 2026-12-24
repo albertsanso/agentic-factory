@@ -6,6 +6,7 @@ Domain model and use cases of work items.
 
 - Package `domain.model`: `Intent`, `WorkItem`, `WorkItemStatus`, `Clarification` (entities and value objects)
 - `WorkItem`: aggregate root that owns the lifecycle
+- `TaskPlan`: aggregate root of the tasks of a work item, with a `PlannedTask` (what the plan says) and a `TaskProgress` (`TaskState`, runs, merge, conflict, reason) for each; `TaskOutcome`; `PlanCreatedEvent`, `TasksFinishedEvent`, `TasksBlockedEvent`; port `TaskPlanRepository`; `EnterTasksCommand`, `RecordTaskOutcomeCommand` (both answer with `TaskRequests`, through `TaskPlans`), `FindTasksQuery` (`TaskDetails`), `FindTaskPassQuery`
 - `Intent`: entity, what a requester asked for; never changes
 - `WorkItemActionTakenEvent`, `WorkItemAction`: recorded by the methods that a person calls (`answer`, `retry`, `cancel`, `pause`, `resume`, each with the name of the caller) after the check that the action is allowed, and not for a repeated `cancel`; the system's own end (`closed`) records none
 - `IntentReceivedEvent`, `StageRequestedEvent`, `DeliveryRequestedEvent`, `WorkItemCancelledEvent`: recorded by `WorkItem`; in package `domain.event`
@@ -30,6 +31,9 @@ Domain model and use cases of work items.
 - A work item keeps the project and the workflow version that it got when its intent was accepted.
 - State changes go through `WorkItem` methods. A `DONE` or `CANCELLED` item cannot change.
 - `runId` is the run the item waits for. An outcome of another run is ignored without an error, or DBOS would repeat the step. Every action that requests a stage gives it a new one. Items from before it was stored have none and accept any.
+- `TaskPlan` decides what runs and what is merged next, chooses the IDs of runs and merges and keeps them. A running and a merging task take a place of the limit. One merge at a time; while an agent resolves a conflict nothing else is merged, so its result cannot conflict again.
+- A plan is changed together with its work item in one transaction that locks the work item first (`TaskPlanRepository.update`). Before a task starts, the plan asks `WorkItem.mayStartTasks`; a paused work item remembers the stage as due, and `resume` requests it.
+- A pass ends once: with `TasksFinished`, or with `TasksBlocked` when nothing runs, merges or can start. A new pass runs blocked tasks again only if the last one ended for them, not after a pause. A task with changes to merge goes back to its merge and does not run again.
 - `rework` counts a round only when the work item takes on the new run, so a repeated or late call counts nothing. A retry, an answer and requested changes set the count to 0.
 - `AWAITING_APPROVAL` can be paused and cancelled, not answered or retried. `awaitingApproval` is kept during a pause, so that `resume` returns to waiting.
 - `DELIVERING` (`delivering` is the flag) waits for change delivery, like a run: `awaitDelivery` is accepted only for the run that is awaited. It can be cancelled and, once delivery failed, retried (which delivers again); it cannot be paused or answered. `complete` ends it, `block` blocks it.
@@ -49,4 +53,4 @@ Domain model and use cases of work items.
 
 ## Tests
 
-`./mvnw test -pl asf-work-management/asf-work-management-core -am` (`WorkItemTest`, `FindWorkItemProgressQueryHandlerTest`, `SubmitIntentCommandHandlerTest`). The use cases are covered by `FirstSliceTest` (`asf-control-plane-runtime`) and `DeliveryIT` (`asf-e2e-tests`).
+`./mvnw test -pl asf-work-management/asf-work-management-core -am` (`WorkItemTest`, `TaskPlanTest`, `FindWorkItemProgressQueryHandlerTest`, `SubmitIntentCommandHandlerTest`). The use cases are covered by `FirstSliceTest` (`asf-control-plane-runtime`) and `DeliveryIT` (`asf-e2e-tests`).

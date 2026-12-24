@@ -29,7 +29,7 @@ The work item screen fills up as other changes arrive. Until then the portal lea
 | Pause and resume, answer, retry and cancel | Exists today in the portal and the API |
 | Gates, risk tier | Exists today in the portal and the API, from `add-risk-gates`; gates about a specification from `specify-intents` |
 | Specification and acceptance criteria | Exists today in the portal and the API (`GET /work-items/{id}/specifications`), from `specify-intents`, with the tests that cover each criterion according to the Tester |
-| Tasks | `run-tasks-in-parallel` |
+| Tasks | Exists today in the portal and the API (`GET /work-items/{id}/tasks`), from `run-tasks-in-parallel`, for work whose workflow has a plan; nobody edits or approves a plan |
 | Cost and budget | Exists today in the portal and the API, from `meter-model-usage` and `add-run-budgets`; changing a budget needs the API |
 | Pull request: number, link and status | Exists today in the portal and the API (`GET /work-items/{id}/pull-request`), from `deliver-pull-requests` |
 | CI, reviews and merge of the pull request | Exists today in the portal and the API (`GET /work-items/{id}/pull-request`: status, head, merge commit, last check and the feedback returned), from `follow-pull-requests` |

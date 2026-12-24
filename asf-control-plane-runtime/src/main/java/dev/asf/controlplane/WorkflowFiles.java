@@ -8,6 +8,7 @@ import dev.asf.projectworkflow.core.domain.model.Exit;
 import dev.asf.projectworkflow.core.domain.model.Gate;
 import dev.asf.projectworkflow.core.domain.model.Rework;
 import dev.asf.projectworkflow.core.domain.model.Stage;
+import dev.asf.projectworkflow.core.domain.model.Tasks;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
@@ -79,7 +80,7 @@ final class WorkflowFiles {
         var content = mapping(value, numbered, "the stage");
         // By its ID where it has one, which says more than its position.
         var where = content.get("id") instanceof String id ? "%s: Stage '%s'".formatted(file, id) : numbered;
-        requireKeys(content, where, Set.of("id", "agent"), Set.of("rework", "gate", "exit"));
+        requireKeys(content, where, Set.of("id", "agent"), Set.of("rework", "gate", "exit", "tasks"));
         Rework rework = null;
         if (content.containsKey("rework")) {
             var declared = mapping(content.get("rework"), where, "'rework'");
@@ -91,7 +92,17 @@ final class WorkflowFiles {
         }
         var gate = content.containsKey("gate") ? gate(where, content.get("gate")) : null;
         var exit = content.containsKey("exit") ? exit(where, content.get("exit")) : null;
-        return new Stage(text(content, "id", where), text(content, "agent", where), rework, gate, exit);
+        var tasks = content.containsKey("tasks") ? tasks(where, content.get("tasks")) : null;
+        return new Stage(text(content, "id", where), text(content, "agent", where), rework, gate, exit, tasks);
+    }
+
+    private static Tasks tasks(String where, Object value) {
+        var declared = mapping(value, where, "'tasks'");
+        requireKeys(declared, where + ": 'tasks'", Set.of("max-parallel"), Set.of());
+        if (!(declared.get("max-parallel") instanceof Integer limit)) {
+            throw new InvalidWorkflowException(where + ": 'max-parallel' must be a whole number");
+        }
+        return new Tasks(limit);
     }
 
     private static Exit exit(String where, Object value) {

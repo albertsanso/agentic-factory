@@ -12,6 +12,7 @@ import dev.asf.projectworkflow.core.domain.model.WorkflowResult;
 import dev.asf.projectworkflow.core.domain.model.Gate;
 import dev.asf.projectworkflow.core.domain.model.Rework;
 import dev.asf.projectworkflow.core.domain.model.Stage;
+import dev.asf.projectworkflow.core.domain.model.Tasks;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -84,7 +85,7 @@ class WorkflowFilesTest {
                                     "For work that started before gates. Only the policy asks people. Prefer a higher "
                                             + "version.")))
                     .extracting(d -> d.name() + "@" + d.version())
-                    .containsExactly("review@1.0.0", "simple@1.0.0", "simple@1.1.0", "simple@1.2.0", "simple@2.0.0",
+                    .containsExactly("planned@1.0.0", "review@1.0.0", "simple@1.0.0", "simple@1.1.0", "simple@1.2.0", "simple@2.0.0",
                             "standard@1.0.0", "tests@1.0.0");
         }
     }
@@ -105,6 +106,36 @@ class WorkflowFilesTest {
         assertRefused(
                 VALID.replace("max-rounds: 3", "max-rounds: 3\n      from: implement"),
                 "a.yaml: Stage 'test': 'rework': unknown setting 'from'");
+    }
+
+    @Test
+    void readsHowManyTasksRunAtTheSameTime() throws IOException {
+        var tasks = "    agent: coder\n    tasks:\n      max-parallel: ";
+        Files.writeString(directory.resolve("a.yaml"), VALID.replace("    agent: coder\n", tasks + "2\n"));
+
+        assertThat(WorkflowFiles.read(directory).getFirst().stages().getFirst().tasks()).isEqualTo(new Tasks(2));
+        assertRefused(
+                VALID.replace("    agent: coder\n", tasks + "many\n"),
+                "a.yaml: Stage 'implement': 'max-parallel' must be a whole number");
+        assertRefused(
+                VALID.replace("    agent: coder\n", tasks + "2\n      from: plan\n"),
+                "a.yaml: Stage 'implement': 'tasks': unknown setting 'from'");
+    }
+
+    /** What happens to the combined change is what happens to any other. */
+    @Test
+    void theShippedWorkflowWithAPlanDiffersFromSimpleOnlyInThePlanAndItsTasks() throws IOException {
+        var shipped = WorkflowFiles.read(Path.of("../config/workflows"));
+        var planned = shipped.stream().filter(d -> d.file().equals("planned-1.0.0.yaml")).findFirst().orElseThrow();
+        var simple = shipped.stream().filter(d -> d.file().equals("simple-2.0.0.yaml")).findFirst().orElseThrow();
+
+        var stages = new ArrayList<>(planned.stages());
+        assertThat(stages.remove(1)).isEqualTo(new Stage("plan", "planner"));
+        assertThat(stages.get(1)).isEqualTo(new Stage("implement", "coder", null, null, null, new Tasks(3)));
+        stages.set(1, new Stage("implement", "coder"));
+        assertThat(stages).isEqualTo(simple.stages());
+        assertThat(planned.feedbackTo()).isEqualTo("implement");
+        assertThat(planned.description().title()).isEqualTo("Planned");
     }
 
     @Test

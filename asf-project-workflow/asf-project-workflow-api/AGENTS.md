@@ -5,6 +5,7 @@ Contracts of the workflow definitions and of projects.
 ## Contents
 
 - `CompiledWorkflow`: name, version and ordered `Stage`s (id, agent role, optional `Rework`: the earlier stage that defects lead back to, and the most rounds; optional `Gate`: the stage that requested changes return to, and the lowest risk tier at which each approver role is required), ready to interpret
+- `CompiledWorkflow.Tasks`: a stage with it runs the tasks of the plan from the stage before it, at most `maxParallel` at a time
 - `Workflows`: the version that new work starts with, and any published version by its `WorkflowRef`
 - `CompiledWorkflow.feedbackStage()`: where feedback of the pull request returns, the first stage if the definition names none
 - `Projects`: the project of a repository, a project by its key (`ProjectView`, also of the default one), what a user may see (`ProjectAccess`), the approver roles that count for a user in a project, and the risk classes in use

@@ -18,7 +18,17 @@ public interface RunApi {
      */
     void requestTrial(RunId runId, AgentTask task, String version, String baseCommit);
 
-    /** Cancels every run of the work item that has not ended. Repeating it has no effect. */
+    /**
+     * Asks for the changes of the ended run {@code runId}, which worked on {@code task} of a plan, to be merged into the
+     * change of the work item. It ends with {@code TaskMerged}, {@code TaskMergeConflict} or {@code TaskMergeFailed}.
+     * Request one merge of a work item at a time. Requesting the same {@code mergeId} again has no effect.
+     */
+    default void requestMerge(
+            UUID mergeId, WorkItemId workItemId, String stage, String task, RunId runId, String repository) {
+        throw new UnsupportedOperationException();
+    }
+
+    /** Cancels every run and merge of the work item that has not ended. Repeating it has no effect. */
     void cancel(WorkItemId workItemId);
 
     /**

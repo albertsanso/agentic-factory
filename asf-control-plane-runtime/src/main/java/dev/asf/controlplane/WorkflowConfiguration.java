@@ -59,7 +59,9 @@ class WorkflowConfiguration {
                         agents.roles(),
                         agents.rolesThatKeepChanges(),
                         agents.rolesThatSpecify(),
-                        agents.rolesThatSometimesSpecify()),
+                        agents.rolesThatSometimesSpecify(),
+                        agents.rolesThatPlan(),
+                        agents.rolesThatSometimesPlan()),
                 names,
                 workflows.toAbsolutePath().toString());
         var unavailable = Map.of(

@@ -52,6 +52,9 @@ class WorkflowDefinitionToWorkflowDefinitionJPAMapper
             row.exitFailOn = stage.exit().failOn();
             row.exitMinCoverage = stage.exit().minCoverage();
         }
+        if (stage.tasks() != null) {
+            row.tasksMaxParallel = stage.tasks().maxParallel();
+        }
         return row;
     }
 }

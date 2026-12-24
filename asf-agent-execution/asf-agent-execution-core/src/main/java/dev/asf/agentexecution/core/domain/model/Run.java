@@ -145,7 +145,8 @@ public class Run extends Entity {
         this.tokenHash = Objects.requireNonNull(tokenHash, "tokenHash must not be null");
         workspaceOpened = false;
         publishEvent(RunStartedEvent.of(
-                id, task.workItemId(), task.stage(), attempt, task.agentRole(), agentVersion.toString()));
+                id, task.workItemId(), task.stage(), attempt, task.agentRole(), agentVersion.toString(),
+                task.planTask()));
     }
 
     /** Fails a run whose workers all disappeared. */
@@ -242,11 +243,11 @@ public class Run extends Entity {
         }
         switch (result) {
             case RunOutcome.Succeeded _ -> publishEvent(RunCompletedEvent.of(
-                    id, task.workItemId(), task.stage(), task.agentRole(), attempt));
+                    id, task.workItemId(), task.stage(), task.agentRole(), attempt, task.planTask()));
             case RunOutcome.DefectsFound(_, var findings, _, _) -> publishEvent(DefectsFoundEvent.of(
-                    id, task.workItemId(), task.stage(), findings, task.agentRole(), attempt));
+                    id, task.workItemId(), task.stage(), findings, task.agentRole(), attempt, task.planTask()));
             case RunOutcome.Failed(var reason, _) -> publishEvent(RunFailedEvent.of(
-                    id, task.workItemId(), task.stage(), reason, task.agentRole(), attempt));
+                    id, task.workItemId(), task.stage(), reason, task.agentRole(), attempt, task.planTask()));
         }
     }
 

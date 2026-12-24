@@ -7,6 +7,7 @@ JPA implementation of `WorkItemRepository`.
 - Packages `workitem` and `intent`: each holds the classes of that entity
 - `WorkItemRepositoryJpa`: implements the port; translates recorded events to the records in `api` and appends them to the outbox
 - `WorkItemJPA`, `IntentJPA`: rows, with one mapper per direction that is needed; `ClarificationJPA` is an ordered element collection of the work item, loaded eagerly; `in_review` is a flag column (V10)
+- Package `taskplan`: `TaskPlanRepositoryJdbc` (plain JDBC) on the tables `task_plan` and `plan_task` (V14); the lock on the row of the work item protects the plan too
 - `WorkItemRepositoryHelper`, `IntentRepositoryHelper`: Spring Data, used only here
 - `WorkItemListJdbc`: the list of work items in plain SQL, ordered by the arrival of the intent and the ID; `V12` has its indexes
 - `V11` adds the pull request that a work item reviews

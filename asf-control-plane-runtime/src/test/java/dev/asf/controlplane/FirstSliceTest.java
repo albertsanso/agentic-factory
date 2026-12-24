@@ -831,6 +831,7 @@ class FirstSliceTest {
                 Map.entry("GET /work-items/{id}/context-packs", transcripts),
                 Map.entry("PUT /runs/{id}/attempts/{attempt}/workspace", tools),
                 Map.entry("POST /runs/{id}/attempts/{attempt}/start", tools),
+                Map.entry("POST /runs/{id}/attempts/{attempt}/start/merge", tools),
                 Map.entry("PUT /runs/{id}/model-calls/{callId}", model),
                 Map.entry("POST /runs/{id}/attempts/{attempt}/tool-calls", tools),
                 Map.entry("PUT /runs/{id}/attempts/{attempt}/tool-calls/{toolCallId}/outcome", tools),
@@ -845,6 +846,7 @@ class FirstSliceTest {
                 Map.entry("GET /work-items/{id}", readers),
                 Map.entry("GET /work-items/{id}/changes", readers),
                 Map.entry("GET /work-items/{id}/reports", readers),
+                Map.entry("GET /work-items/{id}/tasks", readers),
                 Map.entry("GET /work-items/{id}/usage", readers),
                 Map.entry("GET /work-items/{id}/budget", readers),
                 Map.entry("POST /work-items/{id}/answer", users),
@@ -2952,7 +2954,8 @@ class FirstSliceTest {
                       "outputTokens": 3100,
                       "costUsd": 0.1652,
                       "costComplete": true,
-                      "models": ["claude-opus-5-5"]
+                      "models": ["claude-opus-5-5"],
+                      "task": null
                     },
                     {
                       "runId": "c7a4d1e2-8f63-4b0a-b5d9-1e6a2c4f7b38",
@@ -2968,7 +2971,8 @@ class FirstSliceTest {
                       "outputTokens": 800,
                       "costUsd": 0.067,
                       "costComplete": true,
-                      "models": ["claude-opus-5-5"]
+                      "models": ["claude-opus-5-5"],
+                      "task": null
                     }
                   ]
                 }

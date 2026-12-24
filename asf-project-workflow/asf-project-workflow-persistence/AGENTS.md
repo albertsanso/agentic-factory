@@ -9,7 +9,7 @@ Implementation of `WorkflowDefinitionRepository` with JPA, and of `ProjectReposi
 - `V4` adds `result`, `change` for versions from before; `V5` adds `feedback_to`, null for them
 - Package `project`: `ProjectRepositoryJdbc`, projects with their repositories, members, approvers and approvals; appends the events of the aggregate to the outbox
 - Package `projectdraft`: `ProjectDraftRepositoryJdbc`
-- `V6` adds the tables of projects and drafts
+- `V6` adds the tables of projects and drafts; `V7` adds `tasks_max_parallel` to stages, null for one without tasks
 
 ## Rules
 

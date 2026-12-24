@@ -43,16 +43,16 @@ class AgentProducesTest {
                     model: claude-opus-5-5
                     tools: [read_file]
                     produces:
-                      type: plan
+                      type: sketch
                       version: 1.0.0
                     """);
             write("coder/1.2.0/prompt.md", "You plan.\n");
 
             assertThatThrownBy(() -> start(postgres))
-                    .hasStackTraceContaining("coder@1.2.0 produces plan@1.0.0, which is not a published artifact type");
+                    .hasStackTraceContaining("coder@1.2.0 produces sketch@1.0.0, which is not a published artifact type");
             assertThat(ports).isZero();
 
-            Files.writeString(settings, Files.readString(settings).replace("plan", "report"));
+            Files.writeString(settings, Files.readString(settings).replace("sketch", "report"));
             start(postgres);
 
             assertThat(ports).isOne();

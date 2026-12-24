@@ -42,6 +42,10 @@ class SecurityConfigurationTest {
                     "POST /sandboxes/{runId}/{attempt}/commands",
                     Set.of(ServiceName.CONTROL_PLANE, ServiceName.TOOL_GATEWAY)),
             Map.entry("DELETE /sandboxes/{runId}/{attempt}", Set.of(ServiceName.CONTROL_PLANE, ServiceName.TOOL_GATEWAY)),
+            Map.entry(
+                    "PUT /sandboxes/{runId}/{attempt}/merge",
+                    Set.of(ServiceName.CONTROL_PLANE, ServiceName.TOOL_GATEWAY)),
+            Map.entry("GET /sandboxes/{runId}/{attempt}/conflicts", Set.of(ServiceName.CONTROL_PLANE)),
             Map.entry("GET /repositories", Set.of(ServiceName.CONTROL_PLANE)),
             Map.entry("GET /sandboxes/{runId}/{attempt}/changes", Set.of(ServiceName.CONTROL_PLANE)),
             Map.entry("GET /sandboxes/{runId}/{attempt}/files", Set.of(ServiceName.CONTROL_PLANE)),

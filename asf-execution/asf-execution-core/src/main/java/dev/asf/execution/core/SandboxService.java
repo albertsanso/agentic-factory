@@ -6,6 +6,7 @@ import dev.asf.execution.core.domain.model.RawResult;
 import dev.asf.platform.kernel.Patch;
 import dev.asf.execution.core.SandboxFailure.Reason;
 import dev.asf.execution.core.domain.model.Changes;
+import dev.asf.execution.core.domain.model.Merge;
 import dev.asf.execution.core.domain.model.EgressRecord;
 import dev.asf.execution.core.domain.model.Program;
 import dev.asf.execution.core.domain.model.ProgramResult;
@@ -76,6 +77,15 @@ public class SandboxService {
     }
 
     public void create(SandboxKey key, String repositoryName, Changes start, Purpose purpose) {
+        create(key, repositoryName, start, purpose, null);
+    }
+
+    /** {@code merge}, if not null, is merged into {@code start}, and what conflicts stays in the files as markers. */
+    public void create(SandboxKey key, String repositoryName, Changes start, Purpose purpose, Merge merge) {
+        if (merge != null && (start == null || start.threeWay() || purpose != Purpose.WORK)) {
+            throw new SandboxFailure(
+                    Reason.REJECTED, "A merge needs a plain change to start from, in a sandbox for work");
+        }
         var repository = repositories.get(repositoryName);
         if (repository == null) {
             throw new SandboxFailure(
@@ -101,7 +111,9 @@ public class SandboxService {
             containers.upload(name, checkout);
             // The index remembers the timestamps and owners of the original files, which no longer match.
             git(name, null, 100_000, "update-index", "-q", "--refresh");
-            if (start != null && start.patch().size() > 0) {
+            if (merge != null) {
+                merge(name, base, start.patch(), merge);
+            } else if (start != null && start.patch().size() > 0) {
                 apply(name, start.patch(), start.threeWay());
             }
         } catch (IOException e) {
@@ -112,6 +124,62 @@ public class SandboxService {
         } finally {
             delete(checkout);
         }
+    }
+
+    /**
+     * A three-way merge of whole states, as patches with a common part do not fit on top of each other. The commits
+     * are only for Git: HEAD ends at the base commit, with the result staged as after {@link #apply}.
+     */
+    private void merge(String name, String base, Patch ours, Merge merge) {
+        var ancestor = commit(name, base, base, merge.ancestor());
+        var theirs = commit(name, base, ancestor, merge.theirs());
+        var start = commit(name, base, base, ours);
+        succeed(name, "reset", "--hard", "-q", start);
+        var picked = git(name, null, 100_000, identified("cherry-pick", "--no-commit", theirs));
+        if (picked.exitCode() != 0 && !conflicted(name)) {
+            throw new SandboxFailure(Reason.REJECTED, "Could not merge the changes: " + picked.stderr());
+        }
+        // Not "git reset --soft", which refuses while there are conflicts.
+        succeed(name, "update-ref", "HEAD", base);
+    }
+
+    /** A commit of the state that {@code patch} makes of the base commit. */
+    private String commit(String name, String base, String parent, Patch patch) {
+        succeed(name, "reset", "--hard", "-q", base);
+        if (patch.size() > 0) {
+            apply(name, patch, false);
+        }
+        var tree = succeed(name, "write-tree");
+        return succeed(name, identified("commit-tree", tree, "-p", parent, "-m", "state"));
+    }
+
+    private static String[] identified(String... arguments) {
+        var command = new ArrayList<>(List.of("-c", "user.name=asf", "-c", "user.email=asf@localhost"));
+        command.addAll(List.of(arguments));
+        return command.toArray(String[]::new);
+    }
+
+    private String succeed(String name, String... arguments) {
+        var result = git(name, null, 100_000, arguments);
+        if (result.exitCode() != 0) {
+            throw new SandboxFailure(Reason.REJECTED, "Could not merge the changes: " + result.stderr());
+        }
+        return result.stdout().strip();
+    }
+
+    /** The files that a merge left in conflict, sorted. Collecting the changes stages them, and they are gone. */
+    public List<String> conflicts(SandboxKey key) {
+        var result = git(key.toString(), null, MAX_OUTPUT_BYTES, "ls-files", "--unmerged", "-z");
+        if (result.exitCode() != 0) {
+            throw new SandboxFailure(Reason.REJECTED, "Could not read the conflicts: " + result.stderr());
+        }
+        // Up to three entries for a file: "<mode> <object> <stage>\t<path>".
+        return Arrays.stream(result.stdout().split("\0"))
+                .filter(entry -> entry.contains("\t"))
+                .map(entry -> entry.substring(entry.indexOf('\t') + 1))
+                .distinct()
+                .sorted()
+                .toList();
     }
 
     /**

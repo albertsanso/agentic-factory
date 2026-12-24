@@ -137,7 +137,7 @@ class AgentPublicationTest {
         start(url, Path.of("../config/agents"));
 
         assertThat(published(url)).contains(
-                "analyst@1.0.0", "coder@1.2.0", "test-reviewer@1.0.0", "test-writer@1.0.0", "tester@1.2.0",
+                "analyst@1.0.0", "coder@1.2.0", "planner@1.0.0", "test-reviewer@1.0.0", "test-writer@1.0.0", "tester@1.2.0",
                 "tester@1.3.0");
     }
 
@@ -152,7 +152,7 @@ class AgentPublicationTest {
         start(url, Path.of("../config/agents"));
 
         assertThat(published(url)).contains("analyst@1.0.0", "tester@1.3.0");
-        assertThat(releases(url)).contains("analyst@1.0.0 null", "tester@1.2.0 null");
+        assertThat(releases(url)).contains("analyst@1.0.0 null", "planner@1.0.0 null", "tester@1.2.0 null");
         assertThat(releases(url)).doesNotContain("tester@1.3.0 null");
     }
 

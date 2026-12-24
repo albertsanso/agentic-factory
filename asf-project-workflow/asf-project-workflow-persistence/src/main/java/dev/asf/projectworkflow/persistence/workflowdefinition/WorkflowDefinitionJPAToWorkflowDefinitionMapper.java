@@ -6,6 +6,7 @@ import dev.asf.projectworkflow.core.domain.model.Exit;
 import dev.asf.projectworkflow.core.domain.model.Gate;
 import dev.asf.projectworkflow.core.domain.model.Rework;
 import dev.asf.projectworkflow.core.domain.model.Stage;
+import dev.asf.projectworkflow.core.domain.model.Tasks;
 import dev.asf.projectworkflow.core.domain.model.WorkflowDefinition;
 import dev.asf.projectworkflow.core.domain.model.WorkflowResult;
 import java.util.function.Function;
@@ -49,6 +50,7 @@ class WorkflowDefinitionJPAToWorkflowDefinitionMapper
                         : new Exit(
                                 stage.exitChecks.isEmpty() ? List.of() : List.of(stage.exitChecks.split(",")),
                                 stage.exitFailOn,
-                                stage.exitMinCoverage));
+                                stage.exitMinCoverage),
+                stage.tasksMaxParallel == null ? null : new Tasks(stage.tasksMaxParallel));
     }
 }

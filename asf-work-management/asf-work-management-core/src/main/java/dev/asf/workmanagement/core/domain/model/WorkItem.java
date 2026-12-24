@@ -239,6 +239,21 @@ public class WorkItem extends Entity {
     }
 
     /**
+     * Whether a task of the stage may start in the pass {@code pass}, which the work item waits for like for a run. A
+     * paused work item remembers the stage as due, so that {@link #resume} requests it.
+     */
+    public boolean mayStartTasks(RunId pass) {
+        if (!awaits(pass)) {
+            return false;
+        }
+        if (status == WorkItemStatus.PAUSED) {
+            dueStage = stage;
+            return false;
+        }
+        return status == WorkItemStatus.IN_PROGRESS;
+    }
+
+    /**
      * As {@link #enterStage}, for the return to {@code next} because the run {@code after} found defects. The
      * round counts when the work item takes on the new run, so once however often this is repeated.
      */

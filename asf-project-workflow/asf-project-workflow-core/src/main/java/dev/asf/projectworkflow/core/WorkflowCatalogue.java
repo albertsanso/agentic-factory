@@ -151,7 +151,54 @@ public class WorkflowCatalogue {
             }
             specification(declared.file(), definition, stage, roles);
         }
+        plan(declared.file(), definition, roles);
         return definition;
+    }
+
+    /**
+     * A plan is written once and carried out by the stage right after it. There is no change yet that anybody could judge,
+     * so nothing decides or checks after the plan.
+     */
+    private static void plan(String file, WorkflowDefinition definition, AgentRoles roles) {
+        var stages = definition.stages();
+        String planning = null;
+        for (int i = 0; i < stages.size(); i++) {
+            var stage = stages.get(i);
+            var where = "%s: Stage '%s'".formatted(file, stage.id());
+            if (roles.sometimesPlanning().contains(stage.agentRole())) {
+                throw new InvalidWorkflowException("%s: all versions of the agent '%s' must write a plan, or none may"
+                        .formatted(where, stage.agentRole()));
+            }
+            var plans = roles.planning().contains(stage.agentRole());
+            if (stage.tasks() != null) {
+                if (plans || !roles.planning().contains(stages.get(i - 1).agentRole())) {
+                    throw new InvalidWorkflowException("%s: 'tasks' needs a plan, and the stage before it writes none"
+                            .formatted(where));
+                }
+                if (!roles.keeping().contains(stage.agentRole())) {
+                    throw new InvalidWorkflowException(
+                            "%s: the changes of the agent '%s' are discarded, so it cannot carry out tasks"
+                                    .formatted(where, stage.agentRole()));
+                }
+            }
+            if (!plans) {
+                continue;
+            }
+            if (planning != null) {
+                throw new InvalidWorkflowException("%s: only one stage can write a plan, and '%s' does already"
+                        .formatted(where, planning));
+            }
+            planning = stage.id();
+            if (i + 1 == stages.size() || stages.get(i + 1).tasks() == null) {
+                throw new InvalidWorkflowException(
+                        "%s: the agent '%s' writes a plan, so the next stage must have 'tasks'"
+                                .formatted(where, stage.agentRole()));
+            }
+            if (stage.gate() != null || stage.exit() != null) {
+                throw new InvalidWorkflowException("%s: a stage that writes a plan cannot have '%s', as there is no "
+                        .formatted(where, stage.gate() != null ? "gate" : "exit") + "change yet");
+            }
+        }
     }
 
     /**

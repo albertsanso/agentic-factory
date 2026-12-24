@@ -28,7 +28,9 @@ final class Contract {
                         task.agentRole(),
                         task.repository(),
                         task.instructions(),
-                        claim.prompt()),
+                        claim.prompt(),
+                        task.planTask(),
+                        null),
                 claim.previous().stream()
                         .map(report -> new StageOutput(
                                 report.stage(), report.agentRole(), report.output(), report.defectsFound()))
@@ -51,7 +53,7 @@ final class Contract {
                 grant.attempt(),
                 grant.agentRole(),
                 grant.repository(),
-                start == null ? null : new ChangeReference(start.baseCommit(), start.sha256(), start.threeWay()),
+                start == null ? null : new ChangeReference(start.baseCommit(), start.sha256(), start.threeWay(), start.merge()),
                 grant.workspaceOpened(),
                 grant.tools(),
                 grant.callLimit(),

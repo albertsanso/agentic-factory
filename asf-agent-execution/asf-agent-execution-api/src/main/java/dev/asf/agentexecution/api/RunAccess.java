@@ -22,4 +22,14 @@ public interface RunAccess {
      * @throws RunNotHeldException if the token is not a live token of this attempt of this run
      */
     Optional<CodeChange> startingChange(String token, RunId runId, int attempt);
+
+    /**
+     * What is merged into the starting change of an attempt that resolves a conflict; empty for every other one. Only
+     * for a grant whose start says so, as {@link #startingChange}.
+     *
+     * @throws RunNotHeldException if the token is not a live token of this attempt of this run
+     */
+    default Optional<CodeMerge> startingMerge(String token, RunId runId, int attempt) {
+        return Optional.empty();
+    }
 }

@@ -5,6 +5,9 @@ Contract of runs, one interface per kind of caller.
 ## Contents
 
 - `RunApi`: for the orchestrator, change delivery and quality (`requestTrial`: a run without a work item, with a given version and starting commit; request a run, cancel the runs of a work item, `importChange`: make a branch the starting point of later runs, read the newest changes). A `CodeChange` holds its patch as a `Patch`, and its digest is over those bytes
+- `RunApi.requestMerge` with the events `TaskMerged`, `TaskMergeConflict` (with the files) and `TaskMergeFailed`: brings the change of a run of a task into that of the work item; one merge of a work item at a time. `AgentTask.task` and `merge`: the task that a run works on, and the merge whose conflict it resolves
+- `StageResults.plan` with `Plan`: the latest plan, with the commit that it was made on
+- `RunAccess.startingMerge` with `CodeMerge`: what the sandbox of a run that resolves a conflict merges; the grant only says that there is something (`ChangeReference.merge`)
 - `RunQueue`: for agent workers (claim, renew, finish)
 - `RunAccess`: for the tool gateway (who is behind a token, and the content of its starting change set, fetched once with `startingChange`)
 - `ToolCallLedger` with `ToolCallRequest`, `ToolCallAnswer`, `ToolCallReport` (with `EgressRequestReport`s: the requests that left the sandbox while the tool ran): for the tool gateway (may a call run, and how did it end)
@@ -26,6 +29,7 @@ Contract of runs, one interface per kind of caller.
 
 - Content of model calls (`ModelCallUsage.Content`) is stored as bytes and never read or validated on the way: no event, log or trace may hold it.
 - `RunCompleted`, `RunFailed` and `DefectsFound` carry the agent role and the number of attempts; both are null in an event of an older release.
+- `task` in `RunStarted`, `RunCompleted`, `RunFailed` and `DefectsFound` is null for a run of a whole stage and in an event of an older release. Such an event is about a task and never about the stage.
 - The risk of a `RunResult` is optional: workers of an older release do not send it.
 - `AgentTask.prompt` is set only in a claim; `RunGrant` holds the tools, limit, rules and context limit (`contextTokens`, 0 for none, also from an older control plane) of the run's agent version.
 - A `RunGrant` holds no change content, only a `ChangeReference`. Its `token` is set by the receiver from the token it asked with, never sent by the control plane, and left out of `toString()`.

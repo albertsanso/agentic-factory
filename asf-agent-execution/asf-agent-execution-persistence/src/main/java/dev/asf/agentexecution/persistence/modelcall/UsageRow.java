@@ -19,4 +19,5 @@ record UsageRow(
         Long cacheWrite1hTokens,
         Long cacheReadTokens,
         Long outputTokens,
-        BigDecimal costUsd) {}
+        BigDecimal costUsd,
+        String task) {}

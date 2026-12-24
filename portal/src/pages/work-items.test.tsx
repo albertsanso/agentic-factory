@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import type { Budget, PullRequest, Session, Specification, Usage, Verification, WorkItem, WorkItemPage } from '../api/types';
+import type { Budget, PullRequest, Session, Specification, Task, Usage, Verification, WorkItem, WorkItemPage } from '../api/types';
 import {
   answer, changeAnswer, example, expectAccessible, FakeFactory, open, pass, refusal, WORK_ITEM,
 } from '../test/factory';
@@ -241,6 +241,96 @@ describe('the page of a work item', () => {
       answer({ ...usage, runs: usage.runs.map((run) => ({ ...run, status: 'SUCCEEDED' })) }));
     await pass(6_000);
     expect(factory.count(`GET ${PAGE}/changes`)).toBe(2);
+  });
+
+  describe('of planned work', () => {
+    function planned(changes: object = {}) {
+      const factory = new FakeFactory().workItem('planned', changes);
+      factory.on(`GET ${PAGE}/usage`, () => answer(example('usage.planned')));
+      factory.on(`GET ${PAGE}/tasks`, () => answer(example('tasks')));
+      return factory;
+    }
+    const entries = () => card('Tasks').getAllByRole('heading', { level: 3 }).map((heading) => heading.closest('li'));
+
+    it('shows every task in the order of the plan, in words, with what it waits for', async () => {
+      planned();
+      const { container } = await openWorkItem();
+
+      const [done, blocked, merging, running, waiting] = entries();
+      expect(done).toHaveTextContent('T1 Add the table of country codes');
+      expect(done).toHaveTextContent('Done');
+      expect(done).toHaveTextContent('Serves AC-1');
+      expect(blocked).toHaveTextContent('Blocked');
+      expect(blocked).toHaveTextContent('Is a length outside of the table an error?');
+      expect(merging).toHaveTextContent('Being merged');
+      expect(running).toHaveTextContent('Running');
+      expect(running).toHaveTextContent('Serves no acceptance criterion of its own · builds on T1');
+      expect(running).toHaveTextContent('00000000-0000-4000-8000-000000000016');
+      expect(waiting).toHaveTextContent('Waiting');
+      // T1 is done, so it does not wait for that one.
+      expect(waiting).toHaveTextContent('Waits for T2, T4.');
+      expect(card('Runs').getByText(/task T4/)).toBeVisible();
+      await expectAccessible(container);
+    });
+
+    it('says when a blocked task can be answered, and no longer once the work is blocked', async () => {
+      const factory = planned();
+      const page = await openWorkItem();
+      expect(card('Tasks').getByText(/can be answered or retried once the other tasks have ended/)).toBeVisible();
+      page.unmount();
+
+      factory.workItem('planned', { status: 'BLOCKED', blockedReason: 'Task T2: why', actions: ['ANSWER', 'RETRY'] });
+      await openWorkItem();
+      expect(card('Tasks').queryByText(/once the other tasks have ended/)).toBeNull();
+      expect(card(/^Blocked/).getByText(/Task T2: why/)).toBeVisible();
+    });
+
+    it('says that a task waits for a place when nothing else holds it', async () => {
+      const [first] = example<Task[]>('tasks');
+      planned().on(`GET ${PAGE}/tasks`, () => answer([{ ...first, state: 'WAITING', runs: [] }]));
+      await openWorkItem();
+      expect(card('Tasks').getByText(/as soon as there is a free place/)).toBeVisible();
+    });
+
+    it('shows the rest of the page when the tasks cannot be loaded', async () => {
+      planned().on(`GET ${PAGE}/tasks`, () => refusal(503, 'The database does not answer'));
+      await openWorkItem();
+      expect(card('Tasks').getByText(/The database does not answer/)).toBeVisible();
+      expect(card('Runs').getAllByText('Succeeded')).not.toHaveLength(0);
+    });
+
+    it('has no such section, and asks for nothing, without a plan', async () => {
+      const factory = new FakeFactory().workItem('running');
+      await openWorkItem();
+      expect(screen.queryByRole('region', { name: 'Tasks' })).toBeNull();
+      expect(factory.count(`GET ${PAGE}/tasks`)).toBe(0);
+    });
+
+    it('has no change before a task is merged, and loads it again only when another one is', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const factory = planned();
+      const tasks = example<Task[]>('tasks');
+      const unmerged = tasks.map((task) => ({ ...task, state: 'RUNNING' }));
+      factory.on(`GET ${PAGE}/tasks`, () => answer(unmerged));
+      factory.on(`GET ${PAGE}/changes`, () => changeAnswer('diff --git a/a.txt b/a.txt\nnew file mode 100644\n--- /dev/null\n+++ b/a.txt\n@@ -0,0 +1 @@\n+new line\n'));
+      await openWorkItem();
+      // The Analyst, the Planner and runs of tasks have succeeded.
+      expect(card('Change').getByText('There is no change yet.')).toBeVisible();
+
+      factory.on(`GET ${PAGE}/tasks`, () => answer(tasks));
+      await pass(6_000);
+      await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(screen.getByRole('button', { name: 'Show the change' }));
+      expect(await screen.findByText('new line')).toBeVisible();
+      const usage = example<Usage>('usage.planned');
+      factory.on(`GET ${PAGE}/usage`, () =>
+        answer({ ...usage, runs: usage.runs.map((run) => ({ ...run, status: 'SUCCEEDED' })) }));
+      await pass(20_000);
+      expect(factory.count(`GET ${PAGE}/changes`)).toBe(1);
+
+      factory.on(`GET ${PAGE}/tasks`, () => answer(tasks.map((task) => ({ ...task, state: 'DONE' }))));
+      await pass(6_000);
+      expect(factory.count(`GET ${PAGE}/changes`)).toBe(2);
+    });
   });
 
   it('shows a finished stage without a reload', async () => {

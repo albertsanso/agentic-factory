@@ -327,6 +327,36 @@ class WorkflowPublicationTest {
     }
 
     @Test
+    void publishesAWorkflowWithTasksThatNobodyFollowsWithoutChoosingIt() throws Exception {
+        write("simple-1.0.0.yaml", Files.readString(Path.of("../config/workflows/simple-1.0.0.yaml")));
+        write("simple-2.0.0.yaml", Files.readString(Path.of("../config/workflows/simple-2.0.0.yaml")));
+        var shipped = Files.readString(Path.of("../config/workflows/planned-1.0.0.yaml"));
+        var file = write("planned-1.0.0.yaml", shipped);
+        for (var wrong : Map.of(
+                        shipped.replace("    agent: planner\n", "    agent: coder\n"),
+                        "planned-1.0.0.yaml: Stage 'implement': 'tasks' needs a plan",
+                        shipped.replace("max-parallel: 3", "max-parallel: 9"),
+                        "planned-1.0.0.yaml: Stage 'implement': 'max-parallel' must be from 1 to 8",
+                        shipped.replace("feedback-to: implement\n", ""),
+                        "planned-1.0.0.yaml: 'feedback-to' must name 'implement'",
+                        shipped.replaceFirst("stage: implement\n", "stage: plan\n"),
+                        "planned-1.0.0.yaml: Stage 'test' cannot return to 'plan'")
+                .entrySet()) {
+            assertThat(wrong.getKey()).isNotEqualTo(shipped);
+            Files.writeString(file, wrong.getKey());
+            assertThatThrownBy(this::start).hasStackTraceContaining(wrong.getValue());
+        }
+
+        Files.writeString(file, shipped);
+        start();
+        // Read back from the database and compared, as is what was published before there were tasks.
+        start();
+
+        assertThat(published()).contains("planned@1.0.0", "simple@2.0.0");
+        assertThat(current).isEqualTo("simple@2.0.0");
+    }
+
+    @Test
     void namesTheFileAndTheSettingOfAWrongStageForFeedback() throws Exception {
         var simple = Files.readString(Path.of("../config/workflows/simple-1.0.0.yaml"));
         write("simple-1.0.0.yaml", simple);
@@ -373,13 +403,16 @@ class WorkflowPublicationTest {
         return "workflow: review\nversion: 1.0.0\nresult: review\nstages:\n  - id: review\n    agent: " + agent + "\n" + more;
     }
 
+    /** The workflow that new work followed in the last process that started. */
+    private String current;
+
     private void start() {
         start("--asf.agents-dir=../config/agents");
     }
 
     private void start(String agents, String... more) {
         ApplicationListener<WebServerInitializedEvent> listener = _ -> ports++;
-        new SpringApplicationBuilder(ControlPlaneApplication.class)
+        var context = new SpringApplicationBuilder(ControlPlaneApplication.class)
                 .listeners(listener)
                 .run(java.util.stream.Stream.concat(java.util.Arrays.stream(Identities.in(identities).and(
                         "--server.port=0",
@@ -390,8 +423,9 @@ class WorkflowPublicationTest {
                         agents,
                         "--asf.policies-dir=../config/policies",
                         "--asf.quality-file=../config/quality.yaml")), java.util.Arrays.stream(more))
-                        .toArray(String[]::new))
-                .close();
+                        .toArray(String[]::new));
+        current = context.getBean(dev.asf.projectworkflow.api.Workflows.class).current().ref().toString();
+        context.close();
     }
 
     private Path write(String name, String content) throws IOException {

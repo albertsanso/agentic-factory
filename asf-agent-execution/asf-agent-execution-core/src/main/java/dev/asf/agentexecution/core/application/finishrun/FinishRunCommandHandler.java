@@ -1,5 +1,11 @@
 package dev.asf.agentexecution.core.application.finishrun;
 
+import dev.asf.agentexecution.core.ConflictMarkers;
+import dev.asf.agentexecution.core.SpecificationDetails;
+import dev.asf.agentexecution.core.Specifications;
+import dev.asf.agentexecution.core.domain.model.TaskMerge;
+import dev.asf.agentexecution.core.domain.port.TaskMergeRepository;
+import java.util.List;
 import dev.asf.agentexecution.core.ArtifactContents;
 import dev.asf.agentexecution.core.ArtifactNames;
 import dev.asf.agentexecution.core.RunArtifacts;
@@ -34,7 +40,10 @@ import org.albertsanso.commons.command.DomainCommandResponse;
  * report stores none again. If the sandbox cannot be read, this throws and the run stays open: the worker
  * reports again, and when that does not help the lease expires and another attempt starts over.
  *
- * <p>For an agent version whose changes are discarded, the sandbox is never asked for them.
+ * <p>For an agent version whose changes are discarded, the sandbox is never asked for them. Only for a plan it is, as it
+ * knows the commit that was planned on, and the changes themselves are thrown away.
+ *
+ * <p>The change of a run of a task is stored apart from that of the work item, until it is merged.
  */
 public class FinishRunCommandHandler extends DomainCommandHandler<FinishRunCommand> {
 
@@ -45,6 +54,8 @@ public class FinishRunCommandHandler extends DomainCommandHandler<FinishRunComma
     private final ToolCallRepository toolCalls;
     private final AgentVersionRepository agents;
     private final RunArtifacts artifacts;
+    private final Specifications specifications;
+    private final TaskMergeRepository merges;
     private final RunTimeline timeline;
     private final Clock clock;
 
@@ -54,8 +65,11 @@ public class FinishRunCommandHandler extends DomainCommandHandler<FinishRunComma
             SandboxApi sandboxes,
             SandboxCleaner cleaner,
             AgentVersionRepository agents,
-            RunArtifacts artifacts) {
-        this(repository, toolCalls, sandboxes, cleaner, agents, artifacts, RunTimeline.NONE, Clock.systemUTC());
+            RunArtifacts artifacts,
+            Specifications specifications,
+            TaskMergeRepository merges) {
+        this(repository, toolCalls, sandboxes, cleaner, agents, artifacts, specifications, merges, RunTimeline.NONE,
+                Clock.systemUTC());
     }
 
     public FinishRunCommandHandler(
@@ -65,10 +79,14 @@ public class FinishRunCommandHandler extends DomainCommandHandler<FinishRunComma
             SandboxCleaner cleaner,
             AgentVersionRepository agents,
             RunArtifacts artifacts,
+            Specifications specifications,
+            TaskMergeRepository merges,
             RunTimeline timeline,
             Clock clock) {
         this.agents = agents;
         this.artifacts = artifacts;
+        this.specifications = specifications;
+        this.merges = merges;
         this.toolCalls = toolCalls;
         this.timeline = timeline;
         this.clock = clock;
@@ -102,14 +120,21 @@ public class FinishRunCommandHandler extends DomainCommandHandler<FinishRunComma
     private Optional<Run> end(Run held, int attempt, RunOutcome outcome) {
         var runId = held.id();
         if (!held.workspaceOpened()) {
-            outcome = withStoredReport(held, attempt, outcome);
+            if (resolvesConflict(held) && !(outcome instanceof RunOutcome.Failed)) {
+                // Taken for a run without changes, it would leave out the task whose changes are in conflict.
+                outcome = new RunOutcome.Failed(
+                        "The run did not look at the conflict that it had to resolve", FailureCause.AGENT);
+            }
+            outcome = withStoredReport(held, attempt, outcome, null);
             return store(runId, attempt, outcome);
         }
         var sandbox = new SandboxId(runId, attempt);
         // Before the changes are collected: what the proxy still holds must not depend on the sandbox ending well.
         cleaner.drainEgress(sandbox);
         RunChanges changes = null;
-        if (!(outcome instanceof RunOutcome.Failed) && version(held).changes() == ChangePolicy.COLLECT) {
+        var version = version(held);
+        var plans = version.produces().type().equals(ArtifactNames.PLAN);
+        if (!(outcome instanceof RunOutcome.Failed) && (plans || version.changes() == ChangePolicy.COLLECT)) {
             try {
                 changes = sandboxes
                         .changes(sandbox)
@@ -123,12 +148,13 @@ public class FinishRunCommandHandler extends DomainCommandHandler<FinishRunComma
                 outcome = new RunOutcome.Failed(e.getMessage(), FailureCause.AGENT);
             }
         }
-        var checked = withStoredReport(held, attempt, outcome);
+        outcome = withoutConflicts(held, outcome, changes);
+        var checked = withStoredReport(held, attempt, outcome, changes == null ? null : changes.baseCommit());
         if (checked instanceof RunOutcome.Failed) {
             // A run that fails leaves no change behind.
             changes = null;
         }
-        if (changes != null) {
+        if (changes != null && !plans) {
             artifacts.storeChanges(held, attempt, changes);
         }
         var ended = store(runId, attempt, checked);
@@ -141,8 +167,10 @@ public class FinishRunCommandHandler extends DomainCommandHandler<FinishRunComma
      * Stores the report of a run that succeeded or found defects as an artifact of the type of its agent version,
      * which validates it. A report that breaks its schema fails the run, whatever the worker said: the worker may be
      * wrong or out of date.
+     *
+     * @param baseCommit that of the sandbox, or null if the run opened none or it was not asked
      */
-    private RunOutcome withStoredReport(Run run, int attempt, RunOutcome outcome) {
+    private RunOutcome withStoredReport(Run run, int attempt, RunOutcome outcome, String baseCommit) {
         var report = switch (outcome) {
             case RunOutcome.Succeeded s -> s.report() != null ? s.report() : ArtifactContents.report(s.output(), false);
             case RunOutcome.DefectsFound d -> d.report() != null ? d.report() : ArtifactContents.report(d.findings(), true);
@@ -152,13 +180,19 @@ public class FinishRunCommandHandler extends DomainCommandHandler<FinishRunComma
             return outcome;
         }
         var produces = version(run).produces();
-        var problem = produces.type().equals(ArtifactNames.SPECIFICATION)
-                ? specificationProblem(report, outcome)
-                : ArtifactContents.findingsProblem(report);
+        var problem = switch (produces.type()) {
+            case ArtifactNames.SPECIFICATION -> specificationProblem(report, outcome);
+            case ArtifactNames.PLAN -> planProblem(run, report, outcome, baseCommit);
+            default -> ArtifactContents.findingsProblem(report);
+        };
         if (problem.isPresent()) {
             return new RunOutcome.Failed(problem.get(), FailureCause.AGENT);
         }
         try {
+            if (produces.type().equals(ArtifactNames.PLAN)) {
+                artifacts.storePlan(run, attempt, produces, report, baseCommit);
+                return outcome;
+            }
             artifacts.storeReport(run, attempt, produces, report, outcome instanceof RunOutcome.DefectsFound);
             if (outcome instanceof RunOutcome.DefectsFound defects && defects.report() != null) {
                 // The same text as later runs read, so that the findings reach whoever gets the defects.
@@ -179,6 +213,40 @@ public class FinishRunCommandHandler extends DomainCommandHandler<FinishRunComma
         return outcome instanceof RunOutcome.DefectsFound
                 ? Optional.of("An agent that writes a specification cannot report defects")
                 : ArtifactContents.specificationProblem(report);
+    }
+
+    private Optional<String> planProblem(Run run, String plan, RunOutcome outcome, String baseCommit) {
+        if (outcome instanceof RunOutcome.DefectsFound) {
+            return Optional.of("An agent that writes a plan cannot report defects");
+        }
+        if (baseCommit == null) {
+            return Optional.of("The plan was made without looking at the repository, so it names no commit to start from");
+        }
+        var versions = specifications.of(run.task().workItemId());
+        return ArtifactContents.planProblem(
+                plan,
+                versions.isEmpty()
+                        ? List.of()
+                        : versions.getLast().content().criteria().stream()
+                                .map(SpecificationDetails.Criterion::id)
+                                .toList());
+    }
+
+    /** A run that was to resolve a conflict fails if markers are left in a file that was in conflict. */
+    private RunOutcome withoutConflicts(Run run, RunOutcome outcome, RunChanges changes) {
+        if (changes == null || !resolvesConflict(run) || outcome instanceof RunOutcome.Failed) {
+            return outcome;
+        }
+        var files = merges.find(run.task().start().merge()).map(TaskMerge::files).orElse(List.of());
+        var left = ConflictMarkers.left(changes.patch(), files);
+        return left.isEmpty()
+                ? outcome
+                : new RunOutcome.Failed(
+                        "Conflict markers are left in " + String.join(", ", left), FailureCause.AGENT);
+    }
+
+    private static boolean resolvesConflict(Run run) {
+        return run.task().start() != null && run.task().start().merge() != null;
     }
 
     private AgentVersion version(Run run) {

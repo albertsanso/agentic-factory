@@ -184,6 +184,7 @@ class SpecificationsTest {
 
     private static RunHistoryReport.Run run(RunId id) {
         return new RunHistoryReport.Run(
-                id, "specify", "analyst", "1.0.0", "SUCCEEDED", 1, Instant.EPOCH, List.of(), List.of(), List.of());
+                id, "specify", "analyst", "1.0.0", "SUCCEEDED", 1, Instant.EPOCH, List.of(), List.of(), List.of(),
+                null, false);
     }
 }

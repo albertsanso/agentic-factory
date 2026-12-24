@@ -1,10 +1,11 @@
 # asf-work-management-adapter-api
 
-Serves `WorkItemApi` to other contexts in the same process.
+Serves `WorkItemApi` and `TaskApi` to other contexts in the same process.
 
 ## Contents
 
 - `WorkItemApiAdapter`: implements `WorkItemApi`
+- `TaskApiAdapter`: implements `TaskApi`
 
 ## Rules
 

@@ -2,11 +2,14 @@ package dev.asf.agentexecution.adapter.api;
 
 import dev.asf.agentexecution.api.AgentReport;
 import dev.asf.agentexecution.api.CodeChange;
+import dev.asf.agentexecution.api.Plan;
 import dev.asf.agentexecution.api.RiskClaim;
 import dev.asf.agentexecution.api.Specification;
 import dev.asf.agentexecution.api.StageOutput;
 import dev.asf.agentexecution.api.StageResults;
+import dev.asf.agentexecution.core.PlanDetails;
 import dev.asf.agentexecution.core.ReportDetails;
+import dev.asf.agentexecution.core.application.findplan.FindPlanQuery;
 import dev.asf.agentexecution.core.SpecificationDetails;
 import dev.asf.agentexecution.core.StageResultsReport;
 import dev.asf.agentexecution.core.application.findspecifications.FindSpecificationsQuery;
@@ -111,6 +114,27 @@ public class StageResultsAdapter implements StageResults {
                                                 c.tests(),
                                                 c.reason()))
                                         .toList()));
+    }
+
+    @Override
+    public Optional<Plan> plan(WorkItemId workItemId) {
+        DomainQueryResponse<Optional<PlanDetails>> response = queries.push(new FindPlanQuery(workItemId));
+        if (!response.isSuccess()) {
+            throw new IllegalStateException("The plan of work item " + workItemId.value() + " cannot be read");
+        }
+        return response.getResponse().map(plan -> new Plan(
+                plan.runId(),
+                plan.baseCommit(),
+                plan.content().summary(),
+                plan.content().tasks().stream()
+                        .map(task -> new Plan.Task(
+                                task.id(),
+                                task.title(),
+                                task.description(),
+                                task.dependsOn(),
+                                task.criteria(),
+                                task.areas()))
+                        .toList()));
     }
 
     @Override

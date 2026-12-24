@@ -40,7 +40,8 @@ public class FindUsageQueryHandler extends DomainQueryHandler<FindUsageQuery, Us
                     run.agentVersion(),
                     run.status(),
                     run.attempts(),
-                    figures(ofRun)));
+                    figures(ofRun),
+                    run.task()));
         });
         return DomainQueryResponse.sucessResponse(new UsageReport(figures(lines), pins.of(query.workItemId()), List.copyOf(runs)));
     }

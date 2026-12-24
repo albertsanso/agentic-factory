@@ -1,0 +1,70 @@
+[
+  {
+    "id": "T1",
+    "title": "Add the table of country codes",
+    "state": "DONE",
+    "dependsOn": [],
+    "criteria": [
+      "AC-1"
+    ],
+    "reason": null,
+    "runs": [
+      "00000000-0000-4000-8000-000000000013"
+    ]
+  },
+  {
+    "id": "T2",
+    "title": "Check the length for each country",
+    "state": "BLOCKED",
+    "dependsOn": [],
+    "criteria": [
+      "AC-2"
+    ],
+    "reason": "1. Is a length outside of the table an error?",
+    "runs": [
+      "00000000-0000-4000-8000-000000000014"
+    ]
+  },
+  {
+    "id": "T3",
+    "title": "Show the error at the field",
+    "state": "MERGING",
+    "dependsOn": [],
+    "criteria": [
+      "AC-1",
+      "AC-2"
+    ],
+    "reason": null,
+    "runs": [
+      "00000000-0000-4000-8000-000000000015"
+    ]
+  },
+  {
+    "id": "T4",
+    "title": "Accept spaces",
+    "state": "RUNNING",
+    "dependsOn": [
+      "T1"
+    ],
+    "criteria": [],
+    "reason": null,
+    "runs": [
+      "00000000-0000-4000-8000-000000000016"
+    ]
+  },
+  {
+    "id": "T5",
+    "title": "Describe the check in the README",
+    "state": "WAITING",
+    "dependsOn": [
+      "T1",
+      "T2",
+      "T4"
+    ],
+    "criteria": [
+      "AC-2"
+    ],
+    "reason": null,
+    "runs": []
+  }
+]

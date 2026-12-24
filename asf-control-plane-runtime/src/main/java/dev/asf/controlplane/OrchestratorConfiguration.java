@@ -1,5 +1,11 @@
 package dev.asf.controlplane;
 
+import dev.asf.agentexecution.api.TaskMergeConflict;
+import dev.asf.agentexecution.api.TaskMergeFailed;
+import dev.asf.agentexecution.api.TaskMerged;
+import dev.asf.workmanagement.api.TaskApi;
+import dev.asf.workmanagement.api.TasksBlocked;
+import dev.asf.workmanagement.api.TasksFinished;
 import dev.asf.agentexecution.api.DefectsFound;
 import dev.asf.changedelivery.api.ChangeDeliveryApi;
 import dev.asf.changedelivery.api.DeliveryFailed;
@@ -51,10 +57,11 @@ class OrchestratorConfiguration {
             ChangeDeliveryApi changeDelivery,
             VerificationApi verifications,
             StageResults stageResults,
+            TaskApi tasks,
             Spans spans) {
         return new DeliveryWorkflow(
                 dbos, queries, workItems, runs, workflows, gates, changeDelivery, verifications, stageResults,
-                spans);
+                tasks, spans);
     }
 
     @Bean
@@ -113,6 +120,31 @@ class OrchestratorConfiguration {
     @Bean
     Subscription<DefectsFound> onDefectsFound(WorkflowStarter starter) {
         return new Subscription<>(DefectsFound.class, starter::on);
+    }
+
+    @Bean
+    Subscription<TaskMerged> onTaskMerged(WorkflowStarter starter) {
+        return new Subscription<>(TaskMerged.class, starter::on);
+    }
+
+    @Bean
+    Subscription<TaskMergeConflict> onTaskMergeConflict(WorkflowStarter starter) {
+        return new Subscription<>(TaskMergeConflict.class, starter::on);
+    }
+
+    @Bean
+    Subscription<TaskMergeFailed> onTaskMergeFailed(WorkflowStarter starter) {
+        return new Subscription<>(TaskMergeFailed.class, starter::on);
+    }
+
+    @Bean
+    Subscription<TasksFinished> onTasksFinished(WorkflowStarter starter) {
+        return new Subscription<>(TasksFinished.class, starter::on);
+    }
+
+    @Bean
+    Subscription<TasksBlocked> onTasksBlocked(WorkflowStarter starter) {
+        return new Subscription<>(TasksBlocked.class, starter::on);
     }
 
     @Bean

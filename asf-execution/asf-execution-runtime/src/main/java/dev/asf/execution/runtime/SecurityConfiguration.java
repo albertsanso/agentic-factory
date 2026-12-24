@@ -51,14 +51,15 @@ class SecurityConfiguration {
                 .requestMatchers(otherThanWork)
                 .hasAuthority(controlPlane)
                 // The control plane also measures coverage in a sandbox of the repository.
-                .requestMatchers(HttpMethod.PUT, "/sandboxes/*/*")
+                .requestMatchers(HttpMethod.PUT, "/sandboxes/*/*", "/sandboxes/*/*/merge")
                 .hasAnyAuthority(toolGateway, controlPlane)
                 .requestMatchers(HttpMethod.POST, "/sandboxes/*/*/commands")
                 .hasAnyAuthority(toolGateway, controlPlane)
                 // The tool gateway removes a sandbox that it created for an attempt that has ended meanwhile.
                 .requestMatchers(HttpMethod.DELETE, "/sandboxes/*/*")
                 .hasAnyAuthority(controlPlane, toolGateway)
-                .requestMatchers(HttpMethod.GET, "/repositories", "/sandboxes/*/*/changes", "/sandboxes/*/*/files")
+                .requestMatchers(HttpMethod.GET, "/repositories", "/sandboxes/*/*/changes", "/sandboxes/*/*/files",
+                        "/sandboxes/*/*/conflicts")
                 .hasAuthority(controlPlane)
                 // Taking the records of a sandbox is for the control plane, which stores them.
                 .requestMatchers(HttpMethod.POST, "/sandboxes/*/*/egress")

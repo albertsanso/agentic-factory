@@ -6,6 +6,7 @@ import dev.asf.projectworkflow.core.domain.model.Exit;
 import dev.asf.projectworkflow.core.domain.model.Gate;
 import dev.asf.projectworkflow.core.domain.model.Rework;
 import dev.asf.projectworkflow.core.domain.model.Stage;
+import dev.asf.projectworkflow.core.domain.model.Tasks;
 import dev.asf.projectworkflow.core.domain.model.WorkKind;
 import java.util.Arrays;
 import java.util.List;
@@ -20,10 +21,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class WorkflowCatalogueTest {
 
     private static final AgentRoles ROLES = new AgentRoles(
-            Set.of("coder", "tester", "reviewer", "analyst", "drafter"),
+            Set.of("coder", "tester", "reviewer", "analyst", "drafter", "planner", "sketcher"),
             Set.of("coder", "tester"),
             Set.of("analyst"),
-            Set.of("drafter"));
+            Set.of("drafter"),
+            Set.of("planner"),
+            Set.of("sketcher"));
     private static final Stage IMPLEMENT = new Stage("implement", "coder");
 
     @Test
@@ -305,6 +308,101 @@ class WorkflowCatalogueTest {
         assertRefused(
                 file("2.0.0", new Stage("specify", "drafter", null, requesterOnly("specify")), IMPLEMENT),
                 "a.yaml", "Stage 'specify'", "all versions of the agent 'drafter'");
+    }
+
+    private static final Stage PLAN = new Stage("plan", "planner");
+    private static final Stage TASKS = tasks("implement", "coder", 3);
+    private static final Stage TEST = new Stage("test", "tester", new Rework("implement", 3));
+
+    private static Stage tasks(String id, String agent, int maxParallel) {
+        return new Stage(id, agent, null, null, null, new Tasks(maxParallel));
+    }
+
+    @Test
+    void acceptsAPlanAndTheStageThatCarriesItOut() {
+        for (var limit : List.of(1, 8)) {
+            var definition = catalogue(feedback(
+                            "implement", null, PLAN, tasks("implement", "coder", limit), TEST))
+                    .definitions().getFirst();
+
+            assertEquals(new Tasks(limit), definition.stages().get(1).tasks());
+        }
+    }
+
+    @Test
+    void refusesTasksWithoutAPlanAndAPlanWithoutTasks() {
+        assertRefused(feedback("implement", null, TASKS, TEST), "a.yaml", "Stage 'implement'", "writes a plan");
+        assertRefused(feedback("implement", null, new Stage("prepare", "coder"), TASKS, TEST),
+                "a.yaml", "Stage 'implement'", "needs a plan");
+        assertRefused(feedback("test", null, PLAN, new Stage("prepare", "coder"), TASKS, TEST),
+                "a.yaml", "Stage 'plan'", "must have 'tasks'");
+        assertRefused(feedback("implement", null, PLAN, IMPLEMENT, TEST), "a.yaml", "Stage 'plan'", "must have 'tasks'");
+        assertRefused(file("1.0.0", IMPLEMENT, PLAN), "a.yaml", "Stage 'plan'", "must have 'tasks'");
+    }
+
+    @Test
+    void refusesASecondPlanAndSecondTasks() {
+        assertRefused(
+                feedback("implement", null, new Stage("sketch", "planner"), PLAN, TASKS, TEST),
+                "a.yaml", "Stage 'sketch'", "must have 'tasks'");
+        assertRefused(
+                feedback("implement", null, PLAN, TASKS, new Stage("replan", "planner"), TEST),
+                "a.yaml", "Stage 'replan'", "only one stage");
+        assertRefused(
+                feedback("implement", null, PLAN, TASKS, tasks("more", "coder", 2), TEST),
+                "a.yaml", "Stage 'more'", "only one stage");
+    }
+
+    @Test
+    void refusesTasksThatNothingVerifies() {
+        assertRefused(feedback("implement", null, PLAN, TASKS), "a.yaml", "Stage 'implement'", "stage after it");
+    }
+
+    @Test
+    void refusesALimitOutsideOfOneToEight() {
+        for (var limit : List.of(0, -1, 9)) {
+            assertRefused(feedback("implement", null, PLAN, tasks("implement", "coder", limit), TEST),
+                    "a.yaml", "Stage 'implement'", "'max-parallel'", "from 1 to 8");
+        }
+    }
+
+    @Test
+    void refusesAReturnToThePlanOrBeforeIt() {
+        for (var target : List.of("prepare", "plan")) {
+            assertRefused(
+                    feedback("implement", null, new Stage("prepare", "coder"), PLAN, TASKS,
+                            new Stage("test", "tester", new Rework(target, 3))),
+                    "a.yaml", "Stage 'test'", "'" + target + "'");
+            assertRefused(
+                    feedback("implement", null, new Stage("prepare", "coder"), PLAN, TASKS,
+                            new Stage("test", "tester", null, gate(target, Map.of("code-owner", RiskTier.LOWEST)))),
+                    "a.yaml", "Stage 'test'", "'" + target + "'");
+            assertRefused(
+                    feedback(target, null, new Stage("prepare", "coder"), PLAN, TASKS, TEST),
+                    "a.yaml", "'feedback-to'", "'implement'");
+        }
+        assertRefused(feedback(null, null, PLAN, TASKS, TEST), "a.yaml", "'feedback-to'");
+    }
+
+    @Test
+    void refusesAPlanThatSomebodyDecidesAboutOrThatIsChecked() {
+        assertRefused(
+                feedback("implement", null,
+                        new Stage("plan", "planner", null, gate("plan", Map.of("code-owner", RiskTier.LOWEST))), TASKS, TEST),
+                "a.yaml", "Stage 'plan'", "'gate'");
+        assertRefused(
+                feedback("implement", null, new Stage("prepare", "coder"),
+                        new Stage("plan", "planner", new Rework("prepare", 1), null, new Exit(List.of(), "high", null)),
+                        TASKS, TEST),
+                "a.yaml", "Stage 'plan'", "'exit'");
+    }
+
+    @Test
+    void refusesAgentsThatPlanOnlySometimesOrLoseTheirChanges() {
+        assertRefused(feedback("implement", null, new Stage("plan", "sketcher"), TASKS, TEST),
+                "a.yaml", "Stage 'plan'", "all versions of the agent 'sketcher'");
+        assertRefused(feedback("implement", null, PLAN, tasks("implement", "reviewer", 2), TEST),
+                "a.yaml", "Stage 'implement'", "'reviewer'", "discarded");
     }
 
     private static Gate requesterOnly(String returnTo) {

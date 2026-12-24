@@ -7,11 +7,13 @@ import dev.asf.execution.api.ChangeSet;
 import dev.asf.execution.api.SandboxException;
 import dev.asf.execution.api.SandboxException.Reason;
 import dev.asf.execution.api.SandboxId;
+import dev.asf.execution.api.SandboxMerge;
 import dev.asf.execution.api.SandboxSpec;
 import dev.asf.execution.client.HttpSandboxClient;
 import dev.asf.execution.core.SandboxFailure;
 import dev.asf.execution.core.SandboxService;
 import dev.asf.execution.core.application.createsandbox.CreateSandboxCommandHandler;
+import dev.asf.execution.core.application.findconflicts.FindConflictsQueryHandler;
 import dev.asf.execution.core.application.findsandboxchanges.FindSandboxChangesQueryHandler;
 import dev.asf.execution.core.domain.model.EgressRecord;
 import dev.asf.execution.core.domain.model.Program;
@@ -27,6 +29,7 @@ import dev.asf.platform.security.TokenIssuer;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -69,7 +72,8 @@ class SandboxChangesOverHttpTest {
                 (url, commit, checkout) -> commit == null ? "head" : commit,
                 CONTAINERS);
         CommandBus commands = new SynchronousCommandBus(List.of(new CreateSandboxCommandHandler(sandboxes)));
-        QueryBus queries = new SynchronousQueryBus(List.of(new FindSandboxChangesQueryHandler(sandboxes)));
+        QueryBus queries = new SynchronousQueryBus(List.of(
+                new FindSandboxChangesQueryHandler(sandboxes), new FindConflictsQueryHandler(sandboxes)));
         context = new SpringApplicationBuilder(ExecutionApplication.class)
                 .initializers(application -> {
                     var beans = (GenericApplicationContext) application;
@@ -106,6 +110,7 @@ class SandboxChangesOverHttpTest {
         CONTAINERS.exists = true;
         CONTAINERS.failure = null;
         CONTAINERS.input = null;
+        CONTAINERS.applied.clear();
         CONTAINERS.base = null;
         CONTAINERS.diff = BYTES;
     }
@@ -124,6 +129,27 @@ class SandboxChangesOverHttpTest {
 
         assertThat(CONTAINERS.base).isEqualTo("head");
         assertThat(CONTAINERS.input).isNull();
+    }
+
+    @Test
+    void sendsTheThreePatchesOfAMergeByteForByte() {
+        var ours = Patch.of(new byte[] {1, 0, (byte) 0xFF});
+        var theirs = Patch.of(BYTES);
+
+        toolGateway.create(new SandboxSpec(
+                ID, "demo", new ChangeSet("abc", ours), new SandboxMerge(Patch.of(new byte[] {2}), theirs)));
+
+        assertThat(CONTAINERS.base).isEqualTo("abc");
+        assertThat(CONTAINERS.applied).map(Patch::of).containsExactly(Patch.of(new byte[] {2}), theirs, ours);
+    }
+
+    @Test
+    void namesTheFilesInConflict() {
+        CONTAINERS.unmerged = "100644 a 2\tb ü.txt\0" + "100644 a 3\tb ü.txt\0" + "100644 a 3\ta.txt\0";
+        assertThat(controlPlane.conflicts(ID)).containsExactly("a.txt", "b ü.txt");
+
+        CONTAINERS.unmerged = "";
+        assertThat(controlPlane.conflicts(ID)).isEmpty();
     }
 
     @Test
@@ -182,6 +208,8 @@ class SandboxChangesOverHttpTest {
         String base;
         byte[] input;
         byte[] diff;
+        String unmerged = "";
+        final List<byte[]> applied = new ArrayList<>();
 
         @Override
         public void start(String name, String image, String baseCommit, List<String> egress) {
@@ -198,7 +226,7 @@ class SandboxChangesOverHttpTest {
 
         @Override
         public ProgramResult run(String name, Program command) {
-            return new ProgramResult(0, "", "", false, false);
+            return new ProgramResult(0, command.arguments().contains("--unmerged") ? unmerged : "", "", false, false);
         }
 
         @Override
@@ -209,6 +237,7 @@ class SandboxChangesOverHttpTest {
             }
             if (command.contains("apply")) {
                 input = stdin;
+                applied.add(stdin);
                 return new RawResult(0, new byte[0], "", false);
             }
             return new RawResult(0, diff, "", false);

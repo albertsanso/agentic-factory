@@ -6,7 +6,7 @@ The file and command tools, run inside the sandbox of the run.
 
 - `SandboxTools`: `read_file`, `write_file`, `edit_file`, `run_command`; every result carries the egress requests of the commands it ran (`ToolResult.egress`)
 - `SandboxRunSources`: reads the commit, the files, the paths of the staged change and file contents for a context pack
-- `Workspace`: creates the sandbox on its first use (context pack or tool), and only then fetches the change set that the run starts from (`RunAccess.startingChange`)
+- `Workspace`: creates the sandbox on its first use (context pack or tool), and only then fetches the change set that the run starts from (`RunAccess.startingChange`) and, for a run that resolves a conflict, what is merged into it (`RunAccess.startingMerge`)
 
 ## Rules
 

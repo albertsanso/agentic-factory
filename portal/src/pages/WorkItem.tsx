@@ -12,6 +12,7 @@ import type {
   Run,
   Specification,
   Stage,
+  Task,
   Usage,
   Verification,
   WorkItem,
@@ -31,6 +32,7 @@ import { mayAct, useSession } from '../shell/session';
 import { Actions, Blocked, useAction } from './Actions';
 import { Gates, RiskReasons } from './Gates';
 import { isOutdated, latestOfEachStage, Reports, ReviewFindings, Verifications } from './Results';
+import { Tasks } from './Tasks';
 import styles from './WorkItem.module.css';
 
 export function WorkItemPage() {
@@ -72,7 +74,9 @@ function Details({ workItem }: { workItem: WorkItem }) {
   const title = firstLine(workItem.description);
   const blocked = workItem.status === 'BLOCKED';
   const specifications = useQuery(queries.specifications(workItem.id));
-  const change = latestChange(usage.data, workItem.stages);
+  const planned = workItem.stages.some(({ runsTasks }) => runsTasks);
+  const tasks = useQuery({ ...queries.tasks(workItem.id), enabled: planned });
+  const change = latestChange(usage.data, workItem.stages, tasks.data);
 
   return (
     <>
@@ -122,6 +126,7 @@ function Details({ workItem }: { workItem: WorkItem }) {
             </p>
           </Card>
           <TheSpecification query={specifications} stages={workItem.stages} reports={reports.data ?? []} />
+          {planned && <Tasks query={tasks} blocked={blocked} usage={usage.data} />}
           {workItem.clarifications.length > 0 && <Clarifications clarifications={workItem.clarifications} />}
           <Card title="Runs">
             <Loaded query={usage}>{(data) => <Runs usage={data} />}</Loaded>
@@ -279,6 +284,7 @@ function Runs({ usage }: { usage: Usage }) {
             <span>
               <strong>{run.stage}</strong>{' '}
               <span className={ui.muted}>
+                {run.task !== null && `task ${run.task} · `}
                 {run.agentRole} {run.agentVersion}
                 {run.attempts > 1 && ` · ${plural(run.attempts, 'attempt')}`}
               </span>
@@ -326,16 +332,22 @@ function BudgetBar({ budget }: { budget: Budget }) {
 
 /**
  * The last run that left a change, which names it: the change is loaded again only when there is another one. A stage
- * whose requester approves what it wrote leaves a specification and no change.
+ * whose requester approves what it wrote leaves a specification and no change, and the one before the tasks a plan. A run
+ * of a task changes nothing until it is merged, so while tasks run the number of the merged ones names the change.
  */
-function latestChange(usage: Usage | undefined, stages: Stage[]): string | null {
-  const specifying = stages.filter(({ approvers }) => approvers.some(({ role }) => role === REQUESTER));
-  return (
-    usage?.runs
-      .filter((run) => ['SUCCEEDED', 'DEFECTS_FOUND'].includes(run.status))
-      .filter((run) => !specifying.some(({ stage }) => stage === run.stage))
-      .at(-1)?.runId ?? null
-  );
+function latestChange(usage: Usage | undefined, stages: Stage[], tasks: Task[] | undefined): string | null {
+  const without = stages
+    .filter(
+      ({ approvers }, index) =>
+        approvers.some(({ role }) => role === REQUESTER) || stages[index + 1]?.runsTasks === true,
+    )
+    .map(({ stage }) => stage);
+  const run = usage?.runs
+    .filter(({ status, task }) => task === null && ['SUCCEEDED', 'DEFECTS_FOUND'].includes(status))
+    .filter(({ stage }) => !without.includes(stage))
+    .at(-1);
+  const merged = tasks?.filter(({ state }) => state === 'DONE').length ?? 0;
+  return run?.runId ?? (merged > 0 ? `tasks-${String(merged)}` : null);
 }
 
 /** Nothing for work without one, such as that of a workflow without the stage. */

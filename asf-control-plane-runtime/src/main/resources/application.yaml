@@ -81,6 +81,14 @@ asf:
   # last one is still due.
   sandbox-removals:
     sweep-interval: 15s
+  # The changes of the tasks of a plan are merged on threads of their own: how many at a time, how long one may take
+  # before another attempt takes over, and how long a merge that met temporary trouble waits for its next attempt.
+  task-merges:
+    sweep-interval: 1s
+    parallelism: ${ASF_MERGE_PARALLELISM:2}
+    lease: ${ASF_MERGE_LEASE:5m}
+    retry-delay: 15s
+    max-attempts: 5
   # The checks of the exit criteria of stages: how many run at a time, how long a claim holds without being
   # renewed, and how long a check that could not run waits for its next attempt.
   verification:

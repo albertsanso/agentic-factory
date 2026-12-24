@@ -4,6 +4,7 @@ import dev.asf.agentexecution.core.domain.model.AgentVersionNumber;
 import dev.asf.agentexecution.core.domain.model.RiskClaim;
 import dev.asf.agentexecution.core.domain.model.Run;
 import dev.asf.agentexecution.core.domain.model.RunOutcome;
+import dev.asf.agentexecution.core.domain.model.RunStart;
 import dev.asf.agentexecution.core.domain.model.RunTask;
 import dev.asf.platform.kernel.RiskTier;
 import dev.asf.platform.kernel.RunId;
@@ -25,7 +26,9 @@ class RunJPAToRunMapper implements Function<RunJPA, Run> {
                                 jpa.stage,
                                 jpa.agentRole,
                                 jpa.repository,
-                                jpa.instructions),
+                                jpa.instructions,
+                                jpa.task,
+                                start(jpa)),
                         AgentVersionNumber.parse(jpa.agentVersion),
                         jpa.status,
                         jpa.attempt,
@@ -36,6 +39,12 @@ class RunJPAToRunMapper implements Function<RunJPA, Run> {
                         jpa.requestedAt,
                         jpa.claimedAt,
                         jpa.trial);
+    }
+
+    private static RunStart start(RunJPA jpa) {
+        return jpa.startCommit == null
+                ? null
+                : new RunStart(jpa.startCommit, jpa.startChange, jpa.startSha256, jpa.startMerge);
     }
 
     private static RunOutcome result(RunJPA jpa) {

@@ -34,5 +34,6 @@ public record UsageReport(Figures total, List<AgentPin> agents, List<RunUsage> r
             AgentVersionNumber agentVersion,
             RunStatus status,
             int attempts,
-            Figures figures) {}
+            Figures figures,
+            String task) {}
 }

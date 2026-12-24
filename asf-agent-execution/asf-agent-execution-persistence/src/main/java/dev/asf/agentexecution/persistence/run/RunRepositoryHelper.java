@@ -18,9 +18,10 @@ interface RunRepositoryHelper extends JpaRepository<RunJPA, UUID> {
     @Modifying
     @Query(nativeQuery = true, value = """
             insert into agent_execution.run
-                (id, work_item_id, stage, agent_role, agent_version, repository, instructions, status, trial)
+                (id, work_item_id, stage, agent_role, agent_version, repository, instructions, status, trial,
+                 task, start_commit, start_change, start_sha256, start_merge)
             values (:id, :workItemId, :stage, :agentRole, :agentVersion, :repository, :instructions, :status,
-                    :trial)
+                    :trial, :task, :startCommit, cast(:startChange as uuid), :startSha256, cast(:startMerge as uuid))
             on conflict (id) do nothing""")
     void insertIfAbsent(
             UUID id,
@@ -31,7 +32,12 @@ interface RunRepositoryHelper extends JpaRepository<RunJPA, UUID> {
             String repository,
             String instructions,
             String status,
-            boolean trial);
+            boolean trial,
+            String task,
+            String startCommit,
+            UUID startChange,
+            String startSha256,
+            UUID startMerge);
 
     Optional<RunJPA> findByTokenHash(String tokenHash);
 

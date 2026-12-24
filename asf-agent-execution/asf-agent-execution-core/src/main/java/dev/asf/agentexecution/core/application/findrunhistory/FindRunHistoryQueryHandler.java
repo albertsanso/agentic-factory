@@ -15,7 +15,9 @@ import org.albertsanso.commons.query.DomainQueryResponse;
 public class FindRunHistoryQueryHandler extends DomainQueryHandler<FindRunHistoryQuery, RunHistoryReport> {
 
     private static final List<String> TYPES =
-            Stream.concat(ArtifactNames.REPORTS.stream(), Stream.of(ArtifactNames.SPECIFICATION, ArtifactNames.CHANGE_SET))
+            Stream.concat(ArtifactNames.REPORTS.stream(), Stream.of(
+                            ArtifactNames.SPECIFICATION, ArtifactNames.PLAN, ArtifactNames.CHANGE_SET,
+                            ArtifactNames.TASK_CHANGE_SET))
                     .toList();
 
     private final RunHistoryReader reader;

@@ -8,6 +8,7 @@ import org.albertsanso.commons.event.DomainEvent;
 /** A worker claimed the run. Other contexts see it as {@code RunStarted}. */
 public class RunStartedEvent extends DomainEvent {
 
+    private final String task;
     private final RunId runId;
     private final WorkItemId workItemId;
     private final String stage;
@@ -16,8 +17,9 @@ public class RunStartedEvent extends DomainEvent {
     private final String agentVersion;
 
     private RunStartedEvent(
-            RunId runId, WorkItemId workItemId, String stage, int attempt, String agentRole, String agentVersion) {
+            RunId runId, WorkItemId workItemId, String stage, int attempt, String agentRole, String agentVersion, String task) {
         super(ZonedDateTime.now(), runId.toString());
+        this.task = task;
         this.runId = runId;
         this.workItemId = workItemId;
         this.stage = stage;
@@ -27,8 +29,8 @@ public class RunStartedEvent extends DomainEvent {
     }
 
     public static RunStartedEvent of(
-            RunId runId, WorkItemId workItemId, String stage, int attempt, String agentRole, String agentVersion) {
-        return new RunStartedEvent(runId, workItemId, stage, attempt, agentRole, agentVersion);
+            RunId runId, WorkItemId workItemId, String stage, int attempt, String agentRole, String agentVersion, String task) {
+        return new RunStartedEvent(runId, workItemId, stage, attempt, agentRole, agentVersion, task);
     }
 
     public RunId runId() {
@@ -53,5 +55,10 @@ public class RunStartedEvent extends DomainEvent {
 
     public String agentVersion() {
         return agentVersion;
+    }
+
+    /** The ID of the task of a plan that the run worked on, or null. */
+    public String task() {
+        return task;
     }
 }

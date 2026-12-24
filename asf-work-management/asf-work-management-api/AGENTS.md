@@ -8,9 +8,12 @@ What other projects may call and consume.
 - `WorkItemView` (with the clarifications of people, answers or requested changes, the count of rework rounds, the workflow version, the project and the requester), `WorkItemStatus`: `RECEIVED`, `IN_PROGRESS`, `BLOCKED`, `PAUSED`, `AWAITING_APPROVAL`, `DELIVERING`, `IN_REVIEW`, `DONE`, `CANCELLED`; its `inReview` flag and the `Kind` of a clarification (`ANSWER`, `REQUESTED_CHANGE`, `REVIEW`, `CHECKS`, `CONFLICT`)
 - `IntentReceived` (with the `requester`, null in events from before it was named), `WorkItemActionTaken` (a person answered, retried, cancelled, paused or resumed, and it took effect; with their name), `StageRequested`, `DeliveryRequested`, `WorkItemCancelled`: domain events
 - `ReviewRequested` (with the requester, null when a retry asks for the import again, the repository and the pull request)
+- `TaskApi` with `TaskWork` and `TaskView`: the tasks of a plan, for the orchestrator: start a pass, report the outcome of a run or a merge, and get back what must be requested
+- `PlanCreated` (the number of tasks), `TasksFinished`, `TasksBlocked` (with the reasons): their `runId` is the pass that the work item waits for, which is no run; that of `PlanCreated` is the run of the Planner
 
 ## Rules
 
+- `TaskApi` answers with everything that is outstanding, not only with what is new, so that a repeated step requests the same runs and merge again.
 - Every `WorkItemApi` transition must stay idempotent: the orchestrator repeats steps.
 - Every transition names the run that caused it: events arrive late, so it has no effect if the work item waits for another run.
 - `awaitDelivery` answers whether delivery may start, as the others do. `revise` answers whether the run may be requested, and applies only in review; `merged` and `closed` need no run, as people decide them.
