@@ -3,8 +3,9 @@
 #
 #   scripts/verify.sh all              every part that CI runs for a change, side by side
 #   scripts/verify.sh <part>           one part, in this checkout
+#   scripts/verify.sh <part>-1of3      a third of the test methods of a part with end-to-end tests
 #   scripts/verify.sh all RecoveryIT   what is named, one after the other
-#   scripts/verify.sh --list           the parts of "all", as JSON
+#   scripts/verify.sh --list           the jobs of CI, as JSON: the parts of "all", the longest one in shards
 #
 # The parts of "all" are "modules" (every test outside the end-to-end tests, and the unit tests of their helpers),
 # one for each of the longest end-to-end tests, and "other-e2e" (every other one, so that a new class runs there
@@ -23,6 +24,9 @@ parts=(other-e2e "${long_tests[@]}" modules portal)
 # The shards that "all" runs, as <part>:<count>, the longest first. "modules" holds most unit tests, which Maven runs
 # module by module side by side.
 shards=(modules:1 other-e2e:5 DeliveryIT:5 ContainmentIT:2 portal:1)
+# The jobs of CI, written the same way. A runner takes one shard, so there are fewer: each starts the factory again
+# for every class. Add one when a job comes near the time limit in build.yml.
+ci_shards=(other-e2e:3 DeliveryIT:1 ContainmentIT:1 modules:1 portal:1)
 tests=asf-e2e-tests/src/test/java/dev/asf/e2e
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -30,6 +34,7 @@ cd "$root"
 
 usage() {
     echo "Usage: scripts/verify.sh [all|$(IFS='|'; echo "${parts[*]}")|RecoveryIT|UpgradeIT]..." >&2
+    echo "A part with end-to-end tests can be followed by a shard, such as other-e2e-1of3" >&2
     exit 2
 }
 
@@ -43,7 +48,29 @@ is_part() {
     for part in all "${parts[@]}" RecoveryIT UpgradeIT; do
         [ "$1" = "$part" ] && return
     done
+    is_shard "$1"
+}
+
+# A share of the test methods of one part, such as other-e2e-1of3. Only the end-to-end tests can be split.
+is_shard() {
+    local part
+    [[ $1 =~ ^(.+)-([1-9][0-9]*)of([1-9][0-9]*)$ ]] || return 1
+    [ "${BASH_REMATCH[2]}" -le "${BASH_REMATCH[3]}" ] || return 1
+    for part in other-e2e "${long_tests[@]}"; do
+        [ "${BASH_REMATCH[1]}" = "$part" ] && return
+    done
     return 1
+}
+
+# The names of the jobs of CI, one per line.
+ci_jobs() {
+    local entry count number
+    for entry in "${ci_shards[@]}"; do
+        count=${entry#*:}
+        for number in $(seq "$count"); do
+            if [ "$count" = 1 ]; then echo "${entry%:*}"; else echo "${entry%:*}-${number}of$count"; fi
+        done
+    done
 }
 
 # The classes of "other-e2e".
@@ -82,9 +109,9 @@ build_portal() (
 # Runs one part, or one shard of it given as <number>/<count>, in the current directory.
 build() {
     local part=$1 shard=${2:-} goals=(clean verify) classes options=()
-    # A runner of CI is new, and has built already while it downloaded the dependencies; a shard is a copy of a
-    # fresh build.
-    if [ "${CI:-}" = true ] || [ -n "$shard" ]; then goals=(verify); fi
+    # A runner of CI is new, and has built already while it downloaded the dependencies; "all" runs each shard in a
+    # copy of a fresh build.
+    if [ "${CI:-}" = true ] || [ -n "${fresh_build:-}" ]; then goals=(verify); fi
     [ -z "$shard" ] || options=("-Dasf.shard=$shard")
     if [ "$part" = modules ]; then
         # Side by side only here: on a runner of CI there is little to gain and the log is harder to read.
@@ -251,6 +278,7 @@ jobs_at_once() {
 run_shard() {
     local part=$1 shard=$2 directory=$3 first=$((20000 + $4 * 500))
     cd "$directory"
+    fresh_build=true
     export ASF_E2E_PORTS="$first-$((first + 499))"
     if [ "$part" != modules ]; then
         export JDK_JAVA_OPTIONS="-XX:+UseSerialGC -XX:TieredStopAtLevel=1 -Xmx512m ${JDK_JAVA_OPTIONS:-}"
@@ -330,9 +358,7 @@ all() {
 }
 
 if [ "${1:-}" = --list ]; then
-    printf '["%s"' "${parts[0]}"
-    printf ',"%s"' "${parts[@]:1}"
-    printf ']\n'
+    ci_jobs | sed 's/.*/"&"/' | paste -sd, - | sed 's/.*/[&]/'
     exit
 fi
 
@@ -358,6 +384,9 @@ for argument in "$@"; do
     esac
     if [ "$argument" = all ]; then
         all
+    elif is_shard "$argument"; then
+        shard=${argument##*-}
+        build "${argument%-*}" "${shard/of//}"
     else
         build "$argument"
     fi
