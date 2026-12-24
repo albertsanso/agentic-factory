@@ -5,7 +5,12 @@ import type { Session } from '../api/types';
 import { answer, example, expectAccessible, FakeFactory, open, pass, refusal, WORK_ITEM } from '../test/factory';
 import { pageToOpen } from './Login';
 
-const TOKEN = `asf_${'0'.repeat(64)}`;
+const PASSWORD = 'correct horse battery';
+
+async function fillIn(user: ReturnType<typeof userEvent.setup>, password: string, within_ = within(document.body)) {
+  await user.type(await within_.findByLabelText('User name'), 'ann');
+  await user.type(within_.getByLabelText('Password'), password);
+}
 
 describe('signing in', () => {
   it('leads from a link through the login screen to its page', async () => {
@@ -14,17 +19,17 @@ describe('signing in', () => {
     const page = open(`/work-items/${WORK_ITEM}?a=b`);
     const user = userEvent.setup();
 
-    const field = await screen.findByLabelText('API token');
+    const field = await screen.findByLabelText('Password');
     expect(field).toHaveAttribute('type', 'password');
     expect(factory.calls.map((call) => call.path)).toEqual(['/session']);
     await expectAccessible(page.container);
-    await user.type(field, TOKEN);
+    await fillIn(user, PASSWORD);
     await user.click(screen.getByRole('button', { name: 'Sign in' }));
 
     expect(await screen.findByRole('heading', { level: 1, name: /Validate the IBAN checksum/ })).toBeVisible();
     expect(page.address()).toBe(`/work-items/${WORK_ITEM}?a=b`);
     expect(factory.sent('POST /session')[0]).toMatchObject({
-      body: { token: TOKEN },
+      body: { name: 'ann', password: PASSWORD },
       headers: { 'X-Asf-Portal': '1' },
     });
   });
@@ -36,35 +41,57 @@ describe('signing in', () => {
     }
   });
 
-  it('says that a wrong token is not valid, and nothing else', async () => {
+  it('says that a name or password is wrong, and nothing else', async () => {
     const factory = new FakeFactory(null);
     factory.on('POST /session', () => refusal(401, 'some detail of the server'));
     open('/');
     const user = userEvent.setup();
 
-    await user.type(await screen.findByLabelText('API token'), 'nonsense');
+    await fillIn(user, 'nonsense');
     await user.click(screen.getByRole('button', { name: 'Sign in' }));
 
-    expect(await screen.findByText('This token is not valid.')).toBeVisible();
+    expect(await screen.findByText('The user name or the password is wrong.')).toBeVisible();
     expect(screen.queryByText(/some detail/)).toBeNull();
-    expect(screen.getByLabelText('API token')).toHaveFocus();
+    expect(screen.getByLabelText('Password')).toHaveFocus();
+    expect(screen.getByLabelText('User name')).toHaveValue('ann');
   });
 
-  it('leaves the token in neither storage of the browser, nor in the page', async () => {
+  it('names what is missing without asking the factory, and says when to try again', async () => {
+    const factory = new FakeFactory(null);
+    factory.on('POST /session', () => refusal(429, 'Too many attempts'));
+    open('/');
+    const user = userEvent.setup();
+    const send = await screen.findByRole('button', { name: 'Sign in' });
+
+    await user.click(send);
+    expect(screen.getByText('Enter your user name.')).toBeVisible();
+    expect(screen.getByLabelText('User name')).toHaveFocus();
+    await user.type(screen.getByLabelText('User name'), 'ann');
+    await user.click(send);
+    expect(screen.getByText('Enter your password.')).toBeVisible();
+    expect(screen.getByLabelText('Password')).toHaveFocus();
+    expect(factory.count('POST /session')).toBe(0);
+
+    await user.type(screen.getByLabelText('Password'), PASSWORD);
+    await user.click(send);
+    expect(await screen.findByText('Too many attempts. Wait half a minute, and try again.')).toBeVisible();
+  });
+
+  it('leaves the password in neither storage of the browser, nor in the page', async () => {
     const factory = new FakeFactory(null);
     factory.on('POST /session', () => answer(example('session'))).dashboard();
     const page = open('/');
     const user = userEvent.setup();
 
-    await user.type(await screen.findByLabelText('API token'), TOKEN);
+    await fillIn(user, PASSWORD);
     await user.click(screen.getByRole('button', { name: 'Sign in' }));
     await screen.findByRole('heading', { name: 'Dashboard' });
 
-    expect(JSON.stringify({ ...localStorage })).not.toContain(TOKEN);
-    expect(JSON.stringify({ ...sessionStorage })).not.toContain(TOKEN);
-    expect(document.documentElement.outerHTML).not.toContain(TOKEN);
-    expect(JSON.stringify(page.client.getQueryCache().getAll().map((query) => query.state))).not.toContain(TOKEN);
-    expect(JSON.stringify(page.client.getMutationCache().getAll())).not.toContain(TOKEN);
+    expect(JSON.stringify({ ...localStorage })).not.toContain(PASSWORD);
+    expect(JSON.stringify({ ...sessionStorage })).not.toContain(PASSWORD);
+    expect(document.documentElement.outerHTML).not.toContain(PASSWORD);
+    expect(JSON.stringify(page.client.getQueryCache().getAll().map((query) => query.state))).not.toContain(PASSWORD);
+    expect(JSON.stringify(page.client.getMutationCache().getAll())).not.toContain(PASSWORD);
     expect(document.cookie).toBe('');
   });
 
@@ -78,7 +105,7 @@ describe('signing in', () => {
 
     await user.click(screen.getByRole('button', { name: 'Sign out' }));
 
-    expect(await screen.findByLabelText('API token')).toBeVisible();
+    expect(await screen.findByLabelText('Password')).toBeVisible();
     expect(page.address()).toBe('/login');
     expect(screen.queryByText('Add a health check')).toBeNull();
     expect(factory.count('DELETE /session')).toBe(1);
@@ -115,7 +142,7 @@ describe('signing in', () => {
 
     const dialog = await screen.findByRole('dialog', { name: 'Sign in again' });
     expect(page.address()).toBe('/new');
-    await user.type(within(dialog).getByLabelText('API token'), TOKEN);
+    await fillIn(user, PASSWORD, within(dialog));
     await user.click(within(dialog).getByRole('button', { name: 'Sign in' }));
 
     await waitFor(() => {

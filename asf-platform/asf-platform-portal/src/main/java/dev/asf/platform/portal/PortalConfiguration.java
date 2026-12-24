@@ -2,6 +2,7 @@ package dev.asf.platform.portal;
 
 import dev.asf.platform.web.CredentialSource;
 import dev.asf.platform.web.TokenAuthenticator;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.Locale;
 import org.slf4j.Logger;
@@ -42,6 +43,11 @@ public class PortalConfiguration {
             PortalFiles files,
             @Value("${asf.public-url:}") String publicUrl) {
         return new SessionCookie(tokens, sessions, users, files.served(), isHttps(publicUrl));
+    }
+
+    @Bean
+    SignInLimit signInLimit(Clock clock) {
+        return new SignInLimit(clock);
     }
 
     @Bean

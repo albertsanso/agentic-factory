@@ -32,12 +32,20 @@ class IdentitiesScriptTest {
     private record Result(int exitCode, String output) {}
 
     private Result run(String... arguments) throws IOException, InterruptedException {
+        return type("", arguments);
+    }
+
+    /** With this on its input, as somebody types it. */
+    private Result type(String input, String... arguments) throws IOException, InterruptedException {
         var command = new ArrayList<>(List.of("sh", SCRIPT.toString()));
         command.addAll(List.of(arguments));
         var process = new ProcessBuilder(command)
                 .directory(directory.toFile())
                 .redirectError(ProcessBuilder.Redirect.INHERIT)
                 .start();
+        try (var in = process.getOutputStream()) {
+            in.write(input.getBytes(StandardCharsets.UTF_8));
+        }
         var output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         return new Result(process.waitFor(), output.strip());
     }
@@ -97,6 +105,47 @@ class IdentitiesScriptTest {
                     role: requester
                     token-sha256: %s
                 """.formatted(sha256(alice.output()), sha256(bob.output())));
+    }
+
+    private PasswordHash passwordOf(String name) throws IOException {
+        var entry = Files.readString(directory.resolve(".asf/users.yaml")).split("name: \"" + name + "\"")[1].split("- name")[0];
+        return PasswordHash.parse(entry.split("password: \"")[1].split("\"")[0]);
+    }
+
+    @Test
+    void storesAPasswordAsAHashThatJavaChecksAndReplacesOnlyThatOne() throws Exception {
+        run("init");
+        run("add-user", "alice", "operator", "security");
+        run("add-user", "bob", "requester");
+        var withoutPasswords = contents();
+
+        assertThat(type("caf\u00e9 $HOME \"x\" 'y' \\n\n", "set-password", "alice").exitCode()).isZero();
+        assertThat(type("the password of bob\n", "set-password", "bob").exitCode()).isZero();
+        assertThat(passwordOf("alice").matches("caf\u00e9 $HOME \"x\" 'y' \\n")).isTrue();
+        assertThat(type("another one of alice\n", "set-password", "alice").output()).isEmpty();
+
+        assertThat(passwordOf("alice").matches("another one of alice")).isTrue();
+        assertThat(passwordOf("alice").matches("the password of bob")).isFalse();
+        assertThat(passwordOf("bob").matches("the password of bob")).isTrue();
+        var users = Files.readString(directory.resolve(".asf/users.yaml"));
+        assertThat(users).doesNotContain("another one", "of bob");
+        assertThat(users.replaceAll("(?m)^ *password: .*\n", ""))
+                .isEqualTo(withoutPasswords.get(directory.resolve(".asf/users.yaml")));
+    }
+
+    @Test
+    void refusesAnEmptyPasswordAndAnUnknownUserAndChangesNothing() throws Exception {
+        run("init");
+        run("add-user", "alice", "operator");
+        var before = contents();
+
+        assertThat(type("\n", "set-password", "alice").exitCode()).isNotZero();
+        assertThat(type("", "set-password", "alice").exitCode()).isNotZero();
+        assertThat(type("x".repeat(201) + "\n", "set-password", "alice").exitCode()).isNotZero();
+        assertThat(type("a password\n", "set-password", "ali").exitCode()).isNotZero();
+        assertThat(type("a password\n", "set-password").exitCode()).isNotZero();
+
+        assertThat(contents()).isEqualTo(before);
     }
 
     @Test

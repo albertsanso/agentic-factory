@@ -8,8 +8,8 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * The sessions, in the database, so that they outlive a restart and every replica knows them. A session points to an
- * API token and holds neither a name nor a right: whoever looks it up asks the users of the moment. All times are
+ * The sessions, in the database, so that they outlive a restart and every replica knows them. A session points to a
+ * user by a key and holds neither a name nor a right: whoever looks it up asks the users of the moment. All times are
  * those of the database.
  */
 public class SessionStore {
@@ -37,8 +37,11 @@ public class SessionStore {
         return length;
     }
 
-    /** Starts a session of whoever holds the API token with this hash, and forgets those that ended. */
-    String start(byte[] tokenHash) {
+    /**
+     * Starts a session of the user with this key, and forgets those that ended. The key is in the column
+     * {@code token_sha256}, whose name is from when it was the hash of the API token.
+     */
+    String start(byte[] key) {
         var bytes = new byte[32];
         random.nextBytes(bytes);
         var value = PREFIX + HexFormat.of().formatHex(bytes);
@@ -47,14 +50,14 @@ public class SessionStore {
             jdbc.sql("""
                             insert into portal.session (value_sha256, token_sha256, ends_at)
                             values (?, ?, now() + make_interval(secs => ?))""")
-                    .params(Sha256.of(value), tokenHash, (double) length.toSeconds())
+                    .params(Sha256.of(value), key, (double) length.toSeconds())
                     .update();
         });
         return value;
     }
 
-    /** The hash of the API token that started the session, or empty if there is none or it has ended. */
-    Optional<byte[]> tokenHashOf(String value) {
+    /** The key of the user of the session, or empty if there is none or it has ended. */
+    Optional<byte[]> keyOf(String value) {
         return jdbc.sql("select token_sha256 from portal.session where value_sha256 = ? and ends_at > now()")
                 .param(Sha256.of(value))
                 .query((row, _) -> row.getBytes(1))

@@ -139,22 +139,25 @@ class PortalTest {
     }
 
     @Test
-    void aSessionOutlivesARestartButNotItsUserOrTheirToken() throws Exception {
+    void aSessionOutlivesARestartButNotItsUserTheirTokenOrTheirPassword() throws Exception {
         var others = Identities.in(Files.createTempDirectory(directory, "users"));
         var stays = others.addUser("stays", "requester");
         var goes = others.addUser("goes", "requester");
         var changes = others.addUser("changes", "requester");
+        var forgets = others.addUser("forgets", "requester");
         var arguments = new String[] {
             "--asf.portal.dir=" + portal, "--asf.users-file=" + others.users()
         };
         String staying;
         String going;
         String changing;
+        String forgetting;
         try (var factory = start(arguments)) {
             staying = cookie(signIn(factory, stays));
             going = cookie(signIn(factory, goes));
             changing = cookie(signIn(factory, changes));
-            for (var cookie : List.of(staying, going, changing)) {
+            forgetting = cookie(signIn(factory, forgets));
+            for (var cookie : List.of(staying, going, changing, forgetting)) {
                 assertThat(withSession(factory, cookie).statusCode()).isEqualTo(200);
             }
         }
@@ -175,11 +178,13 @@ class PortalTest {
                     : user);
         }
         Files.writeString(others.users(), String.join("", kept));
+        others.setPassword("forgets", "a new password");
 
         try (var factory = start(arguments)) {
             assertThat(withSession(factory, staying).statusCode()).isEqualTo(200);
             assertThat(withSession(factory, going).statusCode()).isEqualTo(401);
             assertThat(withSession(factory, changing).statusCode()).isEqualTo(401);
+            assertThat(withSession(factory, forgetting).statusCode()).isEqualTo(401);
             // Whoever is no longer signed in still gets the login screen.
             assertThat(send(factory, request(factory, "/portal/").header("Cookie", going)).statusCode())
                     .isEqualTo(200);
@@ -229,7 +234,8 @@ class PortalTest {
                 request(factory, "/session")
                         .header("X-Asf-Portal", "1")
                         .header("Content-Type", "application/json")
-                        .POST(HttpRequest.BodyPublishers.ofString("{\"token\":\"" + token + "\"}")));
+                        .POST(HttpRequest.BodyPublishers.ofString("{\"name\":\"%s\",\"password\":\"%s\"}".formatted(
+                                Identities.nameOf(token), Identities.passwordOf(Identities.nameOf(token))))));
     }
 
     private static String cookie(HttpResponse<String> reply) {
