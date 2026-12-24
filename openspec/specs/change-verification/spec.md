@@ -146,7 +146,7 @@ The system SHALL finish a stage only when the exit criteria of its workflow defi
 
 ### Requirement: False positives can be accepted
 
-The system SHALL let a person with the approver role `security`, who did not request the work, accept a finding of a scan for one work item with a reason. An accepted finding SHALL no longer hold the change, and SHALL stay visible with the person and the reason. The acceptance SHALL be recorded in the audit journal.
+The system SHALL let a person who holds the approver role `security` in the project of the work, who did not request the work, accept a finding of a scan for one work item with a reason. An accepted finding SHALL no longer hold the change, and SHALL stay visible with the person and the reason. The acceptance SHALL be recorded in the audit journal.
 
 #### Scenario: Accepted
 
@@ -167,6 +167,11 @@ The system SHALL let a person with the approver role `security`, who did not req
 
 - **WHEN** a person accepts a finding without a reason
 - **THEN** it is rejected
+
+#### Scenario: Security approver of another project
+
+- **WHEN** a person who has the approver role `security` accepts a finding in a project that does not assign it to them
+- **THEN** it is refused, and the finding still holds the change
 
 ### Requirement: Results of verification are visible
 

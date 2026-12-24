@@ -84,7 +84,7 @@ The system SHALL accept calls to the public API only with the token of a configu
 
 ### Requirement: API users have the rights of their role
 
-The system SHALL let requesters submit intents, read all work and answer, retry, pause, resume and cancel it. It SHALL let only operators also change budgets and list or replay failed events. It SHALL let auditors read all work, and SHALL refuse them everything that changes it.
+The system SHALL let requesters submit intents to the projects that they have access to, and read, answer, retry, pause, resume and cancel the work of those projects. It SHALL let only operators also change budgets, set up and change projects, and list or replay failed events, and SHALL give them access to every project. It SHALL let auditors read the work of every project, and SHALL refuse them everything that changes it.
 
 #### Scenario: Requester raises a budget
 
@@ -98,7 +98,7 @@ The system SHALL let requesters submit intents, read all work and answer, retry,
 
 #### Scenario: Requester works with the work of others
 
-- **WHEN** a requester answers a blocked work item that another user submitted
+- **WHEN** a requester answers a blocked work item that another user submitted to a project of both
 - **THEN** the answer is accepted
 
 #### Scenario: Auditor reads work
@@ -109,6 +109,11 @@ The system SHALL let requesters submit intents, read all work and answer, retry,
 #### Scenario: Auditor acts on work
 
 - **WHEN** an auditor submits an intent, cancels a work item or changes a budget
+- **THEN** the request is refused and has no effect
+
+#### Scenario: Requester sets up a project
+
+- **WHEN** a requester tries to set up or change a project
 - **THEN** the request is refused and has no effect
 
 ### Requirement: Requesters are authenticated
@@ -150,7 +155,7 @@ The system SHALL NOT store API tokens in readable form, and SHALL NOT write toke
 
 ### Requirement: API users can have approver roles
 
-The system SHALL let the user configuration give requesters and operators approver roles, in addition to their role. It SHALL NOT let an auditor have any. Neither of the roles requester and operator SHALL include the right to decide a gate.
+The system SHALL let the user configuration give requesters and operators approver roles, in addition to their role. In a project, a role SHALL count only for the members to whom the project assigns it; in the default project it counts for everybody who has it. It SHALL NOT let an auditor have any. Neither of the roles requester and operator SHALL include the right to decide a gate.
 
 #### Scenario: Operator without an approver role
 
@@ -159,7 +164,7 @@ The system SHALL let the user configuration give requesters and operators approv
 
 #### Scenario: Requester with an approver role
 
-- **WHEN** a requester who has the approver role `code-owner` approves the work of somebody else
+- **WHEN** a requester who has the approver role `code-owner` approves the work of somebody else in the default project
 - **THEN** the approval counts
 
 #### Scenario: Role withdrawn
@@ -181,6 +186,11 @@ The system SHALL let the user configuration give requesters and operators approv
 
 - **WHEN** the user configuration gives an auditor an approver role
 - **THEN** the control plane stops with a message that names the entry
+
+#### Scenario: Role without an assignment
+
+- **WHEN** a user has the approver role `code-owner`, and the project of a gate assigns that role to others only
+- **THEN** their decision is refused
 
 ### Requirement: Sessions are limited
 
