@@ -142,6 +142,19 @@ class RunWorkerTest {
     }
 
     @Test
+    @Timeout(5)
+    void stopsWaitingForThePackWhenTheLeaseIsLost() throws Exception {
+        queue.ours = false;
+        var toolbox = new FakeToolbox();
+        toolbox.failuresToPack = Integer.MAX_VALUE;
+
+        work(_ -> done(), toolbox, Duration.ofMinutes(1));
+
+        assertEquals(1, toolbox.packRequests.size());
+        assertTrue(queue.results.isEmpty());
+    }
+
+    @Test
     void renewsTheLeaseWhileTheResultIsReported() throws Exception {
         queue.reportTakes = Duration.ofMillis(500);
 
