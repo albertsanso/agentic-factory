@@ -11,4 +11,4 @@
 
 - [x] 2.1 Ask for user name and password on the login screen and when a session ends. Verify in the tests of the shell and in `PortalIT` the errors, the focus, axe and that the browser keeps neither.
 - [x] 2.2 Update the README with the upgrade and the way back, and the `AGENTS.md` of each module. Verify that `ReadmeChecksTest` passes.
-- [ ] 2.3 Run `scripts/verify.sh all RecoveryIT UpgradeIT` and `openspec validate --all --strict`, and verify that both pass.
+- [x] 2.3 Run `scripts/verify.sh all RecoveryIT UpgradeIT` and `openspec validate --all --strict`, and verify that both pass.

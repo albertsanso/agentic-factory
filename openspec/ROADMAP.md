@@ -24,7 +24,6 @@ Phases are those of the [technical overview](../docs/requirements/initial/techni
 | [detect-duplicate-intents](changes/detect-duplicate-intents/proposal.md) | 0 | nothing |
 | [edit-workflow-definitions](changes/edit-workflow-definitions/proposal.md) | 0 | nothing |
 | [run-maintenance-campaigns](changes/run-maintenance-campaigns/proposal.md) | 0 | nothing |
-| [sign-in-with-password](changes/sign-in-with-password/proposal.md) | 0 | nothing |
 | [sign-off-releases](changes/sign-off-releases/proposal.md) | 0 | nothing |
 | [sync-issue-trackers](changes/sync-issue-trackers/proposal.md) | 0 | nothing |
 | [trace-agent-runs](changes/trace-agent-runs/proposal.md) | 0 | nothing |
