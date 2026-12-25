@@ -60,7 +60,7 @@ The system SHALL NOT start with an invalid definition, and SHALL name its folder
 
 ### Requirement: New work uses the released version
 
-The system SHALL give a work item the released version of a role when it first runs that role. Each role has one released version. A role that has none when the system starts SHALL get the highest version among the definition folders as its released version; versions are compared by number, not as text.
+The system SHALL give a work item the released version of a role when it first runs that role, unless a canary of the role names the repository of the work item: it SHALL then give it the version of the canary. Each role has one released version. A role that has none when the system starts SHALL get the highest version among the definition folders as its released version; versions are compared by number, not as text.
 
 #### Scenario: Several versions
 
@@ -86,6 +86,11 @@ The system SHALL give a work item the released version of a role when it first r
 
 - **WHEN** a workflow definition names a role that has no version among the folders
 - **THEN** the system does not start, and names the workflow and the role
+
+#### Scenario: Repository of a canary
+
+- **WHEN** a canary of a role names a repository and a work item of that repository first runs the role
+- **THEN** it gets the version of the canary
 
 ### Requirement: A work item keeps its agent versions
 
