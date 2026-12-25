@@ -156,6 +156,45 @@ class AgentPublicationTest {
         assertThat(releases(url)).doesNotContain("tester@1.3.0 null");
     }
 
+    @Test
+    void aRestartKeepsAReleasedVersionThatNoFolderHasAndPublishesALaterFolderNextToIt() throws Exception {
+        POSTGRES.execInContainer("createdb", "-U", POSTGRES.getUsername(), "portal");
+        var url = POSTGRES.getJdbcUrl().replace("/" + POSTGRES.getDatabaseName(), "/portal");
+        var agents = directory.resolve("portal");
+        definition(agents, "coder/1.3.0", "");
+        definition(agents, "reviewer/1.0.0", "changes: discard\n");
+        definition(agents, "tester/1.0.0", "");
+        start(url, agents, context -> {
+            var commands = context.getBean(org.albertsanso.commons.command.CommandBus.class);
+            assertThat(commands.push(new dev.asf.agentexecution.core.application.publishagentversion
+                                    .PublishAgentVersionCommand(
+                                            "coder",
+                                            "1.3.0",
+                                            new dev.asf.agentexecution.core.VersionChanges(
+                                                    "You work well.", null, null, null, null, null),
+                                            "ann",
+                                            "why"))
+                            .isSuccess())
+                    .isTrue();
+            assertThat(commands.push(new dev.asf.agentexecution.core.application.releaseagentversion
+                                    .ReleaseAgentVersionCommand("coder", "1.3.1000", "ann", "why"))
+                            .isSuccess())
+                    .isTrue();
+        });
+
+        definition(agents, "coder/1.3.1", "");
+        definition(agents, "coder/1.4.0", "");
+        start(url, agents);
+
+        assertThat(published(url)).contains("coder@1.3.0", "coder@1.3.1", "coder@1.3.1000", "coder@1.4.0");
+        assertThat(releases(url)).contains("coder@1.3.0 null", "coder@1.3.1000 ann").hasSize(4);
+
+        definition(agents, "coder/1.4.1000", "");
+        assertThatThrownBy(() -> start(url, agents))
+                .hasStackTraceContaining(agents.resolve("coder/1.4.1000") + ": the last number is 1000 or more");
+        assertThat(published(url)).doesNotContain("coder@1.4.1000");
+    }
+
     private static void definition(Path agents, String version, String settings) throws IOException {
         var folder = Files.createDirectories(agents.resolve(version));
         Files.writeString(folder.resolve("agent.yaml"), "model: claude-opus-5-5\ntools: [read_file]\n" + settings);
@@ -181,8 +220,15 @@ class AgentPublicationTest {
     }
 
     private void start(String url, Path agents) {
+        start(url, agents, _ -> {});
+    }
+
+    private void start(
+            String url,
+            Path agents,
+            java.util.function.Consumer<org.springframework.context.ConfigurableApplicationContext> whileRunning) {
         ApplicationListener<WebServerInitializedEvent> listener = _ -> ports++;
-        new SpringApplicationBuilder(ControlPlaneApplication.class)
+        try (var context = new SpringApplicationBuilder(ControlPlaneApplication.class)
                 .listeners(listener)
                 .run(Identities.in(identities).and(
                         "--server.port=0",
@@ -192,8 +238,9 @@ class AgentPublicationTest {
                         "--asf.workflows-dir=" + TwoStageWorkflows.in(identities),
                         "--asf.agents-dir=" + agents,
                         "--asf.policies-dir=../config/policies",
-                        "--asf.quality-file=../config/quality.yaml"))
-                .close();
+                        "--asf.quality-file=../config/quality.yaml"))) {
+            whileRunning.accept(context);
+        }
     }
 
     private Path write(String name, String content) throws IOException {

@@ -90,6 +90,16 @@ class RecordAuditEntryCommandHandlerTest {
         }
 
         @Override
+        public java.util.List<dev.asf.governance.core.WorkEnd> workEnded(java.util.Collection<WorkItemId> workItemIds) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public java.util.Map<WorkItemId, Integer> reworkRounds(java.util.Collection<WorkItemId> workItemIds) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
         public List<dev.asf.governance.core.WorkEnd> workEnded(Instant from, Instant until) {
             return List.of();
         }

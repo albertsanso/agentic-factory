@@ -114,6 +114,24 @@ import dev.asf.agentexecution.core.application.requesttrial.RequestTrialCommandH
 import dev.asf.agentexecution.core.application.sweeptoolcalls.SweepToolCallsCommandHandler;
 import dev.asf.agentexecution.core.domain.port.AgentPinRepository;
 import dev.asf.agentexecution.core.domain.port.AgentVersionRepository;
+import dev.asf.agentexecution.core.application.publishagentversion.PublishAgentVersionCommandHandler;
+import dev.asf.agentexecution.core.application.approveagentversion.ApproveAgentVersionCommandHandler;
+import dev.asf.agentexecution.core.application.declineagentversion.DeclineAgentVersionCommandHandler;
+import dev.asf.agentexecution.core.application.findagentversion.FindAgentVersionQueryHandler;
+import dev.asf.agentexecution.core.application.findversionrefusal.FindVersionRefusalQueryHandler;
+import dev.asf.agentexecution.core.application.checkagentversion.CheckAgentVersionQueryHandler;
+import dev.asf.agentexecution.core.domain.port.PublishedVersions;
+import dev.asf.agentexecution.core.domain.port.Operators;
+import dev.asf.agentexecution.core.VersionScores;
+import dev.asf.agentexecution.core.application.findversionsinuse.FindVersionsInUseQueryHandler;
+import dev.asf.agentexecution.core.application.findagentrole.FindAgentRoleQueryHandler;
+import dev.asf.agentexecution.core.application.findcanarycomparison.FindCanaryComparisonQueryHandler;
+import dev.asf.agentexecution.core.application.findagentdecisions.FindAgentDecisionsQueryHandler;
+import dev.asf.quality.core.EvaluationRule;
+import dev.asf.quality.core.application.findscore.FindScoreQueryHandler;
+import dev.asf.quality.core.application.findevaluationrefusal.FindEvaluationRefusalQueryHandler;
+import dev.asf.workmanagement.api.WorkOutcomes;
+import dev.asf.agentexecution.core.VersionDrafts;
 import dev.asf.agentexecution.core.domain.port.ContextPackRepository;
 import dev.asf.agentexecution.core.domain.port.EgressRequestRepository;
 import dev.asf.agentexecution.core.domain.port.ModelCallRepository;
@@ -172,6 +190,9 @@ import dev.asf.governance.core.application.findpolicyactivations.FindPolicyActiv
 import dev.asf.governance.core.application.findpolicycomparison.FindPolicyComparisonQueryHandler;
 import dev.asf.governance.core.application.findprovenance.FindProvenanceQueryHandler;
 import dev.asf.governance.core.application.findprovenancebycommit.FindProvenanceByCommitQueryHandler;
+import dev.asf.governance.core.application.findreworkrounds.FindReworkRoundsQueryHandler;
+import dev.asf.governance.core.application.findworkends.FindWorkEndsQueryHandler;
+import dev.asf.workmanagement.core.application.findworkoutcomes.FindWorkOutcomesQueryHandler;
 import dev.asf.governance.core.application.findreturnedwork.FindReturnedWorkQueryHandler;
 import dev.asf.governance.core.application.findrisk.FindRiskQueryHandler;
 import dev.asf.governance.core.application.findtiers.FindTiersQueryHandler;
@@ -354,11 +375,13 @@ class BusConfiguration {
             TranscriptRetention retention,
             ToolCallRepository toolCalls,
             AgentVersionRepository agentVersions,
+            PublishedVersions publishedVersions,
             AgentPinRepository agentPins,
             ReleasedVersions releases,
             AgentCanaries agentCanaries,
             CanaryRules canaryRules,
             PricedModels pricedModels,
+            VersionDrafts versionDrafts,
             @Lazy ArtifactTypes artifactTypeApi,
             @Lazy ArtifactStore artifactStore,
             SandboxApi sandboxes,
@@ -438,7 +461,7 @@ class BusConfiguration {
         var stageReports = new StageReports(artifactStore);
         var runArtifacts = new RunArtifacts(artifactStore);
         var specifications = new Specifications(artifactStore, agentVersions);
-        var releaseRule = new ReleaseRule(agentVersions, releases, agentEvaluations);
+        var releaseRule = new ReleaseRule(publishedVersions, releases, agentEvaluations);
         return new SynchronousCommandBus(List.of(
                 new PublishArtifactTypesCommandHandler(artifactTypes),
                 new StoreArtifactCommandHandler(artifacts, artifactTypes),
@@ -502,6 +525,9 @@ class BusConfiguration {
                 new CancelRunsCommandHandler(runs, toolCalls, cleaner, taskMerges, timeline, clock),
                 new PublishAgentVersionsCommandHandler(
                         agentVersions, releases, pricedModels.names(), artifactTypeApi, clock),
+                new PublishAgentVersionCommandHandler(versionDrafts, publishedVersions, clock),
+                new ApproveAgentVersionCommandHandler(publishedVersions, clock),
+                new DeclineAgentVersionCommandHandler(publishedVersions, clock),
                 new ReleaseAgentVersionCommandHandler(releaseRule, releases, agentCanaries, clock),
                 new StartCanaryCommandHandler(agentCanaries, releaseRule, sandboxes, canaryRules, clock),
                 new WithdrawCanaryCommandHandler(agentCanaries, clock),
@@ -528,7 +554,7 @@ class BusConfiguration {
                 new RenewLeaseCommandHandler(runs, clock, lease),
                 new OpenWorkspaceCommandHandler(runs),
                 new ImportChangeCommandHandler(runArtifacts),
-                new RequestTrialCommandHandler(agentVersions, runs, runArtifacts),
+                new RequestTrialCommandHandler(publishedVersions, runs, runArtifacts),
                 new RequestProposalCommandHandler(runs, releases),
                 new RecordModelCallCommandHandler(runs, modelCalls),
                 new RecordTranscriptReadCommandHandler(runs),
@@ -608,6 +634,7 @@ class BusConfiguration {
             TranscriptRepository transcripts,
             TranscriptRetention retention,
             AgentVersionRepository agentVersions,
+            PublishedVersions publishedVersions,
             AgentPinRepository agentPins,
             ReleasedVersions releases,
             AgentCanaries agentCanaries,
@@ -645,6 +672,11 @@ class BusConfiguration {
             ContextPackRepository contextPacks,
             EvaluationRepository evaluations,
             SuiteCatalogue suites,
+            Operators operators,
+            PricedModels pricedModels,
+            @Lazy WorkOutcomes workOutcomes,
+            @Lazy AgentReleases agentReleases,
+            VersionDrafts versionDrafts,
             @Lazy AgentEvaluations agentEvaluations,
             TaskMergeRepository taskMerges,
             TaskPlanRepository taskPlans,
@@ -679,6 +711,7 @@ class BusConfiguration {
                 new FindOverviewQueryHandler(workFigures, workflows, projectApi, workHistory, activeIterations),
                 new FindDeliveryFiguresQueryHandler(endedChanges),
                 new FindFigureWorkQueryHandler(endedChanges),
+                new FindWorkOutcomesQueryHandler(endedChanges, workHistory),
                 new FindArtifactQueryHandler(artifacts, artifactContents),
                 new FindLatestArtifactQueryHandler(artifacts, artifactContents),
                 new FindStageArtifactsQueryHandler(artifacts, artifactContents),
@@ -710,11 +743,22 @@ class BusConfiguration {
                 new FindContextPacksQueryHandler(contextPacks),
                 new FindTranscriptQueryHandler(runs, transcripts, clock, retention.value()),
                 new FindRunCostQueryHandler(runs, modelCalls),
-                new FindAgentsQueryHandler(agentVersions, releases, agentCanaries, agentEvaluations),
+                new FindAgentsQueryHandler(publishedVersions, releases, agentCanaries, agentEvaluations),
+                new FindAgentVersionQueryHandler(publishedVersions),
+                new FindVersionRefusalQueryHandler(publishedVersions),
+                new FindVersionsInUseQueryHandler(
+                        publishedVersions, releases, agentCanaries, new VersionScores(agentEvaluations), clock),
+                new FindAgentRoleQueryHandler(
+                        publishedVersions, releases, agentCanaries, agentEvaluations, operators, pricedModels.names()),
+                new FindCanaryComparisonQueryHandler(agentCanaries, releases, workOutcomes, clock),
+                new FindAgentDecisionsQueryHandler(agentCanaries, publishedVersions, releases, clock),
+                new CheckAgentVersionQueryHandler(versionDrafts),
                 new FindAgentCanariesQueryHandler(agentCanaries),
                 new FindEvaluationsQueryHandler(evaluations, evaluationReports),
                 new FindEvaluationQueryHandler(evaluations, evaluationReports),
                 new FindStandingQueryHandler(evaluations, suites),
+                new FindScoreQueryHandler(evaluations, suites),
+                new FindEvaluationRefusalQueryHandler(new EvaluationRule(agentReleases, suites)),
                 new FindAgentReleasesQueryHandler(releases),
                 new FindWorkItemCostQueryHandler(modelCalls),
                 new FindWorkItemCostsQueryHandler(modelCalls),
@@ -736,6 +780,8 @@ class BusConfiguration {
                 new FindReturnedWorkQueryHandler(gates),
                 new FindEndedWorkQueryHandler(auditEntries),
                 new FindLastBlockedQueryHandler(auditEntries),
+                new FindWorkEndsQueryHandler(auditEntries),
+                new FindReworkRoundsQueryHandler(auditEntries),
                 new FindWorkItemSpecificationsQueryHandler(stageResults, gates, workItemApi),
                 new FindWorkItemGatesQueryHandler(gates, workItemApi, gateReader),
                 new FindDecidableGatesQueryHandler(gates, gateReader, projectApi),

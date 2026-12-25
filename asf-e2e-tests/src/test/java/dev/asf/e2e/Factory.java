@@ -91,6 +91,7 @@ final class Factory implements AutoCloseable {
     private IdleProxy proxy;
     private Path appKeyFile;
     private String operatorToken;
+    private String secondOperatorToken;
     private String requesterToken;
     private String codeOwnerToken;
     private String securityToken;
@@ -304,6 +305,11 @@ final class Factory implements AutoCloseable {
     /** The API token of a user with the role of operator. */
     String operatorToken() {
         return operatorToken;
+    }
+
+    /** The API token of a second operator, for what one alone may not decide. */
+    String secondOperatorToken() {
+        return secondOperatorToken;
     }
 
     String requesterToken() {
@@ -630,6 +636,7 @@ final class Factory implements AutoCloseable {
     private void createIdentities() throws Exception {
         identities("", "init");
         operatorToken = user("e2e", "operator");
+        secondOperatorToken = user("e2e-operator", "operator");
         requesterToken = user("e2e-requester", "requester");
         // With the logins that the approvers have on the platform: needed when people committed to a pull request.
         codeOwnerToken = user("e2e-code-owner", "requester", "code-owner", "--github", "code-owner-gh");

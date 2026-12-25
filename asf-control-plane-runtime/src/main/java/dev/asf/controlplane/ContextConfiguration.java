@@ -44,7 +44,9 @@ import dev.asf.workmanagement.adapter.api.TaskApiAdapter;
 import dev.asf.workmanagement.adapter.api.WorkItemApiAdapter;
 import dev.asf.workmanagement.api.IterationApi;
 import dev.asf.workmanagement.adapter.api.IterationApiAdapter;
+import dev.asf.workmanagement.adapter.api.WorkOutcomesAdapter;
 import dev.asf.workmanagement.api.TaskApi;
+import dev.asf.workmanagement.api.WorkOutcomes;
 import dev.asf.workmanagement.api.WorkItemApi;
 import io.micrometer.observation.ObservationRegistry;
 import java.net.URI;
@@ -164,6 +166,11 @@ class ContextConfiguration {
     @Bean
     WorkHistory workHistory(QueryBus queries) {
         return new WorkHistoryAdapter(queries);
+    }
+
+    @Bean
+    WorkOutcomes workOutcomes(QueryBus queries) {
+        return new WorkOutcomesAdapter(queries);
     }
 
     @Bean

@@ -30,6 +30,7 @@ public class ReleaseAgentVersionCommandHandler extends DomainCommandHandler<Rele
     public DomainCommandResponse handle(ReleaseAgentVersionCommand command) {
         return switch (rule.check(command.role(), command.version(), command.reason())) {
             case ReleaseRule.Answer.Refused(var reason) -> refuse(reason);
+            case ReleaseRule.Answer.ReasonNeeded(var reason) -> refuse(reason);
             case ReleaseRule.Answer.Allowed allowed -> release(command, allowed);
         };
     }

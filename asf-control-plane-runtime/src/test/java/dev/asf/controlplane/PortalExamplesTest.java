@@ -73,6 +73,15 @@ class PortalExamplesTest {
             Map.entry("project-checks", ChecksResponse.class),
             Map.entry("project-draft", DraftResponse.class),
             Map.entry("people", PersonResponse.class),
+            Map.entry("agent-versions", dev.asf.agentexecution.core.VersionInUse.class),
+            Map.entry("agent-role", dev.asf.agentexecution.core.RoleDetails.class),
+            Map.entry("agent-version", dev.asf.agentexecution.core.VersionDetails.class),
+            Map.entry("agent-version-check", dev.asf.agentexecution.core.VersionPreview.class),
+            Map.entry("agent-releases", dev.asf.agentexecution.core.ReleaseRecord.class),
+            Map.entry("agent-canaries", dev.asf.agentexecution.core.CanaryRecord.class),
+            Map.entry("canary-comparison", dev.asf.agentexecution.core.CanaryComparison.class),
+            Map.entry("agent-decisions", dev.asf.agentexecution.core.AgentDecision.class),
+            Map.entry("evaluations", dev.asf.quality.core.EvaluationReport.class),
             Map.entry("workflow-templates", TemplatesResponse.class));
 
     private final JsonMapper json = new JsonMapper();

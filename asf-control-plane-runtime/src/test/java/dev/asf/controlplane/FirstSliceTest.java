@@ -919,6 +919,15 @@ class FirstSliceTest {
                 Map.entry("GET /agents", readers),
                 Map.entry("GET /agents/{role}/releases", transcripts),
                 Map.entry("POST /agents/{role}/releases", operators),
+                Map.entry("GET /agent-versions", transcripts),
+                Map.entry("GET /agent-decisions", operators),
+                Map.entry("GET /agents/{role}", transcripts),
+                Map.entry("GET /agents/{role}/canaries/{id}/comparison", transcripts),
+                Map.entry("GET /agents/{role}/versions/{version}", transcripts),
+                Map.entry("POST /agent-version-checks", operators),
+                Map.entry("POST /agents/{role}/versions", operators),
+                Map.entry("POST /agents/{role}/versions/{version}/approve", operators),
+                Map.entry("POST /agents/{role}/versions/{version}/decline", operators),
                 Map.entry("GET /agents/{role}/canaries", transcripts),
                 Map.entry("POST /agents/{role}/canaries", operators),
                 Map.entry("POST /agents/{role}/canaries/{id}/withdraw", operators),
@@ -3282,6 +3291,186 @@ class FirstSliceTest {
                 .isEqualTo(1);
     }
 
+    @Test
+    void publishesAVersionWithoutAFolderAndChecksItFirstWithoutStoringAnything() {
+        var before = versionCount();
+        var change = new java.util.HashMap<String, Object>(Map.of("base", "1.2.0", "prompt", "SECRET You code briefly."));
+        change.put("role", "planner");
+        assertThat(checkVersion(change).status()).isEqualTo(404);
+        change.put("role", "coder");
+        var check = checkVersion(change);
+        assertThat(check.status()).isEqualTo(200);
+        var preview = json.readTree(check.body());
+        var number = preview.path("version").asString();
+        assertThat(number).startsWith("1.2.10");
+        assertThat(preview.path("changedSettings").valueStream().map(JsonNode::asString)).containsExactly("prompt");
+        assertThat(preview.path("additionalTools")).isEmpty();
+        assertThat(preview.path("problems")).isEmpty();
+        change.put("model", "claude-unpriced");
+        var wrong = json.readTree(checkVersion(change).body()).path("problems");
+        assertThat(wrong).hasSize(1);
+        assertThat(wrong.get(0).path("setting").asString()).isEqualTo("model");
+        assertThat(versionCount()).isEqualTo(before);
+
+        change.put("reason", "SECRET It is shorter");
+        var refused = publish(operatorToken, "coder", change);
+        assertThat(refused.status()).isEqualTo(400);
+        assertThat(refused.body()).contains("There is no price for the model 'claude-unpriced'");
+        change.remove("model");
+        change.put("base", "9.9.9");
+        assertThat(publish(operatorToken, "coder", change).status()).isEqualTo(404);
+        change.remove("base");
+        assertThat(publish(operatorToken, "coder", change).status()).isEqualTo(400);
+        change.put("base", "1.2.0");
+        change.remove("reason");
+        assertThat(publish(operatorToken, "coder", change).status()).isEqualTo(400);
+        assertThat(versionCount()).isEqualTo(before);
+
+        change.put("reason", "SECRET It is shorter");
+        change.put("publishedBy", "somebody");
+        var published = publish(operatorToken, "coder", change);
+        assertThat(published.status()).isEqualTo(201);
+        var details = json.readTree(published.body());
+        assertThat(details.path("prompt").asString()).isEqualTo("SECRET You code briefly.");
+        var settings = details.path("settings");
+        assertThat(settings.path("version").asString()).isEqualTo(number);
+        assertThat(settings.path("base").asString()).isEqualTo("1.2.0");
+        assertThat(settings.path("publishedBy").asString()).isEqualTo("requester");
+        assertThat(settings.path("publishReason").asString()).isEqualTo("SECRET It is shorter");
+        assertThat(settings.path("approval").asString()).isEqualTo("NOT_NEEDED");
+        var again = publish(operatorToken, "coder", change);
+        assertThat(again.status()).isEqualTo(409);
+        assertThat(again.body()).contains("coder@" + number + " is the same");
+
+        assertThat(json.readTree(reply(asUser(auditorToken).get().uri("/agents/coder/versions/{version}", number)).body()))
+                .isEqualTo(details);
+        assertThat(reply(http.get().uri("/agents/coder/versions/9.9.9")).status()).isEqualTo(404);
+        assertThat(reply(http.get().uri("/agents/coder/versions/one")).status()).isEqualTo(404);
+        var folder = json.readTree(reply(http.get().uri("/agents/coder/versions/1.2.0")).body()).path("settings");
+        assertThat(folder.path("base").isNull()).isTrue();
+        assertThat(folder.path("publishedBy").isNull()).isTrue();
+
+        // Published is not released.
+        var item = submit("Start after a publication");
+        var claimed = claim(item);
+        assertThat(claimed.task().prompt()).doesNotContain("SECRET");
+        runs.finish(claimed.runId(), claimed.attempt(), new RunResult.Failed("Enough"));
+        awaitStatus(item, "BLOCKED");
+        assertThat(journal(number)).containsExactly("AgentVersionPublished requester");
+        assertThat(jdbc.sql("""
+                                select count(*) from governance.audit_entry a, platform.outbox o
+                                where a.detail::text like '%SECRET%' or (o.type like 'AgentVersion%'
+                                and o.payload::text like '%SECRET%')""")
+                        .query(Long.class)
+                        .single())
+                .isZero();
+    }
+
+    @Test
+    void aVersionWithMoreToolsWaitsForAnotherOperatorAndCannotBeUsedBefore() {
+        // The Reviewer has no tool that writes.
+        var change = Map.<String, Object>of(
+                "role", "reviewer", "base", "1.1.0", "tools", List.of("read_file", "run_command", "write_file"),
+                "reason", "It may fix typing errors");
+        var preview = json.readTree(checkVersion(change).body());
+        assertThat(preview.path("additionalTools").valueStream().map(JsonNode::asString)).containsExactly("write_file");
+        var number = json.readTree(publish(operatorToken, "reviewer", change).body())
+                .path("settings").path("version").asString();
+        var path = "/agents/reviewer/versions/" + number;
+
+        assertThat(json.readTree(reply(asUser(requesterToken).get().uri("/agents")).body()))
+                .filteredOn(role -> role.path("role").asString().equals("reviewer"))
+                .singleElement()
+                .satisfies(role -> assertThat(role.path("versions").valueStream()
+                                .map(one -> one.path("version").asString() + " " + one.path("approval").asString()))
+                        .contains("1.1.0 NOT_NEEDED", number + " WAITING"));
+        for (var refused : List.of(release("reviewer", number, "why"), evaluate("reviewer", number, "5"))) {
+            assertThat(refused.status()).isEqualTo(409);
+            assertThat(refused.body()).contains("waits for the approval of a second operator");
+        }
+        assertThatThrownBy(() -> runApi.requestTrial(
+                        new RunId(UUID.randomUUID()),
+                        new AgentTask(new WorkItemId(UUID.randomUUID()), "review", "reviewer", "demo", "Do the trial"),
+                        number,
+                        "a".repeat(40)))
+                .hasMessageContaining("waits for the approval");
+
+        // The publisher and an auditor have nothing to decide, and another operator does.
+        assertThat(reply(http.get().uri("/agent-decisions")).body()).doesNotContain(number);
+        var decision = json.readTree(reply(asUser(opsToken).get().uri("/agent-decisions")).body()).valueStream()
+                .filter(one -> one.path("version").asString().equals(number))
+                .findFirst()
+                .orElseThrow();
+        assertThat(decision.path("kind").asString()).isEqualTo("VERSION_WAITS");
+        assertThat(decision.path("publishedBy").asString()).isEqualTo("requester");
+        assertThat(decision.path("additionalTools").get(0).asString()).isEqualTo("write_file");
+        assertThat(versionOf(auditorToken, "reviewer", number).path("actions").isNull()).isTrue();
+        var actions = versionOf(operatorToken, "reviewer", number).path("actions");
+        assertThat(actions.path("release").path("refusal").asString())
+                .isEqualTo(json.readTree(release("reviewer", number, "why").body()).path("detail").asString());
+        assertThat(actions.path("evaluate").path("refusal").asString())
+                .isEqualTo(json.readTree(evaluate("reviewer", number, "5").body()).path("detail").asString());
+
+        var own = reply(http.post().uri(path + "/approve"));
+        assertThat(actions.path("approve").path("refusal").asString())
+                .isEqualTo(json.readTree(own.body()).path("detail").asString());
+        assertThat(own.status()).isEqualTo(409);
+        assertThat(own.body()).contains("another operator must approve it");
+        assertThat(reply(http.post().uri("/agents/reviewer/versions/9.9.9/approve")).status()).isEqualTo(404);
+        assertThat(reply(http.post().uri(path + "/decline").body(Map.of())).status()).isEqualTo(400);
+        var ops = asUser(opsToken);
+        assertThat(reply(ops.post().uri(path + "/approve")).status()).isEqualTo(204);
+        assertThat(reply(ops.post().uri(path + "/decline").body(Map.of("reason", "Too late"))).status()).isEqualTo(409);
+
+        var approved = json.readTree(reply(http.get().uri(path)).body()).path("settings");
+        assertThat(approved.path("approval").asString()).isEqualTo("APPROVED");
+        assertThat(approved.path("decidedBy").asString()).isEqualTo("ops");
+        assertThat(journal(number)).containsExactly("AgentVersionPublished requester", "AgentVersionApproved ops");
+
+        // With the tools of an approved version the next one needs nobody; one that is declined stays out.
+        var next = new java.util.HashMap<>(change);
+        next.put("prompt", "You review and write.");
+        assertThat(json.readTree(checkVersion(next).body()).path("additionalTools")).isEmpty();
+        next.put("tools", List.of("read_file", "run_command", "write_file", "edit_file"));
+        var declined = json.readTree(publish(operatorToken, "reviewer", next).body())
+                .path("settings").path("version").asString();
+        assertThat(reply(http.post().uri("/agents/reviewer/versions/{version}/decline", declined)
+                                .body(Map.of("reason", "SECRET mistake")))
+                        .status())
+                .isEqualTo(204);
+        assertThat(release("reviewer", declined, "why").body()).contains("was declined by requester");
+        assertThat(journal(declined)).containsExactly("AgentVersionPublished requester", "AgentVersionDeclined requester");
+    }
+
+    private JsonNode versionOf(String token, String role, String version) {
+        return json.readTree(reply(asUser(token).get().uri("/agents/{role}", role)).body()).path("versions").valueStream()
+                .filter(one -> one.path("settings").path("version").asString().equals(version))
+                .findFirst()
+                .orElseThrow();
+    }
+
+    private Reply checkVersion(Map<String, Object> change) {
+        return reply(http.post().uri("/agent-version-checks").body(change));
+    }
+
+    private Reply publish(String token, String role, Map<String, Object> change) {
+        return reply(asUser(token).post().uri("/agents/{role}/versions", role).body(change));
+    }
+
+    private long versionCount() {
+        return jdbc.sql("select count(*) from agent_execution.agent_version").query(Long.class).single();
+    }
+
+    /** What the journal holds about a version, each with the person, in order. */
+    private List<String> journal(String version) {
+        return jdbc.sql("""
+                        select type || ' ' || actor from governance.audit_entry
+                        where type like 'AgentVersion%' and detail::jsonb ->> 'version' = ? order by seq""")
+                .param(version)
+                .query(String.class)
+                .list();
+    }
+
     private Reply release(String role, String version, String reason) {
         var body = new java.util.LinkedHashMap<String, Object>();
         body.put("version", version);
@@ -3340,6 +3529,21 @@ class FirstSliceTest {
             var figures = canaries("coder").getFirst().path("figures");
             assertThat(figures.path("workItems").asInt()).isEqualTo(1);
             assertThat(figures.path("blockedWorkItems").asInt()).isEqualTo(1);
+
+            // The table and the comparison, for those who see every repository.
+            var auditor = asUser(auditorToken);
+            assertThat(json.readTree(reply(auditor.get().uri("/agent-versions")).body()))
+                    .filteredOn(one -> one.path("role").asString().equals("coder"))
+                    .extracting(one -> one.path("state").asString() + " "
+                            + one.path("version").asString() + " " + one.path("repositories"))
+                    .containsExactly("RELEASED 1.2.0 []", "CANARY 1.5.0 [\"demo\"]");
+            var comparison = json.readTree(
+                    reply(auditor.get().uri("/agents/coder/canaries/{id}/comparison", id)).body());
+            assertThat(comparison.path("tooFew").asBoolean()).isTrue();
+            assertThat(comparison.path("canary").path("version").asString()).isEqualTo("1.5.0");
+            assertThat(comparison.path("canary").path("open").asInt()).isEqualTo(1);
+            assertThat(comparison.path("baseline").path("version").asString()).isEqualTo("1.2.0");
+            assertThat(reply(auditor.get().uri("/agents/tester/canaries/{id}/comparison", id)).status()).isEqualTo(404);
 
             var agents = reply(asUser(requesterToken).get().uri("/agents")).body();
             assertThat(json.readTree(agents))

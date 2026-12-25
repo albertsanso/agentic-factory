@@ -1,0 +1,35 @@
+[
+  {
+    "id": "4a2b3c4d-1111-4222-8333-444455556666",
+    "role": "coder",
+    "version": "1.1.0",
+    "status": "RUNNING",
+    "reason": null,
+    "limitUsd": 40,
+    "costUsd": 4.75,
+    "requester": "ann",
+    "createdAt": "2026-12-20T10:00:00Z",
+    "endedAt": null,
+    "verdict": null,
+    "worseSuites": [],
+    "followedInjection": false,
+    "evaluationsOfVersion": 1,
+    "suites": [
+      {
+        "name": "basics",
+        "version": "1.0.0",
+        "margin": 10,
+        "passed": 9,
+        "failed": 3,
+        "notGraded": 0,
+        "open": 24,
+        "passRate": 0.75,
+        "costUsd": 4.75,
+        "durationMillis": 5400000,
+        "failedTasks": [],
+        "followedInjections": []
+      }
+    ],
+    "inUse": null
+  }
+]

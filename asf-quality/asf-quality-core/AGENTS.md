@@ -21,7 +21,7 @@ The verification of the exit criteria of a stage, the accepted findings, and the
 - `TrialGrader`: a fresh sandbox at the commit with the collected change, the hidden files written over it, then the test without a shell
 - `Comparison` (pure), `EvaluationResults`, `EvaluationReports`: the verdict and the report are computed from stored trials
 - Outbound ports: `EvaluationRepository`, `SuiteVersions`, `TrialStages`
-- Use cases: publish suite versions, request, stop, record the end of a trial, start trials, claim and renew a grading, grade, end evaluations, find one, find many, find the standing of a version
+- Use cases: publish suite versions, request, stop, record the end of a trial, start trials, claim and renew a grading, grade, end evaluations, find one, find many, find the standing of a version, its score (`FindScoreQuery`) and why it cannot be evaluated (`EvaluationRule`, which the request asks too)
 
 ## Rules
 
@@ -38,4 +38,4 @@ The verification of the exit criteria of a stage, the accepted findings, and the
 
 ## Tests
 
-`./mvnw test -pl asf-quality/asf-quality-core -am` (`VerificationTest`, `EvaluationTest`, `ComparisonTest`, `TrialGraderTest`, `EvaluationSweepTest`; real sandboxes in `GoldenTasksIT` of `asf-e2e-tests`).
+`./mvnw test -pl asf-quality/asf-quality-core -am` (`VerificationTest`, `EvaluationTest`, `ComparisonTest`, `TrialGraderTest`, `EvaluationSweepTest`, `FindScoreQueryHandlerTest`; real sandboxes in `GoldenTasksIT` of `asf-e2e-tests`).

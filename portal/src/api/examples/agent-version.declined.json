@@ -1,0 +1,26 @@
+{
+  "role": "reviewer",
+  "settings": {
+    "version": "1.1.1001",
+    "model": "claude-opus-5-5",
+    "effort": "high",
+    "tools": [
+      "read_file",
+      "edit_file"
+    ],
+    "calls": 500,
+    "contextTokens": 8000,
+    "rules": [],
+    "produces": "report@2.0.0",
+    "keepsChanges": false,
+    "base": "1.1.0",
+    "publishedBy": "bob",
+    "publishedAt": "2026-12-23T09:00:00Z",
+    "publishReason": "Edits in place",
+    "approval": "DECLINED",
+    "decidedBy": "ann",
+    "decidedAt": "2026-12-23T10:00:00Z",
+    "declineReason": "A Reviewer changes nothing"
+  },
+  "prompt": "You are the Reviewer agent.\n\nChange nothing.\n"
+}

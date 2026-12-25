@@ -33,6 +33,7 @@ public class Run extends Entity {
     private final Instant queuedAt;
     private Instant claimedAt;
     private RunPurpose purpose = RunPurpose.WORK;
+    private Instant endedAt;
 
     private Run(
             RunId id,
@@ -120,7 +121,7 @@ public class Run extends Entity {
                 queuedAt, claimedAt);
     }
 
-    /** As {@link #createExisting}, for a purpose. */
+    /** As {@link #createExisting}, for a purpose, and with the end of a run that ended. */
     public static Run createExisting(
             RunId id,
             RunTask task,
@@ -133,11 +134,13 @@ public class Run extends Entity {
             RunOutcome result,
             Instant queuedAt,
             Instant claimedAt,
-            RunPurpose purpose) {
+            RunPurpose purpose,
+            Instant endedAt) {
         var run = createExisting(
                 id, task, agentVersion, status, attempt, leaseUntil, tokenHash, workspaceOpened, result,
                 queuedAt, claimedAt);
         run.purpose = purpose;
+        run.endedAt = endedAt;
         return run;
     }
 
@@ -167,7 +170,7 @@ public class Run extends Entity {
         }
         end(new RunOutcome.Failed(
                 "The agent worker stopped responding on all %d attempts".formatted(maxAttempts),
-                FailureCause.FACTORY));
+                FailureCause.FACTORY), now);
     }
 
     /** Somebody read the transcript of this run. It changes nothing about the run, and is recorded. */
@@ -195,11 +198,11 @@ public class Run extends Entity {
     }
 
     /** Returns false if the claim has ended. */
-    public boolean finish(int attempt, RunOutcome result) {
+    public boolean finish(int attempt, RunOutcome result, Instant now) {
         if (!isHeldBy(attempt)) {
             return false;
         }
-        end(Objects.requireNonNull(result, "result must not be null"));
+        end(Objects.requireNonNull(result, "result must not be null"), now);
         return true;
     }
 
@@ -207,7 +210,7 @@ public class Run extends Entity {
      * Withdraws a queued run and stops a running one, without an event: nobody waits for the outcome. Returns
      * false if the run has ended.
      */
-    public boolean cancel() {
+    public boolean cancel(Instant now) {
         if (status != RunStatus.QUEUED && status != RunStatus.RUNNING) {
             return false;
         }
@@ -215,6 +218,7 @@ public class Run extends Entity {
             publishEvent(AttemptEndedEvent.of(id, attempt));
         }
         status = RunStatus.CANCELLED;
+        endedAt = Objects.requireNonNull(now, "now must not be null");
         leaseUntil = null;
         return true;
     }
@@ -233,7 +237,8 @@ public class Run extends Entity {
         return status == RunStatus.RUNNING && leaseUntil.isBefore(now);
     }
 
-    private void end(RunOutcome result) {
+    private void end(RunOutcome result, Instant now) {
+        endedAt = Objects.requireNonNull(now, "now must not be null");
         this.result = result;
         leaseUntil = null;
         publishEvent(AttemptEndedEvent.of(id, attempt));
@@ -315,6 +320,11 @@ public class Run extends Entity {
     /** When the current claim was made; null before the first one. */
     public Instant claimedAt() {
         return claimedAt;
+    }
+
+    /** When it ended, in whatever way; null before that, and for a run that ended before this was kept. */
+    public Instant endedAt() {
+        return endedAt;
     }
 
     /** Whether this run is that of an evaluation, without a work item. */

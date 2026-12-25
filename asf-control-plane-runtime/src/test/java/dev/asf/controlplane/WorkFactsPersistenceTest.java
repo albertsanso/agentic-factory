@@ -118,6 +118,39 @@ class WorkFactsPersistenceTest {
         assertThat(history.lastBlocked(List.of())).isEmpty();
     }
 
+    @Test
+    void theEndOfGivenWorkItemsIsFoundWheneverItWas() {
+        // Outside the period of the test above, whose rows are in the same journal.
+        var later = UNTIL.plusSeconds(1_000_000);
+        var done = entry("WorkItemDone", FROM.minusSeconds(1_000_000));
+        var cancelled = entry("WorkItemCancelled", later);
+        entry("WorkItemDone", later);
+        var open = entry("WorkItemBlocked", FROM);
+        // From before the journal existed.
+        var unknown = work();
+
+        assertThat(history.ended(List.of(done, cancelled, open, unknown)))
+                .containsExactlyInAnyOrder(
+                        new EndedWork(done, FROM.minusSeconds(1_000_000), true),
+                        new EndedWork(cancelled, later, false));
+        assertThat(history.ended(List.of())).isEmpty();
+    }
+
+    @Test
+    void everyReworkRoundOfAWorkItemIsCounted() {
+        var several = entry("ReworkRoundStarted", FROM);
+        entry(several, "ReworkRoundStarted", FROM.plusSeconds(1));
+        // A retry starts the counter of the work item again, and not this one.
+        entry(several, "WorkItemActionTaken", FROM.plusSeconds(2));
+        entry(several, "ReworkRoundStarted", FROM.plusSeconds(3));
+        var none = entry("WorkItemDone", UNTIL.plusSeconds(1_000_000));
+        var unknown = work();
+        entry("ReworkRoundStarted", FROM);
+
+        assertThat(history.reworkRounds(List.of(several, none, unknown))).isEqualTo(Map.of(several, 3));
+        assertThat(history.reworkRounds(List.of())).isEmpty();
+    }
+
     // ---- requests for changes at gates
 
     @Test

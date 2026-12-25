@@ -131,6 +131,35 @@ const STATUSES = {
     REVIEW: ['A review requested changes', 'neutral'],
     COMMITS: ['People committed to the branch', 'neutral'],
   },
+  agentState: {
+    RELEASED: ['Released', 'green'],
+    CANARY: ['In canary', 'blue'],
+  },
+  approval: {
+    WAITING: ['Waits for a second person', 'amber'],
+    APPROVED: ['Approved by a second person', 'green'],
+    DECLINED: ['Declined', 'red'],
+  },
+  canary: {
+    RUNNING: ['Running', 'blue'],
+    RELEASED: ['Released', 'green'],
+    WITHDRAWN: ['Withdrawn', 'neutral'],
+    FELL_BACK: ['Fell back', 'red'],
+  },
+  exceeded: {
+    BLOCKED_WORK_ITEMS: ['too much of its work was blocked', 'red'],
+    FAILED_RUNS: ['too many of its runs failed', 'red'],
+    AVERAGE_COST: ['its work cost too much', 'red'],
+  },
+  evaluation: {
+    RUNNING: ['Running', 'blue'],
+    COMPLETE: ['Complete', 'neutral'],
+    INCOMPLETE: ['Incomplete', 'neutral'],
+  },
+  evaluationVerdict: {
+    PASSED: ['Passed', 'green'],
+    FAILED: ['Failed', 'red'],
+  },
   severity: {
     high: ['High', 'red'],
     medium: ['Medium', 'purple'],

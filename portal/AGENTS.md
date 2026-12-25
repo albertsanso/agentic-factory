@@ -8,9 +8,10 @@ The web portal: an npm project, not a Maven module. React, TypeScript in strict 
 - `src/shell`: the frame of every page: sign-in, navigation, who is signed in, what is out of date; `Page.tsx` is the title of a page
 - `src/components`: `Status`, `Missing` and `Tier`, `Untrusted` and `Words`, `Problem`, `Card` and `Loaded`, `Dialog`, times and money
 - `src/components/specification.tsx`: a specification, the difference of its criteria to the version before, and their coverage
-- `src/diff`: `patch.ts` reads a patch strictly, `Changes.tsx` shows it
+- `src/diff`: `patch.ts` reads a patch strictly, `Changes.tsx` shows it; `lines.ts` computes the difference of two texts by line
 - `src/pages`: `Dashboard.tsx`, the first page (`NeedsYou.tsx`: gates, scopes and blocked work in one list; `FigureTiles.tsx`: the key figures; `reporting.ts`: period and projects in the address, and what each figure measures), `Figures.tsx` (the work items behind a figure), work items, one work item (`Tasks.tsx`: the tasks of its plan), new intent, approvals, one approval (`Approval.tsx` for a change, `SpecificationApproval.tsx` for a specification, `Decide.tsx` for both), projects (`Projects.tsx`: the list and one project; `ProjectSetup.tsx`: the setup in four steps, whose entries are kept as a draft by the factory; `ProjectChange.tsx`; `ProjectFields.tsx` and `projectForm.ts` for both)
 - `src/pages`, planning: `Backlog.tsx`, `Requirement.tsx`, `RequirementForm.tsx`, `SplitRequirement.tsx`; `Iterations.tsx` (all, and the next plan), `Iteration.tsx` (one), with `IterationPlan.tsx` (goal, capacity, scope, backlog, proposal), `IterationCapacity.tsx`, `ScopeChange.tsx`, `IterationReport.tsx` (report and closing) and `DecideScope.tsx`, which sends a decision only for the digest that was first shown
+- `src/pages`, agents: `Agents.tsx` (versions in use, running canaries), `AgentRole.tsx` (one role), `AgentCompare.tsx` and `VersionDifference.tsx` (two versions), `Canary.tsx` (a canary and its comparison, without a verdict in words or colour), `AgentActions.tsx` (every decision goes through `Decide`, which names its effect on new work and on work in progress), `NewAgentVersion.tsx` (the form; it asks before it is left with changes), `agentWords.tsx`
 - `src/test`: `FakeFactory` stands in for the control plane, `git.ts` makes patches with a real `git`
 
 ## Commands
@@ -19,7 +20,7 @@ The web portal: an npm project, not a Maven module. React, TypeScript in strict 
 
 ## Conventions for all screens
 
-- **The server decides.** What a person may do comes from the API: `actions` of a work item, `decidable` of a gate, `role` of the session, `choosable` of a template, the problems of `POST /project-checks`. Never repeat such a rule here.
+- **The server decides.** What a person may do comes from the API: `actions` of a work item, `decidable` of a gate, `actions` and `mayDecide` of an agent, `role` of the session, `choosable` of a template, the problems of `POST /project-checks`. Never repeat such a rule here.
 - **A status goes through `Status`**, which has words and a colour for each. Amber means only that a person must act. A status that is not known is shown by its name, in grey.
 - **A missing value goes through `Missing`** and says why. Never show it as zero or as passed; a cost that is not complete is a lower bound and says so.
 - **Text that agents, repositories or people wrote goes through `Untrusted` or `Words`**, paths through `onePath`. No Markdown, no `dangerouslySetInnerHTML` (a lint rule refuses it). Links only through `OutsideLink`, and only from fields that the factory sets.

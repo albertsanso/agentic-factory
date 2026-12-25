@@ -92,8 +92,10 @@ export async function post<T>(path: string, body?: unknown): Promise<T> {
   return sendAndRead('POST', path, body);
 }
 
+/** With {@code undefined} for an answer without content. */
 export async function sendAndRead<T>(method: 'POST' | 'PUT' | 'PATCH', path: string, body?: unknown): Promise<T> {
-  return (await (await send(method, path, body)).json()) as T;
+  const response = await send(method, path, body);
+  return (response.status === 204 ? undefined : await response.json()) as T;
 }
 
 /** Replaces what is there. The answer is not read, as not every one has a body. */

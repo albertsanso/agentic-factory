@@ -4,63 +4,34 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.asf.agentexecution.core.FakeEvaluations;
 import dev.asf.agentexecution.core.InMemoryCanaries;
 import dev.asf.agentexecution.core.InMemoryReleases;
+import dev.asf.agentexecution.core.InMemoryVersions;
 import dev.asf.agentexecution.core.ReleaseRule;
 import dev.asf.agentexecution.core.domain.model.AgentCanary;
 import dev.asf.agentexecution.core.domain.model.AgentRelease;
-import dev.asf.agentexecution.core.domain.model.AgentVersion;
 import dev.asf.agentexecution.core.domain.model.AgentVersionNumber;
 import dev.asf.agentexecution.core.domain.model.CanaryRules;
 import dev.asf.agentexecution.core.domain.model.CanaryStatus;
-import dev.asf.agentexecution.core.domain.port.AgentVersionRepository;
-import dev.asf.quality.api.AgentEvaluations;
+import dev.asf.agentexecution.core.domain.model.VersionApproval;
 import dev.asf.quality.api.AgentEvaluations.Standing;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
-import java.util.Optional;
 import org.albertsanso.commons.command.DomainCommandResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 class ReleaseAgentVersionCommandHandlerTest {
 
-    private static final List<String> PUBLISHED = List.of("1.0.0", "1.1.0");
-
-    private final AgentVersionRepository versions = new AgentVersionRepository() {
-        @Override
-        public Optional<AgentVersion> find(String role, AgentVersionNumber number) {
-            return role.equals("coder") && PUBLISHED.contains(number.toString())
-                    ? Optional.of(new AgentVersion(
-                            role, number, "claude", "high", "You code.", List.of(), 1, List.of(), "hash"))
-                    : Optional.empty();
-        }
-
-        @Override
-        public void add(List<AgentVersion> added) {
-            throw new AssertionError("A release publishes nothing");
-        }
-
-        @Override
-        public List<AgentVersion> all() {
-            return List.of();
-        }
-    };
+    private final InMemoryVersions versions = InMemoryVersions.of("coder", "1.0.0", "1.1.0");
 
     private final InMemoryReleases releases = new InMemoryReleases();
     private final InMemoryCanaries canaries = new InMemoryCanaries();
 
-    /** Without a suite unless a test sets one. */
-    private Standing standing = new Standing(false, false, false, null);
-
-    private String comparedWith;
-
-    private final AgentEvaluations evaluations = (role, version, released) -> {
-        comparedWith = released;
-        return standing;
-    };
+    private final FakeEvaluations evaluations = new FakeEvaluations();
 
     @BeforeEach
     void initialRelease() {
@@ -77,6 +48,23 @@ class ReleaseAgentVersionCommandHandlerTest {
         assertEquals("It is better", release.reason());
         assertFalse(release.evaluated());
         assertEquals(1, release.getEvents().size());
+    }
+
+    /** Whatever the evaluation or the reason say; a canary asks the same rule. */
+    @Test
+    void refusesAVersionThatWaitsOrWasDeclined() {
+        versions.versions.add(InMemoryVersions.published("coder", "1.1.1000", VersionApproval.WAITING));
+        versions.versions.add(InMemoryVersions.published("coder", "1.1.1001", VersionApproval.DECLINED));
+        versions.versions.add(InMemoryVersions.published("coder", "1.1.1002", VersionApproval.APPROVED));
+        evaluations.standing = new Standing(true, true, true, null);
+
+        assertEquals(
+                "coder@1.1.1000 has tools that are new to its role: it waits for the approval of a second operator",
+                release(releases, "1.1.1000", "why").getResponse());
+        assertEquals("coder@1.1.1001 was declined by bob", release(releases, "1.1.1001", "why").getResponse());
+        assertEquals(1, releases.releases.size());
+
+        assertTrue(release(releases, "1.1.1002", null).isSuccess());
     }
 
     @Test
@@ -106,25 +94,25 @@ class ReleaseAgentVersionCommandHandlerTest {
 
     @Test
     void releasesAVersionOfARoleWithASuiteOnlyIfItPassedAndWhateverTheReason() {
-        standing = new Standing(true, true, false, "coder@1.1.0 failed against coder@1.0.0");
+        evaluations.standing = new Standing(true, true, false, "coder@1.1.0 failed against coder@1.0.0");
 
         var refused = release(releases, "1.1.0", "I like it");
 
         assertEquals("coder@1.1.0 failed against coder@1.0.0", refused.getResponse());
         assertEquals(1, releases.releases.size());
 
-        standing = new Standing(true, true, true, null);
+        evaluations.standing = new Standing(true, true, true, null);
         assertTrue(release(releases, "1.1.0", null).isSuccess());
 
         var release = releases.latest("coder").orElseThrow();
         assertTrue(release.evaluated());
-        assertEquals("1.0.0", comparedWith);
+        assertEquals("1.0.0", evaluations.comparedWith);
     }
 
     @Test
     void returnsToAReleasedVersionWithoutAskingForAnEvaluation() {
         release(releases, "1.1.0", "Better");
-        standing = new Standing(true, false, false, "never evaluated");
+        evaluations.standing = new Standing(true, false, false, "never evaluated");
 
         assertTrue(release(releases, "1.0.0", null).isSuccess());
     }

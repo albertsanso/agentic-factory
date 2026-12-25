@@ -108,6 +108,20 @@ class SecurityConfiguration {
                 .requestMatchers(HttpMethod.GET, "/agents").hasAnyAuthority(requester, operator, auditor)
                 .requestMatchers(HttpMethod.GET, "/agents/*/releases").hasAnyAuthority(operator, auditor)
                 .requestMatchers(HttpMethod.POST, "/agents/*/releases").hasAuthority(operator)
+                // How they do, which names the repositories of canaries, and what waits for an operator.
+                .requestMatchers(
+                        HttpMethod.GET, "/agent-versions", "/agents/*", "/agents/*/canaries/*/comparison")
+                .hasAnyAuthority(operator, auditor)
+                .requestMatchers(HttpMethod.GET, "/agent-decisions").hasAuthority(operator)
+                // Their prompts, and publishing a version. Who may approve one is up to agent execution.
+                .requestMatchers(HttpMethod.GET, "/agents/*/versions/*").hasAnyAuthority(operator, auditor)
+                .requestMatchers(
+                        HttpMethod.POST,
+                        "/agent-version-checks",
+                        "/agents/*/versions",
+                        "/agents/*/versions/*/approve",
+                        "/agents/*/versions/*/decline")
+                .hasAuthority(operator)
                 .requestMatchers(HttpMethod.GET, "/agents/*/canaries").hasAnyAuthority(operator, auditor)
                 .requestMatchers(HttpMethod.POST, "/agents/*/canaries", "/agents/*/canaries/*/withdraw")
                 .hasAuthority(operator)

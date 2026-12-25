@@ -53,7 +53,7 @@ public class CancelRunsCommandHandler extends DomainCommandHandler<CancelRunsCom
         merges.updatePending(command.workItemId(), TaskMerge::withdraw);
         var cancelled = new ArrayList<Run>();
         repository.updateUnfinished(command.workItemId(), run -> {
-            if (run.cancel()) {
+            if (run.cancel(clock.instant())) {
                 cancelled.add(run);
             }
         });

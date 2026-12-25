@@ -3,12 +3,13 @@ import { Suspense, useState } from 'react';
 import { NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router';
 import { remove } from '../api/client';
 import { queries } from '../api/queries';
+import type { Session } from '../api/types';
 import { Dialog } from '../components/Dialog';
 import { Problem } from '../components/Problem';
 import { clock, plural } from '../components/values';
 import ui from '../components/ui.module.css';
 import { Logo } from './Logo';
-import { isSignedOut, useExpired, useOutOfDateSince } from './session';
+import { isSignedOut, readsAgents, useExpired, useOutOfDateSince } from './session';
 import styles from './Shell.module.css';
 import { SignInForm } from './SignInForm';
 
@@ -44,7 +45,7 @@ export function Shell() {
       </a>
       <aside className={styles.side}>
         <Logo />
-        <Navigation />
+        <Navigation session={session.data} />
         <Account name={session.data.name} role={session.data.role} />
       </aside>
       <main id="content" className={styles.content} tabIndex={-1}>
@@ -63,7 +64,7 @@ export function Shell() {
   );
 }
 
-function Navigation() {
+function Navigation({ session }: { session: Session }) {
   const gates = useQuery(queries.openGates);
   const scopes = useQuery(queries.scopeApprovals);
   const waiting = (gates.data?.length ?? 0) + (scopes.data?.length ?? 0);
@@ -83,6 +84,7 @@ function Navigation() {
         )}
       </NavLink>
       <NavLink to="/projects">Projects</NavLink>
+      {readsAgents(session) && <NavLink to="/agents">Agents</NavLink>}
       <NavLink to="/new">New intent</NavLink>
     </nav>
   );

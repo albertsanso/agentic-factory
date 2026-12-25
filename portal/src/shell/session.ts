@@ -102,6 +102,16 @@ export function setsUpProjects(session: Session): boolean {
   return session.role === 'operator';
 }
 
+/** Whether the role reads about agent versions, their prompts included. The server checks it again. */
+export function readsAgents(session: Session): boolean {
+  return session.role === 'operator' || session.role === 'auditor';
+}
+
+/** Whether the role decides about agent versions. The server checks it again. */
+export function decidesAgents(session: Session): boolean {
+  return session.role === 'operator';
+}
+
 /** Since when what is shown is out of date, or null: the oldest answer whose renewal failed. */
 export function useOutOfDateSince(): number | null {
   const cache = useQueryClient().getQueryCache();

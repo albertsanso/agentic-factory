@@ -70,7 +70,11 @@ class PortalIT {
 
         claude = new FakeClaude();
         factory = new Factory(claude.url(), directory, Factory::writeReadme, "test-key",
-                Map.of(Service.CONTROL_PLANE, Map.of("ASF_PORTAL_DIR", portal.toString())));
+                Map.of(Service.CONTROL_PLANE, Map.of(
+                        "ASF_PORTAL_DIR", portal.toString(),
+                        // One work item is enough for people to decide about a canary.
+                        "ASF_CANARY_MIN_WORK_ITEMS", "1",
+                        "ASF_CANARY_SWEEP_INTERVAL", "1s")));
         factory.start();
     }
 
@@ -557,6 +561,174 @@ class PortalIT {
         }
     }
 
+    /** The Tester has no suite, so a reason stands for its evaluation. */
+    @Test
+    void anOperatorPublishesAVersionTriesItInACanaryAndReleasesIt() {
+        var before = inUse("tester");
+        String published;
+        try (var office = context(1280); var phone = context(360)) {
+            var page = signedIn(office, factory.operatorToken(), "/portal/agents");
+            assertThat(link(page, "tester " + before)).isVisible();
+            assertThat(page.getByText("Loading…")).isHidden();
+            accessible(page);
+            var narrow = signedIn(phone, factory.operatorToken(), "/portal/agents");
+            assertThat(link(narrow, "tester " + before)).isVisible();
+            fits(narrow);
+            accessible(narrow);
+
+            // From the table to the form without a mouse.
+            tabTo(page, link(page, "tester " + before));
+            page.keyboard().press("Enter");
+            assertThat(heading(page, "tester")).isFocused();
+            assertThat(page.getByText("The role has no suite, so no version can be evaluated.")).isVisible();
+            accessible(page);
+            tabTo(page, page.getByRole(
+                    AriaRole.LINK, new Page.GetByRoleOptions().setName("New version").setExact(true)));
+            page.keyboard().press("Enter");
+            var prompt = page.getByLabel("Prompt");
+            assertThat(prompt).isVisible();
+            prompt.fill(prompt.inputValue() + "Say what you did not test.\n");
+            accessible(page);
+            button(page, "Check the version").click();
+            assertThat(page.getByText("Write why.")).isVisible();
+            page.getByLabel("Why").fill("It hides what it left out");
+
+            // The browser and the portal both ask before the text is lost.
+            link(page.getByRole(AriaRole.NAVIGATION), "Dashboard").click();
+            assertThat(heading(page, "Leave without publishing?")).isVisible();
+            button(page, "Stay here").click();
+            button(page, "Check the version").click();
+            var added = page.locator("tr[data-kind=added]");
+            assertThat(added).hasCount(1);
+            assertThat(added).containsText("Say what you did not test.");
+            assertThat(button(page, "Publish")).isEnabled();
+            accessible(page);
+            button(page, "Publish").click();
+            assertThat(heading(page, "tester")).isVisible();
+            published = before.replaceAll("\\.\\d+$", ".1000");
+            assertThat(heading(page, published)).isVisible();
+            assertThat(inUse("tester")).isEqualTo(before);
+
+            narrow.navigate("/portal/agents/tester/compare?from=" + before + "&to=" + published);
+            assertThat(narrow.locator("tr[data-kind=added]")).hasCount(1);
+            fits(narrow);
+            accessible(narrow);
+
+            button(page, "Start a canary").first().click();
+            var dialog = page.getByRole(AriaRole.DIALOG);
+            assertThat(dialog.getByText("Nothing tested this version.")).isVisible();
+            dialog.getByLabel("demo", new Locator.GetByLabelOptions().setExact(true)).check();
+            dialog.getByLabel("Limit per work item in US dollars").fill("50");
+            dialog.getByLabel("Reason").fill("Try it");
+            accessible(page);
+            button(dialog, "Start a canary").click();
+            assertThat(dialog).isHidden();
+            assertThat(button(page, "Withdraw the canary")).isVisible();
+            assertThat(page.getByText("Too few results to compare.")).isVisible();
+            accessible(page);
+
+            // Its work: once one work item counts, it needs a decision.
+            var tried = submit("Greet the canary");
+            finish(tried);
+            assertThat(agents(tried)).contains("tester@" + published);
+            page.navigate("/portal/");
+            var needs = page.getByRole(AriaRole.REGION, new Page.GetByRoleOptions().setName("Needs you"));
+            var ready = link(needs, "Release or withdraw a canary: tester " + published);
+            assertThat(ready).isVisible(slow());
+            accessible(page);
+            ready.click();
+            assertThat(page.getByText("1 of the 1 work items from which it is judged")).isVisible();
+            narrow.navigate("/portal/agents/tester");
+            assertThat(narrow.getByText("1 of the 1 work items from which it is judged")).isVisible();
+            fits(narrow);
+            accessible(narrow);
+
+            button(page, "Release").first().click();
+            assertThat(dialog.getByText("All new work gets it in place of " + before)).isVisible();
+            dialog.getByLabel("Reason").fill("It says what it left out");
+            button(dialog, "Release").click();
+            assertThat(page.getByText("New work gets " + published)).isVisible();
+            assertThat(button(page, "Withdraw the canary")).isHidden();
+            link(page.getByRole(AriaRole.NAVIGATION), "Dashboard").click();
+            assertThat(needs).isVisible();
+            assertThat(ready).isHidden(hiddenSlow());
+        }
+        // Everywhere now, without a restart.
+        var next = submit("Greet everybody after the release");
+        finish(next);
+        assertThat(agents(next)).contains("tester@" + published);
+        factory.api().post().uri("/agents/tester/releases").body(Map.of("version", before)).retrieve().toBodilessEntity();
+    }
+
+    @Test
+    void aSecondOperatorApprovesAVersionWithAnAdditionalTool() {
+        var before = inUse("reviewer");
+        var published = before.replaceAll("\\.\\d+$", ".1000");
+        var waits = "Approve or decline an agent version: reviewer " + published;
+        try (var one = context(1280); var other = context(360)) {
+            var publisher = signedIn(one, factory.operatorToken(), "/portal/agents/reviewer/new?from=" + before);
+            publisher.getByLabel("write_file").check();
+            publisher.getByLabel("Why").fill("It may fix typing errors");
+            button(publisher, "Check the version").click();
+            assertThat(publisher.getByText("A second person must approve it")).isVisible();
+            assertThat(publisher.getByText("New: write_file.")).isVisible();
+            accessible(publisher);
+            button(publisher, "Publish").click();
+            assertThat(publisher.getByText("another operator must approve it")).isVisible();
+            assertThat(button(publisher, "Approve the tools")).hasCount(0);
+            accessible(publisher);
+
+            var second = signedIn(other, factory.secondOperatorToken(), "/portal/");
+            assertThat(link(second, waits)).isVisible();
+            fits(second);
+            tabTo(second, link(second, waits));
+            second.keyboard().press("Enter");
+            var card = second.getByRole(
+                    AriaRole.REGION, new Page.GetByRoleOptions().setName(published + " waits for a second person"));
+            assertThat(card.getByRole(AriaRole.LISTITEM)).hasText("write_file");
+            assertThat(card.getByRole(AriaRole.ROW, new Locator.GetByRoleOptions().setName(Pattern.compile("^Tools"))))
+                    .containsText("read_file, run_command, write_file");
+            fits(second);
+            accessible(second);
+            tabTo(second, button(second, "Approve the tools"));
+            second.keyboard().press("Enter");
+            var dialog = second.getByRole(AriaRole.DIALOG);
+            fits(second);
+            button(dialog, "Approve the tools").click();
+            assertThat(card).isHidden();
+            assertThat(second.getByText("Approved by a second person")).isVisible();
+            link(second.getByRole(AriaRole.NAVIGATION), "Dashboard").click();
+            assertThat(heading(second, "Needs you")).isVisible();
+            assertThat(link(second, waits)).isHidden(hiddenSlow());
+            // The page of the publisher follows by itself.
+            assertThat(publisher.getByText("Approved by a second person")).isVisible(slow());
+        }
+        assertThat(inUse("reviewer")).isEqualTo(before);
+    }
+
+    /** The released version of the role. */
+    private static String inUse(String role) {
+        return factory.api().get().uri("/agents/{role}", role).retrieve().body(JsonNode.class).path("released").asString();
+    }
+
+    private static List<String> agents(String item) {
+        return factory.api().get().uri("/work-items/{id}/usage", item).retrieve().body(JsonNode.class).path("agents")
+                .valueStream()
+                .map(agent -> agent.path("role").asString() + "@" + agent.path("version").asString())
+                .toList();
+    }
+
+    /** Approves the gates of the work item until it is done. */
+    private static void finish(String item) {
+        await().atMost(Duration.ofSeconds(180)).until(() -> {
+            var status = workItem(item).path("status").asString();
+            if (status.equals("AWAITING_APPROVAL")) {
+                factory.approve(item);
+            }
+            return status.equals("DONE");
+        });
+    }
+
     private static List<String> projects() {
         return factory.api().get().uri("/projects").retrieve().body(JsonNode.class).path("projects").valueStream()
                 .map(project -> project.path("key").asString())
@@ -612,6 +784,10 @@ class PortalIT {
 
     private static Locator button(Page page, String name) {
         return page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName(name).setExact(true));
+    }
+
+    private static Locator button(Locator within, String name) {
+        return within.getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName(name).setExact(true));
     }
 
     private static Locator link(Page page, String name) {

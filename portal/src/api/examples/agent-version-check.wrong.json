@@ -1,0 +1,16 @@
+{
+  "role": "coder",
+  "base": "1.2.0",
+  "version": "1.2.1001",
+  "changedSettings": [
+    "calls"
+  ],
+  "additionalTools": [],
+  "equalTo": null,
+  "problems": [
+    {
+      "setting": "calls",
+      "message": "limits.calls must be a number above zero"
+    }
+  ]
+}

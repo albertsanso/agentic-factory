@@ -17,11 +17,16 @@ import dev.asf.workmanagement.core.ChangeWork;
 import dev.asf.workmanagement.core.DeliveryFigure;
 import dev.asf.workmanagement.core.DeliveryFigures;
 import dev.asf.workmanagement.core.DeliveryFigures.Contribution;
+import dev.asf.workmanagement.core.DeliveryFigures.Judgement;
 import dev.asf.workmanagement.core.EndedChanges;
 import dev.asf.workmanagement.core.OpenCount;
 import dev.asf.workmanagement.core.Period;
 import dev.asf.workmanagement.core.application.findfigurework.FindFigureWorkQuery;
 import dev.asf.workmanagement.core.application.findfigurework.FindFigureWorkQueryHandler;
+import dev.asf.workmanagement.core.WorkResult;
+import dev.asf.workmanagement.core.WorkResult.State;
+import dev.asf.workmanagement.core.application.findworkoutcomes.FindWorkOutcomesQuery;
+import dev.asf.workmanagement.core.application.findworkoutcomes.FindWorkOutcomesQueryHandler;
 import dev.asf.workmanagement.core.domain.port.WorkFigures;
 import java.lang.reflect.Proxy;
 import java.math.BigDecimal;
@@ -29,6 +34,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -51,12 +57,18 @@ class FindDeliveryFiguresQueryHandlerTest {
     private final List<Row> rows = new ArrayList<>();
     private final List<String> asked = new ArrayList<>();
     private final Set<WorkItemId> returned = new HashSet<>();
+    private final Set<WorkItemId> cancelled = new HashSet<>();
+    private final Map<WorkItemId, Integer> rounds = new HashMap<>();
+    /** How a pull request ended, if not merged without anything. */
+    private final Map<WorkItemId, PullRequestOutcome> outcomes = new HashMap<>();
+
+    private final WorkHistory history = new History();
 
     private final EndedChanges changes = new EndedChanges(
             answering(Projects.class, "accessOf", arguments -> arguments[0].equals("ops")
                     ? ProjectAccess.EVERY
                     : new ProjectAccess(false, Set.of("default", "shop"))),
-            new History(),
+            history,
             new Rows(),
             new GateRecords() {
                 @Override
@@ -73,7 +85,7 @@ class FindDeliveryFiguresQueryHandlerTest {
             answering(ChangeDeliveryApi.class, "outcomes", arguments -> ((Collection<?>) arguments[0]).stream()
                     .collect(Collectors.toMap(
                             Function.identity(),
-                            _ -> new PullRequestOutcome(PullRequestOutcome.Ending.MERGED, false, false, "url")))),
+                            id -> outcomes.getOrDefault(id, merged(false, false))))),
             answering(RunCosts.class, "ofWorkItems", arguments -> ((Collection<?>) arguments[0]).stream()
                     .collect(Collectors.toMap(Function.identity(), _ -> new RunCosts.Cost(BigDecimal.TWO, true)))));
 
@@ -154,7 +166,87 @@ class FindDeliveryFiguresQueryHandlerTest {
         assertEquals(List.of("accessOf", "history", "work", "gates", "outcomes", "ofWorkItems"), asked);
     }
 
+    // ---- outcomes of given work items, for other contexts
+
+    @Test
+    void aWorkItemIsAcceptedExactlyIfTheFigureOfDeliveryCountsItSo() {
+        work("shop", 1);
+        returned.add(work("other", 1));
+        outcomes.put(work("shop", 1), merged(true, false));
+        outcomes.put(work("shop", 1), merged(false, true));
+        outcomes.put(work("shop", 1), merged(false, null));
+        // One reason is enough, also if something else is not known.
+        outcomes.put(work("shop", 1), merged(true, null));
+        var closed = work("shop", 1);
+        cancelled.add(closed);
+        outcomes.put(closed, new PullRequestOutcome(PullRequestOutcome.Ending.CLOSED, false, null, "url"));
+        var none = new PullRequestOutcome(PullRequestOutcome.Ending.NONE, false, null, null);
+        outcomes.put(work("shop", 1), none);
+        var withdrawn = work("shop", 1);
+        cancelled.add(withdrawn);
+        outcomes.put(withdrawn, none);
+
+        var ids = rows.stream().map(row -> row.work().id()).toList();
+        var results = results(ids);
+
+        var listed = listed("ops", DeliveryFigure.ACCEPTANCE).stream()
+                .collect(Collectors.toMap(one -> one.change().work().id(), Contribution::accepted));
+        assertEquals(
+                List.of(
+                        Judgement.ACCEPTED, Judgement.CHANGED, Judgement.CHANGED, Judgement.CHANGED, Judgement.UNKNOWN,
+                        Judgement.CHANGED, Judgement.CHANGED, Judgement.NOT_DECIDED, Judgement.NOT_DECIDED),
+                ids.stream().map(id -> results.get(id).judgement()).toList());
+        results.forEach((id, result) -> assertEquals(
+                switch (result.judgement()) {
+                    case ACCEPTED -> true;
+                    case CHANGED -> false;
+                    case UNKNOWN, NOT_DECIDED -> null;
+                },
+                listed.get(id)));
+        assertEquals(1, figures("ops").acceptance().unknown());
+        assertEquals(State.CLOSED, results.get(closed).state());
+        assertEquals(State.CANCELLED, results.get(withdrawn).state());
+        assertEquals(State.DONE, results.get(ids.getFirst()).state());
+    }
+
+    @Test
+    void openWorkAndReviewsAreAnsweredToo() {
+        var open = new WorkItemId(UUID.randomUUID());
+        rounds.put(open, 2);
+        var review = change("shop", 1);
+        rows.add(new Row(review, UNTIL, true));
+
+        var results = results(List.of(open, review.id()));
+
+        assertEquals(new WorkResult(open, State.OPEN, null, Judgement.NOT_DECIDED, 2), results.get(open));
+        assertEquals(new WorkResult(review.id(), State.DONE, UNTIL, Judgement.NOT_DECIDED, 0), results.get(review.id()));
+        assertEquals(Map.of(), results(List.of()));
+    }
+
+    @Test
+    void theOutcomesOfAHundredWorkItemsAreOneLookupInEachContext() {
+        for (int i = 0; i < 100; i++) {
+            work("shop", i % 14);
+        }
+
+        assertEquals(100, results(rows.stream().map(row -> row.work().id()).toList()).size());
+
+        assertEquals(List.of("ended", "work", "gates", "outcomes", "ofWorkItems", "rounds"), asked);
+    }
+
     // ---- helpers
+
+    private static PullRequestOutcome merged(boolean returnedByReview, Boolean peopleCommitted) {
+        return new PullRequestOutcome(PullRequestOutcome.Ending.MERGED, returnedByReview, peopleCommitted, "url");
+    }
+
+    private Map<WorkItemId, WorkResult> results(List<WorkItemId> ids) {
+        return new FindWorkOutcomesQueryHandler(changes, history)
+                .handle(new FindWorkOutcomesQuery(ids))
+                .getResponse()
+                .stream()
+                .collect(Collectors.toMap(WorkResult::workItemId, Function.identity()));
+    }
 
     private DeliveryFigures figures(String user, String... projects) {
         return new FindDeliveryFiguresQueryHandler(changes)
@@ -195,8 +287,23 @@ class FindDeliveryFiguresQueryHandlerTest {
             asked.add("history");
             return rows.stream()
                     .filter(row -> !row.endedAt().isBefore(from) && row.endedAt().isBefore(until))
-                    .map(row -> new EndedWork(row.work().id(), row.endedAt(), true))
+                    .map(row -> new EndedWork(row.work().id(), row.endedAt(), !cancelled.contains(row.work().id())))
                     .toList();
+        }
+
+        @Override
+        public List<EndedWork> ended(Collection<WorkItemId> workItemIds) {
+            asked.add("ended");
+            return rows.stream()
+                    .filter(row -> workItemIds.contains(row.work().id()))
+                    .map(row -> new EndedWork(row.work().id(), row.endedAt(), !cancelled.contains(row.work().id())))
+                    .toList();
+        }
+
+        @Override
+        public Map<WorkItemId, Integer> reworkRounds(Collection<WorkItemId> workItemIds) {
+            asked.add("rounds");
+            return rounds;
         }
 
         @Override

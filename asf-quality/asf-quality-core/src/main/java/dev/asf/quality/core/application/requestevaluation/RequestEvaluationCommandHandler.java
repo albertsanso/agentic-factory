@@ -5,6 +5,7 @@ import dev.asf.execution.api.SandboxApi;
 import dev.asf.execution.api.SandboxException;
 import dev.asf.quality.core.EvaluationRejection;
 import dev.asf.quality.core.EvaluationResults;
+import dev.asf.quality.core.EvaluationRule;
 import dev.asf.quality.core.SuiteCatalogue;
 import dev.asf.quality.core.domain.model.Evaluation;
 import dev.asf.quality.core.domain.model.EvaluationStatus;
@@ -29,6 +30,7 @@ public class RequestEvaluationCommandHandler extends DomainCommandHandler<Reques
     private final AgentReleases releases;
     private final SandboxApi sandboxes;
     private final Clock clock;
+    private final EvaluationRule rule;
 
     public RequestEvaluationCommandHandler(
             EvaluationRepository evaluations,
@@ -41,6 +43,7 @@ public class RequestEvaluationCommandHandler extends DomainCommandHandler<Reques
         this.releases = releases;
         this.sandboxes = sandboxes;
         this.clock = clock;
+        this.rule = new EvaluationRule(releases, suites);
     }
 
     @Override
@@ -50,14 +53,11 @@ public class RequestEvaluationCommandHandler extends DomainCommandHandler<Reques
         if (command.limitUsd() == null || command.limitUsd().signum() <= 0) {
             return refuse(new EvaluationRejection.Invalid("limitUsd, an amount above 0, is required"));
         }
-        if (!releases.published(role, version)) {
-            return refuse(new EvaluationRejection.Refused(
-                    "There is no published version %s@%s".formatted(role, version)));
+        var refusal = rule.refusal(role, version);
+        if (refusal.isPresent()) {
+            return refuse(new EvaluationRejection.Refused(refusal.get()));
         }
         var current = suites.current(role);
-        if (current.isEmpty()) {
-            return refuse(new EvaluationRejection.Refused("The role %s has no suite".formatted(role)));
-        }
         List<String> configured;
         try {
             configured = sandboxes.repositories();

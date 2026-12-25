@@ -315,6 +315,29 @@ class PublishAgentVersionsCommandHandlerTest {
         assertEquals(1, published.size());
     }
 
+    @Test
+    void refusesANewFolderWithANumberOfThePortalAndStartsWithOneThatIsPublished() {
+        publish(agent("coder", "1.0.0", SETTINGS));
+
+        for (var number : List.of("1.0.1000", "1.0.1001", "2.0.5000")) {
+            var refused = publish(agent("coder", "1.0.0", SETTINGS), agent("coder", number, SETTINGS));
+
+            assertFalse(refused.isSuccess());
+            assertEquals(
+                    "agents/coder/%s: the last number is 1000 or more, which is for versions that people publish without a folder"
+                            .formatted(number),
+                    refused.getResponse());
+        }
+        assertEquals(1, published.size());
+        assertTrue(publish(agent("coder", "1000.1000.999", SETTINGS)).isSuccess());
+
+        // As a release without this rule left it.
+        published.add(new AgentVersion(
+                "coder", new AgentVersionNumber(1, 0, 1000), "claude", "high", "You code.", List.of("write_file"), 500,
+                List.of(), "hash"));
+        assertTrue(publish(agent("coder", "1.0.1000", SETTINGS)).isSuccess());
+    }
+
     private org.albertsanso.commons.command.DomainCommandResponse publish(DeclaredAgent... definitions) {
         return handler.handle(new PublishAgentVersionsCommand(List.of(definitions)));
     }

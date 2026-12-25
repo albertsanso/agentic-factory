@@ -1,5 +1,9 @@
 import { type QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { type createBrowserRouter, RouterProvider, type RouteObject } from 'react-router';
+import { AgentCompare } from './pages/AgentCompare';
+import { AgentRolePage } from './pages/AgentRole';
+import { Agents } from './pages/Agents';
+import { NewAgentVersion } from './pages/NewAgentVersion';
 import { Approval } from './pages/Approval';
 import { Approvals } from './pages/Approvals';
 import { Dashboard } from './pages/Dashboard';
@@ -31,6 +35,10 @@ export const routes: RouteObject[] = [
       { path: '/work-items/:id', element: <WorkItemPage /> },
       { path: '/approvals', element: <Approvals /> },
       { path: '/approvals/:id', element: <Approval /> },
+      { path: '/agents', element: <Agents /> },
+      { path: '/agents/:role', element: <AgentRolePage /> },
+      { path: '/agents/:role/compare', element: <AgentCompare /> },
+      { path: '/agents/:role/new', element: <NewAgentVersion /> },
       { path: '/projects', element: <Projects /> },
       { path: '/projects/:key', element: <ProjectPage /> },
       { path: '/projects/:key/change', element: <ProjectChange /> },

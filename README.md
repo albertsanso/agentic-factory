@@ -409,7 +409,7 @@ context:
 
 Only the control plane reads these files, at startup. It hands the worker, the tool gateway and the LLM gateway what each needs of the version of a run, so they need no restart and no files.
 
-- **Publish a version** by copying the folder of a version to a higher number, such as `1.1.0`, changing it, and restarting the control plane. Publishing gives it no work: a person [releases](#release-a-version) it first. Numbers are compared part by part: `1.10.0` is higher than `1.9.0`.
+- **Publish a version** by copying the folder of a version to a higher number, such as `1.1.0`, changing it, and restarting the control plane, or [without a folder](#publish-a-version-without-a-folder). Publishing gives it no work: a person [releases](#release-a-version) it first. Numbers are compared part by part: `1.10.0` is higher than `1.9.0`.
 - **A published version never changes.** If any byte of one of its two files does, comments included, the control plane does not start and names the role and version. It also does not start with an invalid definition, such as one without a prompt or a model, with a model that has no price, with a key or a tool that does not exist, or a rule on an argument that its tool does not have; it then names the folder and publishes nothing.
 - **Compare versions** with `diff -r config/agents/coder/1.0.0 config/agents/coder/1.1.0`.
 - **Running work keeps its version.** A work item uses the version that its first run of a role got, through every attempt, rework round and round of pull-request feedback, also after the folder is removed. [`GET /work-items/<id>/usage`](#usage-and-cost) shows the versions.
@@ -433,6 +433,35 @@ curl -s -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' lo
 - A refusal answers 409 with its reason and changes nothing, also when another release of the role came first.
 - Removing a folder does not change the released version: new work keeps getting it. Keep at least one folder of each role that a workflow names, as the control plane checks the workflows against the folders.
 - Whether changes are collected (`changes`) belongs to the role: the control plane does not start with a new version that differs in it from the released one.
+
+### Publish a version without a folder
+
+An operator can also make a version out of a published one, without a file, a pull request or a restart, in the [portal](#web-portal) (*Agents*, the role, *New version*) or with the API:
+
+```bash
+curl -s -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' localhost:8080/agents/reviewer/versions -d '{"base": "1.1.0", "effort": "xhigh", "reason": "Misses too much"}'
+```
+
+- **What can be changed:** `prompt` (at most 100,000 characters), `model`, `effort`, `tools`, `calls` (tool calls of one attempt) and `contextTokens` (0 for no context pack). What the request does not name stays as in `base`, and so do `rules`, `produces` and `changes` always: to change those, or for a new role, publish a folder. The rules are those for folders, and a refusal (400) names every setting that is wrong.
+- **Ask first** with the same fields and the `role` at `POST /agent-version-checks`. It answers with the number, the changed settings, the tools that need a second person and the problems, and stores nothing.
+- **Nothing gets the version** until a person [releases](#release-a-version) it or starts a [canary](#try-a-version-on-part-of-the-work), under the rules that hold for every version.
+- **The factory picks the number**, from 1000 up in the last part: the first version that is based on any `1.3.x` is `1.3.1000`, the next one `1.3.1001`. A new folder with such a number stops the start, so a version of a later release of the factory never meets one of yours.
+- **The same version twice** is refused (409) and names the one that it equals, so sending a request again does no harm.
+- `GET /agents/<role>/versions/<version>` shows operators and auditors a version with its prompt, and who published it, why and from which one. The [audit trail](#audit-trail) records who published it and the names of the changed settings, and neither the prompt nor the reason.
+
+**More tools need a second person.** If no single approved version of the role has all tools of the new one, it waits: no run gets it, not even one of an evaluation, until another operator approves it. The tools of two versions together count as more too. Versions from folders are approved, as a review of the files stands for the second person; with only one operator, add a tool through a folder.
+
+```bash
+curl -s -X POST -H "Authorization: Bearer $TOKEN" localhost:8080/agents/reviewer/versions/1.1.1000/approve
+```
+
+`POST .../decline` with a `reason` refuses it for good; its publisher can do that too, and not approve it.
+
+**These versions are only in the database.** Backups of it hold them, and nothing else does. To keep one in the repository, make a folder with a number of its own, such as `1.2.0`: `prompt` is `prompt.md`, and `settings` has what `agent.yaml` needs (`calls` is `limits.calls`, `contextTokens` is `context.tokens`, `keepsChanges` is `changes`):
+
+```bash
+curl -s -H "Authorization: Bearer $TOKEN" localhost:8080/agents/reviewer/versions/1.1.1000
+```
 
 ### Try a version on part of the work
 
@@ -480,6 +509,43 @@ Changes that are bad without any agent noticing count as success. Reviews of pul
 | 60% | 83% | 99.6% |
 
 So it catches versions that clearly fail. Small differences need hundreds of work items per version, and a person who judges them.
+
+### See how versions do
+
+`GET /agent-versions` shows operators and auditors the version that new work gets, of each role, and the one of a running canary with its repositories:
+
+```bash
+curl -s -H "Authorization: Bearer $TOKEN" localhost:8080/agent-versions
+```
+
+- **`score`**: how many graded runs passed in its latest complete [evaluation](#evaluate-agents), over all suites, and when. `missing` says why there is none: `NO_SUITE` or `NOT_EVALUATED`. An old score can be about older suites.
+- **`cost`**: what the runs of the role cost per work item, of the runs requested in the last 30 days, counted as for a canary ([what counts](#try-a-version-on-part-of-the-work)). It is a lower bound if `complete` is false, as a model had no known price. `missing` is `NO_WORK`, or `NO_WORK_ITEMS` for the Iteration Planner, which works without them.
+- **`keepsChanges`**: whether its changes are kept or only its report. No agent has more autonomy than another beyond this: approvals follow from the workflow and the policy.
+
+`GET /agents/<role>` shows every version of a role with its settings, where it came from, its score, and what you may do with it or why not. An auditor reads the same without the actions.
+
+**Compare a canary** with the version that it would replace:
+
+```bash
+curl -s -H "Authorization: Bearer $TOKEN" localhost:8080/agents/coder/canaries/<id>/comparison
+```
+
+The baseline is the version that was released when the canary started, on work in the same repositories that began in the 90 days before. Both sides show the period, the number of work items and, per work item:
+
+- `accepted`: the share of pull requests that people accepted without changes, by the definition of the [key figures](#see-how-delivery-goes); those of which it is not known are left out and counted (`unknown`);
+- `reworkRounds`: all rounds of the work item, whichever role caused them;
+- `cost` and `runTime` of the role. The time goes from the last claim to the end of each run. Runs that ended before the release that added this have none: their work items are left out, and `untimedRuns` says how many runs that are.
+
+Only work that has ended counts: done, or its pull request closed. `open` and `cancelled` work is counted next to it.
+
+**What it cannot show:**
+
+- **A winner.** The factory names none. To tell a difference of 10 points in acceptance from chance takes about 300 work items per version, and canaries have tens. With `tooFew`, one side has fewer than the number from which the canary is judged.
+- **The whole truth about a young canary.** Work that ended early is the easy work, which flatters it. Look at `open`.
+- **What else changed.** The baseline is older than the canary, and the repository or the requests may have changed since.
+- **Why there was rework.** A round that the Reviewer caused counts for a canary of the Coder and for one of the Tester alike.
+
+**What waits for you.** `GET /agent-decisions` lists for operators the running canaries that have enough work items to be judged, those that fell back in the last 7 days unless a later canary or release of the role followed, and the versions that wait for a [second person](#publish-a-version-without-a-folder), except your own. The dashboard of the [portal](#web-portal) shows them under *Needs you*.
 
 ## Evaluate agents
 
@@ -1111,7 +1177,7 @@ The run IDs are in the [usage](#usage-and-cost) of the work item. The answer has
 
 The factory keeps an append-only journal of what people did and of the milestones of work, and answers "why was this line written" from it and from the records that already exist. Only **operators and auditors** may read it; requesters, also of their own work, and the processes are refused.
 
-**What the journal holds.** One entry for each event of work items, runs, gates and pull requests (it leaves out `ToolInvoked`, which `tool_call` keeps), written in the transaction of the event. Each entry has the time, the type, the work item and run, and the named fields of the event. For people it has their name: who submitted an intent, requested a review (with repository and pull request; a posted review is recorded with the reviewed commit and none of its findings), answered, retried, cancelled, paused or resumed a work item, changed a budget, decided a gate, activated a [policy version](#change-the-policy) (with the one before, and without the reason), set up or changed a [project](#projects) (with the old and new value of each changed setting, such as `riskClass.from` and `riskClass.to`), replayed an event and read a transcript, taken from their token, and who merged the pull request, taken from the platform (the GitHub login, marked as such in `actorSource`). It also keeps the SHA-256 of the content of each model call, and the agent version of each attempt. It never holds content: no intent, answer, comment, finding, reason, prompt, tool argument or result. An action that did not take effect, such as a refused resume or a second cancel, leaves no entry. **An action whose entry cannot be written does not happen**, and a transcript is not returned unless its read is recorded.
+**What the journal holds.** One entry for each event of work items, runs, gates and pull requests (it leaves out `ToolInvoked`, which `tool_call` keeps), written in the transaction of the event. Each entry has the time, the type, the work item and run, and the named fields of the event. For people it has their name: who submitted an intent, requested a review (with repository and pull request; a posted review is recorded with the reviewed commit and none of its findings), answered, retried, cancelled, paused or resumed a work item, changed a budget, decided a gate, activated a [policy version](#change-the-policy) (with the one before, and without the reason), published, approved or declined an [agent version](#publish-a-version-without-a-folder) (without its prompt and the reason), set up or changed a [project](#projects) (with the old and new value of each changed setting, such as `riskClass.from` and `riskClass.to`), replayed an event and read a transcript, taken from their token, and who merged the pull request, taken from the platform (the GitHub login, marked as such in `actorSource`). It also keeps the SHA-256 of the content of each model call, and the agent version of each attempt. It never holds content: no intent, answer, comment, finding, reason, prompt, tool argument or result. An action that did not take effect, such as a refused resume or a second cancel, leaves no entry. **An action whose entry cannot be written does not happen**, and a transcript is not returned unless its read is recorded.
 
 **Provenance.** The trail of one change, composed from the journal and from the records of each context (the runs with their agent versions, models and tool calls, the reports, the risk with its policy version, the gates and who decided, and the pull request with who merged it). It holds no content. Ask by work item, or by the full SHA of a commit:
 
@@ -1888,7 +1954,7 @@ Delivered events are removed 30 days after their delivery, or after `ASF_OUTBOX_
 
 ## Web portal
 
-People who do not work with the API use the portal, which the control plane serves under `/portal`: a dashboard, a list of the work items, the page of each one, the approvals that wait for you, a form for intents, the [specification](#specifications) that they become, and the [projects](#projects). Their [requirements](#requirements-and-backlog) and [iterations](#iterations) are planned here too. Operators set projects up in five steps, and can leave and go on later, also in another browser. It shows and does what the API lets you do, and the rules stay in the control plane.
+People who do not work with the API use the portal, which the control plane serves under `/portal`: a dashboard, a list of the work items, the page of each one, the approvals that wait for you, a form for intents, the [specification](#specifications) that they become, and the [projects](#projects). Their [requirements](#requirements-and-backlog) and [iterations](#iterations) are planned here too. Operators and auditors see the [agents](#agents): their versions and prompts, evaluations, canaries and releases. Operators publish, evaluate, try and release versions here. Operators set projects up in five steps, and can leave and go on later, also in another browser. It shows and does what the API lets you do, and the rules stay in the control plane.
 
 Build it once, with Node 22.22 or later, and name the result when you start the control plane:
 
@@ -1918,7 +1984,7 @@ Then open [localhost:8080/portal/](http://localhost:8080/portal/) and sign in wi
 | [Change a budget](#budgets) | `PUT /work-items/<id>/budget` |
 | [Replay an event](#events-that-could-not-be-delivered) | `POST /events/<id>/replay` |
 | [Ask for a review](#review-a-pull-request-of-a-person) or for [tests](#raise-the-test-coverage-of-a-path) | `POST /pull-request-reviews`, `POST /test-generations` |
-| Read [transcripts](#transcripts), the [audit trail](#audit-trail) and [evaluations](#evaluate-agents) | their `GET` requests |
+| Read [transcripts](#transcripts) and the [audit trail](#audit-trail) | their `GET` requests |
 
 **To work on the portal**, run it with a control plane on port 8080 (`ASF_CONTROL_PLANE_URL` names another one), which must serve a built portal so that it lets you sign in:
 
@@ -2115,6 +2181,16 @@ podman exec asf-db psql -U asf -d asf -c "select count(*) from work_management.w
 ```
 
 Then remove `config/workflows/planned-1.0.0.yaml`, `config/agents/planner`, `config/artifact-types/plan` and `config/artifact-types/task-change-set`, and deploy the old release. The tables and columns can stay.
+
+To a release that [publishes agent versions without a folder](#publish-a-version-without-a-folder), replace the control plane only. No workflow has to finish first, as `dbos.application.version` stays the same. The first start adds nullable columns, and all versions count as from folders. Run times are kept from then on, so a [comparison](#see-how-versions-do) leaves out earlier runs. It does not start with a **new** folder whose last number is 1000 or more; one that was published before keeps working.
+
+To go back, first decline the versions that wait for approval, and release none that was declined: the old release does not know approval and would let anybody release them. This lists them:
+
+```bash
+podman exec asf-db psql -U asf -d asf -c "select role, version, approval from agent_execution.agent_version where approval in ('WAITING', 'DECLINED')"
+```
+
+Then deploy the old release. The columns can stay. Versions without a folder stay published there, and work and releases go on with them.
 
 To a release with [canaries](#try-a-version-on-part-of-the-work), replace the control plane, and then the agent workers: they say when an agent asks people something, which must not count against a canary. Until they are replaced, such an answer counts as a failure, so start no canary before. No workflow has to finish first, as `dbos.application.version` stays the same. The first start adds a table and nullable columns. **Nothing changes until somebody starts a canary.** To go back, withdraw running canaries and replace the control plane; the table and columns can stay, and the old release ignores what newer workers add. Work items that got a canary keep its version.
 
