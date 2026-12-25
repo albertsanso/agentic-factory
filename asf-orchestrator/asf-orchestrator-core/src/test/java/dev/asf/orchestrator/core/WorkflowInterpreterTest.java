@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class WorkflowInterpreterTest {
@@ -67,7 +68,7 @@ class WorkflowInterpreterTest {
     @Test
     void blocksWithTheFindingsWhenTheRoundsAreUsedUp() {
         assertEquals(
-                new Action.Block("Stage 'test' still found defects after 3 rework rounds:\n\noff by one"),
+                new Action.Block("Stage 'test' still found defects after 3 rework rounds:\n\noff by one", List.of("coder", "tester")),
                 interpreter.next(new Trigger.DefectsFound("test", "off by one", 3)));
     }
 
@@ -99,14 +100,14 @@ class WorkflowInterpreterTest {
                 new Action.Revise(IMPLEMENT, true), specified.next(new Trigger.FeedbackReceived(true, 0, "red")));
         assertEquals(
                 new Action.Revise(IMPLEMENT, false), specified.next(new Trigger.FeedbackReceived(false, 9, "review")));
-        assertEquals(new Action.Block("red"), specified.next(new Trigger.FeedbackReceived(true, 3, "red")));
+        assertEquals(new Action.Block("red", List.of("coder", "tester")), specified.next(new Trigger.FeedbackReceived(true, 3, "red")));
     }
 
     @Test
     void failedChecksBlockOnceTheRoundsAreUsedUp() {
         assertEquals(
                 new Action.Revise(IMPLEMENT, true), interpreter.next(new Trigger.FeedbackReceived(true, 2, "red")));
-        assertEquals(new Action.Block("red"), interpreter.next(new Trigger.FeedbackReceived(true, 3, "red")));
+        assertEquals(new Action.Block("red", List.of("coder", "tester")), interpreter.next(new Trigger.FeedbackReceived(true, 3, "red")));
     }
 
     @Test
@@ -114,7 +115,7 @@ class WorkflowInterpreterTest {
         var plain = new WorkflowInterpreter(
                 new CompiledWorkflow("plain", "1.0.0", List.of(IMPLEMENT, new Stage("test", "tester"))));
 
-        assertEquals(new Action.Block("red"), plain.next(new Trigger.FeedbackReceived(true, 0, "red")));
+        assertEquals(new Action.Block("red", List.of("coder", "tester")), plain.next(new Trigger.FeedbackReceived(true, 0, "red")));
         assertEquals(
                 new Action.Revise(IMPLEMENT, false), plain.next(new Trigger.FeedbackReceived(false, 0, "review")));
     }
@@ -136,7 +137,43 @@ class WorkflowInterpreterTest {
         assertEquals(
                 new Action.Revise(IMPLEMENT, true),
                 new WorkflowInterpreter(two).next(new Trigger.FeedbackReceived(true, 4, "red")));
-        assertEquals(new Action.Block("red"), new WorkflowInterpreter(two).next(new Trigger.FeedbackReceived(true, 5, "red")));
+        assertEquals(new Action.Block("red", List.of("coder", "x", "y")), new WorkflowInterpreter(two).next(new Trigger.FeedbackReceived(true, 5, "red")));
+    }
+
+    @Test
+    void usedUpRoundsNameTheRolesFromTheStageReturnedToUpToTheOneThatSentTheWorkBack() {
+        var stages = List.of(
+                new Stage("specify", "analyst"),
+                IMPLEMENT,
+                TEST,
+                new Stage("fix", "coder"),
+                new Stage("review", "reviewer", new Rework("implement", 3)),
+                new Stage("security", "security"));
+        var full = new WorkflowInterpreter(new CompiledWorkflow(
+                "long", "1.0.0", stages, CompiledWorkflow.Result.CHANGE, "implement"));
+
+        assertEquals(
+                List.of("coder", "tester", "reviewer"),
+                roundsUsedBy(full, new Trigger.DefectsFound("review", "a bug", 3)));
+        assertEquals(
+                List.of("coder", "tester", "reviewer"),
+                roundsUsedBy(full, new Trigger.StageVerified(
+                        "review", Verdict.FAILED, TIER, List.of(), "a secret", 3)));
+        assertEquals(
+                List.of("coder", "tester", "reviewer", "security"),
+                roundsUsedBy(full, new Trigger.FeedbackReceived(true, 3, "red")));
+
+        // Questions, a failed run and a check that could not run are no used-up rounds, however many were used.
+        assertEquals(List.of(), roundsUsedBy(full, new Trigger.DefectsFound("specify", "Which one?", 3)));
+        assertEquals(List.of(), roundsUsedBy(full, new Trigger.StageFailed("review", "no model")));
+        assertEquals(
+                List.of(),
+                roundsUsedBy(full, new Trigger.StageVerified(
+                        "review", Verdict.BROKEN, TIER, List.of(), "no scanner", 3)));
+    }
+
+    private static List<String> roundsUsedBy(WorkflowInterpreter workflow, Trigger trigger) {
+        return assertInstanceOf(Action.Block.class, workflow.next(trigger)).roundsUsedBy();
     }
 
     @Test
@@ -222,7 +259,8 @@ class WorkflowInterpreterTest {
         assertEquals(new Action.Rework(IMPLEMENT), checking.next(verified(Verdict.FAILED, TIER, 2)));
         assertEquals(
                 new Action.Block(
-                        "Stage 'test' still did not meet its exit criteria after 3 rework rounds:\n\na secret"),
+                        "Stage 'test' still did not meet its exit criteria after 3 rework rounds:\n\na secret",
+                        List.of("coder", "tester")),
                 checking.next(verified(Verdict.FAILED, TIER, 3)));
     }
 

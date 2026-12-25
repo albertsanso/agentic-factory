@@ -21,6 +21,7 @@ import dev.asf.workmanagement.core.application.requestchanges.RequestChangesComm
 import dev.asf.workmanagement.core.application.rework.ReworkCommand;
 import dev.asf.workmanagement.core.domain.model.Clarification;
 import dev.asf.workmanagement.core.domain.model.RequirementLink;
+import java.util.List;
 import java.util.Optional;
 import org.albertsanso.commons.command.CommandBus;
 import org.albertsanso.commons.command.DomainCommand;
@@ -75,8 +76,8 @@ public class WorkItemApiAdapter implements WorkItemApi {
     }
 
     @Override
-    public void block(WorkItemId id, RunId runId, String reason) {
-        push(new BlockWorkItemCommand(id, runId, reason));
+    public void block(WorkItemId id, RunId runId, String reason, List<String> roundsUsedBy) {
+        push(new BlockWorkItemCommand(id, runId, reason, roundsUsedBy));
     }
 
     @Override
@@ -98,8 +99,14 @@ public class WorkItemApiAdapter implements WorkItemApi {
 
     @Override
     public void blockInReview(
-            WorkItemId id, RunId after, String stage, String reason, WorkItemView.Clarification.Kind kind, String text) {
-        push(new BlockInReviewCommand(id, after, stage, reason, kindOf(kind), text));
+            WorkItemId id,
+            RunId after,
+            String stage,
+            String reason,
+            WorkItemView.Clarification.Kind kind,
+            String text,
+            List<String> roundsUsedBy) {
+        push(new BlockInReviewCommand(id, after, stage, reason, kindOf(kind), text, roundsUsedBy));
     }
 
     @Override

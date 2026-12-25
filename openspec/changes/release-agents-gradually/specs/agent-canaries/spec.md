@@ -61,7 +61,7 @@ The system SHALL end a canary when, from a configured number of work items on, i
 
 ### Requirement: Only failures of the agent count
 
-The system SHALL count a work item of a canary as blocked if a run of the canary failed, or if its rework rounds were used up with the canary taking part. Failures that the agent did not cause and questions to people SHALL NOT count.
+The system SHALL count a work item of a canary as blocked if a run of the canary failed, or if its rework rounds were used up with the canary taking part. Failures that the agent did not cause SHALL NOT count, nor SHALL a run of any role that ends because its agent answered that it is blocked, which is how agents ask people.
 
 #### Scenario: Rework rounds used up
 
@@ -77,6 +77,11 @@ The system SHALL count a work item of a canary as blocked if a run of the canary
 
 - **WHEN** a work item waits because the agent of the canary asked a question about the intent
 - **THEN** it does not count as blocked
+
+#### Scenario: Agent gives up
+
+- **WHEN** the agent of the canary, whatever its role, answers that it is blocked and cannot do the task
+- **THEN** it does not count as blocked, as nothing tells this from a question
 
 #### Scenario: Blocked work continues
 

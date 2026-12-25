@@ -56,7 +56,8 @@ class RunJPAToRunMapper implements Function<RunJPA, Run> {
         return switch (jpa.status) {
             case QUEUED, RUNNING, CANCELLED -> null;
             case SUCCEEDED -> new RunOutcome.Succeeded(jpa.result, jpa.output, claim(jpa));
-            case FAILED -> new RunOutcome.Failed(jpa.result, jpa.failureCause);
+            case FAILED -> new RunOutcome.Failed(
+                    jpa.result, jpa.failureCause, Boolean.TRUE.equals(jpa.question));
             case DEFECTS_FOUND -> new RunOutcome.DefectsFound(jpa.result, jpa.output, claim(jpa));
         };
     }

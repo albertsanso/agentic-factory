@@ -1,5 +1,6 @@
 package dev.asf.agentexecution.core;
 
+import dev.asf.agentexecution.core.domain.model.AgentCanary;
 import dev.asf.agentexecution.core.domain.model.AgentRelease;
 import dev.asf.agentexecution.core.domain.port.ReleasedVersions;
 import java.util.ArrayList;
@@ -29,5 +30,11 @@ public class InMemoryReleases implements ReleasedVersions {
         }
         releases.add(release);
         return true;
+    }
+
+    /** The canary that was read is the stored one, so it has ended already. */
+    @Override
+    public boolean add(AgentRelease release, AgentCanary canary) {
+        return add(release);
     }
 }

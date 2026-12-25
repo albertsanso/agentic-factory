@@ -418,14 +418,21 @@ public class WorkItem extends Entity {
     /**
      * Feedback came in on the pull request of the run {@code after}, but the rounds are used up. The work item
      * is blocked at {@code firstStage}, so that a retry or an answer runs it with the feedback. Only in review.
+     * {@code roundsUsedBy} are the agent roles that took part in the rounds.
      */
-    public void blockInReview(RunId after, String firstStage, String reason, Clarification.Kind kind, String text) {
+    public void blockInReview(
+            RunId after,
+            String firstStage,
+            String reason,
+            Clarification.Kind kind,
+            String text,
+            List<String> roundsUsedBy) {
         if (!isInReview() || !awaits(after)) {
             return;
         }
         clarifications.add(Clarification.feedback(stage, kind, text));
         stage = firstStage;
-        blocked(BlockCause.CHECKS);
+        blocked(BlockCause.CHECKS, roundsUsedBy);
         status = WorkItemStatus.BLOCKED;
         blockedReason = reason;
         awaitingApproval = false;
@@ -441,9 +448,9 @@ public class WorkItem extends Entity {
         }
     }
 
-    private void blocked(BlockCause cause) {
+    private void blocked(BlockCause cause, List<String> roundsUsedBy) {
         if (status != WorkItemStatus.BLOCKED) {
-            publishEvent(WorkItemBlockedEvent.of(id, repository, cause));
+            publishEvent(WorkItemBlockedEvent.of(id, repository, cause, roundsUsedBy));
         }
     }
 
@@ -495,11 +502,19 @@ public class WorkItem extends Entity {
 
     /** The run {@code run} failed. */
     public void block(RunId run, String reason) {
+        block(run, reason, List.of());
+    }
+
+    /**
+     * What followed from the run {@code run} needs a person. {@code roundsUsedBy} are the agent roles that took part in
+     * the rework rounds if these are used up, and empty for any other reason.
+     */
+    public void block(RunId run, String reason, List<String> roundsUsedBy) {
         if (status == WorkItemStatus.CANCELLED || !awaits(run)) {
             return;
         }
         requireOpen();
-        blocked(delivering ? BlockCause.DELIVERY : BlockCause.STAGE);
+        blocked(delivering ? BlockCause.DELIVERY : BlockCause.STAGE, roundsUsedBy);
         status = WorkItemStatus.BLOCKED;
         blockedReason = reason;
         awaitingApproval = false;

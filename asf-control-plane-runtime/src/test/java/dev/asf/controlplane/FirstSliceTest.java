@@ -919,6 +919,9 @@ class FirstSliceTest {
                 Map.entry("GET /agents", readers),
                 Map.entry("GET /agents/{role}/releases", transcripts),
                 Map.entry("POST /agents/{role}/releases", operators),
+                Map.entry("GET /agents/{role}/canaries", transcripts),
+                Map.entry("POST /agents/{role}/canaries", operators),
+                Map.entry("POST /agents/{role}/canaries/{id}/withdraw", operators),
                 Map.entry("GET /events/failed", operators),
                 Map.entry("POST /events/{eventId}/replay", operators));
     }
@@ -3286,6 +3289,112 @@ class FirstSliceTest {
         return reply(http.post().uri("/agents/{role}/releases", role).body(body));
     }
 
+    @Test
+    void aCanaryGetsTheWorkOfItsRepositoriesUntilAPersonEndsIt() {
+        var newer = new DeclaredAgent(
+                "agents/coder/1.5.0",
+                "coder",
+                "1.5.0",
+                Map.of("model", "claude-opus-5", "tools", List.of("read_file")),
+                "You code carefully.",
+                "1.5.0");
+        assertThat(commands.push(new PublishAgentVersionsCommand(List.of(newer))).isSuccess()).isTrue();
+        assertThat(canaries("coder")).isEmpty();
+
+        assertThat(canary("1.5.0", List.of(), "2", "why").status()).isEqualTo(400);
+        assertThat(canary("1.5.0", List.of("demo"), null, "why").status()).isEqualTo(400);
+        assertThat(canary("1.5.0", List.of("demo"), "0", "why").status()).isEqualTo(400);
+        assertThat(canary(" ", List.of("demo"), "2", "why").status()).isEqualTo(400);
+        var unexplained = canary("1.5.0", List.of("demo"), "2", null);
+        assertThat(unexplained.status()).isEqualTo(409);
+        assertThat(unexplained.body()).contains("a reason is needed");
+        var unknown = canary("1.5.0", List.of("demo", "nowhere"), "2", "why");
+        assertThat(unknown.status()).isEqualTo(409);
+        assertThat(unknown.body()).contains("not configured: nowhere");
+        assertThat(canary("1.2.0", List.of("demo"), "2", "why").status()).isEqualTo(409);
+        assertThat(canaries("coder")).isEmpty();
+
+        var started = canary("1.5.0", List.of("demo"), "2.5", "It reads better");
+        assertThat(started.status()).isEqualTo(201);
+        var canary = json.readTree(started.body());
+        var id = canary.path("id").asString();
+        try {
+            assertThat(canary.path("status").asString()).isEqualTo("RUNNING");
+            assertThat(canary.path("evaluated").asBoolean()).isFalse();
+            assertThat(canary.path("limits").path("minWorkItems").asInt()).isEqualTo(10);
+            assertThat(canary.path("limits").path("limitUsd").asString()).isEqualTo("2.5");
+            var second = canary("1.1.0", List.of("pr"), "2", "why");
+            assertThat(second.status()).isEqualTo(409);
+            assertThat(second.body()).contains("a running canary already: coder@1.5.0");
+
+            var item = submit("Start with a canary");
+            var asking = claim(item);
+            runs.finish(asking.runId(), asking.attempt(), new RunResult.Failed("Which?", FailureCause.AGENT, true));
+            awaitStatus(item, "BLOCKED");
+            assertThat(canaries("coder").getFirst().path("figures").path("runs").asInt()).isZero();
+            act(item, "retry");
+            var claimed = claim(item);
+            assertThat(claimed.task().prompt()).isEqualTo("You code carefully.");
+            runs.finish(claimed.runId(), claimed.attempt(), new RunResult.Failed("Enough", FailureCause.AGENT));
+            awaitStatus(item, "BLOCKED");
+            var figures = canaries("coder").getFirst().path("figures");
+            assertThat(figures.path("workItems").asInt()).isEqualTo(1);
+            assertThat(figures.path("blockedWorkItems").asInt()).isEqualTo(1);
+
+            var agents = reply(asUser(requesterToken).get().uri("/agents")).body();
+            assertThat(json.readTree(agents))
+                    .filteredOn(role -> role.path("role").asString().equals("coder"))
+                    .singleElement()
+                    .satisfies(role -> {
+                        assertThat(role.path("canary").asString()).isEqualTo("1.5.0");
+                        assertThat(role.path("released").asString()).isEqualTo("1.2.0");
+                    });
+            assertThat(agents).doesNotContain("demo").doesNotContain("repositor");
+
+            assertThat(withdraw("coder", id, " ").status()).isEqualTo(400);
+            assertThat(withdraw("tester", id, "why").status()).isEqualTo(404);
+            assertThat(withdraw("coder", UUID.randomUUID().toString(), "why").status()).isEqualTo(404);
+        } finally {
+            assertThat(withdraw("coder", id, "It reads worse").status()).isEqualTo(204);
+        }
+        assertThat(withdraw("coder", id, "again").status()).isEqualTo(409);
+
+        var after = submit("Start after the canary");
+        var claimed = claim(after);
+        assertThat(claimed.task().prompt()).isNotEqualTo("You code carefully.");
+        runs.finish(claimed.runId(), claimed.attempt(), new RunResult.Failed("Enough"));
+        awaitStatus(after, "BLOCKED");
+
+        var ended = canaries("coder").getFirst();
+        assertThat(ended.path("status").asString()).isEqualTo("WITHDRAWN");
+        assertThat(ended.path("endReason").asString()).isEqualTo("It reads worse");
+        assertThat(jdbc.sql("""
+                                select type || ' ' || (actor is not null) || ' ' || coalesce(detail::jsonb ->> 'outcome', '')
+                                from governance.audit_entry
+                                where detail::jsonb ->> 'canaryId' = ? and detail::text not like '%reads%' order by seq""")
+                        .param(id)
+                        .query(String.class)
+                        .list())
+                .containsExactly("AgentCanaryStarted true ", "AgentCanaryEnded true WITHDRAWN");
+    }
+
+    private Reply canary(String version, List<String> repositories, String limitUsd, String reason) {
+        var body = new java.util.LinkedHashMap<String, Object>();
+        body.put("version", version);
+        body.put("repositories", repositories);
+        body.put("limitUsd", limitUsd == null ? null : new BigDecimal(limitUsd));
+        body.put("reason", reason);
+        return reply(http.post().uri("/agents/coder/canaries").body(body));
+    }
+
+    private Reply withdraw(String role, String id, String reason) {
+        return reply(http.post().uri("/agents/{role}/canaries/{id}/withdraw", role, id).body(Map.of("reason", reason)));
+    }
+
+    private List<JsonNode> canaries(String role) {
+        return json.readTree(reply(http.get().uri("/agents/{role}/canaries", role)).body()).valueStream().toList();
+    }
+
     private long releaseCount() {
         return jdbc.sql("select count(*) from agent_execution.agent_release").query(Long.class).single();
     }
@@ -3971,7 +4080,7 @@ class FirstSliceTest {
         assertThat(test.task().stage()).isEqualTo("test");
         assertThat(test.previous()).containsExactly(new StageOutput("implement", "coder", "class Health {}", false));
 
-        workItems.block(new WorkItemId(id), failed.runId(), "Stage 'test' failed: outage, delivered again");
+        workItems.block(new WorkItemId(id), failed.runId(), "Stage 'test' failed: outage, delivered again", List.of());
 
         assertThat(awaitStatus(id, "IN_PROGRESS").blockedReason()).isNull();
         runs.finish(test.runId(), test.attempt(), new RunResult.Succeeded("", ""));

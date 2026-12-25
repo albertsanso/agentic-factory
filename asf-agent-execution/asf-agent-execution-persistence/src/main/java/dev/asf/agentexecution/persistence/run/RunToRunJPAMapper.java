@@ -45,9 +45,10 @@ class RunToRunJPAMapper implements Function<Run, RunJPA> {
                 jpa.output = output;
                 claim(jpa, risk);
             }
-            case RunOutcome.Failed(var reason, var cause) -> {
+            case RunOutcome.Failed(var reason, var cause, var question) -> {
                 jpa.result = reason;
                 jpa.failureCause = cause;
+                jpa.question = question;
             }
             case RunOutcome.DefectsFound(var summary, var findings, var risk, _) -> {
                 jpa.result = summary;

@@ -346,7 +346,7 @@ public class Agent {
         }
         var risk = claim;
         return switch (answer.outcome()) {
-            case "blocked" -> Parsed.of(new RunResult.Failed(answer.summary(), FailureCause.AGENT));
+            case "blocked" -> Parsed.of(new RunResult.Failed(answer.summary(), FailureCause.AGENT, true));
             case "done", "defects" -> report(answer, schema, risk);
             default -> Parsed.UNUSABLE;
         };

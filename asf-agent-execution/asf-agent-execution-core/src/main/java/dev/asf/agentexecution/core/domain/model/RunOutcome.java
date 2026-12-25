@@ -18,10 +18,15 @@ public sealed interface RunOutcome {
         }
     }
 
-    record Failed(String reason, FailureCause cause) implements RunOutcome {
+    /** {@code question} says that the agent asked people in place of a result: {@code reason} is what it asked. */
+    record Failed(String reason, FailureCause cause, boolean question) implements RunOutcome {
 
         public Failed {
             cause = cause == null ? FailureCause.FACTORY : cause;
+        }
+
+        public Failed(String reason, FailureCause cause) {
+            this(reason, cause, false);
         }
 
         public Failed(String reason) {

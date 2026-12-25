@@ -100,7 +100,7 @@ class BudgetOfAWorkItemTest {
         }
 
         @Override
-        public void block(WorkItemId id, RunId runId, String reason) {
+        public void block(WorkItemId id, RunId runId, String reason, List<String> roundsUsedBy) {
             throw new UnsupportedOperationException();
         }
 
@@ -128,7 +128,8 @@ class BudgetOfAWorkItemTest {
                 String stage,
                 String reason,
                 WorkItemView.Clarification.Kind kind,
-                String text) {
+                String text,
+                List<String> roundsUsedBy) {
             throw new UnsupportedOperationException();
         }
 

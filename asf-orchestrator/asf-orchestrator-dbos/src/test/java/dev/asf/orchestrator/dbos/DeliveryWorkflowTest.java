@@ -149,7 +149,7 @@ class DeliveryWorkflowTest {
         verify(gates).assess(ID, TESTED);
         verify(runs).request(eq(RUN), any());
         verify(workItems, never()).rework(any(), any(), any(), any());
-        verify(workItems, never()).block(any(), any(), any());
+        verify(workItems, never()).block(any(), any(), any(), any());
     }
 
     @Test
@@ -284,7 +284,7 @@ class DeliveryWorkflowTest {
         verify(runs, times(2)).requestMerge(MERGE, ID, "implement", "T1", FIRST, "demo");
         verify(runs, times(6)).request(eq(SECOND), any());
         // Only the end of all tasks concerns the work item.
-        verify(workItems, never()).block(any(), any(), any());
+        verify(workItems, never()).block(any(), any(), any(), any());
         verify(workItems, never()).enterStage(any(), any(), any(), any());
         verifyNoInteractions(gates);
     }
@@ -404,7 +404,7 @@ class DeliveryWorkflowTest {
 
         defectsFound();
 
-        verify(workItems).block(eq(ID), eq(TESTED), contains("after 3 rework rounds"));
+        verify(workItems).block(eq(ID), eq(TESTED), contains("after 3 rework rounds"), eq(List.of("coder", "tester")));
         verifyNoInteractions(runs);
     }
 
@@ -663,7 +663,8 @@ class DeliveryWorkflowTest {
                         eq("implement"),
                         contains("build red"),
                         eq(WorkItemView.Clarification.Kind.CHECKS),
-                        eq("build red"));
+                        eq("build red"),
+                        eq(List.of("coder", "tester")));
         verify(workItems, never()).revise(any(), any(), any(), any(), any(), any(), org.mockito.ArgumentMatchers.anyBoolean());
         verifyNoInteractions(runs);
     }
@@ -749,7 +750,7 @@ class DeliveryWorkflowTest {
 
         delivery.feedbackReceived(EVENT.toString(), ID.toString(), TESTED.value().toString(), "CHECKS", "red", true);
 
-        verify(workItems).blockInReview(eq(ID), eq(TESTED), eq("implement"), contains("red"), any(), eq("red"));
+        verify(workItems).blockInReview(eq(ID), eq(TESTED), eq("implement"), contains("red"), any(), eq("red"), eq(List.of("coder", "tester")));
         verifyNoInteractions(runs);
     }
 
@@ -762,7 +763,7 @@ class DeliveryWorkflowTest {
         delivery.feedbackReceived(EVENT.toString(), ID.toString(), TESTED.value().toString(), "REVIEW", "rename", false);
 
         verify(runs).request(eq(RUN), any());
-        verify(workItems, never()).blockInReview(any(), any(), any(), any(), any(), any());
+        verify(workItems, never()).blockInReview(any(), any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -807,7 +808,7 @@ class DeliveryWorkflowTest {
     void aFailedDeliveryBlocksTheWorkItemWithItsReason() {
         delivery.deliveryFailed(EVENT.toString(), ID.toString(), TESTED.value().toString(), "App not installed");
 
-        verify(workItems).block(ID, TESTED, "App not installed");
+        verify(workItems).block(ID, TESTED, "App not installed", List.of());
     }
 
     private static final CompiledWorkflow CHECKED = new CompiledWorkflow(
@@ -861,7 +862,7 @@ class DeliveryWorkflowTest {
 
         verify(workItems).rework(ID, "implement", RUN, TESTED);
         verify(runs).request(eq(RUN), any());
-        verify(workItems).block(eq(ID), eq(TESTED), contains("no scanner"));
+        verify(workItems).block(eq(ID), eq(TESTED), contains("no scanner"), eq(List.of()));
     }
 
     /** As for a run: what the work item does not accept, such as during a pause, requests nothing. */
@@ -923,7 +924,7 @@ class DeliveryWorkflowTest {
         reviewing(WorkItemStatus.IN_PROGRESS);
         delivery.defectsFound(EVENT.toString(), ID.toString(), "security", "a hole", TESTED.value().toString());
 
-        verify(workItems, times(4)).block(eq(ID), eq(TESTED), contains("No policy version is active"));
+        verify(workItems, times(4)).block(eq(ID), eq(TESTED), contains("No policy version is active"), eq(List.of()));
         verify(workItems, never()).enterStage(any(), any(), any(), any());
         verify(workItems, never()).awaitApproval(any(), any());
         verify(workItems, never()).awaitDelivery(any(), any());
@@ -939,7 +940,7 @@ class DeliveryWorkflowTest {
                 .thenThrow(new IllegalStateException("down"))
                 .thenReturn(assessment(new RiskTier(1)));
         testSucceeded();
-        verify(workItems).block(eq(ID), eq(TESTED), contains("after stage 'test'"));
+        verify(workItems).block(eq(ID), eq(TESTED), contains("after stage 'test'"), eq(List.of()));
 
         // What the retry of a person records.
         when(workItems.enterStage(ID, "test", TESTED, TESTED)).thenReturn(true);

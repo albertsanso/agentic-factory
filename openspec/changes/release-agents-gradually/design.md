@@ -64,13 +64,17 @@ All figures come from pins, runs and model calls of agent execution, for the rol
 
 | Figure | Counted |
 | --- | --- |
-| Run | ended as succeeded, with defects, or failed with the cause `AGENT`. Failures of the `FACTORY` and cancelled runs do not exist for a canary |
+| Run | ended as succeeded, with defects, or failed with the cause `AGENT` and without a question. Failures of the `FACTORY`, questions and cancelled runs do not exist for a canary |
 | Work item | has the pin of the canary and at least one such run |
 | Failed run | such a run that failed |
 | Blocked work item | has a failed run, or used up its rework rounds with the role taking part. It stays counted after a person got it going again |
 | Average cost | model calls of the counted runs, divided by the counted work items |
 
 A work item counts from its first ended run, not from its end. Blocked work shows within hours while good work waits days for a review, so counting ended work only would make every canary look bad at first. This way unfinished work dilutes the shares: a fall-back can come late, but not for that reason too early.
+
+**Questions.** An agent asks people by answering `blocked`, which the worker reports as a failure with the cause `AGENT`, like a schema that it broke. The worker now marks such a failure (`RunResult.Failed.question`, stored in `run.question`), for every role, as nothing tells a Coder that asks from one that gives up. The cause stays `AGENT`, so evaluations still count it. A worker of an older release sends no mark, so its questions count as failures until it is replaced.
+
+*Alternatives:* excusing the Analyst and the Planner only, which blames a Coder for a justified question; a third `FailureCause`, which an older control plane could not read and evaluations would have to learn.
 
 **Used-up rounds.** This is the one fact that agent execution does not have. `Action.Block` of the interpreter names the agent roles of the stages from the one that the work returned to up to the one that sent it back, for defects, unmet exit criteria and failed checks of a pull request. It names none for questions, a failed stage, a check that could not run or a policy without a decision. The roles travel through `WorkItemApi.block` and `blockInReview` into a new nullable component `roundsUsedBy` of `WorkItemBlocked`. A subscription marks the pins of these roles (`agent_pin.rounds_used_at`). An event of an older release has none and marks nothing.
 
@@ -121,7 +125,7 @@ Releasing *another* version while a canary runs is allowed, as going back must n
 
 | Request | Who | Answer |
 | --- | --- | --- |
-| `POST /agents/{role}/canaries {version, repositories, limitUsd, reason?}` | operator | 201 with the canary, 400, or 409 with the reason |
+| `POST /agents/{role}/canaries {version, repositories, limitUsd, reason?}` | operator | 201 with the canary, 400, 409 with the reason, or 503 if the configured repositories cannot be read |
 | `GET /agents/{role}/canaries` | operator, auditor | newest first: repositories, limits, figures so far or at the end, how it ended, by whom and why |
 | `POST /agents/{role}/canaries/{id}/withdraw {reason}` | operator | 204, 400 without a reason, 404, or 409 if it has ended |
 | `GET /agents` | as today | also the version in canary, without its repositories |
@@ -132,13 +136,13 @@ Releasing *another* version while a canary runs is allowed, as going back must n
 
 - [A repository where much work is blocked whatever the agent does ends a good canary] → The record names the figures, the limits are settings, and the README advises repositories with steady work.
 - [Low volume: 10 work items can take weeks] → The canary view shows how many count so far. A person can withdraw or release at any time.
-- [An Analyst canary that asks a question every time never falls back] → A question is what the Analyst is for. The README says so; people judge.
+- [An Analyst canary that asks a question every time, or a Coder that always answers `blocked`, never falls back] → Doubt favours the canary. The README says so; people judge.
 - [A bad Tester canary hides behind the Coder, or the reverse] → One canary at a time per repository is advised, not enforced.
 - [Bad changes that no agent notices count as success] → Not a clear failure. The acceptance figures and `add-agent-console` show them.
 - [A fallen version can be released directly afterwards] → A person's decision; `GET /agents/{role}/canaries` shows the fall.
 
 ## Migration Plan
 
-Replace the control plane alone. `V22__agent_canary.sql` adds a table and two nullable columns to `agent_pin`; nothing changes until somebody starts a canary.
+Replace the control plane, then the agent workers, before the first canary. `V22__agent_canary.sql` adds a table, two nullable columns to `agent_pin` and one to `run`; nothing changes until somebody starts a canary.
 
 To go back, withdraw running canaries and deploy the old release, which ignores the table and columns. Work items that got a canary keep its version.

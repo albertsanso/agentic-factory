@@ -3,6 +3,7 @@ package dev.asf.agentexecution.core.application.findagents;
 import dev.asf.agentexecution.core.AgentRoleStatus;
 import dev.asf.agentexecution.core.domain.model.AgentRelease;
 import dev.asf.agentexecution.core.domain.model.AgentVersion;
+import dev.asf.agentexecution.core.domain.port.AgentCanaries;
 import dev.asf.agentexecution.core.domain.port.AgentVersionRepository;
 import dev.asf.agentexecution.core.domain.port.ReleasedVersions;
 import dev.asf.quality.api.AgentEvaluations;
@@ -17,14 +18,18 @@ public class FindAgentsQueryHandler extends DomainQueryHandler<FindAgentsQuery, 
 
     private final AgentVersionRepository versions;
     private final ReleasedVersions releases;
-
+    private final AgentCanaries canaries;
     private final AgentEvaluations evaluations;
 
     public FindAgentsQueryHandler(
-            AgentVersionRepository versions, ReleasedVersions releases, AgentEvaluations evaluations) {
+            AgentVersionRepository versions,
+            ReleasedVersions releases,
+            AgentCanaries canaries,
+            AgentEvaluations evaluations) {
         this.evaluations = evaluations;
         this.versions = versions;
         this.releases = releases;
+        this.canaries = canaries;
     }
 
     @Override
@@ -47,6 +52,7 @@ public class FindAgentsQueryHandler extends DomainQueryHandler<FindAgentsQuery, 
         return new AgentRoleStatus(
                 role,
                 released,
+                canaries.running(role).map(canary -> canary.version().toString()).orElse(null),
                 published.stream()
                         .map(AgentVersion::number)
                         .sorted(Comparator.naturalOrder())

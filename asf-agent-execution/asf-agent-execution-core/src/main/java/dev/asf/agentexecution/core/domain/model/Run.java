@@ -266,7 +266,7 @@ public class Run extends Entity {
                     id, task.workItemId(), task.stage(), task.agentRole(), attempt, task.planTask()));
             case RunOutcome.DefectsFound(_, var findings, _, _) -> publishEvent(DefectsFoundEvent.of(
                     id, task.workItemId(), task.stage(), findings, task.agentRole(), attempt, task.planTask()));
-            case RunOutcome.Failed(var reason, _) -> publishEvent(RunFailedEvent.of(
+            case RunOutcome.Failed(var reason, _, _) -> publishEvent(RunFailedEvent.of(
                     id, task.workItemId(), task.stage(), reason, task.agentRole(), attempt, task.planTask()));
         }
     }

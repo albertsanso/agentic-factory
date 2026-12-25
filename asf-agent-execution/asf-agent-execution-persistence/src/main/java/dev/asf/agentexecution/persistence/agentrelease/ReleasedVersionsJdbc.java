@@ -2,8 +2,10 @@ package dev.asf.agentexecution.persistence.agentrelease;
 
 import dev.asf.agentexecution.api.AgentVersionReleased;
 import dev.asf.agentexecution.core.domain.event.AgentVersionReleasedEvent;
+import dev.asf.agentexecution.core.domain.model.AgentCanary;
 import dev.asf.agentexecution.core.domain.model.AgentRelease;
 import dev.asf.agentexecution.core.domain.model.AgentVersionNumber;
+import dev.asf.agentexecution.core.domain.port.AgentCanaries;
 import dev.asf.agentexecution.core.domain.port.ReleasedVersions;
 import dev.asf.platform.messaging.Outbox;
 import java.sql.ResultSet;
@@ -14,6 +16,7 @@ import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.interceptor.TransactionAspectSupport;
 
 /** The releases, in the table {@code agent_release}. Plain JDBC: rows are only inserted. */
 @Repository
@@ -23,10 +26,12 @@ public class ReleasedVersionsJdbc implements ReleasedVersions {
 
     private final JdbcClient jdbc;
     private final Outbox outbox;
+    private final AgentCanaries canaries;
 
-    ReleasedVersionsJdbc(JdbcClient jdbc, Outbox outbox) {
+    ReleasedVersionsJdbc(JdbcClient jdbc, Outbox outbox, AgentCanaries canaries) {
         this.jdbc = jdbc;
         this.outbox = outbox;
+        this.canaries = canaries;
     }
 
     @Override
@@ -70,6 +75,20 @@ public class ReleasedVersionsJdbc implements ReleasedVersions {
             }
             outbox.append(new AgentVersionReleased(
                     released.role(), released.version(), released.actor(), released.evaluated()));
+        }
+        return true;
+    }
+
+    @Override
+    @Transactional
+    public boolean add(AgentRelease release, AgentCanary canary) {
+        if (!canaries.end(canary)) {
+            return false;
+        }
+        if (!add(release)) {
+            // Another release came first: the canary goes on.
+            TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
+            return false;
         }
         return true;
     }

@@ -12,6 +12,9 @@ class AgentPinJPAToAgentPinMapper implements Function<AgentPinJPA, AgentPin> {
     @Override
     public AgentPin apply(AgentPinJPA row) {
         return new AgentPin(
-                new WorkItemId(row.key.workItemId()), row.key.role(), AgentVersionNumber.parse(row.version));
+                new WorkItemId(row.key.workItemId()),
+                row.key.role(),
+                AgentVersionNumber.parse(row.version),
+                row.canary);
     }
 }

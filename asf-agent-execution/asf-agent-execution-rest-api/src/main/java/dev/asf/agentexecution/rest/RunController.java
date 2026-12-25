@@ -60,7 +60,9 @@ public class RunController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void failed(@PathVariable UUID id, @PathVariable int attempt, @RequestBody RunResult.Failed result) {
         finish(id, attempt, new RunOutcome.Failed(
-                result.reason(), dev.asf.agentexecution.core.domain.model.FailureCause.valueOf(result.cause().name())));
+                result.reason(),
+                dev.asf.agentexecution.core.domain.model.FailureCause.valueOf(result.cause().name()),
+                result.question()));
     }
 
     @PostMapping("/{id}/attempts/{attempt}/defects-found")

@@ -108,6 +108,9 @@ class SecurityConfiguration {
                 .requestMatchers(HttpMethod.GET, "/agents").hasAnyAuthority(requester, operator, auditor)
                 .requestMatchers(HttpMethod.GET, "/agents/*/releases").hasAnyAuthority(operator, auditor)
                 .requestMatchers(HttpMethod.POST, "/agents/*/releases").hasAuthority(operator)
+                .requestMatchers(HttpMethod.GET, "/agents/*/canaries").hasAnyAuthority(operator, auditor)
+                .requestMatchers(HttpMethod.POST, "/agents/*/canaries", "/agents/*/canaries/*/withdraw")
+                .hasAuthority(operator)
                 .requestMatchers(HttpMethod.POST, "/evaluations", "/evaluations/*/stop").hasAuthority(operator)
                 .requestMatchers(HttpMethod.GET, "/evaluations", "/evaluations/*").hasAnyAuthority(operator, auditor)
                 .requestMatchers(

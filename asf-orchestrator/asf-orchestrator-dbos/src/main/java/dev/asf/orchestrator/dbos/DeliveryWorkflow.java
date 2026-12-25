@@ -309,7 +309,7 @@ public class DeliveryWorkflow {
                         begin(id, stage, runId(eventId));
                     }
                 }
-                case Action.Block(var reason) -> step(
+                case Action.Block(var reason, var roundsUsedBy) -> step(
                         "blockInReview",
                         () -> workItems.blockInReview(
                                 id,
@@ -317,7 +317,8 @@ public class DeliveryWorkflow {
                                 workflow.feedbackStage().id(),
                                 "The checks of the pull request still fail after the rework rounds:\n\n" + reason,
                                 feedbackKind,
-                                text));
+                                text,
+                                roundsUsedBy));
                 default -> throw new IllegalStateException("Unexpected action " + response.getResponse());
             }
         });
@@ -347,7 +348,7 @@ public class DeliveryWorkflow {
     @Workflow(name = "deliveryFailed")
     public void deliveryFailed(String eventId, String workItemId, String runId, String reason) {
         transition("deliveryFailed", workItemId, () -> {
-            step("block", () -> workItems.block(WorkItemId.parse(workItemId), runId(runId), reason));
+            step("block", () -> workItems.block(WorkItemId.parse(workItemId), runId(runId), reason, List.of()));
         });
     }
 
@@ -420,7 +421,8 @@ public class DeliveryWorkflow {
             }
             // Whatever the repository is configured for: a review is never pushed, only posted.
             case Action.PostReview _ -> step("awaitDelivery", () -> workItems.awaitDelivery(id, run));
-            case Action.Block(var reason) -> step("block", () -> workItems.block(id, run, reason));
+            case Action.Block(var reason, var roundsUsedBy) ->
+                step("block", () -> workItems.block(id, run, reason, roundsUsedBy));
         }
     }
 
@@ -436,7 +438,8 @@ public class DeliveryWorkflow {
                     id,
                     run,
                     "The policy gave no decision about the change after stage '%s', so it goes no further: %s"
-                            .formatted(stage, e.getMessage())));
+                            .formatted(stage, e.getMessage()),
+                    List.of()));
             return Optional.empty();
         }
     }

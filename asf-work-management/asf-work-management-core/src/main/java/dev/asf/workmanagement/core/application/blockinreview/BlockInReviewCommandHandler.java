@@ -14,7 +14,7 @@ public class BlockInReviewCommandHandler extends DomainCommandHandler<BlockInRev
 
     @Override
     public DomainCommandResponse handle(BlockInReviewCommand command) {
-        return repository.update(command.workItemId(), workItem -> workItem.blockInReview(command.after(), command.stage(), command.reason(), command.kind(), command.text()))
+        return repository.update(command.workItemId(), workItem -> workItem.blockInReview(command.after(), command.stage(), command.reason(), command.kind(), command.text(), command.roundsUsedBy()))
                 ? DomainCommandResponse.successResponse(command.workItemId())
                 : DomainCommandResponse.failResponse("Work item not found: " + command.workItemId());
     }

@@ -45,7 +45,7 @@ The dashboard exists today in the portal and the API (`GET /overview`, `GET /del
 | Work by stage, newest open work, what needs the user, active iterations | Exists today; ready items of iterations stay on the page of the iteration |
 | Escaped defects | `respond-to-incidents` |
 | Campaigns | `run-maintenance-campaigns` |
-| Canaries among the things to act on | `release-agents-gradually` |
+| Canaries among the things to act on | `add-agent-console`; `release-agents-gradually` made them, for the API only |
 
 ## Contradictions
 

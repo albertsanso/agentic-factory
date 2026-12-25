@@ -143,7 +143,7 @@ class AgentTest {
         answers.add(completed("""
                 {"outcome": "blocked", "summary": "Which port?", "output": ""}"""));
 
-        assertEquals(new RunResult.Failed("Which port?", FailureCause.AGENT), perform(run("tester")));
+        assertEquals(new RunResult.Failed("Which port?", FailureCause.AGENT, true), perform(run("tester")));
     }
 
     @Test
@@ -409,7 +409,7 @@ class AgentTest {
         answers.add(completed("""
                 {"outcome": "blocked", "summary": "The task contradicts the code"}"""));
 
-        assertEquals(new RunResult.Failed("The task contradicts the code", FailureCause.AGENT), perform(typed()));
+        assertEquals(new RunResult.Failed("The task contradicts the code", FailureCause.AGENT, true), perform(typed()));
     }
 
     @Test
