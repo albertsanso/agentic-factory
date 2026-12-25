@@ -44,9 +44,9 @@ Read the `java-ddd-toolkit` skill and the `AGENTS.md` of each module before chan
 
 ## 6. Final check
 
-- [ ] 6.1 Extend `UpgradeIT`: versions and canaries of the previous release are shown after the upgrade as from folders, with missing run times named.
+- [x] 6.1 Extend `UpgradeIT`: versions and canaries of the previous release are shown after the upgrade as from folders, with missing run times named.
 - [x] 6.2 Update the root `AGENTS.md`, *First slice* in `docs/requirements/project-structure-and-modules.md`, and screens 01 and 08 in `docs/requirements/portal-screens.md`. Verify that the links lead somewhere.
-- [ ] 6.3 Run `scripts/verify.sh all RecoveryIT UpgradeIT` and `openspec validate --all --strict`, and verify that both pass.
+- [x] 6.3 Run `scripts/verify.sh all RecoveryIT UpgradeIT` and `openspec validate --all --strict`, and verify that both pass.
 - [ ] 6.4 **(owner)** Publish a version with a small change of a prompt on the real factory, and compare the table with the usage of a few work items. Verify that the figures mean what the owner expects.
 
 ## Workflow follow-up
