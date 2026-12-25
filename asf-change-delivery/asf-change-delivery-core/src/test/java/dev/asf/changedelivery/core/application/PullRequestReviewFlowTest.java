@@ -91,7 +91,7 @@ class PullRequestReviewFlowTest {
         }
 
         @Override
-        public void block(WorkItemId id, RunId runId, String reason) {
+        public void block(WorkItemId id, RunId runId, String reason, List<String> roundsUsedBy) {
             blocked.add(reason);
         }
     };

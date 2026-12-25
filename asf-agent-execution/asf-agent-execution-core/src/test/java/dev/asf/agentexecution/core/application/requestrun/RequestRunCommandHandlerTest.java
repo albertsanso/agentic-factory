@@ -3,14 +3,25 @@ package dev.asf.agentexecution.core.application.requestrun;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
+import dev.asf.agentexecution.core.InMemoryCanaries;
 import dev.asf.agentexecution.core.InMemoryReleases;
+import dev.asf.agentexecution.core.domain.model.AgentCanary;
+import dev.asf.agentexecution.core.domain.model.CanaryFigures;
+import dev.asf.agentexecution.core.domain.model.CanaryRules;
 import dev.asf.agentexecution.core.domain.model.AgentRelease;
 import dev.asf.agentexecution.core.domain.model.AgentPin;
 import dev.asf.agentexecution.core.domain.model.AgentVersionNumber;
 import dev.asf.agentexecution.core.domain.model.Run;
 import dev.asf.agentexecution.core.FakeArtifacts;
 import dev.asf.agentexecution.core.FakeMerges;
+import dev.asf.agentexecution.core.RunArtifacts;
 import dev.asf.agentexecution.core.StageReports;
+import dev.asf.agentexecution.core.application.requestproposal.RequestProposalCommand;
+import dev.asf.agentexecution.core.application.requestproposal.RequestProposalCommandHandler;
+import dev.asf.agentexecution.core.application.requesttrial.RequestTrialCommand;
+import dev.asf.agentexecution.core.application.requesttrial.RequestTrialCommandHandler;
+import dev.asf.agentexecution.core.domain.model.AgentVersion;
+import dev.asf.agentexecution.core.domain.port.AgentVersionRepository;
 import dev.asf.agentexecution.core.domain.model.RunStart;
 import dev.asf.agentexecution.core.domain.model.RunTask;
 import dev.asf.agentexecution.core.domain.model.TaskMerge;
@@ -21,6 +32,7 @@ import dev.asf.agentexecution.core.domain.port.RunRepository;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
 import java.lang.reflect.Proxy;
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -67,12 +79,18 @@ class RequestRunCommandHandlerTest {
         }
 
         @Override
+        public void markRoundsUsed(WorkItemId workItemId, List<String> roles, Instant at) {
+            throw new AssertionError("A request for a run marks nothing");
+        }
+
+        @Override
         public List<AgentPin> of(WorkItemId workItemId) {
             return pins;
         }
     };
 
     private final InMemoryReleases releases = new InMemoryReleases();
+    private final InMemoryCanaries canaries = new InMemoryCanaries();
     private final FakeArtifacts artifacts = new FakeArtifacts();
     private final FakeMerges merges = new FakeMerges();
 
@@ -118,7 +136,7 @@ class RequestRunCommandHandlerTest {
     }
 
     private RunStart startOf(RunId id, UUID merge) {
-        new RequestRunCommandHandler(repository, pinned, releases, new StageReports(artifacts), merges)
+        new RequestRunCommandHandler(repository, pinned, releases, canaries, new StageReports(artifacts), merges)
                 .handle(new RequestRunCommand(
                         id, new RunTask(ITEM, "implement", "coder", "demo", "Do it", "T1", null), merge));
         return runs.get(id).task().start();
@@ -163,9 +181,83 @@ class RequestRunCommandHandlerTest {
                 .orElseGet(() -> AgentRelease.initial("coder", version, Instant.EPOCH)));
     }
 
+    private static final WorkItemId OTHER = new WorkItemId(new UUID(0, 10));
+
+    @Test
+    void newWorkOfItsRepositoriesGetsTheCanaryAndOtherWorkTheReleasedVersion() {
+        release(FIRST);
+        releases.add(AgentRelease.initial("tester", FIRST, Instant.EPOCH));
+        var canary = canary();
+
+        request(new RunId(UUID.randomUUID()), ITEM, "coder", "demo");
+        request(new RunId(UUID.randomUUID()), ITEM, "tester", "demo");
+        request(new RunId(UUID.randomUUID()), OTHER, "coder", "other");
+
+        assertEquals(
+                List.of(
+                        new AgentPin(ITEM, "coder", SECOND, canary.id()),
+                        new AgentPin(ITEM, "tester", FIRST),
+                        new AgentPin(OTHER, "coder", FIRST)),
+                pins);
+        assertEquals(List.of(SECOND, FIRST, FIRST), runs.values().stream().map(Run::agentVersion).toList());
+    }
+
+    @Test
+    void workKeepsItsVersionWhenACanaryStartsAndWhenItEnds() {
+        release(FIRST);
+        request(new RunId(UUID.randomUUID()), ITEM, "coder", "demo");
+        var canary = canary();
+        request(new RunId(UUID.randomUUID()), OTHER, "coder", "demo");
+
+        // Rework of both, before and after the end of the canary.
+        request(new RunId(UUID.randomUUID()), ITEM, "coder", "demo");
+        canary.withdraw("ann", "why", CanaryFigures.NONE, Instant.EPOCH);
+        request(new RunId(UUID.randomUUID()), OTHER, "coder", "demo");
+        var later = new WorkItemId(new UUID(0, 11));
+        request(new RunId(UUID.randomUUID()), later, "coder", "demo");
+
+        assertEquals(
+                List.of(FIRST, SECOND, FIRST, SECOND, FIRST),
+                runs.values().stream().map(Run::agentVersion).toList());
+        assertEquals(new AgentPin(later, "coder", FIRST), pins.getLast());
+    }
+
+    /** Neither is work of a repository that a person chose for the canary. */
+    @Test
+    void trialsAndProposalsIgnoreCanaries() {
+        release(FIRST);
+        canary();
+        var task = new RunTask(ITEM, "implement", "coder", "demo", "Do it");
+        var versions = (AgentVersionRepository) Proxy.newProxyInstance(
+                AgentVersionRepository.class.getClassLoader(),
+                new Class<?>[] {AgentVersionRepository.class},
+                (_, _, _) -> Optional.of(new AgentVersion(
+                        "coder", FIRST, "claude", "high", "You code.", List.of(), 1, List.of(), "hash")));
+
+        new RequestTrialCommandHandler(versions, repository, new RunArtifacts(artifacts))
+                .handle(new RequestTrialCommand(new RunId(UUID.randomUUID()), task, "1.0.0", "abc"));
+        new RequestProposalCommandHandler(repository, releases)
+                .handle(new RequestProposalCommand(new RunId(UUID.randomUUID()), task));
+
+        assertEquals(List.of(FIRST, FIRST), runs.values().stream().map(Run::agentVersion).toList());
+        assertEquals(List.of(), pins);
+    }
+
+    private AgentCanary canary() {
+        var canary = AgentCanary.start(
+                "coder", SECOND, List.of("demo"), new CanaryRules(10, 40, 30), BigDecimal.ONE, "ann", "why", false,
+                Instant.EPOCH);
+        canaries.add(canary);
+        return canary;
+    }
+
     private boolean request(RunId id, String role) {
-        var task = new RunTask(ITEM, "implement", role, "demo", "Do it");
-        return new RequestRunCommandHandler(repository, pinned, releases, new StageReports(artifacts), merges)
+        return request(id, ITEM, role, "demo");
+    }
+
+    private boolean request(RunId id, WorkItemId item, String role, String name) {
+        var task = new RunTask(item, "implement", role, name, "Do it");
+        return new RequestRunCommandHandler(repository, pinned, releases, canaries, new StageReports(artifacts), merges)
                 .handle(new RequestRunCommand(id, task))
                 .isSuccess();
     }

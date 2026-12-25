@@ -66,7 +66,7 @@ class AuditEventsTest {
         assertThat(typeOf(new dev.asf.workmanagement.api.WorkItemDone(WORK_ITEM, "repo", null, null))).isEqualTo(JournalTypes.DONE);
         assertThat(typeOf(new dev.asf.workmanagement.api.WorkItemCancelled(WORK_ITEM, "repo", null, null)))
                 .isEqualTo(JournalTypes.CANCELLED);
-        assertThat(typeOf(new WorkItemBlocked(WORK_ITEM, "repo", "stage"))).isEqualTo(JournalTypes.BLOCKED);
+        assertThat(typeOf(new WorkItemBlocked(WORK_ITEM, "repo", "stage", List.of("coder")))).isEqualTo(JournalTypes.BLOCKED);
     }
 
     private static String typeOf(DomainEvent event) {
@@ -94,7 +94,7 @@ class AuditEventsTest {
                 new dev.asf.agentexecution.api.TaskMergeConflict(
                         UUID.randomUUID(), WORK_ITEM, "implement", "T1", RUN, List.of("SECRET.txt")),
                 new DeliveryFailed(WORK_ITEM, RUN, "SECRET reason"),
-                new WorkItemBlocked(WORK_ITEM, "repo", "SECRET reason"),
+                new WorkItemBlocked(WORK_ITEM, "repo", "SECRET reason", List.of("SECRET role")),
                 new PullRequestFeedback(
                         WORK_ITEM, RUN, UUID.randomUUID(), List.of(FeedbackKind.REVIEW), "SECRET feedback", true),
                 new GateDecided(

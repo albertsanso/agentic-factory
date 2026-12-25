@@ -65,6 +65,10 @@ class RunJPA {
     @Column(name = "failure_cause")
     FailureCause failureCause;
 
+    /** Whether a failed run asked people. Null in rows that a previous release wrote, which did not tell. */
+    @Column(name = "question")
+    Boolean question;
+
     @Column(name = "output")
     String output;
 

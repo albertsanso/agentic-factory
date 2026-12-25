@@ -139,7 +139,8 @@ public class WorkItemRepositoryJpa implements WorkItemRepository {
                     e.workItemId(), e.repository(), e.workflow(), e.receivedAt());
             case WorkItemDoneEvent e -> new WorkItemDone(
                     e.workItemId(), e.repository(), e.workflow(), e.receivedAt());
-            case WorkItemBlockedEvent e -> new WorkItemBlocked(e.workItemId(), e.repository(), name(e.cause()));
+            case WorkItemBlockedEvent e -> new WorkItemBlocked(
+                    e.workItemId(), e.repository(), name(e.cause()), e.roundsUsedBy());
             case PlanCreatedEvent e -> new PlanCreated(e.workItemId(), e.runId(), e.tasks());
             case TasksFinishedEvent e -> new TasksFinished(e.workItemId(), e.stage(), e.pass());
             case TasksBlockedEvent e -> new TasksBlocked(e.workItemId(), e.stage(), e.pass(), e.reason());

@@ -8,8 +8,10 @@ import dev.asf.governance.api.GateDecided;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.platform.kernel.WorkflowRef;
+import dev.asf.workmanagement.api.WorkItemBlocked;
 import dev.asf.workmanagement.api.WorkItemCancelled;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
@@ -71,6 +73,20 @@ class OlderReleasesTest {
                 .isFalse();
     }
 
+    @Test
+    void aBlockFromBeforeRoundsWereAttributedNamesNoRoles() {
+        var workItem = new WorkItemId(UUID.randomUUID());
+        var before = new BlockedBefore(workItem, "demo", "stage");
+        assertThat(json.readValue(json.writeValueAsString(before), WorkItemBlocked.class))
+                .isEqualTo(new WorkItemBlocked(workItem, "demo", "stage", null));
+
+        var now = new WorkItemBlocked(workItem, "demo", "stage", List.of("coder", "tester"));
+        assertThat(json.readValue(json.writeValueAsString(now), WorkItemBlocked.class)).isEqualTo(now);
+        assertThat(json.readValue(json.writeValueAsString(now), BlockedBefore.class)).isEqualTo(before);
+    }
+
+    private record BlockedBefore(WorkItemId workItemId, String repository, String reason) {}
+
     private record CompletedBefore(
             RunId runId, WorkItemId workItemId, String stage, String agentRole, Integer attempts) {}
 
@@ -78,6 +94,11 @@ class OlderReleasesTest {
     void aFailureWithoutACauseIsThatOfTheFactory() {
         assertThat(json.readValue("{\"reason\":\"It broke\"}", RunResult.Failed.class))
                 .isEqualTo(new RunResult.Failed("It broke", FailureCause.FACTORY));
+        // Nor does a worker of the release after that say whether the agent asked something.
+        assertThat(json.readValue("{\"reason\":\"Which one?\",\"cause\":\"AGENT\"}", RunResult.Failed.class))
+                .isEqualTo(new RunResult.Failed("Which one?", FailureCause.AGENT, false));
+        var question = new RunResult.Failed("Which one?", FailureCause.AGENT, true);
+        assertThat(json.readValue(json.writeValueAsString(question), RunResult.Failed.class)).isEqualTo(question);
     }
 
     /** The events as the release before recorded and read them. */

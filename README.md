@@ -426,13 +426,60 @@ curl -s -H "Authorization: Bearer $TOKEN" localhost:8080/agents
 curl -s -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' localhost:8080/agents/coder/releases -d '{"version": "1.3.0", "reason": "Shorter plans"}'
 ```
 
-- `GET /agents` shows per role the released version and every published one. Requesters, operators and auditors may read it.
+- `GET /agents` shows per role the released version, the one in [canary](#try-a-version-on-part-of-the-work) and every published one. Requesters, operators and auditors may read it.
 - A version that was never released needs an [evaluation](#evaluate-agents) that passed if its role has a suite, as the Coder has. Otherwise it needs a `reason`, which is recorded, and it is shown as not evaluated.
 - **To go back**, release an earlier version again. No reason is needed, and no restart.
 - `GET /agents/<role>/releases` shows who released what, when and why, newest first, to operators and auditors. The [audit trail](#audit-trail) records each release, without the reason.
 - A refusal answers 409 with its reason and changes nothing, also when another release of the role came first.
 - Removing a folder does not change the released version: new work keeps getting it. Keep at least one folder of each role that a workflow names, as the control plane checks the workflows against the folders.
 - Whether changes are collected (`changes`) belongs to the role: the control plane does not start with a new version that differs in it from the released one.
+
+### Try a version on part of the work
+
+A canary gives a version the new work of the repositories that you name, while all other work keeps the released one. A suite is small and does not look like real work, and most roles have none, so this shows what a release would do before it reaches everything. An operator starts it:
+
+```bash
+curl -s -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' localhost:8080/agents/coder/canaries -d '{"version": "1.3.0", "repositories": ["my-service"], "limitUsd": 4, "reason": "Shorter plans"}'
+```
+
+- **The version** must be one that you could [release](#release-a-version): released before, passed its evaluation or, for a role without a suite, with a `reason`. The released version itself is refused, as is a repository that is not configured. A role has one canary at a time.
+- **`limitUsd`** is the most that the runs of the role may cost per work item, on average. It has no default. `GET /work-items/<id>/usage` shows what the runs of earlier work cost; take about twice that.
+- **Repositories** with steady work and little that is blocked today say the most. The limits are fixed shares and not compared with the released version, so where much work is blocked whatever the agent does, a good canary ends too. Have one canary at a time in a repository: used-up rework rounds count for every role that took part in them.
+- **Work in progress keeps its version**, when a canary starts and when it ends. The Iteration Planner works without a repository, so a canary of it gets no work.
+
+`GET /agents/coder/canaries` shows operators and auditors every canary, newest first: its limits, how many work items count and the figures so far or at the end, and how it ended, by whom and why. `GET /agents` shows everyone which version is in canary, and not for which repositories. The [audit trail](#audit-trail) records the start and the end, without the reasons.
+
+**It ends** in one of three ways, and nothing releases it by itself:
+
+- **Release the version**, as [above](#release-a-version). All new work gets it. If the canary fell back at that moment, the release is refused (409): look at the canary first.
+- **Withdraw it**, with a reason. New work gets the released version:
+
+```bash
+curl -s -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' localhost:8080/agents/coder/canaries/<id>/withdraw -d '{"reason": "Too many questions"}'
+```
+
+- **It falls back by itself**, with a warning in the log of the control plane, once 10 work items count and more than 40% of them were blocked, more than 30% of its runs failed, or their average cost is above `limitUsd`. The first three numbers are [settings](#configuration) (`ASF_CANARY_*`); a canary keeps those that held when it started.
+
+Releasing another version leaves a canary running.
+
+**What counts.** A run of the canary counts when it succeeded, found defects, or failed through the agent's own fault, such as a report that breaks its schema or a budget that is used up. A work item counts from its first such run. It counts as blocked if such a run failed, or if its rework rounds were used up with the role taking part, and stays so when a person gets it going again. What does not count, in the cost neither:
+
+- failures of the factory, such as a model that cannot be reached, and cancelled runs;
+- **answers that the agent is blocked**, which is how it asks people. So a canary of the Analyst that asks a question every time, or one of the Coder that always gives up, never falls back: look at its work items, and withdraw it.
+
+Changes that are bad without any agent noticing count as success. Reviews of pull requests show those.
+
+**What 10 work items can show.** The chance that a canary ends because more than 40% were blocked, by how much of its work it really blocks:
+
+| Really blocked | At the 10th work item | By the 30th |
+| --- | --- | --- |
+| 10% | 0.2% | 0.4% |
+| 20% | 3% | 9% |
+| 30% | 15% | 37% |
+| 50% | 63% | 94% |
+| 60% | 83% | 99.6% |
+
+So it catches versions that clearly fail. Small differences need hundreds of work items per version, and a person who judges them.
 
 ## Evaluate agents
 
@@ -2069,6 +2116,8 @@ podman exec asf-db psql -U asf -d asf -c "select count(*) from work_management.w
 
 Then remove `config/workflows/planned-1.0.0.yaml`, `config/agents/planner`, `config/artifact-types/plan` and `config/artifact-types/task-change-set`, and deploy the old release. The tables and columns can stay.
 
+To a release with [canaries](#try-a-version-on-part-of-the-work), replace the control plane, and then the agent workers: they say when an agent asks people something, which must not count against a canary. Until they are replaced, such an answer counts as a failure, so start no canary before. No workflow has to finish first, as `dbos.application.version` stays the same. The first start adds a table and nullable columns. **Nothing changes until somebody starts a canary.** To go back, withdraw running canaries and replace the control plane; the table and columns can stay, and the old release ignores what newer workers add. Work items that got a canary keep its version.
+
 To a release with [requirements](#requirements-and-backlog) and [iterations](#iterations), replace the control plane only, with `config/workflows`, `config/agents` and `config/artifact-types`. No workflow has to finish first, as `dbos.application.version` stays the same. The first start adds tables and nullable columns, publishes `standard@1.1.0` and `scope-proposal@1.0.0`, and releases the Iteration Planner. **Nothing changes until somebody uses them**: projects have continuous flow and empty backlogs. With `ASF_WORKFLOW=standard`, new work of the default project follows `standard@1.1.0`, which has the same stages as `1.0.0`.
 
 To go back, close the active iteration, and let projects choose a workflow version without `iterations`. Wait until no proposal runs, as the old release would take it for a run of a work item; this must count 0:
@@ -2184,6 +2233,10 @@ Every call is authenticated with [keys and API tokens](#keys-and-users), and the
 | `ASF_QUALITY_FILE` | Control plane | `config/quality.yaml` | The policy of the [checks of a change](#checks-of-a-change), read at startup |
 | `ASF_SUITES_DIR` | Control plane | `config/suites` | The [suites](#evaluate-agents) of agent evaluations, read at startup |
 | `ASF_EVALUATION_PARALLELISM` | Control plane | `2` | How many runs of [evaluations](#evaluate-agents) are queued or worked on at a time, at least 1 |
+| `ASF_CANARY_SWEEP_INTERVAL` | Control plane | `1m` | How often [canaries](#try-a-version-on-part-of-the-work) are judged, above zero |
+| `ASF_CANARY_MIN_WORK_ITEMS` | Control plane | `10` | How many work items of a canary must count before it can fall back by itself, at least 1 |
+| `ASF_CANARY_MAX_BLOCKED` | Control plane | `40` | The percentage of its work items above which a canary falls back when they were blocked, 0 to 100 |
+| `ASF_CANARY_MAX_FAILED_RUNS` | Control plane | `30` | The percentage of its runs above which a canary falls back when they failed, 0 to 100 |
 | `ASF_ITERATION_SWEEP_INTERVAL` | Control plane | `1m` | How often active iterations whose time is over are moved into review, above zero |
 | `ASF_EVALUATION_SWEEP_INTERVAL` | Control plane | `2s` | How often evaluations are moved on, above zero |
 | `ASF_VERIFICATION_PARALLELISM` | Control plane | `2` | How many verifications run at a time |

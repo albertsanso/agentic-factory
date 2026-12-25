@@ -853,7 +853,7 @@ class WorkItemTest {
     void usedUpRoundsBlockAtTheFirstStageAndARetryRunsItWithTheChecks() {
         var workItem = inReview();
 
-        workItem.blockInReview(FIRST, "implement", "Rounds used up", Clarification.Kind.CHECKS, "build failed");
+        workItem.blockInReview(FIRST, "implement", "Rounds used up", Clarification.Kind.CHECKS, "build failed", List.of("coder"));
 
         assertEquals(WorkItemStatus.BLOCKED, workItem.status());
         assertEquals("implement", workItem.stage());
@@ -874,12 +874,12 @@ class WorkItemTest {
     @Test
     void blockingInReviewTwiceOrAfterReviewChangesNothing() {
         var workItem = inReview();
-        workItem.blockInReview(FIRST, "implement", "Rounds used up", Clarification.Kind.CHECKS, "red");
-        workItem.blockInReview(FIRST, "implement", "Rounds used up", Clarification.Kind.CHECKS, "red");
+        workItem.blockInReview(FIRST, "implement", "Rounds used up", Clarification.Kind.CHECKS, "red", List.of("coder"));
+        workItem.blockInReview(FIRST, "implement", "Rounds used up", Clarification.Kind.CHECKS, "red", List.of("coder"));
         assertEquals(1, workItem.clarifications().size());
 
         var other = waiting("test", FIRST);
-        other.blockInReview(FIRST, "implement", "x", Clarification.Kind.CHECKS, "red");
+        other.blockInReview(FIRST, "implement", "x", Clarification.Kind.CHECKS, "red", List.of("coder"));
         assertEquals(WorkItemStatus.IN_PROGRESS, other.status());
     }
 
@@ -925,7 +925,16 @@ class WorkItemTest {
         var failed = waiting("test", FIRST);
         failed.block(FIRST, "red build");
         failed.block(FIRST, "red build");
-        assertEquals(BlockCause.STAGE, ((WorkItemBlockedEvent) only(failed, WorkItemBlockedEvent.class)).cause());
+        var stuck = (WorkItemBlockedEvent) only(failed, WorkItemBlockedEvent.class);
+        assertEquals(BlockCause.STAGE, stuck.cause());
+        assertEquals(List.of(), stuck.roundsUsedBy());
+
+        var rounds = waiting("test", FIRST);
+        rounds.block(FIRST, "still defects", List.of("coder", "tester"));
+        rounds.block(FIRST, "still defects", List.of("coder", "tester"));
+        assertEquals(
+                List.of("coder", "tester"),
+                ((WorkItemBlockedEvent) only(rounds, WorkItemBlockedEvent.class)).roundsUsedBy());
 
         var delivering = waiting("test", FIRST);
         assertTrue(delivering.awaitDelivery(FIRST));
@@ -934,9 +943,11 @@ class WorkItemTest {
                 BlockCause.DELIVERY, ((WorkItemBlockedEvent) only(delivering, WorkItemBlockedEvent.class)).cause());
 
         var checks = inReview();
-        checks.blockInReview(FIRST, "implement", "Rounds used up", Clarification.Kind.CHECKS, "red");
-        checks.blockInReview(FIRST, "implement", "Rounds used up", Clarification.Kind.CHECKS, "red");
-        assertEquals(BlockCause.CHECKS, ((WorkItemBlockedEvent) only(checks, WorkItemBlockedEvent.class)).cause());
+        checks.blockInReview(FIRST, "implement", "Rounds used up", Clarification.Kind.CHECKS, "red", List.of("coder"));
+        checks.blockInReview(FIRST, "implement", "Rounds used up", Clarification.Kind.CHECKS, "red", List.of("coder"));
+        var red = (WorkItemBlockedEvent) only(checks, WorkItemBlockedEvent.class);
+        assertEquals(BlockCause.CHECKS, red.cause());
+        assertEquals(List.of("coder"), red.roundsUsedBy());
 
         var other = waiting("test", SECOND);
         other.block(FIRST, "late");
@@ -1159,7 +1170,7 @@ class WorkItemTest {
         states.put("paused in review", () -> flagged(WorkItemStatus.PAUSED, false, true));
         states.put("blocked in review", () -> {
             var workItem = flagged(WorkItemStatus.IN_REVIEW, false, true);
-            workItem.blockInReview(FIRST, "implement", "used up", Clarification.Kind.CHECKS, "red");
+            workItem.blockInReview(FIRST, "implement", "used up", Clarification.Kind.CHECKS, "red", List.of("coder"));
             assertEquals(WorkItemStatus.BLOCKED, workItem.status());
             return workItem;
         });

@@ -15,6 +15,7 @@ import dev.asf.workmanagement.api.WorkItemApi;
 import dev.asf.workmanagement.api.WorkItemStatus;
 import dev.asf.workmanagement.api.WorkItemView;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.UUID;
 import org.albertsanso.commons.command.DomainCommandHandler;
 import org.albertsanso.commons.command.DomainCommandResponse;
@@ -85,7 +86,7 @@ public class ImportPullRequestCommandHandler extends DomainCommandHandler<Import
             reviews.update(
                     id,
                     stored -> stored.importFailed(refused.getMessage()),
-                    () -> workItems.block(id, null, refused.getMessage()));
+                    () -> workItems.block(id, null, refused.getMessage(), List.of()));
         }
     }
 

@@ -4,6 +4,7 @@ import jakarta.persistence.Column;
 import jakarta.persistence.EmbeddedId;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
+import java.util.UUID;
 
 /** Row of {@code agent_execution.agent_pin}. */
 @Entity
@@ -15,4 +16,7 @@ class AgentPinJPA {
 
     @Column(name = "version", nullable = false)
     String version;
+
+    @Column(name = "canary")
+    UUID canary;
 }

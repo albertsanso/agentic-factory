@@ -31,5 +31,18 @@ public sealed interface Action {
     /** The last stage of a review ended: post what the agents found. */
     record PostReview() implements Action {}
 
-    record Block(String reason) implements Action {}
+    /**
+     * The work needs a person. {@code roundsUsedBy} are the agent roles that took part in the rework rounds, if it is
+     * blocked because these are used up, and empty for any other reason.
+     */
+    record Block(String reason, List<String> roundsUsedBy) implements Action {
+
+        public Block {
+            roundsUsedBy = List.copyOf(roundsUsedBy);
+        }
+
+        public Block(String reason) {
+            this(reason, List.of());
+        }
+    }
 }

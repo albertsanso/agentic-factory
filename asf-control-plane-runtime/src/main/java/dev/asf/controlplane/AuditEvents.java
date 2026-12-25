@@ -6,6 +6,8 @@ import dev.asf.agentexecution.api.TaskMerged;
 import dev.asf.workmanagement.api.PlanCreated;
 import dev.asf.workmanagement.api.TasksBlocked;
 import dev.asf.workmanagement.api.TasksFinished;
+import dev.asf.agentexecution.api.AgentCanaryEnded;
+import dev.asf.agentexecution.api.AgentCanaryStarted;
 import dev.asf.agentexecution.api.AgentVersionReleased;
 import dev.asf.agentexecution.api.DefectsFound;
 import dev.asf.agentexecution.api.ModelUsageRecorded;
@@ -155,6 +157,15 @@ final class AuditEvents {
         map(AgentVersionReleased.class, e -> entry(
                 e, null, null, e.actor(), ActorSource.API,
                 "role", e.role(), "version", e.version(), "evaluated", e.evaluated()));
+        map(AgentCanaryStarted.class, e -> entry(
+                e, null, null, e.actor(), ActorSource.API,
+                "canaryId", e.canaryId(), "role", e.role(), "version", e.version(), "evaluated", e.evaluated()));
+        // Without a name, it fell back by itself.
+        map(AgentCanaryEnded.class, e -> entry(
+                e, null, null, e.actor(), e.actor() == null ? null : ActorSource.API,
+                "canaryId", e.canaryId(), "role", e.role(), "version", e.version(), "outcome", e.outcome(),
+                "exceeded", e.exceeded(), "workItems", e.workItems(), "blockedWorkItems", e.blockedWorkItems(),
+                "runs", e.runs(), "failedRuns", e.failedRuns(), "averageCostUsd", e.averageCostUsd()));
         map(TranscriptRead.class, e -> entry(e, e.workItemId(), e.runId(), e.actor(), ActorSource.API));
         map(StageVerified.class, e -> entry(
                 e, e.workItemId(), e.runId(), null, null,

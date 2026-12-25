@@ -2,6 +2,7 @@ package dev.asf.workmanagement.api;
 
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -46,7 +47,11 @@ public interface WorkItemApi {
 
     void complete(WorkItemId id, RunId runId);
 
-    void block(WorkItemId id, RunId runId, String reason);
+    /**
+     * Blocks the work item, which waits for the run {@code runId}. {@code roundsUsedBy} are the agent roles that took
+     * part in the rework rounds if these are used up, and empty for any other reason.
+     */
+    void block(WorkItemId id, RunId runId, String reason, List<String> roundsUsedBy);
 
     /**
      * The pull request of the run {@code runId} is open: the work item waits in review, for feedback that names
@@ -71,9 +76,16 @@ public interface WorkItemApi {
     /**
      * Feedback arrived on the pull request of the run {@code after}, but the rounds are used up: blocks the work
      * item at {@code stage}, which runs again with {@code text} on a retry. Applies only in review.
+     * {@code roundsUsedBy} is that of {@link #block}.
      */
     void blockInReview(
-            WorkItemId id, RunId after, String stage, String reason, WorkItemView.Clarification.Kind kind, String text);
+            WorkItemId id,
+            RunId after,
+            String stage,
+            String reason,
+            WorkItemView.Clarification.Kind kind,
+            String text,
+            List<String> roundsUsedBy);
 
     /** People merged the pull request: the work item is done, whatever it was doing. */
     void merged(WorkItemId id);

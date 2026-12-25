@@ -48,7 +48,7 @@ Reporting:
 - What is not known is left out and counted (`unknown`), or a lower bound (`complete`); without data a value is null. Never report zero for any of them, nor a verdict.
 - `StageCounts` groups exactly as the list of work items filters. A new status needs a place in both, and in the filters of the dashboard in the portal.
 - Figures ask each context once, however many work items there are.
-- `WorkItemDone`, `WorkItemCancelled`, `WorkItemBlocked` and `ReworkRoundStarted` are recorded only on a change of state, for the metrics. A block names where it happened (`BlockCause`), not its reason. `WorkItemCounts` is the port of `CountWorkItemsQuery`.
+- `WorkItemDone`, `WorkItemCancelled`, `WorkItemBlocked` and `ReworkRoundStarted` are recorded only on a change of state, for the metrics. A block names where it happened (`BlockCause`) and the agent roles whose rework rounds were used up, not its reason. `WorkItemCounts` is the port of `CountWorkItemsQuery`.
 - Does not depend on `asf-work-management-api`; adapters translate.
 - A new handler must be registered in `BusConfiguration` (`asf-control-plane-runtime`).
 - An intent is accepted only if `SandboxApi` names its repository; if that cannot be asked, it is refused.

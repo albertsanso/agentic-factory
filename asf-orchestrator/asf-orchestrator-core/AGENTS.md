@@ -8,7 +8,7 @@ Plain Java interpreter of a compiled workflow.
 - `WorkflowInterpreter`: maps a `Trigger` to the next `Action` of one workflow, which `ChooseActionQuery` carries
 - `ChooseActionQuery`, `ComposeInstructionsQuery` and their handlers: the way in; each pair in its own `application.<use case>` package
 - `Trigger`: started, stage requested (by a person), stage succeeded and stage verified (with the risk tier and the roles that the policy requires), stage failed, defects found (with the rework rounds used), gate decided (approved or not), feedback received (from the pull request, whether it counts as a round, and the rounds used)
-- `Action`: start stage, rework (return to an earlier stage), open gate (with the roles of the definition and the policy), return for changes, revise (feedback returns to `feedbackStage()` of the workflow), complete, block
+- `Action`: start stage, rework (return to an earlier stage), open gate (with the roles of the definition and the policy), return for changes, revise (feedback returns to `feedbackStage()` of the workflow), complete, block. A block names the agent roles whose rework rounds were used up (`roundsUsedBy`): those of the stages from the one that the work returned to up to the one that sent it back, or up to the last for failed checks of the pull request; none for questions, a failed stage or a check that could not run
 
 ## Rules
 

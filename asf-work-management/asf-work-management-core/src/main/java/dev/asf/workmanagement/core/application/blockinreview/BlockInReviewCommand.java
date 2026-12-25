@@ -4,6 +4,7 @@ import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.workmanagement.core.domain.model.Clarification;
 import java.time.ZonedDateTime;
+import java.util.List;
 import java.util.UUID;
 import org.albertsanso.commons.command.DomainCommand;
 
@@ -16,8 +17,9 @@ public class BlockInReviewCommand extends DomainCommand {
     private final String reason;
     private final Clarification.Kind kind;
     private final String text;
+    private final List<String> roundsUsedBy;
 
-    public BlockInReviewCommand(WorkItemId workItemId, RunId after, String stage, String reason, Clarification.Kind kind, String text) {
+    public BlockInReviewCommand(WorkItemId workItemId, RunId after, String stage, String reason, Clarification.Kind kind, String text, List<String> roundsUsedBy) {
         super(ZonedDateTime.now(), UUID.randomUUID().toString());
         this.workItemId = workItemId;
         this.after = after;
@@ -25,6 +27,7 @@ public class BlockInReviewCommand extends DomainCommand {
         this.reason = reason;
         this.kind = kind;
         this.text = text;
+        this.roundsUsedBy = List.copyOf(roundsUsedBy);
     }
 
     public WorkItemId workItemId() {
@@ -49,5 +52,10 @@ public class BlockInReviewCommand extends DomainCommand {
 
     public String text() {
         return text;
+    }
+
+    /** The agent roles that took part in the rework rounds if these are used up; otherwise empty. */
+    public List<String> roundsUsedBy() {
+        return roundsUsedBy;
     }
 }

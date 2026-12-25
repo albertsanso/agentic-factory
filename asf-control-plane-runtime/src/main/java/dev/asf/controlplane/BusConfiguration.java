@@ -70,6 +70,7 @@ import dev.asf.agentexecution.core.application.cancelruns.CancelRunsCommandHandl
 import dev.asf.agentexecution.core.application.claimrun.ClaimRunCommandHandler;
 import dev.asf.agentexecution.core.application.deleteexpiredtranscripts.DeleteExpiredTranscriptsCommandHandler;
 import dev.asf.agentexecution.core.application.failexhaustedruns.FailExhaustedRunsCommandHandler;
+import dev.asf.agentexecution.core.application.findagentcanaries.FindAgentCanariesQueryHandler;
 import dev.asf.agentexecution.core.application.findagentreleases.FindAgentReleasesQueryHandler;
 import dev.asf.agentexecution.core.application.findagentreports.FindAgentReportsQueryHandler;
 import dev.asf.agentexecution.core.application.findagents.FindAgentsQueryHandler;
@@ -98,6 +99,13 @@ import dev.asf.agentexecution.core.application.recordegress.RecordEgressCommandH
 import dev.asf.agentexecution.core.application.recordmodelcall.RecordModelCallCommandHandler;
 import dev.asf.agentexecution.core.application.recordtranscriptread.RecordTranscriptReadCommandHandler;
 import dev.asf.agentexecution.core.application.recordworkitemend.RecordWorkItemEndCommandHandler;
+import dev.asf.agentexecution.core.ReleaseRule;
+import dev.asf.agentexecution.core.application.judgecanaries.JudgeCanariesCommandHandler;
+import dev.asf.agentexecution.core.application.markroundsused.MarkRoundsUsedCommandHandler;
+import dev.asf.agentexecution.core.application.startcanary.StartCanaryCommandHandler;
+import dev.asf.agentexecution.core.application.withdrawcanary.WithdrawCanaryCommandHandler;
+import dev.asf.agentexecution.core.domain.model.CanaryRules;
+import dev.asf.agentexecution.core.domain.port.AgentCanaries;
 import dev.asf.agentexecution.core.application.releaseagentversion.ReleaseAgentVersionCommandHandler;
 import dev.asf.agentexecution.core.application.removesandboxes.RemoveSandboxesCommandHandler;
 import dev.asf.agentexecution.core.application.renewlease.RenewLeaseCommandHandler;
@@ -348,6 +356,8 @@ class BusConfiguration {
             AgentVersionRepository agentVersions,
             AgentPinRepository agentPins,
             ReleasedVersions releases,
+            AgentCanaries agentCanaries,
+            CanaryRules canaryRules,
             PricedModels pricedModels,
             @Lazy ArtifactTypes artifactTypeApi,
             @Lazy ArtifactStore artifactStore,
@@ -428,6 +438,7 @@ class BusConfiguration {
         var stageReports = new StageReports(artifactStore);
         var runArtifacts = new RunArtifacts(artifactStore);
         var specifications = new Specifications(artifactStore, agentVersions);
+        var releaseRule = new ReleaseRule(agentVersions, releases, agentEvaluations);
         return new SynchronousCommandBus(List.of(
                 new PublishArtifactTypesCommandHandler(artifactTypes),
                 new StoreArtifactCommandHandler(artifacts, artifactTypes),
@@ -491,8 +502,12 @@ class BusConfiguration {
                 new CancelRunsCommandHandler(runs, toolCalls, cleaner, taskMerges, timeline, clock),
                 new PublishAgentVersionsCommandHandler(
                         agentVersions, releases, pricedModels.names(), artifactTypeApi, clock),
-                new ReleaseAgentVersionCommandHandler(agentVersions, releases, agentEvaluations, clock),
-                new RequestRunCommandHandler(runs, agentPins, releases, stageReports, taskMerges),
+                new ReleaseAgentVersionCommandHandler(releaseRule, releases, agentCanaries, clock),
+                new StartCanaryCommandHandler(agentCanaries, releaseRule, sandboxes, canaryRules, clock),
+                new WithdrawCanaryCommandHandler(agentCanaries, clock),
+                new JudgeCanariesCommandHandler(agentCanaries, clock),
+                new MarkRoundsUsedCommandHandler(agentPins, clock),
+                new RequestRunCommandHandler(runs, agentPins, releases, agentCanaries, stageReports, taskMerges),
                 new RequestMergeCommandHandler(taskMerges, clock),
                 new MergeNextTaskCommandHandler(
                         taskMerges,
@@ -595,6 +610,7 @@ class BusConfiguration {
             AgentVersionRepository agentVersions,
             AgentPinRepository agentPins,
             ReleasedVersions releases,
+            AgentCanaries agentCanaries,
             SandboxApi sandboxes,
             Clock clock,
             CoverageRules coverageRules,
@@ -694,7 +710,8 @@ class BusConfiguration {
                 new FindContextPacksQueryHandler(contextPacks),
                 new FindTranscriptQueryHandler(runs, transcripts, clock, retention.value()),
                 new FindRunCostQueryHandler(runs, modelCalls),
-                new FindAgentsQueryHandler(agentVersions, releases, agentEvaluations),
+                new FindAgentsQueryHandler(agentVersions, releases, agentCanaries, agentEvaluations),
+                new FindAgentCanariesQueryHandler(agentCanaries),
                 new FindEvaluationsQueryHandler(evaluations, evaluationReports),
                 new FindEvaluationQueryHandler(evaluations, evaluationReports),
                 new FindStandingQueryHandler(evaluations, suites),

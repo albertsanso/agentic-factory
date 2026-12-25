@@ -18,11 +18,20 @@ public sealed interface RunResult {
         }
     }
 
-    /** {@code cause} is {@code FACTORY} from a worker of an older release, which sends none. */
-    record Failed(String reason, FailureCause cause) implements RunResult {
+    /**
+     * {@code cause} is {@code FACTORY} from a worker of an older release, which sends none. {@code question} says that
+     * the agent answered that it is blocked, which is how it asks people: {@code reason} is what it needs from them.
+     * It is false from a worker of a release that does not tell.
+     */
+    record Failed(String reason, FailureCause cause, Boolean question) implements RunResult {
 
         public Failed {
             cause = cause == null ? FailureCause.FACTORY : cause;
+            question = question != null && question;
+        }
+
+        public Failed(String reason, FailureCause cause) {
+            this(reason, cause, false);
         }
 
         public Failed(String reason) {

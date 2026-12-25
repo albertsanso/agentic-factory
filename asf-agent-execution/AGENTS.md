@@ -1,6 +1,6 @@
 # asf-agent-execution
 
-Bounded context that owns the agent registry and runs: the published versions of agents and which work item uses which and which version of a role is released, queueing, claiming with a lease, run tokens, results, the collected code changes, the usage and cost of their model calls, their tool calls, what each attempt was given about its repository, the requests that left their sandboxes through its egress proxy, and their transcripts. Runs inside the control plane.
+Bounded context that owns the agent registry and runs: the published versions of agents and which work item uses which, which version of a role is released and which one a canary tries on part of the work, queueing, claiming with a lease, run tokens, results, the collected code changes, the usage and cost of their model calls, their tool calls, what each attempt was given about its repository, the requests that left their sandboxes through its egress proxy, and their transcripts. Runs inside the control plane.
 
 ## Submodules
 

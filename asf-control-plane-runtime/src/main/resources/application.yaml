@@ -104,6 +104,13 @@ asf:
   evaluation:
     sweep-interval: ${ASF_EVALUATION_SWEEP_INTERVAL:2s}
     parallelism: ${ASF_EVALUATION_PARALLELISM:2}
+  # Canaries of agent versions: how often they are judged, and when one ends by itself: from this many work items on, if
+  # more than this percentage of them were blocked, or of its runs failed. A canary keeps the limits it started with.
+  canary:
+    sweep-interval: ${ASF_CANARY_SWEEP_INTERVAL:1m}
+    min-work-items: ${ASF_CANARY_MIN_WORK_ITEMS:10}
+    max-blocked: ${ASF_CANARY_MAX_BLOCKED:40}
+    max-failed-runs: ${ASF_CANARY_MAX_FAILED_RUNS:30}
   # Transcripts (what agents and the model said) are deleted this long after their work item is done or cancelled.
   transcripts:
     retention: ${ASF_TRANSCRIPT_RETENTION:90d}

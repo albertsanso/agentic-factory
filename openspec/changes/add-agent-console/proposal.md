@@ -7,7 +7,7 @@
 ## What Changes
 
 - Show every agent version in use, with model, tools, autonomy, score, cost per task and rollout state.
-- Compare a canary with its baseline on real work.
+- Compare a canary with its baseline on real work, and show canaries among the things to act on in the dashboard.
 - Create and publish a new version in the portal, without a pull request.
 - Start evaluations, promote a version or roll it back from the portal.
 

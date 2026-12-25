@@ -109,7 +109,7 @@ class FactoryMetricsTest {
     @Test
     void roundsAndBlocksAreCountedByWhyTheyHappened() {
         metrics.appended(new ReworkRoundStarted(workItem, "demo", WORKFLOW, "defects"));
-        metrics.appended(new WorkItemBlocked(workItem, "demo", "stage"));
+        metrics.appended(new WorkItemBlocked(workItem, "demo", "stage", java.util.List.of("coder")));
 
         assertThat(meters.get("asf.work_item.rework_rounds").tag("cause", "defects").counter().count())
                 .isOne();

@@ -4,13 +4,19 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.asf.agentexecution.core.InMemoryCanaries;
 import dev.asf.agentexecution.core.InMemoryReleases;
+import dev.asf.agentexecution.core.ReleaseRule;
+import dev.asf.agentexecution.core.domain.model.AgentCanary;
 import dev.asf.agentexecution.core.domain.model.AgentRelease;
 import dev.asf.agentexecution.core.domain.model.AgentVersion;
 import dev.asf.agentexecution.core.domain.model.AgentVersionNumber;
+import dev.asf.agentexecution.core.domain.model.CanaryRules;
+import dev.asf.agentexecution.core.domain.model.CanaryStatus;
 import dev.asf.agentexecution.core.domain.port.AgentVersionRepository;
 import dev.asf.quality.api.AgentEvaluations;
 import dev.asf.quality.api.AgentEvaluations.Standing;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
@@ -44,6 +50,7 @@ class ReleaseAgentVersionCommandHandlerTest {
     };
 
     private final InMemoryReleases releases = new InMemoryReleases();
+    private final InMemoryCanaries canaries = new InMemoryCanaries();
 
     /** Without a suite unless a test sets one. */
     private Standing standing = new Standing(false, false, false, null);
@@ -139,8 +146,24 @@ class ReleaseAgentVersionCommandHandlerTest {
         assertEquals(1, raced.releases.size());
     }
 
+    @Test
+    void theReleaseOfTheVersionOfACanaryEndsItAndThatOfAnotherDoesNot() {
+        var canary = AgentCanary.start(
+                "coder", new AgentVersionNumber(1, 1, 0), List.of("demo"), new CanaryRules(10, 40, 30),
+                BigDecimal.ONE, "bob", "why", false, Instant.EPOCH);
+        canaries.add(canary);
+
+        assertTrue(release(releases, "1.0.0", null).isSuccess());
+        assertEquals(CanaryStatus.RUNNING, canary.status());
+
+        assertTrue(release(releases, "1.1.0", "It went well").isSuccess());
+        assertEquals(CanaryStatus.RELEASED, canary.status());
+        assertEquals("ann", canary.endedBy());
+    }
+
     private DomainCommandResponse release(InMemoryReleases releases, String version, String reason) {
-        return new ReleaseAgentVersionCommandHandler(versions, releases, evaluations, Clock.systemUTC())
+        return new ReleaseAgentVersionCommandHandler(
+                        new ReleaseRule(versions, releases, evaluations), releases, canaries, Clock.systemUTC())
                 .handle(new ReleaseAgentVersionCommand("coder", version, "ann", reason));
     }
 }

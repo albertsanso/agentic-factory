@@ -3,6 +3,7 @@ package dev.asf.agentexecution.persistence.agentpin;
 import dev.asf.agentexecution.core.domain.model.AgentPin;
 import dev.asf.agentexecution.core.domain.port.AgentPinRepository;
 import dev.asf.platform.kernel.WorkItemId;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
@@ -28,8 +29,16 @@ public class AgentPinRepositoryJpa implements AgentPinRepository {
     @Override
     @Transactional
     public void pin(AgentPin pin, Consumer<AgentPin> action) {
-        helper.insertIfAbsent(pin.workItemId().value(), pin.role(), pin.version().toString());
+        helper.insertIfAbsent(pin.workItemId().value(), pin.role(), pin.version().toString(), pin.canary());
         action.accept(find(pin.workItemId(), pin.role()).orElseThrow());
+    }
+
+    @Override
+    @Transactional
+    public void markRoundsUsed(WorkItemId workItemId, List<String> roles, Instant at) {
+        if (!roles.isEmpty()) {
+            helper.markRoundsUsed(workItemId.value(), roles, at);
+        }
     }
 
     @Override

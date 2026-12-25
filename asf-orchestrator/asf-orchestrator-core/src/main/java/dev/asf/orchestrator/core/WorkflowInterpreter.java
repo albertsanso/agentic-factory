@@ -62,7 +62,7 @@ public final class WorkflowInterpreter {
         }
         if (roundsUsed >= rework.maxRounds()) {
             return new Action.Block("Stage '%s' %s after %d rework rounds:\n\n%s"
-                    .formatted(stageId, stillWhat, rework.maxRounds(), text));
+                    .formatted(stageId, stillWhat, rework.maxRounds(), text), roles(rework.stage(), stageId));
         }
         return new Action.Rework(workflow.stages().get(indexOf(rework.stage())));
     }
@@ -79,9 +79,19 @@ public final class WorkflowInterpreter {
                 .max()
                 .orElse(0);
         if (countsAsRound && roundsUsed >= limit) {
-            return new Action.Block(text);
+            // The checks saw the work of every stage from the one that the feedback returns to.
+            return new Action.Block(
+                    text, roles(workflow.feedbackStage().id(), workflow.stages().getLast().id()));
         }
         return new Action.Revise(workflow.feedbackStage(), countsAsRound);
+    }
+
+    /** The agent roles of the stages {@code from} up to {@code to}, each once: nothing tells which of them is at fault. */
+    private List<String> roles(String from, String to) {
+        return workflow.stages().subList(indexOf(from), indexOf(to) + 1).stream()
+                .map(CompiledWorkflow.Stage::agentRole)
+                .distinct()
+                .toList();
     }
 
     /** Exit criteria come before the gate: nobody is asked about a change that does not meet them. */
