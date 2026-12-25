@@ -3,6 +3,7 @@ package dev.asf.agentexecution.adapter.api;
 import dev.asf.agentexecution.api.AgentReleases;
 import dev.asf.agentexecution.core.AgentRoleStatus;
 import dev.asf.agentexecution.core.application.findagents.FindAgentsQuery;
+import dev.asf.agentexecution.core.application.findversionrefusal.FindVersionRefusalQuery;
 import java.util.List;
 import java.util.Optional;
 import org.albertsanso.commons.query.DomainQueryResponse;
@@ -23,10 +24,9 @@ public class AgentReleasesAdapter implements AgentReleases {
     }
 
     @Override
-    public boolean published(String role, String version) {
-        return role(role).stream()
-                .flatMap(status -> status.versions().stream())
-                .anyMatch(published -> published.version().equals(version));
+    public Optional<String> whyNotUsable(String role, String version) {
+        DomainQueryResponse<Optional<String>> response = queries.push(new FindVersionRefusalQuery(role, version));
+        return response.getResponse();
     }
 
     private Optional<AgentRoleStatus> role(String role) {

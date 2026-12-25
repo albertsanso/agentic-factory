@@ -32,6 +32,7 @@ public class AgentCanary extends Entity {
     private String endedBy;
     private Instant endedAt;
     private String endReason;
+    private Instant readyAt;
 
     private AgentCanary(
             UUID id,
@@ -98,7 +99,8 @@ public class AgentCanary extends Entity {
             CanaryFigures figures,
             String endedBy,
             Instant endedAt,
-            String endReason) {
+            String endReason,
+            Instant readyAt) {
         var canary = new AgentCanary(
                 id, role, version, repositories, rules, limitUsd, startedBy, startedAt, reason, evaluated, status);
         canary.exceeded = exceeded;
@@ -106,6 +108,7 @@ public class AgentCanary extends Entity {
         canary.endedBy = endedBy;
         canary.endedAt = endedAt;
         canary.endReason = endReason;
+        canary.readyAt = readyAt;
         return canary;
     }
 
@@ -134,9 +137,14 @@ public class AgentCanary extends Entity {
         return true;
     }
 
+    /** Whether it has enough work items to be judged, so that people can decide about it. */
+    public boolean enough(CanaryFigures figures) {
+        return figures.workItems() >= rules.minWorkItems();
+    }
+
     /** The first limit that is exceeded, or null. In whole numbers, so that a share at its limit is never above it. */
     private CanaryLimit above(CanaryFigures figures) {
-        if (figures.workItems() < rules.minWorkItems()) {
+        if (!enough(figures)) {
             return null;
         }
         if (100L * figures.blockedWorkItems() > (long) rules.maxBlocked() * figures.workItems()) {
@@ -242,6 +250,11 @@ public class AgentCanary extends Entity {
     /** Null while it runs. */
     public Instant endedAt() {
         return endedAt;
+    }
+
+    /** When it was first seen with enough work items; null before that. */
+    public Instant readyAt() {
+        return readyAt;
     }
 
     /** Only of one that was withdrawn. */

@@ -1,5 +1,8 @@
 package dev.asf.quality.api;
 
+import java.time.Instant;
+import java.util.Optional;
+
 /** What the evaluations say about a version, for the release of agent versions. */
 public interface AgentEvaluations {
 
@@ -15,4 +18,20 @@ public interface AgentEvaluations {
      * {@code reason} why not.
      */
     record Standing(boolean hasSuite, boolean evaluated, boolean passed, String reason) {}
+
+    /** What the latest complete evaluation of the version came to, whatever suites it had. */
+    Score score(String role, String version);
+
+    /**
+     * How many of the {@code graded} trials {@code passed}, over all suites, and when the evaluation ended. {@code at} is
+     * null, and the numbers 0, for a role without a suite ({@code hasSuite} is false) and a version without a complete
+     * evaluation.
+     */
+    record Score(boolean hasSuite, int passed, int graded, Instant at) {}
+
+    /**
+     * Why an evaluation of the version cannot be asked for, or empty. Whether the repositories of the suites are
+     * configured is only known when it is asked for.
+     */
+    Optional<String> whyNotEvaluated(String role, String version);
 }

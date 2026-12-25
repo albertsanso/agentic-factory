@@ -67,6 +67,8 @@ class AuditEventsTest {
         assertThat(typeOf(new dev.asf.workmanagement.api.WorkItemCancelled(WORK_ITEM, "repo", null, null)))
                 .isEqualTo(JournalTypes.CANCELLED);
         assertThat(typeOf(new WorkItemBlocked(WORK_ITEM, "repo", "stage", List.of("coder")))).isEqualTo(JournalTypes.BLOCKED);
+        assertThat(typeOf(new dev.asf.workmanagement.api.ReworkRoundStarted(WORK_ITEM, "repo", null, "checks")))
+                .isEqualTo(JournalTypes.REWORK_ROUND);
     }
 
     private static String typeOf(DomainEvent event) {
@@ -104,6 +106,39 @@ class AuditEventsTest {
             var mapped = AuditEvents.of(event).orElseThrow();
             assertThat(mapped.detail().toString()).as(mapped.type()).doesNotContain("SECRET");
             assertThat(String.valueOf(mapped.actor())).as(mapped.type()).doesNotContain("SECRET");
+        }
+    }
+
+    @Test
+    void aPublishedAgentVersionIsRecordedWithTheNamesOfWhatChangedAndThePerson() {
+        var published = AuditEvents.of(new dev.asf.agentexecution.api.AgentVersionPublished(
+                        "coder", "1.2.1000", "1.2.0", List.of("prompt", "tools"), true, "ann"))
+                .orElseThrow();
+        assertThat(published.type()).isEqualTo("AgentVersionPublished");
+        assertThat(published.actor()).isEqualTo("ann");
+        assertThat(published.detail()).isEqualTo(java.util.Map.of(
+                "role", "coder", "version", "1.2.1000", "base", "1.2.0", "changedSettings", "prompt, tools",
+                "waiting", true));
+
+        for (var decision : List.<DomainEvent>of(
+                new dev.asf.agentexecution.api.AgentVersionApproved("coder", "1.2.1000", "bob"),
+                new dev.asf.agentexecution.api.AgentVersionDeclined("coder", "1.2.1000", "bob"))) {
+            var mapped = AuditEvents.of(decision).orElseThrow();
+            assertThat(mapped.actor()).isEqualTo("bob");
+            assertThat(mapped.detail()).isEqualTo(java.util.Map.of("role", "coder", "version", "1.2.1000"));
+        }
+    }
+
+    /** The events have no field that could hold them, so that no payload or entry does. */
+    @Test
+    void noEventAboutAnAgentVersionHasAPromptOrAReason() {
+        for (var type : List.of(
+                dev.asf.agentexecution.api.AgentVersionPublished.class,
+                dev.asf.agentexecution.api.AgentVersionApproved.class,
+                dev.asf.agentexecution.api.AgentVersionDeclined.class)) {
+            assertThat(type.getRecordComponents())
+                    .extracting(java.lang.reflect.RecordComponent::getName)
+                    .doesNotContain("prompt", "reason", "publishReason", "declineReason");
         }
     }
 

@@ -27,7 +27,7 @@ The `Budget`, `Gate` and `PolicyActivation` aggregates, the policy, the risk ass
 - `FindGateRecordQuery` with `GateHistory`: the assessment and decided gates of a work item
 - `GateDetails` also lists those authors and says whether the person who asks can decide (`Decidability`); `GateReader` composes it.
 - `FindTiersQuery`: the latest tier of many work items, in one query
-- `FindEndedWorkQuery` (`WorkEnd`), `FindLastBlockedQuery` and `FindReturnedWorkQuery`: what figures about work need of the journal and the gates, each in one lookup. `JournalTypes` has the names of the entries that they read; `AuditEventsTest` of the control plane holds them to those that are written
+- `FindEndedWorkQuery` (`WorkEnd`), `FindWorkEndsQuery`, `FindReworkRoundsQuery`, `FindLastBlockedQuery` and `FindReturnedWorkQuery`: what figures about work need of the journal and the gates, each in one lookup. `JournalTypes` has the names of the entries that they read; `AuditEventsTest` of the control plane holds them to those that are written
 - `ProvenanceComposer`: composes the `Provenance` of a work item, for both provenance queries
 - `AuditEntry` (with `ActorSource` and `StoredAuditEntry`): one line of the journal, written once; `AuditEntryRepository`: outbound port that can only append and read; `RecordAuditEntryCommand`: the way in. It holds names and fixed fields, never content
 - `BudgetStatus`, `BudgetView`, `BudgetRejection`, `GateDetails`, `GateRejection`, `AuditEntryDetails` (in place of the `AuditEntry` aggregate): values they answer with

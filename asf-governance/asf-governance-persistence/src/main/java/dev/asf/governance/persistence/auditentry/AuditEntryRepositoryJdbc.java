@@ -98,11 +98,44 @@ public class AuditEntryRepositoryJdbc implements AuditEntryRepository {
                         where type in (?, ?) and recorded_at >= ? and recorded_at < ?
                         order by recorded_at, seq""")
                 .params(JournalTypes.DONE, JournalTypes.CANCELLED, Timestamp.from(from), Timestamp.from(until))
-                .query((rs, _) -> new WorkEnd(
-                        new WorkItemId(rs.getObject("work_item_id", UUID.class)),
-                        rs.getTimestamp("recorded_at").toInstant(),
-                        rs.getString("type").equals(JournalTypes.DONE)))
+                .query((rs, _) -> end(rs))
                 .list();
+    }
+
+    private static WorkEnd end(ResultSet rs) throws SQLException {
+        return new WorkEnd(
+                new WorkItemId(rs.getObject("work_item_id", UUID.class)),
+                rs.getTimestamp("recorded_at").toInstant(),
+                rs.getString("type").equals(JournalTypes.DONE));
+    }
+
+    /** The IDs are one array, as a statement takes only so many parameters. The first end counts, if there were two. */
+    @Override
+    public List<WorkEnd> workEnded(Collection<WorkItemId> workItemIds) {
+        return jdbc.sql("""
+                        select distinct on (work_item_id) work_item_id, recorded_at, type from governance.audit_entry
+                        where work_item_id = any(?) and type in (?, ?)
+                        order by work_item_id, recorded_at, seq""")
+                .params(ids(workItemIds), JournalTypes.DONE, JournalTypes.CANCELLED)
+                .query((rs, _) -> end(rs))
+                .list();
+    }
+
+    @Override
+    public Map<WorkItemId, Integer> reworkRounds(Collection<WorkItemId> workItemIds) {
+        var rounds = new HashMap<WorkItemId, Integer>();
+        jdbc.sql("""
+                        select work_item_id, count(*) as rounds from governance.audit_entry
+                        where work_item_id = any(?) and type = ?
+                        group by work_item_id""")
+                .params(ids(workItemIds), JournalTypes.REWORK_ROUND)
+                .query((RowCallbackHandler) rs -> rounds.put(
+                        new WorkItemId(rs.getObject("work_item_id", UUID.class)), rs.getInt("rounds")));
+        return rounds;
+    }
+
+    private static UUID[] ids(Collection<WorkItemId> workItemIds) {
+        return workItemIds.stream().map(WorkItemId::value).toArray(UUID[]::new);
     }
 
     /** The IDs are one array, as a statement takes only so many parameters. */
@@ -113,7 +146,7 @@ public class AuditEntryRepositoryJdbc implements AuditEntryRepository {
                         select work_item_id, max(recorded_at) as blocked_at from governance.audit_entry
                         where work_item_id = any(?) and type = ?
                         group by work_item_id""")
-                .params(workItemIds.stream().map(WorkItemId::value).toArray(UUID[]::new), JournalTypes.BLOCKED)
+                .params(ids(workItemIds), JournalTypes.BLOCKED)
                 .query((RowCallbackHandler) rs -> times.put(
                         new WorkItemId(rs.getObject("work_item_id", UUID.class)),
                         rs.getTimestamp("blocked_at").toInstant()));

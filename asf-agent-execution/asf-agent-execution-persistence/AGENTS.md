@@ -1,16 +1,16 @@
 # asf-agent-execution-persistence
 
-JPA implementation of `RunRepository`, `ModelCallRepository`, `ToolCallRepository`, `EgressRequestRepository`, `AgentVersionRepository`, `AgentPinRepository`, `AgentCanaries` and `ReleasedVersions`; the run queue is a table.
+JPA implementation of `RunRepository`, `ModelCallRepository`, `ToolCallRepository`, `EgressRequestRepository`, `AgentVersionRepository`, `PublishedVersions`, `AgentPinRepository`, `AgentCanaries` and `ReleasedVersions`; the run queue is a table.
 
 ## Contents
 
-- Package `agentversion`: `AgentVersionRepositoryJpa`, `AgentVersionJPA`, mappers and helper; versions are only inserted; tools, limit and rules are one JSON column (`AgentSettings`), `changes` (V14) and `context_tokens` (V15) columns of their own
+- Package `agentversion`: `AgentVersionRepositoryJpa`, `AgentVersionJPA`, mappers and helper; versions are only inserted; tools, limit and rules are one JSON column (`AgentSettings`), `changes` (V14) and `context_tokens` (V15) columns of their own. `PublishedVersionsJdbc` (plain JDBC) reads the same rows with where they came from (V23: base, publisher, reason, approval and who decided), and stores versions that people publish: it adds nothing if the number is taken, decides only one that waits, and appends the events
 - Package `agentpin`: `AgentPinRepositoryJpa`, `AgentPinJPA`, mapper and helper; a pin is inserted only if there is none, in the transaction of the caller's action
 - Package `agentrelease`: `ReleasedVersionsJdbc` (plain JDBC) on table `agent_release` (V17); it appends `AgentVersionReleased` to the outbox in the same transaction, and inserts nothing if the sequence is taken; the release of the version of a canary ends that in the same transaction, or rolls both back
-- Package `agentcanary`: `AgentCanariesJdbc` (plain JDBC) on table `agent_canary` (V22), where a partial unique index allows one running canary per role; it computes the figures in one query and appends `AgentCanaryStarted` and `AgentCanaryEnded`. V22 also adds `agent_pin.canary`, `agent_pin.rounds_used_at` and `run.question`
+- Package `agentcanary`: `AgentCanariesJdbc` (plain JDBC) on table `agent_canary` (V22), where a partial unique index allows one running canary per role; it computes the figures in one query, shares its rule of counted runs (`COUNTS`) with the cost of a version and the work behind a comparison, notes `ready_at` (V24) and appends `AgentCanaryStarted` and `AgentCanaryEnded`. V22 also adds `agent_pin.canary`, `agent_pin.rounds_used_at` and `run.question`
 - Package `run`: all of the classes below
 - `RunRepositoryJpa`: implements the port; translates recorded events to the records in `api` and appends them to the outbox, except `AttemptEndedEvent`, which it stores as a row of `sandbox_removal` in the same transaction and which never reaches the outbox
-- `RunJPA`, `RunJPAToRunMapper`, `RunToRunJPAMapper`: the row and its mapping (`failure_cause` V18, `trial` V19); `purpose` (V21) tells a proposal from work
+- `RunJPA`, `RunJPAToRunMapper`, `RunToRunJPAMapper`: the row and its mapping (`failure_cause` V18, `trial` V19, `ended_at` V24, null for runs that ended before); `purpose` (V21) tells a proposal from work
 - `RunRepositoryHelper`: Spring Data and native queries, used only here
 - Package `modelcall` (also `model_redaction`, keyed by run, place and kind, so that a conversation sent again leaves one row): `ModelCallRepositoryJpa`, `ModelCallJPA`, `ModelUsageJPA` and their helper; the repository inserts a call only if its ID is new, reads the usage of a work item in one query, and adds up the cost of a run or work item in SQL
 - `model_call_content` (V11) holds the content with a hash, work item and attempt, and `ended_work_item` when work items ended; `TranscriptRepositoryJdbc` (plain JDBC, in package `modelcall`) reads, marks and deletes them
@@ -40,4 +40,4 @@ JPA implementation of `RunRepository`, `ModelCallRepository`, `ToolCallRepositor
 
 ## Tests
 
-No tests of its own. Covered by `CanaryPersistenceTest`, `SandboxRemovalRepositoryTest`, `AgentPinMigrationTest`, `AgentPublicationTest` and `FirstSliceTest` (`asf-control-plane-runtime`) and `DeliveryIT` (`asf-e2e-tests`).
+No tests of its own. Covered by `PublishedVersionPersistenceTest`, `AgentFiguresPersistenceTest`, `CanaryPersistenceTest`, `SandboxRemovalRepositoryTest`, `AgentPinMigrationTest`, `AgentPublicationTest` and `FirstSliceTest` (`asf-control-plane-runtime`) and `DeliveryIT` (`asf-e2e-tests`).

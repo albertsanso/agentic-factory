@@ -90,6 +90,16 @@ class FindOverviewQueryHandlerTest {
             }
 
             @Override
+            public List<EndedWork> ended(Collection<WorkItemId> workItemIds) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public Map<WorkItemId, Integer> reworkRounds(Collection<WorkItemId> workItemIds) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
             public Map<WorkItemId, Instant> lastBlocked(Collection<WorkItemId> workItemIds) {
                 return times;
             }

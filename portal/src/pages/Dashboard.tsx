@@ -10,6 +10,7 @@ import ui from '../components/ui.module.css';
 import { Untrusted } from '../components/Untrusted';
 import { Moment, plural } from '../components/values';
 import { PageHeader } from '../shell/Page';
+import { decidesAgents, useSession } from '../shell/session';
 import styles from './Dashboard.module.css';
 import { FigureTiles } from './FigureTiles';
 import { NeedsYou } from './NeedsYou';
@@ -27,6 +28,8 @@ export function Dashboard() {
   const overview = useQuery(queries.overview(search([], scope.projects)));
   // Only a factory without open work can be a new one.
   const any = useQuery({ ...queries.workItems('?limit=1'), enabled: everything.data?.open === 0 });
+  // Agents can wait for a decision before there is any work.
+  const agents = useQuery({ ...queries.agentDecisions, enabled: decidesAgents(useSession()) });
 
   if (everything.data?.open === 0 && any.data?.items.length === 0) {
     return (
@@ -40,6 +43,7 @@ export function Dashboard() {
             </Link>
           </p>
         </Card>
+        {agents.data !== undefined && agents.data.length > 0 && <NeedsYou overview={everything} />}
       </>
     );
   }

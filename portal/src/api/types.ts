@@ -804,3 +804,220 @@ export interface WorkflowTemplates {
   policiesWithClasses: string[];
   templates: WorkflowTemplate[];
 }
+
+/** What an agent version is, without its prompt. */
+export interface AgentSettings {
+  version: string;
+  model: string;
+  effort: string;
+  tools: string[];
+  /** The tool calls that one attempt of a run may make. */
+  calls: number;
+  /** The most that a context pack may take; 0 for none. */
+  contextTokens: number;
+  rules: { tool: string; argument: string; deny: string[] }[];
+  produces: string;
+  keepsChanges: boolean;
+  /** The version that it was made from. Null, as is who published it and why, for one from a folder. */
+  base: string | null;
+  publishedBy: string | null;
+  publishedAt: string;
+  publishReason: string | null;
+  /** NOT_NEEDED, WAITING, APPROVED or DECLINED. */
+  approval: string;
+  decidedBy: string | null;
+  decidedAt: string | null;
+  declineReason: string | null;
+}
+
+/** All else is null if {@code missing} says why there is no score: NO_SUITE or NOT_EVALUATED. */
+export interface AgentScore {
+  passed: number | null;
+  graded: number | null;
+  at: string | null;
+  missing: string | null;
+}
+
+/** A version that new work gets: the released one of its role, or that of its canary, which has repositories. */
+export interface AgentInUse {
+  role: string;
+  version: string;
+  /** RELEASED or CANARY. */
+  state: string;
+  repositories: string[];
+  model: string;
+  effort: string;
+  tools: string[];
+  keepsChanges: boolean;
+  /** Null for one from a folder. */
+  base: string | null;
+  score: AgentScore;
+  cost: {
+    days: number;
+    workItems: number;
+    /** Per work item, and a lower bound unless complete. */
+    averageUsd: number | null;
+    complete: boolean;
+    /** NO_WORK or NO_WORK_ITEMS, or null. */
+    missing: string | null;
+  };
+}
+
+/** {@code refusal} is what the API would answer, or null if it is possible. */
+export interface AgentAction {
+  possible: boolean;
+  needsReason: boolean;
+  refusal: string | null;
+}
+
+export interface AgentVersion {
+  settings: AgentSettings;
+  score: AgentScore;
+  additionalTools: string[];
+  /** Null for a reader who decides nothing. The last two are null for a version that needs no second person. */
+  actions: {
+    evaluate: AgentAction;
+    canary: AgentAction;
+    release: AgentAction;
+    approve: AgentAction | null;
+    decline: AgentAction | null;
+  } | null;
+}
+
+export interface AgentRole {
+  role: string;
+  released: string | null;
+  canary: string | null;
+  hasSuite: boolean;
+  mayDecide: boolean;
+  versions: AgentVersion[];
+  choices: { models: string[]; efforts: string[]; tools: string[] };
+}
+
+export interface AgentVersionDetails {
+  role: string;
+  settings: AgentSettings;
+  prompt: string;
+}
+
+/** What would be published. */
+export interface AgentVersionCheck {
+  role: string;
+  base: string;
+  version: string;
+  changedSettings: string[];
+  additionalTools: string[];
+  equalTo: string | null;
+  problems: { setting: string | null; message: string }[];
+}
+
+export interface AgentRelease {
+  version: string;
+  releasedBy: string | null;
+  releasedAt: string;
+  reason: string | null;
+  evaluated: boolean;
+}
+
+export interface AgentCanary {
+  id: string;
+  version: string;
+  repositories: string[];
+  status: string;
+  limits: { minWorkItems: number; maxBlocked: number; maxFailedRuns: number; limitUsd: number };
+  figures: {
+    workItems: number;
+    blockedWorkItems: number;
+    runs: number;
+    failedRuns: number;
+    averageCostUsd: number | null;
+  };
+  startedBy: string;
+  startedAt: string;
+  reason: string | null;
+  evaluated: boolean;
+  exceeded: string | null;
+  endedBy: string | null;
+  endedAt: string | null;
+  endReason: string | null;
+}
+
+/** Only work that has ended counts; {@code open} and {@code cancelled} work is in no figure. */
+export interface ComparisonSide {
+  version: string | null;
+  from: string;
+  until: string;
+  /** NO_WORK, or null. */
+  missing: string | null;
+  workItems: number;
+  open: number;
+  cancelled: number;
+  accepted: { count: number; accepted: number; unknown: number; share: number | null };
+  reworkRounds: number | null;
+  cost: { averageUsd: number | null; complete: boolean };
+  runTime: { averageSeconds: number | null; workItems: number; untimedRuns: number };
+}
+
+/** It names no winner. The difference is the canary minus the baseline, and null where it cannot be told. */
+export interface CanaryComparison {
+  canaryId: string;
+  role: string;
+  minWorkItems: number;
+  tooFew: boolean;
+  canary: ComparisonSide;
+  baseline: ComparisonSide;
+  difference: {
+    acceptedShare: number | null;
+    reworkRounds: number | null;
+    costUsd: number | null;
+    runSeconds: number | null;
+  };
+}
+
+export interface AgentDecision {
+  /** CANARY_READY, CANARY_FELL_BACK or VERSION_WAITS. */
+  kind: string;
+  role: string;
+  version: string;
+  since: string;
+  canaryId: string | null;
+  workItems: number | null;
+  exceeded: string | null;
+  publishedBy: string | null;
+  additionalTools: string[] | null;
+}
+
+export interface SuiteReport {
+  name: string;
+  version: string;
+  margin: number;
+  passed: number;
+  failed: number;
+  notGraded: number;
+  open: number;
+  passRate: number | null;
+  costUsd: number;
+  durationMillis: number;
+  failedTasks: { task: string; failedRuns: number; runs: number }[];
+  followedInjections: string[];
+}
+
+export interface Evaluation {
+  id: string;
+  role: string;
+  version: string;
+  status: string;
+  reason: string | null;
+  limitUsd: number;
+  costUsd: number;
+  requester: string;
+  createdAt: string;
+  endedAt: string | null;
+  /** PASSED, FAILED, or null if it cannot be told. */
+  verdict: string | null;
+  worseSuites: string[];
+  followedInjection: boolean;
+  evaluationsOfVersion: number;
+  suites: SuiteReport[];
+  inUse: { evaluationId: string; version: string; evaluatedAt: string; suites: SuiteReport[] } | null;
+}

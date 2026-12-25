@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import dev.asf.agentexecution.core.InMemoryCanaries;
 import dev.asf.agentexecution.core.InMemoryReleases;
+import dev.asf.agentexecution.core.InMemoryVersions;
 import dev.asf.agentexecution.core.domain.model.AgentCanary;
 import dev.asf.agentexecution.core.domain.model.CanaryFigures;
 import dev.asf.agentexecution.core.domain.model.CanaryRules;
@@ -20,11 +21,10 @@ import dev.asf.agentexecution.core.application.requestproposal.RequestProposalCo
 import dev.asf.agentexecution.core.application.requestproposal.RequestProposalCommandHandler;
 import dev.asf.agentexecution.core.application.requesttrial.RequestTrialCommand;
 import dev.asf.agentexecution.core.application.requesttrial.RequestTrialCommandHandler;
-import dev.asf.agentexecution.core.domain.model.AgentVersion;
-import dev.asf.agentexecution.core.domain.port.AgentVersionRepository;
 import dev.asf.agentexecution.core.domain.model.RunStart;
 import dev.asf.agentexecution.core.domain.model.RunTask;
 import dev.asf.agentexecution.core.domain.model.TaskMerge;
+import dev.asf.agentexecution.core.domain.model.VersionApproval;
 import dev.asf.agentexecution.core.domain.model.TaskMergeStatus;
 import dev.asf.knowledge.api.NewArtifact;
 import dev.asf.agentexecution.core.domain.port.AgentPinRepository;
@@ -228,14 +228,14 @@ class RequestRunCommandHandlerTest {
         release(FIRST);
         canary();
         var task = new RunTask(ITEM, "implement", "coder", "demo", "Do it");
-        var versions = (AgentVersionRepository) Proxy.newProxyInstance(
-                AgentVersionRepository.class.getClassLoader(),
-                new Class<?>[] {AgentVersionRepository.class},
-                (_, _, _) -> Optional.of(new AgentVersion(
-                        "coder", FIRST, "claude", "high", "You code.", List.of(), 1, List.of(), "hash")));
+        var versions = InMemoryVersions.of("coder", "1.0.0");
+        versions.versions.add(InMemoryVersions.published("coder", "1.0.1000", VersionApproval.WAITING));
 
         new RequestTrialCommandHandler(versions, repository, new RunArtifacts(artifacts))
                 .handle(new RequestTrialCommand(new RunId(UUID.randomUUID()), task, "1.0.0", "abc"));
+        assertFalse(new RequestTrialCommandHandler(versions, repository, new RunArtifacts(artifacts))
+                .handle(new RequestTrialCommand(new RunId(UUID.randomUUID()), task, "1.0.1000", "abc"))
+                .isSuccess());
         new RequestProposalCommandHandler(repository, releases)
                 .handle(new RequestProposalCommand(new RunId(UUID.randomUUID()), task));
 

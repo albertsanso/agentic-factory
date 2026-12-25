@@ -8,6 +8,9 @@ import dev.asf.workmanagement.api.TasksBlocked;
 import dev.asf.workmanagement.api.TasksFinished;
 import dev.asf.agentexecution.api.AgentCanaryEnded;
 import dev.asf.agentexecution.api.AgentCanaryStarted;
+import dev.asf.agentexecution.api.AgentVersionApproved;
+import dev.asf.agentexecution.api.AgentVersionDeclined;
+import dev.asf.agentexecution.api.AgentVersionPublished;
 import dev.asf.agentexecution.api.AgentVersionReleased;
 import dev.asf.agentexecution.api.DefectsFound;
 import dev.asf.agentexecution.api.ModelUsageRecorded;
@@ -157,6 +160,15 @@ final class AuditEvents {
         map(AgentVersionReleased.class, e -> entry(
                 e, null, null, e.actor(), ActorSource.API,
                 "role", e.role(), "version", e.version(), "evaluated", e.evaluated()));
+        // The names of the changed settings, and neither the prompt nor a reason.
+        map(AgentVersionPublished.class, e -> entry(
+                e, null, null, e.actor(), ActorSource.API,
+                "role", e.role(), "version", e.version(), "base", e.base(),
+                "changedSettings", String.join(", ", e.changedSettings()), "waiting", e.waiting()));
+        map(AgentVersionApproved.class, e -> entry(
+                e, null, null, e.actor(), ActorSource.API, "role", e.role(), "version", e.version()));
+        map(AgentVersionDeclined.class, e -> entry(
+                e, null, null, e.actor(), ActorSource.API, "role", e.role(), "version", e.version()));
         map(AgentCanaryStarted.class, e -> entry(
                 e, null, null, e.actor(), ActorSource.API,
                 "canaryId", e.canaryId(), "role", e.role(), "version", e.version(), "evaluated", e.evaluated()));

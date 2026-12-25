@@ -9,9 +9,17 @@ import {
 import { useRef } from 'react';
 import { ApiProblem, get, getChange, getIfAny, post, sendAndRead } from './client';
 import type {
+  AgentCanary,
+  AgentDecision,
+  AgentInUse,
+  AgentRelease,
+  AgentRole,
+  AgentVersionDetails,
   Backlog,
   Budget,
+  CanaryComparison,
   DeliveryFigures,
+  Evaluation,
   FigureWork,
   Gate,
   Impact,
@@ -133,6 +141,51 @@ export const queries = {
   risk: (workItem: string) => optionalPart<Risk>(workItem, 'risk'),
   pullRequest: (workItem: string) => optionalPart<PullRequest>(workItem, 'pull-request'),
   review: (workItem: string) => optionalPart<Review>(workItem, 'review'),
+  agentVersions: queryOptions({
+    queryKey: ['agent-versions'],
+    queryFn: () => get<AgentInUse[]>('/agent-versions'),
+  }),
+  agentDecisions: queryOptions({
+    queryKey: ['agent-decisions'],
+    queryFn: () => get<AgentDecision[]>('/agent-decisions'),
+  }),
+  agentRole: (role: string) =>
+    queryOptions({
+      queryKey: ['agent', role],
+      queryFn: () => get<AgentRole>(agentOf(role)),
+    }),
+  /** Not polled: a published version never changes, and who decided about it is shown from the role. */
+  agentVersion: (role: string, version: string) =>
+    queryOptions({
+      queryKey: ['agent', role, 'versions', version],
+      queryFn: () => get<AgentVersionDetails>(`${agentOf(role)}/versions/${id(version)}`),
+      refetchInterval: false,
+      refetchOnWindowFocus: false,
+      staleTime: Infinity,
+    }),
+  agentReleases: (role: string) =>
+    queryOptions({
+      queryKey: ['agent', role, 'releases'],
+      queryFn: () => get<AgentRelease[]>(`${agentOf(role)}/releases`),
+    }),
+  agentCanaries: (role: string) =>
+    queryOptions({
+      queryKey: ['agent', role, 'canaries'],
+      queryFn: () => get<AgentCanary[]>(`${agentOf(role)}/canaries`),
+    }),
+  /** Not polled, as the figures of delivery: it rests on much work and hardly changes in seconds. */
+  canaryComparison: (role: string, canary: string) =>
+    queryOptions({
+      queryKey: ['agent', role, 'canaries', canary, 'comparison'],
+      queryFn: () => get<CanaryComparison>(`${agentOf(role)}/canaries/${id(canary)}/comparison`),
+      refetchInterval: false,
+      refetchOnWindowFocus: false,
+    }),
+  evaluations: (role: string) =>
+    queryOptions({
+      queryKey: ['agent', role, 'evaluations'],
+      queryFn: () => get<Evaluation[]>(`/evaluations?role=${id(role)}`),
+    }),
   openGates: queryOptions({
     queryKey: ['gates'],
     queryFn: () => get<OpenGate[]>('/gates'),
@@ -227,6 +280,10 @@ export const queries = {
       structuralSharing: false,
     }),
 };
+
+export function agentOf(role: string): string {
+  return `/agents/${id(role)}`;
+}
 
 export function iterationsOf(project: string): string {
   return `/projects/${id(project)}/iterations`;

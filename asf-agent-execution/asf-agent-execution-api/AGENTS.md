@@ -13,7 +13,7 @@ Contract of runs, one interface per kind of caller.
 - `RunAccess`: for the tool gateway (who is behind a token, and the content of its starting change set, fetched once with `startingChange`)
 - `ToolCallLedger` with `ToolCallRequest`, `ToolCallAnswer`, `ToolCallReport` (with `EgressRequestReport`s: the requests that left the sandbox while the tool ran): for the tool gateway (may a call run, and how did it end)
 - `ContextPackLedger` with `ContextPackReport`: for the tool gateway (which parts of which commit an attempt is given, or why none; never the content). Only the first report of an attempt counts
-- `AgentReleases`: for quality (the released version of a role, and whether a version is published)
+- `AgentReleases`: for quality (the released version of a role, and why no run may use a version)
 - `AgentCanaryStarted`, `AgentCanaryEnded` (outcome, exceeded limit and figures; no actor if it fell back): events for the journal, without repositories or reasons
 - `RunResult.Failed.question`: the agent answered that it is blocked, which is how it asks people; false from a worker that does not tell
 - `RunModels`: for governance (the model and effort of a run, which it answers the LLM gateway with)
@@ -22,7 +22,7 @@ Contract of runs, one interface per kind of caller.
 - `UsageLedger` with `ModelCallUsage`: for the LLM gateway (what a model call used and cost, and the kind and place of what it redacted, never the value); a report or event without the list of redactions reads as having none. A `ModelCallUsage` may also carry a `Content` (attempt, position of its first turn, JSON `body`, or `omitted` with the reason) for the transcript; a report without one reads as having none, and `ModelUsageRecorded` never holds it
 - `ReportType`: the type of the report that a claimed run must produce, with its schema; `ChangeReference`: names a change set (base commit, SHA-256, `threeWay`) without its content; `RunNotHeldException`: the token does not belong to the attempt that was named
 - `ClaimedRun`, `RunGrant`, `ToolRule`, `AgentTask`, `StageOutput`, `CodeChange`, `RunResult`, `RiskClaim`
-- Events: `RunStarted` (with role and agent version of the attempt), `RunCompleted`, `RunFailed`, `DefectsFound`, `ModelUsageRecorded` (with `contentSha256`, the hash of the recorded content, null when the call has none, so that it outlives the transcript), `TranscriptRead` (who read which run), `ToolInvoked`, `AgentVersionReleased` (without the reason), `TrialEnded` (in place of the three events of a run of a work item)
+- Events: `RunStarted` (with role and agent version of the attempt), `RunCompleted`, `RunFailed`, `DefectsFound`, `ModelUsageRecorded` (with `contentSha256`, the hash of the recorded content, null when the call has none, so that it outlives the transcript), `TranscriptRead` (who read which run), `ToolInvoked`, `AgentVersionReleased` (without the reason), `AgentVersionPublished` (with the names of the changed settings), `AgentVersionApproved`, `AgentVersionDeclined`, `TrialEnded` (in place of the three events of a run of a work item)
 - `FailureCause` (`AGENT`, `FACTORY`): whose failure a `RunResult.Failed` is; a worker of an older release sends none, which is `FACTORY`
 - `StageResults.agentReports` with `AgentReport`: the latest report of each stage taken apart, for change delivery
 

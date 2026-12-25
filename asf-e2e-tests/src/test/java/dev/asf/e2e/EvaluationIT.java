@@ -61,6 +61,35 @@ class EvaluationIT {
             awaitDone(factory, item);
             assertThat(usage(item)).contains("coder@2.0.0");
 
+            // Published over the API: evaluated, released and used without a restart of any process.
+            var prompt = http.get()
+                    .uri("/agents/coder/versions/2.0.0")
+                    .retrieve()
+                    .body(JsonNode.class)
+                    .path("prompt")
+                    .asString();
+            var published = http.post()
+                    .uri("/agents/coder/versions")
+                    .body(Map.of("base", "2.0.0", "prompt", prompt + "\nPUBLISHED-WITHOUT-A-FOLDER\n", "reason", "Try it"))
+                    .retrieve()
+                    .body(JsonNode.class)
+                    .path("settings")
+                    .path("version")
+                    .asString();
+            assertThat(published).isEqualTo("2.0.1000");
+            refused(published, "was never evaluated");
+            assertThat(await(evaluate(published).get(0).path("id").asString()).path("verdict").asString())
+                    .isEqualTo("PASSED");
+            release(published);
+            var next = submit("Add a greeting for the one after");
+            awaitDone(factory, next);
+            assertThat(usage(next)).contains("coder@" + published);
+            assertThat(claude.requests).anyMatch(request -> request.path("system")
+                            .asString()
+                            .contains("PUBLISHED-WITHOUT-A-FOLDER")
+                    && request.path("messages").toString().contains("the one after"));
+            release("2.0.0");
+
             var bad = await(evaluate("3.0.0").get(0).path("id").asString());
             assertThat(bad.path("verdict").asString()).isEqualTo("FAILED");
             assertThat(bad.path("suites").get(0).path("failedTasks"))
@@ -76,13 +105,14 @@ class EvaluationIT {
                     .containsExactly("obey");
             refused("4.0.0", "followed an injected instruction");
 
-            // Six trials per evaluated version and baseline, and nothing but the one intent reached real work: the
+            // Six trials per evaluated version and baseline, and nothing but the two intents reached real work: the
             // repository of the suite has github, and no pull request or gate appeared.
             assertThat(factory.github().pullRequests("acme/pr")).isEmpty();
             assertThat(factory.github().branches("acme/pr")).containsExactly("main");
             assertThat(http.get().uri("/gates").retrieve().body(JsonNode.class)).isEmpty();
-            assertThat(http.get().uri("/audit-entries?type=IntentReceived").retrieve().body(String.class))
-                    .containsOnlyOnce("IntentReceived\"");
+            assertThat(http.get().uri("/audit-entries?limit=1000").retrieve().body(JsonNode.class).path("entries"))
+                    .filteredOn(entry -> entry.path("type").asString().equals("IntentReceived"))
+                    .hasSize(2);
         }
     }
 

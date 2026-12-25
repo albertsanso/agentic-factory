@@ -22,11 +22,16 @@ public class JudgeCanariesCommandHandler extends DomainCommandHandler<JudgeCanar
     @Override
     public DomainCommandResponse handle(JudgeCanariesCommand command) {
         for (var canary : canaries.running()) {
-            // Stores nothing if a person or another sweep ended it meanwhile.
-            if (canary.judge(canaries.figures(canary.id()), clock.instant()) && canaries.end(canary)) {
-                LOG.warn(
-                        "The canary of {}@{} fell back, new work gets the released version: {} is above its limit, {}",
-                        canary.role(), canary.version(), canary.exceeded(), canary.figures());
+            var figures = canaries.figures(canary.id());
+            if (canary.judge(figures, clock.instant())) {
+                // Stores nothing if a person or another sweep ended it meanwhile.
+                if (canaries.end(canary)) {
+                    LOG.warn(
+                            "The canary of {}@{} fell back, new work gets the released version: {} is above its limit, {}",
+                            canary.role(), canary.version(), canary.exceeded(), canary.figures());
+                }
+            } else if (canary.readyAt() == null && canary.enough(figures)) {
+                canaries.ready(canary.id(), clock.instant());
             }
         }
         return DomainCommandResponse.successResponse(null);

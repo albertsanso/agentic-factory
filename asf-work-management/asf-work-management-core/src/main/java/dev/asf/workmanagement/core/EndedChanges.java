@@ -6,6 +6,7 @@ import dev.asf.changedelivery.api.PullRequestOutcome;
 import dev.asf.governance.api.GateRecords;
 import dev.asf.governance.api.WorkHistory;
 import dev.asf.governance.api.WorkHistory.EndedWork;
+import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.projectworkflow.api.Projects;
 import dev.asf.workmanagement.core.EndedChange.Ending;
 import dev.asf.workmanagement.core.EndedChange.PullRequest;
@@ -13,6 +14,8 @@ import dev.asf.workmanagement.core.IterationReport.Cost;
 import dev.asf.workmanagement.core.domain.port.WorkFigures;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -48,7 +51,16 @@ public class EndedChanges {
         // A work item ends once.
         var ended = history.ended(from, until).stream()
                 .collect(Collectors.toMap(EndedWork::workItemId, Function.identity(), (first, _) -> first));
-        var found = workItems.changes(ended.keySet(), visible);
+        return collect(ended, workItems.changes(ended.keySet(), visible));
+    }
+
+    /** Those of these work items that ended and asked for a change, whoever may see them. */
+    public List<EndedChange> of(List<EndedWork> ended) {
+        var byId = ended.stream().collect(Collectors.toMap(EndedWork::workItemId, Function.identity()));
+        return collect(byId, workItems.changes(byId.keySet(), Optional.empty()));
+    }
+
+    private List<EndedChange> collect(Map<WorkItemId, EndedWork> ended, List<ChangeWork> found) {
         var ids = found.stream().map(ChangeWork::id).toList();
         var returned = gates.returned(ids);
         var outcomes = delivery.outcomes(ids);

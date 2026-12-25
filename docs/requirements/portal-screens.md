@@ -18,7 +18,7 @@ A screen belongs to the change that delivers its content, if that change comes n
 | 05 Work item | `add-web-portal` | See the next table |
 | 06 Run trace | `trace-agent-runs` (new) | `record-audit-trail`, `add-run-budgets` |
 | 07 Approvals | `add-web-portal` | `add-risk-gates`; evidence from `add-review-agents` and `deliver-pull-requests` |
-| 08 Agents and evaluations | `add-agent-console` (new) | `add-agent-registry`, `evaluate-agents`, `release-agents-gradually` (canary), `meter-model-usage` |
+| 08 Agents and evaluations | `add-agent-console`, exists today in the portal and the API | `add-agent-registry`, `evaluate-agents`, `release-agents-gradually` (canary), `meter-model-usage` |
 | Release stage, sign-off and audit pack (02, 03, 05, 07) | `sign-off-releases` (new) | `deliver-pull-requests`, `record-audit-trail`, `plan-iterations` |
 
 The work item screen fills up as other changes arrive. Until then the portal leaves out parts whose change has not arrived, and says that data is missing where a work item could have it:
@@ -45,7 +45,7 @@ The dashboard exists today in the portal and the API (`GET /overview`, `GET /del
 | Work by stage, newest open work, what needs the user, active iterations | Exists today; ready items of iterations stay on the page of the iteration |
 | Escaped defects | `respond-to-incidents` |
 | Campaigns | `run-maintenance-campaigns` |
-| Canaries among the things to act on | `add-agent-console`; `release-agents-gradually` made them, for the API only |
+| Canaries and agent versions among the things to act on | Exists today, for operators (`GET /agent-decisions`), from `add-agent-console` |
 
 ## Contradictions
 
@@ -59,6 +59,8 @@ The specs follow the third column. Rows marked **open** are also open questions 
 | 03, 07 | Separation of duties is a setting per gate and off for the Standard template at tier 2; the existing spec always enforces it | Decided: always on for a change. The requester cannot decide, and each role needs another person. The one exception is the specification of their own intent, which only the requester decides |
 | 08, overview | The overview lets the registry promote a canary; the screen has a button | Decided: people promote (`evaluate-agents`), falling back is automatic (`release-agents-gradually`) |
 | 03, 08, overview | Workflows and agents are configuration that is reviewed like code; the screens publish with a button | Decided: the portal publishes directly. Agent versions still need an evaluation before they get work, or a recorded reason if their role has no suite |
+| 08 | Each agent has an autonomy, as text; no setting of an agent holds it, as gates follow from the workflow and the policy | Decided: the console shows whether the changes of the agent are kept or only its report |
+| 08 | The canary gets 10% of the work of tiers 0 and 1, and is compared with the version in use at the same time | Decided: it gets the work of chosen repositories (`release-agents-gradually`), and is compared with earlier work in the same ones |
 | 01, 05, 07 | WI-2391 has waited three hours for its merge approval while it is still being verified and a test run is in progress | A gate opens only when its stage is reached |
 | 04, 05, 07 | WI-2391 and WI-2394 are being worked on, although iteration 14 is not approved and REQ-124 is still in the backlog | Work starts when its iteration does, if the template requires iterations |
 | 07 | Gates are filtered by kind and some are signed; a gate approves a specification or a change, and nothing is signed | Decided: the list marks what is about a specification and has no filter, as only the requester sees those, and there is no mention of signatures until `sign-off-releases` |

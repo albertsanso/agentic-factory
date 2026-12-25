@@ -57,6 +57,9 @@ class RunJPA {
     @Column(name = "claimed_at")
     Instant claimedAt;
 
+    @Column(name = "ended_at")
+    Instant endedAt;
+
     /** The summary of a run that succeeded, or why it failed. */
     @Column(name = "result")
     String result;

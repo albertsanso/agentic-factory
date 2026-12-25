@@ -16,6 +16,18 @@ public interface WorkHistory {
     List<EndedWork> ended(Instant from, Instant until);
 
     /**
+     * How and when each of these work items ended, in one lookup. One that has not, or that did before the journal
+     * existed, is missing.
+     */
+    List<EndedWork> ended(Collection<WorkItemId> workItemIds);
+
+    /**
+     * How many rework rounds each of these work items had, whatever caused them, in one lookup. One without any, or from
+     * before the journal existed, is missing. A retry by a person does not start the count again.
+     */
+    Map<WorkItemId, Integer> reworkRounds(Collection<WorkItemId> workItemIds);
+
+    /**
      * When each of these work items was blocked the last time, in one lookup. One that never was, or that was before
      * the journal existed, is missing.
      */

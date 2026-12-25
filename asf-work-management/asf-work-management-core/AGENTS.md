@@ -38,7 +38,7 @@ Iterations:
 
 Reporting:
 
-- `DeliveryFigures` (pure): what each `DeliveryFigure` counts in a `Period`, its value, the comparison with the period before and the list behind it; `EndedChanges` collects the `EndedChange`s from the other contexts; `FindDeliveryFiguresQuery`, `FindFigureWorkQuery`
+- `DeliveryFigures` (pure): what each `DeliveryFigure` counts in a `Period`, its value, the comparison with the period before and the list behind it; `EndedChanges` collects the `EndedChange`s from the other contexts; `FindDeliveryFiguresQuery`, `FindFigureWorkQuery`. `FindWorkOutcomesQuery` (`WorkResult`): how given work items ended, reviews and open ones included, whoever may see them; `DeliveryFigures.judgement` says what was accepted
 - `StageCounts` (pure): open work by place, in the order of the stages; `ActiveIterations`; `FindOverviewQuery` (`Overview`)
 - `WorkFigures`: outbound port that reads many work items at once; `VisibleProjects`: the projects that a list or figure covers
 

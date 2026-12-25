@@ -1,0 +1,89 @@
+[
+  {
+    "id": "5b7d3c1e-2f4a-4c8b-9e1d-0a6b7c8d9e0f",
+    "version": "1.2.1000",
+    "repositories": [
+      "billing"
+    ],
+    "status": "RUNNING",
+    "limits": {
+      "minWorkItems": 10,
+      "maxBlocked": 40,
+      "maxFailedRuns": 30,
+      "limitUsd": 4
+    },
+    "figures": {
+      "workItems": 6,
+      "blockedWorkItems": 1,
+      "runs": 8,
+      "failedRuns": 1,
+      "averageCostUsd": 2.1
+    },
+    "startedBy": "ann",
+    "startedAt": "2026-12-21T08:00:00Z",
+    "reason": "Plans before it writes",
+    "evaluated": true,
+    "exceeded": null,
+    "endedBy": null,
+    "endedAt": null,
+    "endReason": null
+  },
+  {
+    "id": "6c8e4d2f-3a5b-4d9c-8f2e-1b7c8d9e0f1a",
+    "version": "1.1.0",
+    "repositories": [
+      "billing"
+    ],
+    "status": "FELL_BACK",
+    "limits": {
+      "minWorkItems": 10,
+      "maxBlocked": 40,
+      "maxFailedRuns": 30,
+      "limitUsd": 4
+    },
+    "figures": {
+      "workItems": 10,
+      "blockedWorkItems": 5,
+      "runs": 12,
+      "failedRuns": 3,
+      "averageCostUsd": 1.2
+    },
+    "startedBy": "ann",
+    "startedAt": "2026-12-10T08:00:00Z",
+    "reason": null,
+    "evaluated": true,
+    "exceeded": "BLOCKED_WORK_ITEMS",
+    "endedBy": null,
+    "endedAt": "2026-12-12T08:00:00Z",
+    "endReason": null
+  },
+  {
+    "id": "7d9f5e3a-4b6c-4e0d-9a3f-2c8d9e0f1a2b",
+    "version": "1.1.0",
+    "repositories": [
+      "billing"
+    ],
+    "status": "WITHDRAWN",
+    "limits": {
+      "minWorkItems": 10,
+      "maxBlocked": 40,
+      "maxFailedRuns": 30,
+      "limitUsd": 4
+    },
+    "figures": {
+      "workItems": 0,
+      "blockedWorkItems": 0,
+      "runs": 0,
+      "failedRuns": 0,
+      "averageCostUsd": null
+    },
+    "startedBy": "ann",
+    "startedAt": "2026-12-05T08:00:00Z",
+    "reason": "Plans before it writes",
+    "evaluated": true,
+    "exceeded": null,
+    "endedBy": "bob",
+    "endedAt": "2026-12-06T08:00:00Z",
+    "endReason": "The wrong repository"
+  }
+]

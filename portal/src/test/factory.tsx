@@ -66,6 +66,7 @@ export class FakeFactory {
     this.on('GET /projects', () => answer({ projects: [], setup: null }));
     this.on('GET /gates', () => answer(example('gates')));
     this.on('GET /scope-approvals', () => answer([]));
+    this.on('GET /agent-decisions', () => answer([]));
     vi.stubGlobal('fetch', (path: string, options: RequestInit) => this.fetch(path, options));
   }
 

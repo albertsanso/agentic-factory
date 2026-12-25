@@ -290,7 +290,7 @@ public class FinishRunCommandHandler extends DomainCommandHandler<FinishRunComma
     private Optional<Run> store(RunId runId, int attempt, RunOutcome outcome) {
         var ended = new AtomicReference<Run>();
         repository.update(runId, run -> {
-            var finished = run.finish(attempt, outcome);
+            var finished = run.finish(attempt, outcome, clock.instant());
             if (finished) {
                 ended.set(run);
             }

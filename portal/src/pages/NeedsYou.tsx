@@ -1,14 +1,16 @@
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { queries } from '../api/queries';
-import type { BlockedWork, OpenGate, Overview, ScopeApproval } from '../api/types';
+import type { AgentDecision, BlockedWork, OpenGate, Overview, ScopeApproval } from '../api/types';
 import { Card } from '../components/Card';
 import { Problem } from '../components/Problem';
 import { projectName } from '../components/project';
 import { firstLine } from '../components/text';
+import { describe } from '../components/Status';
 import ui from '../components/ui.module.css';
 import { Untrusted } from '../components/Untrusted';
 import { Elapsed } from '../components/values';
+import { decidesAgents, useSession } from '../shell/session';
 import styles from './Dashboard.module.css';
 
 interface Todo {
@@ -25,17 +27,20 @@ interface Todo {
 
 /**
  * What the reader can act on, the longest waiting first, in all their projects: a choice of projects hides none of it.
- * The first two answers are those behind the number in the navigation, so that the two cannot differ.
+ * What is about agents is asked for only where the role decides about it. The first two answers are those behind the number in the navigation, so that the two cannot differ.
  */
 export function NeedsYou({ overview }: { overview: UseQueryResult<Overview> }) {
   const gates = useQuery(queries.openGates);
   const scopes = useQuery(queries.scopeApprovals);
-  const sources = [gates, scopes, overview];
+  const operator = decidesAgents(useSession());
+  const agents = useQuery({ ...queries.agentDecisions, enabled: operator });
+  const sources = [gates, scopes, overview, ...(operator ? [agents] : [])];
   const blocked = overview.data?.blocked;
   const todos = [
     ...(gates.data ?? []).map(ofGate),
     ...(scopes.data ?? []).map(ofScope),
     ...(blocked?.items ?? []).map(ofBlocked),
+    ...(operator ? (agents.data ?? []).map(ofAgent) : []),
   ].sort((one, other) => Date.parse(one.since) - Date.parse(other.since));
   const loading = sources.some((source) => source.data === undefined && source.error === null);
   const failed = sources.filter((source) => source.data === undefined && source.error !== null);
@@ -117,5 +122,31 @@ function ofBlocked(work: BlockedWork): Todo {
     reason: work.reason,
     since: work.since,
     exact: work.exact,
+  };
+}
+
+function ofAgent(decision: AgentDecision): Todo {
+  const { kind, role, version, exceeded, additionalTools, publishedBy, workItems } = decision;
+  const known: Record<string, [doing: string, where: string]> = {
+    CANARY_READY: ['Release or withdraw a canary', `${String(workItems)} work items count`],
+    CANARY_FELL_BACK: [
+      'Look at a canary that fell back',
+      exceeded === null ? 'it ended by itself' : describe('exceeded', exceeded).words,
+    ],
+    VERSION_WAITS: [
+      'Approve or decline an agent version',
+      `published by ${publishedBy ?? 'somebody'}, with ${(additionalTools ?? []).join(', ') || 'other tools'}`,
+    ],
+  };
+  const [doing, where] = known[kind] ?? ['Decide about an agent version', kind];
+  return {
+    key: `${kind} ${role} ${version}`,
+    to: `/agents/${role}`,
+    doing,
+    about: `${role} ${version}`,
+    where,
+    reason: null,
+    since: decision.since,
+    exact: true,
   };
 }

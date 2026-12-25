@@ -5,15 +5,15 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.asf.agentexecution.core.CanaryRejection;
+import dev.asf.agentexecution.core.FakeEvaluations;
 import dev.asf.agentexecution.core.InMemoryCanaries;
 import dev.asf.agentexecution.core.InMemoryReleases;
+import dev.asf.agentexecution.core.InMemoryVersions;
 import dev.asf.agentexecution.core.ReleaseRule;
 import dev.asf.agentexecution.core.domain.model.AgentCanary;
 import dev.asf.agentexecution.core.domain.model.AgentRelease;
-import dev.asf.agentexecution.core.domain.model.AgentVersion;
 import dev.asf.agentexecution.core.domain.model.AgentVersionNumber;
 import dev.asf.agentexecution.core.domain.model.CanaryRules;
-import dev.asf.agentexecution.core.domain.port.AgentVersionRepository;
 import dev.asf.execution.api.SandboxApi;
 import dev.asf.execution.api.SandboxException;
 import dev.asf.quality.api.AgentEvaluations.Standing;
@@ -34,29 +34,11 @@ class StartCanaryCommandHandlerTest {
     private static final BigDecimal LIMIT = new BigDecimal("2.50");
     private static final CanaryRules RULES = new CanaryRules(10, 40, 30);
 
-    private final AgentVersionRepository versions = new AgentVersionRepository() {
-        @Override
-        public Optional<AgentVersion> find(String role, AgentVersionNumber number) {
-            return List.of("1.0.0", "1.1.0", "1.2.0").contains(number.toString())
-                    ? Optional.of(new AgentVersion(
-                            role, number, "claude", "high", "You work.", List.of(), 1, List.of(), "hash"))
-                    : Optional.empty();
-        }
-
-        @Override
-        public void add(List<AgentVersion> added) {
-            throw new AssertionError("A canary publishes nothing");
-        }
-
-        @Override
-        public List<AgentVersion> all() {
-            return List.of();
-        }
-    };
+    private final InMemoryVersions versions = InMemoryVersions.of("coder", "1.0.0", "1.1.0", "1.2.0");
 
     private final InMemoryReleases releases = new InMemoryReleases();
     private final InMemoryCanaries canaries = new InMemoryCanaries();
-    private Standing standing = new Standing(false, false, false, null);
+    private final FakeEvaluations evaluations = new FakeEvaluations();
     private boolean reachable = true;
 
     private final SandboxApi sandboxes = (SandboxApi) Proxy.newProxyInstance(
@@ -91,7 +73,7 @@ class StartCanaryCommandHandlerTest {
 
     @Test
     void startsAnEvaluatedVersionWithoutAReason() {
-        standing = new Standing(true, true, true, null);
+        evaluations.standing = new Standing(true, true, true, null);
 
         assertTrue(start("1.1.0", LIMIT, null, "demo").isSuccess());
         assertTrue(canaries.running("coder").orElseThrow().evaluated());
@@ -101,7 +83,7 @@ class StartCanaryCommandHandlerTest {
     void startsAVersionThatWasReleasedBefore() {
         releases.add(releases.latest("coder").orElseThrow()
                 .followedBy(new AgentVersionNumber(1, 1, 0), "ann", "why", false, Instant.EPOCH));
-        standing = new Standing(true, false, false, "never evaluated");
+        evaluations.standing = new Standing(true, false, false, "never evaluated");
 
         assertTrue(start("1.0.0", LIMIT, null, "demo").isSuccess());
     }
@@ -112,9 +94,9 @@ class StartCanaryCommandHandlerTest {
         assertRefused("There is no published version coder@9.9.9", start("9.9.9", LIMIT, "why", "demo"));
         assertRefused("'one' is not a version", start("one", LIMIT, "why", "demo"));
 
-        standing = new Standing(true, false, false, "coder@1.1.0 was not evaluated");
+        evaluations.standing = new Standing(true, false, false, "coder@1.1.0 was not evaluated");
         assertRefused("coder@1.1.0 was not evaluated", start("1.1.0", LIMIT, "I like it", "demo"));
-        standing = new Standing(true, true, false, "coder@1.1.0 failed against coder@1.0.0");
+        evaluations.standing = new Standing(true, true, false, "coder@1.1.0 failed against coder@1.0.0");
         assertRefused("failed against coder@1.0.0", start("1.1.0", LIMIT, "I like it", "demo"));
 
         assertEquals(List.of(), canaries.canaries);
@@ -196,7 +178,7 @@ class StartCanaryCommandHandlerTest {
             InMemoryCanaries stored, String version, BigDecimal limitUsd, String reason, String... repositories) {
         return new StartCanaryCommandHandler(
                         stored,
-                        new ReleaseRule(versions, releases, (_, _, _) -> standing),
+                        new ReleaseRule(versions, releases, evaluations),
                         sandboxes,
                         RULES,
                         Clock.fixed(Instant.EPOCH, ZoneOffset.UTC))

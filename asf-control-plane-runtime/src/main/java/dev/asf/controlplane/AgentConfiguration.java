@@ -1,7 +1,16 @@
 package dev.asf.controlplane;
 
 import dev.asf.agentexecution.core.AgentCatalogue;
+import dev.asf.agentexecution.core.AgentDefinitionCheck;
 import dev.asf.agentexecution.core.DeclaredAgent;
+import dev.asf.agentexecution.core.PublicationRule;
+import dev.asf.agentexecution.core.VersionDrafts;
+import dev.asf.agentexecution.core.domain.port.AgentVersionRepository;
+import dev.asf.agentexecution.core.domain.port.Operators;
+import dev.asf.agentexecution.core.domain.port.PublishedVersions;
+import dev.asf.agentexecution.core.domain.port.ReleasedVersions;
+import dev.asf.knowledge.api.ArtifactTypes;
+import dev.asf.projectworkflow.core.domain.model.Person;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
@@ -9,6 +18,7 @@ import java.util.Set;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Lazy;
 
 /**
  * The agent definitions of the files. With a wrong one the process does not start.
@@ -36,5 +46,25 @@ class AgentConfiguration {
     @Bean
     AgentCatalogue agentCatalogue(AgentDeclarations declarations, PricedModels priced) {
         return new AgentCatalogue(declarations.definitions(), priced.names());
+    }
+
+    /** The users file says who is one. */
+    @Bean
+    Operators operators(ApiUsers users) {
+        return user -> users.find(user).filter(Person::operator).isPresent();
+    }
+
+    /** For the versions that people publish without a folder: the same rules. */
+    @Bean
+    VersionDrafts versionDrafts(
+            PublishedVersions published,
+            AgentVersionRepository versions,
+            ReleasedVersions releases,
+            @Lazy ArtifactTypes artifactTypes,
+            PricedModels priced) {
+        return new VersionDrafts(
+                published,
+                new AgentDefinitionCheck(priced.names()),
+                new PublicationRule(versions, releases, artifactTypes));
     }
 }

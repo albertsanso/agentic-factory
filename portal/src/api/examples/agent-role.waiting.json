@@ -1,0 +1,250 @@
+{
+  "role": "reviewer",
+  "released": "1.1.0",
+  "canary": null,
+  "hasSuite": false,
+  "mayDecide": true,
+  "versions": [
+    {
+      "settings": {
+        "version": "1.0.0",
+        "model": "claude-opus-5-5",
+        "effort": "high",
+        "tools": [
+          "read_file",
+          "run_command"
+        ],
+        "calls": 500,
+        "contextTokens": 8000,
+        "rules": [],
+        "produces": "report@2.0.0",
+        "keepsChanges": false,
+        "base": null,
+        "publishedBy": null,
+        "publishedAt": "2026-12-01T08:00:00Z",
+        "publishReason": null,
+        "approval": "NOT_NEEDED",
+        "decidedBy": null,
+        "decidedAt": null,
+        "declineReason": null
+      },
+      "score": {
+        "passed": null,
+        "graded": null,
+        "at": null,
+        "missing": "NO_SUITE"
+      },
+      "additionalTools": [],
+      "actions": {
+        "evaluate": {
+          "possible": false,
+          "needsReason": false,
+          "refusal": "The role reviewer has no suite"
+        },
+        "canary": {
+          "possible": true,
+          "needsReason": true,
+          "refusal": null
+        },
+        "release": {
+          "possible": true,
+          "needsReason": true,
+          "refusal": null
+        },
+        "approve": null,
+        "decline": null
+      }
+    },
+    {
+      "settings": {
+        "version": "1.1.0",
+        "model": "claude-opus-5-5",
+        "effort": "high",
+        "tools": [
+          "read_file",
+          "run_command"
+        ],
+        "calls": 500,
+        "contextTokens": 8000,
+        "rules": [],
+        "produces": "report@2.0.0",
+        "keepsChanges": false,
+        "base": null,
+        "publishedBy": null,
+        "publishedAt": "2026-12-01T08:00:00Z",
+        "publishReason": null,
+        "approval": "NOT_NEEDED",
+        "decidedBy": null,
+        "decidedAt": null,
+        "declineReason": null
+      },
+      "score": {
+        "passed": null,
+        "graded": null,
+        "at": null,
+        "missing": "NO_SUITE"
+      },
+      "additionalTools": [],
+      "actions": {
+        "evaluate": {
+          "possible": false,
+          "needsReason": false,
+          "refusal": "The role reviewer has no suite"
+        },
+        "canary": {
+          "possible": false,
+          "needsReason": false,
+          "refusal": "reviewer@1.1.0 is the released version: all new work gets it"
+        },
+        "release": {
+          "possible": false,
+          "needsReason": false,
+          "refusal": "reviewer@1.1.0 is the released version: all new work gets it"
+        },
+        "approve": null,
+        "decline": null
+      }
+    },
+    {
+      "settings": {
+        "version": "1.1.1000",
+        "model": "claude-opus-5-5",
+        "effort": "high",
+        "tools": [
+          "read_file",
+          "run_command",
+          "write_file"
+        ],
+        "calls": 500,
+        "contextTokens": 8000,
+        "rules": [],
+        "produces": "report@2.0.0",
+        "keepsChanges": false,
+        "base": "1.1.0",
+        "publishedBy": "bob",
+        "publishedAt": "2026-12-22T09:00:00Z",
+        "publishReason": "It may fix typing errors",
+        "approval": "WAITING",
+        "decidedBy": null,
+        "decidedAt": null,
+        "declineReason": null
+      },
+      "score": {
+        "passed": null,
+        "graded": null,
+        "at": null,
+        "missing": "NO_SUITE"
+      },
+      "additionalTools": [
+        "write_file"
+      ],
+      "actions": {
+        "evaluate": {
+          "possible": false,
+          "needsReason": false,
+          "refusal": "reviewer@1.1.1000 has tools that are new to its role: it waits for the approval of a second operator"
+        },
+        "canary": {
+          "possible": false,
+          "needsReason": false,
+          "refusal": "reviewer@1.1.1000 has tools that are new to its role: it waits for the approval of a second operator"
+        },
+        "release": {
+          "possible": false,
+          "needsReason": false,
+          "refusal": "reviewer@1.1.1000 has tools that are new to its role: it waits for the approval of a second operator"
+        },
+        "approve": {
+          "possible": true,
+          "needsReason": false,
+          "refusal": null
+        },
+        "decline": {
+          "possible": true,
+          "needsReason": true,
+          "refusal": null
+        }
+      }
+    },
+    {
+      "settings": {
+        "version": "1.1.1001",
+        "model": "claude-opus-5-5",
+        "effort": "high",
+        "tools": [
+          "read_file",
+          "edit_file"
+        ],
+        "calls": 500,
+        "contextTokens": 8000,
+        "rules": [],
+        "produces": "report@2.0.0",
+        "keepsChanges": false,
+        "base": "1.1.0",
+        "publishedBy": "bob",
+        "publishedAt": "2026-12-23T09:00:00Z",
+        "publishReason": "Edits in place",
+        "approval": "DECLINED",
+        "decidedBy": "ann",
+        "decidedAt": "2026-12-23T10:00:00Z",
+        "declineReason": "A Reviewer changes nothing"
+      },
+      "score": {
+        "passed": null,
+        "graded": null,
+        "at": null,
+        "missing": "NO_SUITE"
+      },
+      "additionalTools": [
+        "edit_file"
+      ],
+      "actions": {
+        "evaluate": {
+          "possible": false,
+          "needsReason": false,
+          "refusal": "reviewer@1.1.1001 was declined by ann"
+        },
+        "canary": {
+          "possible": false,
+          "needsReason": false,
+          "refusal": "reviewer@1.1.1001 was declined by ann"
+        },
+        "release": {
+          "possible": false,
+          "needsReason": false,
+          "refusal": "reviewer@1.1.1001 was declined by ann"
+        },
+        "approve": {
+          "possible": false,
+          "needsReason": false,
+          "refusal": "reviewer@1.1.1001 was declined by ann already"
+        },
+        "decline": {
+          "possible": false,
+          "needsReason": false,
+          "refusal": "reviewer@1.1.1001 was declined by ann already"
+        }
+      }
+    }
+  ],
+  "choices": {
+    "models": [
+      "claude-opus-4-8",
+      "claude-opus-5",
+      "claude-opus-5-5"
+    ],
+    "efforts": [
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max"
+    ],
+    "tools": [
+      "edit_file",
+      "read_file",
+      "run_command",
+      "write_file"
+    ]
+  }
+}

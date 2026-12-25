@@ -1,23 +1,26 @@
 package dev.asf.agentexecution.core.application.publishagentversions;
 
 import dev.asf.agentexecution.core.AgentCatalogue;
+import dev.asf.agentexecution.core.DeclaredAgent;
 import dev.asf.agentexecution.core.InvalidAgentException;
+import dev.asf.agentexecution.core.PublicationRule;
 import dev.asf.agentexecution.core.domain.model.AgentRelease;
 import dev.asf.agentexecution.core.domain.model.AgentVersion;
-import dev.asf.agentexecution.core.domain.model.ChangePolicy;
+import dev.asf.agentexecution.core.domain.model.AgentVersionNumber;
 import dev.asf.agentexecution.core.domain.port.AgentVersionRepository;
 import dev.asf.agentexecution.core.domain.port.ReleasedVersions;
 import dev.asf.knowledge.api.ArtifactTypes;
 import java.time.Clock;
 import java.util.ArrayList;
-import java.util.Locale;
 import java.util.Set;
+import java.util.stream.Collectors;
 import org.albertsanso.commons.command.DomainCommandHandler;
 import org.albertsanso.commons.command.DomainCommandResponse;
 
 /**
  * Publishes the new versions of the folders, and releases the highest one of each role that has no released version.
- * A new version must agree with the released one of its role on whether changes are collected.
+ * A new version must agree with the released one of its role on whether changes are collected, and
+ * must not have a number of those that people publish without a folder.
  */
 public class PublishAgentVersionsCommandHandler extends DomainCommandHandler<PublishAgentVersionsCommand> {
 
@@ -25,7 +28,7 @@ public class PublishAgentVersionsCommandHandler extends DomainCommandHandler<Pub
 
     private final ReleasedVersions releases;
     private final Set<String> pricedModels;
-    private final ArtifactTypes artifactTypes;
+    private final PublicationRule rule;
     private final Clock clock;
 
     public PublishAgentVersionsCommandHandler(
@@ -38,7 +41,7 @@ public class PublishAgentVersionsCommandHandler extends DomainCommandHandler<Pub
         this.clock = clock;
         this.pricedModels = Set.copyOf(pricedModels);
         this.repository = repository;
-        this.artifactTypes = artifactTypes;
+        this.rule = new PublicationRule(repository, releases, artifactTypes);
     }
 
     @Override
@@ -49,18 +52,25 @@ public class PublishAgentVersionsCommandHandler extends DomainCommandHandler<Pub
         } catch (InvalidAgentException e) {
             return DomainCommandResponse.failResponse(e.getMessage());
         }
+        var folders = command.definitions().stream()
+                .collect(Collectors.toMap(
+                        agent -> agent.role() + "@" + agent.version(), DeclaredAgent::folder, (first, _) -> first));
         var unpublished = new ArrayList<AgentVersion>();
         for (var version : catalogue.versions()) {
-            var produces = version.produces();
-            if (artifactTypes.find(produces.type(), produces.version()).isEmpty()) {
-                return DomainCommandResponse.failResponse("%s produces %s, which is not a published artifact type"
-                        .formatted(version, produces));
+            var unknownType = rule.unknownType(version);
+            if (unknownType.isPresent()) {
+                return DomainCommandResponse.failResponse(unknownType.get());
             }
             var published = repository.find(version.role(), version.number());
             if (published.isEmpty()) {
-                var disagreement = disagreement(version);
-                if (disagreement != null) {
-                    return DomainCommandResponse.failResponse(disagreement);
+                if (version.number().ofPortal()) {
+                    return DomainCommandResponse.failResponse(
+                            "%s: the last number is %d or more, which is for versions that people publish without a folder"
+                                    .formatted(folders.get(version.toString()), AgentVersionNumber.FIRST_OF_PORTAL));
+                }
+                var disagreement = rule.disagreement(version);
+                if (disagreement.isPresent()) {
+                    return DomainCommandResponse.failResponse(disagreement.get());
                 }
                 unpublished.add(version);
             } else if (!published.get().contentHash().equals(version.contentHash())) {
@@ -76,25 +86,5 @@ public class PublishAgentVersionsCommandHandler extends DomainCommandHandler<Pub
             }
         }
         return DomainCommandResponse.successResponse(unpublished.size());
-    }
-
-    /** Which roles keep their changes is a property of the role, whatever version is released. */
-    private String disagreement(AgentVersion version) {
-        var released = releases.latest(version.role())
-                .flatMap(release -> repository.find(version.role(), release.version()));
-        if (released.isEmpty() || released.get().changes() == version.changes()) {
-            return null;
-        }
-        return "%s: changes is %s, but %s in the released version %s of the role %s"
-                .formatted(
-                        version,
-                        setting(version.changes()),
-                        setting(released.get().changes()),
-                        released.get().number(),
-                        version.role());
-    }
-
-    private static String setting(ChangePolicy changes) {
-        return changes.name().toLowerCase(Locale.ROOT);
     }
 }

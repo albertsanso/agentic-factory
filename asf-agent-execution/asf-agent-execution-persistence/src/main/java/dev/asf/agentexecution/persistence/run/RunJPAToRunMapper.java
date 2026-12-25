@@ -39,7 +39,8 @@ class RunJPAToRunMapper implements Function<RunJPA, Run> {
                         result(jpa),
                         jpa.requestedAt,
                         jpa.claimedAt,
-                        purpose(jpa));
+                        purpose(jpa),
+                        jpa.endedAt);
     }
 
     private static RunPurpose purpose(RunJPA jpa) {

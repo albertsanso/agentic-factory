@@ -1,0 +1,62 @@
+{
+  "canaryId": "5b7d3c1e-2f4a-4c8b-9e1d-0a6b7c8d9e0f",
+  "role": "coder",
+  "minWorkItems": 10,
+  "tooFew": true,
+  "canary": {
+    "version": "1.2.1000",
+    "from": "2026-12-21T08:00:00Z",
+    "until": "2026-12-25T08:00:00Z",
+    "missing": null,
+    "workItems": 3,
+    "open": 3,
+    "cancelled": 0,
+    "accepted": {
+      "count": 2,
+      "accepted": 1,
+      "unknown": 0,
+      "share": 0.5
+    },
+    "reworkRounds": 0.33,
+    "cost": {
+      "averageUsd": 2.1,
+      "complete": false
+    },
+    "runTime": {
+      "averageSeconds": 1260,
+      "workItems": 3,
+      "untimedRuns": 0
+    }
+  },
+  "baseline": {
+    "version": "1.2.0",
+    "from": "2026-09-22T08:00:00Z",
+    "until": "2026-12-21T08:00:00Z",
+    "missing": null,
+    "workItems": 41,
+    "open": 0,
+    "cancelled": 2,
+    "accepted": {
+      "count": 38,
+      "accepted": 25,
+      "unknown": 2,
+      "share": 0.6579
+    },
+    "reworkRounds": 0.61,
+    "cost": {
+      "averageUsd": 1.84,
+      "complete": true
+    },
+    "runTime": {
+      "averageSeconds": 1080,
+      "workItems": 30,
+      "untimedRuns": 14
+    }
+  },
+  "difference": {
+    "acceptedShare": -0.1579,
+    "reworkRounds": -0.28,
+    "costUsd": null,
+    "runSeconds": 180
+  }
+}

@@ -9,6 +9,7 @@ public final class JournalTypes {
     public static final String DONE = "WorkItemDone";
     public static final String CANCELLED = "WorkItemCancelled";
     public static final String BLOCKED = "WorkItemBlocked";
+    public static final String REWORK_ROUND = "ReworkRoundStarted";
 
     private JournalTypes() {}
 }

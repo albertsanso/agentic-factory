@@ -75,6 +75,25 @@ public record DeliveryFigures(LeadTime leadTime, Acceptance acceptance, MergedCo
      */
     public record Contribution(EndedChange change, Boolean accepted, List<Reason> reasons) {}
 
+    /** What people thought of the change of one work item. */
+    public enum Judgement {
+        ACCEPTED,
+        CHANGED,
+        /** Merged, and nothing speaks against it but that something is not known. */
+        UNKNOWN,
+        /** People neither merged nor closed a pull request of it. */
+        NOT_DECIDED
+    }
+
+    /** As {@link #acceptance} counts it. */
+    public static Judgement judgement(EndedChange change) {
+        if (!decided(change)) {
+            return Judgement.NOT_DECIDED;
+        }
+        var accepted = accepted(change);
+        return accepted == null ? Judgement.UNKNOWN : accepted ? Judgement.ACCEPTED : Judgement.CHANGED;
+    }
+
     private static final int SHARE_DIGITS = 4;
     private static final int COST_DIGITS = 6;
 

@@ -1,0 +1,36 @@
+{
+  "role": "coder",
+  "settings": {
+    "version": "1.2.0",
+    "model": "claude-opus-5-5",
+    "effort": "high",
+    "tools": [
+      "read_file",
+      "write_file",
+      "edit_file",
+      "run_command"
+    ],
+    "calls": 500,
+    "contextTokens": 8000,
+    "rules": [
+      {
+        "tool": "run_command",
+        "argument": "command",
+        "deny": [
+          "git push*"
+        ]
+      }
+    ],
+    "produces": "report@1.0.0",
+    "keepsChanges": true,
+    "base": null,
+    "publishedBy": null,
+    "publishedAt": "2026-12-01T08:00:00Z",
+    "publishReason": null,
+    "approval": "NOT_NEEDED",
+    "decidedBy": null,
+    "decidedAt": null,
+    "declineReason": null
+  },
+  "prompt": "You are the Coder agent.\n\nRead the task.\nChange as little as you can.\nRun the tests.\n"
+}

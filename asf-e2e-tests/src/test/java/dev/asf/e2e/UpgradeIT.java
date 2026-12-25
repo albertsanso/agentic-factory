@@ -632,6 +632,68 @@ class UpgradeIT {
                 .containsExactlyInAnyOrderElementsOf(finished);
     }
 
+    @Test
+    @Order(13)
+    void versionsAndCanariesOfThePreviousReleaseAreShownWithoutTheTimesThatItDidNotRecord() throws Exception {
+        assertThat(api.get().uri("/agents").retrieve().body(JsonNode.class))
+                .filteredOn(role -> role.path("role").asString().equals("tester"))
+                .singleElement()
+                .satisfies(role -> assertThat(role.path("released").asString()).isEqualTo("1.2.0"));
+        // The Tester has no suite, so a reason is enough. All work so far was done by the released version.
+        var canary = post("/agents/tester/canaries", Map.of(
+                        "version", "1.1.0", "repositories", List.of("demo"), "limitUsd", 100, "reason", "Try it"))
+                .path("id")
+                .asString();
+        var tried = submit("Tried by a canary before the upgrade");
+        awaitDone(tried, Duration.ofMinutes(8));
+        assertThat(agentVersions(tried)).contains("tester@1.1.0");
+
+        // The database as the previous release leaves it.
+        compose("stop", "control-plane");
+        sql("alter table agent_execution.agent_version drop column base_version, drop column published_by, "
+                + "drop column publish_reason, drop column approval, drop column decided_by, drop column decided_at, "
+                + "drop column decline_reason");
+        sql("alter table agent_execution.run drop column ended_at");
+        sql("alter table agent_execution.agent_canary drop column ready_at");
+        sql("drop index agent_execution.agent_pin_by_version");
+        sql("delete from agent_execution.flyway_schema_history where version in ('23', '24')");
+        compose("start", "control-plane");
+        await().atMost(Duration.ofMinutes(3)).pollInterval(Duration.ofSeconds(2)).until(() -> ready("control-plane"));
+
+        // Every version counts as from a folder: nobody is named, and nothing waits for a second person.
+        var tester = api.get().uri("/agents/tester").retrieve().body(JsonNode.class);
+        assertThat(tester.path("released").asString()).isEqualTo("1.2.0");
+        assertThat(tester.path("canary").asString()).isEqualTo("1.1.0");
+        assertThat(tester.path("versions")).hasSizeGreaterThan(2).allSatisfy(version -> {
+            var settings = version.path("settings");
+            assertThat(settings.path("base").isNull()).isTrue();
+            assertThat(settings.path("publishedBy").isNull()).isTrue();
+            assertThat(settings.path("approval").asString()).isEqualTo("NOT_NEEDED");
+        });
+        assertThat(api.get().uri("/agent-decisions").retrieve().body(JsonNode.class)).isEmpty();
+
+        // The canary is compared, and what has no run time is left out and counted.
+        var comparison = api.get().uri("/agents/tester/canaries/{id}/comparison", canary).retrieve().body(JsonNode.class);
+        assertThat(comparison.path("tooFew").asBoolean()).isTrue();
+        for (var side : List.of(comparison.path("canary"), comparison.path("baseline"))) {
+            assertThat(side.path("workItems").asInt()).isPositive();
+            assertThat(side.path("cost").path("averageUsd").isNull()).isFalse();
+            assertThat(side.path("runTime").path("averageSeconds").isNull()).isTrue();
+            assertThat(side.path("runTime").path("untimedRuns").asInt()).isPositive();
+        }
+        assertThat(comparison.path("baseline").path("version").asString()).isEqualTo("1.2.0");
+        assertThat(comparison.path("difference").path("runSeconds").isNull()).isTrue();
+
+        // From now on they are recorded.
+        var later = submit("Tried by the canary after the upgrade");
+        awaitDone(later, Duration.ofMinutes(8));
+        var after = api.get().uri("/agents/tester/canaries/{id}/comparison", canary).retrieve().body(JsonNode.class);
+        assertThat(after.path("canary").path("runTime").path("workItems").asInt()).isEqualTo(1);
+        assertThat(after.path("canary").path("runTime").path("averageSeconds").isNull()).isFalse();
+        api.post().uri("/agents/tester/canaries/{id}/withdraw", canary).body(Map.of("reason", "Seen enough")).retrieve()
+                .toBodilessEntity();
+    }
+
     private static void sql(String statement) throws Exception {
         run(ROOT, Map.of(), cli, "exec", container("postgres"), "psql", "-U", "asf", "-d", "asf", "-v", "ON_ERROR_STOP=1",
                 "-c", statement);

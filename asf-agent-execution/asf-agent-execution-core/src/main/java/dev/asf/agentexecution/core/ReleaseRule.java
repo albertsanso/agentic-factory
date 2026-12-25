@@ -2,22 +2,22 @@ package dev.asf.agentexecution.core;
 
 import dev.asf.agentexecution.core.domain.model.AgentRelease;
 import dev.asf.agentexecution.core.domain.model.AgentVersionNumber;
-import dev.asf.agentexecution.core.domain.port.AgentVersionRepository;
+import dev.asf.agentexecution.core.domain.port.PublishedVersions;
 import dev.asf.agentexecution.core.domain.port.ReleasedVersions;
 import dev.asf.quality.api.AgentEvaluations;
 
 /**
  * Which version may get new work, all of it or that of a canary. One that was released before may. Any other must have
  * passed its evaluation against the version in use if its role has a suite; a role without one needs a reason, and the
- * version counts as not evaluated.
+ * version counts as not evaluated. One that waits for a second person, or was declined, may not.
  */
 public class ReleaseRule {
 
-    private final AgentVersionRepository versions;
+    private final PublishedVersions versions;
     private final ReleasedVersions releases;
     private final AgentEvaluations evaluations;
 
-    public ReleaseRule(AgentVersionRepository versions, ReleasedVersions releases, AgentEvaluations evaluations) {
+    public ReleaseRule(PublishedVersions versions, ReleasedVersions releases, AgentEvaluations evaluations) {
         this.versions = versions;
         this.releases = releases;
         this.evaluations = evaluations;
@@ -28,7 +28,11 @@ public class ReleaseRule {
         /** {@code inUse} is the release that holds now, and {@code evaluated} whether the version had passed. */
         record Allowed(AgentVersionNumber version, AgentRelease inUse, boolean evaluated) implements Answer {}
 
+        /** It may not, whatever the person states. */
         record Refused(String reason) implements Answer {}
+
+        /** It may once the person states a reason. */
+        record ReasonNeeded(String reason) implements Answer {}
     }
 
     /** {@code reason} is what the person who asks stated, or null. */
@@ -40,8 +44,13 @@ public class ReleaseRule {
             return new Answer.Refused(e.getMessage());
         }
         var latest = releases.latest(role);
-        if (latest.isEmpty() || versions.find(role, number).isEmpty()) {
+        var published = versions.find(role, number);
+        if (latest.isEmpty() || published.isEmpty()) {
             return new Answer.Refused("There is no published version %s@%s".formatted(role, number));
+        }
+        var unusable = published.get().whyNotUsable();
+        if (unusable.isPresent()) {
+            return new Answer.Refused(unusable.get());
         }
         var inUse = latest.get();
         var earlier = releases.history(role).stream()
@@ -58,7 +67,7 @@ public class ReleaseRule {
                     : new Answer.Refused(standing.reason());
         }
         return reason == null
-                ? new Answer.Refused("%s@%s was never released and its role has no suite: a reason is needed"
+                ? new Answer.ReasonNeeded("%s@%s was never released and its role has no suite: a reason is needed"
                         .formatted(role, number))
                 : new Answer.Allowed(number, inUse, false);
     }
