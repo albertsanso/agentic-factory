@@ -10,6 +10,7 @@ Types that several contexts need in their contracts.
 - `PatchReader` and `ChangedFile`: the one strict reader of collected patches, with the added and removed lines and their numbers (`sameResult`: whether two patches leave a file the same, binary ones too), for governance and quality
 - `PathPattern`: a pattern for repository paths, for the risk rules of governance and the test rules of quality
 - `WorkflowRef`: one version of a workflow, written as `simple@1.0.0`
+- `CanonicalJson`: JSON with sorted keys, so that equal values have equal digests; `ToolDigest`: what identifies the definition of an external tool, computed alike by the tool gateway and the control plane
 - `RiskTier`: from 0 to 3, for governance, workflow definitions and agent execution
 - `Severity` (of a finding), `QualityCheck` (`secrets`, `code`, `dependencies`, `tests`, `test-only`, `coverage-gain`): for workflow definitions and quality
 
@@ -21,7 +22,7 @@ Types that several contexts need in their contracts.
 ## Dependencies
 
 - Uses: nothing in this project
-- Used by: `asf-agent-execution-api`, `asf-agent-execution-core`, `asf-execution-api`, `asf-execution-core`, `asf-llm-gateway-api`, `asf-llm-gateway-core`, `asf-platform-messaging`, `asf-project-workflow-api`, `asf-project-workflow-core`, `asf-work-management-api`, `asf-work-management-core`
+- Used by: `asf-agent-execution-api`, `asf-agent-execution-core`, `asf-execution-api`, `asf-execution-core`, `asf-llm-gateway-api`, `asf-llm-gateway-core`, `asf-platform-messaging`, `asf-project-workflow-api`, `asf-project-workflow-core`, `asf-tool-gateway-api`, `asf-tool-gateway-core`, `asf-work-management-api`, `asf-work-management-core`
 
 ## Tests
 

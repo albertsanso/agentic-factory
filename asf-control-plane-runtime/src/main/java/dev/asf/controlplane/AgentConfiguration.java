@@ -11,6 +11,7 @@ import dev.asf.agentexecution.core.domain.port.PublishedVersions;
 import dev.asf.agentexecution.core.domain.port.ReleasedVersions;
 import dev.asf.knowledge.api.ArtifactTypes;
 import dev.asf.projectworkflow.core.domain.model.Person;
+import dev.asf.toolgateway.api.ToolServers;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
@@ -44,8 +45,8 @@ class AgentConfiguration {
     }
 
     @Bean
-    AgentCatalogue agentCatalogue(AgentDeclarations declarations, PricedModels priced) {
-        return new AgentCatalogue(declarations.definitions(), priced.names());
+    AgentCatalogue agentCatalogue(AgentDeclarations declarations, PricedModels priced, ToolServers toolServers) {
+        return new AgentCatalogue(declarations.definitions(), priced.names(), toolServers.toolNames());
     }
 
     /** The users file says who is one. */
@@ -61,10 +62,11 @@ class AgentConfiguration {
             AgentVersionRepository versions,
             ReleasedVersions releases,
             @Lazy ArtifactTypes artifactTypes,
-            PricedModels priced) {
+            PricedModels priced,
+            ToolServers toolServers) {
         return new VersionDrafts(
                 published,
-                new AgentDefinitionCheck(priced.names()),
+                new AgentDefinitionCheck(priced.names(), toolServers.toolNames()),
                 new PublicationRule(versions, releases, artifactTypes));
     }
 }

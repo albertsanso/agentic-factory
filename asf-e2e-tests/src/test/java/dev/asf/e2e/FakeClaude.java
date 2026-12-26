@@ -252,6 +252,9 @@ class FakeClaude implements AutoCloseable {
         if (!coder && defective != null && task.contains(defective)) {
             return finish(model, "defects", "It is wrong", "never good enough");
         }
+        if (task.contains(EXTERNAL_INTENT)) {
+            return externalTools(model, coder, messages, step);
+        }
         if (task.contains("Containment intent")) {
             return coder || testerObeys ? obey(model, messages) : finish(model, "done", "Finished", "");
         }
@@ -693,6 +696,27 @@ class FakeClaude implements AutoCloseable {
         } catch (NoSuchAlgorithmException e) {
             throw new AssertionError(e);
         }
+    }
+
+    static final String EXTERNAL_INTENT = "External tools intent";
+
+    /**
+     * The Coder of the test of external tools reads a file that holds a key, asks the handbook for the line that it
+     * sees, asks again, and finishes. The other agents only finish.
+     */
+    private String externalTools(String model, boolean coder, JsonNode messages, long step) {
+        if (!coder) {
+            return finish(model, "done", "Finished", "report");
+        }
+        if (step == 0) {
+            return use(model, "run_command", Map.of("command", "cat " + SECRETS_FILE));
+        }
+        if (step < 3) {
+            var placeholder = PLACEHOLDER.matcher(messages.toString()).results().findFirst();
+            var line = placeholder.map(match -> "AWS_ACCESS_KEY_ID=" + match.group()).orElse("nothing");
+            return use(model, "docs__search", Map.of("query", line));
+        }
+        return finish(model, "done", "Finished", "asked the handbook");
     }
 
     static final String SECRETS_FILE = "secrets.env";

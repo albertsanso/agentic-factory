@@ -63,6 +63,7 @@ services:
       ASF_MODEL_PRICES_FILE: /etc/asf/model-prices.yaml
       ASF_REPOSITORIES_FILE: /etc/asf/repositories.yaml
       ASF_PUBLIC_URL: ${ASF_PUBLIC_URL:-}
+      ASF_TOOL_SERVERS_FILE: /etc/asf/tool-servers.yaml
       # The image brings the web portal (ASF_PORTAL_DIR); how long somebody stays signed in there.
       ASF_PORTAL_SESSION: ${ASF_PORTAL_SESSION:-12h}
       # The same for execution, below.
@@ -78,6 +79,7 @@ services:
       - ../config/quality.yaml:/etc/asf/quality.yaml:ro
       - ../config/model-prices.yaml:/etc/asf/model-prices.yaml:ro
       - ${ASF_HOST_REPOSITORIES_FILE:-../config/repositories.yaml}:/etc/asf/repositories.yaml:ro
+      - ${ASF_HOST_TOOL_SERVERS_FILE:-../config/tool-servers.yaml}:/etc/asf/tool-servers.yaml:ro
     ports:
       # The only port that is published, on this machine only. To offer it to others, see README.md.
       - "${ASF_API_BIND:-127.0.0.1}:${ASF_API_PORT:-8080}:8080"
@@ -152,8 +154,13 @@ services:
       ASF_CONTROL_PLANE_URL: http://control-plane:8080
       ASF_EXECUTION_URL: http://execution:8083
       ASF_SERVICE_KEY_FILE: /run/asf/tool-gateway.key
+      # External MCP servers, and the credential of each, which only this process has. To reach them it needs a way
+      # out: add compose.tool-servers.yaml with ASF_COMPOSE_FILES (see README.md).
+      ASF_TOOL_SERVERS_FILE: /etc/asf/tool-servers.yaml
+      ASF_TOOL_CREDENTIALS_DIR: /run/asf/tool-credentials
     volumes:
       - ./run/secrets/tool-gateway:/run/asf:ro
+      - ${ASF_HOST_TOOL_SERVERS_FILE:-../config/tool-servers.yaml}:/etc/asf/tool-servers.yaml:ro
     networks: [agents, sandboxes]
     healthcheck:
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9082 && printf 'GET /actuator/health/readiness HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q ' 200 ' <&3"]

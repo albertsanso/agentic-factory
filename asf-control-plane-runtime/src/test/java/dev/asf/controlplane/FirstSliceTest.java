@@ -13,6 +13,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
+import dev.asf.agentexecution.api.ExternalToolDefinition;
+import dev.asf.agentexecution.api.ExternalToolGrant;
+import dev.asf.agentexecution.api.ToolServerObservation;
+import dev.asf.agentexecution.client.HttpExternalToolRegistry;
+import dev.asf.agentexecution.core.application.approveexternaltool.ApproveExternalToolCommand;
+import dev.asf.agentexecution.core.application.observetoolserver.ObserveToolServerCommand;
+import dev.asf.agentexecution.core.domain.model.ToolDefinitionContent;
+import dev.asf.agentexecution.core.domain.port.ExternalTools;
 import dev.asf.agentexecution.api.FailureCause;
 import dev.asf.agentexecution.api.AgentTask;
 import dev.asf.agentexecution.api.ClaimedRun;
@@ -312,6 +320,21 @@ class FirstSliceTest {
 
     @DynamicPropertySource
     static void identitySettings(DynamicPropertyRegistry registry) {
+        registry.add("asf.tool-servers-file", () -> {
+            identities();
+            try {
+                return Files.writeString(directory.resolve("tool-servers.yaml"), """
+                        asf:
+                          tool-servers:
+                            docs:
+                              url: https://docs.test/mcp
+                              repositories: [pr]
+                              tools: [search, get_page]
+                        """).toString();
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        });
         registry.add("asf.service-key-file", () -> identities().keyFile(ServiceName.CONTROL_PLANE).toString());
         registry.add("asf.service-public-keys-dir", () -> identities().publicKeys().toString());
         registry.add("asf.users-file", () -> identities().users().toString());
@@ -758,6 +781,9 @@ class FirstSliceTest {
     @Autowired
     ArtifactStore artifactStore;
 
+    @Autowired
+    ExternalTools externalTools;
+
     private RestClient http;
     private RunQueue runs;
     private RunAccess access;
@@ -941,6 +967,12 @@ class FirstSliceTest {
                 Map.entry("GET /agents/{role}/canaries", transcripts),
                 Map.entry("POST /agents/{role}/canaries", operators),
                 Map.entry("POST /agents/{role}/canaries/{id}/withdraw", operators),
+                Map.entry("GET /external-tools", readers),
+                // Of these, only those with the approver role security, and for a withdrawal also operators.
+                Map.entry("POST /external-tools/{name}/approvals", users),
+                Map.entry("POST /external-tools/{name}/withdrawals", users),
+                Map.entry("PUT /tool-servers/{server}/observation", tools),
+                Map.entry("GET /external-tool-definitions/{digest}", tools),
                 Map.entry("GET /events/failed", operators),
                 Map.entry("POST /events/{eventId}/replay", operators));
     }
@@ -987,6 +1019,111 @@ class FirstSliceTest {
                 assertThat(status(client, operation)).as(caller + " " + operation).isEqualTo(403);
             }
         }));
+    }
+
+    /** As the client of the release before external tools read a grant. */
+    private record PreviousGrant(
+            RunId runId, int attempt, String agentRole, String repository, boolean workspaceOpened, List<String> tools,
+            int callLimit, Integer contextTokens) {}
+
+    @Test
+    void aGrantWithExternalToolsIsReadByTheClientOfThePreviousRelease() {
+        var runId = new RunId(UUID.randomUUID());
+        var grant = new RunGrant(
+                runId, 1, "coder", "demo", null, false, List.of("docs__search"), 5, List.of(), 0, null,
+                List.of(new ExternalToolGrant("docs__search", null, "It waits for approval")));
+
+        var previous = json.readValue(json.writeValueAsString(grant), PreviousGrant.class);
+
+        assertThat(previous.runId()).isEqualTo(runId);
+        assertThat(previous.tools()).containsExactly("docs__search");
+    }
+
+    @Test
+    void externalToolsAreApprovedBySecurityAndWithdrawnByOperatorsToo() throws Exception {
+        var registry = new HttpExternalToolRegistry(as(ServiceName.TOOL_GATEWAY));
+        var name = "docs__search";
+        var observation = ToolServerObservation.of("docs", List.of(new ExternalToolDefinition(
+                "search", "Searches the handbook", Map.of("type", "object", "properties", Map.of()), true)));
+        registry.observe(observation);
+        assertThatThrownBy(() -> registry.observe(ToolServerObservation.of("docs", List.of(
+                        new ExternalToolDefinition("delete", "Deletes", Map.of("type", "object"), false)))))
+                .isInstanceOf(HttpClientErrorException.BadRequest.class);
+
+        var listed = json.readTree(reply(asUser(auditorToken).get().uri("/external-tools")).body());
+        var tool = listed.path("servers").get(0).path("tools").valueStream()
+                .filter(one -> one.path("name").asString().equals(name))
+                .findFirst()
+                .orElseThrow();
+        var digest = tool.path("present").path("definition").path("digest").asString();
+        assertThat(registry.definition(digest).orElseThrow().description()).isEqualTo("Searches the handbook");
+        assertThat(registry.definition("0".repeat(64))).isEmpty();
+
+        var approval = "{\"digest\": \"%s\", \"readOnly\": true, \"reason\": \"Read it through\"}".formatted(digest);
+        var approvals = "/external-tools/" + name + "/approvals";
+        // ops is an operator without the role security, guard one with it, lead a requester with it.
+        assertThat(reply(json(asUser(opsToken).post().uri(approvals), approval)).status()).isEqualTo(403);
+        assertThat(reply(json(asUser(requesterToken).post().uri(approvals), approval)).status()).isEqualTo(403);
+        assertThat(reply(json(asUser(securityToken).post().uri(approvals), approval)).status()).isEqualTo(204);
+        assertThat(reply(json(asUser(leadToken).post().uri(approvals), approval)).status()).isEqualTo(204);
+        var withdrawals = "/external-tools/" + name + "/withdrawals";
+        var withdrawal = "{\"reason\": \"It says too much\"}";
+        assertThat(reply(json(asUser(requesterToken).post().uri(withdrawals), withdrawal)).status()).isEqualTo(403);
+        assertThat(reply(json(asUser(opsToken).post().uri(withdrawals), withdrawal)).status()).isEqualTo(204);
+
+        await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> assertThat(externalToolEntries(name))
+                .anySatisfy(entry -> assertThat(entry).startsWith("ExternalToolApproved").contains(digest))
+                .anySatisfy(entry -> assertThat(entry).startsWith("ExternalToolWithdrawn").contains(digest))
+                .noneMatch(entry -> entry.contains("handbook") || entry.contains("too much")
+                        || entry.contains("Read it through")));
+    }
+
+    @Test
+    void twoObservationsAtOnceStoreOneToolAndRecordOneChange() throws Exception {
+        var first = observed("Reads a page");
+        atOnce(() -> commands.push(first));
+        assertThat(externalTools.find("docs", "get_page")).isPresent();
+        var digest = externalTools.find("docs", "get_page").orElseThrow().seenDigest();
+        assertThat(commands.push(new ApproveExternalToolCommand(
+                        "docs__get_page", digest, true, "Read", Identities.nameOf(securityToken)))
+                .isSuccess())
+                .isTrue();
+
+        var changed = observed("Reads a page and more");
+        atOnce(() -> commands.push(changed));
+
+        await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> assertThat(externalToolEntries("docs__get_page"))
+                .filteredOn(entry -> entry.startsWith("ExternalToolWithheld"))
+                .hasSize(1));
+        var stored = externalTools.definition(digest).orElseThrow();
+        assertThatThrownBy(() -> externalTools.addDefinition(new ToolDefinitionContent(
+                        digest, stored.name(), "Other", stored.inputSchema(), stored.readOnlyHint())))
+                .hasMessageContaining("other content");
+    }
+
+    private static ObserveToolServerCommand observed(String description) {
+        return new ObserveToolServerCommand(
+                "docs",
+                List.of(new ObserveToolServerCommand.SeenTool(
+                        "get_page", description, Map.of("type", "object"), true)),
+                null);
+    }
+
+    private static void atOnce(Callable<?> action) throws Exception {
+        try (var threads = Executors.newFixedThreadPool(8)) {
+            for (var done : threads.invokeAll(IntStream.range(0, 8).<Callable<Object>>mapToObj(_ -> action::call)
+                    .toList())) {
+                done.get();
+            }
+        }
+    }
+
+    /** The type and detail of each journal entry about the tool. */
+    private List<String> externalToolEntries(String tool) {
+        return jdbc.sql("select type || ' ' || detail from governance.audit_entry where detail like ? order by seq")
+                .param("%\"" + tool + "\"%")
+                .query(String.class)
+                .list();
     }
 
     /** Colleague is a member and owner approves for the code; gh-owner has nothing to do with it. */

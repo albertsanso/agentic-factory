@@ -356,6 +356,17 @@ describe('comparing two versions', () => {
   });
 });
 
+describe('external tools of a version', () => {
+  it('names those that no run gets and why', async () => {
+    factory();
+    const page = open('/agents/coder');
+    await loaded('coder');
+    expect(screen.getByText('No run of this version gets these tools now:')).toBeVisible();
+    expect(screen.getByText('docs__search').closest('li')).toHaveTextContent('docs__search: It waits for approval');
+    await expectAccessible(page.container);
+  });
+});
+
 describe('decisions about versions', () => {
   function without(actions: Partial<NonNullable<AgentRole['versions'][number]['actions']>>): AgentRole {
     const role = example<AgentRole>('agent-role', { canary: null });
@@ -742,6 +753,17 @@ describe('the form for a new version', () => {
     await loaded('coder');
   });
 
+  it('offers external tools, says why one is withheld and shows what its server wrote as text', async () => {
+    const { container } = await form(factory());
+    const offered = screen.getByLabelText('docs__search');
+    expect(offered).not.toBeChecked();
+    expect(offered).toHaveAccessibleDescription(
+      /No run gets it now: It waits for approval.*Searches the <b>handbook<\/b>/,
+    );
+    expect(container.querySelector('fieldset b')).toBeNull();
+    await expectAccessible(container);
+  });
+
   it('is not for auditors', async () => {
     factory('auditor').on('GET /agents/coder', () => answer(example<AgentRole>('agent-role', { mayDecide: false })));
     open('/agents/coder/new?from=1.2.0');
@@ -792,6 +814,17 @@ describe('agents in what needs the reader', () => {
     open('/');
     expect(await screen.findByRole('region', { name: 'There is no work yet' })).toBeVisible();
     expect(await screen.findByRole('link', { name: /reviewer 1\.1\.1000/ })).toBeVisible();
+  });
+
+  it('name an external tool that waits or changed', async () => {
+    factory()
+      .dashboard()
+      .on('GET /agent-decisions', () => answer(example<AgentDecision[]>('agent-decisions').slice(-1)));
+    open('/');
+    await loaded('Dashboard');
+    const todo = card('Needs you').getByRole('link', { name: /docs__search/ });
+    expect(todo).toHaveTextContent('Ask a security approver to read a changed tool: docs__search');
+    expect(todo).toHaveAttribute('href', '/agents');
   });
 
   it('are not asked for by the portal of anybody else', async () => {

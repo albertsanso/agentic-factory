@@ -3,6 +3,7 @@ package dev.asf.e2e;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
+import dev.asf.toolgateway.adapter.mcp.FakeMcpServer;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.ServerSocket;
@@ -25,6 +26,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.MethodOrderer.OrderAnnotation;
@@ -722,8 +724,135 @@ class UpgradeIT {
                 .path("status").asString().equals("SUCCEEDED"));
     }
 
+    private static final String TOOL_CREDENTIAL = "tool-credential-4d1f8a6b2c9e";
+
+    private static FakeMcpServer toolServer;
+
+    /**
+     * Two servers: one with a credential, which needs https and is never reached here, and one without on this
+     * machine, which the tool gateway reaches only with the additional compose file.
+     */
+    @Test
+    @Order(15)
+    void onlyTheToolGatewayHasTheCredentialsAndItReachesServersOnlyWithTheAdditionalFile() throws Exception {
+        toolServer = new FakeMcpServer(InetAddress.getByName("0.0.0.0"));
+        toolServer.pages.add(List.of(FakeMcpServer.tool("search", "Searches")));
+        var credentials = Files.createDirectories(install.resolve(".asf/tool-credentials"));
+        Files.writeString(credentials.resolve("secure"), TOOL_CREDENTIAL + "\n");
+        Files.writeString(install.resolve("config/tool-servers.yaml"), """
+                asf:
+                  tool-servers:
+                    open:
+                      url: http://host.docker.internal:%d/mcp
+                      repositories: [demo]
+                      tools: [search]
+                    secure:
+                      url: https://tools.invalid/mcp
+                      credential: bearer
+                      repositories: [demo]
+                      tools: [search]
+                """.formatted(toolServer.port()));
+        run(install, Map.of(), "sh", "deploy/prepare.sh");
+        Files.writeString(install.resolve("deploy/compose.test.yaml"), Files.readString(
+                        install.resolve("deploy/compose.test.yaml"))
+                + """
+                  tool-gateway:
+                    environment:
+                      ASF_TOOL_OBSERVATION_INTERVAL: 2s
+                    extra_hosts:
+                      - "host.docker.internal:host-gateway"
+                """.indent(2));
+        recreate(List.of());
+
+        await().atMost(Duration.ofMinutes(2)).until(() -> !server("open").path("problem").isNull());
+        assertThat(server("open").path("lastContact").isNull()).isTrue();
+        var host = run(ROOT, Map.of(), cli, "exec", container("tool-gateway"), "getent", "ahostsv4",
+                "host.docker.internal").strip().split("\\s+")[0];
+        assertThat(connects(container("tool-gateway"), "1.1.1.1:443")).isFalse();
+        assertThat(connects(container("agent-worker"), host + ":" + toolServer.port())).isFalse();
+        for (var service : SERVICES) {
+            var found = run(ROOT, Map.of(), cli, "exec", container(service), "sh", "-c",
+                    "env; grep -rlsF " + TOOL_CREDENTIAL + " /run/asf /etc/asf; true");
+            assertThat(found).as(service).doesNotContain(TOOL_CREDENTIAL);
+            assertThat(found.contains("/run/asf/tool-credentials/secure")).as(service)
+                    .isEqualTo(service.equals("tool-gateway"));
+        }
+
+        recreate(List.of("deploy/compose.tool-servers.yaml"));
+
+        await().atMost(Duration.ofMinutes(2)).until(() -> server("open").path("tools").path(0)
+                .path("state").asString("").equals("WAITING"));
+        assertThat(connects(container("tool-gateway"), host + ":" + toolServer.port())).isTrue();
+        assertThat(connects(container("agent-worker"), host + ":" + toolServer.port())).isFalse();
+        assertThat(connects(container("agent-worker"), "1.1.1.1:443")).isFalse();
+    }
+
+    /** Work of the previous release goes on, and the way back of the notes leaves a factory that works. */
+    @Test
+    @Order(16)
+    void workInFlightFinishesWhenExternalToolsArriveAndTheyCanBeTakenAwayAgain() throws Exception {
+        claude.delayMillis = 3000;
+        var item = submit("In flight when external tools arrive");
+        await().atMost(Duration.ofSeconds(60))
+                .until(() -> !callsFor("In flight when external tools arrive").isEmpty());
+        compose("stop", "control-plane");
+        // The database as the previous release left it; the start adds the tables again.
+        beforeExternalTools();
+        compose("start", "control-plane");
+        awaitDone(item, Duration.ofMinutes(8));
+        claude.delayMillis = 0;
+
+        // The way back: withdraw, take the servers out of the settings, and restart without the additional file.
+        await().atMost(Duration.ofMinutes(2)).until(() -> server("open").path("tools").path(0)
+                .path("state").asString("").equals("WAITING"));
+        var digest = server("open").path("tools").path(0).path("present").path("definition").path("digest").asString();
+        api.post().uri("/external-tools/open__search/approvals")
+                .header("Authorization", "Bearer " + approverToken)
+                .body(Map.of("digest", digest, "readOnly", true, "reason", "Reads only"))
+                .retrieve().toBodilessEntity();
+        api.post().uri("/external-tools/open__search/withdrawals")
+                .body(Map.of("reason", "Going back"))
+                .retrieve().toBodilessEntity();
+        Files.copy(ROOT.resolve("config/tool-servers.yaml"), install.resolve("config/tool-servers.yaml"),
+                StandardCopyOption.REPLACE_EXISTING);
+        recreate(List.of());
+
+        assertThat(api.get().uri("/external-tools").retrieve().body(JsonNode.class).path("servers")).isEmpty();
+        var after = submit("After going back");
+        awaitDone(after, Duration.ofMinutes(8));
+        assertThat(connects(container("tool-gateway"), "1.1.1.1:443")).isFalse();
+        toolServer.close();
+    }
+
+    private static JsonNode server(String name) {
+        return api.get().uri("/external-tools").retrieve().body(JsonNode.class).path("servers")
+                .valueStream()
+                .filter(server -> server.path("name").asString().equals(name))
+                .findFirst()
+                .orElseThrow();
+    }
+
+    /** Replaces all processes, as a change of the settings and of the compose files needs. */
+    private static void recreate(List<String> further) throws Exception {
+        for (var service : List.of("agent-worker", "tool-gateway", "llm-gateway", "execution", "control-plane")) {
+            for (var name : run(ROOT, Map.of(), cli, "ps", "-a", "--filter", "label=com.docker.compose.project=" + project,
+                            "--filter", "label=com.docker.compose.service=" + service, "--format", "{{.Names}}")
+                    .lines().filter(line -> !line.isBlank()).toList()) {
+                run(ROOT, Map.of(), cli, "rm", "--force", name);
+            }
+        }
+        var files = Stream.concat(Stream.of("deploy/compose.test.yaml"), further.stream())
+                .map(file -> install.resolve(file).toString())
+                .collect(Collectors.joining(":"));
+        run(install, Map.of("COMPOSE_PROJECT_NAME", project, "ASF_COMPOSE_FILES", files),
+                COMPOSE_LIMIT, "sh", "deploy/compose.sh", "up", "-d");
+        await().atMost(Duration.ofMinutes(5)).pollInterval(Duration.ofSeconds(2)).until(UpgradeIT::allReady);
+    }
+
     /** The database without what came with the traces and replays of runs, which the next start adds and fills. */
     private static void beforeRunTraces() throws Exception {
+        // What came later has to go first: a migration that is missing below an applied one stops the start.
+        beforeExternalTools();
         // Replays of the time after would name columns that the previous release does not have.
         sql("delete from agent_execution.run_attempt where run_id in "
                 + "(select id from agent_execution.run where replay_of is not null)");
@@ -736,6 +865,13 @@ class UpgradeIT {
         sql("delete from agent_execution.flyway_schema_history where version in ('25', '26')");
         sql("drop index knowledge.artifact_by_run");
         sql("delete from knowledge.flyway_schema_history where version = '3'");
+    }
+
+    /** The database without the tables of external tools, which the next start adds. */
+    private static void beforeExternalTools() throws Exception {
+        sql("drop table agent_execution.external_tool, agent_execution.external_tool_definition, "
+                + "agent_execution.tool_server");
+        sql("delete from agent_execution.flyway_schema_history where version = '27'");
     }
 
     private static void sql(String statement) throws Exception {

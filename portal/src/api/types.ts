@@ -874,6 +874,8 @@ export interface AgentVersion {
   settings: AgentSettings;
   score: AgentScore;
   additionalTools: string[];
+  /** Its external tools that no run gets now, and why. */
+  withheldTools: { name: string; reason: string }[];
   /** Null for a reader who decides nothing. The last two are null for a version that needs no second person. */
   actions: {
     evaluate: AgentAction;
@@ -891,7 +893,13 @@ export interface AgentRole {
   hasSuite: boolean;
   mayDecide: boolean;
   versions: AgentVersion[];
-  choices: { models: string[]; efforts: string[]; tools: string[] };
+  choices: {
+    models: string[];
+    efforts: string[];
+    tools: string[];
+    /** More about those of the tools that are of external servers. */
+    externalTools: { name: string; description: string; withheld: string | null }[];
+  };
 }
 
 export interface AgentVersionDetails {
@@ -975,16 +983,18 @@ export interface CanaryComparison {
 }
 
 export interface AgentDecision {
-  /** CANARY_READY, CANARY_FELL_BACK or VERSION_WAITS. */
+  /** CANARY_READY, CANARY_FELL_BACK, VERSION_WAITS, TOOL_WAITS or TOOL_CHANGED. */
   kind: string;
-  role: string;
-  version: string;
+  /** Null, as the version, for an external tool, which {@code tool} names. */
+  role: string | null;
+  version: string | null;
   since: string;
   canaryId: string | null;
   workItems: number | null;
   exceeded: string | null;
   publishedBy: string | null;
   additionalTools: string[] | null;
+  tool: string | null;
 }
 
 export interface SuiteReport {

@@ -5,6 +5,14 @@ import static org.assertj.core.api.Assertions.tuple;
 
 import com.sun.net.httpserver.HttpServer;
 import dev.asf.agentexecution.api.RunGrant;
+import java.util.stream.IntStream;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Callable;
+import java.util.Map;
+import dev.asf.toolgateway.adapter.mcp.FakeMcpServer;
+import dev.asf.platform.kernel.ToolDigest;
+import dev.asf.agentexecution.api.ExternalToolGrant;
+import dev.asf.agentexecution.api.ExternalToolDefinition;
 import dev.asf.agentexecution.api.ToolCallAnswer;
 import dev.asf.agentexecution.api.ToolRule;
 import dev.asf.platform.kernel.RunId;
@@ -46,6 +54,8 @@ class RunPolicyTest {
     /** What the gateway asked the control plane to admit. */
     private static final List<JsonNode> ADMISSIONS = new CopyOnWriteArrayList<>();
 
+    private static final FakeMcpServer DOCS = docs();
+
     private static final HttpServer CONTROL_PLANE = controlPlane();
 
     @TempDir
@@ -53,9 +63,58 @@ class RunPolicyTest {
 
     @DynamicPropertySource
     static void settings(DynamicPropertyRegistry registry) {
+        registry.add("asf.tool-servers-file", () -> servers().toString());
+        registry.add("asf.tool-credentials-dir", () -> directory.toString());
         registry.add("asf.service-key-file", () -> key().toString());
         registry.add("asf.control-plane-url", () -> "http://127.0.0.1:" + CONTROL_PLANE.getAddress().getPort());
         registry.add("asf.execution-url", () -> "http://127.0.0.1:" + CONTROL_PLANE.getAddress().getPort());
+    }
+
+    private static FakeMcpServer docs() {
+        try {
+            var server = new FakeMcpServer();
+            server.pages.add(List.of(FakeMcpServer.tool("search", "Searches"), FakeMcpServer.tool("get_page", "Reads")));
+            return server;
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private static Path servers() {
+        try {
+            return Files.writeString(directory.resolve("tool-servers.yaml"), """
+                    asf:
+                      tool-servers:
+                        docs:
+                          url: %s
+                          repositories: all
+                          tools: [search, get_page]
+                    """.formatted(DOCS.url()));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /** Two definitions of the search tool, as approved one after the other. */
+    private static Map<String, Object> definition(String description) {
+        return Map.of("type", "object", "properties", Map.of("query", Map.of("type", "string")));
+    }
+
+    private static String digest(String description) {
+        return ToolDigest.of("search", description, definition(description), true);
+    }
+
+    /** The tokens "offered" and "exchanged" get a definition of docs__search, "withheld" gets none. */
+    private static RunGrant externalGrant(String token) {
+        var offers = switch (token) {
+            case "offered" -> List.of(new ExternalToolGrant("docs__search", digest("Searches"), null));
+            case "exchanged" -> List.of(new ExternalToolGrant("docs__search", digest("Searches anew"), null));
+            case "withheld" -> List.of(new ExternalToolGrant("docs__search", null, "It waits for approval"));
+            default -> List.of(new ExternalToolGrant("docs__get_page", null, "Its approval was withdrawn"));
+        };
+        return new RunGrant(
+                new RunId(UUID.randomUUID()), 1, "coder", "demo", null, true,
+                offers.stream().map(ExternalToolGrant::name).toList(), 500, List.of(), 0, null, offers);
     }
 
     /** The token "older" stands for a run of a version with write_file and a rule; "newer" for one without. */
@@ -81,11 +140,21 @@ class RunPolicyTest {
                 var request = exchange.getRequestBody().readAllBytes();
                 Object answer;
                 if (path.equals("/run-grants")) {
-                    answer = grant(JSON.readTree(request).path("token").asString());
+                    var token = JSON.readTree(request).path("token").asString();
+                    answer = token.equals("older") || token.equals("newer") ? grant(token) : externalGrant(token);
+                } else if (path.startsWith("/external-tool-definitions/")) {
+                    var description = path.endsWith(digest("Searches")) ? "Searches" : "Searches anew";
+                    answer = new ExternalToolDefinition("search", description, definition(description), true);
+                } else if (path.startsWith("/tool-servers/")) {
+                    exchange.sendResponseHeaders(204, -1);
+                    exchange.close();
+                    return;
                 } else {
                     var admission = JSON.readTree(request);
                     ADMISSIONS.add(admission);
-                    answer = ToolCallAnswer.denied("denied");
+                    answer = admission.path("denialReason").isNull() && admission.path("tool").asString().contains("__")
+                            ? ToolCallAnswer.admitted(UUID.randomUUID())
+                            : ToolCallAnswer.denied(admission.path("denialReason").asString("denied"));
                 }
                 var body = JSON.writeValueAsBytes(answer);
                 exchange.getResponseHeaders().add("Content-Type", "application/json");
@@ -102,6 +171,7 @@ class RunPolicyTest {
 
     @AfterAll
     static void stopControlPlane() {
+        DOCS.close();
         CONTROL_PLANE.stop(0);
     }
 
@@ -159,6 +229,45 @@ class RunPolicyTest {
             assertThat(admission.path("denialReason").isNull()).isTrue();
         });
     }
+
+    @Test
+    void offersAnExternalToolAsTheGrantOfEachRunSays() {
+        assertThat(toolsOf("offered")).containsExactly("docs__search");
+        assertThat(toolsOf("withheld")).isEmpty();
+        assertThat(post("offered", "tools/list", "")).contains("Searches");
+
+        var found = post("offered", "tools/call", SEARCH);
+        var refused = post("withheld", "tools/call", SEARCH);
+
+        assertThat(found).contains("found").contains("\"isError\":false");
+        assertThat(refused).contains("is withheld: It waits for approval").contains("\"isError\":true");
+    }
+
+    /** As after a restart: nothing is registered when the call of a withheld tool arrives. */
+    @Test
+    void answersACallOfAWithheldToolThatItHasNeverRegistered() {
+        var refused = post("unseen", "tools/call", "\"name\": \"docs__get_page\", \"arguments\": {}");
+
+        assertThat(refused)
+                .contains("is withheld: Its approval was withdrawn")
+                .contains("\"isError\":true");
+        assertThat(toolsOf("unseen")).isEmpty();
+    }
+
+    @Test
+    void findsTheToolOfEveryCallWhileItsDefinitionIsExchanged() throws Exception {
+        try (var threads = Executors.newFixedThreadPool(16)) {
+            var answers = threads.invokeAll(IntStream.range(0, 400)
+                    .<Callable<String>>mapToObj(
+                            i -> () -> post(i % 2 == 0 ? "offered" : "exchanged", "tools/call", SEARCH))
+                    .toList());
+            for (var answer : answers) {
+                assertThat(answer.get()).contains("\"isError\":");
+            }
+        }
+    }
+
+    private static final String SEARCH = "\"name\": \"docs__search\", \"arguments\": {\"query\": \"a\"}";
 
     private List<String> toolsOf(String token) {
         return JSON.readTree(post(token, "tools/list", ""))

@@ -9,6 +9,7 @@ HTTP implementation of `RunQueue`, `RunAccess`, `ToolCallLedger`, `ContextPackLe
 - `HttpToolCallLedger`: used by the tool gateway; it throws whenever the call is not recorded
 - `HttpContextPackLedger`: used by the tool gateway; 409 means `false`
 - `HttpUsageLedger`: used by the LLM gateway
+- `HttpExternalToolRegistry`: used by the tool gateway; a definition that is not there is empty
 
 ## Rules
 

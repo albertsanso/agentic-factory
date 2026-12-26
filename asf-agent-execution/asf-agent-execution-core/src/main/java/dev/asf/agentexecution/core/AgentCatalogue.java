@@ -22,7 +22,12 @@ public class AgentCatalogue {
      * @throws InvalidAgentException for the first definition that cannot be published
      */
     public AgentCatalogue(List<DeclaredAgent> declared, Set<String> pricedModels) {
-        var check = new AgentDefinitionCheck(pricedModels);
+        this(declared, pricedModels, Set.of());
+    }
+
+    /** As the other one, with the configured tools of external servers. */
+    public AgentCatalogue(List<DeclaredAgent> declared, Set<String> pricedModels, Set<String> externalTools) {
+        var check = new AgentDefinitionCheck(pricedModels, externalTools);
         this.versions = declared.stream().map(check::version).toList();
     }
 

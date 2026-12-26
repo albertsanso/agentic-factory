@@ -5,7 +5,13 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.asf.agentexecution.core.ExternalToolOffer;
+import dev.asf.agentexecution.core.ExternalToolOffers;
 import dev.asf.agentexecution.core.FakeAgents;
+import dev.asf.agentexecution.core.InMemoryExternalTools;
+import dev.asf.agentexecution.core.domain.model.AgentRule;
+import dev.asf.toolgateway.api.ToolServer;
+import dev.asf.toolgateway.api.ToolServers;
 import dev.asf.agentexecution.core.FakeArtifacts;
 import dev.asf.agentexecution.core.FakeRuns;
 import dev.asf.agentexecution.core.RunArtifacts;
@@ -19,7 +25,12 @@ import dev.asf.agentexecution.core.domain.model.RunStatus;
 import dev.asf.agentexecution.core.domain.model.RunTask;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
+import java.net.URI;
 import java.time.Clock;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.UUID;
@@ -33,20 +44,13 @@ class FindTokenGrantQueryHandlerTest {
 
     private final FakeArtifacts artifacts = new FakeArtifacts();
     private final FakeAgents agents = new FakeAgents();
-    private final FindTokenGrantQueryHandler handler = new FindTokenGrantQueryHandler(
-            new FakeRuns(Run.createExisting(
-                    RUN,
-                    new RunTask(WORK_ITEM, "test", "tester", "demo", "Do it"),
-                    new AgentVersionNumber(1, 0, 0),
-                    RunStatus.RUNNING,
-                    1,
-                    CLOCK.instant().plusSeconds(60),
-                    RunToken.hash("token"),
-                    false,
-                    null)),
-            agents,
-            new StageReports(artifacts),
-            CLOCK);
+    private String repository = "demo";
+    private final InMemoryExternalTools externalTools = new InMemoryExternalTools();
+    private final ToolServers servers = new ToolServers(Map.of(
+            "docs",
+            new ToolServer(
+                    "docs", URI.create("https://docs.test/mcp"), null, Set.of("demo"), List.of("search"),
+                    Duration.ofSeconds(1))));
 
     @Test
     void namesTheStartingChangeSetWithoutHoldingItsContent() {
@@ -76,7 +80,90 @@ class FindTokenGrantQueryHandlerTest {
         assertEquals(8_000, grant().contextTokens());
     }
 
+    @Test
+    void saysOfEachExternalToolWhetherItIsOffered() {
+        agents.tools = List.of("read_file", "docs__search", "docs__delete", "wiki__page");
+
+        assertEquals("Its server has not listed it yet", withheld("docs__search"));
+        assertEquals("It is not configured", withheld("docs__delete"));
+        assertEquals("It is not configured", withheld("wiki__page"));
+
+        var digest = externalTools.seen("docs", "search", "query");
+        assertEquals("It waits for approval", withheld("docs__search"));
+
+        externalTools.approve("docs__search", digest);
+        assertEquals(new ExternalToolOffer("docs__search", digest, null), offer("docs__search"));
+        assertEquals(3, grant().externalTools().size());
+
+        externalTools.seen("docs", "search", "other");
+        assertEquals("Its description or schema changed and waits for approval", withheld("docs__search"));
+
+        externalTools.seen("docs", "search", "query");
+        assertEquals(digest, offer("docs__search").digest());
+
+        externalTools.withdraw("docs__search");
+        assertEquals("Its approval was withdrawn", withheld("docs__search"));
+    }
+
+    @Test
+    void withholdsAToolFromARunOfAnotherRepositoryOrWithout() {
+        agents.tools = List.of("docs__search");
+        externalTools.approve("docs__search", externalTools.seen("docs", "search", "query"));
+
+        repository = "billing";
+        assertEquals("The server 'docs' is not configured for the repository 'billing'", withheld("docs__search"));
+
+        repository = null;
+        assertEquals("A run without a repository gets no external tools", withheld("docs__search"));
+    }
+
+    @Test
+    void withholdsAToolThatARuleOfTheVersionCannotCover() {
+        agents.tools = List.of("docs__search");
+        externalTools.approve("docs__search", externalTools.seen("docs", "search", "query"));
+        agents.rules = List.of(new AgentRule("docs__search", "query", List.of("secret")));
+        assertNull(offer("docs__search").withheld());
+
+        agents.rules = List.of(new AgentRule("docs__search", "space", List.of("secret")));
+
+        assertTrue(withheld("docs__search").contains("'space'"));
+    }
+
+    @Test
+    void readsNoExternalToolForAVersionWithoutOne() {
+        agents.tools = List.of("read_file");
+
+        assertEquals(List.of(), grant().externalTools());
+        assertEquals(0, externalTools.reads);
+    }
+
+    private String withheld(String tool) {
+        return offer(tool).withheld();
+    }
+
+    private ExternalToolOffer offer(String tool) {
+        return grant().externalTools().stream()
+                .filter(offer -> offer.name().equals(tool))
+                .findFirst()
+                .orElseThrow();
+    }
+
     private TokenGrant grant() {
+        var handler = new FindTokenGrantQueryHandler(
+                new FakeRuns(Run.createExisting(
+                        RUN,
+                        new RunTask(WORK_ITEM, "test", "tester", repository, "Do it"),
+                        new AgentVersionNumber(1, 0, 0),
+                        RunStatus.RUNNING,
+                        1,
+                        CLOCK.instant().plusSeconds(60),
+                        RunToken.hash("token"),
+                        false,
+                        null)),
+                agents,
+                new StageReports(artifacts),
+                new ExternalToolOffers(servers, externalTools),
+                CLOCK);
         return handler.handle(new FindTokenGrantQuery("token")).getResponse();
     }
 }

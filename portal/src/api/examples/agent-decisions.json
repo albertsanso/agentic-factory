@@ -10,7 +10,8 @@
     "publishedBy": "bob",
     "additionalTools": [
       "write_file"
-    ]
+    ],
+    "tool": null
   },
   {
     "kind": "CANARY_FELL_BACK",
@@ -21,7 +22,8 @@
     "workItems": 10,
     "exceeded": "AVERAGE_COST",
     "publishedBy": null,
-    "additionalTools": null
+    "additionalTools": null,
+    "tool": null
   },
   {
     "kind": "CANARY_READY",
@@ -32,6 +34,19 @@
     "workItems": 12,
     "exceeded": null,
     "publishedBy": null,
-    "additionalTools": null
+    "additionalTools": null,
+    "tool": null
+  },
+  {
+    "kind": "TOOL_CHANGED",
+    "role": null,
+    "version": null,
+    "since": "2026-12-25T09:00:00Z",
+    "canaryId": null,
+    "workItems": null,
+    "exceeded": null,
+    "publishedBy": null,
+    "additionalTools": null,
+    "tool": "docs__search"
   }
 ]

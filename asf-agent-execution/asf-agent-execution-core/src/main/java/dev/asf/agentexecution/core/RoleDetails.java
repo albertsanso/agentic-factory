@@ -17,10 +17,16 @@ public record RoleDetails(
 
     /**
      * {@code additionalTools} are those for which it needs or needed a second person, as things are now. {@code actions}
-     * is null for a person who decides nothing.
+     * is null for a person who decides nothing. {@code withheldTools} are its external tools that no run gets now.
      */
     public record Version(
-            VersionSettings settings, VersionScore score, List<String> additionalTools, Actions actions) {}
+            VersionSettings settings,
+            VersionScore score,
+            List<String> additionalTools,
+            Actions actions,
+            List<WithheldTool> withheldTools) {}
+
+    public record WithheldTool(String name, String reason) {}
 
     /** {@code approve} and {@code decline} are null for a version that needs no second person. */
     public record Actions(Action evaluate, Action canary, Action release, Action approve, Action decline) {}
@@ -28,6 +34,13 @@ public record RoleDetails(
     /** {@code refusal} says why it is not possible, and is null if it is. */
     public record Action(boolean possible, boolean needsReason, String refusal) {}
 
-    /** What a new version can choose from. Efforts go from the least to the most. */
-    public record Choices(List<String> models, List<String> efforts, List<String> tools) {}
+    /**
+     * What a new version can choose from. Efforts go from the least to the most. {@code externalTools} says more about
+     * those of {@code tools} that are of external servers.
+     */
+    public record Choices(
+            List<String> models, List<String> efforts, List<String> tools, List<ExternalChoice> externalTools) {}
+
+    /** {@code description} is what its server wrote; {@code withheld} is null if runs can get the tool. */
+    public record ExternalChoice(String name, String description, String withheld) {}
 }

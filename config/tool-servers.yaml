@@ -1,0 +1,13 @@
+# External MCP servers whose tools agents may use. The control plane and the tool gateway read this file; the README
+# says how to approve a tool. Only tools that read are offered. There are no servers as shipped.
+#
+# asf:
+#   tool-servers:
+#     docs:                                  # a-z, 0-9 and '-', at most 20 characters
+#       url: https://docs.example.com/mcp    # Streamable HTTP
+#       credential: bearer                   # bearer, "header:X-Api-Key", or none
+#       repositories: [shop, billing]        # or "all"; there is no default
+#       tools: [search, get_page]            # the agents know them as docs__search and docs__get_page
+#       timeout-seconds: 60                  # optional, 1 to 300
+asf:
+  tool-servers: {}

@@ -1,0 +1,12 @@
+# Gives the tool gateway a way to the internet, which it needs only for the external tool servers of
+# config/tool-servers.yaml. Without this file they show as unreachable. See README.md ("External tools").
+#
+#   ASF_COMPOSE_FILES=deploy/compose.tool-servers.yaml deploy/compose.sh up -d
+#
+# Set the same ASF_COMPOSE_FILES for deploy/upgrade.sh, or the upgraded tool gateway has no way out.
+services:
+  tool-gateway:
+    networks: [agents, sandboxes, egress-tool-gateway]
+
+networks:
+  egress-tool-gateway: {}

@@ -13,6 +13,9 @@ import dev.asf.agentexecution.api.AgentVersionDeclined;
 import dev.asf.agentexecution.api.AgentVersionPublished;
 import dev.asf.agentexecution.api.AgentVersionReleased;
 import dev.asf.agentexecution.api.DefectsFound;
+import dev.asf.agentexecution.api.ExternalToolApproved;
+import dev.asf.agentexecution.api.ExternalToolWithdrawn;
+import dev.asf.agentexecution.api.ExternalToolWithheld;
 import dev.asf.agentexecution.api.ModelUsageRecorded;
 import dev.asf.agentexecution.api.ProposalEnded;
 import dev.asf.agentexecution.api.RunCompleted;
@@ -182,6 +185,14 @@ final class AuditEvents {
                 e, null, null, e.actor(), ActorSource.API, "role", e.role(), "version", e.version()));
         map(AgentVersionDeclined.class, e -> entry(
                 e, null, null, e.actor(), ActorSource.API, "role", e.role(), "version", e.version()));
+        // Names and digests of external tools, and nothing that their servers or people wrote about them.
+        map(ExternalToolWithheld.class, e -> entry(
+                e, null, null, null, null,
+                "tool", e.tool(), "approvedDigest", e.approvedDigest(), "seenDigest", e.seenDigest()));
+        map(ExternalToolApproved.class, e -> entry(
+                e, null, null, e.actor(), ActorSource.API, "tool", e.tool(), "digest", e.digest()));
+        map(ExternalToolWithdrawn.class, e -> entry(
+                e, null, null, e.actor(), ActorSource.API, "tool", e.tool(), "digest", e.digest()));
         map(AgentCanaryStarted.class, e -> entry(
                 e, null, null, e.actor(), ActorSource.API,
                 "canaryId", e.canaryId(), "role", e.role(), "version", e.version(), "evaluated", e.evaluated()));

@@ -12,6 +12,7 @@ Contract of runs, one interface per kind of caller.
 - `RunQueue`: for agent workers (claim, renew, finish)
 - `RunAccess`: for the tool gateway (who is behind a token, and the content of its starting change set, fetched once with `startingChange`)
 - `ToolCallLedger` with `ToolCallRequest`, `ToolCallAnswer`, `ToolCallReport` (with `EgressRequestReport`s: the requests that left the sandbox while the tool ran): for the tool gateway (may a call run, and how did it end)
+- `ExternalToolRegistry` with `ToolServerObservation` and `ExternalToolDefinition`: for the tool gateway (what the external servers show, and an approved definition by its digest); `ExternalToolGrant`: in a `RunGrant`; events `ExternalToolWithheld`, `ExternalToolApproved`, `ExternalToolWithdrawn` (name and digests, never the text of a server or a reason)
 - `ContextPackLedger` with `ContextPackReport`: for the tool gateway (which parts of which commit an attempt is given, or why none; never the content). Only the first report of an attempt counts
 - `AgentReleases`: for quality (the released version of a role, and why no run may use a version)
 - `AgentCanaryStarted`, `AgentCanaryEnded` (outcome, exceeded limit and figures; no actor if it fell back): events for the journal, without repositories or reasons

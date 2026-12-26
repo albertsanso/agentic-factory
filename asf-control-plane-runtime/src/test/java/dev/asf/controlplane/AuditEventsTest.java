@@ -60,6 +60,19 @@ class AuditEventsTest {
         }
     }
 
+    @Test
+    void anExternalToolIsRecordedByNameAndDigestsAndNothingThatAnybodyWrote() {
+        var events = List.<DomainEvent>of(
+                new dev.asf.agentexecution.api.ExternalToolWithheld("docs__search", "old", "new"),
+                new dev.asf.agentexecution.api.ExternalToolApproved("docs__search", "new", "ada"),
+                new dev.asf.agentexecution.api.ExternalToolWithdrawn("docs__search", "new", "ada"));
+
+        for (var event : events) {
+            assertThat(AuditEvents.of(event).orElseThrow().detail().keySet())
+                    .isSubsetOf("tool", "digest", "approvedDigest", "seenDigest");
+        }
+    }
+
     /** Figures about work read the journal by these names. */
     @Test
     void whatEndsAndBlocksWorkIsRecordedUnderTheNamesThatFiguresRead() {

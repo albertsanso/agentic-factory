@@ -27,6 +27,12 @@
     <!-- The tests start these processes from their jars; the dependencies only order the build. -->
     <dependency>
       <groupId>dev.asf</groupId>
+      <artifactId>asf-tool-gateway-adapter-mcp</artifactId>
+      <type>test-jar</type>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>dev.asf</groupId>
       <artifactId>asf-control-plane-runtime</artifactId>
       <scope>test</scope>
     </dependency>

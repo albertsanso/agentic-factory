@@ -53,6 +53,8 @@ asf:
   agents-dir: ${ASF_AGENTS_DIR:config/agents}
   # The suites of golden tasks of agent evaluations: <role>/<suite>/<version>/. Without the directory there are none.
   suites-dir: ${ASF_SUITES_DIR:config/suites}
+  # External MCP servers whose tools agents may use: approved over the API before any run gets one.
+  tool-servers-file: ${ASF_TOOL_SERVERS_FILE:config/tool-servers.yaml}
   # The price list of the LLM gateway. Only its names are read here: an agent version must use a listed model.
   model-prices-file: ${ASF_MODEL_PRICES_FILE:config/model-prices.yaml}
   # The policy about changes: one folder per version, with policy.yaml (risk rules and required approvals) and

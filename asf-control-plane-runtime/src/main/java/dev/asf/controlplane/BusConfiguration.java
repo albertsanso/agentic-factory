@@ -1,6 +1,15 @@
 package dev.asf.controlplane;
 
 import dev.asf.workmanagement.core.Proposals;
+import dev.asf.agentexecution.core.ExternalToolOffers;
+import dev.asf.agentexecution.core.domain.port.ExternalTools;
+import dev.asf.agentexecution.core.domain.port.ToolApprovers;
+import dev.asf.toolgateway.api.ToolServers;
+import dev.asf.agentexecution.core.application.observetoolserver.ObserveToolServerCommandHandler;
+import dev.asf.agentexecution.core.application.approveexternaltool.ApproveExternalToolCommandHandler;
+import dev.asf.agentexecution.core.application.withdrawexternaltool.WithdrawExternalToolCommandHandler;
+import dev.asf.agentexecution.core.application.findexternaltools.FindExternalToolsQueryHandler;
+import dev.asf.agentexecution.core.application.findtooldefinition.FindToolDefinitionQueryHandler;
 import dev.asf.workmanagement.core.application.applyproposal.ApplyProposalCommandHandler;
 import dev.asf.workmanagement.core.application.findoverview.FindOverviewQueryHandler;
 import dev.asf.workmanagement.core.application.findproposalcandidates.FindProposalCandidatesQueryHandler;
@@ -381,6 +390,11 @@ class BusConfiguration {
             WorkItemRepository workItems,
             ArtifactRepository artifacts,
             ArtifactTypeRepository artifactTypes,
+            ExternalTools externalTools,
+            ToolServers toolServers,
+            ExternalToolOffers externalToolOffers,
+            ToolApprovers toolApprovers,
+            Operators operators,
             RunRepository runs,
             Replays replays,
             RunTraceReader runTraces,
@@ -538,8 +552,12 @@ class BusConfiguration {
                 new PauseWorkItemCommandHandler(workItems),
                 new ResumeWorkItemCommandHandler(workItems),
                 new CancelRunsCommandHandler(runs, toolCalls, cleaner, taskMerges, timeline, clock),
+                new ObserveToolServerCommandHandler(externalTools, toolServers, clock),
+                new ApproveExternalToolCommandHandler(externalTools, toolServers, toolApprovers, clock),
+                new WithdrawExternalToolCommandHandler(externalTools, toolApprovers, operators, clock),
                 new PublishAgentVersionsCommandHandler(
-                        agentVersions, releases, pricedModels.names(), artifactTypeApi, clock),
+                        agentVersions, releases, pricedModels.names(), toolServers.toolNames(), artifactTypeApi,
+                        clock),
                 new PublishAgentVersionCommandHandler(versionDrafts, publishedVersions, clock),
                 new ApproveAgentVersionCommandHandler(publishedVersions, clock),
                 new DeclineAgentVersionCommandHandler(publishedVersions, clock),
@@ -647,6 +665,10 @@ class BusConfiguration {
             ArtifactRepository artifacts,
             ArtifactContent artifactContents,
             ArtifactTypeRepository artifactTypes,
+            ExternalTools externalTools,
+            ToolServers toolServers,
+            ExternalToolOffers externalToolOffers,
+            ToolApprovers toolApprovers,
             RunRepository runs,
             RunHistoryReader runHistory,
             RunTraceReader runTraces,
@@ -743,7 +765,9 @@ class BusConfiguration {
                 new FindArtifactVersionsQueryHandler(artifacts),
                 new FindArtifactTypeQueryHandler(artifactTypes),
                 new FindRepositoriesQueryHandler(sandboxes, projectApi),
-                new FindTokenGrantQueryHandler(runs, agentVersions, stageReports, clock),
+                new FindTokenGrantQueryHandler(runs, agentVersions, stageReports, externalToolOffers, clock),
+                new FindExternalToolsQueryHandler(externalTools, externalToolOffers),
+                new FindToolDefinitionQueryHandler(externalTools),
                 new FindStartingChangeQueryHandler(runs, stageReports, clock),
                 new FindStartingMergeQueryHandler(
                         runs,
@@ -779,9 +803,11 @@ class BusConfiguration {
                 new FindVersionsInUseQueryHandler(
                         publishedVersions, releases, agentCanaries, new VersionScores(agentEvaluations), clock),
                 new FindAgentRoleQueryHandler(
-                        publishedVersions, releases, agentCanaries, agentEvaluations, operators, pricedModels.names()),
+                        publishedVersions, releases, agentCanaries, agentEvaluations, operators, pricedModels.names(),
+                        externalToolOffers),
                 new FindCanaryComparisonQueryHandler(agentCanaries, releases, workOutcomes, clock),
-                new FindAgentDecisionsQueryHandler(agentCanaries, publishedVersions, releases, clock),
+                new FindAgentDecisionsQueryHandler(
+                        agentCanaries, publishedVersions, releases, externalTools, toolServers, clock),
                 new CheckAgentVersionQueryHandler(versionDrafts),
                 new FindAgentCanariesQueryHandler(agentCanaries),
                 new FindEvaluationsQueryHandler(evaluations, evaluationReports),

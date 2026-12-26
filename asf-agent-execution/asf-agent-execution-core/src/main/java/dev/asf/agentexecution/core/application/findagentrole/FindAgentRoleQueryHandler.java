@@ -2,6 +2,7 @@ package dev.asf.agentexecution.core.application.findagentrole;
 
 import dev.asf.agentexecution.core.AgentDefinitionCheck;
 import dev.asf.agentexecution.core.CanaryRule;
+import dev.asf.agentexecution.core.ExternalToolOffers;
 import dev.asf.agentexecution.core.ReleaseRule;
 import dev.asf.agentexecution.core.ReleaseRule.Answer;
 import dev.asf.agentexecution.core.RoleDetails;
@@ -22,6 +23,7 @@ import dev.asf.toolgateway.api.ToolCatalogue;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Stream;
 import org.albertsanso.commons.query.DomainQueryHandler;
 import org.albertsanso.commons.query.DomainQueryResponse;
 
@@ -36,6 +38,7 @@ public class FindAgentRoleQueryHandler extends DomainQueryHandler<FindAgentRoleQ
     private final CanaryRule canaryRule;
     private final Operators operators;
     private final Set<String> pricedModels;
+    private final ExternalToolOffers offers;
 
     public FindAgentRoleQueryHandler(
             PublishedVersions versions,
@@ -43,7 +46,9 @@ public class FindAgentRoleQueryHandler extends DomainQueryHandler<FindAgentRoleQ
             AgentCanaries canaries,
             AgentEvaluations evaluations,
             Operators operators,
-            Set<String> pricedModels) {
+            Set<String> pricedModels,
+            ExternalToolOffers offers) {
+        this.offers = offers;
         this.versions = versions;
         this.releases = releases;
         this.canaries = canaries;
@@ -75,12 +80,27 @@ public class FindAgentRoleQueryHandler extends DomainQueryHandler<FindAgentRoleQ
                                 VersionSettings.of(published),
                                 scores.of(role, published.version().number().toString()),
                                 additionalTools(published, ofRole),
-                                decides ? actions(published, released, query.user()) : null))
+                                decides ? actions(published, released, query.user()) : null,
+                                withheld(published)))
                         .toList(),
                 new Choices(
                         pricedModels.stream().sorted().toList(),
                         AgentDefinitionCheck.EFFORTS,
-                        ToolCatalogue.ARGUMENTS.keySet().stream().sorted().toList())));
+                        Stream.concat(
+                                        ToolCatalogue.ARGUMENTS.keySet().stream().sorted(),
+                                        offers.servers().toolNames().stream())
+                                .toList(),
+                        offers.of(List.copyOf(offers.servers().toolNames()), List.of()).stream()
+                                .map(offer -> new RoleDetails.ExternalChoice(
+                                        offer.name(), offers.description(offer.name()), offer.withheld()))
+                                .toList())));
+    }
+
+    private List<RoleDetails.WithheldTool> withheld(PublishedVersion published) {
+        return offers.of(published.version().tools(), published.version().rules()).stream()
+                .filter(offer -> offer.withheld() != null)
+                .map(offer -> new RoleDetails.WithheldTool(offer.name(), offer.withheld()))
+                .toList();
     }
 
     private static List<String> additionalTools(PublishedVersion published, List<PublishedVersion> ofRole) {

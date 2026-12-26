@@ -6,10 +6,11 @@ The only way an agent can act: an MCP server that offers tools, checked against 
 
 | Submodule | Responsibility |
 | --- | --- |
-| [asf-tool-gateway-api](asf-tool-gateway-api/AGENTS.md) | The catalogue of tools and their arguments. |
+| [asf-tool-gateway-api](asf-tool-gateway-api/AGENTS.md) | The catalogue of tools and their arguments; the settings and names of external tools. |
 | [asf-tool-gateway-core](asf-tool-gateway-core/AGENTS.md) | Tool registry, the policy of a run, and the way of each call through the ledger. |
 | [asf-tool-gateway-mcp-server](asf-tool-gateway-mcp-server/AGENTS.md) | MCP over HTTP at `/mcp`; takes the place of a `rest-api` module. |
 | [asf-tool-gateway-adapter-sandbox](asf-tool-gateway-adapter-sandbox/AGENTS.md) | The file and command tools, run inside the sandbox of the run. |
+| [asf-tool-gateway-adapter-mcp](asf-tool-gateway-adapter-mcp/AGENTS.md) | The MCP client of the external tool servers. |
 | [asf-tool-gateway-runtime](asf-tool-gateway-runtime/AGENTS.md) | Spring Boot process, port 8082. |
 
 ## How it fits together
@@ -20,6 +21,6 @@ Request path: MCP request with a run token → `McpEndpoint` → `ToolGateway` (
 
 Context pack: MCP prompt `context-pack` (argument `task`) → `McpEndpoint` → `BuildContextPackCommand` → `RunSources` (`SandboxRunSources`, on the Git objects of `HEAD`) → `ContextSelection` and `ContextPacker` → `ContextPackLedger` → the pack. It is no tool: it is in no allow-list and counts as no call.
 
-The gateway is stateless: the state of tool calls is in the control plane (`asf-agent-execution`), which also publishes `ToolInvoked`. So it has no `-persistence` module; its `-api` holds only the names of the tools.
+External tools: `ExternalServersConfiguration` reads `config/tool-servers.yaml` and the credentials and looks at each server on a timer → `ExternalToolWatch` → `ExternalServers` (`McpExternalServers`) → the report goes to the control plane (`ExternalToolRegistry`). A call: grant → `ToolGateway` (offered, size, rules, the digest that the server shows, all before `admit`) → `McpExternalServers` → `finish`. `McpEndpoint` registers external tools from the grant of each request.
 
-Planned but not present yet: `adapter-mcp`.
+The gateway is stateless: the state of tool calls is in the control plane (`asf-agent-execution`), which also publishes `ToolInvoked`. So it has no `-persistence` module; its `-api` holds the names of the tools and the settings of the external servers. What it keeps about external servers is what the last look showed and the approved definitions.

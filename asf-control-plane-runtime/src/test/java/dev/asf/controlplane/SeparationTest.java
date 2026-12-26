@@ -42,6 +42,12 @@ class SeparationTest {
             "GET /policy-activations", "",
             "POST /policy-activations", "asks for the approver role security");
 
+    /** Tools of external servers concern every project: their answers name servers and tools, and no project. */
+    private static final Map<String, String> EXTERNAL_TOOLS = Map.of(
+            "GET /external-tools", "names no repository and no work",
+            "POST /external-tools/{name}/approvals", "asks for the approver role security",
+            "POST /external-tools/{name}/withdrawals", "asks for the approver role security or an operator");
+
     @Test
     void everyOperationOfRequestersKeepsProjectsApart() {
         assertThat(uncovered(FirstSliceTest.ALLOWED)).isEmpty();
@@ -69,7 +75,8 @@ class SeparationTest {
     @Test
     void nothingIsExcusedThatDoesNotExist() {
         assertThat(FirstSliceTest.ALLOWED.keySet()).containsAll(SEPARATE_OTHERWISE.keySet()).containsAll(POLICY.keySet())
-                .containsAll(PROJECTS.keySet());
+                .containsAll(PROJECTS.keySet())
+                .containsAll(EXTERNAL_TOOLS.keySet());
     }
 
     private static Set<String> uncovered(Map<String, Set<String>> operations) {
@@ -82,7 +89,8 @@ class SeparationTest {
                     && !path.startsWith(ProjectSeparation.PROJECTS + "/")
                     && !SEPARATE_OTHERWISE.containsKey(operation)
                     && !POLICY.containsKey(operation)
-                    && !PROJECTS.containsKey(operation)) {
+                    && !PROJECTS.containsKey(operation)
+                    && !EXTERNAL_TOOLS.containsKey(operation)) {
                 uncovered.add(operation);
             }
         });

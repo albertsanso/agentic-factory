@@ -1,5 +1,6 @@
 package dev.asf.agentexecution.core.application.findtokengrant;
 
+import dev.asf.agentexecution.core.ExternalToolOffers;
 import dev.asf.agentexecution.core.RunToken;
 import dev.asf.agentexecution.core.StageReports;
 import dev.asf.agentexecution.core.TokenGrant;
@@ -17,8 +18,12 @@ public class FindTokenGrantQueryHandler extends DomainQueryHandler<FindTokenGran
     private final AgentVersionRepository agents;
     private final StageReports reports;
 
+    private final ExternalToolOffers offers;
+
     public FindTokenGrantQueryHandler(
-            RunRepository repository, AgentVersionRepository agents, StageReports reports, Clock clock) {
+            RunRepository repository, AgentVersionRepository agents, StageReports reports, ExternalToolOffers offers,
+            Clock clock) {
+        this.offers = offers;
         this.reports = reports;
         this.repository = repository;
         this.agents = agents;
@@ -49,6 +54,7 @@ public class FindTokenGrantQueryHandler extends DomainQueryHandler<FindTokenGran
                 agent.tools(),
                 agent.callLimit(),
                 agent.rules(),
-                agent.contextTokens());
+                agent.contextTokens(),
+                offers.ofRun(agent.tools(), agent.rules(), run.task().repository()));
     }
 }

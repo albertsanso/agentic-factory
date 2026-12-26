@@ -1,15 +1,15 @@
-package dev.asf.toolgateway.core;
+package dev.asf.platform.kernel;
 
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
-/** Arguments as JSON with sorted keys and no spaces, so that equal arguments have equal digests. */
-final class CanonicalJson {
+/** Values as JSON with sorted keys and no spaces, so that equal values have equal digests. */
+public final class CanonicalJson {
 
     private CanonicalJson() {}
 
-    static String write(Object value) {
+    public static String write(Object value) {
         var json = new StringBuilder();
         write(value, json);
         return json.toString();

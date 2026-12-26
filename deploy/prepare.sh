@@ -61,6 +61,15 @@ if [ -n "${ASF_GITHUB_APP_KEY:-}" ]; then
     cp "$ASF_GITHUB_APP_KEY" "$secrets/control-plane/github-app.pem"
 fi
 
+# The credentials of external tool servers, one file for each server: the tool gateway only.
+mkdir -p "$secrets/tool-gateway/tool-credentials"
+if [ -d "$source/tool-credentials" ]; then
+    for credential in "$source"/tool-credentials/*; do
+        [ -f "$credential" ] || continue
+        cp "$credential" "$secrets/tool-gateway/tool-credentials/"
+    done
+fi
+
 # Settings that only one process needs. What an operator put in them stays.
 mkdir -p "$run/env" "$run/empty"
 for file in postgres control-plane llm-gateway; do

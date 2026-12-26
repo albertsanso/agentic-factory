@@ -3,6 +3,7 @@ package dev.asf.agentexecution.rest;
 import dev.asf.agentexecution.api.AgentTask;
 import dev.asf.agentexecution.api.ClaimedRun;
 import dev.asf.agentexecution.api.ChangeReference;
+import dev.asf.agentexecution.api.ExternalToolGrant;
 import dev.asf.agentexecution.api.ReportType;
 import dev.asf.agentexecution.api.RiskClaim;
 import dev.asf.agentexecution.api.RunGrant;
@@ -61,6 +62,9 @@ final class Contract {
                         .map(rule -> new ToolRule(rule.tool(), rule.argument(), rule.deny()))
                         .toList(),
                 grant.contextTokens(),
-                null);
+                null,
+                grant.externalTools().stream()
+                        .map(offer -> new ExternalToolGrant(offer.name(), offer.digest(), offer.withheld()))
+                        .toList());
     }
 }

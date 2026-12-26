@@ -73,6 +73,15 @@ class SecurityConfiguration {
                 .requestMatchers(HttpMethod.POST, "/runs/*/attempts/*/context-pack").hasAuthority(toolGateway)
                 .requestMatchers(HttpMethod.PUT, "/runs/*/model-calls/*").hasAuthority(llmGateway)
                 .requestMatchers(HttpMethod.POST, "/runs/*/budget-checks").hasAuthority(llmGateway)
+                // Tools of external servers: what the tool gateway reports and reads.
+                .requestMatchers(HttpMethod.PUT, "/tool-servers/*/observation").hasAuthority(toolGateway)
+                .requestMatchers(HttpMethod.GET, "/external-tool-definitions/*").hasAuthority(toolGateway)
+                .requestMatchers(HttpMethod.GET, "/external-tools").hasAnyAuthority(requester, operator, auditor)
+                // Who may approve is up to agent execution, which asks for the approver role security; operators may
+                // withdraw too.
+                .requestMatchers(
+                        HttpMethod.POST, "/external-tools/*/approvals", "/external-tools/*/withdrawals")
+                .hasAnyAuthority(requester, operator)
                 // The portal: its files say nothing about the factory, and /session checks the token by itself.
                 .requestMatchers(HttpMethod.GET, "/", "/portal", "/portal/**").permitAll()
                 .requestMatchers(HttpMethod.HEAD, "/", "/portal", "/portal/**").permitAll()
