@@ -55,7 +55,9 @@ final class DemoRepository {
                 Map.of(NAME, new Repository(directory.toString(), IMAGE)),
                 new GitSourceControl(),
                 new DockerRuntime(
-                        Factory.containerCli(), new Limits("512m", "2", 256, "64m", Duration.ofMinutes(10)))));
+                        Factory.containerCli(),
+                        new Limits("512m", "2", 256, "64m", Duration.ofMinutes(10)),
+                        Factory.isolation())));
     }
 
     static String referenceSolution() throws IOException {

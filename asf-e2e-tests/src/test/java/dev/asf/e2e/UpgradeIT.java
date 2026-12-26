@@ -242,6 +242,7 @@ class UpgradeIT {
         await().atMost(Duration.ofMinutes(2)).pollInterval(Duration.ofSeconds(2)).until(() -> ready("execution"));
 
         assertThat(sandboxes()).contains(sandbox);
+        assertIsolated(sandbox);
         awaitDone(item, Duration.ofMinutes(3));
         claude.delayMillis = 0;
     }
@@ -1123,6 +1124,18 @@ class UpgradeIT {
         var output = run(ROOT, Map.of(), cli, "exec", container("postgres"), "psql", "-U", "asf", "-d", "asf", "-tA", "-c",
                 "select attempt from agent_execution.run where work_item_id::text in ('" + ids + "')");
         return output.strip().lines().toList();
+    }
+
+    /** The sandbox has a kernel of its own, and the processes of the factory and its database have the usual runtime. */
+    private static void assertIsolated(String sandbox) throws Exception {
+        var host = run(ROOT, Map.of(), cli, "info", "--format", "{{.Host.Kernel}}").strip();
+        var own = run(ROOT, Map.of(), cli, "exec", sandbox, "cat", "/proc/sys/kernel/osrelease").strip();
+        assertThat(own).isNotEmpty().isNotEqualTo(host);
+        for (var service : Stream.concat(Stream.of("postgres"), Stream.of(SERVICES)).toList()) {
+            assertThat(run(ROOT, Map.of(), cli, "inspect", "--format", "{{.OCIRuntime}}", container(service)).strip())
+                    .as(service)
+                    .doesNotContain("runsc");
+        }
     }
 
     private static String awaitSandbox() {

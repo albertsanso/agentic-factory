@@ -26,6 +26,11 @@ asf:
     processes: 512
     workspace-size: 2g
     lifetime: 2h
+    # own-kernel: each sandbox has a kernel of its own, from the runtime below (gVisor), and is refused if it turns
+    # out to have that of the host. shared-kernel: ordinary containers, for development.
+    isolation: ${ASF_SANDBOX_ISOLATION:own-kernel}
+    # With Docker the name of gVisor's runtime; with rootless Podman asf-runsc (deploy/asf-runsc). See README.md.
+    runtime: ${ASF_SANDBOX_RUNTIME:runsc}
     # Image of the proxy for repositories with an egress list (asf/egress-proxy); required only if one has it.
     egress-proxy-image: ${ASF_SANDBOX_EGRESS_PROXY_IMAGE:}
     # Image of the scanners (asf/scanner), for the checks of the factory. Without it a scan is rejected.

@@ -1,0 +1,14 @@
+# The socket of the Podman service for the sandboxes of the factory (asf-sandboxes.service). Name it in
+# ASF_CONTAINER_SOCKET of deploy/.env; prepare.sh takes it by default. See README.md ("Deploy with containers").
+#
+#   cp deploy/systemd/asf-sandboxes.* ~/.config/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user enable --now asf-sandboxes.socket
+[Unit]
+Description=Socket of the Podman service for the sandboxes of the software factory
+
+[Socket]
+ListenStream=%t/asf/sandboxes.sock
+SocketMode=0600
+
+[Install]
+WantedBy=sockets.target

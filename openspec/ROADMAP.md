@@ -8,9 +8,10 @@ Phases are those of the [technical overview](../docs/requirements/initial/techni
 
 | Change | Unblocks | Waits for |
 | --- | --- | --- |
+| [isolate-sandboxes-with-microvms](changes/isolate-sandboxes-with-microvms/proposal.md) | 2 | nothing |
 | [connect-external-mcp-tools](changes/connect-external-mcp-tools/proposal.md) | 1 | nothing |
-| [isolate-sandboxes-with-microvms](changes/isolate-sandboxes-with-microvms/proposal.md) | 1 | nothing |
-| [provide-preview-environments](changes/provide-preview-environments/proposal.md) | 0 | `isolate-sandboxes-with-microvms` |
+| [run-sandboxes-on-kubernetes](changes/run-sandboxes-on-kubernetes/proposal.md) | 1 | `isolate-sandboxes-with-microvms` |
+| [provide-preview-environments](changes/provide-preview-environments/proposal.md) | 0 | `run-sandboxes-on-kubernetes` |
 | [replicate-control-plane](changes/replicate-control-plane/proposal.md) | 0 | nothing |
 | [triage-builds](changes/triage-builds/proposal.md) | 0 | nothing |
 

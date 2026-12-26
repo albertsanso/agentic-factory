@@ -72,7 +72,7 @@ class SandboxRunSourcesIT {
         var service = new SandboxService(
                 Map.of("demo", new Repository(repository.toString(), IMAGE, List.of())),
                 new GitSourceControl(),
-                new DockerRuntime(cli(), new Limits("256m", "1", 100, "64m", Duration.ofMinutes(10))));
+                new DockerRuntime(cli(), new Limits("256m", "1", 100, "64m", Duration.ofMinutes(10)), isolation()));
         var sandboxes = sandboxes(service);
         var start = new CodeChange(head, Patch.of(patch.getBytes(StandardCharsets.UTF_8)), false);
         var workspace = new Workspace(access(start), sandboxes);
@@ -201,5 +201,13 @@ class SandboxRunSourcesIT {
         var output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         assertEquals(0, process.waitFor(), output);
         return output;
+    }
+
+    /** Isolated only when a runtime for that is named, as most machines have none. */
+    private static DockerRuntime.Isolation isolation() {
+        var runtime = System.getenv("ASF_SANDBOX_RUNTIME");
+        return runtime == null || runtime.isBlank()
+                ? DockerRuntime.Isolation.sharedKernel()
+                : DockerRuntime.Isolation.ownKernel(runtime);
     }
 }

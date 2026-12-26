@@ -70,7 +70,7 @@ class SandboxEgressIT {
     void aSandboxWithoutAListHasNoNetworkAndNoProxy() {
         var id = create(List.of());
 
-        assertEquals("lo", sh(id, "ls /sys/class/net").stdout().strip());
+        assertEquals("", interfaces(id));
         assertEquals("", sh(id, "env | grep -i proxy").stdout().strip());
         assertNotEquals(0, sh(id, "curl -sS -m 5 https://example.com").exitCode());
         assertEquals(List.of(), service(List.of(), Duration.ofMinutes(10)).egress(id));
@@ -82,7 +82,7 @@ class SandboxEgressIT {
         var id = create(List.of("example.com"));
 
         // A way out exists, but only to the proxy, whose address the variables hold.
-        assertTrue(sh(id, "ls /sys/class/net").stdout().contains("eth0"));
+        assertTrue(interfaces(id).contains("eth0"), interfaces(id));
         assertTrue(sh(id, "echo $HTTPS_PROXY").stdout().startsWith("http://"));
         // Without the proxy there is no route and no name resolution.
         assertNotEquals(0, sh(id, "curl -sS -m 5 --noproxy '*' https://example.com").exitCode());
@@ -205,7 +205,7 @@ class SandboxEgressIT {
 
     /** One runtime for all, as in the process: it holds the cursors. */
     private static final DockerRuntime RUNTIME =
-            new DockerRuntime(CLI, new Limits("256m", "1", 100, "64m", Duration.ofMinutes(10)), PROXY_IMAGE);
+            new DockerRuntime(CLI, new Limits("256m", "1", 100, "64m", Duration.ofMinutes(10)), PROXY_IMAGE, isolation());
 
     private static void buildProxyImage() throws Exception {
         Path jar;
@@ -245,5 +245,18 @@ class SandboxEgressIT {
     private static boolean installed(String program) {
         return Stream.of(System.getenv("PATH").split(":"))
                 .anyMatch(directory -> Files.isExecutable(Path.of(directory).resolve(program)));
+    }
+
+    /** The network interfaces besides the loopback one, which gVisor does not list; it has no /sys/class/net. */
+    private static String interfaces(SandboxKey id) {
+        return sh(id, "tail -n +3 /proc/net/dev | cut -d: -f1 | tr -d ' ' | grep -vx lo; true").stdout().strip();
+    }
+
+    /** Isolated only when a runtime for that is named, as most machines have none. */
+    private static DockerRuntime.Isolation isolation() {
+        var runtime = System.getenv("ASF_SANDBOX_RUNTIME");
+        return runtime == null || runtime.isBlank()
+                ? DockerRuntime.Isolation.sharedKernel()
+                : DockerRuntime.Isolation.ownKernel(runtime);
     }
 }

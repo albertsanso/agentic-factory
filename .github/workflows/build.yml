@@ -67,6 +67,14 @@ jobs:
 
       - uses: ./.github/actions/prepare-tests
 
+      # gVisor, as a runtime of the Docker of the runner, pinned as scripts/install-runsc.sh says.
+      - name: Install gVisor
+        if: matrix.part == 'isolation'
+        run: |
+          sudo scripts/install-runsc.sh
+          sudo /usr/local/bin/runsc install
+          sudo systemctl restart docker
+
       # Only the portal needs Node; PortalIT installs the browser, unless the cache has it.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: matrix.part == 'portal'

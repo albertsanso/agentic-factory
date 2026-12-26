@@ -12,6 +12,7 @@ Spring Boot process, port 8083.
 
 ## Rules
 
+- `asf.sandbox.isolation` (`ASF_SANDBOX_ISOLATION`) is `own-kernel` by default, with the runtime `asf.sandbox.runtime` (`ASF_SANDBOX_RUNTIME`, `runsc`; `asf-runsc` with rootless Podman). `shared-kernel` is for development and logs a warning at each start.
 - A repository without `egress` has sandboxes with no network. `POST /sandboxes/*/*/egress` takes the proxy records not yet returned; only the control plane may call it.
 - `TracedContainerRuntime` adds the span of each sandbox command: exit code and output size, never command or output.
 - Health is on `ASF_MANAGEMENT_PORT` (9083) without a token; ready while the container tool answers.

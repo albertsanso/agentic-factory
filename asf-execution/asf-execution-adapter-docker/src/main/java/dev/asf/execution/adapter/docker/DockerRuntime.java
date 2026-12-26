@@ -28,6 +28,10 @@ import org.slf4j.LoggerFactory;
  * privileges and a read-only system; only the workspace and /tmp are writable, and both live in memory. It
  * ends by itself when its lifetime is over, so nothing has to clean up after a crash.
  *
+ * <p>With {@link Isolation#ownKernel} a sandbox is started with a runtime that gives it a kernel of its own. That the
+ * runtime was asked for says nothing: Podman ignores it over its Docker API without an error. So each new sandbox
+ * is checked before anything enters it, and removed if its kernel is that of the host or cannot be read.
+ *
  * <p>For a repository with an allow-list the container is on a network of its own, internal and without a
  * route out, together with a proxy container of its own ({@code <name>-egress}). Only the proxy is also on the
  * shared outbound network. The proxy lets through the listed hosts and writes one line per decision to its log,
@@ -36,6 +40,32 @@ import org.slf4j.LoggerFactory;
 public class DockerRuntime implements ContainerRuntime {
 
     public record Limits(String memory, String cpus, int processes, String workspaceSize, Duration lifetime) {}
+
+    /** Whether sandboxes have a kernel of their own, and then from which runtime; without one they share the host's. */
+    public record Isolation(String runtime) {
+
+        public static Isolation sharedKernel() {
+            return new Isolation(null);
+        }
+
+        public static Isolation ownKernel(String runtime) {
+            if (runtime == null || runtime.isBlank()) {
+                throw new IllegalArgumentException("A sandbox with its own kernel needs the name of a runtime");
+            }
+            return new Isolation(runtime);
+        }
+
+        public boolean ownsKernel() {
+            return runtime != null;
+        }
+    }
+
+    /**
+     * gVisor counts its threads on the host against the limit of processes, about two for each process in the sandbox,
+     * and reaching it ends the sandbox.
+     */
+    private static final int ISOLATED_TASKS_PER_PROCESS = 4;
+    private static final String KERNEL_RELEASE = "/proc/sys/kernel/osrelease";
 
     private static final Logger LOG = LoggerFactory.getLogger(DockerRuntime.class);
     private static final String BASE_LABEL = "dev.asf.base-commit";
@@ -52,17 +82,19 @@ public class DockerRuntime implements ContainerRuntime {
     private final String cli;
     private final Limits limits;
     private final String proxyImage;
+    private final Isolation isolation;
     /** Per sandbox with a proxy: the highest sequence number returned by {@link #egress}. */
     private final Map<String, Long> cursors = new ConcurrentHashMap<>();
     /** Whether a sandbox has a proxy, found once per sandbox. */
     private final Map<String, Boolean> proxied = new ConcurrentHashMap<>();
 
-    public DockerRuntime(String cli, Limits limits) {
-        this(cli, limits, null);
+    public DockerRuntime(String cli, Limits limits, Isolation isolation) {
+        this(cli, limits, null, isolation);
     }
 
     /** {@code proxyImage} is needed only to start sandboxes with an allow-list. */
-    public DockerRuntime(String cli, Limits limits, String proxyImage) {
+    public DockerRuntime(String cli, Limits limits, String proxyImage, Isolation isolation) {
+        this.isolation = isolation;
         this.cli = cli;
         this.limits = limits;
         this.proxyImage = proxyImage;
@@ -141,6 +173,11 @@ public class DockerRuntime implements ContainerRuntime {
                 "--name", name,
                 "--label", BASE_LABEL + "=" + baseCommit));
         arguments.addAll(network);
+        var processes = limits.processes();
+        if (isolation.ownsKernel()) {
+            arguments.addAll(List.of("--runtime", isolation.runtime()));
+            processes *= ISOLATED_TASKS_PER_PROCESS;
+        }
         arguments.addAll(List.of(
                 "--cap-drop", "ALL",
                 "--security-opt", "no-new-privileges",
@@ -150,20 +187,76 @@ public class DockerRuntime implements ContainerRuntime {
                 "--tmpfs", "/tmp:rw,exec,nosuid,mode=1777,size=" + limits.workspaceSize(),
                 "--memory", limits.memory(),
                 "--cpus", limits.cpus(),
-                "--pids-limit", "" + limits.processes(),
+                "--pids-limit", "" + processes,
                 "--env", "HOME=/tmp",
                 "--entrypoint", "sleep",
                 image,
                 "" + limits.lifetime().toSeconds()));
         // Generous, because the first start may have to download the image.
-        must(Duration.ofMinutes(10), arguments.toArray(String[]::new));
+        try {
+            must(Duration.ofMinutes(10), arguments.toArray(String[]::new));
+        } catch (SandboxFailure e) {
+            if (!isolation.ownsKernel()) {
+                throw e;
+            }
+            throw new SandboxFailure(Reason.UNAVAILABLE, "Could not start a sandbox with its own kernel (runtime %s): %s"
+                    .formatted(isolation.runtime(), e.getMessage()), e);
+        }
+        if (isolation.ownsKernel()) {
+            requireOwnKernel(name);
+        }
         must(MARGIN, "exec", name, "mkdir", WORKSPACE);
     }
 
-    /** As hardened as the sandbox, and stops with it. It starts on the outbound network, so its route out is there. */
+    /** Removes the sandbox unless it is known not to have the kernel of the host. */
+    private void requireOwnKernel(String name) {
+        try {
+            var own = must(MARGIN, "exec", name, "cat", KERNEL_RELEASE).strip();
+            var host = hostKernel();
+            if (own.isEmpty() || host.isEmpty()) {
+                throw new SandboxFailure(Reason.UNAVAILABLE, "The isolation of the sandbox cannot be checked: the "
+                        + (own.isEmpty() ? "sandbox" : "host") + " names no kernel");
+            }
+            if (own.equals(host)) {
+                throw new SandboxFailure(
+                        Reason.UNAVAILABLE,
+                        "The sandbox has the kernel of the host, so runtime %s does not isolate it"
+                                .formatted(isolation.runtime()));
+            }
+        } catch (SandboxFailure e) {
+            var failure = new SandboxFailure(
+                    Reason.UNAVAILABLE, "No sandbox with its own kernel: " + e.getMessage(), e);
+            try {
+                removeContainer(name);
+            } catch (SandboxFailure removing) {
+                failure.addSuppressed(removing);
+            }
+            LOG.warn("Refused sandbox {}: {}", name, failure.getMessage());
+            throw failure;
+        }
+    }
+
+    /**
+     * The kernel of the machine that the containers run on, which with a virtual machine of the container tool is not
+     * that of this process. Docker and Podman name it differently.
+     */
+    private String hostKernel() {
+        var docker = Processes.run(
+                command("info", "--format", "{{.KernelVersion}}"), Map.of(), (byte[]) null, MARGIN, 100_000);
+        if (docker.exitCode() == 0) {
+            return docker.stdout().strip();
+        }
+        return must(MARGIN, "info", "--format", "{{.Host.Kernel}}").strip();
+    }
+
+    /**
+     * As hardened as the sandbox, and stops with it. Its first network is the outbound one, so its route out is there.
+     * It is connected to the other one before it starts: a runtime with a network stack of its own, such as gVisor,
+     * only sees the interfaces that are there at the start.
+     */
     private void startProxy(String proxy, String network, List<String> egress) {
         var arguments = new ArrayList<>(List.of(
-                "run", "--detach", "--rm", "--init",
+                "create", "--rm", "--init",
                 "--name", proxy,
                 "--network", OUTBOUND_NETWORK,
                 "--cap-drop", "ALL",
@@ -179,6 +272,7 @@ public class DockerRuntime implements ContainerRuntime {
         arguments.addAll(egress);
         must(Duration.ofMinutes(10), arguments.toArray(String[]::new));
         must(MARGIN, "network", "connect", network, proxy);
+        must(MARGIN, "start", proxy);
     }
 
     private void ensureOutboundNetwork() {
@@ -344,7 +438,8 @@ public class DockerRuntime implements ContainerRuntime {
     @Override
     public void remove(String name) {
         var proxy = proxyName(name);
-        if (!must(MARGIN, "ps", "--filter", "name=^" + proxy + "$", "--format", "{{.Names}}").isBlank()) {
+        // All, as a proxy whose sandbox failed to start may never have run, and only a run removes it by itself.
+        if (!must(MARGIN, "ps", "--all", "--filter", "name=^" + proxy + "$", "--format", "{{.Names}}").isBlank()) {
             var lost = unreturned(name);
             if (lost > 0) {
                 LOG.warn("Removing the egress proxy of {} with {} records that were never returned", name, lost);

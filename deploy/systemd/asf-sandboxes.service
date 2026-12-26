@@ -1,0 +1,16 @@
+# A Podman service of its own for the sandboxes, whose containers all get asf-runsc as their runtime. Podman ignores
+# the runtime that a client of its Docker API asks for, so the service has to choose it. The store is that of the
+# user's other containers, and those keep the usual runtime.
+[Unit]
+Description=Podman service for the sandboxes of the software factory
+Requires=asf-sandboxes.socket
+After=asf-sandboxes.socket
+
+[Service]
+Type=exec
+Environment=CONTAINERS_CONF_OVERRIDE=%h/.config/asf/sandboxes.conf
+# Without its file the service would start, and isolate nothing; execution would refuse every sandbox.
+ExecStartPre=/usr/bin/test -f %h/.config/asf/sandboxes.conf
+ExecStart=/usr/bin/podman system service --time=0
+# Containers go on when the service stops.
+KillMode=process

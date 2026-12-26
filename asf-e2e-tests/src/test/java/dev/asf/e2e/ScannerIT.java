@@ -84,7 +84,7 @@ class ScannerIT {
         sandboxes = new SandboxService(
                 Map.of("demo", new Repository(repository.toString(), IMAGE)),
                 new GitSourceControl(),
-                new DockerRuntime("podman", new Limits("4g", "2", 512, "2g", Duration.ofMinutes(15))),
+                new DockerRuntime("podman", new Limits("4g", "2", 512, "2g", Duration.ofMinutes(15)), Factory.isolation()),
                 SandboxService.DEFAULT_MAX_CHANGE_BYTES,
                 new Scanner(IMAGE, List.of()));
         sandboxes.create(KEY, "demo", new Changes(base, patch), Purpose.SCAN);

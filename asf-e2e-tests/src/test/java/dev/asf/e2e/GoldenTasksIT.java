@@ -64,7 +64,9 @@ class GoldenTasksIT {
                         golden.toString(), "docker.io/library/maven:3-eclipse-temurin-25")),
                 new GitSourceControl(),
                 new DockerRuntime(
-                        Factory.containerCli(), new Limits("512m", "2", 256, "64m", Duration.ofMinutes(15))));
+                        Factory.containerCli(),
+                        new Limits("512m", "2", 256, "64m", Duration.ofMinutes(15)),
+                        Factory.isolation()));
     }
 
     @Test

@@ -1,6 +1,6 @@
 # asf-execution
 
-Sandboxes: isolated containers with a checkout of a repository. The only process allowed to create containers.
+Sandboxes: containers with a checkout of a repository, each with a kernel of its own from gVisor unless a setting says to share the host's. The only process allowed to create containers.
 
 ## Submodules
 
