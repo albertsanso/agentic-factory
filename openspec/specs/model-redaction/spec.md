@@ -89,7 +89,7 @@ The system SHALL send earlier answers of the model back exactly as the provider 
 
 ### Requirement: Tool calls receive the real values
 
-The system SHALL replace each placeholder of the conversation in the arguments of the model's tool calls with the value that it stands for. It SHALL leave placeholders in the text of answers, and those it does not know, unchanged.
+The system SHALL replace each placeholder of the conversation in the arguments of the model's tool calls with the value that it stands for, except in calls to external tools, whose arguments SHALL keep their placeholders. It SHALL leave placeholders in the text of answers, and those it does not know, unchanged.
 
 #### Scenario: Editing next to a secret
 
@@ -110,6 +110,11 @@ The system SHALL replace each placeholder of the conversation in the arguments o
 
 - **WHEN** a tool call contains a placeholder from the report of an earlier stage
 - **THEN** it is passed on unchanged, and no other value takes its place
+
+#### Scenario: Placeholder in an external call
+
+- **WHEN** the model passes a line with a placeholder to a tool of an external server
+- **THEN** the server receives the placeholder, and the real value does not leave the factory
 
 ### Requirement: Nothing is sent unredacted
 
