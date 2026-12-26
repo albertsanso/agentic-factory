@@ -8,6 +8,7 @@ Moves work items through workflow stages. Coordinates the contexts and owns none
 | --- | --- |
 | [asf-orchestrator-core](asf-orchestrator-core/AGENTS.md) | Plain Java interpreter of a compiled workflow. |
 | [asf-orchestrator-dbos](asf-orchestrator-dbos/AGENTS.md) | Durable workflows with DBOS, started by domain events. |
+| [asf-orchestrator-rest-api](asf-orchestrator-rest-api/AGENTS.md) | HTTP to list and retry transitions whose workflow failed. |
 
 ## How it fits together
 

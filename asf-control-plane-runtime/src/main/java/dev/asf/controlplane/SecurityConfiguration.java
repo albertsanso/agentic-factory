@@ -213,7 +213,9 @@ class SecurityConfiguration {
                 .hasAnyAuthority(requester, operator)
                 .requestMatchers(HttpMethod.PUT, "/work-items/*/budget").hasAuthority(operator)
                 .requestMatchers(HttpMethod.GET, "/events/failed").hasAuthority(operator)
-                .requestMatchers(HttpMethod.POST, "/events/*/replay").hasAuthority(operator);
+                .requestMatchers(HttpMethod.POST, "/events/*/replay").hasAuthority(operator)
+                .requestMatchers(HttpMethod.GET, "/transitions/failed").hasAuthority(operator)
+                .requestMatchers(HttpMethod.POST, "/transitions/*/retry").hasAuthority(operator);
     }
 
     @Bean

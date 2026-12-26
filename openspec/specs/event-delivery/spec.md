@@ -80,3 +80,22 @@ The system SHALL remove delivered events after a configured retention period, co
 
 - **WHEN** an event that is pending or set aside is older than the retention period
 - **THEN** it is kept
+
+### Requirement: Failed transitions can be retried
+
+The system SHALL keep a transition whose workflow ended in an error, SHALL list it to operators with its work item and its error, and SHALL let an operator run it again.
+
+#### Scenario: Transition fails after its event was delivered
+
+- **WHEN** the workflow of a transition ends in an error
+- **THEN** operators see it in the list of failed transitions, and the work item stays as it was
+
+#### Scenario: Retry
+
+- **WHEN** an operator retries a failed transition and its cause is gone
+- **THEN** the work item goes on, no run starts twice, and the transition leaves the list
+
+#### Scenario: Retry of a transition that has not failed
+
+- **WHEN** an operator retries a transition that succeeded, is running, was retried or is unknown
+- **THEN** the request is refused and nothing runs because of it

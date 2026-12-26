@@ -127,6 +127,10 @@
       <artifactId>asf-orchestrator-dbos</artifactId>
     </dependency>
     <dependency>
+      <groupId>dev.asf</groupId>
+      <artifactId>asf-orchestrator-rest-api</artifactId>
+    </dependency>
+    <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-webmvc</artifactId>
     </dependency>

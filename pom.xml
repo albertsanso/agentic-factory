@@ -316,6 +316,11 @@
         <version>${project.version}</version>
       </dependency>
       <dependency>
+        <groupId>dev.asf</groupId>
+        <artifactId>asf-orchestrator-rest-api</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
         <groupId>com.anthropic</groupId>
         <artifactId>anthropic-java</artifactId>
         <version>${anthropic.version}</version>
