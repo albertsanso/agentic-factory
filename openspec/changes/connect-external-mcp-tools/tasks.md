@@ -43,6 +43,7 @@ Read the `java-ddd-toolkit` skill and the `AGENTS.md` of each module before chan
 - [x] 6.2 Update the root `AGENTS.md`, `asf-tool-gateway/AGENTS.md` (*Planned but not present yet*), and *First slice* in `docs/requirements/project-structure-and-modules.md`. Verify that the links lead somewhere.
 - [x] 6.3 Run `scripts/verify.sh all RecoveryIT UpgradeIT` and `openspec validate --all --strict`, and verify that both pass.
 - [ ] 6.4 **(owner)** Connect a real server with a read-only credential, approve one tool and let a real agent use it. Verify that the transcript shows a useful answer, and that the log of the server shows nothing but the call.
+  Trial of 26 December 2026, with the MCP project's `server-everything` 2.5.1 on this machine and `claude-opus-5-5`: a security approver approved `get-sum`, the Analyst called it with 17 and 25 and put the answer, 42, into its specification ($0.03, two model calls). The transcript shows the call and the result. The server got one `tools/call` with only the name and the arguments, besides the connection setup and the gateway's `tools/list` checks. **Still open:** the server takes no credential, so no read-only credential was tried.
 
 ## Workflow follow-up
 
