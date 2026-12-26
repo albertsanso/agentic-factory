@@ -24,7 +24,6 @@ Phases are those of the [technical overview](../docs/requirements/initial/techni
 | [run-maintenance-campaigns](changes/run-maintenance-campaigns/proposal.md) | 0 | nothing |
 | [sign-off-releases](changes/sign-off-releases/proposal.md) | 0 | nothing |
 | [sync-issue-trackers](changes/sync-issue-trackers/proposal.md) | 0 | nothing |
-| [trace-agent-runs](changes/trace-agent-runs/proposal.md) | 0 | nothing |
 
 ## Phase 4: Autonomous lanes and incidents
 
