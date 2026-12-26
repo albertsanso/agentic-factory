@@ -1,0 +1,57 @@
+#!/bin/sh
+# runsc (gVisor) for rootless Podman, as an OCI runtime of its own. gVisor cannot use the cgroups of a user: it asks the
+# systemd of the system for them, or writes at the root of the tree. So the sandbox is created in a scope of the
+# user's systemd that carries the limits of the OCI bundle, and runsc is told to leave cgroups alone. Without the
+# limits nothing is created.
+#
+# Install it next to runsc (/usr/local/bin) and register it as a runtime of Podman; see README.md. It needs jq and a
+# systemd user manager. Docker does not need it. ASF_RUNSC names another runsc, for the test of this script.
+set -eu
+
+fail() {
+    echo "asf-runsc: $1" >&2
+    exit 1
+}
+
+runsc=${ASF_RUNSC:-/usr/local/bin/runsc}
+command=
+bundle=
+previous=
+for argument in "$@"; do
+    case $argument in
+        create | run | restore) command=${command:-$argument} ;;
+        --bundle=*) bundle=${argument#--bundle=} ;;
+    esac
+    [ "$previous" != --bundle ] || bundle=$argument
+    previous=$argument
+done
+
+case $command in
+    "") exec "$runsc" --ignore-cgroups "$@" ;;
+    create) ;;
+    # Would start a sandbox too, and Podman does not use them: without limits, so not at all.
+    *) fail "$command is not supported, only create" ;;
+esac
+
+[ -r "$bundle/config.json" ] || fail "there is no bundle to read the limits from"
+command -v jq > /dev/null || fail "jq is not installed, so the limits cannot be read"
+properties=$(jq -r '
+    def whole: if type == "number" and . >= 0 then . else error("a limit is not a number") end;
+    .linux.resources // {} |
+    (.memory.limit // 0 | whole) as $memory | (.memory.swap // 0 | whole) as $swap |
+    (.pids.limit // 0 | whole) as $tasks |
+    (.cpu.quota // 0 | whole) as $quota | (.cpu.period // 100000 | whole) as $period |
+    (if $memory > 0 then
+        "-p MemoryMax=\($memory) -p MemorySwapMax=\(if $swap > $memory then $swap - $memory else 0 end)"
+     else empty end),
+    (if $tasks > 0 then "-p TasksMax=\($tasks)" else empty end),
+    (if $quota > 0 then "-p CPUQuota=\($quota * 100 / $period | ceil)%" else empty end)
+    ' "$bundle/config.json") || fail "cannot read the limits of $bundle/config.json"
+
+# Podman runs the runtime as root of its user namespace, and names the user outside it.
+[ -n "${_CONTAINERS_ROOTLESS_UID:-}" ] || fail "only rootless Podman is supported"
+export XDG_RUNTIME_DIR="/run/user/$_CONTAINERS_ROOTLESS_UID"
+export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+# The properties are words made of numbers above.
+# shellcheck disable=SC2086
+exec systemd-run --user --scope --quiet --collect $properties -- "$runsc" --ignore-cgroups "$@"

@@ -121,6 +121,10 @@ services:
     environment:
       <<: *process-environment
       ASF_CONTAINER_CLI: docker
+      # Every sandbox has a kernel of its own, or does not start. Literals, so that no variable of .env changes it.
+      # The runtime comes from the service behind the socket (deploy/systemd): Podman ignores what a client asks for.
+      ASF_SANDBOX_ISOLATION: own-kernel
+      ASF_SANDBOX_RUNTIME: asf-runsc
       ASF_SERVICE_PUBLIC_KEYS_DIR: /run/asf/public-keys
       ASF_REPOSITORIES_FILE: /etc/asf/repositories.yaml
       ASF_SANDBOX_MEMORY: ${ASF_SANDBOX_MEMORY:-4g}

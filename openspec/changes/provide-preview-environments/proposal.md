@@ -23,4 +23,4 @@ None.
 
 - **Affected:** `asf-execution-core` (preview), `asf-execution-adapter-kubernetes`.
 - **Roadmap phase:** 2
-- **Depends on:** `deliver-pull-requests`, `isolate-sandboxes-with-microvms`
+- **Depends on:** `deliver-pull-requests`, `run-sandboxes-on-kubernetes`

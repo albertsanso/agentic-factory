@@ -27,7 +27,7 @@ The factory runs one control plane. While it restarts or its machine is down, no
 
 - **Affected:** `OutboxRelay`, `asf-orchestrator-dbos`, `PlatformConfiguration`, `PullRequestPoller` (each replica polls by itself, which multiplies the requests to GitHub), the deployment.
 - **Roadmap phase:** 2
-- **Depends on:** `package-deployment`. Most useful on several machines, so related to `isolate-sandboxes-with-microvms`.
+- **Depends on:** `package-deployment`. Most useful on several machines, so related to `run-sandboxes-on-kubernetes`.
 
 ## Notes for the design
 

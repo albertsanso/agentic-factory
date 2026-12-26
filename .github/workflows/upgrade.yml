@@ -43,6 +43,18 @@ jobs:
           echo "DOCKER_HOST=unix://$socket" >> "$GITHUB_ENV"
           podman --version
 
+      # gVisor and the Podman service for sandboxes, installed as README.md says it to operators. jq, which
+      # asf-runsc needs, is on the runner.
+      - name: Set up the isolation of sandboxes
+        run: |
+          sudo scripts/install-runsc.sh
+          mkdir -p ~/.config/containers/containers.conf.d ~/.config/asf ~/.config/systemd/user
+          cp deploy/containers/asf-runsc.conf ~/.config/containers/containers.conf.d/
+          cp deploy/containers/sandboxes.conf ~/.config/asf/
+          cp deploy/systemd/asf-sandboxes.socket deploy/systemd/asf-sandboxes.service ~/.config/systemd/user/
+          systemctl --user daemon-reload
+          systemctl --user enable --now asf-sandboxes.socket
+
       # The test builds the images from the jars, starts the deployment and upgrades it.
       - name: Build and test, with the upgrade test
         run: ./mvnw -B -ntp verify -Pupgrade,scanner '-Dit.test=UpgradeIT,ScannerIT' -Dfailsafe.failIfNoSpecifiedTests=false

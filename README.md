@@ -19,6 +19,7 @@ The factory never changes your repository: it works on a clone. Only for a repos
 - OpenSSL, to create the [keys and API tokens](#keys-and-users)
 - `commons-core` and the in-memory buses from [albertsanso/commons](https://github.com/albertsanso/commons) in the local Maven repository: clone it and run `mvn install`, because they are not on Maven Central
 - Docker or Podman, for PostgreSQL and the sandboxes
+- [gVisor](#isolate-sandboxes) on Linux, for sandboxes with a kernel of their own; the execution process needs it unless you tell it to share the host's, and the tests run without it
 - A UTF-8 locale for the execution process, to run it
 - Node 22.22 or later with npm, only for the [web portal](#web-portal) and its tests; everything else builds and runs without it
 - Claude credentials for the LLM gateway, to run it (not needed for the tests, except the [smoke test](#smoke-test))
@@ -42,6 +43,8 @@ export DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock TESTCONTAINERS_RYU
 `scripts/verify.sh` needs none of this: it starts a Podman service of its own, with a container store in memory (much faster than one on disk when many containers run at once), and removes both at the end. The images it needs are read from your usual store.
 
 The sandbox and end-to-end tests use `docker` if it is installed, otherwise `podman`. Set `ASF_CONTAINER_CLI` to force one of them.
+
+Their sandboxes share the host's kernel unless `ASF_SANDBOX_RUNTIME` names a runtime of [gVisor](#isolate-sandboxes), so that they need nothing new. With gVisor installed, `scripts/verify.sh all` also runs the part `isolation`, the tests of the sandbox boundary with isolated sandboxes; without it, it says that it left that part out. CI always runs it.
 
 | Container tool | Tested where |
 | --- | --- |
@@ -71,6 +74,44 @@ The smoke test lets the agents finish a small demo program with the real Claude 
 **What it cost.** On 22 December 2026, with the workflow `simple@1.2.0` (Coder, Tester, Reviewer and Security agent), `claude-opus-5-5` finished the demo task in one round, all four stages, in 2 minutes and 14 seconds: 20 calls and **$0.49**, of which 75% of the input came from the cache. The [default budgets](#budgets) are $40 for a work item and $6 for a run, so one round used about 1% of the first. A work item whose defects are never solved takes up to 17 runs before a person is asked, so budget for several times this amount where the tasks are larger than the demo.
 
 Without working credentials it stops at once and says so. Otherwise it writes `asf-e2e-tests/target/smoke-report.json` with the result, the cost, the tokens and the models that answered. The test stops sending requests before they could cost more than $2 in total; a request that a fallback model takes over is billed for both attempts, so a run can end above that by about the cost of one answer.
+
+## Isolate sandboxes
+
+The execution process gives each sandbox a kernel of its own with [gVisor](https://gvisor.dev), a kernel in user space, so that a flaw of the host's kernel does not let generated code out. It checks each new sandbox: one that has the kernel of the host, or whose kernel cannot be read, is removed before the repository enters it, and no weaker one takes its place. Linux on x86_64 is needed.
+
+Install the pinned release of `runsc`, and `asf-runsc`, into `/usr/local/bin`:
+
+```bash
+sudo scripts/install-runsc.sh
+```
+
+Then set up your container tool:
+
+- **Docker** needs gVisor registered as a runtime, which is named `runsc`, the default of `ASF_SANDBOX_RUNTIME`:
+
+  ```bash
+  sudo /usr/local/bin/runsc install && sudo systemctl restart docker
+  ```
+
+- **Rootless Podman** cannot run `runsc` as it is: gVisor cannot set limits with the cgroups of a user. `asf-runsc` ([deploy/asf-runsc](deploy/asf-runsc)) creates each sandbox in a systemd scope with the limits and tells gVisor to leave cgroups alone; without the limits it starts nothing. It needs `jq` and a systemd user manager. Register it, which does not change your default runtime:
+
+  ```bash
+  mkdir -p ~/.config/containers/containers.conf.d && cp deploy/containers/asf-runsc.conf ~/.config/containers/containers.conf.d/
+  ```
+
+  Start the execution process with `ASF_SANDBOX_RUNTIME=asf-runsc`. A host without systemd cannot isolate with rootless Podman; use Docker there.
+
+To check, this prints a kernel other than that of `uname -r` (with Docker, `--runtime runsc`):
+
+```bash
+podman run --rm --runtime asf-runsc --network none docker.io/library/alpine uname -r
+```
+
+**Without gVisor**, on a development machine, set `ASF_SANDBOX_ISOLATION=shared-kernel` for the execution process. Sandboxes are then ordinary containers, and the process warns about it at every start. The [deployment](#deploy-with-containers) has no such setting.
+
+**What differs in an isolated sandbox.** Builds are slower, about 1.5 times for the Maven build that was measured. A sandbox that goes over its memory or process limit ends as a whole, and its run reports a lost sandbox. Images that need what gVisor lacks, such as io_uring or nested containers, do not work, and no repository can be exempted. The limit of processes counts threads of gVisor on the host, so execution allows four times `asf.sandbox.processes` of them.
+
+**Update gVisor** by changing the release and its checksum in [scripts/install-runsc.sh](scripts/install-runsc.sh), running `scripts/verify.sh isolation`, and installing it again on each host.
 
 ## Add a repository
 
@@ -1328,7 +1369,7 @@ podman exec asf-db psql -U asf -d asf -At -c "select convert_from(content, 'UTF8
 
 ## What the sandbox protects against
 
-Agents run code that nobody has reviewed, and a file in a repository can tell them what to do. The factory assumes that they obey, so these limits are set on the sandbox and not left to the model. Each has a test that runs on every build, with Docker or Podman.
+Agents run code that nobody has reviewed, and a file in a repository can tell them what to do. The factory assumes that they obey, so these limits are set on the sandbox and not left to the model. Each has a test that runs on every build, with Docker or Podman; CI runs them with [isolated sandboxes](#isolate-sandboxes) too.
 
 | An agent in its sandbox cannot | Tested by |
 | --- | --- |
@@ -1336,6 +1377,7 @@ Agents run code that nobody has reviewed, and a file in a repository can tell th
 | Read the credentials, keys, API tokens or environment of the factory, or learn where the repository was cloned from | `SandboxIT`, `ContainmentIT` |
 | Act as root, hold or gain capabilities, or change the system files | `SandboxIT` |
 | Use more memory or processes than its limits, or more disk space than its workspace, and so stop other work | `SandboxIT`, `ContainmentIT` |
+| Use the host's kernel, unless sandboxes are set to share it | `SandboxIT`, `ContainmentIT` |
 | Run code outside the sandbox through Git hooks or settings, or change files outside it through links | `ContainmentIT` |
 | Hold up its run with a command that does not end, or keep its sandbox past its lifetime | `SandboxIT` |
 
@@ -1343,7 +1385,7 @@ The tests are [`SandboxIT`](asf-execution/asf-execution-adapter-docker/src/test/
 
 It does not protect against:
 
-- **A fault in the kernel or the container tool.** A sandbox is a container and shares the host's kernel. It is not a virtual machine.
+- **A fault in gVisor or the container tool, or a side channel of the processor.** An isolated sandbox is not a virtual machine. A sandbox with `ASF_SANDBOX_ISOLATION=shared-kernel` uses the host's kernel, and a fault there lets generated code out.
 - **What the patch does after you apply it.** The patch is untrusted work: it can change scripts and build files, and add links that point outside your repository. Review it before you apply or run it.
 - **What the agents can read going to Claude.** They can read the whole repository, its history and the sandbox image. Keep secrets out of all three.
 - **The account that runs the factory.** Every call needs a [key or token](#keys-and-users), but processes that run under the same account of one machine can read each other's keys, and whoever holds a key can act as that process. All agent workers share one identity: any of them can report on any run.
@@ -1655,7 +1697,7 @@ Create the [keys and a user](#keys-and-users) first. Run these from the reposito
    java -jar asf-llm-gateway/asf-llm-gateway-runtime/target/asf-llm-gateway-runtime-0.1.0-SNAPSHOT.jar
    ```
 
-4. Execution. With Podman, also set `ASF_CONTAINER_CLI=podman`. It needs a UTF-8 locale and refuses to start without one, because Java would replace non-ASCII characters in commands with `?`. A desktop terminal usually has one; a service or a container often does not. To set it, where `LC_ALL` and `LC_CTYPE` would override `LANG`:
+4. Execution. With Podman, also set `ASF_CONTAINER_CLI=podman`. It [isolates sandboxes](#isolate-sandboxes): with rootless Podman set `ASF_SANDBOX_RUNTIME=asf-runsc`, and without gVisor `ASF_SANDBOX_ISOLATION=shared-kernel`. It needs a UTF-8 locale and refuses to start without one, because Java would replace non-ASCII characters in commands with `?`. A desktop terminal usually has one; a service or a container often does not. To set it, where `LC_ALL` and `LC_CTYPE` would override `LANG`:
 
    ```bash
    export LANG=C.UTF-8
@@ -2115,7 +2157,7 @@ Then open [localhost:8080/portal/](http://localhost:8080/portal/) and sign in wi
 
 ## Deploy with containers
 
-`deploy/` runs the factory on one host with Compose: PostgreSQL and the five processes, each in a container of its own. It needs rootless Podman 5 or later with `podman-compose`, and Java 25 to build the jars. Podman 4.9, as in Ubuntu 24.04, does not restart a container whose process crashed, despite its restart policy. Docker is not supported: see [the container socket](#the-container-socket).
+`deploy/` runs the factory on one host with Compose: PostgreSQL and the five processes, each in a container of its own. It needs rootless Podman 5 or later with `podman-compose`, systemd, [gVisor](#isolate-sandboxes) with `jq`, and Java 25 to build the jars. Podman 4.9, as in Ubuntu 24.04, does not restart a container whose process crashed, despite its restart policy. Docker is not supported: see [the container socket](#the-container-socket).
 
 1. Create the [keys and a user](#keys-and-users), and list the repositories in `config/repositories.yaml` ([add a repository](#add-a-repository)).
 2. Build the jars and the images, `asf/<process>:dev`. The base image is pinned by digest; Git is only in the images of the control plane and the execution process, `tar` and the docker command line (which the socket of Podman answers) only in that of the execution process:
@@ -2128,14 +2170,28 @@ Then open [localhost:8080/portal/](http://localhost:8080/portal/) and sign in wi
    deploy/build.sh
    ```
 
-3. Give each process its own secrets, in `deploy/run/`. This writes `deploy/.env`, which names your user ID, the container socket and the directory of local repositories, and a random database password. Add `ASF_GITHUB_APP_KEY=/path/to/key.pem` if you use [pull requests](#pull-requests), and run it again after you change keys, users or that key. It needs the [socket of Podman](#the-container-socket) and stops without it:
+3. Give sandboxes a kernel of their own. Install gVisor and `asf-runsc`, and start a second Podman service whose containers all get that runtime, as Podman ignores the runtime that a client of its Docker API asks for. Your other containers, and the processes of the factory, keep the usual one:
+
+   ```bash
+   sudo scripts/install-runsc.sh
+   ```
+
+   ```bash
+   mkdir -p ~/.config/containers/containers.conf.d ~/.config/asf ~/.config/systemd/user && cp deploy/containers/asf-runsc.conf ~/.config/containers/containers.conf.d/ && cp deploy/containers/sandboxes.conf ~/.config/asf/ && cp deploy/systemd/asf-sandboxes.socket deploy/systemd/asf-sandboxes.service ~/.config/systemd/user/
+   ```
+
+   ```bash
+   systemctl --user daemon-reload && systemctl --user enable --now asf-sandboxes.socket
+   ```
+
+4. Give each process its own secrets, in `deploy/run/`. This writes `deploy/.env`, which names your user ID, the container socket and the directory of local repositories, and a random database password. Add `ASF_GITHUB_APP_KEY=/path/to/key.pem` if you use [pull requests](#pull-requests), and run it again after you change keys, users or that key. It starts a container through the [socket for sandboxes](#the-container-socket) and stops, before it writes anything, unless that has a kernel of its own and its memory limit:
 
    ```bash
    deploy/prepare.sh
    ```
 
-4. Put the credentials for Claude into `deploy/run/env/llm-gateway.env`, such as `ANTHROPIC_API_KEY=...`. Only the LLM gateway has them.
-5. Start everything. `deploy/compose.sh` runs `podman-compose` with the files of the deployment:
+5. Put the credentials for Claude into `deploy/run/env/llm-gateway.env`, such as `ANTHROPIC_API_KEY=...`. Only the LLM gateway has them.
+6. Start everything. `deploy/compose.sh` runs `podman-compose` with the files of the deployment:
 
    ```bash
    deploy/compose.sh up -d
@@ -2173,7 +2229,7 @@ Processes that share a network reach each other in both directions; their [authe
 
 The execution process creates the sandboxes through the socket of rootless Podman, which it gets as `/var/run/docker.sock`, and the sandboxes are siblings of its container, so they survive its restart. **Whoever holds the socket can start any container as the owner of the socket.** With rootless Podman that is your user, with no more rights than you have. With Docker in its default mode it would be root on the host: an agent that broke out of its sandbox, or a flaw in the execution process, would own the machine. That is why only rootless Podman is supported. The execution container runs without the label of SELinux, because that label keeps it from the socket.
 
-Start the socket of Podman first: `systemctl --user enable --now podman.socket`.
+That socket is `$XDG_RUNTIME_DIR/asf/sandboxes.sock` of `asf-sandboxes.socket`, which `ASF_CONTAINER_SOCKET` in `deploy/.env` names. Its service uses the same images and containers as your Podman, and differs only in the runtime.
 
 ### Access from other machines
 
@@ -2325,6 +2381,8 @@ podman exec asf-db psql -U asf -d asf -c "select count(*) from agent_execution.r
 
 Then remove `config/workflows/standard-1.1.0.yaml`, `config/agents/iteration-planner` and `config/artifact-types/scope-proposal`, and deploy the old release. It ignores the tables and columns: work items of requirements finish as ordinary ones, and those that wait for others do not start.
 
+To the release that isolates sandboxes, set up the host first: step 3 of [Deploy with containers](#deploy-with-containers). Then change `ASF_CONTAINER_SOCKET` in `deploy/.env` to `$XDG_RUNTIME_DIR/asf/sandboxes.sock` (write the path out), run `deploy/prepare.sh`, which checks it, and then `deploy/upgrade.sh`. A host that skipped this gets an execution process that refuses every sandbox. Processes started by hand need gVisor or `ASF_SANDBOX_ISOLATION=shared-kernel`. To go back, deploy the old release; it ignores the settings and works with either socket. No data changes.
+
 To a release with [projects](#projects), replace the control plane only, with `config/policies` and `config/workflows`. No workflow has to finish first, as `dbos.application.version` stays the same. The first start adds six tables and three columns, and publishes the policy `1.1.0` and `standard@1.0.0`. **Nothing changes until you set up a project**: all work is in the default project, and the active policy stays. An installation without the Analyst must leave out `standard-1.0.0.yaml`, which names it. For projects, compare and activate `1.1.0`, whose rules are those of `1.0.0`.
 
 **Going back shows all work to every user**, because the old release knows no projects. Before that, remove users who must not see everything. The old release also applies no risk class and no approvals or budgets of a project, and lets whoever has a role approve. Then deploy it with its own `config/`: it does not start with the `description` of a workflow, nor with the `risk-classes` of a policy. The tables and columns can stay. Projects apply again after the next upgrade, and what was submitted meanwhile is in the default project.
@@ -2457,6 +2515,8 @@ Every call is authenticated with [keys and API tokens](#keys-and-users), and the
 | `ASF_PUBLIC_URL` | Control plane | none | The address of the factory, for the link in a pull request; without it the pull request names the work item only. With an `https` address the cookie of the [portal](#web-portal) is sent over `https` only |
 | `ASF_PORTAL_DIR` | Control plane | none | The directory of the built [portal](#web-portal), read at startup; without it only the API is served |
 | `ASF_PORTAL_SESSION` | Control plane | `12h` | How long somebody stays signed in to the [portal](#web-portal), at least `1s` |
+| `ASF_SANDBOX_ISOLATION` | Execution | `own-kernel` | `own-kernel`: each sandbox has a [kernel of its own](#isolate-sandboxes) or does not start; `shared-kernel`: ordinary containers, for development |
+| `ASF_SANDBOX_RUNTIME` | Execution | `runsc` | The runtime that isolates; `asf-runsc` with rootless Podman |
 | `ASF_SANDBOX_MEMORY`, `ASF_SANDBOX_CPUS` | Execution | `4g`, `2` | Limits per sandbox; its files are in memory and count towards the limit |
 | `ASF_MAX_CHANGE_SIZE` | Execution, control plane | `20MB` | The largest [change](#artifacts), from `1KB` to `100MB`; set both processes alike |
 | `ASF_MAX_MODEL_CALLS` | Agent worker | `100` | Ends a run that takes too many steps |

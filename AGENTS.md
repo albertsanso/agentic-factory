@@ -16,6 +16,7 @@ export DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock TESTCONTAINERS_RYU
 
 ```bash
 scripts/verify.sh all            # what CI runs for a change, its parts side by side: the fastest full run
+scripts/verify.sh isolation      # the sandbox tests with gVisor; "all" leaves it out where gVisor is missing
 scripts/verify.sh DeliveryIT     # one part: modules, DeliveryIT, ContainmentIT, other-e2e or portal
 scripts/verify.sh other-e2e-1of3 # one shard of a part with end-to-end tests, as a job of CI runs it
 scripts/verify.sh all RecoveryIT # then RecoveryIT, which runs alone, as UpgradeIT does
@@ -49,7 +50,7 @@ Pass `-am` when building one module. Without it Maven cannot resolve the sibling
 - `-Dit.test` overrides the profile exclusions. Never select `SmokeIT` or `CompactionSmokeIT` or use `-Psmoke` without being asked: those tests call the real, billed Claude API. All other tests use `FakeClaude`.
 - `ASF_CONTAINER_CLI=docker|podman` forces the container tool in `SandboxIT` and `DeliveryIT`. Without it, `docker` wins if installed.
 - The end-to-end tests run the five jars through `Factory`; each process logs to `asf-e2e-tests/target/<module>.log`.
-- CI (`build.yml`) runs the parts of `scripts/verify.sh` in parallel jobs: `ContainmentIT` and `DeliveryIT` have one each, every other end-to-end test runs in `other-e2e` without being listed, split over three jobs (`other-e2e-1of3`), and `modules` runs the rest. `portal` is the only part that needs Node: it checks, tests and builds [portal](portal/AGENTS.md) and then runs `PortalIT` in a browser (Maven profile `portal`; without it `PortalIT` is not even compiled). The job `verify`, which `main` requires, passes only if all of them do.
+- CI (`build.yml`) runs the parts of `scripts/verify.sh` in parallel jobs: `ContainmentIT` and `DeliveryIT` have one each, every other end-to-end test runs in `other-e2e` without being listed, split over three jobs (`other-e2e-1of3`), and `modules` runs the rest. `isolation` needs gVisor (`scripts/install-runsc.sh`) and runs `SandboxIT`, `SandboxEgressIT` and `ContainmentIT` with isolated sandboxes. `portal` is the only part that needs Node: it checks, tests and builds [portal](portal/AGENTS.md) and then runs `PortalIT` in a browser (Maven profile `portal`; without it `PortalIT` is not even compiled). The job `verify`, which `main` requires, passes only if all of them do.
 - There is no linter for Java. The static checks are a Maven Enforcer rule that bans frameworks from `api`, `core` and kernel modules, and the ArchUnit rules of `asf-architecture-tests` on packages and access. Building one module does not run the rules; `./mvnw test`, and so `verify`, does.
 
 ## Architecture
@@ -121,7 +122,7 @@ State changes append a `DomainEvent` to the outbox in the same transaction. `Out
 
 ### Runs and sandboxes
 
-A worker claims a run and renews its lease; after three lost attempts the run fails. Each attempt gets its own run token and its own sandbox. The factory's own scans run in sandboxes of the scanner image, which only the control plane can start. When a run succeeds or reports defects, the control plane collects the diff from the sandbox itself, not from the agent's report, and the next stage starts from a fresh sandbox with that diff applied. Sandboxes have no network and no credentials, and remove themselves when their lifetime ends.
+A worker claims a run and renews its lease; after three lost attempts the run fails. Each attempt gets its own run token and its own sandbox, which has a kernel of its own from gVisor and is checked for that before the repository enters it (`ASF_SANDBOX_ISOLATION=shared-kernel` turns it off for development; the tests share the kernel unless `ASF_SANDBOX_RUNTIME` is set). The factory's own scans run in sandboxes of the scanner image, which only the control plane can start. When a run succeeds or reports defects, the control plane collects the diff from the sandbox itself, not from the agent's report, and the next stage starts from a fresh sandbox with that diff applied. Sandboxes have no network and no credentials, and remove themselves when their lifetime ends.
 
 Besides the built-in tools (`ToolCatalogue`), the tool gateway offers the tools of the external MCP servers in `config/tool-servers.yaml`, named `<server>__<tool>` (`ExternalToolName`); only tools that read. The gateway looks at each server every minute and reports what it shows; agent execution keeps the registry (`ExternalTool`), where a security approver approves a definition by its digest (`ToolDigest` in the kernel, which both sides compute) and a changed one is withheld. The grant of each run says which are offered (`ExternalToolOffers`), and the gateway checks the server's digest again before a call that rests on a look older than a minute. Calls to external tools keep the placeholders of redacted secrets, and their credentials are read by the tool gateway alone.
 

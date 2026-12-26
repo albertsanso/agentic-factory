@@ -20,13 +20,44 @@ source=${ASF_IDENTITIES_DIR:-.asf}
 
 # The socket that deploy/.env names, or will name. Without it, Compose makes a directory in its place, execution never
 # gets healthy and "up" waits for it without end.
-socket=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/podman/podman.sock
+socket=${ASF_CONTAINER_SOCKET:-${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/asf/sandboxes.sock}
 if [ -f deploy/.env ]; then
     configured=$(sed -n 's/^ASF_CONTAINER_SOCKET=//p' deploy/.env | tail -n 1)
     socket=${configured:-$socket}
 fi
-[ -S "$socket" ] || fail "$socket is not a socket; start the one of Podman first: \
-systemctl --user enable --now podman.socket (if it is an empty directory, remove it before that)"
+[ -S "$socket" ] || fail "$socket is not a socket; enable the one for sandboxes first (README.md, \
+\"Deploy with containers\"): systemctl --user enable --now asf-sandboxes.socket (if it is an empty directory, \
+remove it before that)"
+
+# What a container of this socket gets is what a sandbox will get. Checked by trying, as Podman ignores a runtime that
+# a client asks for, and before anything is written. There is no setting to skip it.
+sandboxes() {
+    podman --url "unix://$socket" "$@"
+}
+check=asf-isolation-check-$$
+remove_check() {
+    sandboxes rm --force --time 0 "$check" > /dev/null 2>&1 || true
+}
+trap remove_check EXIT
+trap 'exit 1' INT TERM
+sandboxes run --detach --rm --name "$check" --network none --memory 64m --entrypoint sleep \
+    docker.io/library/postgres:17-alpine 60 > /dev/null \
+    || fail "no container starts through $socket; are runsc and asf-runsc installed in /usr/local/bin, and jq? \
+See README.md, \"Deploy with containers\""
+kernel=$(sandboxes exec "$check" cat /proc/sys/kernel/osrelease) || fail "cannot read the kernel of a container"
+host=$(sandboxes info --format '{{.Host.Kernel}}') || fail "cannot read the kernel of the host"
+[ -n "$kernel" ] && [ -n "$host" ] && [ "$kernel" != "$host" ] \
+    || fail "containers of $socket have the kernel of the host, so sandboxes would not be isolated. Set \
+ASF_CONTAINER_SOCKET in deploy/.env to that of asf-sandboxes.socket, and check that \
+~/.config/asf/sandboxes.conf is deploy/containers/sandboxes.conf"
+# Behind asf-runsc the limits are its work, and a sandbox without them looks the same from inside.
+pid=$(sandboxes inspect --format '{{.State.Pid}}' "$check") || fail "cannot inspect a container"
+cgroup=$(sed -n 's/^0:://p' "/proc/$pid/cgroup")
+limit=$(cat "/sys/fs/cgroup$cgroup/memory.max" 2> /dev/null || true)
+[ "$limit" = 67108864 ] \
+    || fail "a container of $socket does not have its memory limit (memory.max is '$limit'), so sandboxes would have none"
+remove_check
+trap - EXIT INT TERM
 
 run=deploy/run
 secrets=$run/secrets
@@ -91,7 +122,7 @@ if [ ! -f deploy/.env ]; then
 ASF_UID=$(id -u)
 ASF_GID=$(id -g)
 ASF_TAG=dev
-# The socket of rootless Podman: systemctl --user enable --now podman.socket
+# The socket of the Podman service for sandboxes: systemctl --user enable --now asf-sandboxes.socket
 ASF_CONTAINER_SOCKET=$socket
 # The group that owns the socket, which the execution process joins to use it.
 ASF_SOCKET_GID=$socket_gid

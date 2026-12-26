@@ -4,12 +4,15 @@ Implements the ports with the Docker or Podman command line and with Git.
 
 ## Contents
 
-- `DockerRuntime`: implements `ContainerRuntime`. With an allow-list it also starts a proxy container `<sandbox>-egress` and an internal network named like the sandbox; `egress(name)` reads the proxy's log
+- `DockerRuntime`: implements `ContainerRuntime`, with an `Isolation` (a kernel of its own from a named runtime, or the host's). With an allow-list it also starts a proxy container `<sandbox>-egress` and an internal network named like the sandbox; `egress(name)` reads the proxy's log
 - `GitSourceControl`: implements `SourceControl`
 - `Processes`: runs host programs without a shell, with bounded output that stays bytes until it is read as text
 
 ## Rules
 
+- Never trust that the runtime was used: Podman ignores the runtime that a client of its Docker API asks for, without an error. Each new sandbox compares its kernel with that of the host before anything enters it, and is removed if they are equal or one cannot be read. Do not replace this by `inspect`, which says what was asked for.
+- The proxy is created, connected to its second network and then started: gVisor sees only the interfaces that are there at the start. It does not ask for the runtime of the sandboxes.
+- With its own kernel a sandbox gets four times `processes` as `--pids-limit`, as gVisor counts about two host threads for each process and reaching the limit ends the sandbox.
 - Do not weaken the container: no network except through its own proxy (and none at all without an allow-list), no capabilities, non-root, read-only system, memory and process limits, limited lifetime.
 - A sandbox with an allow-list is only on its own internal network, with no DNS (`--dns 127.0.0.1`); only its proxy is also on the shared outbound network `asf-sandbox-egress`. Sandboxes are never on that network.
 - `remove` removes proxy, sandbox and network, each idempotently, and warns with the number of records never returned. Networks carry the label `dev.asf.egress-network`; those without containers are swept at startup and before each start. Another process on the same machine can sweep a network that is being set up, so a start whose network is gone is tried again.
@@ -23,4 +26,4 @@ Implements the ports with the Docker or Podman command line and with Git.
 
 ## Tests
 
-`./mvnw clean verify -pl asf-execution/asf-execution-adapter-docker -am` (`ProcessesTest`, and `SandboxIT`, which also merges changes, and `SandboxEgressIT` with real containers; the latter builds the proxy image from the jar of `asf-execution-egress-proxy`, and skips the cases that need a public host without internet access: the proxy never connects to a private address, so a test server in a container cannot be a listed host).
+`./mvnw clean verify -pl asf-execution/asf-execution-adapter-docker -am` (`ProcessesTest`, and `SandboxIT`, which also merges changes, and `SandboxEgressIT` with real containers; the latter builds the proxy image from the jar of `asf-execution-egress-proxy`, and skips the cases that need a public host without internet access: the proxy never connects to a private address, so a test server in a container cannot be a listed host). `AsfRunscTest` tests `deploy/asf-runsc` with stand-ins and needs `jq`. Sandboxes share the host's kernel in these tests unless `ASF_SANDBOX_RUNTIME` names a runtime: `ASF_SANDBOX_RUNTIME=$PWD/deploy/asf-runsc ./mvnw clean verify -pl asf-execution/asf-execution-adapter-docker -am` with rootless Podman, `runsc` with Docker.

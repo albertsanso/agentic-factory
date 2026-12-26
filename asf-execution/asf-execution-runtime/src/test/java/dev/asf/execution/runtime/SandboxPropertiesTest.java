@@ -27,6 +27,35 @@ class SandboxPropertiesTest {
     }
 
     @Test
+    void isolatesSandboxesUnlessToldOtherwise() {
+        var properties = bind(Map.of("asf.sandbox.repositories.api.url", "/home/me/api"));
+
+        assertThat(properties.isolation()).isEqualTo(SandboxProperties.Isolation.OWN_KERNEL);
+        assertThat(properties.runtime()).isEqualTo("runsc");
+    }
+
+    @Test
+    void readsTheIsolationAndTheRuntime() {
+        var shared = bind(Map.of("asf.sandbox.isolation", "shared-kernel"));
+        var own = bind(Map.of("asf.sandbox.isolation", "own-kernel", "asf.sandbox.runtime", "asf-runsc"));
+
+        assertThat(shared.isolation()).isEqualTo(SandboxProperties.Isolation.SHARED_KERNEL);
+        assertThat(own.isolation()).isEqualTo(SandboxProperties.Isolation.OWN_KERNEL);
+        assertThat(own.runtime()).isEqualTo("asf-runsc");
+    }
+
+    @Test
+    void refusesToStartWithAnUnknownIsolation() {
+        assertThatThrownBy(() -> bind(Map.of("asf.sandbox.isolation", "none"))).hasStackTraceContaining("isolation");
+    }
+
+    private static SandboxProperties bind(Map<String, String> settings) {
+        return new Binder(new MapConfigurationPropertySource(settings))
+                .bind("asf.sandbox", SandboxProperties.class)
+                .get();
+    }
+
+    @Test
     void readsTheAllowListOfARepository() {
         var source = new MapConfigurationPropertySource(Map.of(
                 "asf.sandbox.egress-proxy-image", "asf/egress-proxy:dev",

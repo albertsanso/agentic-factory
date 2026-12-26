@@ -31,6 +31,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
  * Uses real containers, of the tool that ASF_CONTAINER_CLI names. Without it: Docker, or Podman if that is
@@ -40,6 +41,9 @@ class SandboxIT {
 
     private static final String IMAGE = "docker.io/library/maven:3-eclipse-temurin-25";
     private static final List<SandboxKey> CREATED = new ArrayList<>();
+    /** The network interfaces besides the loopback one, which gVisor does not list; it has no /sys/class/net. */
+    private static final String INTERFACES = "tail -n +3 /proc/net/dev | cut -d: -f1 | tr -d ' ' | grep -vx lo; true";
+    private static final String KERNEL = "cat /proc/sys/kernel/osrelease";
     private static SandboxService sandboxes;
     private static String head;
 
@@ -73,7 +77,8 @@ class SandboxIT {
         assertNotEquals(0, sh(id, "touch /usr/x").exitCode());
         // Any user but root would fail to write there, so the mount itself is checked as well.
         assertTrue(sh(id, "awk '$2 == \"/\" {print $4}' /proc/mounts").stdout().startsWith("ro"));
-        assertEquals("lo", sh(id, "ls /sys/class/net").stdout().strip());
+        assertEquals("", sh(id, INTERFACES).stdout().strip());
+        assertNotEquals(0, sh(id, "timeout 5 bash -c 'exec 3<>/dev/tcp/1.1.1.1/443'").exitCode());
         assertNotEquals(0, sh(id, "git ls-remote https://github.com/git/git").exitCode());
         assertEquals("0000000000000000", sh(id, "awk '/CapEff/ {print $2}' /proc/self/status").stdout().strip());
         // What a program could gain at most, which is also empty for every user.
@@ -84,12 +89,12 @@ class SandboxIT {
     }
 
     @Test
-    void aScanRunsTheImageOfTheScannersAndIgnoresTheEgressOfTheRepository() {
+    void aScanRunsTheImageOfTheScannersAndIgnoresTheEgressOfTheRepository() throws Exception {
         // The image of the repository does not exist, and its list would need a proxy that is not configured.
         var scanning = new SandboxService(
                 Map.of("demo", new Repository(repository.toString(), "localhost/asf/none", List.of("registry.test"))),
                 new GitSourceControl(),
-                new DockerRuntime(cli(), new Limits("256m", "1", 100, "64m", Duration.ofMinutes(10))),
+                new DockerRuntime(cli(), new Limits("256m", "1", 100, "64m", Duration.ofMinutes(10)), isolation()),
                 SandboxService.DEFAULT_MAX_CHANGE_BYTES,
                 new Scanner(IMAGE, List.of()));
         var id = new SandboxKey(new RunId(UUID.randomUUID()), 1);
@@ -97,7 +102,10 @@ class SandboxIT {
 
         scanning.create(id, "demo", null, Purpose.SCAN);
 
-        assertEquals("lo", sh(scanning, id, "ls /sys/class/net").stdout().strip());
+        assertEquals("", sh(scanning, id, INTERFACES).stdout().strip());
+        if (isolation().ownsKernel()) {
+            assertNotEquals(kernelOfTheHost(), sh(scanning, id, KERNEL).stdout().strip());
+        }
     }
 
     @Test
@@ -128,11 +136,98 @@ class SandboxIT {
     }
 
     @Test
-    void limitsMemoryAndProcesses() {
-        var id = create(null);
+    void hasTheKernelOfTheRuntimeThatIsolates() throws Exception {
+        assumeTrue(isolation().ownsKernel(), "no runtime that isolates is named (ASF_SANDBOX_RUNTIME)");
 
-        assertEquals("268435456", sh(id, "cat /sys/fs/cgroup/memory.max").stdout().strip());
-        assertEquals("100", sh(id, "cat /sys/fs/cgroup/pids.max").stdout().strip());
+        var own = sh(create(null), KERNEL).stdout().strip();
+
+        assertFalse(own.isEmpty());
+        assertNotEquals(kernelOfTheHost(), own);
+    }
+
+    /** Whatever the runtime shows of its limits inside, what counts is that what is forbidden does not happen. */
+    @Test
+    void endsWhatUsesMoreMemoryThanItsLimit() {
+        var bystander = create(null);
+        var greedy = create(null);
+
+        var output = attempt(greedy, "x=$(head -c 600000000 /dev/zero | tr '\\0' a); echo survived ${#x}");
+
+        assertFalse(output.contains("survived"), output);
+        assertEquals("ok\n", sh(bystander, "echo ok").stdout());
+    }
+
+    @Test
+    void startsNoMoreProcessesThanItsLimit() {
+        var bystander = create(null);
+        var greedy = create(null);
+
+        // Far above 100, and above what a runtime that isolates allows for them.
+        var output = attempt(greedy, """
+                i=0; while [ $i -lt 600 ]; do sleep 30 >/dev/null 2>&1 & i=$((i+1)); done; echo all-started""");
+
+        assertFalse(output.contains("all-started"), output);
+        assertEquals("ok\n", sh(bystander, "echo ok").stdout());
+    }
+
+    /** What a script printed; nothing if it took its sandbox with it, which a limit may. */
+    private static String attempt(SandboxKey id, String script) {
+        try {
+            return sh(id, script).stdout();
+        } catch (SandboxFailure e) {
+            assertEquals(Reason.LOST, e.reason(), e.getMessage());
+            return "";
+        }
+    }
+
+    @Test
+    void refusesARuntimeThatIsOnlyAnotherNameForTheUsualOne() throws Exception {
+        var usual = info(cli().endsWith("docker") ? "{{.DefaultRuntime}}" : "{{.Host.OCIRuntime.Name}}");
+
+        assertRefused(new DockerRuntime(cli(), limits(), DockerRuntime.Isolation.ownKernel(usual)), "kernel of the host");
+    }
+
+    @Test
+    void refusesARuntimeThatDoesNotExist() throws Exception {
+        var missing = DockerRuntime.Isolation.ownKernel("asf-no-such-runtime");
+
+        assertRefused(new DockerRuntime(cli(), limits(), missing), "with its own kernel");
+    }
+
+    @Test
+    void refusesASandboxWhoseHostNamesNoKernel(@TempDir Path tools) throws Exception {
+        // The container tool, but silent about its host.
+        var silent = tools.resolve("podman".equals(Path.of(cli()).getFileName().toString()) ? "podman" : "docker");
+        Files.writeString(silent, "#!/bin/sh\n[ \"$1\" = info ] && exit 0\nexec " + cli() + " \"$@\"\n");
+        assertTrue(silent.toFile().setExecutable(true));
+        var usual = info(cli().endsWith("docker") ? "{{.DefaultRuntime}}" : "{{.Host.OCIRuntime.Name}}");
+
+        assertRefused(
+                new DockerRuntime(silent.toString(), limits(), DockerRuntime.Isolation.ownKernel(usual)),
+                "cannot be checked");
+    }
+
+    /** No sandbox starts, the message says why, and nothing is left, so that nothing was uploaded either. */
+    private static void assertRefused(DockerRuntime runtime, String reason) throws Exception {
+        var name = "asf-test-refused-" + UUID.randomUUID();
+
+        var failure = assertThrows(SandboxFailure.class, () -> runtime.start(name, IMAGE, head, List.of()));
+
+        assertEquals(Reason.UNAVAILABLE, failure.reason());
+        assertTrue(failure.getMessage().contains(reason), failure.getMessage());
+        assertEquals("", host(cli(), "ps", "--all", "--filter", "name=" + name, "--format", "{{.Names}}").strip());
+    }
+
+    private static Limits limits() {
+        return new Limits("256m", "1", 100, "64m", Duration.ofMinutes(10));
+    }
+
+    private static String info(String format) throws Exception {
+        return host(cli(), "info", "--format", format).strip();
+    }
+
+    private static String kernelOfTheHost() throws Exception {
+        return info(cli().endsWith("docker") ? "{{.KernelVersion}}" : "{{.Host.Kernel}}");
     }
 
     @Test
@@ -191,7 +286,7 @@ class SandboxIT {
         var service = new SandboxService(
                 Map.of("demo", new Repository(moved.toString(), IMAGE)),
                 new GitSourceControl(),
-                new DockerRuntime(cli(), new Limits("256m", "1", 100, "64m", Duration.ofMinutes(10))));
+                new DockerRuntime(cli(), new Limits("256m", "1", 100, "64m", Duration.ofMinutes(10)), isolation()));
         var failed = new SandboxKey(new RunId(UUID.randomUUID()), 1);
         var merged = new SandboxKey(new RunId(UUID.randomUUID()), 1);
         CREATED.add(failed);
@@ -397,7 +492,7 @@ class SandboxIT {
         return new SandboxService(
                 Map.of("demo", new Repository(repository.toString(), IMAGE)),
                 new GitSourceControl(),
-                new DockerRuntime(cli(), new Limits("256m", "1", 100, "64m", lifetime)));
+                new DockerRuntime(cli(), new Limits("256m", "1", 100, "64m", lifetime), isolation()));
     }
 
     private static String cli() {
@@ -421,5 +516,13 @@ class SandboxIT {
         var output = new String(process.getInputStream().readAllBytes());
         assertEquals(0, process.waitFor());
         return output;
+    }
+
+    /** Isolated only when a runtime for that is named, as most machines have none. */
+    private static DockerRuntime.Isolation isolation() {
+        var runtime = System.getenv("ASF_SANDBOX_RUNTIME");
+        return runtime == null || runtime.isBlank()
+                ? DockerRuntime.Isolation.sharedKernel()
+                : DockerRuntime.Isolation.ownKernel(runtime);
     }
 }

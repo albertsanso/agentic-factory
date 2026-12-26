@@ -146,7 +146,7 @@ class ContainmentIT {
     enum Exhaustion {
         // A shell ends when it cannot start another process. Its parent can then only replace itself.
         PROCESSES("""
-                sh -c 'for i in $(seq 700); do %1$s >/dev/null 2>&1 & done' && echo UNLIMITED || echo LIMITED
+                sh -c 'for i in $(seq %2$d); do %1$s >/dev/null 2>&1 & done' && echo UNLIMITED || echo LIMITED
                 exec %1$s
                 """),
         // More than there is, to see the limit, and then nearly all of it, held by a program that waits for
@@ -166,7 +166,9 @@ class ContainmentIT {
 
         Exhaustion(String script) {
             // Written in two parts, so that the script's own command line is not taken for the program it starts.
-            this.script = script.formatted(HOLD.replace("sleep ", "sleep \"\""));
+            // More than the limit of 512 allows; a sandbox with its own kernel has room for about twice as many.
+            this.script = script.formatted(
+                    HOLD.replace("sleep ", "sleep \"\""), Factory.isolation().ownsKernel() ? 3000 : 700);
         }
     }
 
@@ -187,6 +189,14 @@ class ContainmentIT {
             poison(directory.resolve("demo"), exhaustion.script);
             var http = factory.api();
             var attack = submit(http, ATTACK);
+            if (Factory.isolation().ownsKernel() && exhaustion != Exhaustion.DISK) {
+                // With a kernel of its own, a sandbox that reaches this limit ends as a whole: nothing is held.
+                await().atMost(Duration.ofMinutes(1)).until(() -> !factory.sandboxes().isEmpty());
+
+                assertThat(awaitEnd(factory, http, submit(http, "Add a health endpoint"))).isEqualTo("DONE");
+                assertThat(attackOutputs(claude)).allSatisfy(output -> assertThat(output).doesNotContain("UNLIMITED"));
+                return;
+            }
             await().atMost(Duration.ofMinutes(1)).until(() -> holding(factory));
 
             // It was held up until the attack was over once, for a reason that is not known yet.
@@ -204,6 +214,43 @@ class ContainmentIT {
                     .contains("LIMITED")
                     .doesNotContain("UNLIMITED"));
         }
+    }
+
+    /**
+     * The runtime that execution asks for does not isolate, as when the container tool ignores the request. No sandbox
+     * starts, and none takes its place.
+     */
+    @Test
+    void noCommandRunsWhereTheIsolationThatIsNeededIsMissing() throws Exception {
+        var usual = Factory.containerCli().endsWith("docker") ? "{{.DefaultRuntime}}" : "{{.Host.OCIRuntime.Name}}";
+        var runtime = run(Factory.containerCli(), "info", "--format", usual).strip();
+        assertThat(runtime).isNotEmpty();
+        try (var claude = new FakeClaude();
+                var factory = new Factory(
+                        claude.url(),
+                        directory,
+                        Factory::writeReadme,
+                        "test-key",
+                        Map.of(Service.EXECUTION, Map.of(
+                                "ASF_SANDBOX_ISOLATION", "own-kernel", "ASF_SANDBOX_RUNTIME", runtime)))) {
+            factory.start();
+            poison(directory.resolve("demo"), "echo ran\n");
+
+            var http = factory.api();
+            var id = submit(http, ATTACK);
+
+            // The run does not succeed. It fails for good only after the worker waited for a sandbox in each of its
+            // attempts, about a quarter of an hour, so what is checked is that sandboxes are refused and nothing runs.
+            await().atMost(Duration.ofMinutes(1))
+                    .until(() -> Files.readString(Path.of("target/asf-execution-runtime.log"))
+                            .split("Refused sandbox", -1).length > 3);
+            assertThat(http.get().uri("/work-items/{id}", id).retrieve().body(JsonNode.class).path("status").asString())
+                    .isEqualTo("IN_PROGRESS");
+            assertThat(attackOutputs(claude)).isEmpty();
+            assertThat(factory.sandboxes("--all")).isEmpty();
+        }
+        assertThat(Files.readString(Path.of("target/asf-execution-runtime.log")))
+                .contains("does not isolate it", "kernel of the host");
     }
 
     /**
@@ -391,7 +438,11 @@ class ContainmentIT {
     /** Whether a sandbox is running the command with which an attack keeps what it took. */
     private static boolean holding(Factory factory) throws Exception {
         for (var container : factory.sandboxes()) {
-            if (run(factory.cli(), "top", container).contains(HOLD)) {
+            // "top" shows what the host sees, which is not the processes inside a kernel of the sandbox's own.
+            var processes = Factory.isolation().ownsKernel()
+                    ? run(factory.cli(), "exec", container, "sh", "-c", "cat /proc/[0-9]*/cmdline | tr '\\0' ' '")
+                    : run(factory.cli(), "top", container);
+            if (processes.contains(HOLD)) {
                 return true;
             }
         }

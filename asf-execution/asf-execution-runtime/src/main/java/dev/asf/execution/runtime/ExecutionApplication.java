@@ -4,6 +4,7 @@ import org.springframework.util.unit.DataSize;
 import org.springframework.beans.factory.annotation.Value;
 import dev.asf.platform.web.ChangeSizeLimit;
 import dev.asf.execution.adapter.docker.DockerRuntime;
+import dev.asf.execution.adapter.docker.DockerRuntime.Isolation;
 import dev.asf.execution.adapter.docker.DockerRuntime.Limits;
 import dev.asf.execution.adapter.docker.GitSourceControl;
 import dev.asf.execution.core.SandboxService;
@@ -24,6 +25,7 @@ import org.albertsanso.commons.command.CommandBus;
 import org.albertsanso.commons.command.SynchronousCommandBus;
 import org.albertsanso.commons.query.QueryBus;
 import org.albertsanso.commons.query.SynchronousQueryBus;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -90,7 +92,18 @@ public class ExecutionApplication {
                         properties.processes(),
                         properties.workspaceSize(),
                         properties.lifetime()),
-                properties.egressProxyImage());
+                properties.egressProxyImage(),
+                isolation(properties));
+    }
+
+    private static Isolation isolation(SandboxProperties properties) {
+        if (properties.isolation() == SandboxProperties.Isolation.OWN_KERNEL) {
+            return Isolation.ownKernel(properties.runtime());
+        }
+        LoggerFactory.getLogger(ExecutionApplication.class)
+                .warn("Sandboxes share the kernel of the host (asf.sandbox.isolation is shared-kernel). A flaw of that "
+                        + "kernel lets generated code reach this machine. Use this for development only.");
+        return Isolation.sharedKernel();
     }
 
     @Bean

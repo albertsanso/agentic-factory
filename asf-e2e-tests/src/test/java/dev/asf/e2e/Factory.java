@@ -1,5 +1,6 @@
 package dev.asf.e2e;
 
+import dev.asf.execution.adapter.docker.DockerRuntime;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
@@ -569,12 +570,15 @@ final class Factory implements AutoCloseable {
             gateway.put("ANTHROPIC_API_KEY", apiKey);
         }
         environments.put(Service.LLM_GATEWAY, gateway);
-        environments.put(Service.EXECUTION, Map.of(
+        var execution = new HashMap<>(Map.of(
                 "ASF_EXECUTION_PORT", "" + ports.get(Service.EXECUTION),
                 "ASF_CONTAINER_CLI", cli,
                 "ASF_SANDBOX_MEMORY", "512m",
                 "ASF_SANDBOX_SCANNER_IMAGE", SCANNER_IMAGE,
                 "ASF_REPOSITORIES_FILE", directory.resolve("repositories.yaml").toString()));
+        // Set in both cases, so that no other variable of the machine counts.
+        execution.put("ASF_SANDBOX_ISOLATION", isolation().ownsKernel() ? "own-kernel" : "shared-kernel");
+        environments.put(Service.EXECUTION, execution);
         environments.put(Service.TOOL_GATEWAY, Map.of(
                 "ASF_TOOL_GATEWAY_PORT", "" + ports.get(Service.TOOL_GATEWAY),
                 "ASF_CONTROL_PLANE_URL", url(Service.CONTROL_PLANE),
@@ -726,6 +730,14 @@ final class Factory implements AutoCloseable {
                         .get()
                         .uri("/")
                         .exchange((_, _) -> true));
+    }
+
+    /** Sandboxes are isolated only when a runtime for that is named, as most machines have none. */
+    static DockerRuntime.Isolation isolation() {
+        var runtime = System.getenv("ASF_SANDBOX_RUNTIME");
+        return runtime == null || runtime.isBlank()
+                ? DockerRuntime.Isolation.sharedKernel()
+                : DockerRuntime.Isolation.ownKernel(runtime);
     }
 
     /** ASF_CONTAINER_CLI if set, so that a build cannot silently test another tool than the one it means. */
