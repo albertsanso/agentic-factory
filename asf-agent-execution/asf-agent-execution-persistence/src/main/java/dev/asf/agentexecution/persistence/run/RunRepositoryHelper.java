@@ -19,11 +19,12 @@ interface RunRepositoryHelper extends JpaRepository<RunJPA, UUID> {
     @Query(nativeQuery = true, value = """
             insert into agent_execution.run
                 (id, work_item_id, stage, agent_role, agent_version, repository, instructions, status, trial, purpose,
-                 task, start_commit, start_change, start_sha256, start_merge)
+                 task, start_commit, start_change, start_sha256, start_merge, start_three_way, replay_of, requested_by)
             values (:id, :workItemId, :stage, :agentRole, :agentVersion, :repository, :instructions, :status,
-                    :trial, :purpose, :task, :startCommit, cast(:startChange as uuid), :startSha256, cast(:startMerge as uuid))
-            on conflict (id) do nothing""")
-    void insertIfAbsent(
+                    :trial, :purpose, :task, :startCommit, cast(:startChange as uuid), :startSha256, cast(:startMerge as uuid),
+                    :startThreeWay, cast(:replayOf as uuid), :requestedBy)
+            on conflict do nothing""")
+    int insertIfAbsent(
             UUID id,
             UUID workItemId,
             String stage,
@@ -38,9 +39,14 @@ interface RunRepositoryHelper extends JpaRepository<RunJPA, UUID> {
             String startCommit,
             UUID startChange,
             String startSha256,
-            UUID startMerge);
+            UUID startMerge,
+            boolean startThreeWay,
+            UUID replayOf,
+            String requestedBy);
 
     Optional<RunJPA> findByTokenHash(String tokenHash);
+
+    List<RunJPA> findByReplayOfOrderByRequestedAtAsc(UUID replayOf);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select r from RunJPA r where r.id = :id")

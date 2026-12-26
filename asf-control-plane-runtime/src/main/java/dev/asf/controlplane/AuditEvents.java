@@ -20,6 +20,9 @@ import dev.asf.agentexecution.api.RunFailed;
 import dev.asf.agentexecution.api.RunStarted;
 import dev.asf.agentexecution.api.ToolInvoked;
 import dev.asf.agentexecution.api.TrialEnded;
+import dev.asf.agentexecution.api.ReplayEnded;
+import dev.asf.agentexecution.api.ReplayRequested;
+import dev.asf.agentexecution.api.ReplayStopped;
 import dev.asf.agentexecution.api.TranscriptRead;
 import dev.asf.changedelivery.api.DeliveryFailed;
 import dev.asf.changedelivery.api.PullRequestClosed;
@@ -140,6 +143,16 @@ final class AuditEvents {
         map(TrialEnded.class, e -> entry(
                 e, e.trialId(), e.runId(), null, null,
                 "outcome", e.outcome(), "cause", e.cause(), "attempts", e.attempts()));
+        // Nor has a replay: who asked for it and who stopped it, and which run it repeats.
+        map(ReplayRequested.class, e -> entry(
+                e, new WorkItemId(e.runId().value()), e.runId(), e.actor(), ActorSource.API,
+                "replayOf", e.replayOf().value()));
+        map(ReplayStopped.class, e -> entry(
+                e, new WorkItemId(e.runId().value()), e.runId(), e.actor(), ActorSource.API,
+                "replayOf", e.replayOf().value()));
+        map(ReplayEnded.class, e -> entry(
+                e, new WorkItemId(e.runId().value()), e.runId(), null, null,
+                "replayOf", e.replayOf().value(), "outcome", e.outcome(), "attempts", e.attempts()));
         // Nor has a proposal. Why it failed is what an agent or a check wrote, so it stays out.
         map(ProposalEnded.class, e -> entry(
                 e, e.proposalId(), e.runId(), null, null, "outcome", e.outcome(), "attempts", e.attempts()));

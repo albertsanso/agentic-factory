@@ -32,7 +32,7 @@ public class CheckBudgetCommandHandler extends DomainCommandHandler<CheckBudgetC
         var workItemCost = cost.get().workItem().costUsd();
         // A budget that a person set, or that an earlier check stored, stays whatever the project says now.
         if (budgets.find(workItemId).isEmpty()) {
-            budgets.insertIfAbsent(Budget.createNew(workItemId, initial.of(workItemId)));
+            budgets.insertIfAbsent(Budget.createNew(workItemId, initial.of(cost.get(), costs, budgets)));
         }
         var status = new AtomicReference<BudgetStatus>();
         budgets.update(workItemId, budget -> {

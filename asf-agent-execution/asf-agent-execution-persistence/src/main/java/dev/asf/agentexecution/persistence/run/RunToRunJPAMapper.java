@@ -38,7 +38,10 @@ class RunToRunJPAMapper implements Function<Run, RunJPA> {
             jpa.startChange = start.changeSet();
             jpa.startSha256 = start.sha256();
             jpa.startMerge = start.merge();
+            jpa.startThreeWay = start.threeWay();
         }
+        jpa.replayOf = run.replayOf() == null ? null : run.replayOf().value();
+        jpa.requestedBy = run.requestedBy();
         switch (run.result()) {
             case null -> {}
             case RunOutcome.Succeeded(var summary, var output, var risk, _) -> {

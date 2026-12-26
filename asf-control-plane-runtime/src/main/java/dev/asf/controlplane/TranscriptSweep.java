@@ -1,6 +1,8 @@
 package dev.asf.controlplane;
 
 import dev.asf.agentexecution.core.application.deleteexpiredtranscripts.DeleteExpiredTranscriptsCommand;
+import dev.asf.agentexecution.api.ReplayEnded;
+import dev.asf.agentexecution.api.ReplayStopped;
 import dev.asf.agentexecution.api.TrialEnded;
 import dev.asf.agentexecution.core.application.recordworkitemend.RecordWorkItemEndCommand;
 import dev.asf.platform.messaging.Subscription;
@@ -47,6 +49,21 @@ class TranscriptSweep {
     Subscription<dev.asf.agentexecution.api.ProposalEnded> recordProposalEnd(CommandBus commands) {
         return new Subscription<>(
                 dev.asf.agentexecution.api.ProposalEnded.class, (_, event) -> end(commands, event.proposalId()));
+    }
+
+    /** Nor has a replay, which its own end or a person's stop ends. */
+    @Bean
+    Subscription<ReplayEnded> recordReplayEnd(CommandBus commands) {
+        return new Subscription<>(ReplayEnded.class, (_, event) -> end(commands, standIn(event.runId())));
+    }
+
+    @Bean
+    Subscription<ReplayStopped> recordReplayStop(CommandBus commands) {
+        return new Subscription<>(ReplayStopped.class, (_, event) -> end(commands, standIn(event.runId())));
+    }
+
+    private static dev.asf.platform.kernel.WorkItemId standIn(dev.asf.platform.kernel.RunId replay) {
+        return new dev.asf.platform.kernel.WorkItemId(replay.value());
     }
 
     /** Runs that a stop cancelled publish nothing, so their clock starts when their evaluation ends. */

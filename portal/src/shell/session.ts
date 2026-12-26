@@ -107,6 +107,16 @@ export function readsAgents(session: Session): boolean {
   return session.role === 'operator' || session.role === 'auditor';
 }
 
+/** Whether the role reads the traces of runs, which hold what transcripts hold. The server checks it again. */
+export function readsRuns(session: Session): boolean {
+  return session.role === 'operator' || session.role === 'auditor';
+}
+
+/** Whether the role starts and stops replays, which cost money. The server checks it again. */
+export function replaysRuns(session: Session): boolean {
+  return session.role === 'operator';
+}
+
 /** Whether the role decides about agent versions. The server checks it again. */
 export function decidesAgents(session: Session): boolean {
   return session.role === 'operator';

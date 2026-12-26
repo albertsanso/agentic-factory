@@ -10,9 +10,12 @@ import dev.asf.knowledge.core.InvalidArtifactException;
 import dev.asf.knowledge.core.application.findartifact.FindArtifactQuery;
 import dev.asf.knowledge.core.application.findartifactversions.FindArtifactVersionsQuery;
 import dev.asf.knowledge.core.application.findlatestartifact.FindLatestArtifactQuery;
+import dev.asf.knowledge.core.application.findrunartifacts.FindRunArtifactsQuery;
+import dev.asf.knowledge.core.application.findworkitemrecords.FindWorkItemRecordsQuery;
 import dev.asf.knowledge.core.application.findstageartifacts.FindStageArtifactsQuery;
 import dev.asf.knowledge.core.application.findworkitemartifacts.FindWorkItemArtifactsQuery;
 import dev.asf.knowledge.core.application.storeartifact.StoreArtifactCommand;
+import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
 import java.util.List;
 import java.util.Optional;
@@ -88,6 +91,19 @@ public class ArtifactStoreAdapter implements ArtifactStore {
         DomainQueryResponse<List<dev.asf.knowledge.core.StoredArtifact>> response =
                 queries.push(new FindWorkItemArtifactsQuery(workItemId, types));
         return response.getResponse().stream().map(ArtifactStoreAdapter::stored).toList();
+    }
+
+    @Override
+    public List<ArtifactRecord> records(WorkItemId workItemId, List<String> types) {
+        DomainQueryResponse<List<ArtifactDetails>> response =
+                queries.push(new FindWorkItemRecordsQuery(workItemId, types));
+        return response.getResponse().stream().map(ArtifactStoreAdapter::record).toList();
+    }
+
+    @Override
+    public List<ArtifactRecord> ofRun(RunId runId) {
+        DomainQueryResponse<List<ArtifactDetails>> response = queries.push(new FindRunArtifactsQuery(runId));
+        return response.getResponse().stream().map(ArtifactStoreAdapter::record).toList();
     }
 
     @Override

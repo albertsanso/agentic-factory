@@ -1,0 +1,41 @@
+{
+  "runs": [
+    {
+      "runId": "11111111-2222-3333-4444-555555555555",
+      "agentRole": "coder",
+      "agentVersion": "1.2.0",
+      "stage": "implement",
+      "task": null,
+      "repository": "my-service",
+      "purpose": "WORK",
+      "status": "SUCCEEDED",
+      "workItemId": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+      "subjectId": null,
+      "requestedAt": "2026-10-01T10:00:00Z",
+      "startedAt": "2026-10-01T10:00:01Z",
+      "durationMillis": 42000,
+      "costUsd": 0.0246,
+      "costComplete": true,
+      "replayOf": null
+    },
+    {
+      "runId": "99999999-8888-7777-6666-555555555555",
+      "agentRole": "coder",
+      "agentVersion": "1.2.0",
+      "stage": "implement",
+      "task": "T1",
+      "repository": "my-service",
+      "purpose": "REPLAY",
+      "status": "QUEUED",
+      "workItemId": null,
+      "subjectId": "99999999-8888-7777-6666-555555555555",
+      "requestedAt": "2026-10-01T10:00:00Z",
+      "startedAt": null,
+      "durationMillis": 0,
+      "costUsd": 0,
+      "costComplete": true,
+      "replayOf": "11111111-2222-3333-4444-555555555555"
+    }
+  ],
+  "next": "1759312800000000.11111111-2222-3333-4444-555555555555"
+}

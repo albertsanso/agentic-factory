@@ -30,7 +30,8 @@ public class RunCostsAdapter implements RunCosts {
             return Optional.empty();
         }
         var report = response.getResponse();
-        return Optional.of(new RunCost(report.workItemId(), cost(report.run()), cost(report.workItem())));
+        return Optional.of(new RunCost(
+                report.workItemId(), cost(report.run()), cost(report.workItem()), report.repeats()));
     }
 
     @Override

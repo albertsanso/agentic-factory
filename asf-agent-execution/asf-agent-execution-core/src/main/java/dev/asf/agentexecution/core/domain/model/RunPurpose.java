@@ -6,5 +6,7 @@ public enum RunPurpose {
     /** A trial of an evaluation of an agent version. */
     TRIAL,
     /** A proposal for the scope of an iteration. */
-    PROPOSAL
+    PROPOSAL,
+    /** A repetition of a run of a work item, which its result never reaches. */
+    REPLAY
 }

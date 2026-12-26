@@ -13,6 +13,8 @@ import { NotFound } from './pages/NotFound';
 import { ProjectPage, Projects } from './pages/Projects';
 import { ProjectChange } from './pages/ProjectChange';
 import { ProjectSetup } from './pages/ProjectSetup';
+import { RunDetail } from './pages/Run';
+import { Runs } from './pages/Runs';
 import { Backlog } from './pages/Backlog';
 import { RequirementPage } from './pages/Requirement';
 import { NewRequirement, NewVersion } from './pages/RequirementForm';
@@ -33,6 +35,8 @@ export const routes: RouteObject[] = [
       { path: '/figures', element: <Figures /> },
       { path: '/work-items', element: <WorkItems /> },
       { path: '/work-items/:id', element: <WorkItemPage /> },
+      { path: '/runs', element: <Runs /> },
+      { path: '/runs/:id', element: <RunDetail /> },
       { path: '/approvals', element: <Approvals /> },
       { path: '/approvals/:id', element: <Approval /> },
       { path: '/agents', element: <Agents /> },

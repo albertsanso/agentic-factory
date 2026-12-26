@@ -5,6 +5,8 @@ import dev.asf.governance.api.BudgetCheck;
 import dev.asf.governance.core.BudgetRejection;
 import dev.asf.governance.core.BudgetStatus;
 import dev.asf.governance.core.BudgetView;
+import dev.asf.governance.core.RunBudgetView;
+import dev.asf.governance.core.application.findrunbudget.FindRunBudgetQuery;
 import dev.asf.governance.core.application.checkbudget.CheckBudgetCommand;
 import dev.asf.governance.core.application.findbudget.FindBudgetQuery;
 import dev.asf.governance.core.application.setbudget.SetBudgetCommand;
@@ -55,6 +57,15 @@ public class BudgetController {
                 status.workItemCostUsd(),
                 model.model(),
                 model.effort());
+    }
+
+    @GetMapping("/runs/{id}/budget")
+    public RunBudgetView ofRun(@PathVariable UUID id) {
+        DomainQueryResponse<RunBudgetView> response = queries.push(new FindRunBudgetQuery(new RunId(id)));
+        if (!response.isSuccess()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        return response.getResponse();
     }
 
     @GetMapping("/work-items/{id}/budget")

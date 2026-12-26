@@ -175,8 +175,12 @@ class SecurityConfiguration {
                 .requestMatchers("/project-drafts/*").hasAuthority(operator)
                 // Only those with the approver role security, which governance asks for.
                 .requestMatchers(HttpMethod.POST, "/policy-activations").hasAnyAuthority(requester, operator)
+                .requestMatchers(HttpMethod.POST, "/runs/*/replays", "/runs/*/stop").hasAuthority(operator)
                 // Content of conversations: operators and auditors only.
-                .requestMatchers(HttpMethod.GET, "/runs/*/transcript").hasAnyAuthority(operator, auditor)
+                .requestMatchers(
+                        HttpMethod.GET, "/runs", "/runs/*/transcript", "/runs/*/trace", "/runs/*/steps/*/*",
+                        "/runs/*/budget", "/runs/*/trace/export")
+                .hasAnyAuthority(operator, auditor)
                 // Where a change came from, what its agents were given, and who did what: operators and auditors only.
                 .requestMatchers(
                         HttpMethod.GET,

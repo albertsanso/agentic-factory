@@ -4,7 +4,7 @@ Contract of the artifact store.
 
 ## Contents
 
-- `ArtifactStore`: stores an artifact (validated, as the next version of its work item, stage and type) and reads them back
+- `ArtifactStore`: stores an artifact (validated, as the next version of its work item, stage and type) and reads them back; `ofRun` lists those that name a run and `records` those of a work item, both without content
 - `ArtifactTypes`: the published versions of types, with their schemas
 - `NewArtifact`, `ArtifactRecord`, `StoredArtifact`, `ArtifactType`: what goes in and what comes out; `ArtifactRecord` holds no content
 - `ArtifactRejectedException`: the type is unknown or the content breaks its schema

@@ -1,0 +1,18 @@
+{
+  "runId": "11111111-2222-3333-4444-555555555555",
+  "kind": "TOOL",
+  "stepId": "bbbbbbbb-0000-0000-0000-000000000001",
+  "missing": {
+    "reason": "EXPIRED",
+    "detail": null
+  },
+  "resultMissing": null,
+  "system": null,
+  "turns": null,
+  "reasoning": null,
+  "text": null,
+  "toolCalls": null,
+  "arguments": null,
+  "result": null,
+  "artifact": null
+}

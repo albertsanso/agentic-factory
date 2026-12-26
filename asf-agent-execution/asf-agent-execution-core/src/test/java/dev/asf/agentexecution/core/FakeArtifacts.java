@@ -5,6 +5,7 @@ import dev.asf.knowledge.api.ArtifactRejectedException;
 import dev.asf.knowledge.api.ArtifactStore;
 import dev.asf.knowledge.api.NewArtifact;
 import dev.asf.knowledge.api.StoredArtifact;
+import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -20,6 +21,9 @@ public class FakeArtifacts implements ArtifactStore {
     public final Map<UUID, NewArtifact> stored = new LinkedHashMap<>();
     public final Map<String, String> rejections = new LinkedHashMap<>();
     public final List<NewArtifact> attempts = new ArrayList<>();
+
+    /** When an artifact was stored, for those that a test sets; the others at the epoch. */
+    public final Map<UUID, Instant> times = new LinkedHashMap<>();
 
     /** How often content was read: the grant of a tool call must read none. */
     public int contentReads;
@@ -70,6 +74,19 @@ public class FakeArtifacts implements ArtifactStore {
     }
 
     @Override
+    public List<ArtifactRecord> records(WorkItemId workItemId, List<String> types) {
+        return of(workItemId, types).map(StoredArtifact::record).toList();
+    }
+
+    @Override
+    public List<ArtifactRecord> ofRun(RunId runId) {
+        return stored.values().stream()
+                .filter(a -> runId.equals(a.runId()))
+                .map(a -> record(a, 1))
+                .toList();
+    }
+
+    @Override
     public List<ArtifactRecord> versions(WorkItemId workItemId, String stage, String type) {
         return of(workItemId, List.of(type)).map(StoredArtifact::record).filter(r -> r.stage().equals(stage)).toList();
     }
@@ -80,7 +97,7 @@ public class FakeArtifacts implements ArtifactStore {
                 .map(a -> new StoredArtifact(record(a, 1), a.content()));
     }
 
-    private static ArtifactRecord record(NewArtifact a, int version) {
+    private ArtifactRecord record(NewArtifact a, int version) {
         return new ArtifactRecord(
                 a.id(),
                 a.workItemId(),
@@ -93,6 +110,6 @@ public class FakeArtifacts implements ArtifactStore {
                 Sha256Hex.of(a.content()),
                 a.content().length,
                 a.attributes(),
-                Instant.EPOCH);
+                times.getOrDefault(a.id(), Instant.EPOCH));
     }
 }

@@ -25,6 +25,14 @@ public interface RunCosts {
     /** {@code costUsd} adds up the known costs; {@code complete} is false if a model had no price. */
     record Cost(BigDecimal costUsd, boolean complete) {}
 
-    /** The cost of a run over all its attempts, and that of its work item. */
-    record RunCost(WorkItemId workItemId, Cost run, Cost workItem) {}
+    /**
+     * The cost of a run over all its attempts, and that of its work item. For a replay the work item is its own ID, and
+     * {@code repeats} is the run that it repeats; null for any other run.
+     */
+    record RunCost(WorkItemId workItemId, Cost run, Cost workItem, RunId repeats) {
+
+        public RunCost(WorkItemId workItemId, Cost run, Cost workItem) {
+            this(workItemId, run, workItem, null);
+        }
+    }
 }

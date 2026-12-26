@@ -1,6 +1,14 @@
 package dev.asf.agentexecution.persistence.run;
 
 import dev.asf.agentexecution.api.DefectsFound;
+import dev.asf.agentexecution.api.ReplayEnded;
+import dev.asf.agentexecution.api.ReplayRequested;
+import dev.asf.agentexecution.api.ReplayStopped;
+import dev.asf.agentexecution.core.domain.event.ReplayEndedEvent;
+import dev.asf.agentexecution.core.domain.event.ReplayRequestedEvent;
+import dev.asf.agentexecution.core.domain.event.ReplayStoppedEvent;
+import dev.asf.agentexecution.core.domain.model.ReplayRef;
+import dev.asf.agentexecution.core.domain.port.Replays;
 import dev.asf.agentexecution.api.RunCompleted;
 import dev.asf.agentexecution.api.RunFailed;
 import dev.asf.agentexecution.api.RunStarted;
@@ -25,7 +33,9 @@ import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.agentexecution.persistence.sandboxremoval.SandboxRemovalRepositoryJdbc;
 import dev.asf.platform.messaging.Outbox;
+import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
@@ -36,7 +46,7 @@ import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
 @Repository
-public class RunRepositoryJpa implements RunRepository {
+public class RunRepositoryJpa implements RunRepository, Replays {
 
     private final RunRepositoryHelper helper;
     private final RunJPAToRunMapper toDomain;
@@ -57,9 +67,51 @@ public class RunRepositoryJpa implements RunRepository {
     @Override
     @Transactional
     public void insertIfAbsent(Run run) {
+        store(run);
+    }
+
+    @Override
+    @Transactional
+    public Optional<RunId> insert(Run replay) {
+        if (store(replay)) {
+            replay.getEvents().forEach(event -> outbox.append(published(event)));
+            return Optional.empty();
+        }
+        var other = unfinishedOf(replay.replayOf());
+        if (other.isEmpty()) {
+            throw new IllegalStateException("Replay " + replay.id() + " was not stored");
+        }
+        return other;
+    }
+
+    @Override
+    public Optional<RunId> unfinishedOf(RunId repeated) {
+        return of(repeated).stream()
+                .filter(one -> one.status() == RunStatus.QUEUED || one.status() == RunStatus.RUNNING)
+                .map(ReplayRef::runId)
+                .findFirst();
+    }
+
+    @Override
+    public List<ReplayRef> of(RunId repeated) {
+        return helper.findByReplayOfOrderByRequestedAtAsc(repeated.value()).stream()
+                .map(row -> new ReplayRef(new RunId(row.id), row.status, row.requestedAt, row.requestedBy))
+                .toList();
+    }
+
+    @Override
+    public Instant requestedAt(RunId runId) {
+        return jdbc.sql("select requested_at from agent_execution.run where id = ?")
+                .param(runId.value())
+                .query(OffsetDateTime.class)
+                .single()
+                .toInstant();
+    }
+
+    private boolean store(Run run) {
         var task = run.task();
         var start = task.start();
-        helper.insertIfAbsent(
+        return helper.insertIfAbsent(
                 run.id().value(),
                 task.workItemId().value(),
                 task.stage(),
@@ -74,7 +126,11 @@ public class RunRepositoryJpa implements RunRepository {
                 start == null ? null : start.baseCommit(),
                 start == null ? null : start.changeSet(),
                 start == null ? null : start.sha256(),
-                start == null ? null : start.merge());
+                start == null ? null : start.merge(),
+                start != null && start.threeWay(),
+                run.replayOf() == null ? null : run.replayOf().value(),
+                run.requestedBy())
+                == 1;
     }
 
     @Override
@@ -135,10 +191,31 @@ public class RunRepositoryJpa implements RunRepository {
             if (event instanceof AttemptEndedEvent ended) {
                 // Not an event for other contexts: the sandbox of the attempt is removed, until it is gone.
                 SandboxRemovalRepositoryJdbc.record(jdbc, ended.runId(), ended.attempt());
+                attemptEnded(ended);
             } else {
+                if (event instanceof RunStartedEvent started) {
+                    attemptStarted(run, started.attempt());
+                }
                 outbox.append(published(event));
             }
         }
+    }
+
+    private void attemptStarted(Run run, int attempt) {
+        jdbc.sql("""
+                insert into agent_execution.run_attempt (run_id, attempt, claimed_at) values (?, ?, ?)
+                on conflict (run_id, attempt) do nothing""")
+                .params(run.id().value(), attempt, Timestamp.from(run.claimedAt()))
+                .update();
+    }
+
+    /** An attempt that was claimed by an earlier release has no row yet: then only its end is known. */
+    private void attemptEnded(AttemptEndedEvent ended) {
+        jdbc.sql("""
+                insert into agent_execution.run_attempt (run_id, attempt, ended_at) values (?, ?, ?)
+                on conflict (run_id, attempt) do update set ended_at = coalesce(run_attempt.ended_at, excluded.ended_at)""")
+                .params(ended.runId().value(), ended.attempt(), Timestamp.from(ended.endedAt()))
+                .update();
     }
 
     /** What other contexts see. The outbox stores these records, so their shape and name must stay stable. */
@@ -162,6 +239,9 @@ public class RunRepositoryJpa implements RunRepository {
                     e.duration().toMillis());
             case ProposalEndedEvent e -> new ProposalEnded(
                     e.runId(), e.proposalId(), e.outcome(), e.reason(), e.attempts());
+            case ReplayRequestedEvent e -> new ReplayRequested(e.runId(), e.replayOf(), e.actor());
+            case ReplayStoppedEvent e -> new ReplayStopped(e.runId(), e.replayOf(), e.actor());
+            case ReplayEndedEvent e -> new ReplayEnded(e.runId(), e.replayOf(), e.outcome(), e.attempts());
             default -> throw new IllegalStateException("No published form of " + event.getClass());
         };
     }

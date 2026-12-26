@@ -1,0 +1,58 @@
+{
+  "runId": "11111111-2222-3333-4444-555555555555",
+  "kind": "MODEL",
+  "stepId": "aaaaaaaa-0000-0000-0000-000000000002",
+  "missing": null,
+  "resultMissing": null,
+  "system": {
+    "text": "You are the Coder agent.",
+    "length": 24,
+    "cut": false
+  },
+  "turns": [
+    {
+      "kind": "user",
+      "callId": null,
+      "error": false,
+      "text": {
+        "text": "Add a health check",
+        "length": 18,
+        "cut": false
+      }
+    },
+    {
+      "kind": "toolOutput",
+      "callId": "t1",
+      "error": true,
+      "text": {
+        "text": "No such file",
+        "length": 12,
+        "cut": false
+      }
+    }
+  ],
+  "reasoning": {
+    "text": "I will read the file first.",
+    "length": 27,
+    "cut": false
+  },
+  "text": {
+    "text": "Reading it now.",
+    "length": 15,
+    "cut": false
+  },
+  "toolCalls": [
+    {
+      "id": "t1",
+      "name": "read_file",
+      "arguments": {
+        "text": "{\"path\":\"a.txt\"}",
+        "length": 16,
+        "cut": false
+      }
+    }
+  ],
+  "arguments": null,
+  "result": null,
+  "artifact": null
+}

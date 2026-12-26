@@ -6,6 +6,8 @@ import dev.asf.agentexecution.core.RunToken;
 import dev.asf.agentexecution.core.StageReports;
 import dev.asf.agentexecution.core.domain.model.AttemptOutcome;
 import dev.asf.agentexecution.core.domain.model.Run;
+import dev.asf.agentexecution.core.domain.model.StageReport;
+import dev.asf.agentexecution.core.domain.port.Replays;
 import dev.asf.agentexecution.core.domain.port.AgentVersionRepository;
 import dev.asf.agentexecution.core.domain.port.RunRepository;
 import dev.asf.agentexecution.core.domain.port.RunTimeline;
@@ -15,6 +17,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.List;
 import org.albertsanso.commons.command.DomainCommandHandler;
 import org.albertsanso.commons.command.DomainCommandResponse;
 
@@ -30,6 +33,7 @@ public class ClaimRunCommandHandler extends DomainCommandHandler<ClaimRunCommand
     private final RunTimeline timeline;
     private final StageReports reports;
     private final ArtifactTypes artifactTypes;
+    private final Replays replays;
 
     public ClaimRunCommandHandler(
             RunRepository repository,
@@ -41,7 +45,7 @@ public class ClaimRunCommandHandler extends DomainCommandHandler<ClaimRunCommand
             Duration lease,
             int maxAttempts) {
         this(repository, agents, toolCalls, reports, artifactTypes, clock, lease, maxAttempts,
-                RunTimeline.NONE);
+                RunTimeline.NONE, Replays.NONE);
     }
 
     public ClaimRunCommandHandler(
@@ -53,7 +57,9 @@ public class ClaimRunCommandHandler extends DomainCommandHandler<ClaimRunCommand
             Clock clock,
             Duration lease,
             int maxAttempts,
-            RunTimeline timeline) {
+            RunTimeline timeline,
+            Replays replays) {
+        this.replays = replays;
         this.reports = reports;
         this.artifactTypes = artifactTypes;
         this.agents = agents;
@@ -105,9 +111,19 @@ public class ClaimRunCommandHandler extends DomainCommandHandler<ClaimRunCommand
                 token,
                 run.task(),
                 agent.prompt(),
-                reports.history(run.task()),
+                history(run),
                 lease,
                 new ReportShape(type.type(), type.version(), type.schema()));
+    }
+
+    /** A replay is given the reports of the run that it repeats, as they were when that run was requested. */
+    private List<StageReport> history(Run run) {
+        if (run.replayOf() == null) {
+            return reports.history(run.task());
+        }
+        var repeated = repository.find(run.replayOf())
+                .orElseThrow(() -> new IllegalStateException("There is no run " + run.replayOf()));
+        return reports.history(repeated.task(), replays.requestedAt(repeated.id()));
     }
 
     /** An attempt whose lease ran out, as it was before the run changed. */

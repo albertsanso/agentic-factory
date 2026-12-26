@@ -122,6 +122,16 @@ export async function getChange(workItemId: string): Promise<Change> {
   };
 }
 
+/** A download that the page saves itself, so that a refusal is shown in its words. */
+export async function getFile(path: string): Promise<Blob> {
+  const response = await send('GET', path);
+  try {
+    return await response.blob();
+  } catch {
+    throw new Unreachable();
+  }
+}
+
 export function changePath(workItemId: string): string {
   return `/work-items/${encodeURIComponent(workItemId)}/changes`;
 }

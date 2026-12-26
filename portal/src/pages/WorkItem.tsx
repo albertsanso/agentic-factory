@@ -29,7 +29,8 @@ import { OutsideLink, Untrusted, Words } from '../components/Untrusted';
 import { Moment, Money, plural, usd } from '../components/values';
 import { Changes, DownloadChange, readChange } from '../diff/Changes';
 import { PageHeader } from '../shell/Page';
-import { mayAct, useSession } from '../shell/session';
+import { mayAct, readsRuns, useSession } from '../shell/session';
+import { RunId } from './RunId';
 import { Actions, Blocked, useAction } from './Actions';
 import { Gates, RiskReasons } from './Gates';
 import { isOutdated, latestOfEachStage, Reports, ReviewFindings, Verifications } from './Results';
@@ -292,6 +293,7 @@ function Clarifications({ clarifications }: { clarifications: Clarification[] })
 }
 
 function Runs({ usage }: { usage: Usage }) {
+  const links = readsRuns(useSession());
   if (usage.runs.length === 0) {
     return <Missing why="No agent has started yet." />;
   }
@@ -308,7 +310,7 @@ function Runs({ usage }: { usage: Usage }) {
                 {run.attempts > 1 && ` · ${plural(run.attempts, 'attempt')}`}
               </span>
               <br />
-              <span className={ui.code}>{run.runId}</span>
+              <RunId id={run.runId} link={links} />
             </span>
             <span className={ui.chips}>
               <Status kind="run" value={run.status} />

@@ -47,5 +47,7 @@ interface ArtifactRepositoryHelper extends JpaRepository<ArtifactJPA, UUID> {
 
     List<ArtifactJPA> findByWorkItemIdAndTypeInOrderBySeq(UUID workItemId, List<String> types);
 
+    List<ArtifactJPA> findByRunIdOrderBySeq(UUID runId);
+
     List<ArtifactJPA> findByWorkItemIdAndStageAndTypeOrderByVersion(UUID workItemId, String stage, String type);
 }

@@ -19,6 +19,7 @@ import dev.asf.agentexecution.core.domain.model.Run;
 import dev.asf.agentexecution.core.domain.model.RunChanges;
 import dev.asf.agentexecution.core.domain.model.RunOutcome;
 import dev.asf.agentexecution.core.domain.port.AgentVersionRepository;
+import dev.asf.agentexecution.core.domain.port.Replays;
 import dev.asf.agentexecution.core.domain.port.RunRepository;
 import dev.asf.agentexecution.core.domain.port.RunTimeline;
 import dev.asf.agentexecution.core.domain.port.ToolCallRepository;
@@ -28,6 +29,7 @@ import dev.asf.execution.api.SandboxException.Reason;
 import dev.asf.execution.api.SandboxId;
 import dev.asf.knowledge.api.ArtifactRejectedException;
 import dev.asf.platform.kernel.RunId;
+import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.workmanagement.api.IterationApi;
 import dev.asf.workmanagement.api.WorkItemApi;
 import dev.asf.workmanagement.api.WorkItemView;
@@ -64,6 +66,7 @@ public class FinishRunCommandHandler extends DomainCommandHandler<FinishRunComma
     private final IterationApi iterations;
     private final RunTimeline timeline;
     private final Clock clock;
+    private final Replays replays;
 
     public FinishRunCommandHandler(
             RunRepository repository,
@@ -77,7 +80,7 @@ public class FinishRunCommandHandler extends DomainCommandHandler<FinishRunComma
             WorkItemApi workItems,
             IterationApi iterations) {
         this(repository, toolCalls, sandboxes, cleaner, agents, artifacts, specifications, merges, workItems, iterations,
-                RunTimeline.NONE, Clock.systemUTC());
+                RunTimeline.NONE, Clock.systemUTC(), Replays.NONE);
     }
 
     public FinishRunCommandHandler(
@@ -92,7 +95,9 @@ public class FinishRunCommandHandler extends DomainCommandHandler<FinishRunComma
             WorkItemApi workItems,
             IterationApi iterations,
             RunTimeline timeline,
-            Clock clock) {
+            Clock clock,
+            Replays replays) {
+        this.replays = replays;
         this.agents = agents;
         this.artifacts = artifacts;
         this.specifications = specifications;
@@ -227,7 +232,7 @@ public class FinishRunCommandHandler extends DomainCommandHandler<FinishRunComma
             return Optional.of("An agent that writes a specification cannot report defects");
         }
         // A trial has an ID that names no work item.
-        var required = workItems.find(run.task().workItemId())
+        var required = workItems.find(workItemOf(run))
                 .map(WorkItemView::requirement)
                 .map(WorkItemView.Requirement::criteria)
                 .orElse(List.of());
@@ -241,7 +246,14 @@ public class FinishRunCommandHandler extends DomainCommandHandler<FinishRunComma
         if (baseCommit == null) {
             return Optional.of("The plan was made without looking at the repository, so it names no commit to start from");
         }
-        var versions = specifications.of(run.task().workItemId());
+        var versions = specifications.of(workItemOf(run));
+        if (run.replayOf() != null) {
+            // The specification of that time: a later one may have other criteria.
+            var requested = replays.requestedAt(run.replayOf());
+            versions = versions.stream()
+                    .filter(version -> version.createdAt().isBefore(requested))
+                    .toList();
+        }
         return ArtifactContents.planProblem(
                 plan,
                 versions.isEmpty()
@@ -249,6 +261,16 @@ public class FinishRunCommandHandler extends DomainCommandHandler<FinishRunComma
                         : versions.getLast().content().criteria().stream()
                                 .map(SpecificationDetails.Criterion::id)
                                 .toList());
+    }
+
+    /** The work item whose requirement and specification the result of a run is held against. */
+    private WorkItemId workItemOf(Run run) {
+        return run.replayOf() == null
+                ? run.task().workItemId()
+                : repository.find(run.replayOf())
+                        .orElseThrow(() -> new IllegalStateException("There is no run " + run.replayOf()))
+                        .task()
+                        .workItemId();
     }
 
     private Optional<String> proposalProblem(Run run, String proposal, RunOutcome outcome) {

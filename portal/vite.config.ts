@@ -15,7 +15,7 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: Object.fromEntries(
-      ['/session', '/work-items', '/intents', '/repositories', '/gates', '/scope-approvals', '/projects', '/overview', '/delivery-figures'].map((path) => [path, controlPlane]),
+      ['/session', '/work-items', '/intents', '/repositories', '/gates', '/scope-approvals', '/projects', '/overview', '/delivery-figures', '/runs'].map((path) => [path, controlPlane]),
     ),
   },
   test: {

@@ -31,6 +31,8 @@ interface Decision {
   limit?: { label: string; hint: string };
   repositories?: boolean;
   danger?: boolean;
+  /** What happens with the answer, once it was accepted. */
+  then?: (answer: unknown) => void;
 }
 
 const KEEPS = 'Work in progress keeps the version that it has, also through every rework round.';
@@ -69,7 +71,7 @@ function Deciding({ decision, close }: { decision: Decision; close: () => void }
   const sending = useSend<unknown, unknown>(
     () => decision.path,
     (body) => body,
-    { once: true },
+    { once: true, ...(decision.then === undefined ? {} : { accepted: decision.then }) },
   );
   const { reason, limit, repositories } = decision;
 

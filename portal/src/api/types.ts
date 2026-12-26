@@ -1021,3 +1021,142 @@ export interface Evaluation {
   suites: SuiteReport[];
   inUse: { evaluationId: string; version: string; evaluatedAt: string; suites: SuiteReport[] } | null;
 }
+
+/** One run in the list over all work. {@code workItemId} is null unless it does the work of one. */
+export interface RunSummary {
+  runId: string;
+  agentRole: string;
+  agentVersion: string;
+  stage: string;
+  task: string | null;
+  repository: string;
+  purpose: string;
+  status: string;
+  workItemId: string | null;
+  /** The evaluation trial, proposal or replay that stands in place of a work item. */
+  subjectId: string | null;
+  requestedAt: string;
+  startedAt: string | null;
+  durationMillis: number | null;
+  costUsd: number;
+  costComplete: boolean;
+  replayOf: string | null;
+}
+
+export interface RunPage {
+  runs: RunSummary[];
+  next: string | null;
+}
+
+export interface RunTrace {
+  runId: string;
+  purpose: string;
+  status: string;
+  agentRole: string;
+  agentVersion: string;
+  stage: string;
+  task: string | null;
+  repository: string;
+  workItemId: string | null;
+  subjectId: string | null;
+  requestedAt: string;
+  endedAt: string | null;
+  failureReason: string | null;
+  failureCause: string | null;
+  contentExpired: boolean;
+  totals: RunTotals;
+  attempts: RunAttempt[];
+  /** The steps of which nothing says to which attempt they belong. */
+  unknownAttempt: RunStep[];
+  replayOf: string | null;
+  replays: { runId: string; status: string; requestedAt: string; requestedBy: string }[];
+  /** Why the run cannot be replayed, or null if it can. */
+  replayUnavailable: string | null;
+}
+
+export interface RunTotals {
+  durationMillis: number | null;
+  inputTokens: number;
+  cacheWriteTokens: number;
+  cacheReadTokens: number;
+  outputTokens: number;
+  cacheShare: number | null;
+  costUsd: number;
+  costComplete: boolean;
+  modelCalls: number;
+  toolCalls: number;
+  deniedCalls: number;
+}
+
+export interface RunAttempt {
+  attempt: number;
+  startedAt: string | null;
+  startKnown: boolean;
+  endedAt: string | null;
+  outcome: string;
+  steps: RunStep[];
+}
+
+export type StepKind = 'CONTEXT' | 'MODEL' | 'TOOL' | 'POLICY' | 'ARTIFACT';
+
+export interface RunStep {
+  id: string;
+  kind: StepKind;
+  at: string;
+  offsetMillis: number | null;
+  name: string;
+  outcome: string;
+  model: {
+    models: string[];
+    inputTokens: number;
+    cacheWriteTokens: number;
+    cacheReadTokens: number;
+    outputTokens: number;
+    costUsd: number;
+    costComplete: boolean;
+    shortened: boolean;
+  } | null;
+  tool: { argumentsSize: number; resultSize: number | null; durationMillis: number | null; reason: string | null } | null;
+  refusal: { host: string; port: number; reason: string; toolStepId: string | null } | null;
+  context: {
+    commit: string | null;
+    estimatedTokens: number;
+    parts: { path: string; rank: number; size: number; sha256: string; inclusion: string }[];
+    reason: string | null;
+  } | null;
+  artifact: { type: string; schemaVersion: string; version: number; sha256: string; size: number } | null;
+}
+
+/** A text that is cut after 100,000 characters; {@code length} is that of the whole. */
+export interface CutText {
+  text: string;
+  length: number;
+  cut: boolean;
+}
+
+export interface MissingContent {
+  reason: string;
+  detail: string | null;
+}
+
+export interface StepContent {
+  runId: string;
+  kind: StepKind;
+  stepId: string;
+  missing: MissingContent | null;
+  resultMissing: MissingContent | null;
+  system: CutText | null;
+  turns: { kind: string; callId: string | null; error: boolean; text: CutText | null }[] | null;
+  reasoning: CutText | null;
+  text: CutText | null;
+  toolCalls: { id: string; name: string; arguments: CutText | null }[] | null;
+  arguments: CutText | null;
+  result: { text: CutText | null; error: boolean } | null;
+  artifact: CutText | null;
+}
+
+export interface RunBudget {
+  runBudgetUsd: number;
+  costUsd: number;
+  costComplete: boolean;
+}

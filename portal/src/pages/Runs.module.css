@@ -1,0 +1,21 @@
+.filters { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+.filters > label,
+.filters > form { flex: 0 1 200px; }
+
+.figures { display: flex; flex-wrap: wrap; gap: 12px 28px; margin: 0; }
+.figures > div { min-width: 0; }
+.figures dt { color: var(--muted); font-size: 12px; }
+.figures dd { margin: 2px 0 0; font-weight: 600; overflow-wrap: anywhere; }
+
+.steps { list-style: none; margin: 0; padding: 0; }
+.steps > li { border-top: 1px solid var(--line-soft); }
+.steps > li:first-child { border-top: 0; }
+.step { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; width: 100%; padding: 8px 6px; border: 0; border-left: 3px solid transparent; background: none; font: inherit; color: var(--ink); text-align: left; cursor: pointer; }
+.step:hover { background: #f1f5f9; }
+.step[aria-pressed='true'] { border-left-color: var(--accent); background: #eff6ff; }
+.when { font-family: var(--mono); font-size: 12px; color: var(--muted); min-width: 7ch; }
+.name { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+.kind { font-size: 12px; color: var(--muted); }
+
+.content { margin: 0; padding: 10px 12px; background: #f8fafc; border: 1px solid var(--line); border-radius: 8px; font-family: var(--mono); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 420px; overflow: auto; }
+.detail { min-width: 0; }

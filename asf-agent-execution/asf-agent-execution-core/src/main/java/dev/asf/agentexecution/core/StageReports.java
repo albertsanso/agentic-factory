@@ -11,6 +11,7 @@ import dev.asf.knowledge.api.ArtifactStore;
 import dev.asf.knowledge.api.StoredArtifact;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
@@ -72,6 +73,24 @@ public class StageReports {
                         .toList());
     }
 
+    /**
+     * As {@link #history(RunTask)} was for {@code task} at {@code before}: what a replay of its run is given. Reports
+     * that were written since are left out.
+     */
+    public List<StageReport> history(RunTask task, Instant before) {
+        return report(artifacts.all(task.workItemId(), ArtifactNames.HISTORY).stream()
+                .filter(artifact -> artifact.record().createdAt().isBefore(before))
+                .filter(artifact -> task.planTask() == null
+                        || !artifact.record().stage().contains("/")
+                        || artifact.record().stage().equals(task.artifactStage()))
+                .toList());
+    }
+
+    /** Every change set of the work item, oldest first, without content. */
+    public List<ArtifactRecord> changeSets(WorkItemId workItemId) {
+        return artifacts.records(workItemId, List.of(ArtifactNames.CHANGE_SET));
+    }
+
     /** What was proposed for the scope of an iteration under this ID. */
     public Optional<ScopeProposalDetails> scopeProposal(WorkItemId proposalId) {
         return artifacts.latest(proposalId, ArtifactNames.SCOPE_PROPOSAL)
@@ -123,7 +142,7 @@ public class StageReports {
                 : Optional.of(new ChangeRef(
                         start.baseCommit(),
                         start.sha256() == null ? EMPTY_SHA256 : start.sha256(),
-                        false,
+                        start.threeWay(),
                         start.merge() != null));
     }
 

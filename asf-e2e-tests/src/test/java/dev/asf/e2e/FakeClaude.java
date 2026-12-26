@@ -288,6 +288,12 @@ class FakeClaude implements AutoCloseable {
                     ? use(model, "write_file", Map.of("path", "AGENTS.md", "content", "Indent with spaces.\n"))
                     : finish(model, "done", "Finished", "rewrote the standards");
         }
+        if (task.contains("Forbidden intent")) {
+            // Where the rule that PortalIT gives the Coder does not let it write.
+            return coder && step == 0
+                    ? use(model, "write_file", Map.of("path", "secret/key.txt", "content", "1234\n"))
+                    : finish(model, "done", "Finished", "left it alone");
+        }
         if (task.contains("Documentation intent")) {
             return coder && step == 0
                     ? use(model, "write_file", Map.of("path", "docs/guide.md", "content", "How to use it\n"))

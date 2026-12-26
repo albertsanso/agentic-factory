@@ -5,6 +5,7 @@ import dev.asf.knowledge.core.domain.model.ArtifactType;
 import dev.asf.knowledge.core.domain.port.ArtifactContent;
 import dev.asf.knowledge.core.domain.port.ArtifactRepository;
 import dev.asf.knowledge.core.domain.port.ArtifactTypeRepository;
+import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -75,6 +76,11 @@ public class InMemoryKnowledge implements ArtifactRepository, ArtifactContent, A
         return artifacts.stream()
                 .filter(a -> a.workItemId().equals(workItemId) && types.contains(a.type()))
                 .toList();
+    }
+
+    @Override
+    public List<Artifact> ofRun(RunId runId) {
+        return artifacts.stream().filter(a -> runId.equals(a.runId())).toList();
     }
 
     @Override

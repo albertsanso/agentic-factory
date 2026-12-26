@@ -32,6 +32,9 @@ class CheckBudgetCommandHandlerTest {
     private static final RunId RUN = new RunId(new UUID(0, 2));
     private static final RunId UNKNOWN = new RunId(new UUID(0, 3));
 
+    private static final RunId REPLAY = new RunId(new UUID(0, 4));
+
+    private BigDecimal replayCost = BigDecimal.ZERO;
     private final InMemoryBudgets budgets = new InMemoryBudgets();
     private final FakeProjects projects = new FakeProjects();
     private String project = "default";
@@ -47,6 +50,10 @@ class CheckBudgetCommandHandlerTest {
 
         @Override
         public Optional<RunCost> ofRun(RunId id) {
+            if (id.equals(REPLAY)) {
+                return Optional.of(new RunCost(
+                        new WorkItemId(REPLAY.value()), new Cost(replayCost, true), new Cost(replayCost, true), RUN));
+            }
             return id.equals(RUN)
                     ? Optional.of(new RunCost(WORK_ITEM, new Cost(runCost, true), new Cost(workItemCost, true)))
                     : Optional.empty();
@@ -107,6 +114,31 @@ class CheckBudgetCommandHandlerTest {
         assertEquals(
                 BudgetScope.RUN,
                 ((dev.asf.governance.core.domain.event.BudgetExceededEvent) budgets.published.getFirst()).scope());
+    }
+
+    @Test
+    void givesAReplayTheRunBudgetOfTheProjectOfTheRepeatedRunForTheRunAndInAll() {
+        project = "shop";
+        projects.add("shop", "low", new BigDecimal("15"), new BigDecimal("7"), Map.of());
+
+        var response = handler("40", "6").handle(new CheckBudgetCommand(REPLAY));
+
+        assertEquals(status("7", "0", "7", "0"), response.getResponse());
+        // Nothing is stored for the work item of the repeated run.
+        assertTrue(budgets.find(WORK_ITEM).isEmpty());
+    }
+
+    @Test
+    void givesAReplayABudgetThatWasRaisedForTheWorkItemAndItsCostStaysItsOwn() {
+        budgets.insertIfAbsent(Budget.createNew(WORK_ITEM, amounts("90", "11")));
+        replayCost = new BigDecimal("11");
+
+        var response = handler("40", "6").handle(new CheckBudgetCommand(REPLAY));
+
+        assertEquals(status("11", "11", "11", "11"), response.getResponse());
+        assertEquals(amounts("90", "11"), budgets.find(WORK_ITEM).orElseThrow().amounts());
+        assertTrue(budgets.find(WORK_ITEM).orElseThrow().exceededRuns().isEmpty());
+        assertEquals(java.util.Set.of(REPLAY), budgets.find(new WorkItemId(REPLAY.value())).orElseThrow().exceededRuns());
     }
 
     @Test

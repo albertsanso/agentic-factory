@@ -1,0 +1,26 @@
+{
+  "runId": "11111111-2222-3333-4444-555555555555",
+  "kind": "TOOL",
+  "stepId": "bbbbbbbb-0000-0000-0000-000000000001",
+  "missing": null,
+  "resultMissing": null,
+  "system": null,
+  "turns": null,
+  "reasoning": null,
+  "text": null,
+  "toolCalls": null,
+  "arguments": {
+    "text": "{\"path\":\"index.html\"}",
+    "length": 21,
+    "cut": false
+  },
+  "result": {
+    "text": {
+      "text": "<script>alert(1)</script> <a href=\"https://evil.test\">link</a>",
+      "length": 200000,
+      "cut": true
+    },
+    "error": false
+  },
+  "artifact": null
+}

@@ -1,0 +1,251 @@
+{
+  "runId": "11111111-2222-3333-4444-555555555555",
+  "purpose": "WORK",
+  "status": "SUCCEEDED",
+  "agentRole": "coder",
+  "agentVersion": "1.2.0",
+  "stage": "implement",
+  "task": null,
+  "repository": "my-service",
+  "workItemId": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+  "subjectId": null,
+  "requestedAt": "2026-10-01T10:00:00Z",
+  "endedAt": "2026-10-01T10:00:30Z",
+  "failureReason": null,
+  "failureCause": null,
+  "contentExpired": false,
+  "totals": {
+    "durationMillis": 42000,
+    "inputTokens": 2400,
+    "cacheWriteTokens": 400,
+    "cacheReadTokens": 1600,
+    "outputTokens": 180,
+    "cacheShare": 0.6667,
+    "costUsd": 0.0246,
+    "costComplete": false,
+    "modelCalls": 3,
+    "toolCalls": 2,
+    "deniedCalls": 1
+  },
+  "attempts": [
+    {
+      "attempt": 1,
+      "startedAt": "2026-10-01T10:00:00Z",
+      "startKnown": true,
+      "endedAt": "2026-10-01T10:00:05Z",
+      "outcome": "LEASE_LOST",
+      "steps": [
+        {
+          "id": "1",
+          "kind": "CONTEXT",
+          "at": "2026-10-01T10:00:00Z",
+          "offsetMillis": 0,
+          "name": "context",
+          "outcome": "NONE",
+          "model": null,
+          "tool": null,
+          "refusal": null,
+          "context": {
+            "commit": null,
+            "estimatedTokens": 0,
+            "parts": [],
+            "reason": "The repository could not be read"
+          },
+          "artifact": null
+        },
+        {
+          "id": "aaaaaaaa-0000-0000-0000-000000000001",
+          "kind": "MODEL",
+          "at": "2026-10-01T10:00:02Z",
+          "offsetMillis": 2000,
+          "name": "claude-opus-5-5",
+          "outcome": "ANSWERED",
+          "model": {
+            "models": [
+              "claude-opus-5-5"
+            ],
+            "inputTokens": 1200,
+            "cacheWriteTokens": 200,
+            "cacheReadTokens": 800,
+            "outputTokens": 90,
+            "costUsd": 0.0123,
+            "costComplete": true,
+            "shortened": false
+          },
+          "tool": null,
+          "refusal": null,
+          "context": null,
+          "artifact": null
+        }
+      ]
+    },
+    {
+      "attempt": 2,
+      "startedAt": "2026-10-01T10:00:00Z",
+      "startKnown": true,
+      "endedAt": "2026-10-01T10:00:30Z",
+      "outcome": "SUCCEEDED",
+      "steps": [
+        {
+          "id": "2",
+          "kind": "CONTEXT",
+          "at": "2026-10-01T10:00:00Z",
+          "offsetMillis": 0,
+          "name": "context",
+          "outcome": "GIVEN",
+          "model": null,
+          "tool": null,
+          "refusal": null,
+          "context": {
+            "commit": "0123456789abcdef0123456789abcdef01234567",
+            "estimatedTokens": 900,
+            "parts": [
+              {
+                "path": "AGENTS.md",
+                "rank": 1,
+                "size": 2048,
+                "sha256": "abababababababababababababababababababababababababababababababab",
+                "inclusion": "FULL"
+              }
+            ],
+            "reason": null
+          },
+          "artifact": null
+        },
+        {
+          "id": "aaaaaaaa-0000-0000-0000-000000000002",
+          "kind": "MODEL",
+          "at": "2026-10-01T10:00:02Z",
+          "offsetMillis": 2000,
+          "name": "claude-opus-5-5",
+          "outcome": "SHORTENED",
+          "model": {
+            "models": [
+              "claude-opus-5-5"
+            ],
+            "inputTokens": 1200,
+            "cacheWriteTokens": 200,
+            "cacheReadTokens": 800,
+            "outputTokens": 90,
+            "costUsd": 0.0123,
+            "costComplete": false,
+            "shortened": true
+          },
+          "tool": null,
+          "refusal": null,
+          "context": null,
+          "artifact": null
+        },
+        {
+          "id": "bbbbbbbb-0000-0000-0000-000000000001",
+          "kind": "TOOL",
+          "at": "2026-10-01T10:00:05Z",
+          "offsetMillis": 5000,
+          "name": "read_file",
+          "outcome": "OK",
+          "model": null,
+          "tool": {
+            "argumentsSize": 31,
+            "resultSize": 120,
+            "durationMillis": 800,
+            "reason": null
+          },
+          "refusal": null,
+          "context": null,
+          "artifact": null
+        },
+        {
+          "id": "bbbbbbbb-0000-0000-0000-000000000002",
+          "kind": "POLICY",
+          "at": "2026-10-01T10:00:07Z",
+          "offsetMillis": 7000,
+          "name": "write_file",
+          "outcome": "DENIED",
+          "model": null,
+          "tool": {
+            "argumentsSize": 31,
+            "resultSize": null,
+            "durationMillis": null,
+            "reason": "The rule read-only forbids writing"
+          },
+          "refusal": null,
+          "context": null,
+          "artifact": null
+        },
+        {
+          "id": "2:1",
+          "kind": "POLICY",
+          "at": "2026-10-01T10:00:08Z",
+          "offsetMillis": 8000,
+          "name": "evil.test:443",
+          "outcome": "REFUSED",
+          "model": null,
+          "tool": null,
+          "refusal": {
+            "host": "evil.test",
+            "port": 443,
+            "reason": "NOT_LISTED",
+            "toolStepId": "bbbbbbbb-0000-0000-0000-000000000001"
+          },
+          "context": null,
+          "artifact": null
+        },
+        {
+          "id": "cccccccc-0000-0000-0000-000000000001",
+          "kind": "ARTIFACT",
+          "at": "2026-10-01T10:00:20Z",
+          "offsetMillis": 20000,
+          "name": "change-set",
+          "outcome": "STORED",
+          "model": null,
+          "tool": null,
+          "refusal": null,
+          "context": null,
+          "artifact": {
+            "type": "change-set",
+            "schemaVersion": "2.0.0",
+            "version": 1,
+            "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+            "size": 321
+          }
+        }
+      ]
+    }
+  ],
+  "unknownAttempt": [
+    {
+      "id": "aaaaaaaa-0000-0000-0000-000000000009",
+      "kind": "MODEL",
+      "at": "2026-10-01T10:00:01Z",
+      "offsetMillis": null,
+      "name": "claude-opus-5-5",
+      "outcome": "ANSWERED",
+      "model": {
+        "models": [
+          "claude-opus-5-5"
+        ],
+        "inputTokens": 1200,
+        "cacheWriteTokens": 200,
+        "cacheReadTokens": 800,
+        "outputTokens": 90,
+        "costUsd": 0.0123,
+        "costComplete": true,
+        "shortened": false
+      },
+      "tool": null,
+      "refusal": null,
+      "context": null,
+      "artifact": null
+    }
+  ],
+  "replayOf": null,
+  "replays": [
+    {
+      "runId": "99999999-8888-7777-6666-555555555555",
+      "status": "FAILED",
+      "requestedAt": "2026-10-01T10:00:40Z",
+      "requestedBy": "ops"
+    }
+  ],
+  "replayUnavailable": null
+}

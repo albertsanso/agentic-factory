@@ -163,7 +163,7 @@ public class TaskMerge extends Entity {
 
     private void attemptEnded() {
         if (attempt > 0) {
-            publishEvent(AttemptEndedEvent.of(sandboxOwner(), attempt));
+            publishEvent(AttemptEndedEvent.of(sandboxOwner(), attempt, Instant.now()));
         }
     }
 

@@ -24,6 +24,9 @@ public class FindRunCostQueryHandler extends DomainQueryHandler<FindRunCostQuery
         }
         var workItemId = run.get().task().workItemId();
         return DomainQueryResponse.sucessResponse(new RunCostReport(
-                workItemId, calls.costOfRun(query.runId()), calls.costOfWorkItem(workItemId)));
+                workItemId,
+                calls.costOfRun(query.runId()),
+                calls.costOfWorkItem(workItemId),
+                run.get().replayOf()));
     }
 }

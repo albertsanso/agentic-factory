@@ -18,9 +18,10 @@ class RunJPAToRunMapper implements Function<RunJPA, Run> {
 
     @Override
     public Run apply(RunJPA jpa) {
-        return jpa == null
-                ? null
-                : Run.createExisting(
+        if (jpa == null) {
+            return null;
+        }
+        var run = Run.createExisting(
                         new RunId(jpa.id),
                         new RunTask(
                                 new WorkItemId(jpa.workItemId),
@@ -41,6 +42,9 @@ class RunJPAToRunMapper implements Function<RunJPA, Run> {
                         jpa.claimedAt,
                         purpose(jpa),
                         jpa.endedAt);
+        return jpa.replayOf == null
+                ? run
+                : Run.createExistingReplay(run, new RunId(jpa.replayOf), jpa.requestedBy);
     }
 
     private static RunPurpose purpose(RunJPA jpa) {
@@ -50,7 +54,8 @@ class RunJPAToRunMapper implements Function<RunJPA, Run> {
     private static RunStart start(RunJPA jpa) {
         return jpa.startCommit == null
                 ? null
-                : new RunStart(jpa.startCommit, jpa.startChange, jpa.startSha256, jpa.startMerge);
+                : new RunStart(
+                        jpa.startCommit, jpa.startChange, jpa.startSha256, jpa.startMerge, jpa.startThreeWay);
     }
 
     private static RunOutcome result(RunJPA jpa) {

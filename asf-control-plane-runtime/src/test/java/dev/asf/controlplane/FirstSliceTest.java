@@ -1,5 +1,8 @@
 package dev.asf.controlplane;
 
+import dev.asf.knowledge.core.ArtifactSchemas;
+import java.util.HexFormat;
+import java.security.MessageDigest;
 import dev.asf.platform.kernel.Patch;
 import dev.asf.knowledge.api.ArtifactStore;
 import dev.asf.knowledge.api.NewArtifact;
@@ -909,6 +912,13 @@ class FirstSliceTest {
                 Map.entry("POST /gates/{id}/request-changes", users),
                 Map.entry("PUT /work-items/{id}/budget", operators),
                 Map.entry("GET /runs/{runId}/transcript", transcripts),
+                Map.entry("GET /runs", transcripts),
+                Map.entry("GET /runs/{id}/trace", transcripts),
+                Map.entry("GET /runs/{id}/budget", transcripts),
+                Map.entry("GET /runs/{id}/trace/export", transcripts),
+                Map.entry("POST /runs/{id}/replays", operators),
+                Map.entry("POST /runs/{id}/stop", operators),
+                Map.entry("GET /runs/{id}/steps/{kind}/{stepId}", transcripts),
                 Map.entry("GET /work-items/{id}/provenance", transcripts),
                 Map.entry("GET /commits/{sha}/provenance", transcripts),
                 Map.entry("GET /audit-entries", transcripts),
@@ -2608,6 +2618,343 @@ class FirstSliceTest {
         assertThat(entries(id, "TranscriptRead")).hasSize(1);
         runs.finish(run.runId(), run.attempt(), new RunResult.Failed("stop here"));
         awaitStatus(id, "BLOCKED");
+    }
+
+    @Test
+    void showsTheStepsOfARunWithoutContentAndRecordsEveryStepThatIsOpened() {
+        var id = submit("Trace the run");
+        var run = claim(id);
+        assertThat(contextPacks.record(pack(run, "0123456789012345678901234567890123456789", null))).isTrue();
+        var first = UUID.randomUUID();
+        ledger.record(withContent(run, first, Instant.now(), 1, 0, null, """
+                {"system":"system-marker","turns":[{"user":"prompt-marker"}],"answer":{"text":"text-marker",
+                "toolCalls":[{"id":"t1","name":"read_file","arguments":{"path":"argument-marker"}},
+                             {"id":"t2","name":"write_file","arguments":{"path":"denied-marker"}}]}}"""));
+        var allowed = toolCalls.admit(toolCall(run, "t1", null, 5));
+        toolCalls.finish(report(run, allowed, "result-marker"));
+        toolCalls.admit(toolCall(run, "t2", "Rule read-only forbids this", 5));
+        ledger.record(withContent(run, UUID.randomUUID(), Instant.now(), 1, 2, null, """
+                {"turns":[{"toolOutputs":[{"callId":"t1","text":"result-marker","error":false}]}],
+                "answer":{"toolCalls":[]}}"""));
+        succeed(run, "output-marker");
+        var journalBefore = journalOf(run.runId());
+
+        var response = reply(asUser(auditorToken).get().uri("/runs/{id}/trace", run.runId().value()));
+
+        assertThat(response.status()).isEqualTo(200);
+        assertThat(response.body()).doesNotContain("-marker");
+        var trace = json.readTree(response.body());
+        assertThat(trace.get("purpose").asString()).isEqualTo("WORK");
+        assertThat(trace.get("status").asString()).isEqualTo("SUCCEEDED");
+        assertThat(trace.get("workItemId").asString()).isEqualTo(id.toString());
+        var steps = trace.get("attempts").get(0).get("steps").valueStream().toList();
+        assertThat(steps.stream().map(step -> step.get("kind").asString()).distinct())
+                .containsExactlyInAnyOrder("CONTEXT", "MODEL", "TOOL", "POLICY", "ARTIFACT");
+        assertThat(trace.get("totals").get("modelCalls").asInt()).isEqualTo(2);
+        assertThat(trace.get("totals").get("toolCalls").asInt()).isEqualTo(2);
+        assertThat(trace.get("totals").get("deniedCalls").asInt()).isEqualTo(1);
+        // Watching a run is no read of its transcript.
+        assertThat(journalOf(run.runId())).isEqualTo(journalBefore);
+        assertThat(reply(http.get().uri("/runs/{id}/trace", UUID.randomUUID())).status()).isEqualTo(404);
+        assertThat(reply(asUser(requesterToken).get().uri("/runs/{id}/trace", run.runId().value())).status())
+                .isEqualTo(403);
+
+        var tool = stepOf(steps, "TOOL");
+        var denied = stepOf(steps, "POLICY");
+        var opened = openStep(auditorToken, run.runId(), "tool", tool);
+        assertThat(opened.status()).isEqualTo(200);
+        assertThat(opened.body()).contains("argument-marker", "result-marker");
+        assertThat(openStep(operatorToken, run.runId(), "policy", denied).body()).contains("denied-marker");
+        assertThat(openStep(operatorToken, run.runId(), "model", stepOf(steps, "MODEL")).body())
+                .contains("system-marker", "prompt-marker", "text-marker");
+        assertThat(openStep(operatorToken, run.runId(), "artifact", stepOf(steps, "ARTIFACT")).body())
+                .contains("output-marker");
+        assertThat(entries(id, "TranscriptRead"))
+                .extracting(entry -> entry.get("actor") + " " + entry.get("run_id"))
+                .hasSize(4)
+                .first()
+                .isEqualTo("auditor " + run.runId().value());
+
+        assertThat(openStep(requesterToken, run.runId(), "tool", tool).status()).isEqualTo(403);
+        assertThat(openStep(operatorToken, run.runId(), "context", "1").status()).isEqualTo(404);
+        assertThat(openStep(operatorToken, run.runId(), "nothing", tool).status()).isEqualTo(404);
+        var other = claim(id);
+        assertThat(openStep(operatorToken, other.runId(), "tool", tool).status()).isEqualTo(404);
+        assertThat(entries(id, "TranscriptRead")).hasSize(4);
+
+        jdbc.sql("""
+                create or replace function refuse_test_entry() returns trigger language plpgsql as $$
+                begin raise exception 'The journal is full'; end; $$""").update();
+        jdbc.sql("""
+                create trigger refuse_test_entry before insert on governance.audit_entry
+                for each row when (new.type = 'TranscriptRead') execute function refuse_test_entry()""")
+                .update();
+        try {
+            var failed = openStep(operatorToken, run.runId(), "tool", tool);
+
+            assertThat(failed.status()).isGreaterThanOrEqualTo(500);
+            assertThat(failed.body()).doesNotContain("-marker");
+        } finally {
+            jdbc.sql("drop trigger refuse_test_entry on governance.audit_entry").update();
+        }
+        var listed = json.readTree(reply(asUser(auditorToken).get().uri("/runs?role=coder&purpose=WORK")).body());
+        assertThat(listed.get("runs").valueStream().map(one -> one.get("runId").asString()))
+                .contains(run.runId().value().toString());
+        assertThat(reply(http.get().uri("/runs?before=nonsense")).status()).isEqualTo(400);
+        var budget = json.readTree(reply(http.get().uri("/runs/{id}/budget", other.runId().value())).body());
+        assertThat(budget.get("costUsd").asDouble()).isZero();
+        var own = budget.get("runBudgetUsd").decimalValue();
+        assertThat(own).isPositive();
+        assertThat(setBudget(id, "{\"workItemBudgetUsd\":90,\"runBudgetUsd\":77}").status()).isEqualTo(200);
+        assertThat(json.readTree(reply(http.get().uri("/runs/{id}/budget", run.runId().value())).body())
+                        .get("runBudgetUsd")
+                        .asInt())
+                .isEqualTo(77);
+        assertThat(reply(http.get().uri("/runs/{id}/budget", UUID.randomUUID())).status()).isEqualTo(404);
+        runs.finish(other.runId(), other.attempt(), new RunResult.Failed("stop here"));
+        awaitStatus(id, "BLOCKED");
+    }
+
+    @Test
+    void tracesTheRunsOfATrialAndOfAProposalWhichHaveNoWorkItem() {
+        var trial = new WorkItemId(UUID.randomUUID());
+        var trialRun = new RunId(UUID.randomUUID());
+        runApi.requestTrial(
+                trialRun,
+                new AgentTask(trial, "implement", "coder", "demo", "Do the trial"),
+                "1.1.0",
+                "0123456789012345678901234567890123456789");
+        var claimed = claim(trial.value());
+        runs.finish(claimed.runId(), claimed.attempt(), new RunResult.Failed("stop here"));
+        var proposal = new WorkItemId(UUID.randomUUID());
+        var proposalRun = new RunId(UUID.randomUUID());
+        runApi.requestProposal(
+                proposalRun, new AgentTask(proposal, "plan-iteration", "iteration-planner", "", "Propose"));
+        var proposing = claim(proposal.value());
+        runs.finish(proposing.runId(), proposing.attempt(), new RunResult.Failed("stop here"));
+
+        for (var expected : Map.of("TRIAL", List.of(trialRun, trial), "PROPOSAL", List.of(proposalRun, proposal))
+                .entrySet()) {
+            var run = (RunId) expected.getValue().get(0);
+            var trace = json.readTree(reply(http.get().uri("/runs/{id}/trace", run.value())).body());
+            assertThat(trace.get("purpose").asString()).isEqualTo(expected.getKey());
+            assertThat(trace.get("workItemId").isNull()).isTrue();
+            assertThat(trace.get("subjectId").asString())
+                    .isEqualTo(((WorkItemId) expected.getValue().get(1)).value().toString());
+            assertThat(trace.get("failureReason").asString()).isEqualTo("stop here");
+            // A run without a work item has the default budget.
+            assertThat(json.readTree(reply(http.get().uri("/runs/{id}/budget", run.value())).body())
+                            .get("runBudgetUsd")
+                            .decimalValue())
+                    .isPositive();
+        }
+    }
+
+    @Test
+    void exportsATraceWithTheRecordedContentUnchangedAndRecordsOneRead() throws IOException {
+        var id = submit("Export the trace");
+        var run = claim(id);
+        PATCHES.put(run.runId().value().toString(), bytes(newFile("secret.txt").replace("+", "+secret-in-change ")));
+        assertThat(access.openWorkspace(run.runId(), run.attempt())).isTrue();
+        var call = UUID.randomUUID();
+        // What the gateway stores: placeholders for secrets, a null character as JSON writes it, and more than ASCII.
+        var body = "{\"turns\":[{\"user\":\"token [redacted:token:1] \\u0000 caf\u00e9 \ud83d\ude00\"}],"
+                + "\"answer\":{\"toolCalls\":[]}}";
+        ledger.record(withContent(run, call, Instant.now(), 1, 0, null, body));
+        succeed(run, "report-marker");
+
+        var response = reply(asUser(auditorToken).get().uri("/runs/{id}/trace/export", run.runId().value()));
+
+        assertThat(response.status()).isEqualTo(200);
+        var schema = Files.readString(Path.of("../docs/run-trace-1.schema.json"));
+        assertThat(ArtifactSchemas.errors(schema, response.body().getBytes(StandardCharsets.UTF_8))).isEmpty();
+        var export = json.readTree(response.body());
+        assertThat(export.get("format").asString()).isEqualTo("asf-run-trace/1");
+        var entry = export.get("transcript").get(0).get("entries").get(0);
+        assertThat(entry.get("content").asString()).isEqualTo(body);
+        assertThat(entry.get("sha256").asString())
+                .isEqualTo(HexFormat.of()
+                        .formatHex(sha256(entry.get("content").asString().getBytes(StandardCharsets.UTF_8))))
+                .isEqualTo(hashOf(id, call));
+        // What the run produced is named and not held: the change has the real value that the model never saw.
+        assertThat(response.body()).doesNotContain("secret-in-change", "report-marker");
+        assertThat(export.get("trace").get("attempts").get(0).get("steps").valueStream()
+                        .filter(step -> step.get("kind").asString().equals("ARTIFACT")))
+                .hasSize(2);
+        assertThat(entries(id, "TranscriptRead")).hasSize(1);
+        assertThat(reply(asUser(requesterToken).get().uri("/runs/{id}/trace/export", run.runId().value()))
+                        .status())
+                .isEqualTo(403);
+        assertThat(reply(http.get().uri("/runs/{id}/trace/export", UUID.randomUUID())).status()).isEqualTo(404);
+        assertThat(entries(id, "TranscriptRead")).hasSize(1);
+        // For trying the command of the README on a real export.
+        Files.writeString(Path.of("target/run-trace-example.json"), response.body());
+
+        // Once deleted, the steps stay and the export says that the content is gone.
+        act(id, "cancel");
+        await().until(() -> jdbc.sql("select count(*) from agent_execution.ended_work_item where work_item_id = ?")
+                        .param(id)
+                        .query(Long.class)
+                        .single()
+                == 1);
+        setEnd(id, Duration.ofDays(91));
+        var expired = json.readTree(
+                reply(http.get().uri("/runs/{id}/trace/export", run.runId().value())).body());
+        assertThat(expired.get("trace").get("contentExpired").asBoolean()).isTrue();
+        assertThat(expired.get("transcript").get(0).get("entries")).isEmpty();
+        assertThat(expired.get("trace").get("attempts").get(0).get("steps")).isNotEmpty();
+    }
+
+    private static byte[] sha256(byte[] bytes) {
+        try {
+            return MessageDigest.getInstance("SHA-256").digest(bytes);
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    @Test
+    void aReplayChangesNothingAboutTheWorkItemWhateverItsOutcome() {
+        PLATFORM.reset();
+        var id = runToGateOfPr("Replay me", SOURCE);
+        assertThat(approve(ownerToken, openGate(id), "code-owner").status()).isEqualTo(200);
+        awaitStatus(id, "IN_REVIEW");
+        var repeated = usage(id).runs().getFirst().runId();
+        var before = aboutTheWorkItem(id);
+
+        for (var outcome : List.of(
+                new RunResult.Succeeded("s", "replayed"),
+                new RunResult.DefectsFound("s", "found in the replay"),
+                new RunResult.Failed("the replay broke"))) {
+            var replayId = replay(repeated);
+            var claimed = claim(replayId.value());
+            assertThat(claimed.runId()).isEqualTo(replayId);
+            PATCHES.put(replayId.value().toString(), bytes(newFile("replayed.txt")));
+            assertThat(access.openWorkspace(claimed.runId(), claimed.attempt())).isTrue();
+            assertThat(ledger.record(call(claimed, attempt("claude-opus-5-5", 1000, "3.5")))).isTrue();
+            runs.finish(claimed.runId(), claimed.attempt(), outcome);
+
+            var trace = json.readTree(
+                    reply(http.get().uri("/runs/{id}/trace", replayId.value())).body());
+            assertThat(trace.get("purpose").asString()).isEqualTo("REPLAY");
+            assertThat(trace.get("replayOf").asString()).isEqualTo(repeated.toString());
+            assertThat(trace.get("workItemId").isNull()).isTrue();
+            assertThat(trace.get("totals").get("costUsd").asDouble()).isEqualTo(3.5);
+            assertThat(trace.get("replayUnavailable").asString()).contains("cannot be replayed");
+        }
+
+        // The events of the replays are handled by now: the clock of each transcript runs.
+        await().until(() -> jdbc.sql("select count(*) from agent_execution.ended_work_item e "
+                                + "join agent_execution.run r on r.work_item_id = e.work_item_id "
+                                + "where r.replay_of = ?")
+                        .param(repeated)
+                        .query(Long.class)
+                        .single()
+                == 3);
+        assertThat(aboutTheWorkItem(id)).isEqualTo(before);
+        var original = json.readTree(reply(http.get().uri("/runs/{id}/trace", repeated)).body());
+        assertThat(original.get("replays")).hasSize(3);
+        assertThat(original.get("replayUnavailable").isNull()).isTrue();
+        assertThat(jdbc.sql("select distinct actor from governance.audit_entry "
+                                + "where type = 'ReplayRequested' and detail::text like ?")
+                        .param("%" + repeated + "%")
+                        .query(String.class)
+                        .list())
+                .containsExactly("requester");
+    }
+
+    /** What must be the same before and after a replay. */
+    private List<String> aboutTheWorkItem(UUID id) {
+        return java.util.stream.Stream.of(
+                        "/work-items/" + id,
+                        "/work-items/" + id + "/usage",
+                        "/work-items/" + id + "/provenance",
+                        "/work-items/" + id + "/pull-request",
+                        "/work-items/" + id + "/reports",
+                        "/delivery-figures",
+                        "/agents/coder",
+                        "/agents/coder/canaries")
+                // The period of the figures is the last days until now.
+                .map(uri -> uri + " " + reply(http.get().uri(uri))
+                        .body()
+                        .replaceAll("\"(from|until)\":\"[^\"]*\",", ""))
+                .toList();
+    }
+
+    private RunId replay(UUID repeated) {
+        var response = reply(http.post().uri("/runs/{id}/replays", repeated));
+        assertThat(response.status()).as(response.body()).isEqualTo(201);
+        return new RunId(UUID.fromString(json.readTree(response.body()).get("runId").asString()));
+    }
+
+    @Test
+    void refusesAReplayOfWhatIsNotFinishedWorkAndASecondOneAndStopsOne() {
+        var id = submit("Stop the replay");
+        var run = claim(id);
+        var repeated = run.runId().value();
+        var running = reply(http.post().uri("/runs/{id}/replays", repeated));
+        assertThat(running.status()).isEqualTo(409);
+        assertThat(running.body()).contains("has not ended");
+        assertThat(reply(http.post().uri("/runs/{id}/stop", repeated)).body()).contains("Only a replay");
+        assertThat(contextPacks.record(pack(run, "0123456789012345678901234567890123456789", null))).isTrue();
+        succeed(run, "done");
+        act(id, "cancel");
+        assertThat(reply(http.post().uri("/runs/{id}/replays", UUID.randomUUID())).status()).isEqualTo(404);
+        assertThat(reply(http.post().uri("/runs/{id}/stop", UUID.randomUUID())).status()).isEqualTo(404);
+
+        // While it waits.
+        var waiting = replay(repeated);
+        var second = reply(http.post().uri("/runs/{id}/replays", repeated));
+        assertThat(second.status()).isEqualTo(409);
+        assertThat(second.body()).contains(waiting.value().toString());
+        assertThat(reply(http.post().uri("/runs/{id}/stop", waiting.value())).status()).isEqualTo(204);
+        var again = reply(http.post().uri("/runs/{id}/stop", waiting.value()));
+        assertThat(again.status()).isEqualTo(409);
+        assertThat(again.body()).contains("has ended");
+
+        // While it runs.
+        var replayId = replay(repeated);
+        var claimed = claim(replayId.value());
+        assertThat(access.openWorkspace(claimed.runId(), claimed.attempt())).isTrue();
+        assertThat(reply(asUser(auditorToken).post().uri("/runs/{id}/stop", replayId.value())).status())
+                .isEqualTo(403);
+        assertThat(reply(http.post().uri("/runs/{id}/stop", replayId.value())).status()).isEqualTo(204);
+        assertThat(runs.renew(claimed.runId(), claimed.attempt())).isFalse();
+        await().atMost(Duration.ofSeconds(10))
+                .untilAsserted(() -> assertThat(DESTROYED).contains(replayId.value() + "/1"));
+        await().until(() -> jdbc.sql("select count(*) from agent_execution.ended_work_item where work_item_id = ?")
+                        .param(replayId.value())
+                        .query(Long.class)
+                        .single()
+                == 1);
+        var trace = json.readTree(reply(http.get().uri("/runs/{id}/trace", replayId.value())).body());
+        assertThat(trace.get("status").asString()).isEqualTo("CANCELLED");
+        var ofReplay = reply(http.post().uri("/runs/{id}/replays", replayId.value()));
+        assertThat(ofReplay.body()).contains("A replay cannot be replayed");
+        assertThat(jdbc.sql("select actor from governance.audit_entry where type = 'ReplayStopped' and run_id = ?")
+                        .param(replayId.value())
+                        .query(String.class)
+                        .single())
+                .isEqualTo("requester");
+    }
+
+    private long journalOf(RunId run) {
+        return jdbc.sql("select count(*) from governance.audit_entry where run_id = ? and type = 'TranscriptRead'")
+                .param(run.value())
+                .query(Long.class)
+                .single();
+    }
+
+    private static String stepOf(List<JsonNode> steps, String kind) {
+        return steps.stream()
+                .filter(step -> step.get("kind").asString().equals(kind))
+                .map(step -> step.get("id").asString())
+                .findFirst()
+                .orElseThrow();
+    }
+
+    private Reply openStep(String token, RunId run, String kind, String step) {
+        return reply(asUser(token).get().uri("/runs/{id}/steps/{kind}/{step}", run.value(), kind, step));
     }
 
     @Autowired
