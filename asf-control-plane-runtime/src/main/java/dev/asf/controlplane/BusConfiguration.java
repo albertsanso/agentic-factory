@@ -579,11 +579,12 @@ class BusConfiguration {
                         gates, assessments, stageResults, workItemApi, verificationRecords, clock),
                 new WithdrawGatesCommandHandler(gates),
                 new RequestVerificationCommandHandler(verifications, clock),
-                new ClaimVerificationCommandHandler(verifications, verificationLease, clock),
+                new ClaimVerificationCommandHandler(verifications, sandboxCleanup, verificationLease, clock),
                 new RenewVerificationCommandHandler(verifications, verificationLease, clock),
                 new EvaluateVerificationCommandHandler(
-                        verifications, verifier, artifactStore, verificationRetryDelay, clock),
-                new WithdrawVerificationsCommandHandler(verifications),
+                        verifications, verifier, artifactStore, verificationRetryDelay, Duration.ofSeconds(2),
+                        clock),
+                new WithdrawVerificationsCommandHandler(verifications, sandboxCleanup),
                 new RemoveCheckSandboxesCommandHandler(sandboxCleanup),
                 new AcceptFindingCommandHandler(
                         acceptedFindings, verificationHistory, securityApprovers, workItemApi, clock),

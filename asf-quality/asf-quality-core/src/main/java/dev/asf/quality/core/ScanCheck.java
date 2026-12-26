@@ -13,14 +13,12 @@ import dev.asf.execution.api.SandboxSpec;
 import dev.asf.platform.kernel.ChangedFile;
 import dev.asf.platform.kernel.PatchReader;
 import dev.asf.platform.kernel.QualityCheck;
-import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.Severity;
 import dev.asf.quality.core.domain.model.CheckContext;
 import dev.asf.quality.core.domain.model.CheckResult;
 import dev.asf.quality.core.domain.model.Finding;
 import dev.asf.quality.core.domain.model.QualityRules;
 import dev.asf.quality.core.domain.port.FactoryCheck;
-import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
@@ -33,7 +31,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
@@ -107,17 +104,14 @@ public class ScanCheck implements FactoryCheck {
 
     private ScanDocument scan(CheckContext context, CodeChange change, List<QualityCheck> requested) {
         var verification = context.verification();
-        var id = new SandboxId(
-                new RunId(UUID.nameUUIDFromBytes(
-                        (verification.id() + "/scan").getBytes(StandardCharsets.UTF_8))),
-                verification.attempts());
+        var id = CheckSandboxes.id(verification.id(), CheckSandboxes.SCAN, verification.attempts());
         var arguments = new ArrayList<String>();
         arguments.add("asf-scan");
         requested.forEach(check -> arguments.add(check.label()));
         var names = requested.stream().map(check -> "'" + check.label() + "'").collect(Collectors.joining(", "));
         CommandResult result;
         try {
-            removePrevious(verification, id);
+            cleanup.beforeCreate(id);
             sandboxes.create(new SandboxSpec(
                     id,
                     context.repository(),
@@ -143,13 +137,6 @@ public class ScanCheck implements FactoryCheck {
                     "The checks " + names + " failed: the scanner ended with exit code " + result.exitCode());
         }
         return ScanDocument.read(result.stdout());
-    }
-
-    /** The scan of an attempt that was lost, as a control plane that died leaves it, is removed as a run does. */
-    private void removePrevious(dev.asf.quality.core.domain.model.Verification verification, SandboxId current) {
-        for (int attempt = 1; attempt < verification.attempts(); attempt++) {
-            cleanup.destroy(new SandboxId(current.runId(), attempt));
-        }
     }
 
     /** A tool that failed, or a section that is not there, is never taken for a clean one. */

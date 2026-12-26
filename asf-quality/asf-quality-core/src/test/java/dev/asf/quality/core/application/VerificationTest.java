@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.asf.execution.api.SandboxException;
+import dev.asf.execution.api.SandboxId;
 import dev.asf.platform.kernel.QualityCheck;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.Severity;
@@ -11,6 +13,9 @@ import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.quality.core.CheckBrokenException;
 import dev.asf.quality.core.domain.model.CheckContext;
 import dev.asf.quality.core.CheckReports;
+import dev.asf.quality.core.CheckSandboxes;
+import dev.asf.quality.core.SandboxCleanup;
+import dev.asf.quality.core.domain.port.SandboxRemovals;
 import dev.asf.quality.core.domain.model.CheckResult;
 import dev.asf.quality.core.CheckUnavailableException;
 import dev.asf.quality.core.ClaimedVerification;
@@ -68,6 +73,8 @@ class VerificationTest {
         }
     };
     private final List<FactoryCheck> checks = new ArrayList<>();
+    private final Removals removals = new Removals();
+    private final SandboxCleanup cleanup = new SandboxCleanup(null, removals);
 
     @Test
     void aRepeatedRequestCreatesOne() {
@@ -158,6 +165,53 @@ class VerificationTest {
     }
 
     @Test
+    void anOutageOfExecutionUsesUpNoAttempt() {
+        var calls = new int[1];
+        checks.add(check(_ -> {
+            if (++calls[0] <= 5) {
+                now = now.plusSeconds(10);
+                throw unreachable();
+            }
+            return List.of();
+        }));
+        request(Set.of(QualityCheck.SECRETS));
+
+        evaluate();
+
+        assertEquals(VerificationStatus.PASSED, status());
+        assertEquals(1, verifications.stored.get(ID).attempts());
+    }
+
+    @Test
+    void anOutageThatLastsLongerUsesUpTheAttempt() {
+        checks.add(check(_ -> {
+            now = now.plus(Duration.ofMinutes(2));
+            throw unreachable();
+        }));
+        request(Set.of(QualityCheck.SECRETS));
+
+        evaluate();
+
+        assertEquals(VerificationStatus.PENDING, status());
+        assertEquals(1, verifications.stored.get(ID).attempts());
+    }
+
+    @Test
+    void theSandboxesOfALostAttemptAreNotedAlsoAfterTheLastOne() {
+        request(Set.of());
+
+        claim();
+        assertEquals(List.of(), removals.noted);
+        for (int attempt = 1; attempt <= 3; attempt++) {
+            now = now.plus(Duration.ofMinutes(2));
+            claim();
+            assertTrue(removals.noted.containsAll(CheckSandboxes.of(ID, attempt)), "attempt " + attempt);
+        }
+
+        assertEquals(VerificationStatus.BROKEN, status());
+    }
+
+    @Test
     void anExpiredLeaseIsClaimedAgainAndTheLastOneEndsBroken() {
         request(Set.of());
 
@@ -175,8 +229,11 @@ class VerificationTest {
         request(Set.of());
         var claimed = claim();
 
-        new WithdrawVerificationsCommandHandler(verifications).handle(new WithdrawVerificationsCommand(WORK));
+        new WithdrawVerificationsCommandHandler(verifications, cleanup)
+                .handle(new WithdrawVerificationsCommand(WORK));
         evaluate(claimed);
+
+        assertEquals(CheckSandboxes.of(ID, 1), removals.noted);
 
         assertEquals(VerificationStatus.WITHDRAWN, status());
         assertTrue(verifications.published.isEmpty());
@@ -233,7 +290,7 @@ class VerificationTest {
     }
 
     private ClaimedVerification claim() {
-        return (ClaimedVerification) new ClaimVerificationCommandHandler(verifications, Duration.ofSeconds(60), clock)
+        return (ClaimedVerification) new ClaimVerificationCommandHandler(verifications, cleanup, Duration.ofSeconds(60), clock)
                 .handle(new ClaimVerificationCommand())
                 .getResponse();
     }
@@ -245,8 +302,34 @@ class VerificationTest {
     private void evaluate(ClaimedVerification claimed) {
         var verifier = new Verifier(
                 checks, artifacts, Fakes.results(Optional.empty()), Fakes.workItems(WORK), accepted);
-        new EvaluateVerificationCommandHandler(verifications, verifier, artifacts, Duration.ofSeconds(30), clock)
+        new EvaluateVerificationCommandHandler(
+                        verifications, verifier, artifacts, Duration.ofSeconds(30), Duration.ofMillis(1), clock)
                 .handle(new EvaluateVerificationCommand(claimed.id(), claimed.attempt()));
+    }
+
+    private static class Removals implements SandboxRemovals {
+        final List<SandboxId> noted = new ArrayList<>();
+
+        @Override
+        public void record(SandboxId id) {
+            noted.add(id);
+        }
+
+        @Override
+        public List<SandboxId> takeDue() {
+            return List.of();
+        }
+
+        @Override
+        public void removed(SandboxId id) {
+            noted.remove(id);
+        }
+    }
+
+    private static CheckUnavailableException unreachable() {
+        return new CheckUnavailableException(
+                "The check 'secrets' has no sandbox",
+                new SandboxException(SandboxException.Reason.UNAVAILABLE, "Execution service not reachable"));
     }
 
     private VerificationStatus status() {

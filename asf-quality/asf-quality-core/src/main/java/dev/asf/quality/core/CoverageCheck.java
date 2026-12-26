@@ -12,7 +12,6 @@ import dev.asf.platform.kernel.ChangedFile;
 import dev.asf.platform.kernel.Patch;
 import dev.asf.platform.kernel.PatchReader;
 import dev.asf.platform.kernel.QualityCheck;
-import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.Severity;
 import dev.asf.quality.core.domain.model.CheckContext;
 import dev.asf.quality.core.domain.model.CheckResult;
@@ -109,7 +108,7 @@ public class CoverageCheck implements FactoryCheck {
         Map<String, LineCount> files;
         try {
             files = measure(context, rule, new ChangeSet(change.baseCommit(), change.patch(), change.threeWay()),
-                    "change");
+                    CheckSandboxes.COVERAGE_CHANGE);
         } catch (BuildFailedException e) {
             if (!gain) {
                 throw e;
@@ -189,7 +188,7 @@ public class CoverageCheck implements FactoryCheck {
         // A total of no lines is what an earlier release kept for a report without counts: measure again.
         var kept = baselines.find(context.repository(), change.baseCommit(), key).filter(found -> found.total() > 0);
         return kept.orElseGet(() -> {
-            var total = measure(context, rule, new ChangeSet(change.baseCommit(), Patch.of(new byte[0])), "base")
+            var total = measure(context, rule, new ChangeSet(change.baseCommit(), Patch.of(new byte[0])), CheckSandboxes.COVERAGE_BASE)
                     .values().stream()
                     .reduce(new LineCount(0, 0), LineCount::plus);
             baselines.save(context.repository(), change.baseCommit(), key, total);
@@ -199,15 +198,9 @@ public class CoverageCheck implements FactoryCheck {
 
     private Map<String, LineCount> measure(CheckContext context, CoverageRule rule, ChangeSet start, String what) {
         var verification = context.verification();
-        var id = new SandboxId(
-                new RunId(UUID.nameUUIDFromBytes(
-                        (verification.id() + "/coverage/" + what).getBytes(StandardCharsets.UTF_8))),
-                verification.attempts());
+        var id = CheckSandboxes.id(verification.id(), what, verification.attempts());
         return inSandbox(() -> {
-            // A sandbox that an earlier attempt left, as a control plane that died does.
-            for (int attempt = 1; attempt < verification.attempts(); attempt++) {
-                cleanup.destroy(new SandboxId(id.runId(), attempt));
-            }
+            cleanup.beforeCreate(id);
             sandboxes.create(new SandboxSpec(id, context.repository(), start));
             var result = sandboxes.run(id, new Command(rule.command(), null, TIMEOUT, 100_000));
             if (result.timedOut()) {
