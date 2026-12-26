@@ -10,6 +10,7 @@ import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.quality.core.AcceptRejection;
 import dev.asf.quality.core.ClaimedVerification;
 import dev.asf.quality.core.Fakes;
+import dev.asf.quality.core.SandboxCleanup;
 import dev.asf.quality.core.Fingerprints;
 import dev.asf.quality.core.VerificationHistory;
 import dev.asf.quality.core.Verifier;
@@ -130,12 +131,13 @@ class AcceptFindingTest {
                         id, WORK, new RunId(new UUID(2, round)), "test",
                         new Criteria(Set.of(QualityCheck.SECRETS), Severity.HIGH, null)));
         var claimed = (ClaimedVerification) new ClaimVerificationCommandHandler(
-                        verifications, Duration.ofSeconds(60), CLOCK)
+                        verifications, new SandboxCleanup(null, null), Duration.ofSeconds(60), CLOCK)
                 .handle(new ClaimVerificationCommand())
                 .getResponse();
         var verifier = new Verifier(
                 List.of(secrets), artifacts, Fakes.results(Optional.empty()), Fakes.workItems(WORK), accepted);
-        new EvaluateVerificationCommandHandler(verifications, verifier, artifacts, Duration.ofSeconds(30), CLOCK)
+        new EvaluateVerificationCommandHandler(
+                        verifications, verifier, artifacts, Duration.ofSeconds(30), Duration.ofMillis(1), CLOCK)
                 .handle(new EvaluateVerificationCommand(claimed.id(), claimed.attempt()));
         return verifications.stored.get(id).status();
     }

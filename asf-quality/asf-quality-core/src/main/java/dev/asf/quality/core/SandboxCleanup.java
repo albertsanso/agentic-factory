@@ -9,7 +9,7 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Removes the sandboxes of checks. A removal that fails, because execution is down, is noted and tried again, as for
- * the sandboxes of runs; what a crash leaves is removed with the next attempt, or ends with the lifetime of the sandbox.
+ * the sandboxes of runs; what a crash leaves is noted when the verification is claimed again or ends without its holder.
  */
 public class SandboxCleanup {
 
@@ -35,6 +35,19 @@ public class SandboxCleanup {
                 log.warn("The removal of the sandbox {} could not be noted: {}", id, noted.getMessage());
             }
         }
+    }
+
+    /** Notes sandboxes whose owner may be gone, for {@link #removeDue} to remove; one that is not there is no harm. */
+    public void removeLater(Iterable<SandboxId> ids) {
+        ids.forEach(removals::record);
+    }
+
+    /**
+     * Forgets a noted removal of a sandbox that is about to be created again under this ID, which replaces what is
+     * left of it: the removal would take the new one.
+     */
+    public void beforeCreate(SandboxId id) {
+        removals.removed(id);
     }
 
     /** Tries the removals that are due; one that fails stays. */
