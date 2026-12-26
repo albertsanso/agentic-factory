@@ -2201,6 +2201,12 @@ Then open [localhost:8080/portal/](http://localhost:8080/portal/) and sign in wi
    systemctl --user daemon-reload && systemctl --user enable --now asf-sandboxes.socket
    ```
 
+   On a server, let your user's services run without a login, or the socket stops when you log out, and execution can start no sandbox:
+
+   ```bash
+   loginctl enable-linger
+   ```
+
 4. Give each process its own secrets, in `deploy/run/`. This writes `deploy/.env`, which names your user ID, the container socket and the directory of local repositories, and a random database password. Add `ASF_GITHUB_APP_KEY=/path/to/key.pem` if you use [pull requests](#pull-requests), and run it again after you change keys, users or that key. It starts a container through the [socket for sandboxes](#the-container-socket) and stops, before it writes anything, unless that has a kernel of its own and its memory limit:
 
    ```bash
