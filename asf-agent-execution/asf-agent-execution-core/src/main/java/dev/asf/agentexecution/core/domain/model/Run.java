@@ -3,6 +3,9 @@ package dev.asf.agentexecution.core.domain.model;
 import dev.asf.agentexecution.core.domain.event.AttemptEndedEvent;
 import dev.asf.agentexecution.core.domain.event.DefectsFoundEvent;
 import dev.asf.agentexecution.core.domain.event.ProposalEndedEvent;
+import dev.asf.agentexecution.core.domain.event.ReplayEndedEvent;
+import dev.asf.agentexecution.core.domain.event.ReplayRequestedEvent;
+import dev.asf.agentexecution.core.domain.event.ReplayStoppedEvent;
 import dev.asf.agentexecution.core.domain.event.RunCompletedEvent;
 import dev.asf.agentexecution.core.domain.event.RunFailedEvent;
 import dev.asf.agentexecution.core.domain.event.RunStartedEvent;
@@ -34,6 +37,8 @@ public class Run extends Entity {
     private Instant claimedAt;
     private RunPurpose purpose = RunPurpose.WORK;
     private Instant endedAt;
+    private RunId replayOf;
+    private String requestedBy;
 
     private Run(
             RunId id,
@@ -85,6 +90,22 @@ public class Run extends Entity {
     public static Run createProposal(RunId id, RunTask task, AgentVersionNumber agentVersion) {
         var run = createNew(id, task, agentVersion);
         run.purpose = RunPurpose.PROPOSAL;
+        return run;
+    }
+
+    /**
+     * A repetition of the run {@code replayOf} that {@code requestedBy} asked for: its task names the replay in place of
+     * a work item and is pinned to where the repeated run started. It ends with {@code ReplayEnded} in place of the
+     * events of a run.
+     */
+    public static Run createReplay(
+            RunId id, RunTask task, AgentVersionNumber agentVersion, RunId replayOf, String requestedBy) {
+        Objects.requireNonNull(task.start(), "a replay needs a pinned start");
+        var run = createNew(id, task, agentVersion);
+        run.purpose = RunPurpose.REPLAY;
+        run.replayOf = Objects.requireNonNull(replayOf, "replayOf must not be null");
+        run.requestedBy = Objects.requireNonNull(requestedBy, "requestedBy must not be null");
+        run.publishEvent(ReplayRequestedEvent.of(id, replayOf, requestedBy));
         return run;
     }
 
@@ -144,13 +165,20 @@ public class Run extends Entity {
         return run;
     }
 
+    /** As the full {@code createExisting}, for a replay. */
+    public static Run createExistingReplay(Run loaded, RunId replayOf, String requestedBy) {
+        loaded.replayOf = replayOf;
+        loaded.requestedBy = requestedBy;
+        return loaded;
+    }
+
     /** Starts the next attempt. The token and workspace of the previous one no longer count. */
     public void claim(Instant now, Instant leaseUntil, int maxAttempts, String tokenHash) {
         if (status != RunStatus.QUEUED && !(leaseExpired(now) && attempt < maxAttempts)) {
             throw new IllegalStateException("Run " + id + " cannot be claimed");
         }
         if (attempt > 0) {
-            publishEvent(AttemptEndedEvent.of(id, attempt));
+            publishEvent(AttemptEndedEvent.of(id, attempt, lostAt(now)));
         }
         status = RunStatus.RUNNING;
         attempt++;
@@ -170,7 +198,7 @@ public class Run extends Entity {
         }
         end(new RunOutcome.Failed(
                 "The agent worker stopped responding on all %d attempts".formatted(maxAttempts),
-                FailureCause.FACTORY), now);
+                FailureCause.FACTORY), now, lostAt(now));
     }
 
     /** Somebody read the transcript of this run. It changes nothing about the run, and is recorded. */
@@ -202,7 +230,7 @@ public class Run extends Entity {
         if (!isHeldBy(attempt)) {
             return false;
         }
-        end(Objects.requireNonNull(result, "result must not be null"), now);
+        end(Objects.requireNonNull(result, "result must not be null"), now, now);
         return true;
     }
 
@@ -215,11 +243,20 @@ public class Run extends Entity {
             return false;
         }
         if (status == RunStatus.RUNNING) {
-            publishEvent(AttemptEndedEvent.of(id, attempt));
+            publishEvent(AttemptEndedEvent.of(id, attempt, now));
         }
         status = RunStatus.CANCELLED;
         endedAt = Objects.requireNonNull(now, "now must not be null");
         leaseUntil = null;
+        return true;
+    }
+
+    /** Cancels a replay that a person no longer wants. Returns false if it has ended. */
+    public boolean stop(String actor, Instant now) {
+        if (purpose != RunPurpose.REPLAY || !cancel(now)) {
+            return false;
+        }
+        publishEvent(ReplayStoppedEvent.of(id, replayOf, actor));
         return true;
     }
 
@@ -237,11 +274,16 @@ public class Run extends Entity {
         return status == RunStatus.RUNNING && leaseUntil.isBefore(now);
     }
 
-    private void end(RunOutcome result, Instant now) {
+    /** A claim that nobody renewed stopped working when its lease ran out, however late that is noticed. */
+    private Instant lostAt(Instant now) {
+        return leaseUntil != null && leaseUntil.isBefore(now) ? leaseUntil : now;
+    }
+
+    private void end(RunOutcome result, Instant now, Instant attemptEnded) {
         endedAt = Objects.requireNonNull(now, "now must not be null");
         this.result = result;
         leaseUntil = null;
-        publishEvent(AttemptEndedEvent.of(id, attempt));
+        publishEvent(AttemptEndedEvent.of(id, attempt, attemptEnded));
         status = switch (result) {
             case RunOutcome.Succeeded _ -> RunStatus.SUCCEEDED;
             case RunOutcome.DefectsFound _ -> RunStatus.DEFECTS_FOUND;
@@ -254,6 +296,10 @@ public class Run extends Entity {
                     status.name(),
                     result instanceof RunOutcome.Failed failed ? failed.reason() : null,
                     attempt));
+            return;
+        }
+        if (purpose == RunPurpose.REPLAY) {
+            publishEvent(ReplayEndedEvent.of(id, replayOf, status.name(), attempt));
             return;
         }
         if (purpose == RunPurpose.TRIAL) {
@@ -334,6 +380,16 @@ public class Run extends Entity {
 
     public RunPurpose purpose() {
         return purpose;
+    }
+
+    /** The run that this one repeats; null unless it is a replay. */
+    public RunId replayOf() {
+        return replayOf;
+    }
+
+    /** Who asked for the replay; null unless it is one. */
+    public String requestedBy() {
+        return requestedBy;
     }
 
     /** Null until the run ends, and if it was cancelled. */

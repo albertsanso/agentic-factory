@@ -4,6 +4,8 @@ import { Card, Loaded } from '../components/Card';
 import { Missing, Status } from '../components/Status';
 import ui from '../components/ui.module.css';
 import { Untrusted, Words } from '../components/Untrusted';
+import { readsRuns, useSession } from '../shell/session';
+import { RunId } from './RunId';
 
 /** The tasks that the work was split into. Only for work whose workflow has a stage that runs them. */
 export function Tasks({ query, blocked, usage }: { query: UseQueryResult<Task[]>; blocked: boolean; usage?: Usage }) {
@@ -34,6 +36,7 @@ export function Tasks({ query, blocked, usage }: { query: UseQueryResult<Task[]>
 }
 
 function TaskEntry({ task, tasks, usage }: { task: Task; tasks: Task[]; usage: Usage | undefined }) {
+  const links = readsRuns(useSession());
   const missing = task.dependsOn.filter((id) => tasks.find((other) => other.id === id)?.state !== 'DONE');
   return (
     <li className={ui.stack}>
@@ -59,7 +62,7 @@ function TaskEntry({ task, tasks, usage }: { task: Task; tasks: Task[]; usage: U
             const known = usage?.runs.find(({ runId }) => runId === run);
             return (
               <li key={run} className={ui.row}>
-                <span className={ui.code}>{run}</span>
+                <RunId id={run} link={links} />
                 {known !== undefined && <Status kind="run" value={known.status} />}
               </li>
             );

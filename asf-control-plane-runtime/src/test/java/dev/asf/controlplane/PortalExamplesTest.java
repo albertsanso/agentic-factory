@@ -82,6 +82,10 @@ class PortalExamplesTest {
             Map.entry("canary-comparison", dev.asf.agentexecution.core.CanaryComparison.class),
             Map.entry("agent-decisions", dev.asf.agentexecution.core.AgentDecision.class),
             Map.entry("evaluations", dev.asf.quality.core.EvaluationReport.class),
+            Map.entry("runs", dev.asf.agentexecution.core.RunPage.class),
+            Map.entry("run-trace", dev.asf.agentexecution.core.RunTrace.class),
+            Map.entry("run-step", dev.asf.agentexecution.core.StepContent.class),
+            Map.entry("run-budget", dev.asf.governance.core.RunBudgetView.class),
             Map.entry("workflow-templates", TemplatesResponse.class));
 
     private final JsonMapper json = new JsonMapper();

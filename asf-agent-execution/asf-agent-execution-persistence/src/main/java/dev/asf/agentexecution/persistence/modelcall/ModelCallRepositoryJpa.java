@@ -36,7 +36,14 @@ public class ModelCallRepositoryJpa implements ModelCallRepository {
     @Override
     @Transactional
     public void insertIfAbsent(ModelCall call) {
-        if (helper.insertIfAbsent(call.id(), call.runId().value(), call.answeredAt()) == 0) {
+        var said = call.content();
+        if (helper.insertIfAbsent(
+                        call.id(),
+                        call.runId().value(),
+                        call.answeredAt(),
+                        said == null ? null : said.attempt(),
+                        said != null && said.shortened())
+                == 0) {
             return;
         }
         for (int position = 0; position < call.usages().size(); position++) {

@@ -1,0 +1,129 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Export of a run trace",
+  "description": "GET /runs/{id}/trace/export. Times are RFC 3339, costs are US dollars.",
+  "type": "object",
+  "required": ["format", "trace", "transcript"],
+  "additionalProperties": false,
+  "properties": {
+    "format": { "const": "asf-run-trace/1" },
+    "trace": { "$ref": "#/$defs/trace" },
+    "transcript": {
+      "description": "The recorded content of the model calls, attempt by attempt. Empty entries if none was recorded or it was deleted, which trace.contentExpired says.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["attempt", "entries"],
+        "additionalProperties": false,
+        "properties": {
+          "attempt": { "type": "integer", "minimum": 1 },
+          "entries": { "type": "array", "items": { "$ref": "#/$defs/entry" } }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "time": { "type": "string", "format": "date-time" },
+    "timeOrNull": { "type": ["string", "null"], "format": "date-time" },
+    "textOrNull": { "type": ["string", "null"] },
+    "count": { "type": "integer", "minimum": 0 },
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "entry": {
+      "type": "object",
+      "required": ["callId", "answeredAt", "firstTurn", "omitted", "sha256", "content"],
+      "additionalProperties": false,
+      "properties": {
+        "callId": { "type": "string", "format": "uuid" },
+        "answeredAt": { "$ref": "#/$defs/time" },
+        "firstTurn": { "$ref": "#/$defs/count" },
+        "omitted": { "$ref": "#/$defs/textOrNull", "description": "Why there is no content" },
+        "sha256": { "$ref": "#/$defs/sha256", "description": "Of the UTF-8 bytes of content, as in the audit journal" },
+        "content": { "$ref": "#/$defs/textOrNull", "description": "The recorded JSON, as a string so that its hash can be checked" }
+      }
+    },
+    "trace": {
+      "type": "object",
+      "required": ["runId", "purpose", "status", "agentRole", "agentVersion", "stage", "repository", "requestedAt", "contentExpired", "totals", "attempts", "unknownAttempt"],
+      "properties": {
+        "runId": { "type": "string", "format": "uuid" },
+        "purpose": { "enum": ["WORK", "TRIAL", "PROPOSAL", "REPLAY"] },
+        "status": { "enum": ["QUEUED", "RUNNING", "SUCCEEDED", "DEFECTS_FOUND", "FAILED", "CANCELLED"] },
+        "agentRole": { "type": "string" },
+        "agentVersion": { "type": "string" },
+        "stage": { "type": "string" },
+        "task": { "$ref": "#/$defs/textOrNull" },
+        "repository": { "type": "string" },
+        "workItemId": { "$ref": "#/$defs/textOrNull" },
+        "subjectId": { "$ref": "#/$defs/textOrNull" },
+        "requestedAt": { "$ref": "#/$defs/time" },
+        "endedAt": { "$ref": "#/$defs/timeOrNull" },
+        "failureReason": { "$ref": "#/$defs/textOrNull" },
+        "failureCause": { "$ref": "#/$defs/textOrNull" },
+        "contentExpired": { "type": "boolean" },
+        "totals": {
+          "type": "object",
+          "required": ["inputTokens", "outputTokens", "costUsd", "costComplete", "modelCalls", "toolCalls", "deniedCalls"],
+          "properties": {
+            "durationMillis": { "type": ["integer", "null"] },
+            "inputTokens": { "$ref": "#/$defs/count" },
+            "cacheWriteTokens": { "$ref": "#/$defs/count" },
+            "cacheReadTokens": { "$ref": "#/$defs/count" },
+            "outputTokens": { "$ref": "#/$defs/count" },
+            "cacheShare": { "type": ["number", "null"] },
+            "costUsd": { "type": "number" },
+            "costComplete": { "type": "boolean" },
+            "modelCalls": { "$ref": "#/$defs/count" },
+            "toolCalls": { "$ref": "#/$defs/count" },
+            "deniedCalls": { "$ref": "#/$defs/count" }
+          }
+        },
+        "attempts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["attempt", "startKnown", "outcome", "steps"],
+            "properties": {
+              "attempt": { "type": "integer", "minimum": 1 },
+              "startedAt": { "$ref": "#/$defs/timeOrNull" },
+              "startKnown": { "type": "boolean" },
+              "endedAt": { "$ref": "#/$defs/timeOrNull" },
+              "outcome": { "type": "string" },
+              "steps": { "type": "array", "items": { "$ref": "#/$defs/step" } }
+            }
+          }
+        },
+        "unknownAttempt": { "type": "array", "items": { "$ref": "#/$defs/step" } }
+      }
+    },
+    "step": {
+      "type": "object",
+      "description": "One of model, tool, refusal, context and artifact is set, as the kind says. A denied call has tool, a refused request refusal.",
+      "required": ["id", "kind", "at", "name", "outcome"],
+      "properties": {
+        "id": { "type": "string" },
+        "kind": { "enum": ["CONTEXT", "MODEL", "TOOL", "POLICY", "ARTIFACT"] },
+        "at": { "$ref": "#/$defs/time" },
+        "offsetMillis": { "type": ["integer", "null"] },
+        "name": { "type": "string" },
+        "outcome": { "type": "string" },
+        "model": { "type": ["object", "null"] },
+        "tool": { "type": ["object", "null"] },
+        "refusal": { "type": ["object", "null"] },
+        "context": { "type": ["object", "null"] },
+        "artifact": {
+          "type": ["object", "null"],
+          "description": "What the run produced, without its content",
+          "required": ["type", "sha256", "size"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "type": "string" },
+            "schemaVersion": { "type": "string" },
+            "version": { "type": "integer" },
+            "sha256": { "$ref": "#/$defs/sha256" },
+            "size": { "$ref": "#/$defs/count" }
+          }
+        }
+      }
+    }
+  }
+}

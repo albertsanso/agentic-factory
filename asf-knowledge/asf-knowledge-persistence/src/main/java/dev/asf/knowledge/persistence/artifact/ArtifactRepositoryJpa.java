@@ -6,6 +6,7 @@ import dev.asf.knowledge.core.domain.port.ArtifactContent;
 import dev.asf.knowledge.core.domain.port.ArtifactRepository;
 import dev.asf.knowledge.api.ArtifactStored;
 import dev.asf.platform.kernel.DomainEvent;
+import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.platform.messaging.Outbox;
 import java.util.List;
@@ -88,6 +89,11 @@ public class ArtifactRepositoryJpa implements ArtifactRepository {
         return helper.findByWorkItemIdAndTypeInOrderBySeq(workItemId.value(), types).stream()
                 .map(toDomain)
                 .toList();
+    }
+
+    @Override
+    public List<Artifact> ofRun(RunId runId) {
+        return helper.findByRunIdOrderBySeq(runId.value()).stream().map(toDomain).toList();
     }
 
     @Override

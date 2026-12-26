@@ -1,0 +1,22 @@
+{
+  "runId": "11111111-2222-3333-4444-555555555555",
+  "kind": "TOOL",
+  "stepId": "bbbbbbbb-0000-0000-0000-000000000001",
+  "missing": null,
+  "resultMissing": {
+    "reason": "NOT_SENT",
+    "detail": null
+  },
+  "system": null,
+  "turns": null,
+  "reasoning": null,
+  "text": null,
+  "toolCalls": null,
+  "arguments": {
+    "text": "{\"path\":\"a.txt\"}",
+    "length": 16,
+    "cut": false
+  },
+  "result": null,
+  "artifact": null
+}

@@ -1,6 +1,7 @@
 package dev.asf.knowledge.core.domain.port;
 
 import dev.asf.knowledge.core.domain.model.Artifact;
+import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
 import java.util.List;
 import java.util.Optional;
@@ -27,6 +28,9 @@ public interface ArtifactRepository {
 
     /** Every artifact of any of the types of a work item, oldest first. */
     List<Artifact> all(WorkItemId workItemId, List<String> types);
+
+    /** Every artifact that names a run, oldest first. */
+    List<Artifact> ofRun(RunId runId);
 
     /** Every version of one stage, oldest first. */
     List<Artifact> versions(WorkItemId workItemId, String stage, String type);

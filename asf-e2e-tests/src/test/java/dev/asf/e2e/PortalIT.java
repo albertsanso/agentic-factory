@@ -14,7 +14,9 @@ import com.microsoft.playwright.assertions.LocatorAssertions;
 import com.microsoft.playwright.impl.driver.Driver;
 import com.microsoft.playwright.options.AriaRole;
 import dev.asf.e2e.Factory.Service;
+import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.StandardOpenOption;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
@@ -72,10 +74,37 @@ class PortalIT {
         factory = new Factory(claude.url(), directory, Factory::writeReadme, "test-key",
                 Map.of(Service.CONTROL_PLANE, Map.of(
                         "ASF_PORTAL_DIR", portal.toString(),
+                        "ASF_AGENTS_DIR", agentsWithARule().toString(),
                         // One work item is enough for people to decide about a canary.
                         "ASF_CANARY_MIN_WORK_ITEMS", "1",
                         "ASF_CANARY_SWEEP_INTERVAL", "1s")));
         factory.start();
+    }
+
+    /** The shipped agents, of which the Coder may not write below {@code secret}, so that a call can be denied. */
+    private static Path agentsWithARule() throws IOException {
+        var shipped = ROOT.resolve("config/agents");
+        var agents = directory.resolve("agents-with-a-rule");
+        try (var files = Files.walk(shipped)) {
+            for (var file : files.toList()) {
+                var target = agents.resolve(shipped.relativize(file));
+                if (Files.isDirectory(file)) {
+                    Files.createDirectories(target);
+                } else {
+                    Files.copy(file, target);
+                }
+            }
+        }
+        Files.writeString(
+                agents.resolve("coder/1.2.0/agent.yaml"),
+                """
+                rules:
+                  - tool: write_file
+                    argument: path
+                    deny: ["secret/**"]
+                """,
+                StandardOpenOption.APPEND);
+        return agents;
     }
 
     @AfterAll
@@ -707,6 +736,62 @@ class PortalIT {
     }
 
     /** The released version of the role. */
+    @Test
+    void anOperatorOpensARunFromItsWorkItemReadsADeniedCallDownloadsTheTraceAndReplaysIt() throws Exception {
+        var item = submit("Forbidden intent: leave a key");
+        var run = await().atMost(Duration.ofSeconds(120))
+                .until(
+                        () -> factory.api().get().uri("/work-items/{id}/usage", item).retrieve()
+                                .body(JsonNode.class).path("runs").path(0),
+                        first -> first.path("status").asString().equals("SUCCEEDED"))
+                .path("runId")
+                .asString();
+        try (var context = context(1280)) {
+            var page = signedIn(context, factory.operatorToken(), "/portal/work-items/" + item);
+            link(page, run).click();
+            assertThat(page).hasURL(Pattern.compile("/runs/" + run));
+            assertThat(heading(page, "coder")).isVisible();
+
+            page.getByLabel("Only policy steps").check();
+            var denied = page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("write_file")).first();
+            assertThat(denied).containsText("Denied");
+            denied.click();
+            var detail = page.getByRole(
+                    AriaRole.REGION, new Page.GetByRoleOptions().setName("Selected step"));
+            assertThat(detail).containsText("must not match 'secret/**'");
+            assertThat(detail).containsText("secret/key.txt", containsSlow());
+            accessible(page);
+
+            var download = page.waitForDownload(() -> button(page, "Download trace").click());
+            assertThat(Files.readString(download.path())).contains("asf-run-trace/1", "secret/key.txt");
+
+            button(page, "Replay run").click();
+            var dialog = page.getByRole(AriaRole.DIALOG);
+            assertThat(dialog).containsText("costs money, up to $");
+            button(dialog, "Replay run").click();
+            assertThat(page).not().hasURL(Pattern.compile("/runs/" + run));
+            assertThat(page.getByText("A replay of run")).isVisible(slow());
+            assertThat(link(page, run)).isVisible();
+            assertThat(page.getByText("Succeeded").first()).isVisible(slow());
+            page.setViewportSize(360, 800);
+            fits(page);
+            accessible(page);
+
+            // The list of runs, on a phone and with the keyboard alone.
+            page.navigate("/portal/runs?purpose=REPLAY");
+            assertThat(heading(page, "Agent runs")).isVisible();
+            var row = link(page, "coder").first();
+            assertThat(row).isVisible();
+            fits(page);
+            accessible(page);
+            tabTo(page, row);
+            page.keyboard().press("Enter");
+            assertThat(page.getByText("A replay of run")).isVisible(slow());
+        }
+        // By now the work item may be done, which cannot be cancelled: then there is nothing left to stop.
+        factory.api().post().uri("/work-items/{id}/cancel", item).exchange((_, response) -> response.getStatusCode());
+    }
+
     private static String inUse(String role) {
         return factory.api().get().uri("/agents/{role}", role).retrieve().body(JsonNode.class).path("released").asString();
     }

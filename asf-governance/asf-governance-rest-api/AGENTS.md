@@ -4,7 +4,7 @@ HTTP side of budgets, risk, policies and gates.
 
 ## Contents
 
-- `BudgetController`: `POST /runs/{id}/budget-checks`, `GET` and `PUT /work-items/{id}/budget`
+- `BudgetController`: `POST /runs/{id}/budget-checks`, `GET` and `PUT /work-items/{id}/budget`, `GET /runs/{id}/budget` (operators and auditors)
 - `RiskController`: `GET /work-items/{id}/risk`; 404 before the first assessment
 - `GateController`: `GET /gates`, `GET /gates/{id}`, `GET /work-items/{id}/gates`, `POST /gates/{id}/approve` and `/request-changes`; `decidable` of a gate is about the caller
 

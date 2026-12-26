@@ -9,7 +9,7 @@ import { Problem } from '../components/Problem';
 import { clock, plural } from '../components/values';
 import ui from '../components/ui.module.css';
 import { Logo } from './Logo';
-import { isSignedOut, readsAgents, useExpired, useOutOfDateSince } from './session';
+import { isSignedOut, readsAgents, readsRuns, useExpired, useOutOfDateSince } from './session';
 import styles from './Shell.module.css';
 import { SignInForm } from './SignInForm';
 
@@ -85,6 +85,7 @@ function Navigation({ session }: { session: Session }) {
       </NavLink>
       <NavLink to="/projects">Projects</NavLink>
       {readsAgents(session) && <NavLink to="/agents">Agents</NavLink>}
+      {readsRuns(session) && <NavLink to="/runs">Agent runs</NavLink>}
       <NavLink to="/new">New intent</NavLink>
     </nav>
   );

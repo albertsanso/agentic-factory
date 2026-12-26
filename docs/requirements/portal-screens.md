@@ -16,7 +16,7 @@ A screen belongs to the change that delivers its content, if that change comes n
 | 03 Workflow editor | `edit-workflow-definitions` (new) | `set-up-projects`, `evaluate-agents` (replay); exit criteria from `add-review-agents` |
 | 04 Iteration planning | `plan-iterations` | `specify-intents`, `run-tasks-in-parallel` (Planner) |
 | 05 Work item | `add-web-portal` | See the next table |
-| 06 Run trace | `trace-agent-runs` (new) | `record-audit-trail`, `add-run-budgets` |
+| 06 Run trace | `trace-agent-runs`, exists today in the portal and the API, with a list of runs over all work (`/runs`) | `record-audit-trail`, `add-run-budgets` |
 | 07 Approvals | `add-web-portal` | `add-risk-gates`; evidence from `add-review-agents` and `deliver-pull-requests` |
 | 08 Agents and evaluations | `add-agent-console`, exists today in the portal and the API | `add-agent-registry`, `evaluate-agents`, `release-agents-gradually` (canary), `meter-model-usage` |
 | Release stage, sign-off and audit pack (02, 03, 05, 07) | `sign-off-releases` (new) | `deliver-pull-requests`, `record-audit-trail`, `plan-iterations` |
@@ -25,7 +25,7 @@ The work item screen fills up as other changes arrive. Until then the portal lea
 
 | Part | Change |
 | --- | --- |
-| Position in the workflow, blocked reason, runs | Exists today in the portal and the API, with a list of work items; a list of runs over all work comes with `trace-agent-runs` |
+| Position in the workflow, blocked reason, runs | Exists today in the portal and the API, with a list of work items; a list of runs over all work, with their traces, for operators and auditors, from `trace-agent-runs` |
 | Pause and resume, answer, retry and cancel | Exists today in the portal and the API |
 | Gates, risk tier | Exists today in the portal and the API, from `add-risk-gates`; gates about a specification from `specify-intents` |
 | Specification and acceptance criteria | Exists today in the portal and the API (`GET /work-items/{id}/specifications`), from `specify-intents`, with the tests that cover each criterion according to the Tester |
@@ -67,6 +67,7 @@ The specs follow the third column. Rows marked **open** are also open questions 
 | 01, 07 | 7 is both the number of all waiting gates and of those assigned to the user | Two different numbers |
 | 07 | The merge can be approved while an acceptance criterion has pending tests | Allowed: a criterion that no test covers needs attention in the evidence and holds nothing; the release waits |
 | 06 | 10 steps are listed, but 34 tool calls and 19 model calls are counted | All steps are listed |
+| 06 | A step names the file that was read, and the first denied step is open at once | A list of steps has no content, so it names the tool alone; nothing is open at first, as opening a step is recorded |
 
 ## What the mockups leave out
 

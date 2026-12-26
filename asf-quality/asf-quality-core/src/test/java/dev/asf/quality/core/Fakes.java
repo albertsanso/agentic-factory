@@ -138,6 +138,16 @@ public final class Fakes {
         }
 
         @Override
+        public List<ArtifactRecord> records(WorkItemId workItemId, List<String> types) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public List<ArtifactRecord> ofRun(RunId runId) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
         public List<ArtifactRecord> versions(WorkItemId workItemId, String stage, String type) {
             throw new UnsupportedOperationException();
         }

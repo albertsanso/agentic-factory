@@ -37,9 +37,13 @@ import type {
   Requirement,
   Review,
   Risk,
+  RunBudget,
+  RunPage,
+  RunTrace,
   ScopeApproval,
   Session,
   Specification,
+  StepContent,
   Task,
   Usage,
   Verification,
@@ -51,6 +55,8 @@ import type {
 /** How often an open page asks again. Nothing else sets a pace. */
 export const POLL_MILLIS = 5_000;
 export const MAX_POLL_MILLIS = 60_000;
+/** How long after its end the trace of a run is still asked for. */
+export const SETTLED_MILLIS = 60_000;
 
 /**
  * While the factory does not answer, the wait grows with the time since its last answer, up to a minute. A refusal
@@ -265,6 +271,41 @@ export const queries = {
       refetchInterval: false,
       gcTime: 0,
     }),
+  runs: (search: string) =>
+    queryOptions({
+      queryKey: ['runs', search],
+      queryFn: () => get<RunPage>(`/runs${search}`),
+    }),
+  /** Polled while the run goes on, and for a minute after it, as reports arrive late. It holds no content. */
+  runTrace: (run: string) =>
+    queryOptions({
+      queryKey: ['run', run],
+      queryFn: () => get<RunTrace>(`/runs/${id(run)}/trace`),
+      refetchInterval: (query) => {
+        const ended = query.state.data?.endedAt;
+        return ended != null && Date.now() - Date.parse(ended) > SETTLED_MILLIS ? false : pollInterval(query);
+      },
+    }),
+  runBudget: (run: string) =>
+    queryOptions({
+      queryKey: ['run', run, 'budget'],
+      queryFn: () => get<RunBudget>(`/runs/${id(run)}/budget`),
+      refetchInterval: false,
+    }),
+  /**
+   * The content of one step. Each time it is asked for, the factory records who read it: so it is asked for only when a
+   * step is opened, never again by itself, and forgotten when it is closed.
+   */
+  runStep: (run: string, kind: string, step: string) =>
+    queryOptions({
+      queryKey: ['run-step', run, kind, step],
+      queryFn: () => get<StepContent>(`/runs/${id(run)}/steps/${kind.toLowerCase()}/${id(step)}`),
+      refetchInterval: false,
+      refetchOnWindowFocus: false,
+      refetchOnReconnect: false,
+      staleTime: Infinity,
+      gcTime: 0,
+    }),
   /**
    * The only large answer: it is not polled, and asked for again only when {@code about} differs, the run or gate
    * that the change belongs to. Null waits.
@@ -315,15 +356,28 @@ function optionalPart<T>(workItem: string, name: string) {
 export function useSend<Input, Output>(
   path: (input: Input) => string,
   body: (input: Input) => unknown,
-  { method = 'POST', once = false }: { method?: 'POST' | 'PUT' | 'PATCH'; once?: boolean } = {},
+  {
+    method = 'POST',
+    once = false,
+    accepted,
+  }: {
+    method?: 'POST' | 'PUT' | 'PATCH';
+    once?: boolean;
+    /** Runs when it was accepted, also if what sent it is no longer shown: the state may take the button away. */
+    accepted?: (output: Output) => void;
+  } = {},
 ) {
   const client = useQueryClient();
   const sending = useRef(false);
   const mutation = useMutation({
     mutationFn: (input: Input) => sendAndRead<Output>(method, path(input), body(input)),
+    ...(accepted === undefined ? {} : { onSuccess: (output: Output) => { accepted(output); } }),
     onSettled: (_, error) => {
       sending.current = once && error === null;
-      void client.invalidateQueries({ predicate: (query) => query.queryKey[0] !== 'change' });
+      // Asking again for the content of a step would be recorded as another read.
+      void client.invalidateQueries({
+        predicate: (query) => query.queryKey[0] !== 'change' && query.queryKey[0] !== 'run-step',
+      });
     },
   });
   return {

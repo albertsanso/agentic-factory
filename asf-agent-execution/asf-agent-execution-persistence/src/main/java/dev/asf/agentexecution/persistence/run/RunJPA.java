@@ -105,6 +105,15 @@ class RunJPA {
     @Column(name = "start_merge")
     UUID startMerge;
 
+    @Column(name = "start_three_way", nullable = false)
+    boolean startThreeWay;
+
+    @Column(name = "replay_of")
+    UUID replayOf;
+
+    @Column(name = "requested_by")
+    String requestedBy;
+
     /** Orders the queue. The database sets it, so the domain only reads it. */
     @Column(name = "requested_at", nullable = false, insertable = false, updatable = false)
     Instant requestedAt;

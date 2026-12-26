@@ -14,10 +14,10 @@ interface ModelCallRepositoryHelper extends JpaRepository<ModelCallJPA, UUID> {
     /** Returns 0 if the call is stored already. */
     @Modifying
     @Query(nativeQuery = true, value = """
-            insert into agent_execution.model_call (id, run_id, answered_at)
-            values (:id, :runId, :answeredAt)
+            insert into agent_execution.model_call (id, run_id, answered_at, attempt, shortened)
+            values (:id, :runId, :answeredAt, cast(:attempt as integer), :shortened)
             on conflict (id) do nothing""")
-    int insertIfAbsent(UUID id, UUID runId, Instant answeredAt);
+    int insertIfAbsent(UUID id, UUID runId, Instant answeredAt, Integer attempt, boolean shortened);
 
     @Modifying
     @Query(nativeQuery = true, value = """

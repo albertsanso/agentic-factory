@@ -1173,6 +1173,70 @@ The run IDs are in the [usage](#usage-and-cost) of the work item. The answer has
 
 **Upgrade.** Replace the control plane first: it adds the tables, takes reports without content, and from then on stores transcripts. Then the LLM gateway, then the agent workers: a transcript starts with the first run of a new worker, earlier runs have none. To go back, replace the processes in the opposite order, and remove users with the role `auditor` before the control plane: the old release refuses them. The tables can stay, but nothing deletes their content while the old release runs.
 
+## Run traces
+
+A run trace shows what an agent did in one run as a list of steps, attempt by attempt: what it cost, what was refused and why. It is computed from what the factory records anyway, so runs from before have one too. Only **operators and auditors** may read it; requesters see the runs and costs of their work item in its [usage](#usage-and-cost).
+
+```bash
+curl -H "Authorization: Bearer $ASF_TOKEN" "localhost:8080/runs?role=coder&status=FAILED"
+curl -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/runs/<run id>/trace
+curl -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/runs/<run id>/steps/tool/<step id>
+curl -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/runs/<run id>/budget
+```
+
+**Finding runs.** `GET /runs` lists the runs of all projects, newest first, 50 at a time, with role, agent version, stage, repository, status, request and start time, duration and cost. It filters by `role`, `status`, `repository` and `purpose` (`WORK`, `TRIAL` for an [evaluation](#evaluate-agents), `PROPOSAL` for the scope of an [iteration](#iterations), `REPLAY` for a [replay](#replay-a-run)). `next` of the answer is `before` of the following page; runs that start meanwhile neither repeat nor hide one. A run of work names its `workItemId`, any other the ID that stands in its place (`subjectId`).
+
+**Steps.** Each has a `kind`, a time, the time since the start of its attempt and an outcome:
+
+| Kind | What | ID |
+| --- | --- | --- |
+| `CONTEXT` | the [context pack](#context-packs) that the attempt was given: commit, parts | the attempt |
+| `MODEL` | a model call: models, tokens, cost, and `shortened` if it [shortened the conversation](#long-conversations) | the call |
+| `TOOL` | a tool call: tool, sizes, duration, outcome | the record of the call |
+| `POLICY` | a denied tool call with its reason, or a network request that the sandbox refused, with host, port, reason and the tool call that caused it if known | the record of the call, or `attempt:sequence` |
+| `ARTIFACT` | the report or change that the run produced: type, size, hash | the artifact |
+
+The totals add up all attempts: duration (without the time between attempts, and unknown if a time is missing), tokens in and out, the share of the input read from the cache, cost (a lower bound, `costComplete: false`, if a model had no price), model calls, tool calls and how many were denied. Every attempt but the last shows `LEASE_LOST`.
+
+**The list holds no content**: no arguments, results, prompts or reports, and reading it is not recorded, so a run can be watched. The **content of one step** comes from `/steps/<kind>/<id>` for `model`, `tool`, `policy` and `artifact` steps (a context pack and a refused request have none). It is a read of the [transcript](#transcripts) and every one is [recorded](#audit-trail), also of the same step by the same person; without the entry nothing is returned. Each text is cut after 100,000 characters and says how long it was. The arguments of a tool call come from the answer that asked for it, its result from the next model call.
+
+**What can be missing.** `missing` (all of it) and `resultMissing` (the result of a tool call) say why: `EXPIRED`, the transcript was deleted after its retention; `OMITTED` with the reason of the [transcript](#transcripts); `NOT_RECORDED`, an older worker, a lost report or a call without an ID; `NOT_SENT`, no model call has sent the result yet. Times, sizes, costs and decisions stay. A run from before this has the times of its latest attempt only, and a model call of an earlier run with several attempts whose content is gone is listed apart in `unknownAttempt`.
+
+**Download.** The whole trace of a run in one file, for a ticket or a review elsewhere:
+
+```bash
+curl -H "Authorization: Bearer $ASF_TOKEN" -o trace.json localhost:8080/runs/<run id>/trace/export
+```
+
+The format is `asf-run-trace/1`, described by [docs/run-trace-1.schema.json](docs/run-trace-1.schema.json): `trace` is the answer of `/trace`, and `transcript` has per attempt the recorded entries. The `content` of an entry is a string that holds the stored bytes, and `sha256` is their hash, which the [journal](#audit-trail) keeps too. To check them:
+
+```bash
+python3 -c 'import json,hashlib,sys; t=json.load(open(sys.argv[1])); [print(e["callId"], "ok" if hashlib.sha256(e["content"].encode()).hexdigest()==e["sha256"] else "MISMATCH") for a in t["transcript"] for e in a["entries"] if e["content"] is not None]' trace.json
+```
+
+The export holds what the model saw, so secrets are redacted in it as in the transcript. What the run produced is named by type, size and hash only: the tools write the real value where the model wrote a placeholder, so a change can hold a secret that no transcript has. After the transcript was deleted the export holds the steps without content and says `contentExpired`. An export is one [recorded](#audit-trail) read.
+
+**Upgrade.** Replace the control plane only. The first start adds the table of attempts, columns of runs and model calls and some indexes, and fills them from what is there; on a large installation filling the model calls takes longest. To go back, **stop all [replays](#replay-a-run) first**, then deploy the old release: it cannot load a replay that is waiting or running. Ended replays belong to no work item, so it never loads them, and it ignores the new table and columns. Runs of the time in between have no times of their attempts after the next upgrade.
+
+### Replay a run
+
+An operator can repeat an ended run of a work item, to see what the agent does a second time, without any consequence for the work item:
+
+```bash
+curl -X POST -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/runs/<run id>/replays
+curl -X POST -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/runs/<replay id>/stop
+```
+
+The first answers `201` with the `runId` of the replay, whose trace appears at once; `404` for an unknown run; and `409` with the reason if the run cannot be replayed. The trace of a run says in `replayUnavailable` why, and lists its `replays`.
+
+**What is the same.** The stage, role, repository, instructions, task of a plan and agent version; the reports that the run had been given; and the changes that it started from, in a sandbox of its own. For a run of a stage these are the newest change set from before the run was requested, else the commit of its context pack, else the commit of what it produced; a run whose start none of these names cannot be replayed. A specification or plan that the replay writes is held against the requirement and specification of the run that it repeats.
+
+**What is not.** The model may answer differently each time, and a newer factory may build the context pack in another way, so a replay proves nothing about the earlier run. The commit that it starts from can be gone from the repository, as that of a branch that was rewritten: the replay then fails with that reason and costs nothing.
+
+**Cost.** A replay calls the model again and costs money, up to the run [budget](#budgets) of the work item whose run it repeats, as it is at the replay's first call. Its cost is its own: it does not count for the work item, a [canary](#try-a-version-on-part-of-the-work), the cost of an [agent version](#see-how-versions-do), an [evaluation](#evaluate-agents) or the [delivery figures](#see-how-delivery-goes), and nothing it does is pushed, gated or approved. It waits in the queue like any run and takes a worker from real work while it runs.
+
+**Limits.** Only operators start and stop replays, only one replay of a run waits or runs at a time, and a replay cannot be replayed, nor can a trial or a proposal. Stopping ends it at once: its agent gets no further model call, its sandbox is removed, and its trace stays readable. The [journal](#audit-trail) records who started and stopped it and which run it repeats. Its transcript is deleted the usual time after it ended.
+
 ## Audit trail
 
 The factory keeps an append-only journal of what people did and of the milestones of work, and answers "why was this line written" from it and from the records that already exist. Only **operators and auditors** may read it; requesters, also of their own work, and the processes are refused.
@@ -1954,7 +2018,7 @@ Delivered events are removed 30 days after their delivery, or after `ASF_OUTBOX_
 
 ## Web portal
 
-People who do not work with the API use the portal, which the control plane serves under `/portal`: a dashboard, a list of the work items, the page of each one, the approvals that wait for you, a form for intents, the [specification](#specifications) that they become, and the [projects](#projects). Their [requirements](#requirements-and-backlog) and [iterations](#iterations) are planned here too. Operators and auditors see the [agents](#agents): their versions and prompts, evaluations, canaries and releases. Operators publish, evaluate, try and release versions here. Operators set projects up in five steps, and can leave and go on later, also in another browser. It shows and does what the API lets you do, and the rules stay in the control plane.
+People who do not work with the API use the portal, which the control plane serves under `/portal`: a dashboard, a list of the work items, the page of each one, the approvals that wait for you, a form for intents, the [specification](#specifications) that they become, and the [projects](#projects). Their [requirements](#requirements-and-backlog) and [iterations](#iterations) are planned here too. Operators and auditors see the [agents](#agents): their versions and prompts, evaluations, canaries and releases. Operators publish, evaluate, try and release versions here. Operators and auditors also find the [agent runs](#run-traces) with their traces, open their steps and download them; operators replay a run and stop a replay. Operators set projects up in five steps, and can leave and go on later, also in another browser. It shows and does what the API lets you do, and the rules stay in the control plane.
 
 Build it once, with Node 22.22 or later, and name the result when you start the control plane:
 
@@ -1984,7 +2048,7 @@ Then open [localhost:8080/portal/](http://localhost:8080/portal/) and sign in wi
 | [Change a budget](#budgets) | `PUT /work-items/<id>/budget` |
 | [Replay an event](#events-that-could-not-be-delivered) | `POST /events/<id>/replay` |
 | [Ask for a review](#review-a-pull-request-of-a-person) or for [tests](#raise-the-test-coverage-of-a-path) | `POST /pull-request-reviews`, `POST /test-generations` |
-| Read [transcripts](#transcripts) and the [audit trail](#audit-trail) | their `GET` requests |
+| Read a [transcript](#transcripts) as a whole and the [audit trail](#audit-trail) | their `GET` requests |
 
 **To work on the portal**, run it with a control plane on port 8080 (`ASF_CONTROL_PLANE_URL` names another one), which must serve a built portal so that it lets you sign in:
 

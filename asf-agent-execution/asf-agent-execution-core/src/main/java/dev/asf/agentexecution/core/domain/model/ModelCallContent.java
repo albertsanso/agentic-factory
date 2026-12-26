@@ -20,6 +20,15 @@ public record ModelCallContent(WorkItemId workItemId, int attempt, int firstTurn
         }
     }
 
+    /**
+     * Whether the answer was a summary that replaces earlier turns. A summary ends its JSON with where it replaces them,
+     * and has no tool calls; no text can look the same there, as a quote inside a JSON string is escaped. It is kept
+     * with the call, so that a trace can say so after the content is deleted.
+     */
+    public boolean shortened() {
+        return body != null && body.substring(Math.max(0, body.length() - 60)).contains("\"replacesTurnsBefore\":");
+    }
+
     public byte[] bytes() {
         return body == null ? new byte[0] : body.getBytes(StandardCharsets.UTF_8);
     }

@@ -81,11 +81,17 @@ import dev.asf.agentexecution.core.application.findpreviouschanges.FindPreviousC
 import dev.asf.agentexecution.core.application.findruncost.FindRunCostQueryHandler;
 import dev.asf.agentexecution.core.application.findrunhistory.FindRunHistoryQueryHandler;
 import dev.asf.agentexecution.core.application.findrunmodel.FindRunModelQueryHandler;
+import dev.asf.agentexecution.core.application.findruns.FindRunsQueryHandler;
+import dev.asf.agentexecution.core.application.findrunstep.FindRunStepQueryHandler;
+import dev.asf.agentexecution.core.application.findruntrace.FindRunTraceQueryHandler;
+import dev.asf.agentexecution.core.domain.port.RunListing;
+import dev.asf.agentexecution.core.domain.port.RunTraceReader;
 import dev.asf.agentexecution.core.application.findspecifications.FindSpecificationsQueryHandler;
 import dev.asf.agentexecution.core.application.findstageresults.FindStageResultsQueryHandler;
 import dev.asf.agentexecution.core.application.findstartingchange.FindStartingChangeQueryHandler;
 import dev.asf.agentexecution.core.application.findtokengrant.FindTokenGrantQueryHandler;
 import dev.asf.agentexecution.core.application.findtranscript.FindTranscriptQueryHandler;
+import dev.asf.agentexecution.core.application.findtranscriptattempt.FindTranscriptAttemptQueryHandler;
 import dev.asf.agentexecution.core.application.findusage.FindUsageQueryHandler;
 import dev.asf.agentexecution.core.application.findworkitemcost.FindWorkItemCostQueryHandler;
 import dev.asf.agentexecution.core.application.findworkitemcosts.FindWorkItemCostsQueryHandler;
@@ -138,6 +144,10 @@ import dev.asf.agentexecution.core.domain.port.ModelCallRepository;
 import dev.asf.agentexecution.core.domain.port.ReleasedVersions;
 import dev.asf.agentexecution.core.domain.port.RunHistoryReader;
 import dev.asf.agentexecution.core.domain.port.RunRepository;
+import dev.asf.agentexecution.core.domain.port.Replays;
+import dev.asf.agentexecution.core.Replayability;
+import dev.asf.agentexecution.core.application.requestreplay.RequestReplayCommandHandler;
+import dev.asf.agentexecution.core.application.stopreplay.StopReplayCommandHandler;
 import dev.asf.agentexecution.core.domain.port.RunTimeline;
 import dev.asf.agentexecution.core.domain.port.SandboxRemovalRepository;
 import dev.asf.agentexecution.core.domain.port.ToolCallRepository;
@@ -179,6 +189,7 @@ import dev.asf.governance.core.application.assessrisk.AssessRiskCommandHandler;
 import dev.asf.governance.core.application.checkbudget.CheckBudgetCommandHandler;
 import dev.asf.governance.core.application.findauditentries.FindAuditEntriesQueryHandler;
 import dev.asf.governance.core.application.findbudget.FindBudgetQueryHandler;
+import dev.asf.governance.core.application.findrunbudget.FindRunBudgetQueryHandler;
 import dev.asf.governance.core.application.finddecidablegates.FindDecidableGatesQueryHandler;
 import dev.asf.governance.core.application.findendedwork.FindEndedWorkQueryHandler;
 import dev.asf.governance.core.application.findgate.FindGateQueryHandler;
@@ -221,6 +232,8 @@ import dev.asf.knowledge.core.application.findartifactversions.FindArtifactVersi
 import dev.asf.knowledge.core.application.findlatestartifact.FindLatestArtifactQueryHandler;
 import dev.asf.knowledge.core.application.findstageartifacts.FindStageArtifactsQueryHandler;
 import dev.asf.knowledge.core.application.findworkitemartifacts.FindWorkItemArtifactsQueryHandler;
+import dev.asf.knowledge.core.application.findrunartifacts.FindRunArtifactsQueryHandler;
+import dev.asf.knowledge.core.application.findworkitemrecords.FindWorkItemRecordsQueryHandler;
 import dev.asf.knowledge.core.application.publishartifacttypes.PublishArtifactTypesCommandHandler;
 import dev.asf.knowledge.core.application.storeartifact.StoreArtifactCommandHandler;
 import dev.asf.knowledge.core.domain.port.ArtifactContent;
@@ -369,6 +382,8 @@ class BusConfiguration {
             ArtifactRepository artifacts,
             ArtifactTypeRepository artifactTypes,
             RunRepository runs,
+            Replays replays,
+            RunTraceReader runTraces,
             RunTimeline timeline,
             ModelCallRepository modelCalls,
             TranscriptRepository transcripts,
@@ -548,7 +563,7 @@ class BusConfiguration {
                         mergeMaxAttempts),
                 new ClaimRunCommandHandler(
                         runs, agentVersions, toolCalls, stageReports, artifactTypeApi, clock, lease,
-                        maxAttempts, timeline),
+                        maxAttempts, timeline, replays),
                 new FailExhaustedRunsCommandHandler(runs, toolCalls, cleaner, timeline, clock, maxAttempts),
                 new RemoveSandboxesCommandHandler(sandboxRemovals, cleaner),
                 new RenewLeaseCommandHandler(runs, clock, lease),
@@ -562,7 +577,10 @@ class BusConfiguration {
                 new DeleteExpiredTranscriptsCommandHandler(transcripts, clock, retention.value()),
                 new FinishRunCommandHandler(
                         runs, toolCalls, sandboxes, cleaner, agentVersions, runArtifacts, specifications,
-                        taskMerges, workItemApi, iterationApi, timeline, clock),
+                        taskMerges, workItemApi, iterationApi, timeline, clock, replays),
+                new RequestReplayCommandHandler(
+                        runs, runTraces, new Replayability(publishedVersions, stageReports, replays), replays),
+                new StopReplayCommandHandler(runs, toolCalls, cleaner, timeline, clock),
                 new AdmitToolCallCommandHandler(runs, toolCalls, clock),
                 new FinishToolCallCommandHandler(runs, toolCalls),
                 new RecordEgressCommandHandler(egressRequests),
@@ -630,6 +648,9 @@ class BusConfiguration {
             ArtifactTypeRepository artifactTypes,
             RunRepository runs,
             RunHistoryReader runHistory,
+            RunTraceReader runTraces,
+            RunListing runListing,
+            Replays replays,
             ModelCallRepository modelCalls,
             TranscriptRepository transcripts,
             TranscriptRetention retention,
@@ -716,6 +737,8 @@ class BusConfiguration {
                 new FindLatestArtifactQueryHandler(artifacts, artifactContents),
                 new FindStageArtifactsQueryHandler(artifacts, artifactContents),
                 new FindWorkItemArtifactsQueryHandler(artifacts, artifactContents),
+                new FindRunArtifactsQueryHandler(artifacts),
+                new FindWorkItemRecordsQueryHandler(artifacts),
                 new FindArtifactVersionsQueryHandler(artifacts),
                 new FindArtifactTypeQueryHandler(artifactTypes),
                 new FindRepositoriesQueryHandler(sandboxes, projectApi),
@@ -742,6 +765,12 @@ class BusConfiguration {
                 new FindUsageQueryHandler(modelCalls, agentPins),
                 new FindContextPacksQueryHandler(contextPacks),
                 new FindTranscriptQueryHandler(runs, transcripts, clock, retention.value()),
+                new FindRunsQueryHandler(runListing),
+                new FindRunTraceQueryHandler(
+                        runs, runTraces, artifactStore, transcripts, clock, retention.value(),
+                        new Replayability(publishedVersions, stageReports, replays), replays),
+                new FindTranscriptAttemptQueryHandler(transcripts, clock, retention.value()),
+                new FindRunStepQueryHandler(runs, runTraces, transcripts, artifactStore, clock, retention.value()),
                 new FindRunCostQueryHandler(runs, modelCalls),
                 new FindAgentsQueryHandler(publishedVersions, releases, agentCanaries, agentEvaluations),
                 new FindAgentVersionQueryHandler(publishedVersions),
@@ -769,6 +798,8 @@ class BusConfiguration {
                 new ComposeInstructionsQueryHandler(),
                 new FindBudgetQueryHandler(
                         budgets, costs, workItemApi, new ProjectBudgets(workItemApi, projectApi, defaultBudgets)),
+                new FindRunBudgetQueryHandler(
+                        budgets, costs, new ProjectBudgets(workItemApi, projectApi, defaultBudgets)),
                 new FindRiskQueryHandler(assessments),
                 new FindPoliciesQueryHandler(policies),
                 new FindPolicyQueryHandler(policies),

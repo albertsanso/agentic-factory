@@ -110,6 +110,24 @@ class AuditEventsTest {
     }
 
     @Test
+    void aReplayIsRecordedWithThePersonAndTheRunThatItRepeatsAndNoContent() {
+        var repeated = new dev.asf.platform.kernel.RunId(UUID.randomUUID());
+        for (var event : List.<DomainEvent>of(
+                new dev.asf.agentexecution.api.ReplayRequested(RUN, repeated, "ops"),
+                new dev.asf.agentexecution.api.ReplayStopped(RUN, repeated, "ops"))) {
+            var mapped = AuditEvents.of(event).orElseThrow();
+            assertThat(mapped.actor()).isEqualTo("ops");
+            assertThat(mapped.runId()).isEqualTo(RUN);
+            assertThat(mapped.detail()).isEqualTo(java.util.Map.of("replayOf", repeated.value()));
+        }
+        var ended = AuditEvents.of(new dev.asf.agentexecution.api.ReplayEnded(RUN, repeated, "FAILED", 2))
+                .orElseThrow();
+        assertThat(ended.actor()).isNull();
+        assertThat(ended.detail())
+                .containsOnlyKeys("replayOf", "outcome", "attempts");
+    }
+
+    @Test
     void aPublishedAgentVersionIsRecordedWithTheNamesOfWhatChangedAndThePerson() {
         var published = AuditEvents.of(new dev.asf.agentexecution.api.AgentVersionPublished(
                         "coder", "1.2.1000", "1.2.0", List.of("prompt", "tools"), true, "ann"))

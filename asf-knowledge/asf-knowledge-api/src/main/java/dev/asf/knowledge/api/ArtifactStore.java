@@ -1,5 +1,6 @@
 package dev.asf.knowledge.api;
 
+import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
 import java.util.List;
 import java.util.Optional;
@@ -31,6 +32,12 @@ public interface ArtifactStore {
 
     /** Every artifact of any of the types of a work item, oldest first: all rounds of all stages. */
     List<StoredArtifact> all(WorkItemId workItemId, List<String> types);
+
+    /** Like {@link #all}, without their content. */
+    List<ArtifactRecord> records(WorkItemId workItemId, List<String> types);
+
+    /** Every artifact that names a run, oldest first, without content. */
+    List<ArtifactRecord> ofRun(RunId runId);
 
     /** Every version of one stage, oldest first. */
     List<ArtifactRecord> versions(WorkItemId workItemId, String stage, String type);

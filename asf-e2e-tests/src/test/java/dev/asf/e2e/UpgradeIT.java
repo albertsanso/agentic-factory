@@ -650,6 +650,7 @@ class UpgradeIT {
 
         // The database as the previous release leaves it.
         compose("stop", "control-plane");
+        beforeRunTraces();
         sql("alter table agent_execution.agent_version drop column base_version, drop column published_by, "
                 + "drop column publish_reason, drop column approval, drop column decided_by, drop column decided_at, "
                 + "drop column decline_reason");
@@ -692,6 +693,49 @@ class UpgradeIT {
         assertThat(after.path("canary").path("runTime").path("averageSeconds").isNull()).isFalse();
         api.post().uri("/agents/tester/canaries/{id}/withdraw", canary).body(Map.of("reason", "Seen enough")).retrieve()
                 .toBodilessEntity();
+    }
+
+    @Test
+    @Order(14)
+    void runsOfThePreviousReleaseHaveATraceAfterTheUpgradeAndCanBeReplayed() throws Exception {
+        var item = submit("Traced after the upgrade");
+        awaitDone(item, Duration.ofMinutes(8));
+        var run = api.get().uri("/work-items/{id}/usage", item).retrieve().body(JsonNode.class)
+                .path("runs").path(0).path("runId").asString();
+
+        compose("stop", "control-plane");
+        beforeRunTraces();
+        compose("start", "control-plane");
+        await().atMost(Duration.ofMinutes(3)).pollInterval(Duration.ofSeconds(2)).until(() -> ready("control-plane"));
+
+        var trace = api.get().uri("/runs/{id}/trace", run).retrieve().body(JsonNode.class);
+        assertThat(trace.path("unknownAttempt")).isEmpty();
+        assertThat(trace.path("attempts").path(0).path("startKnown").asBoolean()).isTrue();
+        assertThat(trace.path("attempts").path(0).path("steps").valueStream().map(step -> step.path("kind").asString()))
+                .contains("MODEL", "ARTIFACT");
+        assertThat(trace.path("totals").path("durationMillis").isNull()).isFalse();
+        assertThat(trace.path("replayUnavailable").isNull()).isTrue();
+
+        var replay = post("/runs/" + run + "/replays", Map.of()).path("runId").asString();
+        await().atMost(Duration.ofMinutes(8)).pollInterval(Duration.ofSeconds(1)).until(() -> api.get()
+                .uri("/runs/{id}/trace", replay).retrieve().body(JsonNode.class)
+                .path("status").asString().equals("SUCCEEDED"));
+    }
+
+    /** The database without what came with the traces and replays of runs, which the next start adds and fills. */
+    private static void beforeRunTraces() throws Exception {
+        // Replays of the time after would name columns that the previous release does not have.
+        sql("delete from agent_execution.run_attempt where run_id in "
+                + "(select id from agent_execution.run where replay_of is not null)");
+        sql("delete from agent_execution.run where replay_of is not null");
+        sql("drop table agent_execution.run_attempt");
+        sql("alter table agent_execution.model_call drop column attempt, drop column shortened");
+        sql("drop index agent_execution.run_by_request");
+        sql("alter table agent_execution.run drop column replay_of, drop column requested_by, "
+                + "drop column start_three_way");
+        sql("delete from agent_execution.flyway_schema_history where version in ('25', '26')");
+        sql("drop index knowledge.artifact_by_run");
+        sql("delete from knowledge.flyway_schema_history where version = '3'");
     }
 
     private static void sql(String statement) throws Exception {

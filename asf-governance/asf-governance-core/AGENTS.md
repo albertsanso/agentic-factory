@@ -17,7 +17,7 @@ The `Budget`, `Gate` and `PolicyActivation` aggregates, the policy, the risk ass
 - `RiskAssessor`: computes the risk of a change and of an agent's claim by a policy, from the files that `PatchReader` of the kernel reads, and judges a stored one again (`replay`)
 - `RiskAssessmentRepository`: outbound port; one assessment per run; in package `domain.port`
 - `AssessRiskCommand`, `FindRiskQuery`: the way in to assessments
-- `CheckBudgetCommand`, `SetBudgetCommand`, `FindBudgetQuery`: the way in, each with its handler in its own `application.<use case>` package
+- `CheckBudgetCommand`, `SetBudgetCommand`, `FindBudgetQuery`, `FindRunBudgetQuery` (the budget of each run of the work item of a run, and its cost): the way in, each with its handler in its own `application.<use case>` package
 - `Gate`: aggregate root for one wait on people, with its `Decision`s, `GateStatus` and `Evidence`; in package `domain.model`
 - `GateSubject`: whether a gate is about a change or a specification; in package `domain.model`
 - `FindWorkItemSpecificationsQuery` (`SpecificationVersion`): every version of a specification with who approved it
@@ -37,6 +37,7 @@ The `Budget`, `Gate` and `PolicyActivation` aggregates, the policy, the risk ass
 - Stores no cost: it asks `RunCosts` of agent execution each time.
 - The budget of a work item is stored at its first check, with those of its project or the defaults of that moment, or earlier when a person sets it. A later change of either does not reach it.
 - A used up budget of the work item is named before that of the run.
+- A replay has the run budget of the work item whose run it repeats, as it is at its first check, for the run and in all, stored under its own ID.
 - The tier rests on the patch that people approve, not on a second source. A patch that does not parse completely is tier 3; never let the reader leave a file out.
 - A claim of an agent only raises the tier. The order of the rules has no meaning: the highest matching one wins.
 - An assessment is stored under its run and never changes, so that a repeated step of a workflow reads the same tier and roles. It names its policy version, null for one from before versions, which requires no role.

@@ -869,6 +869,46 @@ class DeliveryIT {
     }
 
     @Test
+    void aReplayOfTheCoderInAReworkRoundStartsFromWhatThereWasThenAndHasATraceOfItsOwn() throws Exception {
+        var item = submit("Rework intent: replay the answer");
+        awaitDone(item, 90);
+        var runsBefore = usage(item);
+        // Coder, Tester, the Coder again with the defects, and the Tester again.
+        var secondCoder = runsBefore.path("runs").path(2);
+        assertThat(secondCoder.path("agentRole").asString()).isEqualTo("coder");
+        var callsBefore = callsFor("Rework intent: replay the answer").size();
+        var patch = http.get().uri("/work-items/{id}/changes", item).retrieve().body(String.class);
+
+        var replay = http.post()
+                .uri("/runs/{id}/replays", secondCoder.path("runId").asString())
+                .retrieve()
+                .body(JsonNode.class)
+                .path("runId")
+                .asString();
+        var trace = await().atMost(Duration.ofSeconds(90))
+                .until(
+                        () -> http.get().uri("/runs/{id}/trace", replay).retrieve().body(JsonNode.class),
+                        found -> !List.of("QUEUED", "RUNNING").contains(found.path("status").asString()));
+
+        assertThat(trace.path("status").asString()).isEqualTo("SUCCEEDED");
+        assertThat(trace.path("replayOf").asString()).isEqualTo(secondCoder.path("runId").asString());
+        assertThat(trace.path("attempts").path(0).path("steps").valueStream().map(step -> step.path("kind").asString()))
+                .contains("CONTEXT", "MODEL", "TOOL", "ARTIFACT");
+        var calls = callsFor("Rework intent: replay the answer");
+        var first = calls.get(callsBefore);
+        assertThat(first.path("messages").path(0).toString())
+                .contains("defects_found", "answer.sh: wrong number, shown by check.sh");
+        // Its sandbox held the change of the first round with the test of the Tester, and not the correction.
+        assertThat(first.path("messages").size()).isEqualTo(1);
+        assertThat(calls.get(callsBefore + 1).path("messages").path(2).toString())
+                .contains("sh answer.sh")
+                .contains("\"is_error\":false");
+        assertThat(usage(item)).isEqualTo(runsBefore);
+        assertThat(http.get().uri("/work-items/{id}/changes", item).retrieve().body(String.class))
+                .isEqualTo(patch);
+    }
+
+    @Test
     void aReportThatBreaksItsSchemaBlocksTheWorkItemWithTheSchemaError() throws Exception {
         var item = submit("A broken report");
 

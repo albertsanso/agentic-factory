@@ -14,6 +14,7 @@ HTTP side of the run interfaces, plus the patch download and the usage report.
 - `AgentVersionController`: `POST /agent-version-checks`, `POST /agents/{role}/versions` (201, 400 with the problems, 404 for an unknown base, 409 if equal to a published one), `POST /agents/{role}/versions/{version}/approve` and `/decline` (operators), `GET /agents/{role}/versions/{version}` with the prompt (operators, auditors)
 - `UsageController`: `GET /work-items/{id}/usage`, which also shows the agent versions of the work item and of each run, and the task of each run
 - `TranscriptController`: `GET /runs/{runId}/transcript`, for operators and auditors only (rule in `SecurityConfiguration`); it records the read (`TranscriptRead`) before it returns content, and fails without content if that cannot be recorded; an unknown run is 404 and records nothing
+- `RunTraceController`: `GET /runs`, `GET /runs/{id}/trace` (not recorded, no content) and `GET /runs/{id}/steps/{kind}/{stepId}` (records `TranscriptRead` before it returns content), for operators and auditors only; `POST /runs/{id}/replays` (201, 404, 409 with the reason) and `POST /runs/{id}/stop` (204, 404, 409), for operators; answers the read models of `core` as they are; `GET /runs/{id}/trace/export` records one read and then writes `asf-run-trace/1` (`TraceExport`, format in `docs/run-trace-1.schema.json`), one attempt at a time
 - `ChangesController`: `GET /work-items/{id}/changes`, the raw patch as `text/x-diff`, with `X-Base-Commit` and `X-Change-Digest`; change delivery pushes this same change
 - `ReportController`: `GET /work-items/{id}/reports`, the latest report of each stage with its findings, marked as written by an agent; 404 for an unknown work item
 - `ContextPackController`: `POST /runs/{id}/attempts/{attempt}/context-pack` (tool gateway; 409 if the claim has ended), `GET /work-items/{id}/context-packs` (operators and auditors)
@@ -33,4 +34,4 @@ HTTP side of the run interfaces, plus the patch download and the usage report.
 
 ## Tests
 
-No tests of its own. Covered by `FirstSliceTest` (`asf-control-plane-runtime`) and `DeliveryIT` (`asf-e2e-tests`).
+`TraceExportTest`. Also covered by `FirstSliceTest` (`asf-control-plane-runtime`) and `DeliveryIT` (`asf-e2e-tests`).

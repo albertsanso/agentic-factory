@@ -5,6 +5,8 @@ import dev.asf.agentexecution.core.domain.port.TranscriptRepository;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
 import java.nio.charset.StandardCharsets;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -36,19 +38,7 @@ public class TranscriptRepositoryJdbc implements TranscriptRepository {
                 left join agent_execution.ended_work_item e on e.work_item_id = c.work_item_id
                 where c.run_id = ? and (e.ended_at is null or e.ended_at > ?)
                 order by c.attempt, c.first_turn, c.answered_at, c.call_id""",
-                (rs, _) -> {
-                    var omitted = rs.getString("omitted");
-                    var bytes = rs.getBytes("content");
-                    return new Row(
-                            rs.getInt("attempt"),
-                            new Transcript.Entry(
-                                    rs.getObject("call_id", UUID.class),
-                                    rs.getTimestamp("answered_at").toInstant(),
-                                    rs.getInt("first_turn"),
-                                    omitted,
-                                    rs.getString("sha256"),
-                                    omitted == null ? new String(bytes, StandardCharsets.UTF_8) : null));
-                },
+                (rs, _) -> new Row(rs.getInt("attempt"), entry(rs)),
                 runId.value(),
                 Timestamp.from(cutoff));
         var attempts = new ArrayList<Transcript.AttemptTranscript>();
@@ -63,6 +53,43 @@ public class TranscriptRepositoryJdbc implements TranscriptRepository {
             current.add(row.entry());
         }
         return new Transcript(runId, List.copyOf(attempts));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<Transcript.Entry> attempt(RunId runId, int attempt, Instant cutoff) {
+        return jdbc.query(
+                """
+                select c.call_id, c.answered_at, c.first_turn, c.omitted, c.sha256, c.content
+                from agent_execution.model_call_content c
+                left join agent_execution.ended_work_item e on e.work_item_id = c.work_item_id
+                where c.run_id = ? and c.attempt = ? and (e.ended_at is null or e.ended_at > ?)
+                order by c.first_turn, c.answered_at, c.call_id""",
+                (rs, _) -> entry(rs),
+                runId.value(),
+                attempt,
+                Timestamp.from(cutoff));
+    }
+
+    private static Transcript.Entry entry(ResultSet rs) throws SQLException {
+        var omitted = rs.getString("omitted");
+        var bytes = rs.getBytes("content");
+        return new Transcript.Entry(
+                rs.getObject("call_id", UUID.class),
+                rs.getTimestamp("answered_at").toInstant(),
+                rs.getInt("first_turn"),
+                omitted,
+                rs.getString("sha256"),
+                omitted == null ? new String(bytes, StandardCharsets.UTF_8) : null);
+    }
+
+    @Override
+    public boolean ended(WorkItemId workItemId, Instant cutoff) {
+        return jdbc.queryForObject(
+                "select exists (select 1 from agent_execution.ended_work_item where work_item_id = ? and ended_at <= ?)",
+                Boolean.class,
+                workItemId.value(),
+                Timestamp.from(cutoff));
     }
 
     @Override

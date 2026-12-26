@@ -128,6 +128,72 @@ class FinishRunCommandHandlerTest {
         assertTrue(sandboxes.destroyed);
     }
 
+    /** The handler of a replay of a run of {@code ITEM}, which was requested at {@code requested}. */
+    private FinishRunCommandHandler replaying(Instant requested) {
+        repository.original = Run.createNew(
+                new RunId(new UUID(0, 9)), repository.run.task(), new AgentVersionNumber(1, 0, 0));
+        var replayId = RUN;
+        repository.run = Run.createExistingReplay(
+                Run.createExisting(
+                        replayId,
+                        new RunTask(
+                                new WorkItemId(replayId.value()), "implement", "coder", "demo", "x", null,
+                                new RunStart("abc", null, null, null)),
+                        new AgentVersionNumber(1, 0, 0), RunStatus.RUNNING, 1, Instant.MAX, "hash", true, null,
+                        null, null, dev.asf.agentexecution.core.domain.model.RunPurpose.REPLAY, null),
+                repository.original.id(),
+                "ops");
+        var replays = new dev.asf.agentexecution.core.FakeReplays();
+        replays.requestedAt = requested;
+        return new FinishRunCommandHandler(
+                repository,
+                toolCalls,
+                sandboxes,
+                new SandboxCleaner(
+                        sandboxes,
+                        dev.asf.agentexecution.core.domain.port.SandboxRemovalRepository.NONE,
+                        egressRequests),
+                agents,
+                new RunArtifacts(artifacts),
+                new Specifications(artifacts, agents),
+                merges,
+                workItems(),
+                iterations(),
+                dev.asf.agentexecution.core.domain.port.RunTimeline.NONE,
+                java.time.Clock.systemUTC(),
+                replays);
+    }
+
+    @Test
+    void holdsTheSpecificationOfAReplayAgainstTheRequirementOfTheRepeatedWorkItem() {
+        specifying();
+        requirement = new dev.asf.workmanagement.api.WorkItemView.Requirement(
+                1, 1, "t", List.of("AC-1", "AC-3"), null);
+        var replaying = replaying(Instant.EPOCH);
+
+        replaying.handle(new FinishRunCommand(RUN, 1, new RunOutcome.Succeeded("s", SPECIFICATION, null, SPECIFICATION)));
+
+        var failed = (RunOutcome.Failed) repository.run.result();
+        assertTrue(failed.reason().contains("AC-3"), failed.reason());
+    }
+
+    @Test
+    void holdsThePlanOfAReplayAgainstTheSpecificationOfTheTimeOfTheRepeatedRun() {
+        planning();
+        // A second version, written after the repeated run was requested, asks for another criterion.
+        var later = new UUID(0, 10);
+        artifacts.store(new NewArtifact(
+                later, ITEM, "specify", "specification", "1.0.0", null, 1, java.util.Map.of(),
+                SPECIFICATION.replace("AC-2", "AC-7").getBytes()));
+        artifacts.times.put(later, Instant.EPOCH.plusSeconds(20));
+        var replaying = replaying(Instant.EPOCH.plusSeconds(10));
+        var plan = plan(task("T1", "", "\"AC-1\",\"AC-2\""));
+
+        replaying.handle(new FinishRunCommand(RUN, 1, new RunOutcome.Succeeded("s", plan, null, plan)));
+
+        assertEquals(RunStatus.SUCCEEDED, repository.run.status(), String.valueOf(repository.run.result()));
+    }
+
     /** The content of the change set that was stored, or null if none was. */
     private String storedPatch() {
         return artifacts.stored.values().stream()
@@ -711,6 +777,9 @@ class FinishRunCommandHandlerTest {
 
     private static class FakeRepository implements RunRepository {
 
+        /** The run that a replay repeats. */
+        Run original;
+
         Run run = Run.createExisting(
                 RUN,
                 new RunTask(new WorkItemId(new UUID(0, 2)), "implement", "coder", "demo", "Do it"),
@@ -730,6 +799,9 @@ class FinishRunCommandHandlerTest {
 
         @Override
         public Optional<Run> find(RunId id) {
+            if (original != null && id.equals(original.id())) {
+                return Optional.of(original);
+            }
             return Optional.of(run);
         }
 
