@@ -144,11 +144,18 @@ public record CompiledWorkflow(
     /**
      * What a stage must meet before the work goes on: the checks of the factory, the lowest severity of a finding
      * that holds the stage, and the minimum coverage of the changed files in percent, or null for none.
+     * <p>
+     * The checks are a list, each one once, as the orchestrator stores the workflow and reads it back on recovery: a
+     * set of enums is written in a form that cannot be read.
      */
-    public record Exit(Set<QualityCheck> checks, Severity failOn, Integer minCoverage) {
+    public record Exit(List<QualityCheck> checks, Severity failOn, Integer minCoverage) {
 
         public Exit {
-            checks = Set.copyOf(checks);
+            checks = checks.stream().distinct().sorted().toList();
+        }
+
+        public Exit(Set<QualityCheck> checks, Severity failOn, Integer minCoverage) {
+            this(List.copyOf(checks), failOn, minCoverage);
         }
     }
 

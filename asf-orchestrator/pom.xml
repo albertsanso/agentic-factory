@@ -13,5 +13,6 @@
   <modules>
     <module>asf-orchestrator-core</module>
     <module>asf-orchestrator-dbos</module>
+    <module>asf-orchestrator-rest-api</module>
   </modules>
 </project>

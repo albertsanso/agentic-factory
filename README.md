@@ -2113,6 +2113,22 @@ curl -s -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/events/failed | gre
 
 Delivered events are removed 30 days after their delivery, or after `ASF_OUTBOX_RETENTION`. Events that are pending or set aside are never removed.
 
+### Transitions that failed
+
+A delivered event starts a workflow that moves the work item on. If that workflow ends in an error, nothing repeats it by itself: the event counts as delivered, and the work item stays where it is. An operator can list these transitions, each with its work item and error, the oldest first and at most 500:
+
+```bash
+curl -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/transitions/failed
+```
+
+Once you have removed the cause, run one again, with the `id` from the list:
+
+```bash
+curl -i -X POST -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/transitions/<id>/retry
+```
+
+The answer is 202, 404 for an unknown one and 409 for one that has not failed or was retried already. A retry that fails again is listed with an ID of its own. Transitions that failed before an upgrade are listed too, so this also moves work that is already stuck.
+
 ## Web portal
 
 People who do not work with the API use the portal, which the control plane serves under `/portal`: a dashboard, a list of the work items, the page of each one, the approvals that wait for you, a form for intents, the [specification](#specifications) that they become, and the [projects](#projects). Their [requirements](#requirements-and-backlog) and [iterations](#iterations) are planned here too. Operators and auditors see the [agents](#agents): their versions and prompts, evaluations, canaries and releases. Operators publish, evaluate, try and release versions here. Operators and auditors also find the [agent runs](#run-traces) with their traces, open their steps and download them; operators replay a run and stop a replay. Operators set projects up in five steps, and can leave and go on later, also in another browser. It shows and does what the API lets you do, and the rules stay in the control plane.
@@ -2144,6 +2160,7 @@ Then open [localhost:8080/portal/](http://localhost:8080/portal/) and sign in wi
 | [Accept a false positive](#checks-of-a-change) | `POST /work-items/<id>/accepted-findings` |
 | [Change a budget](#budgets) | `PUT /work-items/<id>/budget` |
 | [Replay an event](#events-that-could-not-be-delivered) | `POST /events/<id>/replay` |
+| [Retry a transition](#transitions-that-failed) | `POST /transitions/<id>/retry` |
 | [Ask for a review](#review-a-pull-request-of-a-person) or for [tests](#raise-the-test-coverage-of-a-path) | `POST /pull-request-reviews`, `POST /test-generations` |
 | Read a [transcript](#transcripts) as a whole and the [audit trail](#audit-trail) | their `GET` requests |
 

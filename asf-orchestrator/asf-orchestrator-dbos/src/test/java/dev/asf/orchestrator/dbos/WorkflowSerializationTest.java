@@ -1,14 +1,18 @@
 package dev.asf.orchestrator.dbos;
 
 import dev.asf.governance.api.GateApi;
+import dev.asf.platform.kernel.QualityCheck;
 import dev.asf.platform.kernel.RiskTier;
+import dev.asf.platform.kernel.Severity;
 import dev.asf.projectworkflow.api.CompiledWorkflow;
 import dev.asf.projectworkflow.api.CompiledWorkflow.Gate;
 import dev.asf.projectworkflow.api.CompiledWorkflow.Rework;
 import dev.asf.projectworkflow.api.CompiledWorkflow.Stage;
 import dev.dbos.transact.json.DBOSJavaSerializer;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -134,5 +138,24 @@ class WorkflowSerializationTest {
         var serializer = DBOSJavaSerializer.INSTANCE;
 
         assertEquals(workflow, serializer.deserialize(serializer.serialize(workflow)));
+    }
+
+    @Test
+    void aWorkflowWithExitCriteriaSurvivesBeingStored() {
+        var serializer = DBOSJavaSerializer.INSTANCE;
+        var all = QualityCheck.values();
+
+        for (int count = 0; count <= all.length; count++) {
+            var exit = new CompiledWorkflow.Exit(
+                    Set.of(Arrays.copyOf(all, count)), Severity.HIGH, null);
+            var workflow = new CompiledWorkflow(
+                    "simple",
+                    "1.2.0",
+                    List.of(new Stage("implement", "coder"),
+                            new Stage("test", "tester", new Rework("implement", 3), null, exit)));
+            var stored = serializer.serialize(workflow);
+
+            assertEquals(workflow, serializer.deserialize(stored), stored);
+        }
     }
 }

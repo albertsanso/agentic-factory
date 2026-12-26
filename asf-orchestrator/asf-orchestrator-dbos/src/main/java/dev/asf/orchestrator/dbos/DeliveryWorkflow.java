@@ -35,6 +35,7 @@ import dev.dbos.transact.workflow.StepOptions;
 import dev.dbos.transact.workflow.Workflow;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.albertsanso.commons.query.DomainQueryResponse;
 import org.albertsanso.commons.query.QueryBus;
@@ -638,7 +639,7 @@ public class DeliveryWorkflow {
         var exit = stage.exit();
         verifications.request(
                 newRun.value(), id, run, stage.id(),
-                new Criteria(exit.checks(), exit.failOn(), exit.minCoverage()));
+                new Criteria(Set.copyOf(exit.checks()), exit.failOn(), exit.minCoverage()));
         // As for a run: a cancel or a merge may have come in between.
         if (ended(workItems.find(id).orElseThrow().status())) {
             verifications.withdraw(id);

@@ -25,6 +25,8 @@ import dev.asf.governance.api.GateApi;
 import dev.asf.governance.api.GateDecided;
 import dev.asf.orchestrator.dbos.DeliveryWorkflow;
 import dev.asf.orchestrator.dbos.WorkflowStarter;
+import dev.asf.orchestrator.dbos.FailedTransitions;
+import dev.asf.orchestrator.rest.FailedTransitionController;
 import dev.asf.platform.messaging.Subscription;
 import dev.asf.quality.api.StageVerified;
 import dev.asf.quality.api.VerificationApi;
@@ -40,6 +42,7 @@ import dev.asf.workmanagement.api.WorkItemCancelled;
 import dev.dbos.transact.DBOS;
 import org.albertsanso.commons.command.CommandBus;
 import org.albertsanso.commons.query.QueryBus;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -67,6 +70,16 @@ class OrchestratorConfiguration {
     @Bean
     WorkflowStarter workflowStarter(DBOS dbos, DeliveryWorkflow delivery) {
         return new WorkflowStarter(dbos, delivery);
+    }
+
+    @Bean
+    FailedTransitions failedTransitions(DBOS dbos, @Value("${dbos.application.version}") String version) {
+        return new FailedTransitions(dbos, version);
+    }
+
+    @Bean
+    FailedTransitionController failedTransitionController(FailedTransitions transitions) {
+        return new FailedTransitionController(transitions);
     }
 
     @Bean

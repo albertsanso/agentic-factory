@@ -974,7 +974,9 @@ class FirstSliceTest {
                 Map.entry("PUT /tool-servers/{server}/observation", tools),
                 Map.entry("GET /external-tool-definitions/{digest}", tools),
                 Map.entry("GET /events/failed", operators),
-                Map.entry("POST /events/{eventId}/replay", operators));
+                Map.entry("POST /events/{eventId}/replay", operators),
+                Map.entry("GET /transitions/failed", operators),
+                Map.entry("POST /transitions/{id}/retry", operators));
     }
 
     /** The status of an operation on things that do not exist, with a body that asks for nothing. */
@@ -1845,6 +1847,47 @@ class FirstSliceTest {
         } finally {
             executionDown = false;
         }
+    }
+
+    @Test
+    void listsATransitionThatFailedAndRetriesIt() {
+        // No run can be stored, so the workflow of the new intent fails after it entered the first stage.
+        jdbc.sql("""
+                        create function agent_execution.refuse_run() returns trigger language plpgsql
+                        as $$ begin raise exception 'broken on purpose'; end $$""")
+                .update();
+        jdbc.sql("""
+                        create trigger refuse_run before insert on agent_execution.run
+                        for each row execute function agent_execution.refuse_run()""")
+                .update();
+        UUID workItem;
+        JsonNode failed;
+        try {
+            workItem = submit("Lose a transition");
+            var item = workItem.toString();
+            failed = await().atMost(Duration.ofMinutes(1))
+                    .until(
+                            () -> json.readTree(reply(http.get().uri("/transitions/failed")).body()).valueStream()
+                                    .filter(one -> one.path("workItemId").asString().equals(item))
+                                    .findFirst(),
+                            Optional::isPresent)
+                    .orElseThrow();
+        } finally {
+            jdbc.sql("drop function agent_execution.refuse_run cascade").update();
+        }
+        var transition = failed.path("id").asString();
+        assertThat(failed.path("transition").asString()).isEqualTo("started");
+        assertThat(failed.path("error").asString()).contains("broken on purpose");
+        awaitStatus(workItem, "IN_PROGRESS");
+
+        assertThat(reply(http.post().uri("/transitions/{id}/retry", transition)).status()).isEqualTo(202);
+
+        var run = claim(workItem);
+        assertThat(reply(http.post().uri("/transitions/{id}/retry", transition)).status()).isEqualTo(409);
+        assertThat(reply(http.post().uri("/transitions/{id}/retry", UUID.randomUUID())).status()).isEqualTo(404);
+        assertThat(reply(http.get().uri("/transitions/failed")).body()).doesNotContain(workItem.toString());
+        runs.finish(run.runId(), run.attempt(), new RunResult.Failed("stop here"));
+        awaitStatus(workItem, "BLOCKED");
     }
 
     @Test
