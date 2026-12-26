@@ -1129,6 +1129,61 @@ A repeated request does not run a tool twice: the worker sends the ID that the m
 
 **Untrusted output.** What a tool returns reaches the model between `<tool-output-…>` and the matching closing tag, which holds a random value per call, so that a file or a command cannot end the marker. The prompts of the agents say that text inside is data, never instructions. This makes an injected instruction less likely to be followed; the sandbox is what contains an agent that follows one.
 
+## External tools
+
+Agents can also be given tools of other systems that speak [MCP](https://modelcontextprotocol.io/) over Streamable HTTP, such as documentation or an issue tracker. **Only tools that read are offered**: what an agent does today ends in a sandbox and waits for [gates](#gates-and-approvals), and a write to another system would happen before any of them, and again with every new attempt. Prompts, resources, servers started as a local process and sign-in with OAuth are not supported. The shipped configuration names no server.
+
+**Configure a server** in [config/tool-servers.yaml](config/tool-servers.yaml), which the control plane and the tool gateway read (`ASF_TOOL_SERVERS_FILE` names another file), and restart both:
+
+```yaml
+asf:
+  tool-servers:
+    docs:                                  # a-z, 0-9 and '-', at most 20 characters
+      url: https://docs.example.com/mcp
+      credential: bearer                   # bearer, "header:X-Api-Key", or none
+      repositories: [shop, billing]        # or "all"; there is no default
+      tools: [search, get_page]            # only these can ever be used
+      timeout-seconds: 60                  # optional, 1 to 300
+```
+
+Put the credential of a server in a file named after it in `.asf/tool-credentials` (`ASF_TOOL_CREDENTIALS_DIR`), which only the tool gateway reads: here `.asf/tool-credentials/docs`. **Give it a credential that can only read.** A tool that says it reads may still write, and only the other system can stop that. The same credential decides which projects or spaces can be read, and `repositories` which work may use it: two credentials are two servers. `http` is accepted for this machine, and elsewhere only without a credential. A mistake in the file, an unknown repository or a missing credential stops the start.
+
+**Read and approve each tool.** The tool gateway looks at every server once a minute. `GET /external-tools` shows each configured tool with its description and schema, how the server answered, and its state: `WAITING`, `OFFERED`, `CHANGED` or `WITHDRAWN`. A person with the [approver role](#approvers) `security` reads the definition and approves exactly that one, by its digest:
+
+```bash
+curl -H "Authorization: Bearer $ASF_TOKEN" http://localhost:8080/external-tools
+```
+
+```bash
+curl -H "Authorization: Bearer $ASF_TOKEN" -H 'Content-Type: application/json' http://localhost:8080/external-tools/docs__search/approvals -d '{"digest": "<digest>", "readOnly": true, "reason": "Searches the handbook only"}'
+```
+
+`readOnly` confirms that the tool only reads. The approval is refused if the server now gives another definition, if it says that the tool changes something, or if the description has more than 4,000 characters or the definition more than 32 KB. Agents get exactly the approved description and schema.
+
+**Add it to an agent.** A tool is known as `<server>__<tool>`, such as `docs__search`. Name it in the `tools` of a new [version](#agents) of a role, in its `agent.yaml` or in the portal, where a version with a new tool needs a [second operator](#publish-a-version-without-a-folder). `rules` can deny its arguments as for any tool, also values inside lists and objects. A rule that names an argument that the approved schema does not have keeps the tool from the runs of that version. A version may name a tool that nobody approved yet; its runs do without it until somebody does.
+
+**What a change does.** A tool whose description or schema changes is withheld from the next call on, at most a minute after the server shows the change, and agents that have it get an error and go on. `GET /external-tools` shows the approved and the present definition, and the dashboard names it for operators. It is offered again if a security approver approves it, or if the server takes the change back.
+
+**Withdraw** an approval at once, as an operator or a security approver:
+
+```bash
+curl -H "Authorization: Bearer $ASF_TOKEN" -H 'Content-Type: application/json' http://localhost:8080/external-tools/docs__search/withdrawals -d '{"reason": "It shows too much"}'
+```
+
+It takes effect with the next request of every run. A definition that was approved before does not bring the tool back.
+
+**What leaves the factory** is the name of the tool and its arguments, at most 8,000 bytes a call: not the run, the work item, the repository or a person, unless the agent wrote them into the arguments. Secrets that [redaction](#redaction) replaced stay placeholders in these calls. **What cannot be prevented:** an agent that a file or a result told to send source code or data away can do so in the arguments. The approval, the size limit, the call limit, the repositories of the server and the [transcript](#transcripts), which holds the arguments, are what stands against it. Approve a tool, and give a server to a repository, with that in mind.
+
+Each approval, withdrawal and change is in the [audit trail](#audit-trail), by the name and digest of the tool. A call is recorded like every [tool call](#tool-calls), and what the server answers reaches the model marked as untrusted, cut in the middle above 30,000 bytes. A server that is down or slow gives the agent an error that names it; the run goes on. External servers do not count for readiness.
+
+In the [containers](#deploy-with-containers) the tool gateway has no way to the internet unless you give it one with `deploy/compose.tool-servers.yaml`:
+
+```bash
+ASF_COMPOSE_FILES=deploy/compose.tool-servers.yaml deploy/compose.sh up -d
+```
+
+Without it the servers show as unreachable. Set the same `ASF_COMPOSE_FILES` for [upgrades](#upgrade). Run `deploy/prepare.sh` again after you add or change a credential, and restart the tool gateway.
+
 ## Redaction
 
 The LLM gateway replaces secrets in everything that it sends to the model provider: the system prompt, the intent and the other user messages, and the results of tools, which hold the files and command output that agents read. Each value becomes a placeholder such as `[redacted:github-token:3f9a1c07-1]`: its kind, a tag of the run and a number. The same value has the same placeholder for the whole run, and two runs have different ones, so a placeholder in a report cannot stand for a value of the next run.
@@ -2106,11 +2161,11 @@ A worker that is stopped takes no new run and finishes those it has, for at most
 
 ### Secrets
 
-Each process mounts only its own private key, the public keys of its callers and what else it alone needs, read-only, from `deploy/run/secrets/<process>`: the control plane has the users file, the database password and the GitHub App key; the LLM gateway the credentials for Claude; execution the container socket; the agent workers and the tool gateway only their key. The processes run as the user who owns these files, which stay readable by that user only. Do not give all the processes one environment file.
+Each process mounts only its own private key, the public keys of its callers and what else it alone needs, read-only, from `deploy/run/secrets/<process>`: the control plane has the users file, the database password and the GitHub App key; the LLM gateway the credentials for Claude; execution the container socket; the tool gateway the credentials of [external tool servers](#external-tools); the agent workers only their key. The processes run as the user who owns these files, which stay readable by that user only. Do not give all the processes one environment file.
 
 ### Networks
 
-The processes reach each other only as far as they must. The database is on a network with the control plane only; the agent workers, both gateways and the control plane share another; the control plane, execution and the tool gateway share a third. None of these has a way out to the internet. The control plane (GitHub), the LLM gateway (Claude) and execution (cloning) each have a network of their own that does. Only the API of the control plane is published, on `127.0.0.1`. Health ports are not.
+The processes reach each other only as far as they must. The database is on a network with the control plane only; the agent workers, both gateways and the control plane share another; the control plane, execution and the tool gateway share a third. None of these has a way out to the internet. The control plane (GitHub), the LLM gateway (Claude) and execution (cloning) each have a network of their own that does, and the tool gateway one only if you use [external tools](#external-tools). Only the API of the control plane is published, on `127.0.0.1`. Health ports are not.
 
 Processes that share a network reach each other in both directions; their [authenticated calls](#keys-and-users) decide there. The processes talk HTTP without TLS and warn about it at start; the networks never leave the host. A collector for traces and metrics (`ASF_OTLP_ENDPOINT`) must join the networks `agents` and `sandboxes`, as workers and the tool gateway have no way out.
 
@@ -2141,6 +2196,8 @@ It builds the images while the old release works. It then stops the agent worker
 If a workflow stays open, the script ends with an error that names it, and the factory runs on with the old release. From the replacement of the control plane on it does not go back by itself, because the database may have been migrated: read the notes of the release, and go back as they say, by `deploy/upgrade.sh` with the old tag when they allow it.
 
 To a release that changes `config/`, change the files first; the control plane reads them at its start. The notes below say what else a release needs, and apply to the processes started by hand as well.
+
+To the release with [external tools](#external-tools), replace the control plane first, which adds three tables, then the LLM gateway and the tool gateway, as `deploy/upgrade.sh` does; agent workers need no change. The LLM gateway must be new before the first tool is approved, as the old one puts real values into every call. To go back, withdraw the approvals and release versions without external tools first, then remove the folders of versions that name one: the older control plane does not know these tools and does not start. The tables stay.
 
 To a release with versions of the policy, first check two things. **Work whose definition has no gate, such as `simple@1.0.0`, now waits for people** at the tiers that the policy names, also if it has started already; an installation with one user cannot approve it. Such an installation can write `approvals: { security: 3 }` into its `config/policies/1.0.0/policy.yaml`, and adapt `tests.yaml`, before the first start: then only changes of tier 3 wait, always for a second person. **And `config/risk.yaml` and `ASF_RISK_FILE` are gone**: move rules of your own to `config/policies/1.0.0/policy.yaml`, keep the [mandatory ones](#change-the-policy), adapt `tests.yaml`, and remove the setting, with which the control plane does not start. Give at least one person the [approver role](#approvers) `security`, as only they can change the policy later.
 

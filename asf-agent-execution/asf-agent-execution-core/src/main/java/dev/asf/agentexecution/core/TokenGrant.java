@@ -9,6 +9,7 @@ import java.util.List;
  * What a run token stands for. {@code start} names the changes of the earlier stages, or is null; it holds none
  * of their content. {@code tools}, {@code callLimit} and {@code rules} are those of the agent version of the run,
  * as is {@code contextTokens}.
+ * {@code externalTools} says of each external tool of the version whether it is offered to this run.
  */
 public record TokenGrant(
         RunId runId,
@@ -20,4 +21,5 @@ public record TokenGrant(
         List<String> tools,
         int callLimit,
         List<AgentRule> rules,
-        int contextTokens) {}
+        int contextTokens,
+        List<ExternalToolOffer> externalTools) {}

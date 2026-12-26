@@ -9,13 +9,14 @@ import dev.asf.llmgateway.core.UsageRecorder;
 import dev.asf.llmgateway.core.domain.model.ModelAnswer;
 import dev.asf.llmgateway.core.domain.model.ModelRoute;
 import dev.asf.llmgateway.core.domain.port.ModelProvider;
+import dev.asf.toolgateway.api.ExternalToolName;
 import org.albertsanso.commons.command.DomainCommandHandler;
 import org.albertsanso.commons.command.DomainCommandResponse;
 
 /**
  * Refuses a call of a run without budget, redacts the conversation, sends it to the model of the run's agent
- * version, puts the real values back into the tool calls of the answer and records what the call used. The
- * output limit is the same for every run: it protects the gateway. So is the size at which a conversation is
+ * version, puts the real values back into the calls of built-in tools in the answer and records what the call used.
+ * The output limit is the same for every run: it protects the gateway. So is the size at which a conversation is
  * summarised, which applies only to calls that allow it; 0 turns it off.
  */
 public class CompleteConversationCommandHandler extends DomainCommandHandler<CompleteConversationCommand> {
@@ -96,11 +97,14 @@ public class CompleteConversationCommandHandler extends DomainCommandHandler<Com
         }
     }
 
-    /** Only the parsed tool calls get the real values; {@code turn} and {@code text} keep the placeholders. */
+    /** Only the parsed calls of built-in tools get the real values; {@code turn} and {@code text} keep the placeholders. */
     private static ModelAnswer restored(ModelAnswer answer, Redactor.Mapping mapping) {
         return new ModelAnswer(
                 answer.text(),
-                answer.toolCalls().stream().map(mapping::restore).toList(),
+                answer.toolCalls().stream()
+                        // What goes to an external tool leaves the factory, so it keeps the placeholders.
+                        .map(call -> ExternalToolName.isExternal(call.name()) ? call : mapping.restore(call))
+                        .toList(),
                 answer.turn(),
                 answer.outcome(),
                 answer.model(),

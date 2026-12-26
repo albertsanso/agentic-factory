@@ -14,6 +14,11 @@ asf:
   service-key-file: ${ASF_SERVICE_KEY_FILE:.asf/keys/tool-gateway.key}
   control-plane-url: ${ASF_CONTROL_PLANE_URL:http://localhost:8080}
   execution-url: ${ASF_EXECUTION_URL:http://localhost:8083}
+  # External MCP servers whose tools agents may use, and the directory with the credential of each, in a file named
+  # after the server. Every server is looked at this often, and at most once a minute is the longest allowed.
+  tool-servers-file: ${ASF_TOOL_SERVERS_FILE:config/tool-servers.yaml}
+  tool-credentials-dir: ${ASF_TOOL_CREDENTIALS_DIR:.asf/tool-credentials}
+  tool-observation-interval: ${ASF_TOOL_OBSERVATION_INTERVAL:60s}
 
 # Liveness and readiness, without a token and without details, on a port of their own.
 management:

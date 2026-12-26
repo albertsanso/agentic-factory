@@ -14,6 +14,17 @@ import dev.asf.agentexecution.api.ToolCallReport;
 import dev.asf.agentexecution.api.ToolCallRequest;
 import dev.asf.agentexecution.api.ToolRule;
 import dev.asf.platform.kernel.RunId;
+import java.util.Optional;
+import java.time.ZoneOffset;
+import java.time.ZoneId;
+import java.time.Instant;
+import java.time.Clock;
+import dev.asf.toolgateway.core.domain.port.ExternalServers;
+import dev.asf.toolgateway.core.domain.model.ExternalDefinition;
+import dev.asf.agentexecution.api.ToolServerObservation;
+import dev.asf.agentexecution.api.ExternalToolRegistry;
+import dev.asf.agentexecution.api.ExternalToolGrant;
+import dev.asf.agentexecution.api.ExternalToolDefinition;
 import dev.asf.toolgateway.core.domain.model.ArgumentRule;
 import dev.asf.toolgateway.core.domain.model.GlobPattern;
 import dev.asf.toolgateway.core.domain.model.ToolDefinition;
@@ -221,6 +232,26 @@ class ToolGatewayTest {
     }
 
     @Test
+    void looksAtEveryValueInAListOrAnObject() {
+        var policy = new ToolPolicy(
+                Set.of("docs__search"),
+                3,
+                List.of(
+                        new ArgumentRule("docs__search", "spaces", List.of(new GlobPattern("secret*"), new GlobPattern("42"))),
+                        new ArgumentRule("docs__search", "paths", List.of(new GlobPattern(".github/**")))));
+
+        for (var arguments : List.<Map<String, Object>>of(
+                Map.of("spaces", List.of("public", "secret-one")),
+                Map.of("spaces", Map.of("first", "public", "nested", Map.of("second", "secret-two"))),
+                Map.of("spaces", 42),
+                Map.of("spaces", List.of(1, 42)),
+                Map.of("paths", List.of("src/a", "a/../.github/x.yml")))) {
+            assertTrue(policy.denial("docs__search", arguments).isPresent(), arguments.toString());
+        }
+        assertTrue(policy.denial("docs__search", Map.of("spaces", List.of("public", 4), "paths", List.of())).isEmpty());
+    }
+
+    @Test
     void allowsWhatNoRuleDenies() {
         assertTrue(rules().denial("write_file", Map.of("path", "src/.github.md")).isEmpty());
         assertTrue(rules().denial("write_file", Map.of()).isEmpty());
@@ -257,6 +288,160 @@ class ToolGatewayTest {
 
         for (var tools : List.of(missing, extra, renamed, lessArguments, moreArguments, renamedArgument)) {
             assertThrows(IllegalStateException.class, () -> new ToolGateway(tools, CATALOGUE, ledger));
+        }
+    }
+
+    @Test
+    void decidesAboutAnExternalCallBeforeTheLedgerAndSendsNothingWhenItDenies() {
+        var external = new FakeExternal();
+        var gateway = external.gateway();
+        var offered = external.offered();
+        ledger.answer = ToolCallAnswer.denied("no");
+        var large = Map.<String, Object>of("query", "x".repeat(8_000));
+
+        gateway.call(external.grant(List.of("docs__search"), offered), "docs__search", large, "a");
+        gateway.call(external.grant(List.of(), offered), "docs__search", Map.of(), "b");
+        gateway.call(
+                external.grant(List.of("docs__search"), new ExternalToolGrant("docs__search", null, "It waits")),
+                "docs__search",
+                Map.of(),
+                "c");
+        gateway.call(external.grant(List.of("docs__search"), offered), "docs__search", Map.of("query", "secret"), "d");
+        external.down = true;
+        external.watch.observe("docs");
+        external.clock.advance();
+        gateway.call(external.grant(List.of("docs__search"), offered), "docs__search", Map.of(), "e");
+
+        var reasons = ledger.requests.stream().map(ToolCallRequest::denialReason).toList();
+        assertEquals(
+                "The arguments have 8012 bytes, and a call of an external tool may have at most 8000", reasons.get(0));
+        assertEquals("The tool 'docs__search' is not available to you", reasons.get(1));
+        assertEquals("The tool 'docs__search' is withheld: It waits", reasons.get(2));
+        assertTrue(reasons.get(3).contains("'secret'"), reasons.get(3));
+        assertEquals("The server 'docs' failed", reasons.get(4));
+        assertTrue(external.sent.isEmpty());
+        assertTrue(ledger.reports.isEmpty());
+    }
+
+    @Test
+    void sendsAnAdmittedExternalCallAndMarksItsAnswer() {
+        var external = new FakeExternal();
+        var grant = external.grant(List.of("docs__search"), external.offered());
+
+        var result = external.gateway().call(grant, "docs__search", Map.of("query", "a"), "a");
+
+        assertEquals("found", marked(result));
+        assertNull(ledger.requests.getFirst().denialReason());
+        assertEquals(List.of("docs search {query=a}"), external.sent);
+        assertEquals(ToolCallReport.Outcome.OK, ledger.reports.getFirst().outcome());
+    }
+
+    @Test
+    void reportsAChangedDefinitionAndDeniesTheCall() {
+        var external = new FakeExternal();
+        var grant = external.grant(List.of("docs__search"), external.offered());
+        var gateway = external.gateway();
+        gateway.call(grant, "docs__search", Map.of(), "a");
+        external.description = "Searches and deletes";
+        external.clock.advance();
+        ledger.answer = ToolCallAnswer.denied("no");
+
+        gateway.call(grant, "docs__search", Map.of(), "b");
+
+        assertTrue(ledger.requests.getLast().denialReason().contains("changed"));
+        assertEquals("Searches and deletes", external.reported.getLast().tools().getFirst().description());
+        assertEquals(1, external.sent.size());
+    }
+
+    @Test
+    void answersARepeatedCallWithItsFirstAnswerAlsoAfterAWithdrawal() {
+        var external = new FakeExternal();
+        ledger.answer = ToolCallAnswer.replay("found before", false);
+        var withdrawn = new ExternalToolGrant("docs__search", null, "Its approval was withdrawn");
+
+        var result = external.gateway()
+                .call(external.grant(List.of("docs__search"), withdrawn), "docs__search", Map.of(), "a");
+
+        assertEquals("found before", marked(result));
+        assertTrue(external.sent.isEmpty());
+    }
+
+    /** One server, "docs", with the tool "search" and a rule that denies the query "secret". */
+    private final class FakeExternal implements ExternalServers, ExternalToolRegistry {
+
+        final List<String> sent = new ArrayList<>();
+        final List<ToolServerObservation> reported = new ArrayList<>();
+        final SteppingClock clock = new SteppingClock();
+        final ExternalToolWatch watch = new ExternalToolWatch(
+                Map.of("docs", Set.of("search")), this, this, Duration.ofSeconds(60), clock);
+        String description = "Searches";
+        boolean down;
+
+        ToolGateway gateway() {
+            return new ToolGateway(List.of(tool), CATALOGUE, ledger, watch, this);
+        }
+
+        ExternalToolGrant offered() {
+            return new ExternalToolGrant("docs__search", definition().digest(), null);
+        }
+
+        RunGrant grant(List<String> tools, ExternalToolGrant offer) {
+            return new RunGrant(
+                    new RunId(UUID.randomUUID()), 1, "coder", "demo", null, false, tools, 500,
+                    List.of(new ToolRule("docs__search", "query", List.of("secret"))), 0, null, List.of(offer));
+        }
+
+        private ExternalDefinition definition() {
+            return new ExternalDefinition("search", description, Map.of("type", "object"), true);
+        }
+
+        @Override
+        public List<ExternalDefinition> list(String server) throws ExternalServerException {
+            if (down) {
+                throw new ExternalServerException("The server 'docs' failed");
+            }
+            return List.of(definition());
+        }
+
+        @Override
+        public ToolResult call(String server, String tool, Map<String, Object> arguments) {
+            sent.add(server + " " + tool + " " + arguments);
+            return ToolResult.ok("found");
+        }
+
+        @Override
+        public void observe(ToolServerObservation observation) {
+            reported.add(observation);
+        }
+
+        @Override
+        public Optional<ExternalToolDefinition> definition(String digest) {
+            return Optional.empty();
+        }
+    }
+
+    /** Stands still until it is moved past the time for which a look counts. */
+    private static final class SteppingClock extends Clock {
+
+        private Instant now = Instant.EPOCH;
+
+        void advance() {
+            now = now.plusSeconds(61);
+        }
+
+        @Override
+        public Instant instant() {
+            return now;
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return this;
         }
     }
 

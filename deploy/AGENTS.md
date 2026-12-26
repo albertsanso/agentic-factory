@@ -9,6 +9,7 @@ How the factory is installed on a single host and upgraded there. Not a Maven mo
 - The stage `portal` of the `Containerfile` builds the web portal in a Node image pinned by digest, and only the stage `control-plane` takes its files; `build.sh` copies its sources into the context
 - `prepare.sh`: from the keys and users of `.asf` (`scripts/identities.sh`) writes `deploy/run/secrets/<process>` (its key, the public keys of its callers only, and for the control plane the users and GitHub App key), `deploy/run/env/*.env` (database password, Claude credentials) and `deploy/.env`; fails before writing anything if the container socket (`ASF_CONTAINER_SOCKET` of `deploy/.env`, else that of rootless Podman) is not a socket, as Compose would make a directory there and `up` would wait for ever
 - `compose.yaml`, `compose.podman.yaml`: PostgreSQL and the five processes; networks `data`, `agents`, `sandboxes` (internal) and one `egress-*` each for the control plane, the LLM gateway and execution; only the API is published, on 127.0.0.1; workers have a stop grace period above `ASF_WORKER_SHUTDOWN_LIMIT`
+- `compose.tool-servers.yaml`: gives the tool gateway a network with a way out, for external tool servers; operators add it with `ASF_COMPOSE_FILES`
 - `compose.sh`: runs `podman-compose` with `compose.yaml` and `compose.podman.yaml`
 - `upgrade.sh`: the one upgrade procedure: stop workers (they drain), wait for no open workflow, stop the control plane and count again (three rounds at most), replace control plane, gateways and execution, start workers. Before the control plane is replaced, a failure leaves the old release running
 
@@ -16,7 +17,7 @@ How the factory is installed on a single host and upgraded there. Not a Maven mo
 
 - `config/suites` is mounted into the control plane alone: it holds the hidden tests of agent evaluations (`SuiteFilesTest` checks it).
 
-- A process mounts only its own secrets and settings, and joins only the networks that it needs. Only execution gets the container socket; only the LLM gateway gets model credentials; only the control plane gets the database password, users and GitHub App key. `UpgradeIT` checks it.
+- A process mounts only its own secrets and settings, and joins only the networks that it needs. Only execution gets the container socket; only the LLM gateway gets model credentials; only the control plane gets the database password, users and GitHub App key; only the tool gateway gets the credentials of external tool servers (`.asf/tool-credentials`), and it has no way to the internet without `compose.tool-servers.yaml`. `UpgradeIT` checks it.
 - Do not give a variable of a service the name of a Compose variable that the file reads (`ASF_REPOSITORIES_FILE` for the process, `ASF_HOST_REPOSITORIES_FILE` for the host): podman-compose interpolates from the service environment too.
 - No pod with Podman (`x-podman: in_pod: false`): a pod shares one network namespace and the networks would keep nothing apart.
 - Containers are removed, not only stopped, to replace them: podman-compose neither replaces a container whose image changed nor removes one that others depend on.

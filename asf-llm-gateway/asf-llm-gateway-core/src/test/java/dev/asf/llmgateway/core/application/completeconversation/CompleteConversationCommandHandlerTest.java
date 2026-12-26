@@ -250,6 +250,47 @@ class CompleteConversationCommandHandlerTest {
     }
 
     @Test
+    void keepsPlaceholdersInTheArgumentsOfExternalToolsAtAnyDepth() {
+        var sentPlaceholder = new ArrayList<String>();
+        ModelProvider provider = (route, request) -> {
+            var sent = request.conversation().getLast().toolOutputs().getFirst().text();
+            var placeholder = sent.substring("key=".length());
+            sentPlaceholder.add(placeholder);
+            var line = Map.<String, Object>of("old_text", "key=" + placeholder);
+            return new ModelAnswer(
+                    "",
+                    List.of(
+                            new RequestedTool("t1", "edit_file", line),
+                            new RequestedTool("t2", "docs__search", Map.of(
+                                    "query", "key=" + placeholder,
+                                    "filters", List.of(Map.of("text", placeholder))))),
+                    "{}",
+                    ModelAnswer.Outcome.TOOL_CALLS,
+                    "claude",
+                    1,
+                    5,
+                    USAGE);
+        };
+
+        var request = attempted(List.of(
+                new Message("task", null, null),
+                new Message(null, null, List.of(new ToolReply("c1", "key=" + KEY, false)))));
+
+        var response = run(provider, new Redactor(java.util.Set.of()), request).response;
+        var calls = ((ModelAnswer) response.getResponse()).toolCalls();
+        var placeholder = sentPlaceholder.getFirst();
+
+        assertEquals("key=" + KEY, calls.getFirst().arguments().get("old_text"));
+        assertEquals(
+                Map.of("query", "key=" + placeholder, "filters", List.of(Map.of("text", placeholder))),
+                calls.getLast().arguments());
+        // The transcript holds placeholders for both, as before.
+        var body = recorded.getFirst().content().body();
+        assertFalse(body.contains(KEY));
+        assertTrue(body.contains(placeholder));
+    }
+
+    @Test
     void reportsOnlyTheRedactionsOfTheNewTurnsAndAgainAfterABrokenOffAnswer() {
         var request = new ModelRequest(
                 RUN,

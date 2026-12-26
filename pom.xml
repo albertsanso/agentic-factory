@@ -437,6 +437,17 @@
       </dependency>
       <dependency>
         <groupId>dev.asf</groupId>
+        <artifactId>asf-tool-gateway-adapter-mcp</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.asf</groupId>
+        <artifactId>asf-tool-gateway-adapter-mcp</artifactId>
+        <version>${project.version}</version>
+        <type>test-jar</type>
+      </dependency>
+      <dependency>
+        <groupId>dev.asf</groupId>
         <artifactId>asf-tool-gateway-runtime</artifactId>
         <version>${project.version}</version>
       </dependency>

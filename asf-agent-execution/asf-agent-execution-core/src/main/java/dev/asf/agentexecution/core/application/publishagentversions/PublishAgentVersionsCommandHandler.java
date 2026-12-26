@@ -28,6 +28,7 @@ public class PublishAgentVersionsCommandHandler extends DomainCommandHandler<Pub
 
     private final ReleasedVersions releases;
     private final Set<String> pricedModels;
+    private final Set<String> externalTools;
     private final PublicationRule rule;
     private final Clock clock;
 
@@ -37,6 +38,17 @@ public class PublishAgentVersionsCommandHandler extends DomainCommandHandler<Pub
             Set<String> pricedModels,
             ArtifactTypes artifactTypes,
             Clock clock) {
+        this(repository, releases, pricedModels, Set.of(), artifactTypes, clock);
+    }
+
+    public PublishAgentVersionsCommandHandler(
+            AgentVersionRepository repository,
+            ReleasedVersions releases,
+            Set<String> pricedModels,
+            Set<String> externalTools,
+            ArtifactTypes artifactTypes,
+            Clock clock) {
+        this.externalTools = Set.copyOf(externalTools);
         this.releases = releases;
         this.clock = clock;
         this.pricedModels = Set.copyOf(pricedModels);
@@ -48,7 +60,7 @@ public class PublishAgentVersionsCommandHandler extends DomainCommandHandler<Pub
     public DomainCommandResponse handle(PublishAgentVersionsCommand command) {
         AgentCatalogue catalogue;
         try {
-            catalogue = new AgentCatalogue(command.definitions(), pricedModels);
+            catalogue = new AgentCatalogue(command.definitions(), pricedModels, externalTools);
         } catch (InvalidAgentException e) {
             return DomainCommandResponse.failResponse(e.getMessage());
         }

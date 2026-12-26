@@ -184,6 +184,18 @@ function Version({
       <p>
         <Score score={version.score} />
       </p>
+      {version.withheldTools.length > 0 && (
+        <div>
+          <p>No run of this version gets these tools now:</p>
+          <ul className={styles.tools}>
+            {version.withheldTools.map((tool) => (
+              <li key={tool.name}>
+                <strong>{tool.name}</strong>: <Untrusted text={tool.reason} />
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <Details role={role.role} version={version} />
       <p className={ui.actions}>
         {compared !== null && compared !== number && (

@@ -1,10 +1,12 @@
 # asf-tool-gateway-api
 
-The catalogue of tools.
+The catalogue of tools, and what names external ones.
 
 ## Contents
 
-- `ToolCatalogue`: the name of every tool and the names of its arguments
+- `ToolCatalogue`: the name of every built-in tool and the names of its arguments
+- `ExternalToolName`: joins and splits `<server>__<tool>`; `isExternal` errs on the side of true, as what goes to such a tool leaves the factory
+- `ToolServers` and `ToolServer`: `config/tool-servers.yaml`, parsed and checked here for the control plane and the tool gateway alike
 
 ## Rules
 
@@ -14,8 +16,8 @@ The catalogue of tools.
 ## Dependencies
 
 - Uses: `asf-platform-kernel`
-- Used by: `asf-agent-execution-core`, `asf-tool-gateway-runtime`
+- Used by: `asf-agent-execution-core`, `asf-llm-gateway-core`, `asf-control-plane-runtime`, `asf-tool-gateway-runtime`
 
 ## Tests
 
-No tests of its own. Covered by `ShippedToolsTest` (`asf-tool-gateway-runtime`) and `AgentCatalogueTest` (`asf-agent-execution-core`).
+`ExternalToolNameTest` and `ToolServersTest`. The catalogue is covered by `ShippedToolsTest` (`asf-tool-gateway-runtime`) and `AgentCatalogueTest` (`asf-agent-execution-core`).

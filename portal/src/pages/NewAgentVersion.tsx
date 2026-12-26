@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useId, useRef, useState } from 'react';
+import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { Link, useBlocker, useNavigate, useParams, useSearchParams } from 'react-router';
 import { agentOf, queries, useSend } from '../api/queries';
 import type { AgentRole, AgentVersionCheck, AgentVersionDetails } from '../api/types';
@@ -271,7 +271,7 @@ function Fields({
   change: (next: Partial<Entries>) => void;
   problems: Problems;
 }) {
-  const { models, efforts, tools } = role.choices;
+  const { models, efforts, tools, externalTools } = role.choices;
   const wrong = useId();
   return (
     <>
@@ -317,24 +317,44 @@ function Fields({
       <fieldset className={projects.group} aria-describedby={wrong}>
         <legend>Tools</legend>
         {tools.map((tool) => (
-          <label key={tool} className={projects.choice}>
-            <input
-              type="checkbox"
-              name="tools"
-              checked={entries.tools.includes(tool)}
-              onChange={(event) => {
-                // In the order of the others, so that a tool that is taken away and given again changes nothing.
-                const chosen = new Set(entries.tools);
-                if (event.target.checked) {
-                  chosen.add(tool);
-                } else {
-                  chosen.delete(tool);
-                }
-                change({ tools: [...chosen] });
-              }}
-            />
-            {tool}
-          </label>
+          <Fragment key={tool}>
+            <label className={projects.choice}>
+              <input
+                type="checkbox"
+                name="tools"
+                checked={entries.tools.includes(tool)}
+                aria-describedby={externalTools.some((one) => one.name === tool) ? `${wrong}-${tool}` : undefined}
+                onChange={(event) => {
+                  // In the order of the others, so that a tool that is taken away and given again changes nothing.
+                  const chosen = new Set(entries.tools);
+                  if (event.target.checked) {
+                    chosen.add(tool);
+                  } else {
+                    chosen.delete(tool);
+                  }
+                  change({ tools: [...chosen] });
+                }}
+              />
+              {tool}
+            </label>
+            {externalTools
+              .filter((one) => one.name === tool)
+              .map((one) => (
+                <p key={one.name} id={`${wrong}-${tool}`} className={ui.muted}>
+                  Tool of an external server.{' '}
+                  {one.withheld !== null && (
+                    <>
+                      No run gets it now: <Untrusted text={one.withheld} />.{' '}
+                    </>
+                  )}
+                  {one.description !== '' && (
+                    <>
+                      Its server says: “<Untrusted text={one.description} />”
+                    </>
+                  )}
+                </p>
+              ))}
+          </Fragment>
         ))}
         <span id={wrong} className={ui.wrong} aria-live="polite">
           {problems.tools}

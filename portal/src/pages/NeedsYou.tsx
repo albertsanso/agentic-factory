@@ -126,7 +126,7 @@ function ofBlocked(work: BlockedWork): Todo {
 }
 
 function ofAgent(decision: AgentDecision): Todo {
-  const { kind, role, version, exceeded, additionalTools, publishedBy, workItems } = decision;
+  const { kind, role, version, exceeded, additionalTools, publishedBy, workItems, tool } = decision;
   const known: Record<string, [doing: string, where: string]> = {
     CANARY_READY: ['Release or withdraw a canary', `${String(workItems)} work items count`],
     CANARY_FELL_BACK: [
@@ -137,13 +137,16 @@ function ofAgent(decision: AgentDecision): Todo {
       'Approve or decline an agent version',
       `published by ${publishedBy ?? 'somebody'}, with ${(additionalTools ?? []).join(', ') || 'other tools'}`,
     ],
+    TOOL_WAITS: ['Ask a security approver to read an external tool', 'no run gets it until then'],
+    TOOL_CHANGED: ['Ask a security approver to read a changed tool', 'it is withheld until then'],
   };
   const [doing, where] = known[kind] ?? ['Decide about an agent version', kind];
   return {
-    key: `${kind} ${role} ${version}`,
-    to: `/agents/${role}`,
+    key: `${kind} ${tool ?? `${String(role)} ${String(version)}`}`,
+    // Tools are approved over the API: there is no screen of their own.
+    to: tool === null ? `/agents/${String(role)}` : '/agents',
     doing,
-    about: `${role} ${version}`,
+    about: tool ?? `${String(role)} ${String(version)}`,
     where,
     reason: null,
     since: decision.since,

@@ -18,6 +18,10 @@ import dev.asf.toolgateway.adapter.sandbox.SandboxTools;
 import dev.asf.toolgateway.adapter.sandbox.Workspace;
 import dev.asf.toolgateway.api.ToolCatalogue;
 import dev.asf.toolgateway.core.ToolGateway;
+import dev.asf.toolgateway.core.application.findexternaldefinition.FindExternalDefinitionQueryHandler;
+import dev.asf.toolgateway.core.application.observeserver.ObserveServerCommandHandler;
+import dev.asf.toolgateway.core.domain.port.ExternalServers;
+import dev.asf.toolgateway.core.ExternalToolWatch;
 import dev.asf.toolgateway.core.application.buildcontextpack.BuildContextPackCommandHandler;
 import dev.asf.toolgateway.core.application.calltool.CallToolCommandHandler;
 import dev.asf.toolgateway.core.application.listtools.ListToolsQueryHandler;
@@ -96,26 +100,37 @@ public class ToolGatewayApplication {
     }
 
     @Bean
-    ToolGateway toolGateway(Workspace workspace, ToolCallLedger ledger, Spans spans) {
+    ToolGateway toolGateway(
+            Workspace workspace,
+            ToolCallLedger ledger,
+            ExternalToolWatch watch,
+            ExternalServers external,
+            Spans spans) {
         return new ToolGateway(
                 new SandboxTools(workspace).all().stream()
                         .<Tool>map(tool -> new TracedTool(tool, spans))
                         .toList(),
                 ToolCatalogue.ARGUMENTS,
-                ledger);
+                ledger,
+                watch,
+                new TracedExternalServers(external, spans));
     }
 
     @Bean
-    CommandBus commandBus(ToolGateway gateway, Workspace workspace, ContextPackLedger contextPacks) {
+    CommandBus commandBus(
+            ToolGateway gateway, Workspace workspace, ContextPackLedger contextPacks, ExternalToolWatch watch) {
         return new SynchronousCommandBus(List.of(
                 new CallToolCommandHandler(gateway),
+                new ObserveServerCommandHandler(watch),
                 new BuildContextPackCommandHandler(new SandboxRunSources(workspace), contextPacks)));
     }
 
     @Bean
-    QueryBus queryBus(ToolGateway gateway) {
-        return new SynchronousQueryBus(
-                List.of(new ListToolsQueryHandler(gateway), new MayUseToolQueryHandler(gateway)));
+    QueryBus queryBus(ToolGateway gateway, ExternalToolWatch watch) {
+        return new SynchronousQueryBus(List.of(
+                new ListToolsQueryHandler(gateway),
+                new MayUseToolQueryHandler(gateway),
+                new FindExternalDefinitionQueryHandler(watch)));
     }
 
     @Bean
@@ -143,7 +158,7 @@ public class ToolGatewayApplication {
         return _ -> Exposure.check(server.getAddress(), Ssl.isEnabled(server.getSsl()));
     }
 
-    private static RestClient http(
+    static RestClient http(
             URI baseUrl,
             Duration readTimeout,
             TokenIssuer identity,

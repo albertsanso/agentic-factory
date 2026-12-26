@@ -6,7 +6,10 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.asf.agentexecution.core.FakeEvaluations;
+import dev.asf.agentexecution.core.ExternalToolOffers;
 import dev.asf.agentexecution.core.InMemoryCanaries;
+import dev.asf.agentexecution.core.InMemoryExternalTools;
+import dev.asf.toolgateway.api.ToolServers;
 import dev.asf.agentexecution.core.InMemoryReleases;
 import dev.asf.agentexecution.core.InMemoryVersions;
 import dev.asf.agentexecution.core.ReleaseRule;
@@ -232,7 +235,8 @@ class FindAgentRoleQueryHandlerTest {
     /** Everybody but the auditor eve is an operator. */
     private FindAgentRoleQueryHandler handler() {
         return new FindAgentRoleQueryHandler(
-                versions, releases, canaries, evaluations, user -> !user.equals("eve"), Set.of("claude-small", "claude"));
+                versions, releases, canaries, evaluations, user -> !user.equals("eve"), Set.of("claude-small", "claude"),
+                new ExternalToolOffers(ToolServers.NONE, new InMemoryExternalTools()));
     }
 
     private static RoleDetails.Version version(RoleDetails role, String number) {

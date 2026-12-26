@@ -4,12 +4,14 @@ import dev.asf.agentexecution.api.RunAccess;
 import dev.asf.agentexecution.api.RunGrant;
 import dev.asf.toolgateway.core.application.buildcontextpack.BuildContextPackCommand;
 import dev.asf.toolgateway.core.application.calltool.CallToolCommand;
+import dev.asf.toolgateway.core.application.findexternaldefinition.FindExternalDefinitionQuery;
 import dev.asf.toolgateway.core.application.listtools.ListToolsQuery;
 import dev.asf.toolgateway.core.application.mayusetool.MayUseToolQuery;
 import dev.asf.toolgateway.core.domain.model.ToolDefinition;
 import dev.asf.toolgateway.core.domain.model.ToolResult;
 import io.modelcontextprotocol.common.McpTransportContext;
 import io.modelcontextprotocol.server.McpServer;
+import io.modelcontextprotocol.server.McpStatelessSyncServer;
 import io.modelcontextprotocol.server.McpStatelessServerFeatures.SyncPromptSpecification;
 import io.modelcontextprotocol.server.McpStatelessServerFeatures.SyncToolSpecification;
 import io.modelcontextprotocol.server.transport.HttpServletStatelessServerTransport;
@@ -20,6 +22,7 @@ import io.modelcontextprotocol.spec.McpSchema.GetPromptRequest;
 import io.modelcontextprotocol.spec.McpSchema.GetPromptResult;
 import jakarta.servlet.Filter;
 import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletConfig;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpFilter;
 import jakarta.servlet.http.HttpServlet;
@@ -30,6 +33,9 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
+import java.util.function.BiFunction;
 import org.albertsanso.commons.command.CommandBus;
 import org.albertsanso.commons.query.DomainQueryResponse;
 import org.albertsanso.commons.query.QueryBus;
@@ -60,15 +66,19 @@ public final class McpEndpoint {
                 .messageEndpoint(PATH)
                 .contextExtractor(request -> McpTransportContext.create(Map.of(GRANT, request.getAttribute(GRANT))))
                 .build();
+        var external = new ExternalTools(queries);
         DomainQueryResponse<List<ToolDefinition>> definitions = queries.push(new ListToolsQuery());
         var tools = definitions.getResponse().stream()
                 .map(tool -> new SyncToolSpecification(
                         McpSchema.Tool.builder(tool.name(), tool.inputSchema())
                                 .description(tool.description())
                                 .build(),
-                        (context, request) -> call(commands, context, request)))
+                        (context, request) -> {
+                            external.release();
+                            return call(commands, context, request);
+                        }))
                 .toList();
-        McpServer.sync(transport)
+        var server = McpServer.sync(transport)
                 .serverInfo("asf-tool-gateway", "1")
                 .capabilities(McpSchema.ServerCapabilities.builder().tools(false).prompts(false).build())
                 .validateToolInputs(true)
@@ -83,11 +93,120 @@ public final class McpEndpoint {
                                         .required(true)
                                         .build()))
                                 .build(),
-                        (context, request) -> contextPack(commands, context, request)))
+                        (context, request) -> {
+                            external.release();
+                            return contextPack(commands, context, request);
+                        }))
                 .addToolFilter((context, tool) -> mayUse(queries, grant(context), tool.name()))
                 .requestTimeout(Duration.ofMinutes(15))
                 .build();
-        return transport;
+        external.register(server, (context, request) -> {
+            external.release();
+            return call(commands, context, request);
+        });
+        return external.around(transport);
+    }
+
+    /**
+     * The tools of external servers, which are not known when the gateway starts: each request registers those of the
+     * grant of its run before the SDK looks them up. A tool that is exchanged is missing for a moment, so requests
+     * hold a read lock until the SDK has found theirs, and an exchange holds the write lock.
+     */
+    private static final class ExternalTools {
+
+        /** What an agent is never shown: the schema of a tool that is withheld, so that a call of it is answered. */
+        private static final Map<String, Object> ANY_ARGUMENTS = Map.of("type", "object");
+
+        private final QueryBus queries;
+        /** The digest that each registered tool has, or an empty text for one without a definition. */
+        private final Map<String, String> registered = new ConcurrentHashMap<>();
+        private final ReentrantReadWriteLock lock = new ReentrantReadWriteLock(true);
+        private McpStatelessSyncServer server;
+        private BiFunction<McpTransportContext, CallToolRequest, CallToolResult> handler;
+
+        ExternalTools(QueryBus queries) {
+            this.queries = queries;
+        }
+
+        void register(
+                McpStatelessSyncServer server,
+                BiFunction<McpTransportContext, CallToolRequest, CallToolResult> handler) {
+            this.server = server;
+            this.handler = handler;
+        }
+
+        HttpServlet around(HttpServlet transport) {
+            return new HttpServlet() {
+                @Override
+                public void init(ServletConfig config) throws ServletException {
+                    super.init(config);
+                    transport.init(config);
+                }
+
+                @Override
+                protected void service(HttpServletRequest request, HttpServletResponse response)
+                        throws ServletException, IOException {
+                    var grant = (RunGrant) request.getAttribute(GRANT);
+                    if (grant != null) {
+                        grant.externalTools().forEach(offer -> offer(offer.name(), offer.digest()));
+                    }
+                    lock.readLock().lock();
+                    try {
+                        transport.service(request, response);
+                    } finally {
+                        release();
+                    }
+                }
+
+                @Override
+                public void destroy() {
+                    transport.destroy();
+                }
+            };
+        }
+
+        /** Once the SDK has found what a request asks for, it no longer holds up an exchange. */
+        void release() {
+            if (lock.getReadHoldCount() > 0) {
+                lock.readLock().unlock();
+            }
+        }
+
+        /**
+         * Registers the definition that is offered. A tool that is withheld from this run is registered only if
+         * nothing is: another run may still be offered what is there.
+         */
+        private void offer(String name, String digest) {
+            var current = registered.get(name);
+            if (current != null && (digest == null || digest.equals(current))) {
+                return;
+            }
+            Optional<ToolDefinition> definition = digest == null ? Optional.empty() : definition(name, digest);
+            lock.writeLock().lock();
+            try {
+                current = registered.get(name);
+                if (current != null && (definition.isEmpty() || digest.equals(current))) {
+                    return;
+                }
+                var tool = McpSchema.Tool.builder(
+                                name, definition.map(ToolDefinition::inputSchema).orElse(ANY_ARGUMENTS))
+                        .description(definition.map(ToolDefinition::description).orElse(""))
+                        .build();
+                if (current != null) {
+                    server.removeTool(name);
+                }
+                server.addTool(new SyncToolSpecification(tool, handler));
+                registered.put(name, definition.isPresent() ? digest : "");
+            } finally {
+                lock.writeLock().unlock();
+            }
+        }
+
+        private Optional<ToolDefinition> definition(String name, String digest) {
+            DomainQueryResponse<ToolDefinition> response =
+                    queries.push(new FindExternalDefinitionQuery(name, digest));
+            return response.isSuccess() ? Optional.of(response.getResponse()) : Optional.empty();
+        }
     }
 
     private static boolean mayUse(QueryBus queries, RunGrant grant, String tool) {

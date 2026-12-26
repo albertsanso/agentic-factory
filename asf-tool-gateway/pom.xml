@@ -15,6 +15,7 @@
     <module>asf-tool-gateway-core</module>
     <module>asf-tool-gateway-mcp-server</module>
     <module>asf-tool-gateway-adapter-sandbox</module>
+    <module>asf-tool-gateway-adapter-mcp</module>
     <module>asf-tool-gateway-runtime</module>
   </modules>
 </project>

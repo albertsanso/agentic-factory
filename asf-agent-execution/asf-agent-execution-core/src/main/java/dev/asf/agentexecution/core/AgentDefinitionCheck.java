@@ -32,10 +32,20 @@ public class AgentDefinitionCheck {
     private static final Pattern ROLE = Pattern.compile("[a-z0-9]+([-_][a-z0-9]+)*");
 
     private final Set<String> pricedModels;
+    private final Set<String> externalTools;
 
-    /** @param pricedModels the models that have a price */
+    /** For an installation without external tools. */
     public AgentDefinitionCheck(Set<String> pricedModels) {
+        this(pricedModels, Set.of());
+    }
+
+    /**
+     * @param pricedModels the models that have a price
+     * @param externalTools the configured tools of external servers, whether or not anybody approved them
+     */
+    public AgentDefinitionCheck(Set<String> pricedModels, Set<String> externalTools) {
         this.pricedModels = Set.copyOf(pricedModels);
+        this.externalTools = Set.copyOf(externalTools);
     }
 
     /** What is wrong with one setting. {@code setting} is null for what concerns the whole definition. */
@@ -90,13 +100,13 @@ public class AgentDefinitionCheck {
                 settings.containsKey("effort") ? settings.get("effort") : DEFAULT_EFFORT));
         var tools = read(problems, "tools", () -> {
             var names = strings(settings.get("tools"));
-            names.forEach(AgentDefinitionCheck::arguments);
+            names.stream().filter(name -> !externalTools.contains(name)).forEach(AgentDefinitionCheck::arguments);
             return names;
         });
         var limit = read(problems, "calls", () ->
                 settings.containsKey("limits") ? calls(settings.get("limits")) : DEFAULT_CALL_LIMIT);
         var rules = read(problems, "rules", () -> settings.containsKey("rules")
-                ? list(settings.get("rules")).stream().map(AgentDefinitionCheck::rule).toList()
+                ? list(settings.get("rules")).stream().map(this::rule).toList()
                 : List.<AgentRule>of());
         var produces = read(problems, "produces", () ->
                 settings.containsKey("produces") ? produces(settings.get("produces")) : ProducedType.DEFAULT);
@@ -194,12 +204,13 @@ public class AgentDefinitionCheck {
         throw new IllegalArgumentException("limits.calls must be a number above zero");
     }
 
-    private static AgentRule rule(Object value) {
+    private AgentRule rule(Object value) {
         var rule = map(value, "tool", "argument", "deny");
         if (!(rule.get("tool") instanceof String tool && rule.get("argument") instanceof String argument)) {
             throw new IllegalArgumentException("A rule needs 'tool', 'argument' and 'deny'");
         }
-        if (!arguments(tool).contains(argument)) {
+        // The arguments of an external tool are what its server says, so they are checked when it is offered.
+        if (!externalTools.contains(tool) && !arguments(tool).contains(argument)) {
             throw new IllegalArgumentException("The tool '%s' has no argument '%s'".formatted(tool, argument));
         }
         var deny = strings(rule.get("deny"));

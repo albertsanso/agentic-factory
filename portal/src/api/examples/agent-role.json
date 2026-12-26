@@ -45,6 +45,12 @@
         "missing": "NOT_EVALUATED"
       },
       "additionalTools": [],
+      "withheldTools": [
+        {
+          "name": "docs__search",
+          "reason": "It waits for approval"
+        }
+      ],
       "actions": {
         "evaluate": {
           "possible": true,
@@ -105,6 +111,7 @@
         "missing": null
       },
       "additionalTools": [],
+      "withheldTools": [],
       "actions": {
         "evaluate": {
           "possible": true,
@@ -165,6 +172,7 @@
         "missing": null
       },
       "additionalTools": [],
+      "withheldTools": [],
       "actions": {
         "evaluate": {
           "possible": true,
@@ -203,7 +211,15 @@
       "edit_file",
       "read_file",
       "run_command",
-      "write_file"
+      "write_file",
+      "docs__search"
+    ],
+    "externalTools": [
+      {
+        "name": "docs__search",
+        "description": "Searches the <b>handbook</b>",
+        "withheld": "It waits for approval"
+      }
     ]
   }
 }

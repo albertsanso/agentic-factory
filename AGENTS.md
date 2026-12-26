@@ -73,7 +73,7 @@ Processes are separated by trust level:
 | --- | --- |
 | `asf-control-plane-runtime` | holds state (database), the API users and the GitHub App key; serves the web portal; hosts work management, run records, budgets, quality, change delivery and the orchestrator |
 | `asf-llm-gateway-runtime` | has model credentials |
-| `asf-tool-gateway-runtime` | gives agents their tools (MCP), checked per run; keeps no state |
+| `asf-tool-gateway-runtime` | gives agents their tools (MCP), checked per run; keeps no state; has the credentials of external tool servers |
 | `asf-execution-runtime` | creates sandboxes |
 | `asf-agent-worker-runtime` | runs the agent loop; no database access, claims runs over HTTP |
 
@@ -93,7 +93,7 @@ Before you change a module, read its `AGENTS.md`, and its parent's. Claude Code 
 | [asf-change-delivery](asf-change-delivery/AGENTS.md) | Pushing an approved change to a branch and opening a pull request; reviews of pull requests that people wrote |
 | [asf-orchestrator](asf-orchestrator/AGENTS.md) | Stage transitions as durable workflows |
 | [asf-llm-gateway](asf-llm-gateway/AGENTS.md) | The only route to Claude |
-| [asf-tool-gateway](asf-tool-gateway/AGENTS.md) | The catalogue of tools; agent tools over MCP: checked against the agent version of the run, limited, recorded, output marked untrusted |
+| [asf-tool-gateway](asf-tool-gateway/AGENTS.md) | The catalogue of tools and the external tool servers; agent tools over MCP: checked against the agent version of the run, limited, recorded, output marked untrusted |
 | [asf-execution](asf-execution/AGENTS.md) | Sandboxes |
 | [asf-agent-worker](asf-agent-worker/AGENTS.md) | The agent loop |
 | [asf-control-plane-runtime](asf-control-plane-runtime/AGENTS.md) | Process with all state and the orchestrator |
@@ -122,6 +122,8 @@ State changes append a `DomainEvent` to the outbox in the same transaction. `Out
 ### Runs and sandboxes
 
 A worker claims a run and renews its lease; after three lost attempts the run fails. Each attempt gets its own run token and its own sandbox. The factory's own scans run in sandboxes of the scanner image, which only the control plane can start. When a run succeeds or reports defects, the control plane collects the diff from the sandbox itself, not from the agent's report, and the next stage starts from a fresh sandbox with that diff applied. Sandboxes have no network and no credentials, and remove themselves when their lifetime ends.
+
+Besides the built-in tools (`ToolCatalogue`), the tool gateway offers the tools of the external MCP servers in `config/tool-servers.yaml`, named `<server>__<tool>` (`ExternalToolName`); only tools that read. The gateway looks at each server every minute and reports what it shows; agent execution keeps the registry (`ExternalTool`), where a security approver approves a definition by its digest (`ToolDigest` in the kernel, which both sides compute) and a changed one is withheld. The grant of each run says which are offered (`ExternalToolOffers`), and the gateway checks the server's digest again before a call that rests on a look older than a minute. Calls to external tools keep the placeholders of redacted secrets, and their credentials are read by the tool gateway alone.
 
 The tool gateway runs a tool only after the control plane has admitted the call (`ToolCallLedger`), which counts it against the limit of the agent version, answers a repeated call ID from the first call and records it without content (`ToolInvoked`).
 

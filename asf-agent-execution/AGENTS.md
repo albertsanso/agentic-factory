@@ -1,6 +1,6 @@
 # asf-agent-execution
 
-Bounded context that owns the agent registry and runs: the published versions of agents and which work item uses which, which version of a role is released and which one a canary tries on part of the work, queueing, claiming with a lease, run tokens, results, the collected code changes, the usage and cost of their model calls, their tool calls, what each attempt was given about its repository, the requests that left their sandboxes through its egress proxy, and their transcripts, the traces that are computed from all of this, and replays of runs. Runs inside the control plane.
+Bounded context that owns the agent registry and runs: the published versions of agents and which work item uses which, which version of a role is released and which one a canary tries on part of the work, queueing, claiming with a lease, run tokens, results, the collected code changes, the usage and cost of their model calls, their tool calls, what each attempt was given about its repository, the requests that left their sandboxes through its egress proxy, and their transcripts, the traces that are computed from all of this, replays of runs, and the registry of external tools with their approvals. Runs inside the control plane.
 
 ## Submodules
 
@@ -20,6 +20,8 @@ The orchestrator requests and cancels runs (`RunApi`), a worker claims and finis
 Egress requests (table `egress_request`: run, attempt, sequence, host, port, `ALLOWED` or `REFUSED`, reason, and the tool call if known) come from the proxy of a sandbox: with the report of the tool call that caused them, or, for those it did not return, when the control plane ends an attempt or removes a sandbox (`SandboxApi.egress`). They are unique by run, attempt and sequence, so a repeat changes nothing. Nothing acts on them yet; they can be queried.
 
 What a run produces is not kept on the run: its report and its changes are stored as artifacts in `asf-knowledge`, and `StageResults`, the patch download, the claim (the reports before it) and the grant read them from there. A grant names its starting change set (`ChangeReference`) and holds none of its content; the tool gateway fetches that once, when it opens the sandbox, with `RunAccess.startingChange`. The run still keeps `output`; `run.patch`, `run.base_commit` and `imported_change` are no longer written, and their columns stay only for upgrades that skip a release. A run can work on one task of a plan (`AgentTask.task`). It is pinned to the state it starts from (`RunStart`), and its change is stored apart, as a `task-change-set` of the stage `<stage>/<task>`, until a `TaskMerge` makes it part of the `change-set` of the work item. So whoever reads changes sees only the combined one. A conflict becomes a run of its own that starts from the same merge.
+
+External tools have their registry here (`ExternalTool`), as this context owns which tools a run may use: the tool gateway reports what each server shows (`ExternalToolRegistry`), a security approver approves a definition by its digest, and the grant of each run says of each external tool of its version whether it is offered or why not (`RunGrant.externalTools`). Operators may withdraw.
 
 A patch is bytes everywhere (`Patch`), over HTTP an `application/octet-stream` body, and the content of a `change-set@2.0.0`.
 

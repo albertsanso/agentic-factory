@@ -5,6 +5,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import dev.asf.agentexecution.core.AgentDecision;
 import dev.asf.agentexecution.core.AgentDecision.Kind;
 import dev.asf.agentexecution.core.InMemoryCanaries;
+import java.net.URI;
+import dev.asf.toolgateway.api.ToolServers;
+import dev.asf.toolgateway.api.ToolServer;
+import dev.asf.agentexecution.core.InMemoryExternalTools;
 import dev.asf.agentexecution.core.InMemoryReleases;
 import dev.asf.agentexecution.core.InMemoryVersions;
 import dev.asf.agentexecution.core.application.judgecanaries.JudgeCanariesCommand;
@@ -37,6 +41,32 @@ class FindAgentDecisionsQueryHandlerTest {
     private final InMemoryVersions versions = InMemoryVersions.of("coder", "1.0.0", "1.1.0");
     private final InMemoryReleases releases = new InMemoryReleases();
     private final InMemoryCanaries canaries = new InMemoryCanaries();
+
+    private final InMemoryExternalTools externalTools = new InMemoryExternalTools();
+    private final ToolServers servers = new ToolServers(Map.of(
+            "docs",
+            new ToolServer(
+                    "docs", URI.create("https://docs.test/mcp"), null, null, List.of("search", "get"),
+                    Duration.ofSeconds(1))));
+
+    @Test
+    void namesExternalToolsThatWaitOrChangedUntilTheyAreApproved() {
+        var digest = externalTools.seen("docs", "search", "query");
+        externalTools.approve("docs__search", digest);
+        externalTools.seen("docs", "search", "other");
+        var waiting = externalTools.seen("docs", "get", "page");
+        // A server that cannot be reached changes nothing: what was seen still waits.
+        externalTools.failed("docs", "Connection refused");
+
+        assertEquals(
+                List.of("TOOL_WAITS docs__get", "TOOL_CHANGED docs__search"),
+                decisions("ann").stream().map(one -> one.kind() + " " + one.tool()).toList());
+
+        externalTools.approve("docs__get", waiting);
+        assertEquals(List.of("docs__search"), decisions("ann").stream().map(AgentDecision::tool).toList());
+        externalTools.withdraw("docs__search");
+        assertEquals(List.of(), decisions("ann"));
+    }
 
     @Test
     void theSweepNotesACanaryOnceItHasEnoughWorkItems() {
@@ -73,7 +103,7 @@ class FindAgentDecisionsQueryHandlerTest {
 
         assertEquals(
                 List.of(new AgentDecision(
-                        Kind.CANARY_READY, "coder", "1.1.0", NOW.minusSeconds(5), ready.id(), 12, null, null, null)),
+                        Kind.CANARY_READY, "coder", "1.1.0", NOW.minusSeconds(5), ready.id(), 12, null, null, null, null)),
                 decisions("ann"));
     }
 
@@ -85,7 +115,7 @@ class FindAgentDecisionsQueryHandlerTest {
         var recent = canary(CanaryStatus.FELL_BACK, daysAgo(7), daysAgo(6), null);
         assertEquals(
                 List.of(new AgentDecision(
-                        Kind.CANARY_FELL_BACK, "coder", "1.1.0", daysAgo(6), recent.id(), 10, "FAILED_RUNS", null, null)),
+                        Kind.CANARY_FELL_BACK, "coder", "1.1.0", daysAgo(6), recent.id(), 10, "FAILED_RUNS", null, null, null)),
                 decisions("ann"));
     }
 
@@ -120,7 +150,7 @@ class FindAgentDecisionsQueryHandlerTest {
         assertEquals(
                 new AgentDecision(
                         Kind.VERSION_WAITS, "coder", "1.0.1000", Instant.EPOCH, null, null, null, "ann",
-                        List.of("read_file")),
+                        List.of("read_file"), null),
                 forBob.getFirst());
     }
 
@@ -129,7 +159,7 @@ class FindAgentDecisionsQueryHandlerTest {
     }
 
     private List<AgentDecision> decisions(String user) {
-        return new FindAgentDecisionsQueryHandler(canaries, versions, releases, CLOCK)
+        return new FindAgentDecisionsQueryHandler(canaries, versions, releases, externalTools, servers, CLOCK)
                 .handle(new FindAgentDecisionsQuery(user))
                 .getResponse();
     }

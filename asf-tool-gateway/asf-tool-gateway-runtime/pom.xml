@@ -36,6 +36,10 @@
     </dependency>
     <dependency>
       <groupId>dev.asf</groupId>
+      <artifactId>asf-tool-gateway-adapter-mcp</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>dev.asf</groupId>
       <artifactId>asf-agent-execution-client</artifactId>
     </dependency>
     <dependency>
@@ -49,6 +53,12 @@
     <dependency>
       <groupId>dev.asf</groupId>
       <artifactId>asf-platform-security</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>dev.asf</groupId>
+      <artifactId>asf-tool-gateway-adapter-mcp</artifactId>
+      <type>test-jar</type>
+      <scope>test</scope>
     </dependency>
     <dependency>
       <groupId>io.opentelemetry</groupId>

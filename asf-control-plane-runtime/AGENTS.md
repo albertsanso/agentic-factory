@@ -35,6 +35,7 @@ Spring Boot process, port 8080: all authoritative state and the orchestrator.
 
 ## Rules
 
+- `ExternalToolConfiguration` reads `asf.tool-servers-file` (`config/tool-servers.yaml`; without the file there are no servers) and stops the start on a mistake, also a repository that `asf.sandbox.repositories` does not have.
 - `PlatformConfiguration` registers `FactoryMetrics`, which looks up costs on a thread of its own.
 - Wiring only, no logic, apart from reading the configuration files above.
 - Health is on `ASF_MANAGEMENT_PORT` (9080) without a token (`asf-platform-observability`); ready once started and while the database answers. Tests open no management port unless they set one (`src/test/resources/config/application.yaml`).
