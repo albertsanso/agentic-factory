@@ -1,0 +1,9 @@
+# What a cluster needs before the factory runs sandboxes on it: kubectl apply -k deploy/kubernetes
+# The nodes need gVisor and two handlers of containerd besides; see README.md.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  - runtime-classes.yaml
+  - network-policies.yaml
+  - account.yaml

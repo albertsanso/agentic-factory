@@ -1,0 +1,15 @@
+# Sandboxes as containers on this machine, the default: the execution process gets the socket of the Podman service
+# for sandboxes. compose.sh adds this file unless ASF_SANDBOX_PLATFORM of .env is kubernetes.
+services:
+  execution:
+    # Git refuses to read a repository of a user who is not its own; the label of SELinux would keep the process
+    # from the socket.
+    security_opt: ["no-new-privileges:true", "label=disable"]
+    group_add: ["${ASF_SOCKET_GID:-10001}"]
+    environment:
+      ASF_CONTAINER_CLI: docker
+      # The runtime comes from the service behind the socket (deploy/systemd): Podman ignores what a client asks for.
+      ASF_SANDBOX_RUNTIME: asf-runsc
+    volumes:
+      # Whoever holds this socket can start any container as the owner of the socket; see README.md.
+      - ${ASF_CONTAINER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock

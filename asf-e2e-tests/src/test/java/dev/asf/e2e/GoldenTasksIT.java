@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import dev.asf.agentexecution.api.CodeChange;
 import dev.asf.execution.adapter.docker.DockerRuntime;
 import dev.asf.execution.adapter.docker.DockerRuntime.Limits;
-import dev.asf.execution.adapter.docker.GitSourceControl;
+import dev.asf.execution.adapter.process.GitSourceControl;
 import dev.asf.execution.api.ChangeSet;
 import dev.asf.execution.api.Command;
 import dev.asf.execution.api.CommandResult;

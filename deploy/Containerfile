@@ -48,6 +48,16 @@ RUN printf '#!/bin/sh\nexec java -jar /opt/asf/scanner.jar "$@"\n' > /usr/local/
 ENV LANG=C.UTF-8
 USER 1000
 
+# The command line of a Kubernetes cluster, for the execution process when its sandboxes run there, pinned by
+# checksum. To update, change both.
+FROM jre AS kubectl
+ARG KUBECTL_VERSION=v1.37.4
+ARG KUBECTL_SHA256=dbb78632a3ce9f64c5dbe98bf4200d3063ef67f806745cdf95caf0e1497f4ca8
+RUN set -eu; apt-get update; apt-get install -y --no-install-recommends curl; rm -rf /var/lib/apt/lists/*; \
+    curl -sSfL -o /kubectl "https://dl.k8s.io/release/$KUBECTL_VERSION/bin/linux/amd64/kubectl"; \
+    echo "$KUBECTL_SHA256  /kubectl" | sha256sum -c -; \
+    chmod 0755 /kubectl
+
 # The web portal, built from its lock file without running a script of any package. The host needs no Node. The base
 # image is pinned by digest too: node:22-slim.
 FROM docker.io/library/node@sha256:3f85f6ebae3420802287ac84c5d8f12390b5b594d1348c23940151ea59a2e3e6 AS portal
@@ -79,6 +89,10 @@ USER 10001
 # Listen on all addresses of the container: the networks of the deployment keep the processes apart.
 ENV ASF_BIND_ADDRESS=0.0.0.0
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]
+
+# Only the execution process drives a cluster.
+FROM process AS execution
+COPY --from=kubectl /kubectl /usr/local/bin/kubectl
 
 # Only the control plane serves the portal, and only its image holds the files.
 FROM process AS control-plane

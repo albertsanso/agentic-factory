@@ -1,5 +1,8 @@
 #!/bin/sh
 # Builds the seven images from the jars that ./mvnw package made (run it first, or pass --package).
+# With --push <registry> it also pushes the two that sandboxes run, asf/scanner and asf/egress-proxy, to that
+# registry, for sandboxes on a cluster; the others stay on this machine. Give each such build a tag of its own
+# (ASF_TAG): a node keeps the image of a tag that it already has.
 # Images are named asf/<process>:$ASF_TAG, where ASF_TAG is "dev" by default. Podman builds them.
 # The image of the scanners downloads the tools, their rules and the vulnerability data, about 500 MB.
 set -eu
@@ -8,7 +11,21 @@ cd "$(dirname "$0")/.."
 tool=podman
 tag=${ASF_TAG:-dev}
 
-if [ "${1:-}" = --package ]; then
+package=
+registry=
+while [ $# -gt 0 ]; do
+    case $1 in
+        --package) package=yes ;;
+        --push)
+            [ $# -ge 2 ] && [ -n "$2" ] || { echo "$0: --push needs a registry" >&2; exit 2; }
+            registry=${2%/}
+            shift
+            ;;
+        *) echo "usage: $0 [--package] [--push <registry>]" >&2; exit 2 ;;
+    esac
+    shift
+done
+if [ -n "$package" ]; then
     ./mvnw -B -ntp package -DskipTests
 fi
 
@@ -33,6 +50,10 @@ build() {
     mkdir -p "$context"
     cp "$jar" "$context/app.jar"
     target=process
+    if [ "$name" = execution ]; then
+        # Its image also holds kubectl.
+        target=execution
+    fi
     if [ "$name" = control-plane ]; then
         # Its image also holds the web portal, which is built in a container of its own.
         target=control-plane
@@ -63,3 +84,9 @@ cp asf-quality/asf-quality-scanner/target/asf-quality-scanner-*-SNAPSHOT.jar "$s
 "$tool" build --file deploy/Containerfile --target scanner --build-arg "SCANNER_DATA=$(date -u +%F)" \
     --tag "asf/scanner:$tag" "$scanner_context"
 rm -rf "$scanner_context"
+
+if [ -n "$registry" ]; then
+    for name in scanner egress-proxy; do
+        "$tool" push "asf/$name:$tag" "$registry/asf/$name:$tag"
+    done
+fi

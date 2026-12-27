@@ -114,17 +114,12 @@ services:
   execution:
     <<: *process
     image: asf/execution:${ASF_TAG:-dev}
-    # Git refuses to read a repository of a user who is not its own; the label of SELinux would keep the process
-    # from the socket.
-    security_opt: ["no-new-privileges:true", "label=disable"]
-    group_add: ["${ASF_SOCKET_GID:-10001}"]
+    # Where sandboxes run is added by compose.sh: compose.socket.yaml (the container tool of this machine) or
+    # compose.kubernetes.yaml (a cluster), after ASF_SANDBOX_PLATFORM of .env.
     environment:
       <<: *process-environment
-      ASF_CONTAINER_CLI: docker
-      # Every sandbox has a kernel of its own, or does not start. Literals, so that no variable of .env changes it.
-      # The runtime comes from the service behind the socket (deploy/systemd): Podman ignores what a client asks for.
+      # Every sandbox has a kernel of its own, or does not start. A literal, so that no variable of .env changes it.
       ASF_SANDBOX_ISOLATION: own-kernel
-      ASF_SANDBOX_RUNTIME: asf-runsc
       ASF_SERVICE_PUBLIC_KEYS_DIR: /run/asf/public-keys
       ASF_REPOSITORIES_FILE: /etc/asf/repositories.yaml
       ASF_SANDBOX_MEMORY: ${ASF_SANDBOX_MEMORY:-4g}
@@ -136,8 +131,6 @@ services:
     volumes:
       - ./run/secrets/execution:/run/asf:ro
       - ${ASF_HOST_REPOSITORIES_FILE:-../config/repositories.yaml}:/etc/asf/repositories.yaml:ro
-      # Whoever holds this socket can start any container as the owner of the socket; see README.md.
-      - ${ASF_CONTAINER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock
       # The repositories that are given as a path, at the same path, so that repositories.yaml stays as it is.
       - ${ASF_LOCAL_REPOSITORIES:-./run/empty}:${ASF_LOCAL_REPOSITORIES:-/srv/asf-no-local-repositories}:ro
     networks: [sandboxes, egress-execution]

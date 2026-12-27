@@ -82,6 +82,11 @@ The system SHALL report the result of a command in a sandbox on the cluster only
 - **WHEN** the connection to the cluster ends while a command runs or its output is on the way
 - **THEN** the command is reported as failed for that reason, and no partial patch is stored
 
+#### Scenario: Output read after the command ended
+
+- **WHEN** a command ends while much of its output has not been received yet
+- **THEN** all of it is received and the result is reported
+
 #### Scenario: Background process
 
 - **WHEN** a command ends and leaves a process behind that keeps its output open

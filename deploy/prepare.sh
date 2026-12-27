@@ -18,46 +18,69 @@ source=${ASF_IDENTITIES_DIR:-.asf}
 [ -d "$source/keys" ] || fail "$source/keys is missing; run scripts/identities.sh init and add a user first"
 [ -f "$source/users.yaml" ] || fail "$source/users.yaml is missing; run scripts/identities.sh init first"
 
-# The socket that deploy/.env names, or will name. Without it, Compose makes a directory in its place, execution never
-# gets healthy and "up" waits for it without end.
-socket=${ASF_CONTAINER_SOCKET:-${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/asf/sandboxes.sock}
-if [ -f deploy/.env ]; then
-    configured=$(sed -n 's/^ASF_CONTAINER_SOCKET=//p' deploy/.env | tail -n 1)
-    socket=${configured:-$socket}
-fi
-[ -S "$socket" ] || fail "$socket is not a socket; enable the one for sandboxes first (README.md, \
+# Where sandboxes run: what deploy/.env says, or the environment if there is no such line yet.
+setting() {
+    value=
+    if [ -f deploy/.env ]; then
+        value=$(sed -n "s/^$1=//p" deploy/.env | tail -n 1)
+    fi
+    printf '%s' "${value:-$2}"
+}
+platform=$(setting ASF_SANDBOX_PLATFORM "${ASF_SANDBOX_PLATFORM:-container-tool}")
+
+case $platform in
+    kubernetes)
+        # Execution checks the isolation of each sandbox on the cluster, and deploy/kubernetes/check.sh each node.
+        kubeconfig=$(setting ASF_HOST_KUBECONFIG "${ASF_HOST_KUBECONFIG:-}")
+        [ -n "$kubeconfig" ] && [ -f "$kubeconfig" ] || fail "ASF_HOST_KUBECONFIG names no file; write it with \
+deploy/kubernetes/kubeconfig.sh <file> and give its absolute path (README.md, \"Sandboxes on a cluster\")"
+        registry=$(setting ASF_REGISTRY "${ASF_REGISTRY:-}")
+        [ -n "$registry" ] || fail "ASF_REGISTRY is not set: the registry that deploy/build.sh --push put the images in"
+        ;;
+    container-tool)
+    # The socket that deploy/.env names, or will name. Without it, Compose makes a directory in its place, execution never
+    # gets healthy and "up" waits for it without end.
+    socket=${ASF_CONTAINER_SOCKET:-${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/asf/sandboxes.sock}
+    if [ -f deploy/.env ]; then
+        configured=$(sed -n 's/^ASF_CONTAINER_SOCKET=//p' deploy/.env | tail -n 1)
+        socket=${configured:-$socket}
+    fi
+    [ -S "$socket" ] || fail "$socket is not a socket; enable the one for sandboxes first (README.md, \
 \"Deploy with containers\"): systemctl --user enable --now asf-sandboxes.socket (if it is an empty directory, \
 remove it before that)"
 
-# What a container of this socket gets is what a sandbox will get. Checked by trying, as Podman ignores a runtime that
-# a client asks for, and before anything is written. There is no setting to skip it.
-sandboxes() {
-    podman --url "unix://$socket" "$@"
-}
-check=asf-isolation-check-$$
-remove_check() {
-    sandboxes rm --force --time 0 "$check" > /dev/null 2>&1 || true
-}
-trap remove_check EXIT
-trap 'exit 1' INT TERM
-sandboxes run --detach --rm --name "$check" --network none --memory 64m --entrypoint sleep \
-    docker.io/library/postgres:17-alpine 60 > /dev/null \
-    || fail "no container starts through $socket; are runsc and asf-runsc installed in /usr/local/bin, and jq? \
+    # What a container of this socket gets is what a sandbox will get. Checked by trying, as Podman ignores a runtime that
+    # a client asks for, and before anything is written. There is no setting to skip it.
+    sandboxes() {
+        podman --url "unix://$socket" "$@"
+    }
+    check=asf-isolation-check-$$
+    remove_check() {
+        sandboxes rm --force --time 0 "$check" > /dev/null 2>&1 || true
+    }
+    trap remove_check EXIT
+    trap 'exit 1' INT TERM
+    sandboxes run --detach --rm --name "$check" --network none --memory 64m --entrypoint sleep \
+        docker.io/library/postgres:17-alpine 60 > /dev/null \
+        || fail "no container starts through $socket; are runsc and asf-runsc installed in /usr/local/bin, and jq? \
 See README.md, \"Deploy with containers\""
-kernel=$(sandboxes exec "$check" cat /proc/sys/kernel/osrelease) || fail "cannot read the kernel of a container"
-host=$(sandboxes info --format '{{.Host.Kernel}}') || fail "cannot read the kernel of the host"
-[ -n "$kernel" ] && [ -n "$host" ] && [ "$kernel" != "$host" ] \
-    || fail "containers of $socket have the kernel of the host, so sandboxes would not be isolated. Set \
+    kernel=$(sandboxes exec "$check" cat /proc/sys/kernel/osrelease) || fail "cannot read the kernel of a container"
+    host=$(sandboxes info --format '{{.Host.Kernel}}') || fail "cannot read the kernel of the host"
+    [ -n "$kernel" ] && [ -n "$host" ] && [ "$kernel" != "$host" ] \
+        || fail "containers of $socket have the kernel of the host, so sandboxes would not be isolated. Set \
 ASF_CONTAINER_SOCKET in deploy/.env to that of asf-sandboxes.socket, and check that \
 ~/.config/asf/sandboxes.conf is deploy/containers/sandboxes.conf"
-# Behind asf-runsc the limits are its work, and a sandbox without them looks the same from inside.
-pid=$(sandboxes inspect --format '{{.State.Pid}}' "$check") || fail "cannot inspect a container"
-cgroup=$(sed -n 's/^0:://p' "/proc/$pid/cgroup")
-limit=$(cat "/sys/fs/cgroup$cgroup/memory.max" 2> /dev/null || true)
-[ "$limit" = 67108864 ] \
-    || fail "a container of $socket does not have its memory limit (memory.max is '$limit'), so sandboxes would have none"
-remove_check
-trap - EXIT INT TERM
+    # Behind asf-runsc the limits are its work, and a sandbox without them looks the same from inside.
+    pid=$(sandboxes inspect --format '{{.State.Pid}}' "$check") || fail "cannot inspect a container"
+    cgroup=$(sed -n 's/^0:://p' "/proc/$pid/cgroup")
+    limit=$(cat "/sys/fs/cgroup$cgroup/memory.max" 2> /dev/null || true)
+    [ "$limit" = 67108864 ] \
+        || fail "a container of $socket does not have its memory limit (memory.max is '$limit'), so sandboxes would have none"
+    remove_check
+    trap - EXIT INT TERM
+    ;;
+    *) fail "ASF_SANDBOX_PLATFORM is '$platform', not container-tool or kubernetes" ;;
+esac
 
 run=deploy/run
 secrets=$run/secrets
@@ -116,8 +139,20 @@ if [ -n "${ASF_GITHUB_APP_KEY:-}" ] && ! grep -q '^ASF_GITHUB_APP_KEY_FILE=' "$r
 fi
 
 # The processes run as the user who owns the files, so that they can read keys that only that user may read.
-socket_gid=$(stat -c %g "$socket")
-if [ ! -f deploy/.env ]; then
+if [ ! -f deploy/.env ] && [ "$platform" = kubernetes ]; then
+    cat > deploy/.env <<ENV
+ASF_UID=$(id -u)
+ASF_GID=$(id -g)
+ASF_TAG=${ASF_TAG:-dev}
+ASF_SANDBOX_PLATFORM=kubernetes
+# The kubeconfig of the execution process (deploy/kubernetes/kubeconfig.sh), and the registry of the images.
+ASF_HOST_KUBECONFIG=$kubeconfig
+ASF_REGISTRY=$registry
+# The directory with repositories that you gave as a path in config/repositories.yaml, as that file names it.
+ASF_LOCAL_REPOSITORIES=
+ENV
+elif [ ! -f deploy/.env ]; then
+    socket_gid=$(stat -c %g "$socket")
     cat > deploy/.env <<ENV
 ASF_UID=$(id -u)
 ASF_GID=$(id -g)

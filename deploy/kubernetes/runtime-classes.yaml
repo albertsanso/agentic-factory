@@ -1,0 +1,20 @@
+# Both with gVisor, on the labelled nodes only. Execution does not trust them: it tries each sandbox.
+# asf-sandbox: runsc with network = "none", for sandboxes without a list of hosts, and for scans.
+apiVersion: node.k8s.io/v1
+kind: RuntimeClass
+metadata:
+  name: asf-sandbox
+handler: asf-sandbox
+scheduling:
+  nodeSelector:
+    asf.dev/sandbox: "true"
+---
+# asf-sandbox-egress: runsc with its usual network, for sandboxes of repositories that list hosts.
+apiVersion: node.k8s.io/v1
+kind: RuntimeClass
+metadata:
+  name: asf-sandbox-egress
+handler: asf-sandbox-egress
+scheduling:
+  nodeSelector:
+    asf.dev/sandbox: "true"

@@ -34,4 +34,7 @@ public interface ContainerRuntime {
 
     /** Does nothing if the container does not exist. */
     void remove(String name);
+
+    /** Whether what runs the containers answers, so that a sandbox could be started. */
+    boolean answers();
 }

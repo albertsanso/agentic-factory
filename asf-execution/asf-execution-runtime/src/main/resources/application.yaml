@@ -18,6 +18,18 @@ asf:
   # The largest change that is taken from a sandbox, from 1KB to 100MB. The control plane needs the same.
   max-change-size: ${ASF_MAX_CHANGE_SIZE:20MB}
   sandbox:
+    # container-tool: containers on this machine. kubernetes: pods of a cluster, see README.md.
+    platform: ${ASF_SANDBOX_PLATFORM:container-tool}
+    kubernetes:
+      kubectl: kubectl
+      # A file for the account of execution only (deploy/kubernetes/kubeconfig.sh); required on a cluster.
+      kubeconfig: ${ASF_SANDBOX_KUBECONFIG:}
+      namespace: asf-sandboxes
+      runtime-class: asf-sandbox
+      runtime-class-egress: asf-sandbox-egress
+      # What a sandbox asks the scheduler for; its limit is cpus below. All of its memory is requested.
+      cpu-request: 500m
+      start-timeout: 4m
     container-cli: ${ASF_CONTAINER_CLI:docker}
     default-image: docker.io/library/maven:3-eclipse-temurin-25
     # The workspace and /tmp are in memory, so they count towards this limit.

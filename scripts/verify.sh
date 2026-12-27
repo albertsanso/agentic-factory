@@ -11,8 +11,10 @@
 # one for each of the longest end-to-end tests, and "other-e2e" (every other one, so that a new class runs there
 # without being named), "portal": everything about the web portal, which needs Node, and "isolation": the tests of the
 # boundary of sandboxes (SandboxIT, SandboxEgressIT, ContainmentIT) with sandboxes that have a kernel of their own.
-# That one needs gVisor (scripts/install-runsc.sh); without it "all" leaves it out and says so. RecoveryIT and
-# UpgradeIT are not in "all": name them. Each runs alone on the machine.
+# That one needs gVisor (scripts/install-runsc.sh); without it "all" leaves it out and says so. "cluster": sandboxes
+# on a kind cluster that it makes and removes (scripts/cluster.sh), with their contract tests and ClusterIT; "all"
+# leaves it out in the same way where the cluster cannot be made. RecoveryIT and UpgradeIT are not in "all": name
+# them. Each runs alone on the machine.
 #
 # "all" also splits the parts with end-to-end tests into shards of test methods (-Dasf.shard, see ShardFilter), so
 # that the tests of one class run side by side. It builds once, in target/verify/build, and runs each shard in its own
@@ -23,13 +25,13 @@ set -euo pipefail
 
 # The longest end-to-end tests, one part each.
 long_tests=(DeliveryIT ContainmentIT)
-parts=(other-e2e "${long_tests[@]}" modules portal isolation)
+parts=(other-e2e "${long_tests[@]}" modules portal isolation cluster)
 # The shards that "all" runs, as <part>:<count>, the longest first. "modules" holds most unit tests, which Maven runs
 # module by module side by side.
-shards=(modules:1 other-e2e:5 DeliveryIT:5 ContainmentIT:2 portal:1 isolation:1)
+shards=(modules:1 other-e2e:5 DeliveryIT:5 ContainmentIT:2 portal:1 isolation:1 cluster:1)
 # The jobs of CI, written the same way. A runner takes one shard, so there are fewer: each starts the factory again
 # for every class. Add one when a job comes near the time limit in build.yml.
-ci_shards=(other-e2e:3 DeliveryIT:1 ContainmentIT:1 modules:1 portal:1 isolation:1)
+ci_shards=(other-e2e:3 DeliveryIT:1 ContainmentIT:1 modules:1 portal:1 isolation:1 cluster:1)
 tests=asf-e2e-tests/src/test/java/dev/asf/e2e
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -82,7 +84,7 @@ other_tests() {
     excluded=$(printf '%s\n' "${long_tests[@]}")
     # -Dit.test overrides the exclusions of the POM, so what they leave out is left out here too: RecoveryIT and
     # UpgradeIT run at night, PortalIT is a part of its own, and *SmokeIT calls the real, billed API.
-    find "$tests" -name '*IT.java' ! -name RecoveryIT.java ! -name UpgradeIT.java ! -name PortalIT.java ! -name '*SmokeIT.java' \
+    find "$tests" -name '*IT.java' ! -name RecoveryIT.java ! -name UpgradeIT.java ! -name PortalIT.java ! -name ClusterIT.java ! -name '*SmokeIT.java' \
         -exec basename {} .java \; | grep -vxF "$excluded" | sort | paste -sd, -
 }
 
@@ -128,6 +130,25 @@ isolation_missing() {
             "\"$(isolation_runtime)\" (scripts/install-runsc.sh, README.md)"
 }
 
+# Why the cluster of the tests cannot be made here, or nothing.
+cluster_missing() {
+    local reason
+    reason=$(scripts/cluster.sh check 2>&1) || echo "The part \"cluster\" cannot run here: $reason"
+}
+
+# The tests of sandboxes on a cluster, which is made for them and removed after them.
+test_cluster() (
+    local goals=("$@") status=0
+    # kind keeps its nodes in the usual store of Podman, not in the one in memory, and the tests use the same one.
+    unset CONTAINERS_STORAGE_CONF
+    scripts/cluster.sh up || return
+    ./mvnw -B -ntp "${goals[@]}" -Pcluster -pl asf-execution/asf-execution-adapter-kubernetes,asf-e2e-tests -am \
+        -Dtest=none -Dsurefire.failIfNoSpecifiedTests=false \
+        '-Dit.test=KubernetesSandbox*IT,ClusterIT' -Dfailsafe.failIfNoSpecifiedTests=false || status=$?
+    scripts/cluster.sh down || status=$?
+    return "$status"
+)
+
 # Runs one part, or one shard of it given as <number>/<count>, in the current directory.
 build() {
     local part=$1 shard=${2:-} goals=(clean verify) classes options=()
@@ -146,6 +167,13 @@ build() {
     case $part in
         other-e2e) classes=$(other_tests) ;;
         RecoveryIT) options=(-Precovery) ;;
+        cluster)
+            local missing
+            missing=$(cluster_missing)
+            [ -z "$missing" ] || fail "$missing"
+            test_cluster "${goals[@]}"
+            return
+            ;;
         # Only this part isolates: the variable makes every test that starts sandboxes do so.
         isolation)
             local missing
@@ -332,6 +360,10 @@ all() {
         if [ "$part" = isolation ]; then
             missing=$(isolation_missing)
             # Never left out in silence.
+            [ -z "$missing" ] || { echo "Left out: $missing"; continue; }
+        fi
+        if [ "$part" = cluster ]; then
+            missing=$(cluster_missing)
             [ -z "$missing" ] || { echo "Left out: $missing"; continue; }
         fi
         for number in $(seq "$count"); do

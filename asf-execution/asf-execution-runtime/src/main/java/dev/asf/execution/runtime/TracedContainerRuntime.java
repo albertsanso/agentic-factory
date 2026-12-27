@@ -79,6 +79,11 @@ class TracedContainerRuntime implements ContainerRuntime {
         containers.remove(name);
     }
 
+    @Override
+    public boolean answers() {
+        return containers.answers();
+    }
+
     private static long size(String output) {
         return output.getBytes(StandardCharsets.UTF_8).length;
     }

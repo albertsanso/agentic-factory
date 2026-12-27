@@ -4,9 +4,11 @@ import org.springframework.util.unit.DataSize;
 import org.springframework.beans.factory.annotation.Value;
 import dev.asf.platform.web.ChangeSizeLimit;
 import dev.asf.execution.adapter.docker.DockerRuntime;
+import dev.asf.execution.adapter.kubernetes.ClusterSettings;
+import dev.asf.execution.adapter.kubernetes.KubernetesRuntime;
 import dev.asf.execution.adapter.docker.DockerRuntime.Isolation;
 import dev.asf.execution.adapter.docker.DockerRuntime.Limits;
-import dev.asf.execution.adapter.docker.GitSourceControl;
+import dev.asf.execution.adapter.process.GitSourceControl;
 import dev.asf.execution.core.SandboxService;
 import dev.asf.execution.core.application.createsandbox.CreateSandboxCommandHandler;
 import dev.asf.execution.core.application.destroysandbox.DestroySandboxCommandHandler;
@@ -18,7 +20,9 @@ import dev.asf.execution.core.application.readsandboxfile.ReadSandboxFileQueryHa
 import dev.asf.execution.core.application.runprogram.RunProgramCommandHandler;
 import dev.asf.execution.core.domain.model.Repository;
 import dev.asf.execution.core.domain.model.Scanner;
+import dev.asf.execution.core.domain.port.ContainerRuntime;
 import dev.asf.platform.observability.Spans;
+import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
 import org.albertsanso.commons.command.CommandBus;
@@ -64,7 +68,7 @@ public class ExecutionApplication {
     @Bean
     SandboxService sandboxService(
             SandboxProperties properties,
-            DockerRuntime containers,
+            ContainerRuntime containers,
             Spans spans,
             @Value("${asf.max-change-size}") DataSize maxChangeSize) {
         var repositories = new HashMap<String, Repository>();
@@ -83,7 +87,33 @@ public class ExecutionApplication {
     }
 
     @Bean
-    DockerRuntime containers(SandboxProperties properties) {
+    ContainerRuntime containers(SandboxProperties properties) {
+        return properties.platform() == SandboxProperties.Platform.KUBERNETES
+                ? cluster(properties)
+                : containerTool(properties);
+    }
+
+    private static ContainerRuntime cluster(SandboxProperties properties) {
+        var cluster = properties.kubernetes();
+        LoggerFactory.getLogger(ExecutionApplication.class)
+                .info("Sandboxes run on the cluster, in namespace {}. asf.sandbox.processes has no effect there; the "
+                        + "kubelet of each node limits processes (podPidsLimit).", cluster.namespace());
+        return new KubernetesRuntime(new ClusterSettings(
+                cluster.kubectl(),
+                Path.of(cluster.kubeconfig()),
+                cluster.namespace(),
+                cluster.runtimeClass(),
+                cluster.runtimeClassEgress(),
+                cluster.cpuRequest(),
+                cluster.startTimeout(),
+                properties.memory(),
+                properties.cpus(),
+                properties.workspaceSize(),
+                properties.lifetime(),
+                properties.egressProxyImage()));
+    }
+
+    private static ContainerRuntime containerTool(SandboxProperties properties) {
         return new DockerRuntime(
                 properties.containerCli(),
                 new Limits(
@@ -107,7 +137,7 @@ public class ExecutionApplication {
     }
 
     @Bean
-    HealthIndicator containerToolHealthIndicator(DockerRuntime containers) {
+    HealthIndicator containerToolHealthIndicator(ContainerRuntime containers) {
         return () -> containers.answers() ? Health.up().build() : Health.down().build();
     }
 }
