@@ -10,6 +10,9 @@ import java.util.HashSet;
  *
  * <p>{@code java -jar egress-proxy.jar check <proxy host> <port> <witness port> <node host> <node port>} tries the
  * network rules from inside a sandbox, and exits with 1 if they are not in effect.
+ *
+ * <p>{@code java -jar egress-proxy.jar door <application host> <port>} passes requests from the standard input to an
+ * application and its answers to the standard output, until the input ends.
  */
 public final class EgressProxyMain {
 
@@ -18,6 +21,10 @@ public final class EgressProxyMain {
     private EgressProxyMain() {}
 
     public static void main(String[] args) throws Exception {
+        if (args.length == 3 && args[0].equals("door")) {
+            new Door(args[1], Integer.parseInt(args[2])).serve(System.in, System.out);
+            System.exit(0);
+        }
         if (args.length == 6 && args[0].equals("check")) {
             var failure = NetworkCheck.run(
                     new NetworkCheck.Target(args[1], Integer.parseInt(args[2])),

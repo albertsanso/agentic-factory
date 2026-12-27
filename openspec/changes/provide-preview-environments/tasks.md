@@ -9,14 +9,14 @@ Nothing else starts before 1.4. What is built here is thrown away, except what 1
 - [x] 1.3 On the cluster of `scripts/cluster.sh`, do the same with a second container in a pod of the runtime class `asf-sandbox`; verify that the two reach each other on the loopback while the checks for "no network" still pass, and that an `exec` stays open for 30 minutes without traffic
 - [x] 1.4 **(owner)** Write the results into `design.md`, adjust decision 2 and the spec, and verify that the owner agrees to go on
 
-- [ ] 1.5 **(owner)** Decide the open question of `design.md` about Podman's resolver; verify that `design.md` records the decision
+- [x] 1.5 **(owner)** Decide the open question of `design.md` about Podman's resolver; verify that `design.md` records the decision
 
 Group 3 needs pull request 147 in `main`, for the `localhost` of a sandbox.
 
 ## 2. The door
 
-- [ ] 2.1 Add the frames and the command `door` to `asf-execution-egress-proxy`; verify with unit tests against a local server several requests at once, a streamed answer, an application that closes early, a frame that is too large or broken, that a request is never sent twice, that a redirect is passed on and not followed, and that the application sees the given `Host` and HTTP/1.1
-- [ ] 2.2 Update its `AGENTS.md`, with the frames as a contract; verify that `EgressProxyTest`, `NetworkCheckTest` and the package rules still pass
+- [x] 2.1 Add the frames and the command `door` to `asf-execution-egress-proxy`; verify with unit tests against a local server several requests at once, a streamed answer, an application that closes early, a frame that is too large or broken, that a request is never sent twice, that a redirect is passed on and not followed, and that the application sees the given `Host` and HTTP/1.1
+- [x] 2.2 Update its `AGENTS.md`, with the frames as a contract; verify that `EgressProxyTest`, `NetworkCheckTest` and the package rules still pass
 
 ## 3. Applications in execution
 
