@@ -75,6 +75,16 @@ class ReadmeChecksTest {
         assertThat(settings.of("my-service")).isPresent();
     }
 
+    @Test
+    void theExampleOfAWorkflowWithEndToEndTestsIsAccepted() throws IOException {
+        Files.writeString(directory.resolve("simple-2.1.0.yaml"), example("\n## Checks of a change\n", "workflow:"));
+
+        var workflows = WorkflowFiles.read(directory);
+
+        assertThat(workflows).hasSize(1);
+        assertThat(workflows.toString()).contains("end-to-end");
+    }
+
     /** Only an excerpt of the rules, so it lacks mandatory ones; its examples come out as they say. */
     @Test
     void theExampleOfAPolicyIsReadAndPassesItsExamples() throws IOException {

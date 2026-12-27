@@ -35,8 +35,8 @@ Group 3 needs pull request 147 in `main`, for the `localhost` of a sandbox.
 
 - [x] 5.1 Add `END_TO_END` to `QualityCheck` and `EndToEndCheck` with its sandboxes in `CheckSandboxes`; verify with unit tests each row of design decision 4: passed, each step failing only with the change, failing without it too, an empty change, no sandbox, and the limit of the output; and with `VerificationTest` that the output is left out after a found or accepted credential and in a stage without `secrets`, whatever the order of the checks, and that the criterion appears once
 - [x] 5.2 Refuse a workflow that asks for it in a repository without settings, at the start and for a project; verify with the tests of `ProjectChecks` and of the start that the repository is named
-- [ ] 5.3 Hand the end of the output to the Coder as output of a machine; verify in `VerificationIT` that a change that breaks the running application returns to the Coder with that output, that the corrected one goes on, and that an accepted finding cannot replace the criterion
-- [ ] 5.4 Document the check in the README with a workflow version that has it, and update the `AGENTS.md` files of `asf-quality`; verify that `WorkflowFilesTest` accepts the example
+- [x] 5.3 Hand the end of the output to the Coder as output of a machine; verify in `VerificationIT` that a change that breaks the running application returns to the Coder with that output, that the corrected one goes on, and that an accepted finding cannot replace the criterion
+- [x] 5.4 Document the check in the README with a workflow version that has it, and update the `AGENTS.md` files of `asf-quality`; verify that `WorkflowFilesTest` accepts the example
 
 ## 6. What the branch holds
 

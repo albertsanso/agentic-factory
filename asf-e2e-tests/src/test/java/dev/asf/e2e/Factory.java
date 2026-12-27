@@ -74,6 +74,7 @@ final class Factory implements AutoCloseable {
             new PostgreSQLContainer("postgres:17-alpine").withStartupTimeout(Duration.ofMinutes(3));
     private final Map<Instance, Process> processes = new HashMap<>();
     private final Map<Service, Integer> ports = new EnumMap<>(Service.class);
+    private int previewPort;
     private final Map<Service, Map<String, String>> environments = new EnumMap<>(Service.class);
     private final String cli = containerCli();
     private final String modelUrl;
@@ -547,6 +548,8 @@ final class Factory implements AutoCloseable {
                 Map.entry("ASF_DB_USER", postgres.getUsername()),
                 Map.entry("ASF_DB_PASSWORD", postgres.getPassword()),
                 Map.entry("ASF_EXECUTION_URL", url(Service.EXECUTION)),
+                // Of its own, or factories that run side by side would want the same.
+                Map.entry("ASF_PREVIEW_PORT", "" + previewPort),
                 Map.entry("ASF_WORKFLOWS_DIR", workflowsWithoutSpecification().toString()),
                 Map.entry("ASF_WORKFLOW", "simple"),
                 Map.entry("ASF_AGENTS_DIR", ROOT.resolve("config/agents").toString()),
@@ -784,6 +787,9 @@ final class Factory implements AutoCloseable {
                     managementPorts.put(new Instance(service, number), socket.getLocalPort());
                 }
             }
+            var preview = freePort();
+            sockets.add(preview);
+            previewPort = preview.getLocalPort();
             // While the ports are held, or the proxy could get one of them before its process has bound it.
             // Its idle timeout is far shorter than a long answer, so that only heartbeats keep a call open.
             proxy = new IdleProxy(ports.get(Service.LLM_GATEWAY), Duration.ofSeconds(2));

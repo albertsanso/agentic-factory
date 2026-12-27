@@ -456,8 +456,60 @@ Each finding has a severity, `low`, `medium` or `high`. A finding from `fail-on`
 | `tests` | A deleted test, a removed test or assertion, a new marker that disables one, also against what the previous round left; lower coverage, where the repository says how to [measure it](#add-a-repository) | `medium` |
 | `test-only` | A changed file that is not test code. It is a criterion and not a finding, so nobody can accept it | holds the stage |
 | `coverage-gain` | Total line coverage that is not higher with the change than without it. A criterion too, with both values | holds the stage |
+| `end-to-end` | The repository's [end-to-end tests](#end-to-end-tests) failing against the application with the change. A criterion too | holds the stage |
 
 `min-coverage` in `exit` asks for that share of the lines of the changed files that the coverage report names. The control plane does not start if the workflow for intents has it or `coverage-gain` and a repository has no `coverage`.
+
+### End-to-end tests
+
+No shipped workflow has the check `end-to-end`: every repository would need settings, or the factory would not start. To require it, add a version of a workflow with it in the `exit` of the stage after which the change is complete, usually `test`, and set [`preview` and `end-to-end`](#add-a-repository) for every repository whose work follows it:
+
+```yaml
+workflow: simple
+version: 2.1.0
+description:
+  title: Simple with end-to-end tests
+  use: >-
+    As Simple, for applications with end-to-end tests that the factory runs against the running change.
+stages:
+  - id: specify
+    agent: analyst
+    gate:
+      return-to: specify
+      approvers:
+        requester: 0
+  - id: implement
+    agent: coder
+  - id: test
+    agent: tester
+    rework:
+      stage: implement
+      max-rounds: 3
+    exit:
+      checks: [secrets, code, dependencies, tests, end-to-end]
+      fail-on: high
+  - id: review
+    agent: reviewer
+    rework:
+      stage: implement
+      max-rounds: 3
+    exit:
+      fail-on: high
+  - id: security
+    agent: security
+    rework:
+      stage: implement
+      max-rounds: 3
+    exit:
+      fail-on: high
+    gate:
+      return-to: implement
+      approvers:
+        code-owner: 2
+        security: 3
+```
+
+The factory builds and starts the application with the change in a fresh sandbox and runs the tests there against `localhost`. If a step fails, it runs the same steps once without the change: if they fail there too, the work item is blocked, and otherwise the criterion is not met and the work returns to the Coder with which step failed. The end of its output goes along only if the stage also has `secrets` and that scan found nothing, accepted findings included, as the application may print what the scan must not repeat. Tests that fail now and then cost rework rounds; the run without the change catches only those that fail there too. A check can take 25 minutes, and twice that after a failure, and only `ASF_VERIFICATION_PARALLELISM` checks run at a time: raise it, and count the memory of their sandboxes.
 
 [config/quality.yaml](config/quality.yaml) holds the policy (`ASF_QUALITY_FILE` names another file). With an unknown key, an invalid pattern or no file the control plane does not start:
 
