@@ -44,6 +44,16 @@ The system SHALL replace a running preview when a new version of the change wait
 - **WHEN** the change is updated, by the factory or by a commit of a person
 - **THEN** the same address shows the new version, and the status names it
 
+#### Scenario: Approved while it runs
+
+- **WHEN** a change is approved and its pull request opens with exactly that change
+- **THEN** the preview goes on without a restart
+
+#### Scenario: Old version in the browser
+
+- **WHEN** a person who opened an earlier version loads the address again after a new one is shown
+- **THEN** they see the new version, and nothing that the browser stored of the old one
+
 #### Scenario: Agents at work
 
 - **WHEN** feedback sent the work back to the agents
@@ -148,6 +158,11 @@ The system SHALL answer a request to a preview only for a signed-in person who h
 - **WHEN** a person loses access to the project, or their account is removed, while they look at a preview
 - **THEN** their next request is refused
 
+#### Scenario: Signed out
+
+- **WHEN** a person signs out of the portal, or their session ends, while a preview is open
+- **THEN** their next request to the preview is refused
+
 ### Requirement: A preview cannot act for the person who looks at it
 
 The system SHALL serve previews apart from the portal and the API, so that a page of a preview can neither read nor change anything there, and SHALL give each work item an origin of its own. It SHALL NOT pass the sign-in of the person to the application.
@@ -159,12 +174,17 @@ The system SHALL serve previews apart from the portal and the API, so that a pag
 
 #### Scenario: Cookies
 
-- **WHEN** the application reads the request, or sets a cookie for a wider domain than its own address
+- **WHEN** the application reads the request, or its answer sets a cookie for a wider domain than its own address
 - **THEN** it sees no cookie of the factory, and its cookie applies to its own address only
+
+#### Scenario: Cookie set by a script
+
+- **WHEN** a script in a preview sets a cookie for the domain above its address
+- **THEN** the portal and the API do not receive it, and it opens no other preview
 
 #### Scenario: Script loads from elsewhere
 
-- **WHEN** a page of a preview loads something from, or sends something by script to, another address than its own
+- **WHEN** a page of a preview loads something from, or sends a request by script or form to, another address than its own, without leaving the page
 - **THEN** the browser refuses it
 
 #### Scenario: Same name as the portal

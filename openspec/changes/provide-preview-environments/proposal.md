@@ -23,10 +23,10 @@ A change is checked only by tests that run inside its sandbox. Nobody can look a
 
 ## Impact
 
-- **Affected:** `asf-execution` (starting an application, reaching it through a helper beside the sandbox, both adapters, the image `asf/egress-proxy`); new `asf-preview` (state, lifecycle and the pages under the address of a preview); `asf-quality` (the check); `asf-change-delivery` (what the branch of a pull request holds now); `asf-control-plane-runtime`, `portal`, `deploy/`, `config/repositories.yaml`.
+- **Affected:** `asf-execution` (starting an application, reaching it through a helper beside the sandbox, both adapters, the image `asf/egress-proxy`); new `asf-preview` (state, lifecycle and the pages under the address of a preview); `asf-quality` and `asf-platform-kernel` (the check); `asf-project-workflow` (refusing a workflow whose check has no settings); `asf-platform-portal` (previews end with the session); `asf-change-delivery` (what the branch of a pull request holds now); `asf-control-plane-runtime`, `portal`, `deploy/`, `config/repositories.yaml`.
 - **New for operators:** a second port of the control plane, only for previews, and for use beyond one machine a wildcard name with its certificate, on a domain other than that of the portal. Nothing changes for those who configure neither.
 - **Roadmap phase:** 2
-- **Depends on:** `deliver-pull-requests`, `run-sandboxes-on-kubernetes`
+- **Depends on:** `deliver-pull-requests`, `run-sandboxes-on-kubernetes`, `close-sandbox-network-gateway`
 
 ## Out of scope
 

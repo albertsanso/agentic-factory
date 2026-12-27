@@ -42,8 +42,13 @@ The system SHALL return the work like for any other unmet criterion when the app
 
 #### Scenario: Credential in the change
 
-- **WHEN** a scan of the same verification finds a credential in the change
+- **WHEN** a scan of the same verification finds a credential in the change, also one that a person accepted
 - **THEN** the output of the application and the tests is left out, and the result says so
+
+#### Scenario: Not scanned for credentials
+
+- **WHEN** the stage does not require the scan for credentials
+- **THEN** the output is left out as well, and the result says why
 
 #### Scenario: No sandbox
 

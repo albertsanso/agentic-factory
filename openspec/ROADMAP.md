@@ -8,8 +8,8 @@ Phases are those of the [technical overview](../docs/requirements/initial/techni
 
 | Change | Unblocks | Waits for |
 | --- | --- | --- |
-| [close-sandbox-network-gateway](changes/close-sandbox-network-gateway/proposal.md) | 0 | nothing |
-| [provide-preview-environments](changes/provide-preview-environments/proposal.md) | 0 | nothing |
+| [close-sandbox-network-gateway](changes/close-sandbox-network-gateway/proposal.md) | 1 | nothing |
+| [provide-preview-environments](changes/provide-preview-environments/proposal.md) | 0 | `close-sandbox-network-gateway` |
 | [replicate-control-plane](changes/replicate-control-plane/proposal.md) | 0 | nothing |
 | [triage-builds](changes/triage-builds/proposal.md) | 0 | nothing |
 
