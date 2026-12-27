@@ -4,8 +4,12 @@
 # user's systemd that carries the limits of the OCI bundle, and runsc is told to leave cgroups alone. Without the
 # limits nothing is created.
 #
-# Install it next to runsc (/usr/local/bin) and register it as a runtime of Podman; see README.md. It needs jq and a
-# systemd user manager. Docker does not need it. ASF_RUNSC names another runsc, for the test of this script.
+# A container without a network gets a loopback, so that its programs reach each other. Podman leaves its network
+# namespace to the runtime, and gVisor makes one whose loopback is down, which it then leaves out; its --network=none has
+# none either. So the namespace is made here, with nothing in it but a loopback that is up.
+#
+# Install it next to runsc (/usr/local/bin) and register it as a runtime of Podman; see README.md. It needs jq, unshare
+# (util-linux), ip (iproute2) and a systemd user manager. Docker does not need it. ASF_RUNSC names another runsc, for the test of this script.
 set -eu
 
 fail() {
@@ -54,4 +58,21 @@ export XDG_RUNTIME_DIR="/run/user/$_CONTAINERS_ROOTLESS_UID"
 export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
 # The properties are words made of numbers above.
 # shellcheck disable=SC2086
-exec systemd-run --user --scope --quiet --collect $properties -- "$runsc" --ignore-cgroups "$@"
+set -- systemd-run --user --scope --quiet --collect $properties -- "$runsc" --ignore-cgroups "$@"
+
+# A namespace with a path is one that Podman has set up.
+unmade=$(jq '[.linux.namespaces // [] | .[] | select(.type == "network" and (.path // "") == "")] | length' \
+    "$bundle/config.json") || fail "cannot read the namespaces of $bundle/config.json"
+[ "$unmade" != 0 ] || exec "$@"
+command -v unshare > /dev/null || fail "unshare is not installed, so there is no loopback"
+command -v ip > /dev/null || fail "ip (iproute2) is not installed, so there is no loopback"
+# Every program from here on replaces the one before, so the path stays valid until runsc has started the sandbox.
+# shellcheck disable=SC2016
+exec unshare --net sh -c '
+    config=$1/config.json
+    shift
+    ip link set lo up || exit 1
+    jq --arg path "/proc/$$/ns/net" \
+        "(.linux.namespaces[] | select(.type == \"network\")).path = \$path" "$config" > "$config.asf" || exit 1
+    mv "$config.asf" "$config" || exit 1
+    exec "$@"' asf-runsc "$bundle" "$@"

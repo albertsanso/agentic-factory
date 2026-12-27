@@ -1,5 +1,6 @@
 package dev.asf.execution.adapter.kubernetes;
 
+import dev.asf.execution.core.domain.port.ContainerRuntime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -51,8 +52,9 @@ final class SandboxManifests {
         for (var variable : List.of("HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy")) {
             environment.put(variable, url);
         }
-        environment.put("NO_PROXY", "");
-        environment.put("no_proxy", "");
+        // The proxy refuses the sandbox's own servers, as it does every private address.
+        environment.put("NO_PROXY", ContainerRuntime.NOT_PROXIED);
+        environment.put("no_proxy", ContainerRuntime.NOT_PROXIED);
         var spec = sandboxSpec(settings.egressRuntimeClass(), image, environment);
         spec.put("dnsPolicy", "None");
         spec.put("dnsConfig", Map.of("nameservers", List.of("127.0.0.1")));

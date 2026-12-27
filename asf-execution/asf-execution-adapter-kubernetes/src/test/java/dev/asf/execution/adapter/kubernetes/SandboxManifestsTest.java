@@ -79,6 +79,7 @@ class SandboxManifestsTest {
         assertEquals("127.0.0.1", spec.at("/dnsConfig/nameservers/0").asString());
         assertEquals("uid-1", pod.at("/metadata/ownerReferences/0/uid").asString());
         assertTrue(spec.at("/containers/0/env").toString().contains("\"HTTPS_PROXY\",\"value\":\"http://10.0.0.7:3128\""));
+        assertTrue(spec.at("/containers/0/env").toString().contains("\"NO_PROXY\",\"value\":\"localhost,127.0.0.1\""));
         var check = spec.path("initContainers").get(0);
         assertEquals("registry.test/egress-proxy:1", check.path("image").asString());
         assertTrue(check.path("command").toString().endsWith("\"check\",\"10.0.0.7\",\"3128\",\"3129\",\"$(NODE_IP)\",\"10250\"]"));

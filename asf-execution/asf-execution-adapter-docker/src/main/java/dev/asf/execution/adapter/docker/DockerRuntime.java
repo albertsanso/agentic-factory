@@ -154,7 +154,10 @@ public class DockerRuntime implements ContainerRuntime {
         for (var variable : List.of("HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy")) {
             options.addAll(List.of("--env", variable + "=" + url));
         }
-        options.addAll(List.of("--env", "NO_PROXY=", "--env", "no_proxy="));
+        // The proxy refuses the sandbox's own servers, as it does every private address.
+        options.addAll(List.of(
+                "--env", "NO_PROXY=" + ContainerRuntime.NOT_PROXIED,
+                "--env", "no_proxy=" + ContainerRuntime.NOT_PROXIED));
         sandbox(name, image, baseCommit, options);
         proxied.put(name, true);
         cursors.put(name, 0L);

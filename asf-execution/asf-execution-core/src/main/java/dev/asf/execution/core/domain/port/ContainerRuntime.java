@@ -13,6 +13,9 @@ public interface ContainerRuntime {
 
     String WORKSPACE = "/workspace/repo";
 
+    /** {@code NO_PROXY} of a container behind a proxy: what a program in it reaches in the container itself. */
+    String NOT_PROXIED = "localhost,127.0.0.1";
+
     /**
      * Without {@code egress} the container has no network. With it, its only way out is a proxy of its own that
      * lets through the listed hosts, as {@code host} or {@code host:port}.

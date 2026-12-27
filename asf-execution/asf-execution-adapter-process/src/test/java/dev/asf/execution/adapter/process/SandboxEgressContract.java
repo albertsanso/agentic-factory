@@ -113,6 +113,20 @@ public abstract class SandboxEgressContract {
     }
 
     @Test
+    void requestsToItsOwnServerDoNotGoToTheProxy() {
+        var id = create(List.of("registry.test"));
+
+        var result = sh(id, """
+                java -m jdk.httpserver -b 127.0.0.1 -p 8099 -d /workspace/repo > /dev/null 2>&1 &
+                for host in localhost 127.0.0.1; do
+                    curl -sS -m 20 --retry 20 --retry-delay 1 --retry-connrefused "http://$host:8099/kept.txt" || exit 1
+                done""");
+
+        assertEquals("one\none\n", result.stdout(), result.stderr());
+        assertEquals(List.of(), result.egress());
+    }
+
+    @Test
     void anUnlistedHostIsRefusedAndRecorded() {
         var id = create(List.of("registry.test"));
 

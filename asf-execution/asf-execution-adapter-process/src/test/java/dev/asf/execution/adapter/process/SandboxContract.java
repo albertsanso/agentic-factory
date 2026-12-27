@@ -119,6 +119,20 @@ public abstract class SandboxContract {
         assertFalse(sh(id, "cat .git/config").stdout().contains(repository.toString()));
     }
 
+    /** So that tests which start a server work, although there is no way out. */
+    @Test
+    void reachesItsOwnServerOnTheLoopbackAndNothingElse() {
+        var id = create(null);
+
+        var reached = sh(id, """
+                git daemon --listen=127.0.0.1 --port=9418 --export-all --base-path=/workspace > /dev/null 2>&1 &
+                for i in $(seq 20); do git ls-remote git://127.0.0.1/repo HEAD 2>&1 && break; sleep 0.5; done""");
+
+        assertTrue(reached.stdout().contains(head), reached.stdout());
+        assertTrue(sh(id, "git ls-remote git://localhost/repo HEAD 2>&1").stdout().contains(head));
+        assertNoNetwork(sh(id, CONNECTIONS).stdout());
+    }
+
     @Test
     void aScanRunsTheImageOfTheScannersAndIgnoresTheEgressOfTheRepository() throws Exception {
         // The image of the repository does not exist, and its list would need a proxy that is not configured.
