@@ -14,7 +14,7 @@ How the factory is installed on a single host and upgraded there, with sandboxes
 - `compose.tool-servers.yaml`: gives the tool gateway a network with a way out, for external tool servers; operators add it with `ASF_COMPOSE_FILES`
 - `compose.socket.yaml`, `compose.kubernetes.yaml`: one of the two, after `ASF_SANDBOX_PLATFORM` of `deploy/.env`: the container socket for execution, or the kubeconfig and the registry's images. With a cluster no process has a socket
 - `compose.sh`: runs `podman-compose` with `compose.yaml`, `compose.podman.yaml` and one of those two
-- `kubernetes/`: what a cluster needs (`kubectl apply -k`: namespace with the Pod Security Standard `restricted`, runtime classes, fixed policies, the account of execution), `kubeconfig.sh` (its file, with a token of limited life) and `check.sh` (the operator's test of each node, the only one of the limits). `scripts/cluster.sh` applies the manifests to the test cluster
+- `kubernetes/`: what a cluster needs (`kubectl apply -k`: namespace with the Pod Security Standard `restricted`, runtime classes, fixed policies, the account of execution), `kubeconfig.sh` (its file, with a token of limited life) and `check.sh` (the operator's test of each node, the only one of the limits and of the node's IPv6 link-local address). `scripts/cluster.sh` applies the manifests to the test cluster
 - `upgrade.sh`: the one upgrade procedure: stop workers (they drain), wait for no open workflow, stop the control plane and count again (three rounds at most), replace control plane, gateways and execution, start workers. Before the control plane is replaced, a failure leaves the old release running
 
 ## Rules

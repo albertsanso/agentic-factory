@@ -2,16 +2,22 @@ package dev.asf.execution.adapter.docker;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.asf.execution.adapter.docker.DockerRuntime.Limits;
 import dev.asf.execution.adapter.process.SandboxEgressContract;
 import dev.asf.execution.core.domain.model.SandboxKey;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import dev.asf.execution.core.domain.port.ContainerRuntime;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
@@ -77,6 +83,82 @@ class SandboxEgressIT extends SandboxEgressContract {
         create(List.of("registry.test"));
 
         assertFalse(networks().contains(network), networks().toString());
+    }
+
+    /**
+     * The check for "no network" does not find this: an internal network has no route out, but the host can have an
+     * address on it all the same. With rootless Podman "the host" is the network namespace of Podman.
+     */
+    @Test
+    void theHostIsUnreachableByEveryAddressThatItHasOnTheNetworkOfTheSandbox() throws Exception {
+        var id = create(List.of("registry.test"));
+        var listener = listener();
+        try (var lines = new BufferedReader(new InputStreamReader(listener.getInputStream(), StandardCharsets.UTF_8))) {
+            var port = Integer.parseInt(lines.readLine());
+            // The first address of the subnet, where the gateway of a network is.
+            var gateway = host(repository, CLI, "network", "inspect", "--format", subnetFormat(), id.toString())
+                    .strip()
+                    .replaceAll("\\.0/\\d+$", ".1");
+            var addresses = new ArrayList<>(List.of(gateway + ":" + port));
+            var linkLocal = Pattern.compile("fe80::[0-9a-f:]+").matcher(bridgeAddresses(id.toString()));
+            while (linkLocal.find()) {
+                addresses.add("[" + linkLocal.group() + "%25eth0]:" + port);
+            }
+
+            for (var address : addresses) {
+                var result = sh(id, "curl -sS -g -m 5 --noproxy '*' http://" + address + "/");
+                assertNotEquals(0, result.exitCode(), "connected to " + address);
+            }
+        } finally {
+            listener.descendants().forEach(ProcessHandle::destroy);
+            listener.destroy();
+        }
+    }
+
+    /** Listens on all addresses beside the bridges of the container tool, and says its port. */
+    private static Process listener() throws Exception {
+        var source = Files.createTempDirectory("asf-listener-").resolve("Listener.java");
+        Files.writeString(source, """
+                public class Listener {
+                    public static void main(String[] args) throws Exception {
+                        try (var server = new java.net.ServerSocket(0)) {
+                            System.out.println(server.getLocalPort());
+                            while (true) {
+                                try (var client = server.accept()) {
+                                    client.getInputStream().read(new byte[4096]);
+                                    client.getOutputStream().write("HTTP/1.1 200 OK\\r\\nContent-Length: 0\\r\\n\\r\\n".getBytes());
+                                }
+                            }
+                        }
+                    }
+                }
+                """);
+        var java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
+        return new ProcessBuilder(besideTheBridges(java, source.toString()))
+                .redirectError(ProcessBuilder.Redirect.INHERIT)
+                .start();
+    }
+
+    /** With rootless Podman the bridges are in a network namespace of their own. */
+    private static List<String> besideTheBridges(String... command) throws Exception {
+        var all = new ArrayList<String>();
+        if (CLI.equals("podman")
+                && host(repository, CLI, "info", "--format", "{{.Host.Security.Rootless}}").strip().equals("true")) {
+            all.addAll(List.of("podman", "unshare", "--rootless-netns"));
+        }
+        all.addAll(List.of(command));
+        return all;
+    }
+
+    private static String subnetFormat() {
+        return CLI.equals("podman") ? "{{(index .Subnets 0).Subnet}}" : "{{(index .IPAM.Config 0).Subnet}}";
+    }
+
+    private static String bridgeAddresses(String network) throws Exception {
+        var bridge = CLI.equals("podman")
+                ? host(repository, CLI, "network", "inspect", "--format", "{{.NetworkInterface}}", network).strip()
+                : "br-" + host(repository, CLI, "network", "inspect", "--format", "{{.Id}}", network).substring(0, 12);
+        return host(repository, besideTheBridges("ip", "-6", "-o", "addr", "show", "dev", bridge).toArray(String[]::new));
     }
 
     private List<String> networks() throws Exception {

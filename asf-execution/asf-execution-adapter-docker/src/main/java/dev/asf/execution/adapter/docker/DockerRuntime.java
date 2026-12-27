@@ -35,7 +35,8 @@ import org.slf4j.LoggerFactory;
  * <p>For a repository with an allow-list the container is on a network of its own, internal and without a
  * route out, together with a proxy container of its own ({@code <name>-egress}). Only the proxy is also on the
  * shared outbound network. The proxy lets through the listed hosts and writes one line per decision to its log,
- * which {@link #egress} reads.
+ * which {@link #egress} reads. The network has no address of the host and the sandbox no IPv6, as the host would
+ * answer there although there is no route out.
  */
 public class DockerRuntime implements ContainerRuntime {
 
@@ -139,7 +140,10 @@ public class DockerRuntime implements ContainerRuntime {
     private void startWithProxy(String name, String image, String baseCommit, List<String> egress) {
         var network = name;
         var proxy = proxyName(name);
-        must(MARGIN, "network", "create", "--internal", "--label", NETWORK_LABEL + "=true", network);
+        var create = new ArrayList<>(List.of("network", "create", "--internal", "--label", NETWORK_LABEL + "=true"));
+        create.addAll(withoutHostAddress());
+        create.add(network);
+        must(MARGIN, create.toArray(String[]::new));
         ensureOutboundNetwork();
         startProxy(proxy, network, egress);
         var address = must(
@@ -150,7 +154,9 @@ public class DockerRuntime implements ContainerRuntime {
             throw new SandboxFailure(Reason.UNAVAILABLE, "The egress proxy has no address");
         }
         var url = "http://" + address + ":" + PROXY_PORT;
-        var options = new ArrayList<String>(List.of("--network", network, "--dns", "127.0.0.1"));
+        // Without IPv6 the sandbox has no way to the link-local address of the bridge.
+        var options = new ArrayList<String>(List.of(
+                "--network", network, "--dns", "127.0.0.1", "--sysctl", "net.ipv6.conf.all.disable_ipv6=1"));
         for (var variable : List.of("HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy")) {
             options.addAll(List.of("--env", variable + "=" + url));
         }
@@ -158,6 +164,17 @@ public class DockerRuntime implements ContainerRuntime {
         sandbox(name, image, baseCommit, options);
         proxied.put(name, true);
         cursors.put(name, 0L);
+    }
+
+    /**
+     * What makes an internal network one on which the host has no address. Podman puts one there for its resolver,
+     * which the adapter does without, and Docker unless its gateway mode says not to, which it can from 28.0 on. The
+     * Docker client against the API of Podman gets neither: Podman ignores the option, with a warning.
+     */
+    private List<String> withoutHostAddress() {
+        return must(MARGIN, "network", "create", "--help").contains("--disable-dns")
+                ? List.of("--disable-dns")
+                : List.of("--opt", "com.docker.network.bridge.gateway_mode_ipv4=isolated");
     }
 
     private boolean networkIsGone(String name) {
