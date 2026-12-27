@@ -46,7 +46,7 @@ The sandbox and end-to-end tests use `docker` if it is installed, otherwise `pod
 
 Their sandboxes share the host's kernel unless `ASF_SANDBOX_RUNTIME` names a runtime of [gVisor](#isolate-sandboxes), so that they need nothing new. With gVisor installed, `scripts/verify.sh all` also runs the part `isolation`, the tests of the sandbox boundary with isolated sandboxes; without it, it says that it left that part out. CI always runs it.
 
-The part `cluster` runs the sandbox tests on a Kubernetes cluster of its own, which [scripts/cluster.sh](scripts/cluster.sh) makes with `kind` and removes, with `ClusterIT`, which delivers an intent there and stops a node. It needs `kind` 0.33.0, `kubectl`, and Docker or rootless Podman; `all` leaves it out and says why where the cluster cannot be made. With rootless Podman the nodes apply no limits of pods, so the two tests of limits are skipped there; CI runs them with Docker.
+The part `cluster` runs the sandbox tests on a Kubernetes cluster of its own, which [scripts/cluster.sh](scripts/cluster.sh) makes with `kind` and removes, with `ClusterIT`, which delivers an intent there and stops a node. It needs `kind` 0.33.0, `kubectl`, and Docker or rootless Podman, and with Docker a machine without swap (`sudo swapoff -a`); `all` leaves it out and says why where the cluster cannot be made. Where the nodes apply limits, it first checks them with `deploy/kubernetes/check.sh`. With rootless Podman the nodes apply no limits of pods, so that check and the two tests of limits are skipped there; CI runs them with Docker.
 
 | Container tool | Tested where |
 | --- | --- |
@@ -123,6 +123,7 @@ Sandboxes can run as pods on a Kubernetes cluster, spread over several nodes, in
 
 - On each node that is to run sandboxes: `runsc` and `containerd-shim-runsc-v1` of the release that [scripts/install-runsc.sh](scripts/install-runsc.sh) pins, in `/usr/local/bin`, and two handlers of containerd. `asf-sandbox` runs gVisor with `network = "none"` in its `runsc` configuration (`ConfigPath`), `asf-sandbox-egress` with its usual network. [scripts/cluster.sh](scripts/cluster.sh) shows both.
 - The label `asf.dev/sandbox=true` on those nodes, `podPidsLimit` in the configuration of their kubelet, and `runsc` not set to ignore cgroups.
+- No swap on those nodes. A sandbox can otherwise use more memory than the limit of its pod: the excess is swapped out. Kubernetes refuses to start on a node with swap unless its kubelet has `failSwapOn: false`.
 - A network plugin that enforces network policies and keeps a pod from its own node. Calico and the plugin of `kind` do. Only sandboxes of repositories with an `egress` list need this.
 - The namespace, runtime classes, policies and account of the factory: `kubectl apply -k deploy/kubernetes`. One namespace belongs to one factory.
 - A registry that the nodes can pull from, with `asf/scanner` and `asf/egress-proxy` (`deploy/build.sh --push <registry>`, with a tag of its own for each build: a node keeps the image of a tag that it already has), and the images of your repositories. Credentials for pulling belong to the `default` service account of the namespace; execution never has them.

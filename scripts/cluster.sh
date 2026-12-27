@@ -7,10 +7,12 @@
 #   scripts/cluster.sh dir     prints that directory
 #   scripts/cluster.sh check   says what is missing to make the cluster here, if anything
 #   scripts/cluster.sh load <image>   copies an image of the container tool to the nodes
+#   scripts/cluster.sh nodes   runs deploy/kubernetes/check.sh on it, where its nodes apply limits
 #
 # It needs kind (the version below), kubectl, and Docker or rootless Podman (ASF_CONTAINER_CLI). With rootless Podman
 # the nodes cannot set the limits of pods, so sandboxes there have none ("limits" in that directory says so), and the
 # user needs the controllers cpu, cpuset, io, memory and pids delegated, and more inotify instances; see below.
+# Otherwise the machine must have no swap, which would let a sandbox use more memory than its limit.
 set -euo pipefail
 
 name=asf-test
@@ -71,6 +73,10 @@ then: systemctl --user daemon-reexec"
         done
         [ "$(sysctl -n fs.inotify.max_user_instances)" -ge 512 ] || fail "too few inotify instances for three nodes. As root:
   sysctl -w fs.inotify.max_user_instances=512 fs.inotify.max_user_watches=524288"
+    else
+        # Below the line of headings, /proc/swaps has one line for each swap in use.
+        [ "$(wc -l < /proc/swaps)" -le 1 ] || fail "swap is on, so the limits of memory would not hold. As root:
+  swapoff -a"
     fi
 }
 
@@ -170,6 +176,15 @@ up() {
 case ${1:-} in
     up) up ;;
     down) require; down ;;
+    nodes)
+        require
+        [ -d "$dir" ] || fail "there is no test cluster; run $0 up"
+        if [ "$(cat "$dir/limits")" = full ]; then
+            KUBECONFIG=$dir/admin.kubeconfig "$root/deploy/kubernetes/check.sh" "$proxy_image" "$sandbox_image"
+        else
+            echo "The nodes apply no limits of pods, so deploy/kubernetes/check.sh is not run."
+        fi
+        ;;
     dir) echo "$dir" ;;
     check) require ;;
     load)
@@ -178,5 +193,5 @@ case ${1:-} in
         [ -d "$dir" ] || fail "there is no test cluster; run $0 up"
         load "$2"
         ;;
-    *) fail "usage: $0 up|down|dir|check|load <image>" ;;
+    *) fail "usage: $0 up|down|dir|check|nodes|load <image>" ;;
 esac

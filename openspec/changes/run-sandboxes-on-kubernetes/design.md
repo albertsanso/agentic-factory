@@ -189,7 +189,7 @@ Memory, processors, workspace size, lifetime and images stay the settings of bot
 - `kubeconfig.sh` writes the file for execution with a token of limited life, and says when it ends.
 - `check.sh`, run by the operator with their own rights, tests each labelled node: both runtime classes, both checks of decision 4 and 5, that too much memory ends the sandbox, and that a fork without end stops at `podPidsLimit`. A node on which `runsc` ignores cgroups passes the checks of each sandbox and applies no limit, so only this finds it. Execution cannot see these limits, and giving it the right to read the configuration of a kubelet would be far too much.
 
-Nodes need the pinned `runsc`, its containerd shim and the two handlers, which the README describes.
+Nodes need the pinned `runsc`, its containerd shim and the two handlers, which the README describes. They must have no swap: in the first run in CI, on a runner with 3 GB of zram swap and a kubelet that tolerated it, a sandbox held 600 MB under a limit of 256 MiB. With swap off the limit held.
 
 ### 10. Images come from a registry of the operator
 
@@ -201,7 +201,7 @@ In Compose, the mount of the container socket moves to a file of its own. `compo
 
 The tests of `SandboxIT` and `SandboxEgressIT` move to abstract classes in the test jar of `asf-execution-adapter-process`; each adapter extends them and says how it makes a runtime. What only one platform has, such as a missing runtime of Podman, stays with its adapter. The test for interfaces becomes one for connections, for both.
 
-`scripts/cluster.sh` makes a `kind` cluster with two worker nodes, `runsc`, the two handlers, a low `podPidsLimit` and the manifests of the deployment. A part `cluster` of `scripts/verify.sh` runs the contract there and `ClusterIT`, which delivers an intent and stops a node during a run. Like `isolation`, `all` leaves it out with a message where it cannot run.
+`scripts/cluster.sh` makes a `kind` cluster with two worker nodes, `runsc`, the two handlers, a low `podPidsLimit` and the manifests of the deployment. A part `cluster` of `scripts/verify.sh` runs `check.sh` where the nodes apply limits, then the contract there and `ClusterIT`, which delivers an intent and stops a node during a run. Like `isolation`, `all` leaves it out with a message where it cannot run.
 
 `kind` enforces policies, so "accepted without effect" is tested by removing the policies of the namespace and of the sandbox after they were accepted, which looks the same from inside. The real case was tried once (see Context).
 
@@ -209,7 +209,8 @@ With Docker the nodes are not rootless. With rootless Podman `cluster.sh` must s
 
 ## Risks / Trade-offs
 
-- [The limits of a sandbox on a cluster are not yet verified] → The development machine cannot (see Context). CI must, and until then neither task 1.3 nor the limits of the spec are done.
+- [The limits of a sandbox on a cluster cannot be verified on the development machine] (see Context) → CI verifies them, on nodes without swap.
+- [A node with swap lets a sandbox use more memory than its limit] → The README requires nodes without swap, the default of the kubelet. `check.sh` finds a node where swap takes enough to show.
 - [Clusters with fixed nodes are excluded] → Accepted by the owner (decision 3); the checks refuse them with a clear message.
 - [`kind` with rootless Podman applies no limits of pods] → Accepted for the development machine; CI has Docker. `check.sh` catches the same setting on a real node.
 - [A node without `podPidsLimit` lets a fork bomb take processes from its neighbours] → `check.sh` finds it, but only on nodes that existed then. The memory limit bounds the damage. A limit in the pod replaces this once it is stable.

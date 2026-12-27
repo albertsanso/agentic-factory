@@ -6,7 +6,7 @@ Nothing else starts before 1.6. Tasks marked **(owner)** need the project owner.
 
 - [x] 1.1 **(owner)** Install a pinned `kind`, and choose Docker or rootless Podman for it; verify that a cluster with two workers starts, with `runsc`, `containerd-shim-runsc-v1` and the handlers `asf-sandbox` (`network = "none"`) and `asf-sandbox-egress` on them, and that a pod of each class has a kernel other than that of its node
 - [x] 1.2 Start a pod with the fields of design decision 2, and verify what the core relies on through `kubectl exec`: an upload of 200 MB by `tar` and a patch of 20 MB with equal checksums, exit codes, `timeout -k`, a background process that keeps the output open, the end marker, UID 1000, no capabilities, a read-only root, the size of `/workspace`; record the times
-- [ ] 1.3 Verify the end after the lifetime, `activeDeadlineSeconds`, that orphans are reaped (`shareProcessNamespace`, else a waiting shell), and that too much memory and a fork without end harm only their pod, with `podPidsLimit` set
+- [x] 1.3 Verify the end after the lifetime, `activeDeadlineSeconds`, that orphans are reaped (`shareProcessNamespace`, else a waiting shell), and that too much memory and a fork without end harm only their pod, with `podPidsLimit` set
 - [x] 1.4 Verify the checks of the network: no route in `asf-sandbox`, also to the node; in `asf-sandbox-egress` ports 3128, 3129 and that of the kubelet, with policies in effect, with policies deleted, and on a cluster whose plugin ignores them; record whether `kind` and Calico block a pod from its own node
 - [x] 1.5 Break things: stop a node and record when its pods are marked for deletion; cut the connection during a command and during its output; create a pod with an unknown handler, with a missing image and with no room, and record where the reason appears
 - [x] 1.6 Write what was found into `design.md` and adjust the decisions and the spec; verify that the **(owner)** agrees to go on
@@ -49,7 +49,7 @@ Nothing else starts before 1.6. Tasks marked **(owner)** need the project owner.
 
 - [x] 7.1 Let `Factory` start execution with the cluster and list its sandboxes; add `ClusterIT`, left out of a plain build like `UpgradeIT`, which delivers an intent on the cluster; verify that it passes and that no container of the local tool was made for a sandbox
 - [x] 7.2 Add cases to `ClusterIT`: more sandboxes than one node holds use both nodes; a stopped node costs its run one attempt, which goes on on the other node, while a sandbox there is not disturbed
-- [ ] 7.3 Add the part `cluster` to `scripts/verify.sh`, left out of `all` with a message where it cannot run, and as a job of `build.yml`; verify the job passes within its time limit and that `verify.sh --list` names it
+- [x] 7.3 Add the part `cluster` to `scripts/verify.sh`, left out of `all` with a message where it cannot run, and as a job of `build.yml`; verify the job passes within its time limit and that `verify.sh --list` names it
 - [x] 7.4 Update the root `AGENTS.md` and `asf-e2e-tests/AGENTS.md` with the part and its needs; verify the commands run as written
 
 ## 8. Deployment
