@@ -6,6 +6,7 @@ import { queries } from '../api/queries';
 import type { Evidence, Gate, WorkItem } from '../api/types';
 import { Card, Loaded } from '../components/Card';
 import { Findings } from '../components/findings';
+import { PreviewPanel } from '../components/Preview';
 import { Problem } from '../components/Problem';
 import { Chip, Missing, Status, Tier } from '../components/Status';
 import { firstLine, reveal } from '../components/text';
@@ -140,6 +141,7 @@ function ChangeApproval({ gate, workItem }: { gate: Gate; workItem: WorkItem | u
           {files !== null && <Changes files={files} />}
         </div>
       </Card>
+      <PreviewPanel workItemId={gate.workItemId} />
       <Card title="Open findings">
         <Loaded query={verifications}>
           {(checked) => (

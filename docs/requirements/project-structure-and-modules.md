@@ -204,6 +204,12 @@ asf/
     asf-quality-persistence/                    # [2]
     asf-quality-rest-api/                       # [2]
 
+  asf-preview/
+    asf-preview-api/                            # [2]
+    asf-preview-core/                           # [2]
+    asf-preview-persistence/                    # [2]
+    asf-preview-rest-api/                       # [2]
+    asf-preview-adapter-web/                    # [2] the pages of previews, on a port of their own
   asf-orchestrator/
     asf-orchestrator-core/                      # interprets compiled definitions; no engine code
     asf-orchestrator-dbos/                      # workflows, steps, starting workflows from events
@@ -228,7 +234,7 @@ asf/
     asf-tool-gateway-runtime/                   # process
   asf-execution/
     asf-execution-api/
-    asf-execution-core/                         # packages: sandbox, runner, preview
+    asf-execution-core/                         # sandboxes and applications in them; build runners are planned
     asf-execution-rest-api/
     asf-execution-client/
     asf-execution-adapter-process/              # what both adapters share
@@ -587,7 +593,7 @@ Every component of the overview has a home:
 | Context and memory service | `asf-knowledge-core` (`context`, `memory`) |
 | Sandbox manager | `asf-execution-core` (`sandbox`) |
 | Build and test runners | `asf-execution-core` (`runner`) |
-| Preview environments | `asf-execution-core` (`preview`), `asf-execution-adapter-kubernetes` |
+| Preview environments | `asf-preview`; `asf-execution` runs the application and the door to it |
 | Code index | `asf-knowledge-core` (`codeindex`), `asf-knowledge-adapter-scip` |
 | Knowledge base | `asf-knowledge-core` (`kb`) |
 | Artifact store | `asf-knowledge-core` (`artifact`), `asf-knowledge-adapter-s3` |
@@ -623,7 +629,7 @@ Some dependencies listed under [Dependencies between projects](#dependencies-bet
 
 ### First slice
 
-The first slice of phase 1 is implemented: 72 modules, packaged as five processes. An intent names a repository. An Analyst agent asks what is unclear and writes a specification with acceptance criteria, which the requester approves before any code is written. The work then goes through a Coder and a Tester agent, who follow the criteria to the tests, scans and checks that the factory runs itself, a Reviewer and a Security agent that cannot change the code, and through the approval of a person where the change is risky, to done. The agents read and change the code and run commands in a sandbox, and the result is a Git patch. For a repository on GitHub the approved change is also pushed to a branch and opened as a pull request, which the factory then follows until people merge or close it: failed checks, requested changes and conflicts go back to the agents. On request it also reviews a pull request that a person wrote: two agents that cannot change it report findings, which the factory posts as one comment review, with the risk tier and suggested tests. On request it also raises the test coverage of a path: one agent writes tests and a second judges them, the factory checks itself that only test code changed and that the line coverage of the repository rose, and defects that the tests show are reported and not repaired. They reach Claude only through the LLM gateway, and the sandbox only through the tool gateway.
+The first slice of phase 1 is implemented: 77 modules, packaged as five processes. An intent names a repository. An Analyst agent asks what is unclear and writes a specification with acceptance criteria, which the requester approves before any code is written. The work then goes through a Coder and a Tester agent, who follow the criteria to the tests, scans and checks that the factory runs itself, a Reviewer and a Security agent that cannot change the code, and through the approval of a person where the change is risky, to done. The agents read and change the code and run commands in a sandbox, and the result is a Git patch. For a repository on GitHub the approved change is also pushed to a branch and opened as a pull request, which the factory then follows until people merge or close it: failed checks, requested changes and conflicts go back to the agents. On request it also reviews a pull request that a person wrote: two agents that cannot change it report findings, which the factory posts as one comment review, with the risk tier and suggested tests. On request it also raises the test coverage of a path: one agent writes tests and a second judges them, the factory checks itself that only test code changed and that the line coverage of the repository rose, and defects that the tests show are reported and not repaired. For a repository that says how its application starts, people can start a preview of a change that waits for approval or whose pull request is open and open it in the browser, and a workflow can require that the repository's end-to-end tests pass against the running change. They reach Claude only through the LLM gateway, and the sandbox only through the tool gateway.
 
 | Project | Modules present |
 | --- | --- |
@@ -635,6 +641,7 @@ The first slice of phase 1 is implemented: 72 modules, packaged as five processe
 | `asf-governance` | api, core, adapter-api, persistence, rest-api, client; budgets, risk tiers, gates about changes and about specifications |
 | `asf-quality` | api, core, adapter-api, persistence, rest-api, scanner; findings, exit criteria and accepted findings, and the suites, trials, grading and comparison of agent evaluations, inside the control plane, and the program of the scanner image |
 | `asf-change-delivery` | api, core, adapter-api, persistence, rest-api, adapter-github; a pull request for an approved change |
+| `asf-preview` | api, core, persistence, rest-api, adapter-web; previews of changes, inside the control plane |
 | `asf-orchestrator` | core, dbos |
 | `asf-llm-gateway` | api, core, rest-api, client, adapter-anthropic, runtime |
 | `asf-tool-gateway` | api, core, mcp-server, adapter-sandbox, adapter-mcp, runtime |
@@ -651,6 +658,7 @@ What is still simplified, to be replaced as phase 1 continues:
 - **External tools only read.** Tools of configured MCP servers (`config/tool-servers.yaml`, Streamable HTTP) are offered through the tool gateway, under the rules of every tool. A person with the approver role `security` approves each one as it was seen; a changed one is withheld, and agent execution keeps the registry. There are no tools that write, which would have to wait for a gate and not be repeated with an attempt, no servers started as a process, no OAuth, no resources or prompts, and no screen for approvals. What the server does cannot be checked, and code can leave the factory in the arguments of a call.
 - **Sandboxes are containers on one host or pods on a cluster.** Each has a kernel of its own from gVisor, checked before anything enters it, besides no network, no privileges, a read-only system and fixed limits; on a development machine a setting can turn the isolation off for containers. On a Kubernetes cluster, whose nodes the operator configures, sandboxes spread over several nodes. There is no queue for capacity, the processes themselves stay on one host, and virtual machines (Kata) are accepted but not tested.
 - **Sandboxes have no network, unless their repository lists hosts.** A repository may name hosts in `egress` (`config/repositories.yaml`). Its sandboxes then run on an internal network whose only other member is a proxy of their own (`asf-execution-egress-proxy`): `CONNECT` to the listed hosts only, never to a private address, TLS not opened, every request recorded in the control plane (`agent_execution.egress_request`). Without a list the image of a repository must already hold its dependencies. The proxy cannot tell downloads from uploads to an allowed host; a read-only mirror of registries is a later step.
+- **Previews are one application, for a few people.** It is started by one command, without companion services or data that survives a new version, serves only requests and answers (no WebSockets), and loads nothing from elsewhere. People with an account start it; nothing starts by itself, and screenshots are not compared.
 - **Run traces are computed, not stored.** `GET /runs/{id}/trace` merges what the contexts record anyway (context packs, model and tool calls, refused requests, artifacts) into steps; there is no table of steps, and how long the model took to answer is not among them. Content of a step is a read of the transcript. A replay is a run without a work item that starts from the changes and reports of the repeated one; it proves nothing about it, as the model answers anew. Only operators and auditors see any of it.
 - **The artifact store is small.** Stages pass a report and a change set, stored as versioned, immutable artifacts in PostgreSQL, each validated against the schema of its type (`config/artifact-types`); a stage that runs again adds a version. Transcripts are not artifacts: they are stored with the model calls (`agent_execution.model_call_content`), readable by operators and auditors only, and deleted 90 days after the work item ends. A specification, a plan and the change of a single task are artifacts too. There is no object storage and no process of its own for knowledge. A change set is the raw patch (`change-set@2.0.0`), byte for byte whatever the encoding of its files, up to a configured size, 20 MB by default. The run still keeps its output; its old patch columns are no longer written.
 - **Context packs are small, and not part of knowledge.** An agent version may set a size (`context.tokens`), and the tool gateway then builds a pack for each run from the commit in its sandbox: standards files, a map of the repository and the titles of decision records, ranked by fixed rules. Agent execution records its parts without their content. There is no search, no code index, no knowledge base and no memory of earlier work.

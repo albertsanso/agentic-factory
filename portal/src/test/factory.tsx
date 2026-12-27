@@ -23,6 +23,20 @@ export const WORK_ITEM = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
 export const GATE = '0d0f8d2e-6f4a-3b1a-9a57-2f7f0b9d1c11';
 export const DIGEST = '9f2c4a0d6a1f3e7b8c5d2e1f0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b';
 
+/** Nothing runs, and nothing can be started. */
+export const NO_PREVIEW = {
+  startable: false,
+  state: null,
+  startedBy: null,
+  startedAt: null,
+  endsAt: null,
+  version: null,
+  next: null,
+  reason: null,
+  output: null,
+  address: null,
+};
+
 /** The statuses of open work, as a filter. */
 export const OPEN = OPEN_STATUSES.map((status) => `status=${status}`).join('&');
 
@@ -94,6 +108,7 @@ export class FakeFactory {
     this.on(`GET ${path}/specifications`, () => answer([]));
     this.on(`GET ${path}/gates`, () => answer([example('gate.changes-requested')]));
     this.on(`GET ${path}/pull-request`, () => refusal(404, 'Delivery was not requested for this work item'));
+    this.on(`GET ${path}/preview`, () => answer(NO_PREVIEW));
     return this;
   }
 

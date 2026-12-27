@@ -1253,9 +1253,7 @@ class FirstSliceTest {
                     assertThat(replies.getFirst().body()).as(operation).doesNotContain("Work of a project");
                 }
                 // Members and those who work for the whole factory see it.
-                // Each of these answers 404 until there is one.
-                if (method.equals(HttpMethod.GET) && !path.endsWith("/pull-request") && !path.endsWith("/review")
-                        && !path.endsWith("/preview")) {
+                if (method.equals(HttpMethod.GET) && !path.endsWith("/pull-request") && !path.endsWith("/review")) {
                     for (var token : List.of(requesterToken, opsToken, auditorToken)) {
                         assertThat(reply(asUser(token).get().uri(path.replace("{id}", real))).status())
                                 .as(operation)

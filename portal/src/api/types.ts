@@ -669,6 +669,25 @@ export interface PullRequest {
   feedback: { kinds: string[]; at: string; summary: string; countsAsRound: boolean }[];
 }
 
+export interface Preview {
+  /** Whether one can be asked for now. All else is null without a preview. */
+  startable: boolean;
+  state: string | null;
+  startedBy: string | null;
+  startedAt: string | null;
+  endsAt: string | null;
+  version: string | null;
+  next: string | null;
+  reason: string | null;
+  /** What the application printed when it did not start: not to be trusted. */
+  output: string | null;
+  address: string | null;
+}
+
+export interface PreviewVisit {
+  url: string;
+}
+
 export interface Review {
   status: string;
   repository: string;

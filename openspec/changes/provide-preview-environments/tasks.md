@@ -62,21 +62,21 @@ Group 3 needs pull request 147 in `main`, for the `localhost` of a sandbox.
 
 ## 9. The portal
 
-- [ ] 9.1 Add the panel to the pages of a work item and of an approval, with its types and examples; verify with the portal's tests each state, that the output of a failed start is shown as untrusted text, axe, and `PortalExamplesTest`
-- [ ] 9.2 Add a preview to `PortalIT`; verify in the browser that it opens from the approval, that a script of it can neither call the API as the person, nor load from elsewhere, nor set a cookie that the portal gets, nor register a service worker, that a new version is shown after a reload, that signing out ends it, and that the address says so after it ended
-- [ ] 9.3 Update `portal/AGENTS.md`; verify that `scripts/verify.sh portal` passes
+- [x] 9.1 Add the panel to the pages of a work item and of an approval, with its types and examples; verify with the portal's tests each state, that the output of a failed start is shown as untrusted text, axe, and `PortalExamplesTest`
+- [x] 9.2 Add a preview to `PortalIT`; verify in the browser that it opens from the approval, that a script of it can neither call the API as the person, nor load from elsewhere, nor set a cookie that the portal gets, nor register a service worker, that a new version is shown after a reload, that signing out ends it, and that the address says so after it ended
+- [x] 9.3 Update `portal/AGENTS.md`; verify that `scripts/verify.sh portal` passes
 
 ## 10. Deployment
 
 - [ ] 10.1 Publish the port in `compose.yaml` on `127.0.0.1`, pass the new settings, and describe in the README a domain of its own with wildcard name and certificate, memory for previews, and the limits for applications (CDN, WebSockets, no services); verify that `UpgradeIT` passes from the last release without a change to `deploy/.env`
-- [ ] 10.2 Update `deploy/AGENTS.md`; verify that it names the second port as the only other one that is published
+- [x] 10.2 Update `deploy/AGENTS.md`; verify that it names the second port as the only other one that is published
 
 ## 11. Whole change
 
 - [ ] 11.1 Add `PreviewIT`: started at the gate, approved, delivered at the same address, updated by a commit of a person, kept while agents revise, removed after the merge; verify that no sandbox of it remains
 - [ ] 11.2 Add one preview and one end-to-end check to `ClusterIT`; verify that `scripts/verify.sh cluster` passes
 - [ ] 11.3 Extend `ContainmentIT` with an application that tries to reach the factory, the host, another sandbox and a private address; verify that it reaches none
-- [ ] 11.4 Update "First slice", the modules and the mapping in `docs/requirements/project-structure-and-modules.md`; verify that previews are no longer listed as missing (`grep -rn -i "preview" docs asf-execution`)
+- [x] 11.4 Update "First slice", the modules and the mapping in `docs/requirements/project-structure-and-modules.md`; verify that previews are no longer listed as missing (`grep -rn -i "preview" docs asf-execution`)
 - [ ] 11.5 Run `scripts/verify.sh all isolation cluster UpgradeIT`; verify all pass
 
 ## Workflow follow-up

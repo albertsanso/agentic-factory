@@ -61,6 +61,8 @@ class PortalExamplesTest {
             Map.entry("reports", ReportResponse.class),
             Map.entry("verifications", VerificationResponse.class),
             Map.entry("pull-request", PullRequestResponse.class),
+            Map.entry("preview", dev.asf.preview.rest.PreviewController.PreviewResponse.class),
+            Map.entry("preview-visit", dev.asf.preview.rest.PreviewController.VisitResponse.class),
             Map.entry("review", ReviewResponse.class),
             Map.entry("projects", ProjectsResponse.class),
             Map.entry("project", ProjectResponse.class),

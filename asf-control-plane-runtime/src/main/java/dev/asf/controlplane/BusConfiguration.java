@@ -692,6 +692,8 @@ class BusConfiguration {
 
     @Bean
     QueryBus queryBus(
+            PreviewRules previewRules,
+            @Lazy GateRecords gateRecords,
             PreviewRepository previews,
             PreviewAddressSettings previewAddresses,
             Workspace workspace,
@@ -915,6 +917,6 @@ class BusConfiguration {
                 new FindBranchHeadQueryHandler(changeSets),
                 new FindBranchChangeQueryHandler(changeSets, deliveryTargets, sourceHost, workspace),
                 new FindFollowedQueryHandler(changeSets),
-                new FindPreviewQueryHandler(previews, previewAddresses)));
+                new FindPreviewQueryHandler(previews, previewAddresses, previewRules, workItemApi, gateRecords)));
     }
 }

@@ -188,10 +188,10 @@ class VerificationIT {
         }
     }
 
-    private static final String DOOR_IMAGE = "localhost/asf-test/egress-proxy:e2e";
+    static final String DOOR_IMAGE = "localhost/asf-test/egress-proxy:e2e";
 
     /** From the jar of this build, on the image of the sandboxes, which has a Java runtime and is there already. */
-    private static void buildDoorImage(String cli) throws Exception {
+    static void buildDoorImage(String cli) throws Exception {
         Path jar;
         try (var files = Files.list(Path.of("../asf-execution/asf-execution-egress-proxy/target"))) {
             jar = files.filter(f -> f.getFileName().toString().matches("asf-execution-egress-proxy-.*\\.jar"))
@@ -212,7 +212,7 @@ class VerificationIT {
     }
 
     /** A server that greets with what {@code greet.sh} says, and a test that calls it. */
-    private static void application(Path repository) throws Exception {
+    static void application(Path repository) throws Exception {
         Files.writeString(repository.resolve("greet.sh"), "echo hello\n");
         Files.writeString(repository.resolve("e2e.sh"), """
                 said=$(curl -sS -m 20 http://localhost:8080/greet)

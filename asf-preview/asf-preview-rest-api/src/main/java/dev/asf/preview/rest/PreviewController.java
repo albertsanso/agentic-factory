@@ -69,10 +69,11 @@ public class PreviewController {
     public PreviewResponse get(@PathVariable UUID id) {
         DomainQueryResponse<PreviewDetails> response = queries.push(new FindPreviewQuery(new WorkItemId(id)));
         if (!response.isSuccess()) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No preview of this work item was started");
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "There is no such work item");
         }
         var details = response.getResponse();
         return new PreviewResponse(
+                details.startable(),
                 details.state(),
                 details.startedBy(),
                 details.startedAt(),
@@ -85,11 +86,13 @@ public class PreviewController {
     }
 
     /**
+     * {@code startable} says whether a preview can be asked for now; all else is null without one.
      * {@code state} is {@code STARTING}, {@code RUNNING}, {@code FAILED}, {@code ENDING} or {@code ENDED}.
      * {@code version} is what answers, or is starting; {@code next} a newer one that starts meanwhile. {@code output}
      * is what the application printed when it did not start: data of generated code, not to be trusted.
      */
     public record PreviewResponse(
+            boolean startable,
             String state,
             String startedBy,
             Instant startedAt,

@@ -2362,6 +2362,12 @@ Then open [localhost:8080/portal/](http://localhost:8080/portal/) and sign in wi
 
 The API is on `http://127.0.0.1:8080`; use it as in [Run](#run). `ASF_API_PORT` in `deploy/.env` changes the port. All processes restart after a crash, and the control plane recovers its workflows as it keeps its executor ID (`ASF_EXECUTOR_ID`, `asf-1`).
 
+**Previews** are served on a second port, `http://*.preview.localhost:8085` on this machine (`ASF_PREVIEW_PORT` in `deploy/.env` changes it). To offer them to others:
+
+- Give them a **domain of their own**, such as `*.preview.example.net` beside a portal on `factory.example.com`, never a name below the portal's domain, with a **wildcard DNS name and certificate**. Put a proxy that ends TLS in front of port 8085, which keeps the `Host` header, and set `ASF_PREVIEW_URL=https://*.preview.example.net` in `deploy/.env` (`ASF_PREVIEW_BIND` if the proxy is on another machine).
+- Count their **memory**: each preview is a sandbox with `ASF_SANDBOX_MEMORY` and a door of 96 MB, and two of each while a new version replaces the old one. `ASF_PREVIEW_MAX` limits them.
+- Tell people what an **application can do** there: it loads nothing from elsewhere, so fonts or scripts from a CDN are missing; WebSockets and service workers are refused; and it has no companion services, so a database must be embedded or in the image.
+
 A repository that `config/repositories.yaml` gives as a local path must be visible to the execution process. Set `ASF_LOCAL_REPOSITORIES` in `deploy/.env` to the directory that holds it; it is mounted read-only at the same path. `config/` is mounted from the checkout and read at the start of each process, so restart the control plane after you change agents, workflows or policies.
 
 ### Scaling

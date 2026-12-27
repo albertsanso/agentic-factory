@@ -5,7 +5,7 @@ import java.time.ZonedDateTime;
 import java.util.UUID;
 import org.albertsanso.commons.query.DomainQuery;
 
-/** The latest preview of a work item; answers with {@code PreviewDetails}, or without success if there never was one. */
+/** The preview of a work item; answers with {@code PreviewDetails}, or without success if there is no such work item. */
 public class FindPreviewQuery extends DomainQuery {
 
     private final WorkItemId workItemId;
