@@ -6,8 +6,10 @@ All sandboxes run on the machine of the execution process. Its memory limits how
 
 ## What Changes
 
-- Run sandboxes as pods on a Kubernetes cluster, spread over several nodes, as an alternative to the local container tool.
-- Require a runtime class with a kernel of its own there (gVisor or Kata).
+- Run sandboxes as pods on a Kubernetes cluster, spread over several nodes, as an alternative to the local container tool. A setting of the execution process chooses one of them.
+- Require runtime classes there that give a sandbox a kernel of its own and, unless its repository lists hosts, no network at all. Each sandbox is checked for both before the repository enters it.
+- Notice when the output of a command in a pod is incomplete, instead of taking it for the result.
+- Ship what the cluster needs: a namespace with its rules, an account with few rights, and a check of the nodes.
 
 ## Capabilities
 
@@ -17,20 +19,17 @@ All sandboxes run on the machine of the execution process. Its memory limits how
 
 ### Modified Capabilities
 
-None.
+None. What `sandbox-isolation`, `sandbox-egress`, `sandbox-lifecycle` and `sandbox-commands` require holds on both platforms; on a cluster "the host" is the node that runs the sandbox.
 
 ## Impact
 
-- **Affected:** New `asf-execution-adapter-kubernetes`, a second implementation of `ContainerRuntime`; `asf-execution-runtime`, which chooses one.
+- **Affected:** New `asf-execution-adapter-kubernetes`, a second implementation of `ContainerRuntime`; new `asf-execution-adapter-process`, with what both adapters share; `asf-execution-egress-proxy`, which also checks the network of a pod; `asf-execution-runtime`, which chooses a platform; `deploy/`, `scripts/verify.sh` and CI.
+- **New dependencies:** `kubectl` in the image of the execution process; a registry that the nodes can pull from, only for those who use a cluster; `kind` for the tests.
 - **Roadmap phase:** 2
 - **Depends on:** `isolate-sandboxes-with-microvms`
 
-## Notes for the design
+## Out of scope
 
-- Only execution needs the cluster. The other processes can stay where they are, with a token that may do no more than manage pods, network policies and their logs in one namespace.
-- Podman ignored a runtime without an error, and a runtime class can also point to an ordinary handler. The comparison of kernels in each sandbox applies here too, against the kernel that the node reports.
-- A pod always has a network interface. "No network" becomes a network policy, which does nothing if the network plugin of the cluster does not enforce it, so this must be checked as well.
-- Containers of one pod share their network, so the egress proxy must be a pod of its own.
-- The limit on processes is a setting of the node, not of a pod.
-- Nodes need the images from a registry, and the deployment has none on purpose.
-- Ended pods stay until someone deletes them, unlike containers with `--rm`.
+- The five processes and PostgreSQL on the cluster. They stay where they are.
+- Clusters whose nodes the operator cannot configure, such as managed offerings with a fixed gVisor. See decision 3 of the design.
+- Preview environments (`provide-preview-environments`).
