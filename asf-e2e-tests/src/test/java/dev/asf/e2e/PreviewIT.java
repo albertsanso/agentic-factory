@@ -55,6 +55,8 @@ class PreviewIT {
             awaitState(http, item, "RUNNING");
             var cookie = visit(factory, item, host);
             assertThat(page(factory, host, cookie)).contains("hello one");
+            // What the test counts at its end is seen while it is there.
+            assertThat(factory.sandboxes()).anyMatch(name -> name.endsWith("-door"));
 
             // Approved and delivered: the same change, so no new start.
             var atTheGate = preview(http, item).path("version").asString();

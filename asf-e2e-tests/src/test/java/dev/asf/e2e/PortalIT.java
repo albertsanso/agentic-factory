@@ -854,6 +854,7 @@ class PortalIT {
                 var preview = context.waitForPage(() -> button(portal, "Open the preview").click());
                 var body = preview.locator("body");
                 assertThat(body).containsText("hello one", containsSlow());
+                assertThat(previewed.sandboxes()).anyMatch(name -> name.endsWith("-door"));
                 assertThat(preview).hasURL(Pattern.compile("^http://p-" + item + "\\.preview\\.localhost:.*"));
 
                 // Neither the API nor anything else than its own address.

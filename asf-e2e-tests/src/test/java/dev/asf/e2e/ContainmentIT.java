@@ -269,16 +269,23 @@ class ContainmentIT {
             var github = URI.create(factory.github().url());
             targets.add(github.getHost() + ":" + github.getPort());
             // The other sandbox, and its door, each by its own address.
+            assertThat(factory.sandboxes()).as("two sandboxes with a door each").hasSize(4);
+            var answer = probed(factory, first, cookies.getFirst(), "/self");
+            var self = List.of(answer.substring(answer.indexOf("\r\n\r\n") + 4).split("\\s+"));
+            var others = 0;
             for (var container : factory.sandboxes()) {
-                var other = run(Factory.containerCli(), "inspect", "--type", "container", "--format",
+                var found = run(Factory.containerCli(), "inspect", "--type", "container", "--format",
                         "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}", container).strip();
-                var self = probed(factory, first, cookies.getFirst(), "/self");
-                for (var address : other.split(" +")) {
-                    if (!address.isEmpty() && !self.contains(address)) {
+                for (var address : found.split(" +")) {
+                    // Not its own: the addresses that the application names of itself.
+                    if (!address.isEmpty() && self.stream().noneMatch(own -> own.contains(address))) {
                         targets.add(address + ":8080");
+                        others++;
                     }
                 }
             }
+            // Its own door, the other sandbox and the other door.
+            assertThat(others).as("addresses of containers that are not the application's").isEqualTo(3);
 
             // The probe works: the application reaches itself.
             assertThat(probed(factory, first, cookies.getFirst(), "/reach?127.0.0.1:8080")).contains("REACHED");

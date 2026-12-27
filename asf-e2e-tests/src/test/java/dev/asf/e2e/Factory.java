@@ -416,8 +416,8 @@ final class Factory implements AutoCloseable {
     }
 
     /**
-     * The names of the containers of this factory's runs, sandboxes and their proxies, sorted. Other tests use the
-     * same container tool at the same time, so a test counts and removes only these. {@code options} go to
+     * The names of this factory's containers: the sandboxes of its runs, previews and checks, and their proxies and
+     * doors, sorted. Other tests use the same container tool at the same time, so a test counts and removes only these. {@code options} go to
      * {@code ps}.
      */
     List<String> sandboxes(String... options) throws Exception {
@@ -443,7 +443,37 @@ final class Factory implements AutoCloseable {
                 runs.add("asf-" + rows.getString(1) + "-");
             }
         }
+        runs.addAll(derived("preview.generation", "select preview_id::text, number::text from preview.generation"));
+        runs.addAll(derived("quality.verification", """
+                select v.id::text, what from quality.verification v
+                cross join unnest(array['scan', 'coverage/base', 'coverage/change', 'end-to-end/base',
+                        'end-to-end/change']) what"""));
         return names.stream().filter(name -> runs.stream().anyMatch(name::startsWith)).toList();
+    }
+
+    /**
+     * The starts of the names of the sandboxes whose IDs follow from two values, as those of previews
+     * ({@code Generation.sandboxOf}) and of checks ({@code CheckSandboxes}) do. None while the table is not there, as
+     * with an earlier release.
+     */
+    private List<String> derived(String table, String query) throws Exception {
+        var names = new ArrayList<String>();
+        try (var connection = database(); var statement = connection.createStatement()) {
+            try (var found = statement.executeQuery("select to_regclass('" + table + "') is not null")) {
+                found.next();
+                if (!found.getBoolean(1)) {
+                    return names;
+                }
+            }
+            try (var rows = statement.executeQuery(query)) {
+                while (rows.next()) {
+                    var id = java.util.UUID.nameUUIDFromBytes(
+                            (rows.getString(1) + "/" + rows.getString(2)).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    names.add("asf-" + id + "-");
+                }
+            }
+        }
+        return names;
     }
 
     /** The command line of Docker or Podman that the sandboxes are created with. */
