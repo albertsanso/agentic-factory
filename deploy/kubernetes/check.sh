@@ -73,7 +73,7 @@ check_none() {
 
     # The sandbox ends, or the command fails, when the limit is applied.
     if k exec "$name" -- sh -c 'x=$(head -c 600000000 /dev/zero | tr "\0" a); echo survived ${#x}' 2> /dev/null | grep -q survived; then
-        fault "a sandbox takes more memory than the limit of its pod: the limits of pods are not applied (does runsc ignore cgroups?)"
+        fault "a sandbox takes more memory than the limit of its pod: the limits of pods are not applied (does runsc ignore cgroups, or has the node swap?)"
     fi
     k delete pod "$name" --grace-period=0 --force > /dev/null 2>&1
 }

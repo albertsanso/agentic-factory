@@ -11,6 +11,7 @@
 # It needs kind (the version below), kubectl, and Docker or rootless Podman (ASF_CONTAINER_CLI). With rootless Podman
 # the nodes cannot set the limits of pods, so sandboxes there have none ("limits" in that directory says so), and the
 # user needs the controllers cpu, cpuset, io, memory and pids delegated, and more inotify instances; see below.
+# Otherwise the machine must have no swap, which would let a sandbox use more memory than its limit.
 set -euo pipefail
 
 name=asf-test
@@ -71,6 +72,10 @@ then: systemctl --user daemon-reexec"
         done
         [ "$(sysctl -n fs.inotify.max_user_instances)" -ge 512 ] || fail "too few inotify instances for three nodes. As root:
   sysctl -w fs.inotify.max_user_instances=512 fs.inotify.max_user_watches=524288"
+    else
+        # Below the line of headings, /proc/swaps has one line for each swap in use.
+        [ "$(wc -l < /proc/swaps)" -le 1 ] || fail "swap is on, so the limits of memory would not hold. As root:
+  swapoff -a"
     fi
 }
 
