@@ -12,7 +12,7 @@ See proposal.md for the motivation. What shapes the approach:
 
 The owner decided on 2026-12-27: previews start on demand; end-to-end tests run before the approval; an application is one start command, without companion services; both platforms.
 
-**Not tried yet.** The helper of decision 2 is the assumption that everything else rests on. Group 1 of the tasks tries it first, and its result may change decision 2.
+The helper of decision 2 is the assumption that everything else rests on. It was tried on 2026-12-27, before anything was built: it works on both platforms, and the network of the container tool was not closed enough (see "What the trial showed").
 
 ## Goals / Non-Goals
 
@@ -59,6 +59,22 @@ A sandbox with the new purpose `PREVIEW` gets a helper, the *door*: a second com
 | How it reaches the application | The address of the sandbox | The loopback of the pod |
 | Network of a sandbox without a list of hosts | An internal network with nothing but the door, instead of none | None, with the runtime class `asf-sandbox` and its checks as today |
 | With a list of hosts | The network that is there for the proxy | The runtime class and policies that are there for the proxy |
+| The door's user | Its own, as the proxy | Its own, not that of the sandbox: the containers share their processes |
+
+With the container tool an internal network alone does not keep the application from the host (see the trial). So every internal network of a sandbox, also the one of a proxy, is made so:
+
+- without the host's address on it: Podman `--disable-dns`, Docker `--opt com.docker.network.bridge.gateway_mode_ipv4=isolated`. Nothing on such a network is addressed by name: the door gets the address of the sandbox, and the sandbox that of its proxy.
+- with IPv6 off in the sandbox (`--sysctl net.ipv6.conf.all.disable_ipv6=1`), as the link-local address of the bridge answers otherwise. A sandbox with gVisor and no network has no IPv6 today either.
+
+The sandboxes of agents whose repositories list hosts had the same path. The change `close-sandbox-network-gateway` closed it, on a cluster with a setting of the nodes, and left the resolver of Podman in the deployment; this change builds the network of a preview the same way. The owner agreed on 2026-12-27 to go on with this.
+
+In the deployment the IPv4 address stays, as Podman's Docker API ignores the option (design decision 3 of that change). What answers there is Podman's resolver, in Podman's network namespace. For repositories without a list of hosts this is new: their sandboxes have no network today. See "Open question".
+
+The two containers cannot share the network of the sandbox instead, as they do in a pod: with gVisor and Podman a second container that joins it does not reach the application (tried).
+
+The end-to-end tests reach the application on `localhost`. Pull request 147 makes that work in every sandbox: with a list of hosts by `NO_PROXY`, and without a network by a loopback that `asf-runsc` sets up.
+
+The door speaks HTTP/1.1 only, follows no redirect and sends the `Host` that it is given; the HTTP client of Java by default asks for HTTP/2 and refuses to set `Host`.
 
 No port is published, and no network policy lets anything in. A door that is taken over by the application can only answer in the name of that application, which it could do anyway; execution limits the size of each frame and closes the connection on one that it cannot read.
 
@@ -75,7 +91,7 @@ If the `exec` breaks, open requests fail and the next one opens a new `exec`. A 
 
 `SandboxApi` gets three things, for sandboxes of the purpose `PREVIEW`, which only the control plane may create:
 
-- `SandboxSpec` names the port and the lifetime, which execution limits to `asf.sandbox.max-preview-lifetime` (24h).
+- `SandboxSpec` names the port and the lifetime, which execution limits to `asf.sandbox.max-preview-lifetime` (24h). Door, proxy and deadline of the pod follow it, not `asf.sandbox.lifetime` (2h), which is what they are made from today.
 - `startApplication(id, start, ready, timeout)` starts the command in the background with its output in a file of `/tmp`, limited to 1 MB, and asks through the door until it is ready. It answers `READY`, `ENDED` with the exit code, or `NOT_READY`, each with the end of the output.
 - `request(id, request)` passes one request and streams its answer. A body of a request has at most 20 MB, an answer that says nothing for 60 seconds ends, and a sandbox has at most 16 open requests.
 
@@ -87,7 +103,8 @@ The code is the package `preview` of `asf-execution-core` that the module struct
 
 - If a step fails, the same steps run once on the base commit. If they fail there too, the check is broken and the work item is blocked; otherwise the criterion is not met. The run on the base commit happens only after a failure, so the usual case costs one run.
 - The result is a `Criterion` and no `Finding`, like `coverage-gain`, so nobody can accept it. The end of the output (at most 10,000 characters) goes into the check report as output of a machine.
-- That output is left out if the scan for credentials of the same verification found something: the application may print what the scan must not repeat.
+- That output is shown only if the check `secrets` ran in the same verification and found nothing, accepted findings included: the application may print what the scan must not repeat. A check does not see the results of others, so it returns the output apart from its criterion, and `Verifier` decides once all have run. A stage without `secrets` gets the step and exit code only.
+- `Verifier` names the checks without findings in a list, which `END_TO_END` joins. Otherwise it would also count as "no open finding".
 - `CheckSandboxes` names both sandboxes, so that a lost attempt is cleaned up as today. Requests to other hosts are listed in the check report.
 
 No shipped workflow gets the check. Every repository would need the settings or the factory would not start. The README shows a version of a workflow with it, in the `exit` of `test`.
@@ -123,10 +140,13 @@ Settings: `ASF_PREVIEW_LIFETIME` (4h), `ASF_PREVIEW_MAX` (2, counted under a loc
 | --- | --- |
 | `AWAITING_APPROVAL`, at a gate about the change | `RunApi.changes`, which must have the digest that the gate shows |
 | `IN_REVIEW` | What the branch of the pull request holds |
-| Agents work, after one of these | The last version stays |
-| Anything else | A start is refused |
+| `IN_PROGRESS`, `DELIVERING`, `PAUSED` or `BLOCKED`, after one of these | A running preview keeps its version; a start is refused |
+| `RECEIVED`, or the others before any change was offered | A start is refused |
+| `DONE`, `CANCELLED` | The preview ends; a start is refused |
 
-For the branch, each check of a pull request also stores the head that it saw (`Follow`, one new column), and `ChangeDeliveryApi.branchChange(workItem)` imports that head with the existing `Workspace.importBranch`, without a conflict merge. So a commit of a person shows after the next check, two minutes by default, plus the start. It stores nothing for the runs of agents. Reviews of pull requests of people are left out, as their work items never have these statuses.
+For the branch, each check of a pull request also stores the head that it saw (`Follow`, one new column), and `ChangeDeliveryApi.branchChange(workItem)` imports that head with the existing `Workspace.importBranch`, without a conflict merge. So a commit of a person shows after the next check, two minutes by default, plus the start. It stores nothing for the runs of agents. Reviews of pull requests of people are left out, as their workflow does not result in a change, also where it has a gate. Until the first check of a pull request the head is the commit that the factory pushed.
+
+The approval itself must not restart a preview. The same change has another digest once it is read from the branch, as Git may shorten object names differently. So `branchChange` also says whether the head is the commit that the factory made of the delivered change, without a merge of what people pushed; then the version is the one that the gate showed.
 
 A new generation starts while the old one still answers, and takes over once it is ready; then the old one is removed. For that moment a preview needs memory twice. If the new one fails, the old one is removed as well: showing an old version to somebody who approves a new one is worse than showing none.
 
@@ -140,13 +160,17 @@ A new generation starts while the old one still answers, and takes over once it 
 
 **Access.**
 
-1. `POST /work-items/{id}/preview/visits`, with the rules of the portal and `ProjectSeparation`, returns an address with a ticket: a random value, stored as a hash, for one use within 60 seconds.
+1. `POST /work-items/{id}/preview/visits`, with the rules of the portal and `ProjectSeparation`, returns an address with a ticket: a random value, stored as a hash, for one use within 60 seconds. It needs a session of the portal, not an API token, and all three roles may ask.
 2. `GET /.asf-preview/enter?ticket=…` on the address of the preview trades it for the cookie `asf_preview` (`HttpOnly`, `SameSite=Lax`, host only, `Secure` with https) and redirects to `/`.
-3. Every request looks up the visit, the person and their access to the project. Everything else, also an address without a preview, gets the same page.
+3. Every request looks up the visit, the session that it came from, the person and their access to the project. So signing out, a session that ends and a new password end the visit too. With https the cookie is named `__Host-asf_preview`, which no other host can set; a request with two of them is refused. Everything else, also an address without a preview, gets the same page.
 
 **Requests.** The cookie `asf_preview` and headers of the connection are taken out. The application sees the host of the preview, and `X-Forwarded-Proto`. An upgrade of the connection is answered with 501.
 
-**Answers.** `Set-Cookie` loses its `Domain`, and one named like a cookie of the factory is dropped. A further `Content-Security-Policy` is added: only its own origin, `data:` and `blob:`, with inline scripts and `eval`, no frames around it, forms only to itself. Browsers apply it besides that of the application, so a page can no more reach the network of the person who looks than the application can reach that of the host. A link that is clicked still leads away.
+**Answers.** `Set-Cookie` loses its `Domain`, and one named like a cookie of the factory is dropped. A further `Content-Security-Policy` is added: only its own origin, `data:` and `blob:`, with inline scripts and `eval`, no frames around it, forms only to itself. Browsers apply it besides that of the application, so a page can neither load from nor send requests to the network of the person who looks. It does not cover everything: a script can still send the browser to another address, with data in it, and WebRTC is not covered by every browser. What a page knows is what the application holds, and what the person typed.
+
+**Nothing old in the browser.** The address stays the same over versions, so the browser could show an old one to somebody who approves a new one. Answers get `Cache-Control: no-store`. A request with the header `Service-Worker` is refused, as a service worker would answer without asking the factory, even after the preview ended. The first answer of each generation to a visit has `Clear-Site-Data: "cache", "storage"`.
+
+**Previews among themselves.** A script can set a cookie for the parent domain, which other previews then receive; taking `Domain` out of `Set-Cookie` does not prevent that. It gives no access to anything, and one application of agents can disturb another in the browser of one person.
 
 *Alternatives:*
 
@@ -169,14 +193,59 @@ A new generation starts while the old one still answers, and takes over once it 
 ## Risks / Trade-offs
 
 - [The door does not work as assumed under gVisor or `kind`] → Group 1 tries it before anything is built.
-- [With the container tool a preview has an internal network where a sandbox has none, and the address of the host on it may answer] → The same holds today for sandboxes with a list of hosts. The contract tests that the application reaches neither the host nor another sandbox; if it does, the start must check for it like the cluster does.
+- [With the container tool a preview has an internal network where a sandbox has none] → Made without the host's address and used without IPv6 (decision 2). The contract tests that the application reaches neither the host, by IPv4 or link-local, nor another sandbox.
+- [Docker was not tried] → Its option is taken from its documentation. The contract runs with Docker in CI; if the option is not there or not enough, the start must check from inside the sandbox like the cluster does.
+- [A process that a broken `exec` ends stays as a defunct entry in a pod] → Seen once; it holds no memory and ends with the sandbox.
 - [Two previews take the memory of two agents, and more while a version is replaced] → On demand, a limit of 2, four hours, and the README says to count them when choosing the number of workers.
-- [The control plane passes on bytes of generated code] → It reads frames of its own format, never HTTP of the application; sizes, times and numbers of requests are limited, and requests to previews have threads of their own.
+- [The control plane passes on bytes of generated code] → It reads frames of its own format, never HTTP of the application; sizes, times and numbers of requests are limited (16 open ones for each preview). The threads are virtual, so a slow answer holds none of the API; it must not hold a database connection either.
 - [A page that agents wrote imitates a login] → Its own origin and a clear notice in the portal; no technical protection.
 - [Applications that load fonts or scripts from a CDN look broken] → Documented. A list of hosts can follow when somebody needs it.
 - [Flaky end-to-end tests cost rework rounds] → The run on the base commit catches only those that fail there too. The check is a choice of each workflow, and the README says so.
+- [An end-to-end check can take 25 minutes, twice after a failure, and only two verifications run at a time] → `ASF_VERIFICATION_PARALLELISM` exists; the README says to raise it with this check, and to count the memory.
 - [An application that did not start before is repaired by the change, but only partly] → The base commit fails too, so the work item is blocked instead of returned. A person decides with the output at hand.
 - [Two origins below `localhost` are not apart in every browser as they are with real names] → `PortalIT` tests the default address; Safari may not resolve such names, which the README says.
+
+## What the trial showed
+
+Tried on 2026-12-27 with a throwaway application, door and driver in Java and Python: rootless Podman 5.7.0 with `asf-runsc` (gVisor 20261214.0), and the cluster of `scripts/cluster.sh`, which with rootless Podman sets no limits of pods. Docker was not there.
+
+**The door works.** The application was started by an `exec` that returned, and went on. Page and file of 20 MB arrived with equal checksums, and a new `exec` served after one was killed. No port was published.
+
+| | Podman | `kind` |
+| --- | --- | --- |
+| First request, with the `exec` and the start of the JVM | 0.34 s | 0.50 s |
+| File of 20 MB | 0.15 s | 0.57 s |
+| 50 small requests, one after another | 0.05 s | 0.10 s |
+| 50 small requests at once | 0.02 s | 0.03 s |
+| Memory of the door (limit 96 MB, `-Xmx48m`) | 59 MB | not measured |
+
+**The cluster is closed.** In a pod of `asf-sandbox` with two containers, each sees the loopback only and reaches the other on it; the check for "no network" passes in both. The application, under its own user, can neither signal the door nor read its files or environment. An `exec` without traffic for 31 minutes answered the next request.
+
+**The container tool was not**, on an internal network as `DockerRuntime` makes it for a proxy:
+
+| From the application | Internal network | Without DNS, IPv6 off |
+| --- | --- | --- |
+| Internet, LAN, processes of the host | no | no |
+| Another sandbox, on its own network | no | no |
+| Names outside the network | not resolved | not resolved |
+| The address of the gateway, IPv4 | **connects** | no |
+| The link-local address of the bridge | **connects** (gVisor) | no |
+
+What answers there with rootless Podman is what listens in the network namespace of Podman, not on the host. With a rootful engine that namespace is the host's, so its services that listen on all addresses would answer. `--disable-dns` alone leaves the link-local address open. The check for "no network" passed on every setup, so it does not find this.
+
+Tried again the same day with Podman and `asf-runsc`, for the questions that decision 2 had left:
+
+| | Without gVisor | With gVisor |
+| --- | --- | --- |
+| Application reaches its own `localhost`, `--network none` | yes | **no** |
+| The same on a bridge network, with and without IPv6 | not tried | yes |
+| Second container in the network of the first, `--network none` | yes | **no** |
+
+A pod of Podman was not tried; the Docker client has none. Pull request 147 fixes the first row; the third was not tried again with it.
+
+## Open question
+
+**(owner)** Is Podman's resolver, which the deployment leaves reachable from every preview and end-to-end check, accepted here as it was on 2026-12-27 for repositories with a list of hosts? Recommended: yes. It answers only about the sandbox's own network and did not resolve other names in the trial. Otherwise execution must make the network through Podman's own API, for both changes.
 
 ## Migration Plan
 
