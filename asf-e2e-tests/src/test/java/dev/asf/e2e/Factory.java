@@ -391,6 +391,11 @@ final class Factory implements AutoCloseable {
     }
 
     /** The GitHub of this factory, which holds the repository "pr" as {@code acme/pr}. */
+    /** The port of the pages of previews. */
+    int previewPort() {
+        return previewPort;
+    }
+
     FakeGitHub github() {
         return github;
     }

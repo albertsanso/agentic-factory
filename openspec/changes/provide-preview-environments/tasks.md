@@ -73,7 +73,7 @@ Group 3 needs pull request 147 in `main`, for the `localhost` of a sandbox.
 
 ## 11. Whole change
 
-- [ ] 11.1 Add `PreviewIT`: started at the gate, approved, delivered at the same address, updated by a commit of a person, kept while agents revise, removed after the merge; verify that no sandbox of it remains
+- [x] 11.1 Add `PreviewIT`: started at the gate, approved, delivered at the same address, updated by a commit of a person, kept while agents revise, removed after the merge; verify that no sandbox of it remains
 - [ ] 11.2 Add one preview and one end-to-end check to `ClusterIT`; verify that `scripts/verify.sh cluster` passes
 - [ ] 11.3 Extend `ContainmentIT` with an application that tries to reach the factory, the host, another sandbox and a private address; verify that it reaches none
 - [x] 11.4 Update "First slice", the modules and the mapping in `docs/requirements/project-structure-and-modules.md`; verify that previews are no longer listed as missing (`grep -rn -i "preview" docs asf-execution`)

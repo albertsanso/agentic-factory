@@ -16,7 +16,7 @@ import org.junit.jupiter.api.Test;
  * Applications in sandboxes on real containers of the tool that ASF_CONTAINER_CLI names, with the image of the door
  * built from the jar of this build.
  */
-class PreviewIT extends PreviewContract {
+class SandboxPreviewIT extends PreviewContract {
 
     private static final String CLI = SandboxEgressIT.cli();
 
