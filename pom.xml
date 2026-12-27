@@ -407,7 +407,23 @@
       </dependency>
       <dependency>
         <groupId>dev.asf</groupId>
+        <artifactId>asf-execution-adapter-process</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.asf</groupId>
+        <artifactId>asf-execution-adapter-process</artifactId>
+        <version>${project.version}</version>
+        <type>test-jar</type>
+      </dependency>
+      <dependency>
+        <groupId>dev.asf</groupId>
         <artifactId>asf-execution-adapter-docker</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.asf</groupId>
+        <artifactId>asf-execution-adapter-kubernetes</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>

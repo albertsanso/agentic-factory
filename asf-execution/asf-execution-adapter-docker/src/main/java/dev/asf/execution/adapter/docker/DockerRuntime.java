@@ -7,11 +7,12 @@ import dev.asf.execution.core.SandboxFailure.Reason;
 import dev.asf.execution.core.domain.model.EgressRecord;
 import dev.asf.execution.core.domain.model.Program;
 import dev.asf.execution.core.domain.model.ProgramResult;
+import dev.asf.execution.adapter.process.Processes;
+import dev.asf.execution.adapter.process.ProxyRecords;
 import dev.asf.execution.core.domain.port.ContainerRuntime;
 import java.io.IOException;
 import java.lang.ProcessBuilder.Redirect;
 import java.nio.file.Path;
-import java.time.Instant;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -19,7 +20,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
-import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -74,9 +74,6 @@ public class DockerRuntime implements ContainerRuntime {
     static final String OUTBOUND_NETWORK = "asf-sandbox-egress";
     private static final int PROXY_PORT = 3128;
     private static final int NETWORK_ATTEMPTS = 3;
-    private static final Pattern RECORD = Pattern.compile(
-            "\\{\"sequence\":(\\d+),\"time\":\"([^\"]+)\",\"host\":\"((?:[^\"\\\\]|\\\\.)*)\",\"port\":(\\d+),"
-                    + "\"decision\":\"(\\w+)\",\"reason\":\"(\\w+)\"\\}");
     private static final Duration MARGIN = Duration.ofSeconds(30);
 
     private final String cli;
@@ -102,6 +99,7 @@ public class DockerRuntime implements ContainerRuntime {
     }
 
     /** Whether the container tool, and for Docker its daemon, answers. */
+    @Override
     public boolean answers() {
         try {
             must(Duration.ofSeconds(5), "version");
@@ -399,40 +397,7 @@ public class DockerRuntime implements ContainerRuntime {
         if (output.exitCode() != 0) {
             return List.of();
         }
-        var records = new ArrayList<EgressRecord>();
-        for (var line : (output.stdout() + "\n" + output.stderr()).split("\n")) {
-            var match = RECORD.matcher(line.strip());
-            if (match.matches()) {
-                records.add(new EgressRecord(
-                        Long.parseLong(match.group(1)),
-                        Instant.parse(match.group(2)),
-                        unescape(match.group(3)),
-                        Integer.parseInt(match.group(4)),
-                        match.group(5),
-                        match.group(6)));
-            }
-        }
-        records.sort(java.util.Comparator.comparingLong(EgressRecord::sequence));
-        return records;
-    }
-
-    private static String unescape(String text) {
-        var result = new StringBuilder();
-        for (var i = 0; i < text.length(); i++) {
-            var c = text.charAt(i);
-            if (c == '\\' && i + 1 < text.length()) {
-                var next = text.charAt(++i);
-                if (next == 'u' && i + 4 < text.length()) {
-                    result.append((char) Integer.parseInt(text.substring(i + 1, i + 5), 16));
-                    i += 4;
-                } else {
-                    result.append(next);
-                }
-            } else {
-                result.append(c);
-            }
-        }
-        return result.toString();
+        return ProxyRecords.parse(output.stdout() + "\n" + output.stderr());
     }
 
     @Override

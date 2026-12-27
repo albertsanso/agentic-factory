@@ -75,6 +75,15 @@ jobs:
           sudo /usr/local/bin/runsc install
           sudo systemctl restart docker
 
+      # The cluster of the tests of sandboxes: kind, pinned by checksum; kubectl is on the runner, and
+      # scripts/cluster.sh gets gVisor itself.
+      - name: Install kind
+        if: matrix.part == 'cluster'
+        run: |
+          curl -fsSL --retry 3 -o /tmp/kind https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64
+          echo "aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d  /tmp/kind" | sha256sum -c -
+          sudo install -m 755 /tmp/kind /usr/local/bin/kind
+
       # Only the portal needs Node; PortalIT installs the browser, unless the cache has it.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: matrix.part == 'portal'

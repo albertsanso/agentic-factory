@@ -84,6 +84,7 @@ public final class EgressProxy implements AutoCloseable {
     private final AtomicLong sequence = new AtomicLong();
     private final ExecutorService threads = Executors.newVirtualThreadPerTaskExecutor();
     private ServerSocket server;
+    private ServerSocket witness;
 
     public EgressProxy(Set<Destination> allowed, PrintStream log) {
         this(allowed, InetAddress::getAllByName, EgressProxy::isPrivate, log);
@@ -104,6 +105,25 @@ public final class EgressProxy implements AutoCloseable {
         return server.getLocalPort();
     }
 
+    /**
+     * Also listens on {@code port} and closes each connection at once. A sandbox must not get there: that the same
+     * process answers on the other port shows that only a network rule can be what keeps it away. Returns the port.
+     */
+    public int witness(int port) throws IOException {
+        witness = new ServerSocket(port);
+        var listening = witness;
+        Thread.ofPlatform().daemon().name("egress-witness").start(() -> {
+            while (!listening.isClosed()) {
+                try {
+                    listening.accept().close();
+                } catch (IOException _) {
+                    return;
+                }
+            }
+        });
+        return listening.getLocalPort();
+    }
+
     private void accept() {
         while (!server.isClosed()) {
             try {
@@ -121,6 +141,9 @@ public final class EgressProxy implements AutoCloseable {
             if (server != null) {
                 server.close();
             }
+            if (witness != null) {
+                witness.close();
+            }
         } catch (IOException _) {
             // Closing is best effort.
         }
@@ -131,8 +154,12 @@ public final class EgressProxy implements AutoCloseable {
         try (client) {
             client.setSoTimeout(30_000);
             var line = requestLine(client.getInputStream());
+            // A connection that is closed without a byte asks for nothing, such as the check of the network.
+            if (line == null) {
+                return;
+            }
             var out = client.getOutputStream();
-            var parts = line == null ? new String[0] : line.split(" ");
+            var parts = line.split(" ");
             if (parts.length < 2 || !parts[0].equals("CONNECT")) {
                 var target = parts.length > 1 ? parts[1] : "";
                 record(hostOf(target), portOf(target), "REFUSED", "NOT_CONNECT");
@@ -227,7 +254,10 @@ public final class EgressProxy implements AutoCloseable {
         }
     }
 
-    /** Reads up to the empty line that ends the headers, one byte at a time so no tunnel byte is consumed. */
+    /**
+     * Reads up to the empty line that ends the headers, one byte at a time so no tunnel byte is consumed, and returns the
+     * first line: empty if the headers are too long, and null if nothing was sent.
+     */
     private static String requestLine(InputStream in) throws IOException {
         var line = new StringBuilder();
         String first = null;
@@ -235,7 +265,7 @@ public final class EgressProxy implements AutoCloseable {
         int ch;
         while ((ch = in.read()) >= 0) {
             if (++count > MAX_HEADER_BYTES) {
-                return null;
+                return "";
             }
             if (ch == '\n') {
                 var text = line.toString().strip();
@@ -249,7 +279,7 @@ public final class EgressProxy implements AutoCloseable {
                 line.append((char) ch);
             }
         }
-        return first;
+        return first != null || count == 0 ? first : "";
     }
 
     private static void reply(OutputStream out, String status) throws IOException {

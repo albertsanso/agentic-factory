@@ -417,6 +417,13 @@ final class Factory implements AutoCloseable {
     List<String> sandboxes(String... options) throws Exception {
         var command = new ArrayList<>(List.of(cli, "ps", "--filter", "name=asf-", "--format", "{{.Names}}"));
         command.addAll(List.of(options));
+        var cluster = environments.get(Service.EXECUTION);
+        if ("kubernetes".equals(cluster.get("ASF_SANDBOX_PLATFORM"))) {
+            // The pods, which the options of the container tool do not apply to.
+            command = new ArrayList<>(List.of(
+                    "kubectl", "--kubeconfig=" + cluster.get("ASF_SANDBOX_KUBECONFIG"), "get", "pods",
+                    "--output=jsonpath={range .items[*]}{.metadata.name}{\"\\n\"}{end}"));
+        }
         var process = new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.INHERIT).start();
         var names = new String(process.getInputStream().readAllBytes()).lines().sorted().toList();
         assertThat(process.waitFor()).isZero();

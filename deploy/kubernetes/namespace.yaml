@@ -1,0 +1,9 @@
+# One namespace belongs to one factory: execution removes ended sandboxes from it.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: asf-sandboxes
+  labels:
+    # So the account of execution cannot start a privileged pod or mount a directory of a node.
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest

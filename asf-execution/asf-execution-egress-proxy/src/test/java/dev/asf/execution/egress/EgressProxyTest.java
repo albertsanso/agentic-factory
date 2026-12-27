@@ -172,4 +172,13 @@ class EgressProxyTest {
         assertEquals(new EgressProxy.Destination("a.b", 8080), EgressProxy.Destination.parse("a.b:8080"));
         assertEquals(new EgressProxy.Destination("::1", 443), EgressProxy.Destination.parse("[::1]"));
     }
+
+    @Test
+    void recordsNothingForAConnectionThatSendsNothing() throws Exception {
+        var port = open("example.com");
+
+        assertEquals("", request(port, ""));
+
+        assertEquals(List.of(), lines());
+    }
 }

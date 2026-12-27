@@ -3,8 +3,11 @@ package dev.asf.e2e;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.asf.execution.adapter.docker.DockerRuntime;
+import dev.asf.execution.adapter.kubernetes.ClusterSettings;
+import dev.asf.execution.adapter.kubernetes.KubernetesRuntime;
+import dev.asf.execution.core.domain.port.ContainerRuntime;
 import dev.asf.execution.adapter.docker.DockerRuntime.Limits;
-import dev.asf.execution.adapter.docker.GitSourceControl;
+import dev.asf.execution.adapter.process.GitSourceControl;
 import dev.asf.execution.core.SandboxService;
 import dev.asf.execution.core.domain.model.Changes;
 import dev.asf.execution.core.domain.model.Program;
@@ -84,7 +87,7 @@ class ScannerIT {
         sandboxes = new SandboxService(
                 Map.of("demo", new Repository(repository.toString(), IMAGE)),
                 new GitSourceControl(),
-                new DockerRuntime("podman", new Limits("4g", "2", 512, "2g", Duration.ofMinutes(15)), Factory.isolation()),
+                runtime(),
                 SandboxService.DEFAULT_MAX_CHANGE_BYTES,
                 new Scanner(IMAGE, List.of()));
         sandboxes.create(KEY, "demo", new Changes(base, patch), Purpose.SCAN);
@@ -128,6 +131,23 @@ class ScannerIT {
     void findsAVulnerablePackage() {
         assertThat(document.path("vulnerabilities").findValuesAsString("name"))
                 .contains("org.apache.logging.log4j:log4j-core");
+    }
+
+    /**
+     * A sandbox of the container tool, or with {@code ASF_SANDBOX_PLATFORM=kubernetes} a pod of the cluster of
+     * {@code scripts/cluster.sh up}, which gets the image of the scanners first.
+     */
+    private static ContainerRuntime runtime() throws Exception {
+        if (!"kubernetes".equals(System.getenv("ASF_SANDBOX_PLATFORM"))) {
+            return new DockerRuntime(
+                    "podman", new Limits("4g", "2", 512, "2g", Duration.ofMinutes(15)), Factory.isolation());
+        }
+        var script = ROOT.resolve("scripts/cluster.sh").toString();
+        run(ROOT, script, "load", IMAGE);
+        var cluster = Path.of(run(ROOT, script, "dir").strip());
+        return new KubernetesRuntime(new ClusterSettings(
+                "kubectl", cluster.resolve("execution.kubeconfig"), "asf-sandboxes", "asf-sandbox",
+                "asf-sandbox-egress", "500m", Duration.ofMinutes(4), "4g", "2", "2g", Duration.ofMinutes(15), null));
     }
 
     private static void buildImage() throws Exception {

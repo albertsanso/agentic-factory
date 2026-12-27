@@ -4,7 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.asf.execution.adapter.docker.DockerRuntime;
 import dev.asf.execution.adapter.docker.DockerRuntime.Limits;
-import dev.asf.execution.adapter.docker.GitSourceControl;
+import dev.asf.execution.adapter.process.GitSourceControl;
 import dev.asf.execution.core.SandboxService;
 import dev.asf.execution.core.domain.model.Changes;
 import dev.asf.execution.core.domain.model.Program;

@@ -1,4 +1,4 @@
-package dev.asf.execution.adapter.docker;
+package dev.asf.execution.adapter.process;
 
 import dev.asf.execution.core.SandboxFailure;
 import dev.asf.execution.core.SandboxFailure.Reason;

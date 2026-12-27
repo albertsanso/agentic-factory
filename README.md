@@ -46,6 +46,8 @@ The sandbox and end-to-end tests use `docker` if it is installed, otherwise `pod
 
 Their sandboxes share the host's kernel unless `ASF_SANDBOX_RUNTIME` names a runtime of [gVisor](#isolate-sandboxes), so that they need nothing new. With gVisor installed, `scripts/verify.sh all` also runs the part `isolation`, the tests of the sandbox boundary with isolated sandboxes; without it, it says that it left that part out. CI always runs it.
 
+The part `cluster` runs the sandbox tests on a Kubernetes cluster of its own, which [scripts/cluster.sh](scripts/cluster.sh) makes with `kind` and removes, with `ClusterIT`, which delivers an intent there and stops a node. It needs `kind` 0.33.0, `kubectl`, and Docker or rootless Podman; `all` leaves it out and says why where the cluster cannot be made. With rootless Podman the nodes apply no limits of pods, so the two tests of limits are skipped there; CI runs them with Docker.
+
 | Container tool | Tested where |
 | --- | --- |
 | Docker | GitHub Actions on Ubuntu 24.04: [on every pull request and every push to `main`](.github/workflows/build.yml), [every night with the recovery test](.github/workflows/recovery.yml) |
@@ -112,6 +114,38 @@ podman run --rm --runtime asf-runsc --network none docker.io/library/alpine unam
 **What differs in an isolated sandbox.** Builds are slower, about 1.5 times for the Maven build that was measured. A sandbox that goes over its memory or process limit ends as a whole, and its run reports a lost sandbox. Images that need what gVisor lacks, such as io_uring or nested containers, do not work, and no repository can be exempted. The limit of processes counts threads of gVisor on the host, so execution allows four times `asf.sandbox.processes` of them.
 
 **Update gVisor** by changing the release and its checksum in [scripts/install-runsc.sh](scripts/install-runsc.sh), running `scripts/verify.sh isolation`, and installing it again on each host.
+
+## Sandboxes on a cluster
+
+Sandboxes can run as pods on a Kubernetes cluster, spread over several nodes, instead of as containers on the machine of the execution process. The five processes and PostgreSQL stay where they are. A setting of the execution process chooses one of the two, and it never falls back to the other.
+
+**What the cluster needs.** You must be able to configure its nodes, so a managed offering with a fixed gVisor will not do.
+
+- On each node that is to run sandboxes: `runsc` and `containerd-shim-runsc-v1` of the release that [scripts/install-runsc.sh](scripts/install-runsc.sh) pins, in `/usr/local/bin`, and two handlers of containerd. `asf-sandbox` runs gVisor with `network = "none"` in its `runsc` configuration (`ConfigPath`), `asf-sandbox-egress` with its usual network. [scripts/cluster.sh](scripts/cluster.sh) shows both.
+- The label `asf.dev/sandbox=true` on those nodes, `podPidsLimit` in the configuration of their kubelet, and `runsc` not set to ignore cgroups.
+- A network plugin that enforces network policies and keeps a pod from its own node. Calico and the plugin of `kind` do. Only sandboxes of repositories with an `egress` list need this.
+- The namespace, runtime classes, policies and account of the factory: `kubectl apply -k deploy/kubernetes`. One namespace belongs to one factory.
+- A registry that the nodes can pull from, with `asf/scanner` and `asf/egress-proxy` (`deploy/build.sh --push <registry>`, with a tag of its own for each build: a node keeps the image of a tag that it already has), and the images of your repositories. Credentials for pulling belong to the `default` service account of the namespace; execution never has them.
+
+Check the nodes with your own rights before you use them. It names each node and what is wrong with it, among them a node that applies no limits, which nothing else finds:
+
+```bash
+deploy/kubernetes/check.sh <registry>/asf/egress-proxy:<tag>
+```
+
+**The account of execution.** It may manage sandboxes in its namespace and read nodes, nothing else. Write its kubeconfig, with a token of limited life (30 days unless you ask otherwise; the cluster may give less), and run this again before the token ends, which the script prints. A token that ended shows as an execution process that is not ready.
+
+```bash
+deploy/kubernetes/kubeconfig.sh ~/.config/asf/kubeconfig
+```
+
+**Settings of execution.** `ASF_SANDBOX_PLATFORM=kubernetes` and `ASF_SANDBOX_KUBECONFIG` with that file; the usual `~/.kube/config` is never used. `ASF_SANDBOX_ISOLATION=shared-kernel` does not go with a cluster: the process does not start. Memory, processors, workspace size, lifetime and images are the settings of both platforms; a sandbox requests all its memory and `asf.sandbox.kubernetes.cpu-request` (500m) of a processor. `asf.sandbox.processes` has no effect; `podPidsLimit` limits processes. It needs `kubectl` on its `PATH`.
+
+**How much fits.** Work does not wait for room: when no node has any, a start fails after `asf.sandbox.kubernetes.start-timeout` (4 minutes) and uses up an attempt of its run. Set the number of workers times `ASF_WORKER_CONCURRENCY`, with the parallel tasks and scans that they cause, to what the nodes hold: about their memory divided by `ASF_SANDBOX_MEMORY`.
+
+**Changing platform.** Stop the workers and let their runs end first: sandboxes of the other platform are not found, and their runs would count as lost. No data changes, so going back is removing the setting again. In the [deployment](#deploy-with-containers), set `ASF_SANDBOX_PLATFORM=kubernetes`, `ASF_HOST_KUBECONFIG` (the file above, as an absolute path) and `ASF_REGISTRY` in `deploy/.env`; no process then has a container socket.
+
+**What a sandbox on a cluster protects against.** The same as a local one, and it is checked in each sandbox before the repository enters it: a kernel of its own from gVisor, and without an `egress` list no network at all, not even to its node. With a list, a container that runs before the repository's image tries that the proxy is reachable and that neither another port of it nor the node is. A sandbox is refused, with the runtime class and node in the message, if any of this does not hold. The limits of memory and processes are not visible from inside; only `check.sh` finds a node that does not apply them. A node that reports a false kernel version is not detected.
 
 ## Add a repository
 
@@ -1383,6 +1417,8 @@ Agents run code that nobody has reviewed, and a file in a repository can tell th
 
 The tests are [`SandboxIT`](asf-execution/asf-execution-adapter-docker/src/test/java/dev/asf/execution/adapter/docker/SandboxIT.java) and [`ContainmentIT`](asf-e2e-tests/src/test/java/dev/asf/e2e/ContainmentIT.java). They set smaller limits than the [defaults](#configuration).
 
+With sandboxes [on a cluster](#sandboxes-on-a-cluster), "the host" above is the node that runs the sandbox, and the same tests run there (`scripts/verify.sh cluster`).
+
 It does not protect against:
 
 - **A fault in gVisor or the container tool, or a side channel of the processor.** An isolated sandbox is not a virtual machine. A sandbox with `ASF_SANDBOX_ISOLATION=shared-kernel` uses the host's kernel, and a fault there lets generated code out.
@@ -2174,7 +2210,7 @@ Then open [localhost:8080/portal/](http://localhost:8080/portal/) and sign in wi
 
 ## Deploy with containers
 
-`deploy/` runs the factory on one host with Compose: PostgreSQL and the five processes, each in a container of its own. It needs rootless Podman 5 or later with `podman-compose`, systemd, [gVisor](#isolate-sandboxes) with `jq`, and Java 25 to build the jars. Podman 4.9, as in Ubuntu 24.04, does not restart a container whose process crashed, despite its restart policy. Docker is not supported: see [the container socket](#the-container-socket).
+`deploy/` runs the factory on one host with Compose: PostgreSQL and the five processes, each in a container of its own. Sandboxes run on that host, or [on a cluster](#sandboxes-on-a-cluster). It needs rootless Podman 5 or later with `podman-compose`, systemd, [gVisor](#isolate-sandboxes) with `jq`, and Java 25 to build the jars. Podman 4.9, as in Ubuntu 24.04, does not restart a container whose process crashed, despite its restart policy. Docker is not supported: see [the container socket](#the-container-socket).
 
 1. Create the [keys and a user](#keys-and-users), and list the repositories in `config/repositories.yaml` ([add a repository](#add-a-repository)).
 2. Build the jars and the images, `asf/<process>:dev`. The base image is pinned by digest; Git is only in the images of the control plane and the execution process, `tar` and the docker command line (which the socket of Podman answers) only in that of the execution process:

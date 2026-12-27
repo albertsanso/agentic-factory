@@ -203,6 +203,11 @@ class SandboxChangesOverHttpTest {
 
     private static final class Containers implements ContainerRuntime {
 
+        @Override
+        public boolean answers() {
+            return true;
+        }
+
         boolean exists = true;
         SandboxFailure failure;
         String base;

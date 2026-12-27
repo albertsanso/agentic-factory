@@ -86,4 +86,47 @@ class SandboxPropertiesTest {
 
         assertThat(new Binder(source).bind("asf.sandbox", SandboxProperties.class).get().egressProxyImage()).isNull();
     }
+
+    @Test
+    void runsSandboxesWithTheContainerToolUnlessTheClusterIsChosen() {
+        var properties = bind(Map.of("asf.sandbox.repositories.api.url", "/home/me/api"));
+
+        assertThat(properties.platform()).isEqualTo(SandboxProperties.Platform.CONTAINER_TOOL);
+        assertThat(properties.kubernetes().namespace()).isEqualTo("asf-sandboxes");
+        assertThat(properties.kubernetes().runtimeClass()).isEqualTo("asf-sandbox");
+        assertThat(properties.kubernetes().runtimeClassEgress()).isEqualTo("asf-sandbox-egress");
+        assertThat(properties.kubernetes().cpuRequest()).isEqualTo("500m");
+        assertThat(properties.kubernetes().startTimeout()).isEqualTo(java.time.Duration.ofMinutes(4));
+    }
+
+    @Test
+    void refusesToStartOnAClusterWithoutAKubeconfig() {
+        assertThatThrownBy(() -> bind(Map.of("asf.sandbox.platform", "kubernetes")))
+                .hasStackTraceContaining("kubeconfig");
+    }
+
+    @Test
+    void refusesToStartOnAClusterWithSandboxesThatShareTheKernel() {
+        assertThatThrownBy(() -> bind(Map.of(
+                        "asf.sandbox.platform", "kubernetes",
+                        "asf.sandbox.kubernetes.kubeconfig", "/secrets/kubeconfig",
+                        "asf.sandbox.isolation", "shared-kernel")))
+                .hasStackTraceContaining("asf.sandbox.platform")
+                .hasStackTraceContaining("asf.sandbox.isolation");
+    }
+
+    @Test
+    void refusesToStartOnAClusterWithAListOfHostsAndNoProxyImage() {
+        assertThatThrownBy(() -> bind(Map.of(
+                        "asf.sandbox.platform", "kubernetes",
+                        "asf.sandbox.kubernetes.kubeconfig", "/secrets/kubeconfig",
+                        "asf.sandbox.repositories.api.url", "/home/me/api",
+                        "asf.sandbox.repositories.api.egress[0]", "pypi.org")))
+                .hasStackTraceContaining("egress-proxy-image");
+    }
+
+    @Test
+    void refusesToStartWithAnUnknownPlatform() {
+        assertThatThrownBy(() -> bind(Map.of("asf.sandbox.platform", "nomad"))).hasStackTraceContaining("platform");
+    }
 }

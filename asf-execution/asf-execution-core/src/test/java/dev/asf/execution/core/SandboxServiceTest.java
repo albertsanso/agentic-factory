@@ -364,6 +364,11 @@ class SandboxServiceTest {
 
     private static final class Containers implements ContainerRuntime {
 
+        @Override
+        public boolean answers() {
+            return true;
+        }
+
         boolean exists = true;
         boolean canStart;
         List<String> started;

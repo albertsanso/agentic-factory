@@ -16,6 +16,7 @@
     <asf.exclude.smoke>**/*SmokeIT.java</asf.exclude.smoke>
     <asf.exclude.upgrade>**/UpgradeIT.java</asf.exclude.upgrade>
     <asf.exclude.scanner>**/ScannerIT.java</asf.exclude.scanner>
+    <asf.exclude.cluster>**/ClusterIT.java</asf.exclude.cluster>
     <!-- CI sets it to **/*IT.java in the job that tests everything else (build.yml). -->
     <asf.exclude.e2e>none</asf.exclude.e2e>
     <!-- Not even compiled without its profile, so that no build but its own downloads Playwright or needs Node. -->
@@ -78,6 +79,12 @@
     <dependency>
       <groupId>dev.asf</groupId>
       <artifactId>asf-execution-adapter-docker</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <!-- ClusterIT starts sandboxes of its own beside those of the factory. -->
+    <dependency>
+      <groupId>dev.asf</groupId>
+      <artifactId>asf-execution-adapter-kubernetes</artifactId>
       <scope>test</scope>
     </dependency>
     <!-- Checks the credentials before the smoke test starts anything. -->
@@ -148,6 +155,7 @@
                 <exclude>${asf.exclude.smoke}</exclude>
                 <exclude>${asf.exclude.upgrade}</exclude>
                 <exclude>${asf.exclude.scanner}</exclude>
+                <exclude>${asf.exclude.cluster}</exclude>
                 <exclude>${asf.exclude.e2e}</exclude>
               </excludes>
               <systemPropertyVariables>
@@ -180,6 +188,13 @@
       <id>scanner</id>
       <properties>
         <asf.exclude.scanner>none</asf.exclude.scanner>
+      </properties>
+    </profile>
+    <!-- Needs the cluster of scripts/cluster.sh: scripts/verify.sh cluster. -->
+    <profile>
+      <id>cluster</id>
+      <properties>
+        <asf.exclude.cluster>none</asf.exclude.cluster>
       </properties>
     </profile>
     <!-- Uses the built portal in a browser: scripts/verify.sh portal builds it first. -->

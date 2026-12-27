@@ -1,0 +1,15 @@
+# Sandboxes as pods on a cluster: the execution process gets the kubeconfig of its account there
+# (deploy/kubernetes/kubeconfig.sh), and no process gets a container socket. compose.sh adds this file when
+# ASF_SANDBOX_PLATFORM of .env is kubernetes.
+services:
+  execution:
+    # So that SELinux lets the process read the kubeconfig.
+    security_opt: ["no-new-privileges:true", "label=disable"]
+    environment:
+      ASF_SANDBOX_PLATFORM: kubernetes
+      ASF_SANDBOX_KUBECONFIG: /run/asf-cluster/kubeconfig
+      # The nodes pull these, from where build.sh --push put them.
+      ASF_SANDBOX_EGRESS_PROXY_IMAGE: ${ASF_REGISTRY:?set ASF_REGISTRY in deploy/.env}/asf/egress-proxy:${ASF_TAG:-dev}
+      ASF_SANDBOX_SCANNER_IMAGE: ${ASF_REGISTRY:?set ASF_REGISTRY in deploy/.env}/asf/scanner:${ASF_TAG:-dev}
+    volumes:
+      - ${ASF_HOST_KUBECONFIG:?set ASF_HOST_KUBECONFIG in deploy/.env}:/run/asf-cluster/kubeconfig:ro
