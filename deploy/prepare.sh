@@ -138,32 +138,31 @@ if [ -n "${ASF_GITHUB_APP_KEY:-}" ] && ! grep -q '^ASF_GITHUB_APP_KEY_FILE=' "$r
     echo "ASF_GITHUB_APP_KEY_FILE=/run/asf/github-app.pem" >> "$run/env/control-plane.env"
 fi
 
+# Adds a setting to deploy/.env unless it has that line already: what an operator put there stays. Each is added by
+# itself, as the file may hold only some, such as after a change of platform.
+add() { # <name> <value> [<comment>]
+    ! grep -q "^$1=" deploy/.env || return 0
+    [ -z "${3:-}" ] || printf '# %s\n' "$3" >> deploy/.env
+    printf '%s=%s\n' "$1" "$2" >> deploy/.env
+}
+
+[ -f deploy/.env ] || : > deploy/.env
+# A file that somebody wrote by hand may not end its last line.
+[ -z "$(tail -c 1 deploy/.env)" ] || echo >> deploy/.env
 # The processes run as the user who owns the files, so that they can read keys that only that user may read.
-if [ ! -f deploy/.env ] && [ "$platform" = kubernetes ]; then
-    cat > deploy/.env <<ENV
-ASF_UID=$(id -u)
-ASF_GID=$(id -g)
-ASF_TAG=${ASF_TAG:-dev}
-ASF_SANDBOX_PLATFORM=kubernetes
-# The kubeconfig of the execution process (deploy/kubernetes/kubeconfig.sh), and the registry of the images.
-ASF_HOST_KUBECONFIG=$kubeconfig
-ASF_REGISTRY=$registry
-# The directory with repositories that you gave as a path in config/repositories.yaml, as that file names it.
-ASF_LOCAL_REPOSITORIES=
-ENV
-elif [ ! -f deploy/.env ]; then
-    socket_gid=$(stat -c %g "$socket")
-    cat > deploy/.env <<ENV
-ASF_UID=$(id -u)
-ASF_GID=$(id -g)
-ASF_TAG=dev
-# The socket of the Podman service for sandboxes: systemctl --user enable --now asf-sandboxes.socket
-ASF_CONTAINER_SOCKET=$socket
-# The group that owns the socket, which the execution process joins to use it.
-ASF_SOCKET_GID=$socket_gid
-# The directory with repositories that you gave as a path in config/repositories.yaml, as that file names it.
-ASF_LOCAL_REPOSITORIES=
-ENV
+add ASF_UID "$(id -u)"
+add ASF_GID "$(id -g)"
+add ASF_TAG "${ASF_TAG:-dev}"
+if [ "$platform" = kubernetes ]; then
+    add ASF_SANDBOX_PLATFORM kubernetes
+    add ASF_HOST_KUBECONFIG "$kubeconfig" "The kubeconfig of the execution process (deploy/kubernetes/kubeconfig.sh)."
+    add ASF_REGISTRY "$registry" "The registry of the images that sandboxes run."
+else
+    add ASF_CONTAINER_SOCKET "$socket" \
+        "The socket of the Podman service for sandboxes: systemctl --user enable --now asf-sandboxes.socket"
+    add ASF_SOCKET_GID "$(stat -c %g "$socket")" "The group that owns the socket, which the execution process joins to use it."
 fi
+add ASF_LOCAL_REPOSITORIES "" \
+    "The directory with repositories that you gave as a path in config/repositories.yaml, as that file names it."
 
 echo "Prepared $run. Put ANTHROPIC_API_KEY=... in $run/env/llm-gateway.env unless you sign in another way." >&2

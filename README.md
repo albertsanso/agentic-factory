@@ -144,7 +144,21 @@ deploy/kubernetes/kubeconfig.sh ~/.config/asf/kubeconfig
 
 **How much fits.** Work does not wait for room: when no node has any, a start fails after `asf.sandbox.kubernetes.start-timeout` (4 minutes) and uses up an attempt of its run. Set the number of workers times `ASF_WORKER_CONCURRENCY`, with the parallel tasks and scans that they cause, to what the nodes hold: about their memory divided by `ASF_SANDBOX_MEMORY`.
 
-**Changing platform.** Stop the workers and let their runs end first: sandboxes of the other platform are not found, and their runs would count as lost. No data changes, so going back is removing the setting again. In the [deployment](#deploy-with-containers), set `ASF_SANDBOX_PLATFORM=kubernetes`, `ASF_HOST_KUBECONFIG` (the file above, as an absolute path) and `ASF_REGISTRY` in `deploy/.env`; no process then has a container socket.
+**Changing platform.** Stop the workers and let their runs end first: sandboxes of the other platform are not found, and their runs would count as lost. No data changes, so going back is removing the setting again.
+
+In the [deployment](#deploy-with-containers), a cluster needs no [socket for sandboxes](#the-container-socket), so leave out its step 3, and no process then has a container socket. Set `ASF_SANDBOX_PLATFORM=kubernetes`, `ASF_HOST_KUBECONFIG` (the file above, as an absolute path) and `ASF_REGISTRY` in `deploy/.env`, which a new installation may create with just these lines, and `ASF_TAG` if your images have another tag than `dev`. To go back, remove `ASF_SANDBOX_PLATFORM` and set up step 3. Either way, then replace the containers:
+
+```bash
+deploy/compose.sh down
+```
+
+```bash
+deploy/prepare.sh
+```
+
+```bash
+deploy/compose.sh up -d
+```
 
 **What a sandbox on a cluster protects against.** The same as a local one, and it is checked in each sandbox before the repository enters it: a kernel of its own from gVisor, and without an `egress` list no network at all, not even to its node. With a list, a container that runs before the repository's image tries that the proxy is reachable and that neither another port of it nor the node is. A sandbox is refused, with the runtime class and node in the message, if any of this does not hold. The limits of memory and processes are not visible from inside; only `check.sh` finds a node that does not apply them. A node that reports a false kernel version is not detected.
 
