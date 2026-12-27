@@ -20,6 +20,11 @@ The system SHALL block all network traffic of a sandbox unless its repository al
 - **WHEN** code in a sandbox tries to reach another process of the factory
 - **THEN** the connection fails, whatever the allow-list says
 
+#### Scenario: Host of the sandbox
+
+- **WHEN** code in a sandbox with an allow-list connects to a service of its host or node through an address on the network of the sandbox, IPv4 or IPv6
+- **THEN** the connection fails
+
 ### Requirement: Allowed destinations are named
 
 The system SHALL allow traffic only to the hosts listed for the repository.
