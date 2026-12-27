@@ -208,6 +208,11 @@
       </dependency>
       <dependency>
         <groupId>dev.asf</groupId>
+        <artifactId>asf-preview-rest-api</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.asf</groupId>
         <artifactId>asf-change-delivery-api</artifactId>
         <version>${project.version}</version>
       </dependency>

@@ -39,6 +39,16 @@ import dev.asf.workmanagement.core.application.decidescope.DecideScopeCommandHan
 import dev.asf.workmanagement.core.application.submitscope.SubmitScopeCommandHandler;
 import dev.asf.workmanagement.core.application.changeiteration.ChangeIterationCommandHandler;
 import dev.asf.workmanagement.core.application.planiteration.PlanIterationCommandHandler;
+import dev.asf.preview.core.PreviewAdvance;
+import dev.asf.preview.core.VersionChoice;
+import dev.asf.preview.core.application.advancepreview.AdvancePreviewCommandHandler;
+import dev.asf.preview.core.application.claimpreview.ClaimPreviewCommandHandler;
+import dev.asf.preview.core.application.findpreview.FindPreviewQueryHandler;
+import dev.asf.preview.core.application.renewpreview.RenewPreviewCommandHandler;
+import dev.asf.preview.core.application.startpreview.StartPreviewCommandHandler;
+import dev.asf.preview.core.application.stoppreview.StopPreviewCommandHandler;
+import dev.asf.preview.core.domain.port.PreviewRepository;
+import dev.asf.preview.core.domain.port.PreviewRules;
 import dev.asf.projectworkflow.core.application.findmaysubmit.FindMaySubmitQueryHandler;
 import dev.asf.workmanagement.core.application.writerequirement.WriteRequirementCommandHandler;
 import dev.asf.workmanagement.core.application.writerequirementversion.WriteRequirementVersionCommandHandler;
@@ -392,6 +402,14 @@ class BusConfiguration {
 
     @Bean
     CommandBus commandBus(
+            PreviewRepository previews,
+            PreviewRules previewRules,
+            PreviewAddressSettings previewAddresses,
+            @Lazy VersionChoice versionChoice,
+            @Lazy PreviewAdvance previewAdvance,
+            @Value("${asf.preview.lifetime}") Duration previewLifetime,
+            @Value("${asf.preview.max}") int maxPreviews,
+            @Value("${asf.preview.lease}") Duration previewLease,
             WorkItemRepository workItems,
             ArtifactRepository artifacts,
             ArtifactTypeRepository artifactTypes,
@@ -652,11 +670,20 @@ class BusConfiguration {
                         reviews, changeSets, deliveryTargets, workItemApi, runApi, sourceHost, workspace),
                 new CheckPullRequestCommandHandler(
                         changeSets, deliveryTargets, workItemApi, runApi, sourceHost, workspace, clock,
-                        feedbackMaxChars)));
+                        feedbackMaxChars),
+                new StartPreviewCommandHandler(
+                        previews, workItemApi, previewRules, previewAddresses, versionChoice, clock, previewLifetime,
+                        maxPreviews),
+                new StopPreviewCommandHandler(previews),
+                new ClaimPreviewCommandHandler(previews, clock, previewLease),
+                new RenewPreviewCommandHandler(previews, clock, previewLease),
+                new AdvancePreviewCommandHandler(previewAdvance)));
     }
 
     @Bean
     QueryBus queryBus(
+            PreviewRepository previews,
+            PreviewAddressSettings previewAddresses,
             Workspace workspace,
             WorkItemRepository workItems,
             WorkItemCounts workItemCounts,
@@ -877,6 +904,7 @@ class BusConfiguration {
                 new FindAuthorsQueryHandler(changeSets),
                 new FindBranchHeadQueryHandler(changeSets),
                 new FindBranchChangeQueryHandler(changeSets, deliveryTargets, sourceHost, workspace),
-                new FindFollowedQueryHandler(changeSets)));
+                new FindFollowedQueryHandler(changeSets),
+                new FindPreviewQueryHandler(previews, previewAddresses)));
     }
 }

@@ -112,6 +112,10 @@
     </dependency>
     <dependency>
       <groupId>dev.asf</groupId>
+      <artifactId>asf-preview-rest-api</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>dev.asf</groupId>
       <artifactId>asf-change-delivery-persistence</artifactId>
     </dependency>
     <dependency>

@@ -45,16 +45,16 @@ Group 3 needs pull request 147 in `main`, for the `localhost` of a sandbox.
 
 ## 7. The context of previews
 
-- [ ] 7.1 Create `asf-preview` with `-api`, `-core` and `-persistence`, the aggregate `Preview` and its schema; verify with unit tests every transition of design decision 5, and with PostgreSQL that two starts at once make one preview, that the limit holds for simultaneous starts, and that the architecture tests cover the new modules
+- [x] 7.1 Create `asf-preview` with `-api`, `-core` and `-persistence`, the aggregate `Preview` and its schema; verify with unit tests every transition of design decision 5, and with PostgreSQL that two starts at once make one preview, that the limit holds for simultaneous starts, and that the architecture tests cover the new modules
 - [x] 7.2 Choose the version (design decision 6); verify with unit tests each row of its table, that an approval and its delivery start no new generation, a gate of a review, a gate about a specification, and a change whose digest is not that of the gate
-- [ ] 7.3 Add `PreviewSweep` and the subscriptions; verify with a stand-in for execution the replacement of a version, a new version that fails, a lost sandbox, a removal that fails and is tried again, a lease that ran out, the time limit after a restart, and a merge that comes before the preview is ready
+- [x] 7.3 Add `PreviewSweep` and the subscriptions; verify with a stand-in for execution the replacement of a version, a new version that fails, a lost sandbox, a removal that fails and is tried again, a lease that ran out, the time limit after a restart, and a merge that comes before the preview is ready
 - [x] 7.4 Store the requests that left through the proxy, and map the three events in `AuditEvents`; verify with `AuditEventsTest`, and that no entry holds output of the application
-- [ ] 7.5 Add `-rest-api` with its rules in `SecurityConfiguration`; verify with `FirstSliceTest` who may start, stop and read, and with `SeparationTest` that people without access get the answer for unknown work
-- [ ] 7.6 Write the `AGENTS.md` files of the context, its line in the root `AGENTS.md`, and the settings in the README; verify that their commands run as written
+- [x] 7.5 Add `-rest-api` with its rules in `SecurityConfiguration`; verify with `FirstSliceTest` who may start, stop and read, and with `SeparationTest` that people without access get the answer for unknown work
+- [x] 7.6 Write the `AGENTS.md` files of the context, its line in the root `AGENTS.md`, and the settings in the README; verify that their commands run as written
 
 ## 8. Pages of a preview
 
-- [ ] 8.1 Read `ASF_PREVIEW_URL` and `ASF_PREVIEW_PORT` with the rules of design decision 7; verify with tests of the start the default on one machine, no default otherwise, a pattern without `*`, hosts that are one another's parent, and the warning
+- [x] 8.1 Read `ASF_PREVIEW_URL` and `ASF_PREVIEW_PORT` with the rules of design decision 7; verify with tests of the start the default on one machine, no default otherwise, a pattern without `*`, hosts that are one another's parent, and the warning
 - [ ] 8.2 Add the second connector; verify that no path of the API or the portal answers on it, and no address of a preview on 8080
 - [ ] 8.3 Add visits: ticket, cookie and the check of each request; verify that a ticket works once and for 60 seconds, that an API token gets no ticket, that a withdrawn access, a removed user, a sign-out and a session that ended are refused at the next request, that two cookies are refused, and that every refusal is the same answer byte for byte
 - [ ] 8.4 Pass requests and answers in `asf-preview-adapter-web`; verify with tests that the application gets no cookie of the factory, that `Set-Cookie` loses its `Domain`, that the policy is added to that of the application, that an upgrade gets 501, that no answer may be cached, that a service worker is refused, that the first answer of a new generation clears the storage, and that slow answers hold up neither the API nor its database connections

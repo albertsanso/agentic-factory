@@ -40,7 +40,7 @@ public class StartPreviewCommandHandler extends DomainCommandHandler<StartPrevie
     public DomainCommandResponse handle(StartPreviewCommand command) {
         var id = command.workItemId();
         var workItem = workItems.find(id)
-                .orElseThrow(() -> new PreviewRejected(Reason.NOT_FOUND, "There is no work item " + id));
+                .orElseThrow(() -> new PreviewRejected(Reason.NOT_FOUND, "There is no such work item"));
         if (previews.findLive(id).isPresent()) {
             return DomainCommandResponse.successResponse(id);
         }

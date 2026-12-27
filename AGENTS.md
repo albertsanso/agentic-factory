@@ -93,6 +93,7 @@ Before you change a module, read its `AGENTS.md`, and its parent's. Claude Code 
 | [asf-governance](asf-governance/AGENTS.md) | Cost budgets of work items and runs; versions of the policy about changes, and the risk tiers and approvals that follow from the active one; gates and their decisions; the audit journal and the provenance of changes |
 | [asf-quality](asf-quality/AGENTS.md) | Verification of the exit criteria of stages: findings, the checks that the factory runs itself, accepted findings; evaluations of agent versions with suites of golden tasks |
 | [asf-change-delivery](asf-change-delivery/AGENTS.md) | Pushing an approved change to a branch and opening a pull request; reviews of pull requests that people wrote |
+| [asf-preview](asf-preview/AGENTS.md) | Temporary, running instances of a change that people start and open |
 | [asf-orchestrator](asf-orchestrator/AGENTS.md) | Stage transitions as durable workflows |
 | [asf-llm-gateway](asf-llm-gateway/AGENTS.md) | The only route to Claude |
 | [asf-tool-gateway](asf-tool-gateway/AGENTS.md) | The catalogue of tools and the external tool servers; agent tools over MCP: checked against the agent version of the run, limited, recorded, output marked untrusted |

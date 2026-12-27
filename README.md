@@ -235,6 +235,21 @@ asf:
 
 `command` runs without a shell in a fresh sandbox of the repository, with the change applied (and once without it, for each base commit), and has 10 minutes. `report` is a path inside the repository, and `format` is `jacoco` or `lcov`. The totals are read from the `LINE` counters of JaCoCo and from the `LF` and `LH` lines of lcov; a report that counts no line at all blocks the work item. Only the control plane reads `coverage`. It is used by the checks `tests` and `coverage-gain` and by [`min-coverage`](#checks-of-a-change), and [requests for tests](#raise-the-test-coverage-of-a-path) need it.
 
+## Previews
+
+A person can start a preview of the change of a work item and open it, while it waits for approval or its pull request is open, if its repository says [how its application starts](#add-a-repository). `POST /work-items/{id}/preview` starts one, `GET` shows its state and `DELETE` stops it; requesters and operators start and stop, auditors may look. A preview follows the change at the same address: a new version at a gate or on the branch of the pull request replaces the old one once it is ready, and if it does not start, the preview has failed and the old one is not shown in its place. It ends when the work ends, when somebody stops it or when its time is over.
+
+| Variable | Default | |
+| --- | --- | --- |
+| `ASF_PREVIEW_LIFETIME` | `4h` | how long a preview lives; it cannot be prolonged, only started again |
+| `ASF_PREVIEW_MAX` | `2` | previews at once |
+| `ASF_PREVIEW_URL` | | the address of previews, a pattern such as `https://*.preview.example.net`; `*` stands for the work item |
+| `ASF_PREVIEW_PORT` | `8085` | the port of the control plane for previews |
+
+Without `ASF_PREVIEW_URL`, previews are at `http://*.preview.localhost:8085` if `ASF_PUBLIC_URL` is empty or on this machine, and otherwise nobody can start one. Give them a domain other than that of the portal: a script of a preview can set a cookie for the domain above its own. The control plane does not start if the two hosts are the same or one lies under the other. A preview needs the memory of a sandbox, and twice that while a new version replaces the old one; count them when you choose the number of agent workers.
+
+Only `GET`, `POST` and `DELETE` of the API exist so far: the pages that serve a preview's address are not built yet.
+
 ## Change the workflow
 
 Which stages an intent goes through, with which agent, and how often defects may send the work back, is configuration. [config/workflows](config/workflows) holds one file per version of a workflow. The one that new work follows is [simple-2.0.0.yaml](config/workflows/simple-2.0.0.yaml). [standard-1.0.0.yaml](config/workflows/standard-1.0.0.yaml) has the same stages and asks people one tier earlier, for [projects](#projects) that choose it. [standard-1.1.0.yaml](config/workflows/standard-1.1.0.yaml) adds who approves the scope of their [iterations](#iterations). [planned-1.0.0.yaml](config/workflows/planned-1.0.0.yaml) splits the work into [tasks](#tasks-that-run-in-parallel) that run at the same time. [simple-1.2.0.yaml](config/workflows/simple-1.2.0.yaml) is the same without a [specification](#specifications); [simple-1.1.0.yaml](config/workflows/simple-1.1.0.yaml) has no checks and no review, and [simple-1.0.0.yaml](config/workflows/simple-1.0.0.yaml) no gate either:
