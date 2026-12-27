@@ -1,6 +1,9 @@
 package dev.asf.preview.rest;
 
 import dev.asf.platform.kernel.WorkItemId;
+import dev.asf.platform.portal.PortalSessions;
+import dev.asf.preview.core.application.openvisit.OpenVisitCommand;
+import jakarta.servlet.http.HttpServletRequest;
 import dev.asf.preview.core.PreviewDetails;
 import dev.asf.preview.core.PreviewRejected;
 import dev.asf.preview.core.application.findpreview.FindPreviewQuery;
@@ -30,7 +33,10 @@ public class PreviewController {
     private final CommandBus commands;
     private final QueryBus queries;
 
-    public PreviewController(CommandBus commands, QueryBus queries) {
+    private final PortalSessions sessions;
+
+    public PreviewController(CommandBus commands, QueryBus queries, PortalSessions sessions) {
+        this.sessions = sessions;
         this.commands = commands;
         this.queries = queries;
     }
@@ -42,6 +48,16 @@ public class PreviewController {
         commands.push(new StartPreviewCommand(new WorkItemId(id), user.getName()));
         return get(id);
     }
+
+    /** An address that opens the preview in the browser, once and within a minute. For the portal only. */
+    @PostMapping("/work-items/{id}/preview/visits")
+    public VisitResponse visit(@PathVariable UUID id, Principal user, HttpServletRequest request) {
+        var session = sessions.reference(request).orElse(null);
+        var address = commands.push(new OpenVisitCommand(new WorkItemId(id), user.getName(), session));
+        return new VisitResponse((String) address.getResponse());
+    }
+
+    public record VisitResponse(String url) {}
 
     @DeleteMapping("/work-items/{id}/preview")
     @ResponseStatus(HttpStatus.NO_CONTENT)

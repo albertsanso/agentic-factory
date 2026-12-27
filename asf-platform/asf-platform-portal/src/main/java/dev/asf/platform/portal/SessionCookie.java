@@ -44,6 +44,10 @@ public class SessionCookie implements CredentialSource {
         if (token != null || !enabled || isOpen(request)) {
             return token;
         }
+        if (count(request) > 1) {
+            // Somebody else set one of them, such as a page under a domain above this one: neither is used.
+            throw new InvalidTokenException("it has two sessions");
+        }
         var value = valueOf(request);
         if (value == null) {
             return null;
@@ -74,8 +78,17 @@ public class SessionCookie implements CredentialSource {
         return request.getHeader(HEADER) != null;
     }
 
-    static String valueOf(HttpServletRequest request) {
+    private static long count(HttpServletRequest request) {
         return request.getCookies() == null
+                ? 0
+                : Arrays.stream(request.getCookies())
+                        .filter(cookie -> cookie.getName().equals(NAME))
+                        .count();
+    }
+
+    /** The one session of the request; null without one, or with more than one. */
+    static String valueOf(HttpServletRequest request) {
+        return request.getCookies() == null || count(request) > 1
                 ? null
                 : Arrays.stream(request.getCookies())
                         .filter(cookie -> cookie.getName().equals(NAME))

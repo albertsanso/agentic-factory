@@ -9,6 +9,7 @@ The sign-in of the web portal and the serving of its files, for the control plan
 - `PortalPages`: serves it under `/portal`, with the Content Security Policy; a path that names no file gets `index.html`, a missing asset 404
 - `SessionStore`: the sessions, plain JDBC in the schema `portal`: the SHA-256 of the value of the session and the key of its user, never the value
 - `SessionCookie`: the `CredentialSource` of the process: a bearer token first, else the cookie `asf_session`
+- `PortalSessions`: which session a request uses (as the hash of its value, no credential), and whether it still stands; previews ask at each request
 - `SignInLimit`: refuses to check passwords for a name after five wrong ones in a row, and checks at most two at once
 - `SessionController`: `POST`, `GET` and `DELETE /session`
 - `PortalUsers`: the users, implemented by the runtime
@@ -17,6 +18,7 @@ The sign-in of the web portal and the serving of its files, for the control plan
 
 - A session holds neither a name nor a right: each request looks up the user of its key (`PortalUser.sessionKey`), which changes with the password and the API token, so a removed user or a replaced password or token ends it. The column is still called `token_sha256`.
 - With the cookie, every method but `GET` and `HEAD` needs the header `X-Asf-Portal`. A page of another origin cannot send it, as no CORS is configured: never configure CORS for the control plane.
+- Two cookies named `asf_session` are neither used: a page under a domain above could plant one.
 - A bearer token is never replaced by the cookie, and a session is no bearer token.
 - The paths that everybody may ask for ignore the cookie, or a session that has ended would keep people from the login screen.
 - Without a portal no session starts and none is accepted.

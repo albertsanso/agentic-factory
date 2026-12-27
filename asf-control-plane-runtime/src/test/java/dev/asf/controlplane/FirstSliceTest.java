@@ -903,6 +903,7 @@ class FirstSliceTest {
                 Map.entry("GET /work-items/{id}/preview", readers),
                 Map.entry("POST /work-items/{id}/preview", users),
                 Map.entry("DELETE /work-items/{id}/preview", users),
+                Map.entry("POST /work-items/{id}/preview/visits", readers),
                 Map.entry("POST /work-items/{id}/accepted-findings", users),
                 Map.entry("GET /policies", readers),
                 Map.entry("GET /policies/{version}", readers),

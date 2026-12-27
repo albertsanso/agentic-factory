@@ -215,6 +215,8 @@ class SecurityConfiguration {
                 .hasAnyAuthority(requester, operator)
                 .requestMatchers(HttpMethod.PUT, "/work-items/*/budget").hasAuthority(operator)
                 .requestMatchers(HttpMethod.DELETE, "/work-items/*/preview").hasAnyAuthority(requester, operator)
+                .requestMatchers(HttpMethod.POST, "/work-items/*/preview/visits")
+                .hasAnyAuthority(requester, operator, auditor)
                 .requestMatchers(HttpMethod.GET, "/events/failed").hasAuthority(operator)
                 .requestMatchers(HttpMethod.POST, "/events/*/replay").hasAuthority(operator)
                 .requestMatchers(HttpMethod.GET, "/transitions/failed").hasAuthority(operator)

@@ -138,6 +138,19 @@ class PortalTest {
         }
     }
 
+    /** A page under a domain above this one could plant a second one: neither is used. */
+    @Test
+    void refusesARequestWithTwoSessions() throws Exception {
+        try (var factory = start("--asf.portal.dir=" + portal)) {
+            var session = cookie(signIn(factory, token));
+            var other = cookie(signIn(factory, token));
+            assertThat(withSession(factory, session).statusCode()).isEqualTo(200);
+
+            assertThat(withSession(factory, session + "; " + other).statusCode()).isEqualTo(401);
+            assertThat(withSession(factory, session + "; asf_session=planted").statusCode()).isEqualTo(401);
+        }
+    }
+
     @Test
     void aSessionOutlivesARestartButNotItsUserTheirTokenOrTheirPassword() throws Exception {
         var others = Identities.in(Files.createTempDirectory(directory, "users"));

@@ -4,7 +4,7 @@ HTTP side of previews.
 
 ## Contents
 
-- `PreviewController`: `POST /work-items/{id}/preview` starts one (202; a live one is returned as it is), `DELETE` stops it, `GET` shows the latest (404 if there never was one). A refusal and the limit answer 409 with the reason.
+- `PreviewController`: `POST /work-items/{id}/preview` starts one (202; a live one is returned as it is), `DELETE` stops it, `GET` shows the latest (404 if there never was one). `POST .../preview/visits` answers with an address that opens it, only to a session of the portal (409 with an API token); all three roles may ask. A refusal and the limit answer 409 with the reason.
 
 ## Rules
 
@@ -13,7 +13,7 @@ HTTP side of previews.
 
 ## Dependencies
 
-- Uses: `asf-platform-kernel`, `asf-preview-core`, `commons-core`
+- Uses: `asf-platform-kernel`, `asf-platform-portal`, `asf-preview-core`, `commons-core`
 - Used by: `asf-control-plane-runtime`
 
 ## Tests

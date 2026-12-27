@@ -47,6 +47,11 @@ import dev.asf.preview.core.application.findpreview.FindPreviewQueryHandler;
 import dev.asf.preview.core.application.renewpreview.RenewPreviewCommandHandler;
 import dev.asf.preview.core.application.startpreview.StartPreviewCommandHandler;
 import dev.asf.preview.core.application.stoppreview.StopPreviewCommandHandler;
+import dev.asf.preview.core.application.openvisit.OpenVisitCommandHandler;
+import dev.asf.preview.core.application.entervisit.EnterVisitCommandHandler;
+import dev.asf.preview.core.application.routevisit.RouteVisitCommandHandler;
+import dev.asf.preview.core.domain.port.VisitRepository;
+import dev.asf.preview.core.domain.port.VisitorSessions;
 import dev.asf.preview.core.domain.port.PreviewRepository;
 import dev.asf.preview.core.domain.port.PreviewRules;
 import dev.asf.projectworkflow.core.application.findmaysubmit.FindMaySubmitQueryHandler;
@@ -403,6 +408,8 @@ class BusConfiguration {
     @Bean
     CommandBus commandBus(
             PreviewRepository previews,
+            VisitRepository visits,
+            @Lazy VisitorSessions visitorSessions,
             PreviewRules previewRules,
             PreviewAddressSettings previewAddresses,
             @Lazy VersionChoice versionChoice,
@@ -675,6 +682,9 @@ class BusConfiguration {
                         previews, workItemApi, previewRules, previewAddresses, versionChoice, clock, previewLifetime,
                         maxPreviews),
                 new StopPreviewCommandHandler(previews),
+                new OpenVisitCommandHandler(previews, visits, previewAddresses, clock),
+                new EnterVisitCommandHandler(visits, clock),
+                new RouteVisitCommandHandler(previews, visits, visitorSessions, projectApi, workItemApi),
                 new ClaimPreviewCommandHandler(previews, clock, previewLease),
                 new RenewPreviewCommandHandler(previews, clock, previewLease),
                 new AdvancePreviewCommandHandler(previewAdvance)));

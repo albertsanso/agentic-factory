@@ -15,5 +15,6 @@
     <module>asf-preview-core</module>
     <module>asf-preview-persistence</module>
     <module>asf-preview-rest-api</module>
+    <module>asf-preview-adapter-web</module>
   </modules>
 </project>

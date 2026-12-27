@@ -6,6 +6,8 @@ Stores previews in the schema `preview`.
 
 - `persistence.preview`: `PreviewJPA` with `GenerationJPA`, and `PreviewRepositoryJpa`, which also claims previews for the sweep and keeps the requests of the proxies (`egress_request`)
 
+- `persistence.visit`: `VisitRepositoryJdbc`
+
 ## Rules
 
 - A partial unique index allows one live preview of a work item. The limit is counted under one advisory lock.

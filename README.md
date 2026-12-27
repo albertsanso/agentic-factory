@@ -248,7 +248,7 @@ A person can start a preview of the change of a work item and open it, while it 
 
 Without `ASF_PREVIEW_URL`, previews are at `http://*.preview.localhost:8085` if `ASF_PUBLIC_URL` is empty or on this machine, and otherwise nobody can start one. Give them a domain other than that of the portal: a script of a preview can set a cookie for the domain above its own. The control plane does not start if the two hosts are the same or one lies under the other. A preview needs the memory of a sandbox, and twice that while a new version replaces the old one; count them when you choose the number of agent workers.
 
-Only `GET`, `POST` and `DELETE` of the API exist so far: the pages that serve a preview's address are not built yet.
+**Opening one** takes a session of the [web portal](#web-portal), not an API token: `POST /work-items/{id}/preview/visits` returns an address that works once, within 60 seconds. Every request to the preview then checks that the session still stands and that the person has access to the project, so signing out ends it too. The application sees no cookie of the factory, and a page of it can load from and send to its own address only. Agents wrote that page: nobody should type a real password into it. WebSockets and service workers are refused, and what an application loads from a CDN does not arrive.
 
 ## Change the workflow
 

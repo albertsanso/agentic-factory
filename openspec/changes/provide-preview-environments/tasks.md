@@ -55,10 +55,10 @@ Group 3 needs pull request 147 in `main`, for the `localhost` of a sandbox.
 ## 8. Pages of a preview
 
 - [x] 8.1 Read `ASF_PREVIEW_URL` and `ASF_PREVIEW_PORT` with the rules of design decision 7; verify with tests of the start the default on one machine, no default otherwise, a pattern without `*`, hosts that are one another's parent, and the warning
-- [ ] 8.2 Add the second connector; verify that no path of the API or the portal answers on it, and no address of a preview on 8080
-- [ ] 8.3 Add visits: ticket, cookie and the check of each request; verify that a ticket works once and for 60 seconds, that an API token gets no ticket, that a withdrawn access, a removed user, a sign-out and a session that ended are refused at the next request, that two cookies are refused, and that every refusal is the same answer byte for byte
-- [ ] 8.4 Pass requests and answers in `asf-preview-adapter-web`; verify with tests that the application gets no cookie of the factory, that `Set-Cookie` loses its `Domain`, that the policy is added to that of the application, that an upgrade gets 501, that no answer may be cached, that a service worker is refused, that the first answer of a new generation clears the storage, and that slow answers hold up neither the API nor its database connections
-- [ ] 8.5 Let `SessionCookie` refuse two cookies named `asf_session`; verify in `PortalTest`
+- [x] 8.2 Add the second connector; verify that no path of the API or the portal answers on it, and no address of a preview on 8080
+- [x] 8.3 Add visits: ticket, cookie and the check of each request; verify that a ticket works once and for 60 seconds, that an API token gets no ticket, that a withdrawn access, a removed user, a sign-out and a session that ended are refused at the next request, that two cookies are refused, and that every refusal is the same answer byte for byte
+- [x] 8.4 Pass requests and answers in `asf-preview-adapter-web`; verify with tests that the application gets no cookie of the factory, that `Set-Cookie` loses its `Domain`, that the policy is added to that of the application, that an upgrade gets 501, that no answer may be cached, that a service worker is refused, that the first answer of a new generation clears the storage, and that slow answers hold up neither the API nor its database connections
+- [x] 8.5 Let `SessionCookie` refuse two cookies named `asf_session`; verify in `PortalTest`
 
 ## 9. The portal
 

@@ -64,6 +64,14 @@ public class SessionStore {
                 .optional();
     }
 
+    /** As {@link #keyOf}, of the session whose value has this SHA-256. */
+    Optional<byte[]> keyOfHash(byte[] hash) {
+        return jdbc.sql("select token_sha256 from portal.session where value_sha256 = ? and ends_at > now()")
+                .param(hash)
+                .query((row, _) -> row.getBytes(1))
+                .optional();
+    }
+
     void end(String value) {
         jdbc.sql("delete from portal.session where value_sha256 = ?")
                 .param(Sha256.of(value))

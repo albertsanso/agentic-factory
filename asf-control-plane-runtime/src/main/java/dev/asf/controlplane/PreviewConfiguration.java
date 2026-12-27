@@ -8,6 +8,8 @@ import dev.asf.execution.api.SandboxApi;
 import dev.asf.governance.api.GateRecords;
 import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.platform.messaging.Subscription;
+import dev.asf.platform.portal.PortalSessions;
+import dev.asf.preview.core.domain.port.VisitorSessions;
 import dev.asf.preview.core.Launcher;
 import dev.asf.preview.core.PreviewAdvance;
 import dev.asf.preview.core.VersionChoice;
@@ -45,6 +47,11 @@ class PreviewConfiguration {
         var settings = PreviewAddressSettings.read(url, port, publicUrl);
         settings.warning().ifPresent(warning -> LoggerFactory.getLogger(PreviewConfiguration.class).warn(warning));
         return settings;
+    }
+
+    @Bean
+    VisitorSessions visitorSessions(@Lazy PortalSessions sessions) {
+        return sessions::userOf;
     }
 
     @Bean
