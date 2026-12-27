@@ -25,6 +25,7 @@ token=$(kubectl -n "$namespace" create token asf-execution --duration="$duration
 
 (
     umask 077
+    mkdir -p "$(dirname "$file")"
     cat > "$file.new" <<CONFIG
 apiVersion: v1
 kind: Config

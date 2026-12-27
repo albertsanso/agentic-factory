@@ -8,8 +8,7 @@ Phases are those of the [technical overview](../docs/requirements/initial/techni
 
 | Change | Unblocks | Waits for |
 | --- | --- | --- |
-| [run-sandboxes-on-kubernetes](changes/run-sandboxes-on-kubernetes/proposal.md) | 1 | nothing |
-| [provide-preview-environments](changes/provide-preview-environments/proposal.md) | 0 | `run-sandboxes-on-kubernetes` |
+| [provide-preview-environments](changes/provide-preview-environments/proposal.md) | 0 | nothing |
 | [replicate-control-plane](changes/replicate-control-plane/proposal.md) | 0 | nothing |
 | [triage-builds](changes/triage-builds/proposal.md) | 0 | nothing |
 
