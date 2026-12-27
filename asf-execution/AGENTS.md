@@ -20,6 +20,8 @@ Sandboxes: containers on this machine, or pods of a cluster (`asf.sandbox.platfo
 
 The repository is cloned on the host and copied in, so credentials never enter the sandbox. Work leaves only as a patch. A sandbox has no network, unless its repository lists hosts in `egress`: then its only way out is a proxy of its own (`asf-execution-egress-proxy`) that tunnels `CONNECT` to those hosts, never to private addresses, and records every request.
 
-What holds for a container holds for a pod; on a cluster "the host" is the node. Planned but not present yet: build runners, preview environments.
+What holds for a container holds for a pod; on a cluster "the host" is the node. Planned but not present yet: build runners.
+
+A sandbox for a preview (`purpose` `PREVIEW`, control plane only) runs one application, and has a *door* beside it (the image of the proxy, as a container on the sandbox's own internal network, or a second container of its pod): the only way to the application. Execution starts the application and passes requests to the door over one `exec -i`; no port is published. It knows nothing about previews themselves.
 
 A sandbox for a scan (`purpose` `SCAN`) runs the image of the scanners instead of that of the repository, and only the control plane can start one. The control plane also reads single files of a sandbox (`readFile`), for coverage reports.

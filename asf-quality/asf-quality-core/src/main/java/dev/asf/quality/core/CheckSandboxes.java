@@ -15,6 +15,8 @@ public final class CheckSandboxes {
     static final String SCAN = "scan";
     static final String COVERAGE_BASE = "coverage/base";
     static final String COVERAGE_CHANGE = "coverage/change";
+    static final String END_TO_END_BASE = "end-to-end/base";
+    static final String END_TO_END_CHANGE = "end-to-end/change";
 
     private CheckSandboxes() {}
 
@@ -28,6 +30,8 @@ public final class CheckSandboxes {
         return List.of(
                 id(verification, SCAN, attempt),
                 id(verification, COVERAGE_BASE, attempt),
-                id(verification, COVERAGE_CHANGE, attempt));
+                id(verification, COVERAGE_CHANGE, attempt),
+                id(verification, END_TO_END_BASE, attempt),
+                id(verification, END_TO_END_CHANGE, attempt));
     }
 }

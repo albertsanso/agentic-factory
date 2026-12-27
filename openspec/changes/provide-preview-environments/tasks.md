@@ -20,35 +20,35 @@ Group 3 needs pull request 147 in `main`, for the `localhost` of a sandbox.
 
 ## 3. Applications in execution
 
-- [ ] 3.1 Add the purpose `PREVIEW` with port and lifetime, `startApplication` and `request` to `asf-execution-api` and `-core`; verify with unit tests of the service each outcome of a start, the limit of the lifetime, the limits of requests, and that a missing image is rejected with the name of the setting
-- [ ] 3.2 Add `PreviewContract` (design decision 9) to the test jar of `asf-execution-adapter-process`, and the door to `DockerRuntime`; verify that it passes with and without `ASF_SANDBOX_RUNTIME`, with and without a list of hosts, that a program in the sandbox reaches the application on `localhost` in each case, also one that follows `HTTP_PROXY`, that the door and the proxy live as long as a sandbox with a lifetime above `asf.sandbox.lifetime`, that no port is published, and that removing leaves no container and no network. Add its class to the part `isolation` of `scripts/verify.sh`, which lists its tests by name
+- [x] 3.1 Add the purpose `PREVIEW` with port and lifetime, `startApplication` and `request` to `asf-execution-api` and `-core`; verify with unit tests of the service each outcome of a start, the limit of the lifetime, the limits of requests, and that a missing image is rejected with the name of the setting
+- [x] 3.2 Add `PreviewContract` (design decision 9) to the test jar of `asf-execution-adapter-process`, and the door to `DockerRuntime`; verify that it passes with and without `ASF_SANDBOX_RUNTIME`, with and without a list of hosts, that a program in the sandbox reaches the application on `localhost` in each case, also one that follows `HTTP_PROXY`, that the door and the proxy live as long as a sandbox with a lifetime above `asf.sandbox.lifetime`, that no port is published, and that removing leaves no container and no network. Add its class to the part `isolation` of `scripts/verify.sh`, which lists its tests by name
 - [ ] 3.3 Add the door to `SandboxManifests` and `KubernetesRuntime`; verify with `SandboxManifestsTest` that it holds no token and no more rights than the proxy, and that `PreviewContract` passes on the cluster of `scripts/cluster.sh`
-- [ ] 3.4 Add the endpoints, their client and their rules; verify with `SecurityConfigurationTest` that only the control plane may use them, and with a test over HTTP that an answer is streamed and an older execution's refusal arrives with its reason
-- [ ] 3.5 Update the `AGENTS.md` files of `asf-execution` and its changed submodules, which no longer list previews as planned; verify their commands run as written
+- [x] 3.4 Add the endpoints, their client and their rules; verify with `SecurityConfigurationTest` that only the control plane may use them, and with a test over HTTP that an answer is streamed and an older execution's refusal arrives with its reason
+- [x] 3.5 Update the `AGENTS.md` files of `asf-execution` and its changed submodules, which no longer list previews as planned; verify their commands run as written
 
 ## 4. Settings of repositories
 
-- [ ] 4.1 Read `preview` and `end-to-end` in the control plane, like `CoverageSettings`; verify with unit tests the defaults, and that an empty command, a port or time out of range, a `ready` that is no path and `end-to-end` without `preview` each stop the start and name the repository and the setting
-- [ ] 4.2 Describe them in the README ("Add a repository") and in the comment of `config/repositories.yaml`, with what an image needs for a browser; verify that the test that reads the README's settings covers the example, and that execution ignores both keys (`SandboxPropertiesTest`)
+- [x] 4.1 Read `preview` and `end-to-end` in the control plane, like `CoverageSettings`; verify with unit tests the defaults, and that an empty command, a port or time out of range, a `ready` that is no path and `end-to-end` without `preview` each stop the start and name the repository and the setting
+- [x] 4.2 Describe them in the README ("Add a repository") and in the comment of `config/repositories.yaml`, with what an image needs for a browser; verify that the test that reads the README's settings covers the example, and that execution ignores both keys (`SandboxPropertiesTest`)
 
 ## 5. End-to-end tests as a check
 
-- [ ] 5.1 Add `END_TO_END` to `QualityCheck` and `EndToEndCheck` with its sandboxes in `CheckSandboxes`; verify with unit tests each row of design decision 4: passed, each step failing only with the change, failing without it too, an empty change, no sandbox, and the limit of the output; and with `VerificationTest` that the output is left out after a found or accepted credential and in a stage without `secrets`, whatever the order of the checks, and that the criterion appears once
-- [ ] 5.2 Refuse a workflow that asks for it in a repository without settings, at the start and for a project; verify with the tests of `ProjectChecks` and of the start that the repository is named
+- [x] 5.1 Add `END_TO_END` to `QualityCheck` and `EndToEndCheck` with its sandboxes in `CheckSandboxes`; verify with unit tests each row of design decision 4: passed, each step failing only with the change, failing without it too, an empty change, no sandbox, and the limit of the output; and with `VerificationTest` that the output is left out after a found or accepted credential and in a stage without `secrets`, whatever the order of the checks, and that the criterion appears once
+- [x] 5.2 Refuse a workflow that asks for it in a repository without settings, at the start and for a project; verify with the tests of `ProjectChecks` and of the start that the repository is named
 - [ ] 5.3 Hand the end of the output to the Coder as output of a machine; verify in `VerificationIT` that a change that breaks the running application returns to the Coder with that output, that the corrected one goes on, and that an accepted finding cannot replace the criterion
 - [ ] 5.4 Document the check in the README with a workflow version that has it, and update the `AGENTS.md` files of `asf-quality`; verify that `WorkflowFilesTest` accepts the example
 
 ## 6. What the branch holds
 
-- [ ] 6.1 Store the head that each check of a pull request saw (migration `V6`), and add `ChangeDeliveryApi.branchChange`; verify with `CheckPullRequestTest` that the head is stored in every followed status, and with `GitWorkspaceRoundsTest` that a commit of a person is in the change, that nothing is stored for the runs of agents, and that it recognizes the commit of the delivered change, and not one that merges what people pushed
-- [ ] 6.2 Update the `AGENTS.md` files of `asf-change-delivery`; verify that they name the new column and method
+- [x] 6.1 Store the head that each check of a pull request saw (migration `V6`), and add `ChangeDeliveryApi.branchChange`; verify with `CheckPullRequestTest` that the head is stored in every followed status, and with `GitWorkspaceRoundsTest` that a commit of a person is in the change, that nothing is stored for the runs of agents, and that it recognizes the commit of the delivered change, and not one that merges what people pushed
+- [x] 6.2 Update the `AGENTS.md` files of `asf-change-delivery`; verify that they name the new column and method
 
 ## 7. The context of previews
 
 - [ ] 7.1 Create `asf-preview` with `-api`, `-core` and `-persistence`, the aggregate `Preview` and its schema; verify with unit tests every transition of design decision 5, and with PostgreSQL that two starts at once make one preview, that the limit holds for simultaneous starts, and that the architecture tests cover the new modules
-- [ ] 7.2 Choose the version (design decision 6); verify with unit tests each row of its table, that an approval and its delivery start no new generation, a gate of a review, a gate about a specification, and a change whose digest is not that of the gate
+- [x] 7.2 Choose the version (design decision 6); verify with unit tests each row of its table, that an approval and its delivery start no new generation, a gate of a review, a gate about a specification, and a change whose digest is not that of the gate
 - [ ] 7.3 Add `PreviewSweep` and the subscriptions; verify with a stand-in for execution the replacement of a version, a new version that fails, a lost sandbox, a removal that fails and is tried again, a lease that ran out, the time limit after a restart, and a merge that comes before the preview is ready
-- [ ] 7.4 Store the requests that left through the proxy, and map the three events in `AuditEvents`; verify with `AuditEventsTest`, and that no entry holds output of the application
+- [x] 7.4 Store the requests that left through the proxy, and map the three events in `AuditEvents`; verify with `AuditEventsTest`, and that no entry holds output of the application
 - [ ] 7.5 Add `-rest-api` with its rules in `SecurityConfiguration`; verify with `FirstSliceTest` who may start, stop and read, and with `SeparationTest` that people without access get the answer for unknown work
 - [ ] 7.6 Write the `AGENTS.md` files of the context, its line in the root `AGENTS.md`, and the settings in the README; verify that their commands run as written
 

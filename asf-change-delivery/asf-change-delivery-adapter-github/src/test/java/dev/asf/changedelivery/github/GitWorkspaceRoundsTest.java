@@ -137,6 +137,26 @@ class GitWorkspaceRoundsTest {
         return tree;
     }
 
+    // ---------------------------------------------------------------- what is the delivered change
+
+    @Test
+    void saysWhetherTheHeadIsTheDeliveredChangeOrAlsoMergesWhatPeoplePushed() throws Exception {
+        var round = patch(base, () -> write("B.txt", "b\nfirst\nsecond\n"));
+
+        var alone = workspace.update(TOKEN, "acme/demo", "asf/one", base, round, head, null, MESSAGE, DATE);
+
+        assertFalse(alone.merged());
+        assertEquals(treeOf(base, round), tree(alone.head()));
+
+        var next = patch(base, () -> write("B.txt", "b\nfirst\nsecond\nthird\n"));
+        personPushes(alone.head(), "C.txt", "by a person\n");
+
+        var merged = workspace.update(TOKEN, "acme/demo", "asf/one", base, next, alone.head(), null, MESSAGE, DATE);
+
+        assertTrue(merged.merged());
+        assertTrue(!tree(merged.head()).equals(treeOf(base, next)), "the head also holds what the person pushed");
+    }
+
     // ---------------------------------------------------------------- import
 
     @Test

@@ -265,7 +265,7 @@ public class GitWorkspace implements Workspace {
             var merged = mergeWithRemote(run, url, repository, remote, commit, message, token);
             made.add(merged);
             push(run, url, repository, branch, merged, token);
-            return new Update(merged, made);
+            return new Update(merged, made, true);
         } finally {
             delete(directory);
         }

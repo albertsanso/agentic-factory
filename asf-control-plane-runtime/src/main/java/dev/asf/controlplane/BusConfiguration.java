@@ -167,6 +167,8 @@ import dev.asf.changedelivery.core.ReviewPosting;
 import dev.asf.changedelivery.core.application.checkpullrequest.CheckPullRequestCommandHandler;
 import dev.asf.changedelivery.core.application.deliverchange.DeliverChangeCommandHandler;
 import dev.asf.changedelivery.core.application.findauthors.FindAuthorsQueryHandler;
+import dev.asf.changedelivery.core.application.findbranchchange.FindBranchChangeQueryHandler;
+import dev.asf.changedelivery.core.application.findbranchhead.FindBranchHeadQueryHandler;
 import dev.asf.changedelivery.core.application.findbycommit.FindByCommitQueryHandler;
 import dev.asf.changedelivery.core.application.finddelivers.FindDeliversQueryHandler;
 import dev.asf.changedelivery.core.application.findfollowed.FindFollowedQueryHandler;
@@ -203,6 +205,7 @@ import dev.asf.governance.core.application.finddecidablegates.FindDecidableGates
 import dev.asf.governance.core.application.findendedwork.FindEndedWorkQueryHandler;
 import dev.asf.governance.core.application.findgate.FindGateQueryHandler;
 import dev.asf.governance.core.application.findgaterecord.FindGateRecordQueryHandler;
+import dev.asf.governance.core.application.findopengate.FindOpenGateQueryHandler;
 import dev.asf.governance.core.application.findlastblocked.FindLastBlockedQueryHandler;
 import dev.asf.governance.core.application.findpolicies.FindPoliciesQueryHandler;
 import dev.asf.governance.core.application.findpolicy.FindPolicyQueryHandler;
@@ -296,6 +299,7 @@ import dev.asf.quality.core.application.claimverification.ClaimVerificationComma
 import dev.asf.quality.core.application.endevaluations.EndEvaluationsCommandHandler;
 import dev.asf.quality.core.application.evaluateverification.EvaluateVerificationCommandHandler;
 import dev.asf.quality.core.application.findcoveragesupport.FindCoverageSupportQueryHandler;
+import dev.asf.quality.core.application.findendtoendsupport.FindEndToEndSupportQueryHandler;
 import dev.asf.quality.core.application.findevaluation.FindEvaluationQueryHandler;
 import dev.asf.quality.core.application.findevaluations.FindEvaluationsQueryHandler;
 import dev.asf.quality.core.application.findlatestverifications.FindLatestVerificationsQueryHandler;
@@ -314,6 +318,7 @@ import dev.asf.quality.core.application.stopevaluation.StopEvaluationCommandHand
 import dev.asf.quality.core.application.withdrawverifications.WithdrawVerificationsCommandHandler;
 import dev.asf.quality.core.domain.port.AcceptedFindingRepository;
 import dev.asf.quality.core.domain.port.CoverageRules;
+import dev.asf.quality.core.domain.port.EndToEndRules;
 import dev.asf.quality.core.domain.port.EvaluationRepository;
 import dev.asf.quality.core.domain.port.SecurityApprovers;
 import dev.asf.quality.core.domain.port.SuiteVersions;
@@ -652,6 +657,7 @@ class BusConfiguration {
 
     @Bean
     QueryBus queryBus(
+            Workspace workspace,
             WorkItemRepository workItems,
             WorkItemCounts workItemCounts,
             WorkItemList workItemList,
@@ -685,6 +691,7 @@ class BusConfiguration {
             SandboxApi sandboxes,
             Clock clock,
             CoverageRules coverageRules,
+            EndToEndRules endToEndRules,
             WorkflowCatalogue catalogue,
             WorkflowDefinitionRepository definitions,
             ProjectRepository projects,
@@ -819,6 +826,7 @@ class BusConfiguration {
                 new FindWorkItemCostQueryHandler(modelCalls),
                 new FindWorkItemCostsQueryHandler(modelCalls),
                 new FindCoverageSupportQueryHandler(coverageRules),
+                new FindEndToEndSupportQueryHandler(endToEndRules),
                 new FindCurrentWorkflowQueryHandler(catalogue, definitions),
                 new FindWorkflowQueryHandler(definitions),
                 new ChooseActionQueryHandler(),
@@ -835,6 +843,7 @@ class BusConfiguration {
                 new FindTiersQueryHandler(assessments),
                 new FindGateQueryHandler(gates, gateReader),
                 new FindGateRecordQueryHandler(assessments, gates),
+                new FindOpenGateQueryHandler(gates),
                 new FindReturnedWorkQueryHandler(gates),
                 new FindEndedWorkQueryHandler(auditEntries),
                 new FindLastBlockedQueryHandler(auditEntries),
@@ -866,6 +875,8 @@ class BusConfiguration {
                 new FindPullRequestQueryHandler(changeSets),
                 new FindPullRequestEndsQueryHandler(changeSets),
                 new FindAuthorsQueryHandler(changeSets),
+                new FindBranchHeadQueryHandler(changeSets),
+                new FindBranchChangeQueryHandler(changeSets, deliveryTargets, sourceHost, workspace),
                 new FindFollowedQueryHandler(changeSets)));
     }
 }

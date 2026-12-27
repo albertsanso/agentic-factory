@@ -3,11 +3,17 @@ package dev.asf.execution.adapter.kubernetes;
 import static dev.asf.execution.adapter.kubernetes.SandboxManifests.BASE_ANNOTATION;
 import static dev.asf.execution.adapter.kubernetes.SandboxManifests.CHECK_CONTAINER;
 import static dev.asf.execution.adapter.kubernetes.SandboxManifests.CONTAINER;
+import static dev.asf.execution.adapter.kubernetes.SandboxManifests.DOOR_CONTAINER;
 import static dev.asf.execution.adapter.kubernetes.SandboxManifests.NAME_LABEL;
+import static dev.asf.execution.adapter.kubernetes.SandboxManifests.PORT_ANNOTATION;
 import static dev.asf.execution.adapter.kubernetes.SandboxManifests.PROXY_CONTAINER;
 import static dev.asf.execution.adapter.kubernetes.SandboxManifests.proxyName;
 
+import dev.asf.execution.adapter.process.DoorChannel;
 import dev.asf.execution.adapter.process.Processes;
+import dev.asf.execution.core.domain.model.Application;
+import dev.asf.execution.core.domain.model.ApplicationRequest;
+import dev.asf.execution.core.domain.model.ApplicationResponse;
 import dev.asf.execution.adapter.process.ProxyRecords;
 import dev.asf.execution.core.SandboxFailure;
 import dev.asf.execution.core.SandboxFailure.Reason;
@@ -79,6 +85,8 @@ public class KubernetesRuntime implements ContainerRuntime {
     private final Map<String, Long> cursors = new ConcurrentHashMap<>();
     /** Whether a sandbox has a proxy, found once per sandbox. */
     private final Map<String, Boolean> proxied = new ConcurrentHashMap<>();
+    /** The open way into the door of a sandbox. */
+    private final Map<String, DoorChannel> doors = new ConcurrentHashMap<>();
 
     public KubernetesRuntime(ClusterSettings settings) {
         this.settings = settings;
@@ -99,15 +107,28 @@ public class KubernetesRuntime implements ContainerRuntime {
 
     @Override
     public void start(String name, String image, String baseCommit, List<String> egress) {
+        start(name, image, baseCommit, egress, null);
+    }
+
+    @Override
+    public void startPreview(
+            String name, String image, String baseCommit, List<String> egress, Application application) {
+        start(name, image, baseCommit, egress, application);
+    }
+
+    private void start(String name, String image, String baseCommit, List<String> egress, Application application) {
+        if (application != null && (settings.proxyImage() == null || settings.proxyImage().isBlank())) {
+            throw new SandboxFailure(Reason.UNAVAILABLE, "No image is set for the door");
+        }
         if (!egress.isEmpty() && (settings.proxyImage() == null || settings.proxyImage().isBlank())) {
             throw new SandboxFailure(Reason.UNAVAILABLE, "No image is set for the egress proxy");
         }
         removeEnded();
         try {
             if (egress.isEmpty()) {
-                startWithoutNetwork(name, image, baseCommit);
+                startWithoutNetwork(name, image, baseCommit, application);
             } else {
-                startBehindProxy(name, image, baseCommit, egress);
+                startBehindProxy(name, image, baseCommit, egress, application);
             }
         } catch (RuntimeException e) {
             try {
@@ -119,8 +140,8 @@ public class KubernetesRuntime implements ContainerRuntime {
         }
     }
 
-    private void startWithoutNetwork(String name, String image, String baseCommit) {
-        create(name, manifests.sandbox(name, image, baseCommit), settings.runtimeClass());
+    private void startWithoutNetwork(String name, String image, String baseCommit, Application application) {
+        create(name, manifests.sandbox(name, image, baseCommit, application), settings.runtimeClass());
         var pod = awaitRunning(name, settings.runtimeClass());
         var node = node(pod);
         checking(name, settings.runtimeClass(), node, () -> {
@@ -130,8 +151,10 @@ public class KubernetesRuntime implements ContainerRuntime {
         makeWorkspace(name);
     }
 
-    private void startBehindProxy(String name, String image, String baseCommit, List<String> egress) {
-        var created = create(name, manifests.proxy(name, baseCommit, egress), null);
+    private void startBehindProxy(
+            String name, String image, String baseCommit, List<String> egress, Application application) {
+        var lifetime = application == null ? settings.lifetime() : application.lifetime();
+        var created = create(name, manifests.proxy(name, baseCommit, egress, lifetime), null);
         var proxy = awaitRunning(proxyName(name), null);
         var address = proxy.at("/status/podIP").asString("");
         if (address.isEmpty()) {
@@ -140,7 +163,10 @@ public class KubernetesRuntime implements ContainerRuntime {
         var owner = new SandboxManifests.Owner(proxyName(name), created.at("/metadata/uid").asString(""));
         // Before the sandbox, so that the rules are there when it starts.
         kubectl.createAll(manifests.policies(name, owner), MARGIN);
-        create(name, manifests.sandboxBehindProxy(name, image, baseCommit, address, owner), settings.egressRuntimeClass());
+        create(
+                name,
+                manifests.sandboxBehindProxy(name, image, baseCommit, address, owner, application),
+                settings.egressRuntimeClass());
         var pod = awaitRunning(name, settings.egressRuntimeClass());
         var node = node(pod);
         checking(name, settings.egressRuntimeClass(), node, () -> requireOwnKernel(name, node));
@@ -165,8 +191,7 @@ public class KubernetesRuntime implements ContainerRuntime {
         while (true) {
             var found = pod(pod);
             var phase = found.at("/status/phase").asString("");
-            var ready = found.at("/status/containerStatuses/0/state/running");
-            if (phase.equals("Running") && !ready.isMissingNode()) {
+            if (phase.equals("Running") && allRunning(found)) {
                 return found;
             }
             var ended = phase.equals("Failed") || phase.equals("Succeeded") || found.isMissingNode();
@@ -183,6 +208,29 @@ public class KubernetesRuntime implements ContainerRuntime {
             }
             sleep(Duration.ofMillis(300));
         }
+    }
+
+    private static boolean allRunning(JsonNode pod) {
+        var statuses = pod.at("/status/containerStatuses");
+        if (statuses.isEmpty()) {
+            return false;
+        }
+        for (var status : statuses) {
+            if (status.at("/state/running").isMissingNode()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** The cluster lists the statuses of containers by name, so the one of a container is looked for. */
+    private static JsonNode status(JsonNode pod, String container) {
+        for (var status : pod.at("/status/containerStatuses")) {
+            if (status.path("name").asString("").equals(container)) {
+                return status;
+            }
+        }
+        return pod.at("/status/containerStatuses/0");
     }
 
     /** Each kind of failure shows in one place only: the conditions, the containers or the events. */
@@ -293,7 +341,10 @@ public class KubernetesRuntime implements ContainerRuntime {
         // A pod that is being removed, such as one of a lost node, is gone, and so is one whose container ended.
         if (!pod.at("/status/phase").asString("").equals("Running")
                 || !pod.at("/metadata/deletionTimestamp").isMissingNode()
-                || !pod.at("/status/containerStatuses/0/state/terminated").isMissingNode()) {
+                || !status(pod, pod.at("/metadata/labels").path(SandboxManifests.ROLE_LABEL).asString("")
+                                        .equals("proxy") ? PROXY_CONTAINER : CONTAINER)
+                                .at("/state/terminated")
+                                .isMissingNode()) {
             return Optional.empty();
         }
         return Optional.of(pod.at("/metadata/annotations").path(BASE_ANNOTATION).asString(""));
@@ -418,6 +469,35 @@ public class KubernetesRuntime implements ContainerRuntime {
     }
 
     @Override
+    public ApplicationResponse request(String name, ApplicationRequest request) {
+        return door(name).request(request);
+    }
+
+    /** The one {@code exec} into the door of a sandbox, opened anew once it broke. */
+    private synchronized DoorChannel door(String name) {
+        var door = doors.get(name);
+        if (door != null && door.isOpen()) {
+            return door;
+        }
+        if (door != null) {
+            door.close();
+            doors.remove(name);
+        }
+        if (baseCommit(name).isEmpty()) {
+            throw new SandboxFailure(Reason.LOST, "The sandbox no longer exists");
+        }
+        var port = pod(name).at("/metadata/annotations").path(PORT_ANNOTATION).asString("");
+        if (!port.matches("[0-9]{1,5}")) {
+            throw new SandboxFailure(Reason.REJECTED, "The sandbox has no application");
+        }
+        var command = new ArrayList<>(kubectl.command("exec", name, "--container=" + DOOR_CONTAINER, "--stdin"));
+        command.addAll(List.of("--", "java", "-Xmx48m", "-jar", "/app/app.jar", "door", "127.0.0.1", port));
+        var opened = DoorChannel.open(command);
+        doors.put(name, opened);
+        return opened;
+    }
+
+    @Override
     public synchronized List<EgressRecord> egress(String name) {
         if (!hasProxy(name)) {
             return List.of();
@@ -453,6 +533,10 @@ public class KubernetesRuntime implements ContainerRuntime {
             if (lost > 0) {
                 LOG.warn("Removing the egress proxy of {} with {} records that were never returned", name, lost);
             }
+        }
+        var door = doors.remove(name);
+        if (door != null) {
+            door.close();
         }
         var selector = "--selector=" + NAME_LABEL + "=" + name;
         // Without a grace period, and waits until the cluster no longer has them.

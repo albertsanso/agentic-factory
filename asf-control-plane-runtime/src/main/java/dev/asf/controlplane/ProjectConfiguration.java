@@ -13,6 +13,7 @@ import dev.asf.projectworkflow.core.domain.port.People;
 import dev.asf.projectworkflow.core.domain.port.ProjectRepository;
 import dev.asf.projectworkflow.core.domain.port.WorkflowDefinitionRepository;
 import dev.asf.quality.api.CoverageSupport;
+import dev.asf.quality.api.EndToEndSupport;
 import java.util.List;
 import java.util.stream.Stream;
 import org.slf4j.LoggerFactory;
@@ -33,8 +34,9 @@ class ProjectConfiguration {
             People people,
             @Lazy ActivePolicy policy,
             SandboxApi sandboxes,
-            @Lazy CoverageSupport coverage) {
-        return new ProjectChecks(projects, catalogue, definitions, people, policy, sandboxes, coverage);
+            @Lazy CoverageSupport coverage,
+            @Lazy EndToEndSupport endToEnd) {
+        return new ProjectChecks(projects, catalogue, definitions, people, policy, sandboxes, coverage, endToEnd);
     }
 
     @Bean
@@ -75,11 +77,15 @@ class ProjectConfiguration {
      * Work that starts now could never meet what its workflow asks about coverage in a repository that cannot be
      * measured, so the process does not start: each version is held against the repositories whose work follows it.
      */
-    static void requireMeasurable(ProjectRepository projects, Workflows workflows, CoverageSettings coverage) {
+    static void requireMeasurable(
+            ProjectRepository projects, Workflows workflows, CoverageSettings coverage, PreviewSettings preview) {
         var all = projects.all();
         for (var project : all) {
             workflows.find(project.settings().workflow())
-                    .ifPresent(workflow -> coverage.requireMeasurable(workflow, project.settings().repositories()));
+                    .ifPresent(workflow -> {
+                        coverage.requireMeasurable(workflow, project.settings().repositories());
+                        preview.requireTested(workflow, project.settings().repositories());
+                    });
         }
         var taken = all.stream()
                 .map(Project::settings)
@@ -88,6 +94,11 @@ class ProjectConfiguration {
         coverage.requireMeasurable(
                 workflows.current(),
                 coverage.repositories().stream()
+                        .filter(repository -> !taken.contains(repository))
+                        .toList());
+        preview.requireTested(
+                workflows.current(),
+                preview.repositories().stream()
                         .filter(repository -> !taken.contains(repository))
                         .toList());
     }

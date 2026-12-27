@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.asf.execution.core.domain.model.Application;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
@@ -111,6 +112,30 @@ class SandboxManifestsTest {
 
     private static List<Integer> ports(JsonNode ports) {
         return ports.valueStream().map(port -> port.path("port").asInt()).toList();
+    }
+
+    @Test
+    void putsADoorWithoutATokenAndWithNoMoreRightsThanTheProxyBesideAnApplication() {
+        var application = new Application(8080, Duration.ofHours(5));
+        var pod = JSON.valueToTree(MANIFESTS.sandbox("asf-1", "i", "abc", application));
+        var spec = pod.path("spec");
+        var door = spec.path("containers").get(1);
+        var proxy = JSON.valueToTree(MANIFESTS.proxy("asf-1", "abc", List.of("example.com"))).at("/spec/containers/0");
+
+        assertEquals("8080", pod.at("/metadata/annotations").path("asf.dev/application-port").asString());
+        assertEquals("door", door.path("name").asString());
+        assertEquals("registry.test/egress-proxy:1", door.path("image").asString());
+        assertFalse(spec.path("automountServiceAccountToken").asBoolean(true));
+        assertEquals(10001, door.at("/securityContext/runAsUser").asInt());
+        for (var right : List.of("allowPrivilegeEscalation", "readOnlyRootFilesystem", "capabilities")) {
+            assertEquals(proxy.path("securityContext").path(right), door.path("securityContext").path(right), right);
+        }
+        assertEquals(proxy.at("/resources/limits/memory"), door.at("/resources/limits/memory"));
+        assertTrue(door.path("ports").isMissingNode());
+        // Both live as long as the application says, not as long as other sandboxes.
+        assertEquals("[\"sleep\",\"18000\"]", spec.path("containers").get(0).path("command").toString());
+        assertEquals("[\"sleep\",\"18060\"]", door.path("command").toString());
+        assertEquals(18060, spec.path("activeDeadlineSeconds").asInt());
     }
 
     @Test

@@ -5,7 +5,25 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.http.MediaType;
 import dev.asf.platform.kernel.Patch;
+import dev.asf.execution.api.ApplicationStarted;
+import dev.asf.execution.api.ApplicationWire;
 import dev.asf.execution.api.Command;
+import dev.asf.execution.api.HttpHeader;
+import dev.asf.execution.core.application.requestapplication.RequestApplicationCommand;
+import dev.asf.execution.core.application.startapplication.StartApplicationCommand;
+import dev.asf.execution.core.domain.model.Application;
+import dev.asf.execution.core.domain.model.ApplicationRequest;
+import dev.asf.execution.core.domain.model.ApplicationResponse;
+import dev.asf.execution.core.domain.model.ApplicationStart;
+import dev.asf.execution.core.domain.model.Header;
+import dev.asf.execution.core.domain.model.StartedApplication;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.ByteArrayInputStream;
+import java.io.DataInputStream;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.time.Duration;
+import tools.jackson.databind.json.JsonMapper;
 import dev.asf.execution.api.CommandResult;
 import dev.asf.execution.api.EgressRequest;
 import dev.asf.execution.core.SandboxFailure;
@@ -49,6 +67,8 @@ import org.springframework.web.server.ResponseStatusException;
 @RequestMapping("/sandboxes")
 public class SandboxController {
 
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+
     private final CommandBus commands;
     private final QueryBus queries;
 
@@ -69,6 +89,8 @@ public class SandboxController {
             @RequestParam(name = "purpose", defaultValue = "WORK") String purpose,
             @RequestHeader(name = "X-Base-Commit", required = false) String baseCommit,
             @RequestHeader(name = "X-Three-Way", defaultValue = "false") boolean threeWay,
+            @RequestParam(name = "port", required = false) Integer port,
+            @RequestParam(name = "lifetime", required = false) Duration lifetime,
             @RequestBody(required = false) byte[] patch) {
         var bytes = patch == null ? new byte[0] : patch;
         if (baseCommit == null && bytes.length > 0) {
@@ -80,7 +102,9 @@ public class SandboxController {
                 key(runId, attempt),
                 repository,
                 baseCommit == null ? null : new Changes(baseCommit, Patch.of(bytes), threeWay),
-                purpose(purpose)));
+                purpose(purpose),
+                null,
+                port == null || lifetime == null ? null : new Application(port, lifetime)));
         return ResponseEntity.noContent().build();
     }
 
@@ -126,6 +150,7 @@ public class SandboxController {
         return switch (name) {
             case "WORK" -> Purpose.WORK;
             case "SCAN" -> Purpose.SCAN;
+            case "PREVIEW" -> Purpose.PREVIEW;
             default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "There is no purpose " + name);
         };
     }
@@ -142,6 +167,51 @@ public class SandboxController {
                 result.truncated(),
                 result.timedOut(),
                 requests(result.egress()));
+    }
+
+    @PostMapping("/{runId}/{attempt}/application")
+    public ApplicationStarted startApplication(
+            @PathVariable UUID runId, @PathVariable int attempt, @RequestBody dev.asf.execution.api.ApplicationStart start) {
+        var started = (StartedApplication) push(new StartApplicationCommand(
+                key(runId, attempt), new ApplicationStart(start.command(), start.ready(), start.timeout())));
+        return new ApplicationStarted(
+                ApplicationStarted.Outcome.valueOf(started.outcome().name()), started.exitCode(), started.output());
+    }
+
+    /**
+     * Passes one request to the application. Both the request and the answer are the length of a JSON head in four
+     * bytes, that head, and the body as it is. The answer is sent on as it arrives; if it breaks off, so does this one.
+     */
+    @PostMapping(path = "/{runId}/{attempt}/requests", consumes = MediaType.APPLICATION_OCTET_STREAM_VALUE)
+    public void request(
+            @PathVariable UUID runId,
+            @PathVariable int attempt,
+            @RequestBody byte[] message,
+            HttpServletResponse servlet)
+            throws IOException {
+        var in = new DataInputStream(new ByteArrayInputStream(message));
+        var length = message.length < 4 ? -1 : in.readInt();
+        if (length < 0 || length > message.length - 4) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Not a request");
+        }
+        var head = JSON.readValue(in.readNBytes(length), ApplicationWire.RequestHead.class);
+        var headers = head.headers().stream().map(h -> new Header(h.name(), h.value())).toList();
+        var request = new ApplicationRequest(head.method(), head.path(), headers, in.readAllBytes());
+        try (var response = (ApplicationResponse) push(new RequestApplicationCommand(key(runId, attempt), request))) {
+            var answer = JSON.writeValueAsBytes(new ApplicationWire.ResponseHead(
+                    response.status(),
+                    response.headers().stream().map(h -> new HttpHeader(h.name(), h.value())).toList()));
+            servlet.setContentType(MediaType.APPLICATION_OCTET_STREAM_VALUE);
+            var out = servlet.getOutputStream();
+            out.write(ByteBuffer.allocate(4).putInt(answer.length).array());
+            out.write(answer);
+            out.flush();
+            var buffer = new byte[64 * 1024];
+            for (var read = response.body().read(buffer); read >= 0; read = response.body().read(buffer)) {
+                out.write(buffer, 0, read);
+                out.flush();
+            }
+        }
     }
 
     /** Takes the records, so it is a POST. */

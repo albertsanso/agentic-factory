@@ -63,6 +63,13 @@ final class ProjectFloor {
         return lacking;
     }
 
+    /** Whether work of this version is judged by end-to-end tests. */
+    static boolean needsEndToEnd(WorkflowDefinition workflow) {
+        return workflow.stages().stream()
+                .anyMatch(stage -> stage.exit() != null
+                        && stage.exit().checks().contains(QualityCheck.END_TO_END.label()));
+    }
+
     /** Whether work of this version is judged by the coverage of its tests. */
     static boolean needsCoverage(WorkflowDefinition workflow) {
         return workflow.stages().stream()

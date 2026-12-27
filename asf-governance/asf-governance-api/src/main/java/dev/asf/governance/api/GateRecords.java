@@ -11,6 +11,14 @@ public interface GateRecords {
     /** Empty if the work item has neither an assessment nor a decision. */
     Optional<GateRecord> find(WorkItemId workItemId);
 
+    /** The gate of the work item that waits for a decision, or empty. */
+    default Optional<OpenGate> openGate(WorkItemId workItemId) {
+        throw new UnsupportedOperationException();
+    }
+
+    /** {@code aboutChange} is false for a gate about a specification; {@code changeDigest} is that of what waits. */
+    record OpenGate(boolean aboutChange, String changeDigest) {}
+
     /**
      * Those of the work items for which people requested changes at a gate about the change, in one lookup, whatever
      * was decided afterwards. A specification that its requester returned does not count.

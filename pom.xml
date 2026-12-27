@@ -16,6 +16,7 @@
     <module>asf-governance</module>
     <module>asf-quality</module>
     <module>asf-change-delivery</module>
+    <module>asf-preview</module>
     <module>asf-orchestrator</module>
     <module>asf-llm-gateway</module>
     <module>asf-execution</module>
@@ -188,6 +189,21 @@
       <dependency>
         <groupId>dev.asf</groupId>
         <artifactId>asf-agent-execution-persistence</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.asf</groupId>
+        <artifactId>asf-preview-api</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.asf</groupId>
+        <artifactId>asf-preview-core</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.asf</groupId>
+        <artifactId>asf-preview-persistence</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>

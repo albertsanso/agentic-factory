@@ -1,6 +1,8 @@
 package dev.asf.execution.adapter.kubernetes;
 
+import dev.asf.execution.core.domain.model.Application;
 import dev.asf.execution.core.domain.port.ContainerRuntime;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -18,6 +20,8 @@ final class SandboxManifests {
     static final String CONTAINER = "sandbox";
     static final String PROXY_CONTAINER = "proxy";
     static final String CHECK_CONTAINER = "network";
+    static final String DOOR_CONTAINER = "door";
+    static final String PORT_ANNOTATION = "asf.dev/application-port";
     static final int PROXY_PORT = 3128;
     static final int WITNESS_PORT = 3129;
     private static final int KUBELET_PORT = 10250;
@@ -39,7 +43,13 @@ final class SandboxManifests {
 
     /** A sandbox without a list of hosts: its runtime class gives it no network. */
     Map<String, Object> sandbox(String name, String image, String baseCommit) {
-        return pod(name, name, "sandbox", baseCommit, sandboxSpec(settings.runtimeClass(), image, Map.of()), null);
+        return sandbox(name, image, baseCommit, (Application) null);
+    }
+
+    /** With an {@code application}, the pod has a door beside the sandbox, and lives as long as it says. */
+    Map<String, Object> sandbox(String name, String image, String baseCommit, Application application) {
+        var spec = sandboxSpec(settings.runtimeClass(), image, Map.of(), application);
+        return port(pod(name, name, "sandbox", baseCommit, spec, null), application);
     }
 
     /**
@@ -47,6 +57,11 @@ final class SandboxManifests {
      * a container with the image of the proxy tries the network rules.
      */
     Map<String, Object> sandboxBehindProxy(String name, String image, String baseCommit, String proxy, Owner owner) {
+        return sandboxBehindProxy(name, image, baseCommit, proxy, owner, null);
+    }
+
+    Map<String, Object> sandboxBehindProxy(
+            String name, String image, String baseCommit, String proxy, Owner owner, Application application) {
         var url = "http://" + proxy + ":" + PROXY_PORT;
         var environment = new LinkedHashMap<String, String>();
         for (var variable : List.of("HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy")) {
@@ -55,7 +70,7 @@ final class SandboxManifests {
         // The proxy refuses the sandbox's own servers, as it does every private address.
         environment.put("NO_PROXY", ContainerRuntime.NOT_PROXIED);
         environment.put("no_proxy", ContainerRuntime.NOT_PROXIED);
-        var spec = sandboxSpec(settings.egressRuntimeClass(), image, environment);
+        var spec = sandboxSpec(settings.egressRuntimeClass(), image, environment, application);
         spec.put("dnsPolicy", "None");
         spec.put("dnsConfig", Map.of("nameservers", List.of("127.0.0.1")));
         spec.put("initContainers", List.of(map(
@@ -69,12 +84,16 @@ final class SandboxManifests {
                         "valueFrom", map("fieldRef", map("fieldPath", "status.hostIP")))),
                 "securityContext", containerSecurity(),
                 "resources", resources("96Mi", "1", settings.cpuRequest()))));
-        return pod(name, name, "sandbox", baseCommit, spec, owner);
+        return port(pod(name, name, "sandbox", baseCommit, spec, owner), application);
     }
 
     /** The proxy of a sandbox, with the usual runtime, as it needs the network of the cluster. */
     Map<String, Object> proxy(String name, String baseCommit, List<String> egress) {
-        var lifetime = settings.lifetime().toSeconds() + GRACE_SECONDS;
+        return proxy(name, baseCommit, egress, settings.lifetime());
+    }
+
+    Map<String, Object> proxy(String name, String baseCommit, List<String> egress, Duration sandboxLifetime) {
+        var lifetime = sandboxLifetime.toSeconds() + GRACE_SECONDS;
         var command = new ArrayList<String>(List.of(
                 "java", "-Xmx48m", "-jar", "/app/app.jar", "--witness=" + WITNESS_PORT, "" + PROXY_PORT,
                 "" + lifetime));
@@ -123,17 +142,28 @@ final class SandboxManifests {
                 "spec", spec);
     }
 
-    private Map<String, Object> sandboxSpec(String runtimeClass, String image, Map<String, String> environment) {
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> port(Map<String, Object> pod, Application application) {
+        if (application != null) {
+            var annotations = (Map<String, Object>) ((Map<String, Object>) pod.get("metadata")).get("annotations");
+            annotations.put(PORT_ANNOTATION, "" + application.port());
+        }
+        return pod;
+    }
+
+    private Map<String, Object> sandboxSpec(
+            String runtimeClass, String image, Map<String, String> environment, Application application) {
         var variables = new ArrayList<>();
         variables.add(map("name", "HOME", "value", "/tmp"));
         environment.forEach((name, value) -> variables.add(map("name", name, "value", value)));
-        var lifetime = settings.lifetime().toSeconds();
+        var lifetime = (application == null ? settings.lifetime() : application.lifetime()).toSeconds();
         var spec = podSpec(lifetime + GRACE_SECONDS, 1000);
         spec.put("runtimeClassName", runtimeClass);
         // The pause container is then the first process of the sandbox, and reaps what is left.
         spec.put("shareProcessNamespace", true);
         var size = ClusterSettings.quantity(settings.workspaceSize());
-        spec.put("containers", List.of(map(
+        var containers = new ArrayList<>();
+        containers.add(map(
                 "name", CONTAINER,
                 "image", image,
                 "command", List.of("sleep", "" + lifetime),
@@ -141,8 +171,24 @@ final class SandboxManifests {
                 "securityContext", containerSecurity(),
                 "resources", resources(
                         ClusterSettings.quantity(settings.memory()), settings.cpus(), settings.cpuRequest()),
-                "volumeMounts", List.of(mount("workspace", "/workspace"), mount("tmp", "/tmp")))));
-        spec.put("volumes", List.of(volume("workspace", size), volume("tmp", size)));
+                "volumeMounts", List.of(mount("workspace", "/workspace"), mount("tmp", "/tmp"))));
+        if (application != null) {
+            // Under a user of its own, as the containers share their processes.
+            var security = containerSecurity();
+            security.put("runAsUser", 10001);
+            security.put("runAsGroup", 10001);
+            containers.add(map(
+                    "name", DOOR_CONTAINER,
+                    "image", settings.proxyImage(),
+                    "command", List.of("sleep", "" + (lifetime + GRACE_SECONDS)),
+                    "securityContext", security,
+                    "resources", resources("96Mi", "1", "50m"),
+                    "volumeMounts", List.of(mount("door-tmp", "/tmp"))));
+        }
+        spec.put("containers", containers);
+        spec.put("volumes", application == null
+                ? List.of(volume("workspace", size), volume("tmp", size))
+                : List.of(volume("workspace", size), volume("tmp", size), volume("door-tmp", "16Mi")));
         return spec;
     }
 

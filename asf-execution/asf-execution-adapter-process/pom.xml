@@ -15,6 +15,10 @@
       <artifactId>asf-execution-core</artifactId>
     </dependency>
     <dependency>
+      <groupId>dev.asf</groupId>
+      <artifactId>asf-execution-egress-proxy</artifactId>
+    </dependency>
+    <dependency>
       <groupId>org.slf4j</groupId>
       <artifactId>slf4j-api</artifactId>
     </dependency>

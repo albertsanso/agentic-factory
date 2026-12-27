@@ -197,7 +197,8 @@ class ContextConfiguration {
             ObservationRegistry observations) {
         var factory = new JdkClientHttpRequestFactory(
                 HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build());
-        factory.setReadTimeout(Duration.ofMinutes(5));
+        // A command in a sandbox may take 10 minutes.
+        factory.setReadTimeout(Duration.ofMinutes(11));
         return new HttpSandboxClient(
                 RestClient.builder()
                 .baseUrl(url)

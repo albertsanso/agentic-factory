@@ -109,6 +109,20 @@ class CheckPullRequestTest {
     }
 
     @Test
+    void theHeadOfTheBranchIsStoredInEveryFollowedStatus() {
+        for (var status : List.of(ChangeSetStatus.OPEN, ChangeSetStatus.REVISING, ChangeSetStatus.FAILED)) {
+            for (var open : List.of(true, false)) {
+                changeSets.rows.put(ID, existing(status, Follow.NONE));
+                host.state = new PullRequestState(open, false, null, "head-of-a-person", "main", "clean", null);
+
+                checkNow();
+
+                assertEquals("head-of-a-person", changeSets.stored().head(), status + " " + open);
+            }
+        }
+    }
+
+    @Test
     void aClosingIsRecordedInEveryStatusThatIsFollowed() {
         for (var status : List.of(ChangeSetStatus.OPEN, ChangeSetStatus.REVISING, ChangeSetStatus.FAILED)) {
             changeSets.published.clear();
@@ -293,7 +307,7 @@ class CheckPullRequestTest {
 
     private Boolean committedAfterMergeOf(String head, Set<String> authors, Commit... commits) {
         var known = new Follow(
-                null, null, false, authors, Set.of("c-factory"), 0, null, null, null, null, null, null, List.of());
+                null, null, false, authors, Set.of("c-factory"), 0, null, null, null, null, null, null, List.of(), null, null);
         changeSets.rows.put(ID, existing(ChangeSetStatus.OPEN, known));
         host.state = new PullRequestState(false, true, "merge-1", head, "main", "clean", null);
         host.commits = List.of(commits);

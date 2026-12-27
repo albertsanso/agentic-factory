@@ -89,6 +89,12 @@ class ChangeSetJPA {
     @Column(name = "people_committed")
     Boolean peopleCommitted;
 
+    @Column(name = "seen_head")
+    String seenHead;
+
+    @Column(name = "delivered_head")
+    String deliveredHead;
+
     @Column(name = "round_at")
     Instant roundAt;
 

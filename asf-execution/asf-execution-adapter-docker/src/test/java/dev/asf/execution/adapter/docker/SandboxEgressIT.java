@@ -28,8 +28,8 @@ import org.junit.jupiter.api.Test;
  */
 class SandboxEgressIT extends SandboxEgressContract {
 
-    private static final String IMAGE = "docker.io/library/maven:3-eclipse-temurin-25";
-    private static final String PROXY_IMAGE = "localhost/asf-test/egress-proxy:it";
+    static final String IMAGE = "docker.io/library/maven:3-eclipse-temurin-25";
+    static final String PROXY_IMAGE = "localhost/asf-test/egress-proxy:it";
     private static final String ORIGIN = "asf-test-origin";
     private static final String CLI = cli();
 
@@ -165,7 +165,7 @@ class SandboxEgressIT extends SandboxEgressContract {
         return host(repository, CLI, "network", "ls", "--format", "{{.Name}}").lines().toList();
     }
 
-    private static void buildProxyImage() throws Exception {
+    static void buildProxyImage() throws Exception {
         Path jar;
         try (var files = Files.list(Path.of("../asf-execution-egress-proxy/target"))) {
             jar = files.filter(f -> f.getFileName().toString().matches("asf-execution-egress-proxy-.*\\.jar"))
@@ -176,10 +176,10 @@ class SandboxEgressIT extends SandboxEgressContract {
         Files.copy(jar, context.resolve("app.jar"));
         // Any image with a Java runtime will do for a test; the sandbox image is already there.
         Files.writeString(context.resolve("Containerfile"), "FROM " + IMAGE + "\nCOPY app.jar /app/app.jar\n");
-        host(context, CLI, "build", "--file", "Containerfile", "--tag", PROXY_IMAGE, ".");
+        SandboxEgressIT.host(context, CLI, "build", "--file", "Containerfile", "--tag", PROXY_IMAGE, ".");
     }
 
-    private static String cli() {
+    static String cli() {
         var forced = System.getenv("ASF_CONTAINER_CLI");
         if (forced == null || forced.isBlank()) {
             return installed("docker") ? "docker" : "podman";
@@ -196,7 +196,7 @@ class SandboxEgressIT extends SandboxEgressContract {
     }
 
     /** Isolated only when a runtime for that is named, as most machines have none. */
-    private static DockerRuntime.Isolation isolation() {
+    static DockerRuntime.Isolation isolation() {
         var runtime = System.getenv("ASF_SANDBOX_RUNTIME");
         return runtime == null || runtime.isBlank()
                 ? DockerRuntime.Isolation.sharedKernel()

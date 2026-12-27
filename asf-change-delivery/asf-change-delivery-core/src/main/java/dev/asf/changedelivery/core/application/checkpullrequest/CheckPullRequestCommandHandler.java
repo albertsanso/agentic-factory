@@ -102,6 +102,8 @@ public class CheckPullRequestCommandHandler extends DomainCommandHandler<CheckPu
         var credential = host.credential(repository);
         var pullRequest = host.pullRequest(credential, repository, changeSet.number());
         var now = clock.instant();
+        // In every followed status: a preview shows what the branch holds.
+        changeSets.update(id, current -> current.saw(pullRequest.head()));
         if (pullRequest.merged()) {
             changeSets.update(id, current -> current.merged(pullRequest.mergeCommit(), pullRequest.mergedBy(), now));
             // Only once the merge is recorded, as this may fail: then it stays unknown, and is not tried again.

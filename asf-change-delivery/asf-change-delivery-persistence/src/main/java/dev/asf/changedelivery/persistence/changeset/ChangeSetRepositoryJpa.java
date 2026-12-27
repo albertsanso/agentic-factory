@@ -197,6 +197,8 @@ public class ChangeSetRepositoryJpa implements ChangeSetRepository {
         jpa.checkedAt = follow.checkedAt();
         jpa.mergeCommit = follow.mergeCommit();
         jpa.peopleCommitted = follow.peopleCommitted();
+        jpa.seenHead = follow.seenHead();
+        jpa.deliveredHead = follow.deliveredHead();
         jpa.roundAt = follow.roundAt();
         jpa.authors.clear();
         jpa.authors.addAll(follow.authors());
@@ -239,7 +241,7 @@ public class ChangeSetRepositoryJpa implements ChangeSetRepository {
                                 row.returnedAt,
                                 row.text,
                                 row.countsAsRound))
-                        .toList());
+                        .toList(), jpa.seenHead, jpa.deliveredHead);
         return ChangeSet.createExisting(
                 new WorkItemId(jpa.workItemId),
                 new RunId(jpa.runId),

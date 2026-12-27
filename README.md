@@ -197,6 +197,27 @@ ENV MAVEN_ARGS="-B -o -Dmaven.repo.local=/tmp/m2 -Dmaven.repo.local.tail=/deps"
 
 Rebuild it when the dependencies change. Keep secrets out of the repository and the image: the agents can read both, and what they read goes to Claude.
 
+To preview a change in the browser, or to have the factory run end-to-end tests against it, say how the application starts:
+
+```yaml
+asf:
+  sandbox:
+    repositories:
+      my-service:
+        url: /home/me/dev/my-service
+        image: localhost/my-service-sandbox
+        preview:
+          build: [mvn, -q, -o, package, -DskipTests]
+          start: [java, -jar, target/app.jar]
+          port: 8080
+          ready: /health
+          start-timeout: 2m
+        end-to-end:
+          command: [npx, playwright, test]
+```
+
+`build` is optional and has 10 minutes. `start` runs in the repository directory through no shell; the application must listen on `port` on all addresses, not only the loopback, and is ready once `ready` answers with a status below 400, within `start-timeout` (2 minutes by default, at most 5). `end-to-end` is optional, needs `preview`, and its `command` has 10 minutes; it reaches the application on `localhost`. Both run in the sandbox of the repository, so **the image must hold everything they need, a browser included**: for Playwright, for example, install the browsers and their system libraries while the image is built (`npx playwright install --with-deps chromium`, with `PLAYWRIGHT_BROWSERS_PATH` set to a directory that all users can read). Only the control plane reads `preview` and `end-to-end`; both need `ASF_SANDBOX_EGRESS_PROXY_IMAGE`.
+
 To let the factory measure the test coverage of a repository itself, say how:
 
 ```yaml

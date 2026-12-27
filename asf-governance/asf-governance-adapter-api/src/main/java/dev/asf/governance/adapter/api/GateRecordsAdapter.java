@@ -4,6 +4,8 @@ import dev.asf.governance.api.GateRecord;
 import dev.asf.governance.api.GateRecords;
 import dev.asf.governance.core.GateHistory;
 import dev.asf.governance.core.application.findgaterecord.FindGateRecordQuery;
+import dev.asf.governance.core.application.findopengate.FindOpenGateQuery;
+import dev.asf.governance.core.domain.model.GateSubject;
 import dev.asf.governance.core.application.findreturnedwork.FindReturnedWorkQuery;
 import dev.asf.platform.kernel.WorkItemId;
 import java.util.Collection;
@@ -25,6 +27,16 @@ public class GateRecordsAdapter implements GateRecords {
     public Optional<GateRecord> find(WorkItemId workItemId) {
         DomainQueryResponse<GateHistory> response = queries.push(new FindGateRecordQuery(workItemId));
         return response.isSuccess() ? Optional.of(record(response.getResponse())) : Optional.empty();
+    }
+
+    @Override
+    public Optional<OpenGate> openGate(WorkItemId workItemId) {
+        DomainQueryResponse<dev.asf.governance.core.OpenGate> response =
+                queries.push(new FindOpenGateQuery(workItemId));
+        return response.isSuccess()
+                ? Optional.of(new OpenGate(
+                        response.getResponse().subject() == GateSubject.CHANGE, response.getResponse().changeDigest()))
+                : Optional.empty();
     }
 
     @Override

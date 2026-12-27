@@ -5,6 +5,7 @@ import dev.asf.execution.core.domain.model.Scanner;
 import dev.asf.execution.core.domain.model.RawResult;
 import dev.asf.platform.kernel.Patch;
 import dev.asf.execution.core.SandboxFailure.Reason;
+import dev.asf.execution.core.domain.model.Application;
 import dev.asf.execution.core.domain.model.Changes;
 import dev.asf.execution.core.domain.model.Merge;
 import dev.asf.execution.core.domain.model.EgressRecord;
@@ -41,6 +42,7 @@ public class SandboxService {
 
     private final int maxChangeBytes;
     private final Scanner scanner;
+    private final Previews previews;
 
     public SandboxService(
             Map<String, Repository> repositories, SourceControl sourceControl, ContainerRuntime containers) {
@@ -61,6 +63,17 @@ public class SandboxService {
             ContainerRuntime containers,
             int maxChangeBytes,
             Scanner scanner) {
+        this(repositories, sourceControl, containers, maxChangeBytes, scanner, Previews.NONE);
+    }
+
+    public SandboxService(
+            Map<String, Repository> repositories,
+            SourceControl sourceControl,
+            ContainerRuntime containers,
+            int maxChangeBytes,
+            Scanner scanner,
+            Previews previews) {
+        this.previews = previews;
         this.scanner = scanner;
         this.maxChangeBytes = maxChangeBytes;
         this.repositories = Map.copyOf(repositories);
@@ -82,6 +95,36 @@ public class SandboxService {
 
     /** {@code merge}, if not null, is merged into {@code start}, and what conflicts stays in the files as markers. */
     public void create(SandboxKey key, String repositoryName, Changes start, Purpose purpose, Merge merge) {
+        create(key, repositoryName, start, purpose, merge, null);
+    }
+
+    /** {@code application} belongs to the purpose {@code PREVIEW}, and only to it. */
+    public void create(
+            SandboxKey key,
+            String repositoryName,
+            Changes start,
+            Purpose purpose,
+            Merge merge,
+            Application application) {
+        if ((purpose == Purpose.PREVIEW) != (application != null)) {
+            throw new SandboxFailure(Reason.REJECTED, "A sandbox for a preview, and no other, has an application");
+        }
+        if (application != null) {
+            if (application.port() < 1 || application.port() > 65535) {
+                throw new SandboxFailure(Reason.REJECTED, "Not a port: " + application.port());
+            }
+            if (application.lifetime() == null || !application.lifetime().isPositive()) {
+                throw new SandboxFailure(Reason.REJECTED, "A sandbox needs a lifetime");
+            }
+            if (previews.doorImage() == null || previews.doorImage().isBlank()) {
+                throw new SandboxFailure(
+                        Reason.REJECTED,
+                        "No image is configured for the way to an application: set ASF_SANDBOX_EGRESS_PROXY_IMAGE");
+            }
+            if (application.lifetime().compareTo(previews.maxLifetime()) > 0) {
+                application = new Application(application.port(), previews.maxLifetime());
+            }
+        }
         if (merge != null && (start == null || start.threeWay() || purpose != Purpose.WORK)) {
             throw new SandboxFailure(
                     Reason.REJECTED, "A merge needs a plain change to start from, in a sandbox for work");
@@ -107,7 +150,11 @@ public class SandboxService {
         try {
             checkout = Files.createTempDirectory("asf-checkout-");
             var base = sourceControl.checkout(repository.url(), start == null ? null : start.baseCommit(), checkout);
-            containers.start(name, image, base, egress);
+            if (application == null) {
+                containers.start(name, image, base, egress);
+            } else {
+                containers.startPreview(name, image, base, egress, application);
+            }
             containers.upload(name, checkout);
             // The index remembers the timestamps and owners of the original files, which no longer match.
             git(name, null, 100_000, "update-index", "-q", "--refresh");

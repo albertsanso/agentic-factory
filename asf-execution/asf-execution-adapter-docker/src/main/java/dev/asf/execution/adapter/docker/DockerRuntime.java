@@ -7,7 +7,11 @@ import dev.asf.execution.core.SandboxFailure.Reason;
 import dev.asf.execution.core.domain.model.EgressRecord;
 import dev.asf.execution.core.domain.model.Program;
 import dev.asf.execution.core.domain.model.ProgramResult;
+import dev.asf.execution.adapter.process.DoorChannel;
 import dev.asf.execution.adapter.process.Processes;
+import dev.asf.execution.core.domain.model.Application;
+import dev.asf.execution.core.domain.model.ApplicationRequest;
+import dev.asf.execution.core.domain.model.ApplicationResponse;
 import dev.asf.execution.adapter.process.ProxyRecords;
 import dev.asf.execution.core.domain.port.ContainerRuntime;
 import java.io.IOException;
@@ -37,6 +41,10 @@ import org.slf4j.LoggerFactory;
  * shared outbound network. The proxy lets through the listed hosts and writes one line per decision to its log,
  * which {@link #egress} reads. The network has no address of the host and the sandbox no IPv6, as the host would
  * answer there although there is no route out.
+ *
+ * <p>A sandbox for a preview is on such a network too, also without a list, together with a door
+ * ({@code <name>-door}): the only container that reaches its application. Requests go to the door over one
+ * {@code exec -i}, which is opened when needed and again after it broke. No port is published.
  */
 public class DockerRuntime implements ContainerRuntime {
 
@@ -71,6 +79,7 @@ public class DockerRuntime implements ContainerRuntime {
     private static final Logger LOG = LoggerFactory.getLogger(DockerRuntime.class);
     private static final String BASE_LABEL = "dev.asf.base-commit";
     private static final String NETWORK_LABEL = "dev.asf.egress-network";
+    private static final String PORT_LABEL = "dev.asf.application-port";
     /** The network that proxies reach the outside through; sandboxes are never on it. */
     static final String OUTBOUND_NETWORK = "asf-sandbox-egress";
     private static final int PROXY_PORT = 3128;
@@ -85,6 +94,10 @@ public class DockerRuntime implements ContainerRuntime {
     private final Map<String, Long> cursors = new ConcurrentHashMap<>();
     /** Whether a sandbox has a proxy, found once per sandbox. */
     private final Map<String, Boolean> proxied = new ConcurrentHashMap<>();
+    /** The open way into the door of a sandbox. */
+    private final Map<String, DoorChannel> doors = new ConcurrentHashMap<>();
+    /** The port of the application of each sandbox that this process started with a door. */
+    private final Map<String, Integer> ports = new ConcurrentHashMap<>();
 
     public DockerRuntime(String cli, Limits limits, Isolation isolation) {
         this(cli, limits, null, isolation);
@@ -113,16 +126,28 @@ public class DockerRuntime implements ContainerRuntime {
     @Override
     public void start(String name, String image, String baseCommit, List<String> egress) {
         if (egress.isEmpty()) {
-            sandbox(name, image, baseCommit, List.of("--network", "none"));
+            sandbox(name, image, baseCommit, List.of("--network", "none"), limits.lifetime());
             return;
         }
+        onNetwork(name, image, baseCommit, egress, null);
+    }
+
+    @Override
+    public void startPreview(
+            String name, String image, String baseCommit, List<String> egress, Application application) {
+        onNetwork(name, image, baseCommit, egress, application);
+    }
+
+    /** A sandbox on a network of its own, with a proxy, a door or both. */
+    private void onNetwork(
+            String name, String image, String baseCommit, List<String> egress, Application application) {
         if (proxyImage == null || proxyImage.isBlank()) {
-            throw new SandboxFailure(Reason.UNAVAILABLE, "No image is set for the egress proxy");
+            throw new SandboxFailure(Reason.UNAVAILABLE, "No image is set for the egress proxy and the door");
         }
         sweepNetworks();
         for (var attempt = 1; ; attempt++) {
             try {
-                startWithProxy(name, image, baseCommit, egress);
+                startWithNetwork(name, image, baseCommit, egress, application);
                 return;
             } catch (RuntimeException e) {
                 // Another execution process on this machine sweeps a network that has no container yet, which this
@@ -137,36 +162,119 @@ public class DockerRuntime implements ContainerRuntime {
         }
     }
 
-    private void startWithProxy(String name, String image, String baseCommit, List<String> egress) {
+    private void startWithNetwork(
+            String name, String image, String baseCommit, List<String> egress, Application application) {
         var network = name;
-        var proxy = proxyName(name);
+        var lifetime = application == null ? limits.lifetime() : application.lifetime();
         var create = new ArrayList<>(List.of("network", "create", "--internal", "--label", NETWORK_LABEL + "=true"));
         create.addAll(withoutHostAddress());
         create.add(network);
         must(MARGIN, create.toArray(String[]::new));
-        ensureOutboundNetwork();
-        startProxy(proxy, network, egress);
-        var address = must(
-                        MARGIN, "inspect", "--type", "container",
-                        "--format", "{{(index .NetworkSettings.Networks \"" + network + "\").IPAddress}}", proxy)
-                .strip();
-        if (address.isEmpty()) {
-            throw new SandboxFailure(Reason.UNAVAILABLE, "The egress proxy has no address");
-        }
-        var url = "http://" + address + ":" + PROXY_PORT;
         // Without IPv6 the sandbox has no way to the link-local address of the bridge.
         var options = new ArrayList<String>(List.of(
                 "--network", network, "--dns", "127.0.0.1", "--sysctl", "net.ipv6.conf.all.disable_ipv6=1"));
-        for (var variable : List.of("HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy")) {
-            options.addAll(List.of("--env", variable + "=" + url));
+        if (!egress.isEmpty()) {
+            var proxy = proxyName(name);
+            ensureOutboundNetwork();
+            startProxy(proxy, network, egress, lifetime);
+            var url = "http://" + address(proxy, network, "egress proxy") + ":" + PROXY_PORT;
+            for (var variable : List.of("HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy")) {
+                options.addAll(List.of("--env", variable + "=" + url));
+            }
+            // The proxy refuses the sandbox's own servers, as it does every private address.
+            options.addAll(List.of(
+                    "--env", "NO_PROXY=" + ContainerRuntime.NOT_PROXIED,
+                    "--env", "no_proxy=" + ContainerRuntime.NOT_PROXIED));
         }
-        // The proxy refuses the sandbox's own servers, as it does every private address.
-        options.addAll(List.of(
-                "--env", "NO_PROXY=" + ContainerRuntime.NOT_PROXIED,
-                "--env", "no_proxy=" + ContainerRuntime.NOT_PROXIED));
-        sandbox(name, image, baseCommit, options);
-        proxied.put(name, true);
-        cursors.put(name, 0L);
+        if (application != null) {
+            options.addAll(List.of("--label", PORT_LABEL + "=" + application.port()));
+        }
+        sandbox(name, image, baseCommit, options, lifetime);
+        if (!egress.isEmpty()) {
+            proxied.put(name, true);
+            cursors.put(name, 0L);
+        }
+        if (application != null) {
+            startDoor(doorName(name), network, lifetime);
+            ports.put(name, application.port());
+        }
+    }
+
+    private String address(String container, String network, String what) {
+        var address = must(
+                        MARGIN, "inspect", "--type", "container",
+                        "--format", "{{(index .NetworkSettings.Networks \"" + network + "\").IPAddress}}", container)
+                .strip();
+        if (address.isEmpty()) {
+            throw new SandboxFailure(Reason.UNAVAILABLE, "The " + what + " has no address");
+        }
+        return address;
+    }
+
+    /**
+     * As hardened as the proxy, on the network of the sandbox alone, and it only sleeps: the program that passes
+     * requests is run in it by {@link #request}. The port of the application is kept in a label, so that a process
+     * that did not start the sandbox finds it.
+     */
+    private void startDoor(String door, String network, Duration lifetime) {
+        var arguments = new ArrayList<>(List.of(
+                "run", "--detach", "--rm", "--init",
+                "--name", door,
+                "--network", network));
+        arguments.addAll(hardened());
+        arguments.addAll(List.of("--entrypoint", "sleep", proxyImage, "" + (lifetime.toSeconds() + 60)));
+        must(Duration.ofMinutes(10), arguments.toArray(String[]::new));
+    }
+
+    /** What the containers beside a sandbox are started with. */
+    private static List<String> hardened() {
+        return List.of(
+                "--cap-drop", "ALL",
+                "--security-opt", "no-new-privileges",
+                "--user", "10001:10001",
+                "--read-only",
+                "--tmpfs", "/tmp:rw,nosuid,size=16m",
+                "--memory", "96m",
+                "--pids-limit", "128");
+    }
+
+    @Override
+    public ApplicationResponse request(String name, ApplicationRequest request) {
+        return door(name).request(request);
+    }
+
+    private synchronized DoorChannel door(String name) {
+        var door = doors.get(name);
+        if (door != null && door.isOpen()) {
+            return door;
+        }
+        if (door != null) {
+            door.close();
+            doors.remove(name);
+        }
+        if (baseCommit(name).isEmpty()) {
+            throw new SandboxFailure(Reason.LOST, "The sandbox no longer exists");
+        }
+        var port = ports.get(name);
+        if (port == null) {
+            port = portLabel(name);
+        }
+        var opened = DoorChannel.open(List.of(
+                cli, "exec", "-i", doorName(name), "java", "-Xmx48m", "-jar", "/app/app.jar", "door",
+                address(name, name, "sandbox"), "" + port));
+        doors.put(name, opened);
+        return opened;
+    }
+
+    private int portLabel(String name) {
+        var label = must(
+                        MARGIN, "inspect", "--type", "container",
+                        "--format", "{{index .Config.Labels \"" + PORT_LABEL + "\"}}", name)
+                .strip();
+        if (!label.matches("[0-9]{1,5}")) {
+            throw new SandboxFailure(Reason.REJECTED, "The sandbox has no application");
+        }
+        return Integer.parseInt(label);
     }
 
     /**
@@ -185,7 +293,8 @@ public class DockerRuntime implements ContainerRuntime {
                 .isBlank();
     }
 
-    private void sandbox(String name, String image, String baseCommit, List<String> network) {
+    private void sandbox(
+            String name, String image, String baseCommit, List<String> network, Duration lifetime) {
         var arguments = new ArrayList<>(List.of(
                 "run", "--detach", "--rm", "--init",
                 "--name", name,
@@ -209,7 +318,7 @@ public class DockerRuntime implements ContainerRuntime {
                 "--env", "HOME=/tmp",
                 "--entrypoint", "sleep",
                 image,
-                "" + limits.lifetime().toSeconds()));
+                "" + lifetime.toSeconds()));
         // Generous, because the first start may have to download the image.
         try {
             must(Duration.ofMinutes(10), arguments.toArray(String[]::new));
@@ -272,21 +381,16 @@ public class DockerRuntime implements ContainerRuntime {
      * It is connected to the other one before it starts: a runtime with a network stack of its own, such as gVisor,
      * only sees the interfaces that are there at the start.
      */
-    private void startProxy(String proxy, String network, List<String> egress) {
+    private void startProxy(String proxy, String network, List<String> egress, Duration lifetime) {
         var arguments = new ArrayList<>(List.of(
                 "create", "--rm", "--init",
                 "--name", proxy,
-                "--network", OUTBOUND_NETWORK,
-                "--cap-drop", "ALL",
-                "--security-opt", "no-new-privileges",
-                "--user", "10001:10001",
-                "--read-only",
-                "--tmpfs", "/tmp:rw,nosuid,size=16m",
-                "--memory", "96m",
-                "--pids-limit", "128",
+                "--network", OUTBOUND_NETWORK));
+        arguments.addAll(hardened());
+        arguments.addAll(List.of(
                 "--entrypoint", "java",
                 proxyImage,
-                "-Xmx48m", "-jar", "/app/app.jar", "" + PROXY_PORT, "" + (limits.lifetime().toSeconds() + 60)));
+                "-Xmx48m", "-jar", "/app/app.jar", "" + PROXY_PORT, "" + (lifetime.toSeconds() + 60)));
         arguments.addAll(egress);
         must(Duration.ofMinutes(10), arguments.toArray(String[]::new));
         must(MARGIN, "network", "connect", network, proxy);
@@ -303,6 +407,10 @@ public class DockerRuntime implements ContainerRuntime {
                         Reason.UNAVAILABLE, "Could not create the outbound network: " + created.stderr().strip());
             }
         }
+    }
+
+    private static String doorName(String name) {
+        return name + "-door";
     }
 
     private static String proxyName(String name) {
@@ -422,6 +530,15 @@ public class DockerRuntime implements ContainerRuntime {
 
     @Override
     public void remove(String name) {
+        var door = doors.remove(name);
+        if (door != null) {
+            door.close();
+        }
+        ports.remove(name);
+        if (!must(MARGIN, "ps", "--all", "--filter", "name=^" + doorName(name) + "$", "--format", "{{.Names}}")
+                .isBlank()) {
+            removeContainer(doorName(name));
+        }
         var proxy = proxyName(name);
         // All, as a proxy whose sandbox failed to start may never have run, and only a run removes it by itself.
         if (!must(MARGIN, "ps", "--all", "--filter", "name=^" + proxy + "$", "--format", "{{.Names}}").isBlank()) {

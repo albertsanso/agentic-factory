@@ -23,6 +23,7 @@ import dev.asf.projectworkflow.core.domain.port.People;
 import dev.asf.projectworkflow.core.domain.port.ProjectRepository;
 import dev.asf.projectworkflow.core.domain.port.WorkflowDefinitionRepository;
 import dev.asf.quality.api.CoverageSupport;
+import dev.asf.quality.api.EndToEndSupport;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -50,6 +51,7 @@ public class ProjectChecks {
     private final ActivePolicy policy;
     private final SandboxApi sandboxes;
     private final CoverageSupport coverage;
+    private final EndToEndSupport endToEnd;
 
     public ProjectChecks(
             ProjectRepository projects,
@@ -58,7 +60,8 @@ public class ProjectChecks {
             People people,
             ActivePolicy policy,
             SandboxApi sandboxes,
-            CoverageSupport coverage) {
+            CoverageSupport coverage,
+            EndToEndSupport endToEnd) {
         this.projects = projects;
         this.catalogue = catalogue;
         this.published = published;
@@ -66,6 +69,7 @@ public class ProjectChecks {
         this.policy = policy;
         this.sandboxes = sandboxes;
         this.coverage = coverage;
+        this.endToEnd = endToEnd;
     }
 
     /**
@@ -112,6 +116,7 @@ public class ProjectChecks {
         workflow.ifPresent(definition -> {
             fit(riskClass, definition, problems);
             coverage(definition, settings.repositories(), problems);
+            endToEnd(definition, settings.repositories(), problems);
         });
         approvals(demands, riskClass, workflow, settings.approvals(), problems);
         var approving = approving(settings.members(), settings.approvers(), problems);
@@ -143,7 +148,10 @@ public class ProjectChecks {
         approvals(demands, riskClass, workflow, approvals, problems);
 
         repositories(existing, proposed.repositories(), problems);
-        workflow.ifPresent(definition -> coverage(definition, proposed.repositories(), problems));
+        workflow.ifPresent(definition -> {
+            coverage(definition, proposed.repositories(), problems);
+            endToEnd(definition, proposed.repositories(), problems);
+        });
         var approving = approving(proposed.members(), proposed.approvers(), problems);
         approvers(demands, riskClass, workflow, approvals, approving, problems, warnings);
         var timeboxed = timeboxed(existing, proposed.iterations());
@@ -415,6 +423,20 @@ public class ProjectChecks {
                 problems.add(new ProjectProblem(
                         PEOPLE,
                         "%s asks for the coverage of tests, and the repository '%s' has no settings to measure it"
+                                .formatted(workflow.ref(), repository)));
+            }
+        }
+    }
+
+    private void endToEnd(WorkflowDefinition workflow, Set<String> repositories, List<ProjectProblem> problems) {
+        if (!ProjectFloor.needsEndToEnd(workflow)) {
+            return;
+        }
+        for (var repository : new TreeSet<>(repositories)) {
+            if (!endToEnd.testsEndToEnd(repository)) {
+                problems.add(new ProjectProblem(
+                        PEOPLE,
+                        "%s asks for end-to-end tests, and the repository '%s' has no settings to run them"
                                 .formatted(workflow.ref(), repository)));
             }
         }

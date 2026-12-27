@@ -1,5 +1,8 @@
 package dev.asf.execution.runtime;
 
+import dev.asf.execution.core.domain.model.Application;
+import dev.asf.execution.core.domain.model.ApplicationRequest;
+import dev.asf.execution.core.domain.model.ApplicationResponse;
 import java.time.Duration;
 import dev.asf.execution.core.domain.model.RawResult;
 import dev.asf.execution.core.domain.model.EgressRecord;
@@ -27,6 +30,18 @@ class TracedContainerRuntime implements ContainerRuntime {
     @Override
     public void start(String name, String image, String baseCommit, List<String> egress) {
         containers.start(name, image, baseCommit, egress);
+    }
+
+    @Override
+    public void startPreview(
+            String name, String image, String baseCommit, List<String> egress, Application application) {
+        containers.startPreview(name, image, baseCommit, egress, application);
+    }
+
+    /** Untraced: a preview makes many, and none says more than its start. */
+    @Override
+    public ApplicationResponse request(String name, ApplicationRequest request) {
+        return containers.request(name, request);
     }
 
     @Override

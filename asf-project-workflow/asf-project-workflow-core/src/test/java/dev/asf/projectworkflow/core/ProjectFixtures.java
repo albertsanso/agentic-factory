@@ -170,6 +170,7 @@ public final class ProjectFixtures {
         public final InMemoryPeople people = new InMemoryPeople();
         public List<String> repositories = List.of("api", "app", "web");
         public Set<String> measured = Set.of();
+        public Set<String> tested = Set.of();
         public PolicyDemands policy = new PolicyDemands(
                 "1.1.0",
                 Map.of("code-owner", new RiskTier(2), "security", new RiskTier(3)),
@@ -192,10 +193,20 @@ public final class ProjectFixtures {
                 new WorkflowRef("boxed", "1.0.0"), simple.stages(), simple.result(), null,
                 new IterationRules(true, List.of("product-owner"), List.of("product-owner", "security")));
 
+        /** As simple, and tested end to end. */
+        public final WorkflowDefinition endToEnd = new WorkflowDefinition(
+                new WorkflowRef("simple", "4.0.0"),
+                List.of(
+                        simple.stages().get(0),
+                        simple.stages().get(1),
+                        new Stage("test", "tester", new Rework("implement", 3),
+                                new Gate("implement", Map.of("code-owner", new RiskTier(2))),
+                                new Exit(List.of("secrets", "tests", "end-to-end"), "high", null))));
+
         /** The versions with a file; all of {@code published} have been published. */
         public List<DeclaredWorkflow> files = List.of(file(plain), file(simple));
 
-        public final List<WorkflowDefinition> published = new ArrayList<>(List.of(plain, simple, covered, boxed));
+        public final List<WorkflowDefinition> published = new ArrayList<>(List.of(plain, simple, covered, boxed, endToEnd));
 
         private static WorkflowDefinition simple(String version, Integer coverage) {
             return new WorkflowDefinition(
@@ -256,7 +267,7 @@ public final class ProjectFixtures {
 
         public ProjectChecks checks() {
             return new ProjectChecks(
-                    projects, catalogue(), definitions(), people, () -> policy, sandboxes(), name -> measured.contains(name));
+                    projects, catalogue(), definitions(), people, () -> policy, sandboxes(), name -> measured.contains(name), name -> tested.contains(name));
         }
 
         public ProjectReader reader() {
