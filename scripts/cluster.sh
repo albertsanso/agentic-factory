@@ -155,6 +155,11 @@ up() {
     kind_ create cluster --config "$dir/cluster.yaml" --image "$node_image" --kubeconfig "$dir/admin.kubeconfig" \
         --wait 3m
     export KUBECONFIG=$dir/admin.kubeconfig
+    # Or a sandbox behind a proxy reaches its node by IPv6 link-local. For the links of pods that start from now on.
+    local node
+    for node in $("$(engine)" ps --filter "label=io.x-k8s.kind.cluster=$name" --format '{{.Names}}' | grep worker); do
+        "$(engine)" exec "$node" sysctl -q -w net.ipv6.conf.default.disable_ipv6=1
+    done
     kubectl wait --for=condition=Ready nodes --all --timeout=3m
     kubectl apply -k "$root/deploy/kubernetes"
 

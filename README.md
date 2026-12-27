@@ -125,10 +125,11 @@ Sandboxes can run as pods on a Kubernetes cluster, spread over several nodes, in
 - The label `asf.dev/sandbox=true` on those nodes, `podPidsLimit` in the configuration of their kubelet, and `runsc` not set to ignore cgroups.
 - No swap on those nodes. A sandbox can otherwise use more memory than the limit of its pod: the excess is swapped out. Kubernetes refuses to start on a node with swap unless its kubelet has `failSwapOn: false`.
 - A network plugin that enforces network policies and keeps a pod from its own node. Calico and the plugin of `kind` do. Only sandboxes of repositories with an `egress` list need this.
+- No IPv6 link-local address of the node on the links to pods, as no network policy holds there: `net.ipv6.conf.default.disable_ipv6=1` on the node, in a file of `/etc/sysctl.d` so that it stays, set before the pods start. A cluster whose pods use IPv6 needs another way. Only sandboxes of repositories with an `egress` list need this.
 - The namespace, runtime classes, policies and account of the factory: `kubectl apply -k deploy/kubernetes`. One namespace belongs to one factory.
 - A registry that the nodes can pull from, with `asf/scanner` and `asf/egress-proxy` (`deploy/build.sh --push <registry>`, with a tag of its own for each build: a node keeps the image of a tag that it already has), and the images of your repositories. Credentials for pulling belong to the `default` service account of the namespace; execution never has them.
 
-Check the nodes with your own rights before you use them. It names each node and what is wrong with it, among them a node that applies no limits, which nothing else finds:
+Check the nodes with your own rights before you use them. It names each node and what is wrong with it, among them a node that applies no limits or that a sandbox reaches by IPv6, which nothing else finds. The image of the repository that you may name after the proxy needs Git and `curl`:
 
 ```bash
 deploy/kubernetes/check.sh <registry>/asf/egress-proxy:<tag>
@@ -160,7 +161,7 @@ deploy/prepare.sh
 deploy/compose.sh up -d
 ```
 
-**What a sandbox on a cluster protects against.** The same as a local one, and it is checked in each sandbox before the repository enters it: a kernel of its own from gVisor, and without an `egress` list no network at all, not even to its node. With a list, a container that runs before the repository's image tries that the proxy is reachable and that neither another port of it nor the node is. A sandbox is refused, with the runtime class and node in the message, if any of this does not hold. The limits of memory and processes are not visible from inside; only `check.sh` finds a node that does not apply them. A node that reports a false kernel version is not detected.
+**What a sandbox on a cluster protects against.** The same as a local one, and it is checked in each sandbox before the repository enters it: a kernel of its own from gVisor, and without an `egress` list no network at all, not even to its node. With a list, a container that runs before the repository's image tries that the proxy is reachable and that neither another port of it nor the node is, by IPv4. The node's IPv6 link-local address is tried by `check.sh` only. A sandbox is refused, with the runtime class and node in the message, if any of this does not hold. The limits of memory and processes are not visible from inside, and nor is the node's IPv6 address; only `check.sh` finds a node that does not apply the limits or that answers there. A node that reports a false kernel version is not detected.
 
 ## Add a repository
 
