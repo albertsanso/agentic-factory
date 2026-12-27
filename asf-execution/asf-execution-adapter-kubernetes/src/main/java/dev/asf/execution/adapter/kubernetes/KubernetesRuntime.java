@@ -393,7 +393,9 @@ public class KubernetesRuntime implements ContainerRuntime {
         var ended = message.contains("container not found")
                 || message.contains("a completed pod")
                 // What containerd says when the container ended while the command was sent to it.
-                || message.contains("failed to exec in container");
+                || message.contains("failed to exec in container")
+                // What gVisor says when the sandbox itself died under the command, as it does at a limit of processes.
+                || message.contains("containerManager.WaitPID");
         var deadline = System.nanoTime() + (ended ? Duration.ofSeconds(15).toNanos() : 0);
         while (baseCommit(name).isPresent() && System.nanoTime() < deadline) {
             sleep(Duration.ofMillis(300));

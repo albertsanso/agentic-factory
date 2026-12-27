@@ -126,6 +126,16 @@ class KubectlStandInTest {
     }
 
     @Test
+    void aCommandWhoseSandboxDiedUnderItIsLost() throws IOException {
+        commands("(sleep 1; : > '" + pod + "') > /dev/null 2>&1 & "
+                + "echo 'waiting on PID 29: urpc method \"containerManager.WaitPID\" failed: EOF' >&2; exit 128");
+
+        var failure = assertThrows(SandboxFailure.class, () -> runtime().run("asf-1", ECHO));
+
+        assertEquals(Reason.LOST, failure.reason(), failure.getMessage());
+    }
+
+    @Test
     void aPodThatIsBeingDeletedOrHasEndedIsGone() throws IOException {
         var runtime = runtime();
         assertEquals("abc", runtime.baseCommit("asf-1").orElseThrow());
