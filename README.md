@@ -46,7 +46,7 @@ The sandbox and end-to-end tests use `docker` if it is installed, otherwise `pod
 
 Their sandboxes share the host's kernel unless `ASF_SANDBOX_RUNTIME` names a runtime of [gVisor](#isolate-sandboxes), so that they need nothing new. With gVisor installed, `scripts/verify.sh all` also runs the part `isolation`, the tests of the sandbox boundary with isolated sandboxes; without it, it says that it left that part out. CI always runs it.
 
-The part `cluster` runs the sandbox tests on a Kubernetes cluster of its own, which [scripts/cluster.sh](scripts/cluster.sh) makes with `kind` and removes, with `ClusterIT`, which delivers an intent there and stops a node. It needs `kind` 0.33.0, `kubectl`, and Docker or rootless Podman, and with Docker a machine without swap (`sudo swapoff -a`); `all` leaves it out and says why where the cluster cannot be made. With rootless Podman the nodes apply no limits of pods, so the two tests of limits are skipped there; CI runs them with Docker.
+The part `cluster` runs the sandbox tests on a Kubernetes cluster of its own, which [scripts/cluster.sh](scripts/cluster.sh) makes with `kind` and removes, with `ClusterIT`, which delivers an intent there and stops a node. It needs `kind` 0.33.0, `kubectl`, and Docker or rootless Podman, and with Docker a machine without swap (`sudo swapoff -a`); `all` leaves it out and says why where the cluster cannot be made. Where the nodes apply limits, it first checks them with `deploy/kubernetes/check.sh`. With rootless Podman the nodes apply no limits of pods, so that check and the two tests of limits are skipped there; CI runs them with Docker.
 
 | Container tool | Tested where |
 | --- | --- |

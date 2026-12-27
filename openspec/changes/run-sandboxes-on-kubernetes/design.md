@@ -201,7 +201,7 @@ In Compose, the mount of the container socket moves to a file of its own. `compo
 
 The tests of `SandboxIT` and `SandboxEgressIT` move to abstract classes in the test jar of `asf-execution-adapter-process`; each adapter extends them and says how it makes a runtime. What only one platform has, such as a missing runtime of Podman, stays with its adapter. The test for interfaces becomes one for connections, for both.
 
-`scripts/cluster.sh` makes a `kind` cluster with two worker nodes, `runsc`, the two handlers, a low `podPidsLimit` and the manifests of the deployment. A part `cluster` of `scripts/verify.sh` runs the contract there and `ClusterIT`, which delivers an intent and stops a node during a run. Like `isolation`, `all` leaves it out with a message where it cannot run.
+`scripts/cluster.sh` makes a `kind` cluster with two worker nodes, `runsc`, the two handlers, a low `podPidsLimit` and the manifests of the deployment. A part `cluster` of `scripts/verify.sh` runs `check.sh` where the nodes apply limits, then the contract there and `ClusterIT`, which delivers an intent and stops a node during a run. Like `isolation`, `all` leaves it out with a message where it cannot run.
 
 `kind` enforces policies, so "accepted without effect" is tested by removing the policies of the namespace and of the sandbox after they were accepted, which looks the same from inside. The real case was tried once (see Context).
 

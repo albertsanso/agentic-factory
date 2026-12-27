@@ -7,6 +7,7 @@
 #   scripts/cluster.sh dir     prints that directory
 #   scripts/cluster.sh check   says what is missing to make the cluster here, if anything
 #   scripts/cluster.sh load <image>   copies an image of the container tool to the nodes
+#   scripts/cluster.sh nodes   runs deploy/kubernetes/check.sh on it, where its nodes apply limits
 #
 # It needs kind (the version below), kubectl, and Docker or rootless Podman (ASF_CONTAINER_CLI). With rootless Podman
 # the nodes cannot set the limits of pods, so sandboxes there have none ("limits" in that directory says so), and the
@@ -175,6 +176,15 @@ up() {
 case ${1:-} in
     up) up ;;
     down) require; down ;;
+    nodes)
+        require
+        [ -d "$dir" ] || fail "there is no test cluster; run $0 up"
+        if [ "$(cat "$dir/limits")" = full ]; then
+            KUBECONFIG=$dir/admin.kubeconfig "$root/deploy/kubernetes/check.sh" "$proxy_image" "$sandbox_image"
+        else
+            echo "The nodes apply no limits of pods, so deploy/kubernetes/check.sh is not run."
+        fi
+        ;;
     dir) echo "$dir" ;;
     check) require ;;
     load)
@@ -183,5 +193,5 @@ case ${1:-} in
         [ -d "$dir" ] || fail "there is no test cluster; run $0 up"
         load "$2"
         ;;
-    *) fail "usage: $0 up|down|dir|check|load <image>" ;;
+    *) fail "usage: $0 up|down|dir|check|nodes|load <image>" ;;
 esac

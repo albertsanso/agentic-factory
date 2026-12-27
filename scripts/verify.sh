@@ -142,6 +142,8 @@ test_cluster() (
     # kind keeps its nodes in the usual store of Podman, not in the one in memory, and the tests use the same one.
     unset CONTAINERS_STORAGE_CONF
     scripts/cluster.sh up || return
+    # Before the tests, which stop a node.
+    scripts/cluster.sh nodes || status=$?
     ./mvnw -B -ntp "${goals[@]}" -Pcluster -pl asf-execution/asf-execution-adapter-kubernetes,asf-e2e-tests -am \
         -Dtest=none -Dsurefire.failIfNoSpecifiedTests=false \
         '-Dit.test=KubernetesSandbox*IT,ClusterIT' -Dfailsafe.failIfNoSpecifiedTests=false || status=$?
