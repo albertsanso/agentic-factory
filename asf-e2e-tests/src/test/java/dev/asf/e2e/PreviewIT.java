@@ -93,7 +93,7 @@ class PreviewIT {
         }
     }
 
-    private static void awaitOpenGate(Factory factory, String item) {
+    static void awaitOpenGate(Factory factory, String item) {
         await().atMost(Duration.ofSeconds(180)).until(() -> {
             var gates = factory.api().get().uri("/work-items/{id}/gates", item).retrieve().body(JsonNode.class);
             return gates.valueStream().anyMatch(gate -> gate.path("status").asString().equals("OPEN"));
@@ -109,7 +109,7 @@ class PreviewIT {
         return http.get().uri("/work-items/{id}/preview", item).retrieve().body(JsonNode.class);
     }
 
-    private static void awaitState(RestClient http, String item, String state) {
+    static void awaitState(RestClient http, String item, String state) {
         await().atMost(Duration.ofSeconds(180))
                 .until(() -> preview(http, item).path("state").asString("").equals(state));
     }
@@ -134,7 +134,7 @@ class PreviewIT {
     }
 
     /** As the portal does: signs in, asks for a visit and enters with its ticket; returns the cookie. */
-    private static String visit(Factory factory, String item, String host) throws IOException {
+    static String visit(Factory factory, String item, String host) throws IOException {
         var login = factory.loginOf(factory.approverToken("code-owner"));
         var portal = factory.client(Service.CONTROL_PLANE).build();
         var session = portal.post().uri("/session")
@@ -162,7 +162,7 @@ class PreviewIT {
     }
 
     /** With a socket, as the client of Java does not let a test choose the host. */
-    private static String get(Factory factory, String host, String path, String cookie) throws IOException {
+    static String get(Factory factory, String host, String path, String cookie) throws IOException {
         try (var socket = new Socket("127.0.0.1", factory.previewPort())) {
             socket.setSoTimeout(30_000);
             var request = "GET " + path + " HTTP/1.1\r\nHost: " + host + "\r\nConnection: close\r\n"

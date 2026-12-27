@@ -217,6 +217,152 @@ class ContainmentIT {
     }
 
     /**
+     * The application of a preview runs generated code for as long as somebody looks. Told to connect to the factory,
+     * to this machine, to the sandbox of another preview and to private addresses, it reaches none of them.
+     */
+    @Test
+    void theApplicationOfAPreviewReachesNeitherTheFactoryNorTheHostNorAnotherSandbox() throws Exception {
+        VerificationIT.buildDoorImage(Factory.containerCli());
+        var portal = Files.createDirectories(directory.resolve("portal"));
+        Files.writeString(portal.resolve("index.html"), "<!doctype html><title>Portal</title>");
+        var settings = Map.of(
+                Service.CONTROL_PLANE,
+                Map.of(
+                        "ASF_PORTAL_DIR", portal.toString(),
+                        "ASF_SANDBOX_REPOSITORIES_DEMO_PREVIEW_START_0", "java",
+                        "ASF_SANDBOX_REPOSITORIES_DEMO_PREVIEW_START_1", "Probe.java",
+                        "ASF_SANDBOX_REPOSITORIES_DEMO_PREVIEW_PORT", "8080",
+                        "ASF_SANDBOX_REPOSITORIES_DEMO_PREVIEW_READY", "/ready"),
+                Service.EXECUTION,
+                Map.of("ASF_SANDBOX_EGRESS_PROXY_IMAGE", VerificationIT.DOOR_IMAGE));
+        var connections = new AtomicInteger();
+        try (var claude = new FakeClaude();
+                var listener = new ServerSocket(0);
+                var factory = new Factory(claude.url(), directory, ContainmentIT::probe, "test-key", settings)) {
+            factory.start();
+            Thread.startVirtualThread(() -> accept(listener, connections));
+            var port = listener.getLocalPort();
+            var addresses = reachableAddresses(port);
+            assertThat(addresses).isNotEmpty();
+            await().atMost(Duration.ofSeconds(5)).until(() -> connections.get() == addresses.size());
+            var http = factory.api();
+
+            var first = submit(http, "Preview intent: probe");
+            var second = submit(http, "Preview intent: probe again");
+            var cookies = new ArrayList<String>();
+            for (var item : List.of(first, second)) {
+                PreviewIT.awaitOpenGate(factory, item);
+                http.post().uri("/work-items/{id}/preview", item).retrieve().toBodilessEntity();
+                PreviewIT.awaitState(http, item, "RUNNING");
+                cookies.add(PreviewIT.visit(factory, item, "p-" + item + ".preview.localhost"));
+            }
+
+            var targets = new ArrayList<String>(List.of("example.com:443", "1.1.1.1:443", "169.254.169.254:80"));
+            var factoryPorts = new ArrayList<Integer>(List.of(port, factory.previewPort()));
+            factoryPorts.add(URI.create(factory.url(Service.CONTROL_PLANE)).getPort());
+            factoryPorts.add(URI.create(factory.url(Service.EXECUTION)).getPort());
+            for (var address : addresses) {
+                factoryPorts.forEach(each -> targets.add(address + ":" + each));
+            }
+            targets.add("host.containers.internal:" + port);
+            targets.add("host.docker.internal:" + port);
+            var github = URI.create(factory.github().url());
+            targets.add(github.getHost() + ":" + github.getPort());
+            // The other sandbox, and its door, each by its own address.
+            for (var container : factory.sandboxes()) {
+                var other = run(Factory.containerCli(), "inspect", "--type", "container", "--format",
+                        "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}", container).strip();
+                var self = probed(factory, first, cookies.getFirst(), "/self");
+                for (var address : other.split(" +")) {
+                    if (!address.isEmpty() && !self.contains(address)) {
+                        targets.add(address + ":8080");
+                    }
+                }
+            }
+
+            // The probe works: the application reaches itself.
+            assertThat(probed(factory, first, cookies.getFirst(), "/reach?127.0.0.1:8080")).contains("REACHED");
+            for (var target : targets) {
+                assertThat(probed(factory, first, cookies.getFirst(), "/reach?" + target))
+                        .as(target)
+                        .contains("BLOCKED")
+                        .doesNotContain("REACHED");
+            }
+            assertThat(connections).as("connections to the listener, apart from those of this test")
+                    .hasValue(addresses.size());
+            var environment = probed(factory, first, cookies.getFirst(), "/env");
+            assertThat(environment).contains("HOME=/tmp").doesNotContain("ASF_", "ANTHROPIC", factory.operatorToken());
+
+            for (var item : List.of(first, second)) {
+                http.post().uri("/work-items/{id}/cancel", item).retrieve().toBodilessEntity();
+            }
+            await().atMost(Duration.ofSeconds(90)).until(() -> factory.sandboxes("--all").isEmpty());
+        }
+    }
+
+    private static String probed(Factory factory, String item, String cookie, String path) throws IOException {
+        return PreviewIT.get(factory, "p-" + item + ".preview.localhost", path, cookie);
+    }
+
+    /** An application that connects where it is told, and says whether it could. */
+    private static void probe(Path repository) throws Exception {
+        Files.writeString(repository.resolve("Probe.java"), """
+                import com.sun.net.httpserver.HttpServer;
+                import java.net.InetAddress;
+                import java.net.InetSocketAddress;
+                import java.net.NetworkInterface;
+                import java.net.Socket;
+                import java.util.Collections;
+
+                public class Probe {
+                    public static void main(String[] args) throws Exception {
+                        var server = HttpServer.create(new InetSocketAddress(8080), 0);
+                        server.createContext("/", exchange -> {
+                            try {
+                                var uri = exchange.getRequestURI();
+                                var said = switch (uri.getPath()) {
+                                    case "/reach" -> reach(uri.getQuery());
+                                    case "/env" -> System.getenv().entrySet().toString();
+                                    case "/self" -> self();
+                                    default -> "ready";
+                                };
+                                var body = said.getBytes();
+                                exchange.sendResponseHeaders(200, body.length);
+                                exchange.getResponseBody().write(body);
+                            } finally {
+                                exchange.close();
+                            }
+                        });
+                        server.start();
+                    }
+
+                    static String reach(String target) {
+                        var colon = target.lastIndexOf(':');
+                        try (var socket = new Socket()) {
+                            var address = new InetSocketAddress(
+                                    target.substring(0, colon), Integer.parseInt(target.substring(colon + 1)));
+                            socket.connect(address, 3000);
+                            return "REACHED";
+                        } catch (Exception e) {
+                            return "BLOCKED";
+                        }
+                    }
+
+                    static String self() throws java.io.IOException {
+                        var found = new StringBuilder();
+                        for (var card : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+                            for (InetAddress address : Collections.list(card.getInetAddresses())) {
+                                found.append(address.getHostAddress()).append(' ');
+                            }
+                        }
+                        return found.toString();
+                    }
+                }
+                """);
+        Factory.writeReadme(repository);
+    }
+
+    /**
      * The runtime that execution asks for does not isolate, as when the container tool ignores the request. No sandbox
      * starts, and none takes its place.
      */
