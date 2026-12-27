@@ -56,7 +56,7 @@ Nothing else starts before 1.6. Tasks marked **(owner)** need the project owner.
 
 - [x] 8.1 Add a pinned `kubectl`, checked by its checksum, to the image of execution, and `--push <registry>` to `build.sh`; verify that a wrong checksum stops the build and that exactly the two images are pushed
 - [x] 8.2 Move the mount of the socket to a Compose file of its own, add `compose.kubernetes.yaml`, and let `compose.sh` and `prepare.sh` follow `ASF_SANDBOX_PLATFORM`; verify that `UpgradeIT` passes from the last release without a change to `deploy/.env`, and that with the cluster no process has a socket
-- [ ] 8.3 Add `check.sh`; verify that it passes on the cluster of 4.2, and that it names the node and the fault for a node without a handler, with a network in the first class , without `podPidsLimit` and with `runsc` ignoring cgroups
+- [x] 8.3 Add `check.sh`; verify that it passes on the cluster of 4.2, and that it names the node and the fault for a node without a handler, with a network in the first class , without `podPidsLimit` and with `runsc` ignoring cgroups
 - [ ] 8.4 Describe in the README what a cluster needs (nodes, plugin, manifests, registry, token and its renewal, number of workers), how to change platform and back, and what a sandbox on a cluster protects against; verify the steps on a new cluster. Update `deploy/AGENTS.md`
 
 ## 9. Whole change
