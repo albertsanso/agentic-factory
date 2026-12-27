@@ -62,7 +62,7 @@ remove it before that)"
     trap 'exit 1' INT TERM
     sandboxes run --detach --rm --name "$check" --network none --memory 64m --entrypoint sleep \
         docker.io/library/postgres:17-alpine 60 > /dev/null \
-        || fail "no container starts through $socket; are runsc and asf-runsc installed in /usr/local/bin, and jq? \
+        || fail "no container starts through $socket; are runsc and asf-runsc installed in /usr/local/bin, and jq and ip? \
 See README.md, \"Deploy with containers\""
     kernel=$(sandboxes exec "$check" cat /proc/sys/kernel/osrelease) || fail "cannot read the kernel of a container"
     host=$(sandboxes info --format '{{.Host.Kernel}}') || fail "cannot read the kernel of the host"

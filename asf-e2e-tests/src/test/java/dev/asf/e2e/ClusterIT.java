@@ -16,6 +16,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -118,13 +120,19 @@ class ClusterIT {
         var runtime = runtime("256m");
         var bystanders = new ArrayList<String>();
         String stopped = null;
-        // Slow enough for the node to stop while the run is under way.
-        claude.delayMillis = 8000;
+        // The node stops while the agent waits for the model. Before that the sandbox is still being prepared, and losing
+        // it then costs no attempt: it is made again elsewhere.
+        var asked = new CompletableFuture<Void>();
+        var answer = new CompletableFuture<Void>();
+        claude.gate = _ -> {
+            asked.complete(null);
+            return answer;
+        };
         try {
             var item = submit("Add a health endpoint on a node that stops");
-            var sandbox = await().atMost(Duration.ofSeconds(90))
-                    .until(() -> factory.sandboxes().stream().findFirst().orElse(null), name -> name != null);
-            var lost = node(sandbox);
+            asked.get(90, TimeUnit.SECONDS);
+            assertThat(factory.sandboxes()).hasSize(1);
+            var lost = node(factory.sandboxes().iterator().next());
             // A sandbox of nobody's run on the other node.
             String bystander = null;
             for (var i = 0; i < 6 && bystander == null; i++) {
@@ -135,7 +143,7 @@ class ClusterIT {
 
             stopped = lost;
             run(engine, "stop", "--time", "0", lost);
-            claude.delayMillis = 0;
+            answer.complete(null);
 
             awaitDone(item, 420);
 
@@ -145,7 +153,8 @@ class ClusterIT {
                     bystander, new Program(List.of("echo", "undisturbed"), null, Duration.ofSeconds(20), 1000));
             assertThat(said.stdout()).isEqualTo("undisturbed\n");
         } finally {
-            claude.delayMillis = 0;
+            answer.complete(null);
+            claude.gate = _ -> CompletableFuture.completedFuture(null);
             if (stopped != null) {
                 run(engine, "start", stopped);
             }
