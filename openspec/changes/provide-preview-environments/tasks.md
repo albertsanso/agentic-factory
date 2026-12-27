@@ -22,7 +22,7 @@ Group 3 needs pull request 147 in `main`, for the `localhost` of a sandbox.
 
 - [x] 3.1 Add the purpose `PREVIEW` with port and lifetime, `startApplication` and `request` to `asf-execution-api` and `-core`; verify with unit tests of the service each outcome of a start, the limit of the lifetime, the limits of requests, and that a missing image is rejected with the name of the setting
 - [x] 3.2 Add `PreviewContract` (design decision 9) to the test jar of `asf-execution-adapter-process`, and the door to `DockerRuntime`; verify that it passes with and without `ASF_SANDBOX_RUNTIME`, with and without a list of hosts, that a program in the sandbox reaches the application on `localhost` in each case, also one that follows `HTTP_PROXY`, that the door and the proxy live as long as a sandbox with a lifetime above `asf.sandbox.lifetime`, that no port is published, and that removing leaves no container and no network. Add its class to the part `isolation` of `scripts/verify.sh`, which lists its tests by name
-- [ ] 3.3 Add the door to `SandboxManifests` and `KubernetesRuntime`; verify with `SandboxManifestsTest` that it holds no token and no more rights than the proxy, and that `PreviewContract` passes on the cluster of `scripts/cluster.sh`
+- [x] 3.3 Add the door to `SandboxManifests` and `KubernetesRuntime`; verify with `SandboxManifestsTest` that it holds no token and no more rights than the proxy, and that `PreviewContract` passes on the cluster of `scripts/cluster.sh`
 - [x] 3.4 Add the endpoints, their client and their rules; verify with `SecurityConfigurationTest` that only the control plane may use them, and with a test over HTTP that an answer is streamed and an older execution's refusal arrives with its reason
 - [x] 3.5 Update the `AGENTS.md` files of `asf-execution` and its changed submodules, which no longer list previews as planned; verify their commands run as written
 
@@ -74,7 +74,7 @@ Group 3 needs pull request 147 in `main`, for the `localhost` of a sandbox.
 ## 11. Whole change
 
 - [x] 11.1 Add `PreviewIT`: started at the gate, approved, delivered at the same address, updated by a commit of a person, kept while agents revise, removed after the merge; verify that no sandbox of it remains
-- [ ] 11.2 Add one preview and one end-to-end check to `ClusterIT`; verify that `scripts/verify.sh cluster` passes
+- [x] 11.2 Add one preview and one end-to-end check to `ClusterIT`; verify that `scripts/verify.sh cluster` passes
 - [x] 11.3 Extend `ContainmentIT` with an application that tries to reach the factory, the host, another sandbox and a private address; verify that it reaches none
 - [x] 11.4 Update "First slice", the modules and the mapping in `docs/requirements/project-structure-and-modules.md`; verify that previews are no longer listed as missing (`grep -rn -i "preview" docs asf-execution`)
 - [ ] 11.5 Run `scripts/verify.sh all isolation cluster UpgradeIT`; verify all pass

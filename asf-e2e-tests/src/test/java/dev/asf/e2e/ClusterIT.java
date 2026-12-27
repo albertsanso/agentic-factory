@@ -162,6 +162,78 @@ class ClusterIT {
         }
     }
 
+    /**
+     * A factory of its own on the same cluster, whose repository has an application: the factory tests it end to end
+     * before the gate, and a person previews it there, both through the door of its pod.
+     */
+    @Test
+    void testsAndPreviewsAnApplicationOnTheCluster(@TempDir Path directory) throws Exception {
+        var portal = Files.createDirectories(directory.resolve("portal"));
+        Files.writeString(portal.resolve("index.html"), "<!doctype html><title>Portal</title>");
+        var workflows = Files.createDirectory(directory.resolve("workflows"));
+        try (var shipped = Files.newDirectoryStream(Factory.shippedWorkflows(), "*.yaml")) {
+            for (var file : shipped) {
+                if (!file.getFileName().toString().matches("(simple-2|planned-|standard-).*")) {
+                    Files.copy(file, workflows.resolve(file.getFileName()));
+                }
+            }
+        }
+        Files.writeString(
+                workflows.resolve("simple-1.3.0.yaml"),
+                Files.readString(Factory.shippedWorkflows().resolve("simple-1.2.0.yaml"))
+                        .replace("version: 1.2.0", "version: 1.3.0")
+                        .replace("checks: [secrets, code, dependencies, tests]", "checks: [secrets, tests, end-to-end]"));
+        var repositories = directory.resolve("tested-repositories.yaml");
+        Files.writeString(repositories, """
+                asf.sandbox.repositories.app:
+                  url: %s
+                  preview:
+                    start: [java, App.java]
+                    port: 8080
+                    ready: /greet
+                  end-to-end:
+                    command: [sh, -c, "curl -sSf http://localhost:8080/greet | grep hello"]
+                """.formatted(directory.resolve("demo")));
+        var settings = Map.of(
+                Service.CONTROL_PLANE,
+                Map.of("ASF_PORTAL_DIR", portal.toString(),
+                        "ASF_WORKFLOWS_DIR", workflows.toString(),
+                        "ASF_REPOSITORIES_FILE", repositories.toString()),
+                Service.EXECUTION,
+                Map.of("ASF_REPOSITORIES_FILE", repositories.toString(),
+                        "ASF_SANDBOX_PLATFORM", "kubernetes",
+                        "ASF_SANDBOX_KUBECONFIG", CLUSTER.resolve("execution.kubeconfig").toString(),
+                        "ASF_SANDBOX_ISOLATION", "own-kernel",
+                        // The image of the proxy, which is that of the door and which the script loaded.
+                        "ASF_SANDBOX_EGRESS_PROXY_IMAGE", "localhost/asf-test/egress-proxy:cluster"));
+        try (var model = new FakeClaude();
+                var tested =
+                        new Factory(model.url(), directory, VerificationIT::application, "test-key", settings)) {
+            tested.start();
+            var api = tested.api();
+            var item = api.post().uri("/intents")
+                    .body(Map.of("repository", "app", "text", "Preview intent: greet"))
+                    .retrieve().body(JsonNode.class).path("id").asString();
+            PreviewIT.awaitOpenGate(tested, item);
+            var verifications =
+                    api.get().uri("/work-items/{id}/verifications", item).retrieve().body(JsonNode.class);
+            assertThat(verifications.path(0).path("criteria").toString()).contains("end-to-end", "passed");
+
+            api.post().uri("/work-items/{id}/preview", item).retrieve().toBodilessEntity();
+            PreviewIT.awaitState(api, item, "RUNNING");
+            var host = "p-" + item + ".preview.localhost";
+            var cookie = PreviewIT.visit(tested, item, host);
+            assertThat(PreviewIT.get(tested, host, "/greet", cookie)).contains("hello one");
+
+            api.post().uri("/work-items/{id}/cancel", item).retrieve().toBodilessEntity();
+            PreviewIT.awaitState(api, item, "ENDED");
+            await().atMost(Duration.ofSeconds(90)).until(() -> admin(
+                            "get", "pods", "--namespace=asf-sandboxes", "--output=name")
+                    .lines()
+                    .noneMatch(line -> line.startsWith("pod/asf-") && !line.startsWith("pod/asf-test-")));
+        }
+    }
+
     private static KubernetesRuntime runtime(String memory) {
         return new KubernetesRuntime(new ClusterSettings(
                 "kubectl", CLUSTER.resolve("execution.kubeconfig"), "asf-sandboxes", "asf-sandbox",
