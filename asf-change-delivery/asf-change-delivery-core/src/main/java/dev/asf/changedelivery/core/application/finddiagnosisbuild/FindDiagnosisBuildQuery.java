@@ -1,4 +1,4 @@
-package dev.asf.changedelivery.core.application.finddiagnosis;
+package dev.asf.changedelivery.core.application.finddiagnosisbuild;
 
 import dev.asf.platform.kernel.WorkItemId;
 import java.time.ZonedDateTime;

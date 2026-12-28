@@ -3,7 +3,7 @@ package dev.asf.changedelivery.rest;
 import dev.asf.agentexecution.api.Diagnosis;
 import dev.asf.changedelivery.core.BuildDetails;
 import dev.asf.changedelivery.core.DiagnosisDetails;
-import dev.asf.changedelivery.core.application.finddiagnosis.FindDiagnosisBuildQuery;
+import dev.asf.changedelivery.core.application.finddiagnosisbuild.FindDiagnosisBuildQuery;
 import dev.asf.platform.kernel.WorkItemId;
 import java.util.List;
 import java.util.UUID;

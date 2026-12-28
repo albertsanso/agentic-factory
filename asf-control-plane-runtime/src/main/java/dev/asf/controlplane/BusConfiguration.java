@@ -4,7 +4,7 @@ import dev.asf.changedelivery.core.application.checkbranch.CheckBranchCommandHan
 import dev.asf.changedelivery.core.domain.port.WatchedBranchRepository;
 import dev.asf.changedelivery.core.DiagnosisPosting;
 import dev.asf.changedelivery.core.application.finddiagnosability.FindDiagnosabilityQueryHandler;
-import dev.asf.changedelivery.core.application.finddiagnosis.FindDiagnosisBuildQueryHandler;
+import dev.asf.changedelivery.core.application.finddiagnosisbuild.FindDiagnosisBuildQueryHandler;
 import dev.asf.changedelivery.core.application.findrepeatingdiagnoses.FindRepeatingDiagnosesQueryHandler;
 import dev.asf.changedelivery.core.application.opendiagnosis.OpenDiagnosisCommandHandler;
 import dev.asf.changedelivery.core.application.preparediagnosis.PrepareDiagnosisCommandHandler;

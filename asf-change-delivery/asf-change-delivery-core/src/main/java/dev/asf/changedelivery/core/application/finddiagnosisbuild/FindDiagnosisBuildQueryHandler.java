@@ -1,4 +1,4 @@
-package dev.asf.changedelivery.core.application.finddiagnosis;
+package dev.asf.changedelivery.core.application.finddiagnosisbuild;
 
 import dev.asf.agentexecution.api.StageResults;
 import dev.asf.changedelivery.core.BuildDetails;

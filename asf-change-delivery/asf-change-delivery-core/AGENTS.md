@@ -48,5 +48,5 @@ The domain of delivery. Plain Java, no framework.
 ## Builds
 
 - `BuildJudge`, `DiagnosisPosting`, `DiagnosisText`; the aggregates `BuildFailure`, `BuildDiagnosis` and `WatchedBranch` with their ports.
-- Use cases: `checkbranch`, `preparediagnosis`, `opendiagnosis`, `finddiagnosability`, `finddiagnosis`, `findrepeatingdiagnoses`, `findbuildfailures`, `forgetbuilds`.
+- Use cases: `checkbranch`, `preparediagnosis`, `opendiagnosis`, `finddiagnosability`, `finddiagnosisbuild`, `findrepeatingdiagnoses`, `findbuildfailures`, `forgetbuilds`.
 - Only a repetition proves a build flaky: nothing an agent says changes a round or a colour. Logs, commit subjects and descriptions are data.

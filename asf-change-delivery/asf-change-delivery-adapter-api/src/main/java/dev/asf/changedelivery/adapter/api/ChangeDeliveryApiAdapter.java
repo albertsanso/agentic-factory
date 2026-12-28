@@ -6,7 +6,7 @@ import dev.asf.changedelivery.api.DiagnosisView;
 import dev.asf.changedelivery.core.DiagnosabilityCheck;
 import dev.asf.changedelivery.core.DiagnosisDetails;
 import dev.asf.changedelivery.core.application.finddiagnosability.FindDiagnosabilityQuery;
-import dev.asf.changedelivery.core.application.finddiagnosis.FindDiagnosisBuildQuery;
+import dev.asf.changedelivery.core.application.finddiagnosisbuild.FindDiagnosisBuildQuery;
 import dev.asf.changedelivery.core.application.opendiagnosis.OpenDiagnosisCommand;
 import dev.asf.changedelivery.api.BranchChange;
 import dev.asf.changedelivery.api.BranchHead;
