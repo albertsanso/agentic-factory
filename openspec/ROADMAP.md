@@ -9,7 +9,6 @@ Phases are those of the [technical overview](../docs/requirements/initial/techni
 | Change | Unblocks | Waits for |
 | --- | --- | --- |
 | [replicate-control-plane](changes/replicate-control-plane/proposal.md) | 0 | nothing |
-| [triage-builds](changes/triage-builds/proposal.md) | 0 | nothing |
 
 ## Phase 3: Supervised delivery
 

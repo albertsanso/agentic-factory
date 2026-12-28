@@ -55,7 +55,7 @@ The system SHALL cancel a work item when people close its pull request without m
 
 ### Requirement: Failed checks return to the agents
 
-The system SHALL return the work to the stage that its workflow names for feedback, by default the first one, when a check of the latest commit of the branch fails, once all checks of that commit have finished. The Coder SHALL receive the names of the failed checks, their summaries and the end of their logs, marked as output of a machine. Each such return SHALL count as a rework round. When a repository names the checks that count, only those SHALL count.
+The system SHALL return the work to the stage that its workflow names for feedback, by default the first one, when a check of the latest commit of the branch fails, once all checks of that commit have finished, repetitions included. The Coder SHALL receive the names of the failed checks, their summaries and the end of their logs, marked as output of a machine. Each such return SHALL count as a rework round. When a repository names the checks that count, only those SHALL count.
 
 #### Scenario: Red build
 
@@ -160,12 +160,17 @@ The system SHALL pass reviews, comments, check summaries and logs to agents as d
 
 ### Requirement: The state of the pull request is visible
 
-The system SHALL show for each pull request whether it is open, being revised, merged or closed, the latest commit it saw on the branch, the merge commit, the time of the last successful check, and the feedback that it returned to the agents.
+The system SHALL show for each pull request whether it is open, being revised, merged or closed, the latest commit it saw on the branch, the merge commit, the time of the last successful check, the feedback that it returned to the agents, and the failed checks that are being repeated or turned out to be flaky.
 
 #### Scenario: Look up a followed pull request
 
 - **WHEN** a person asks for the pull request of a work item in review
 - **THEN** they see that it is open, its latest commit, when the platform was last checked and which feedback was returned
+
+#### Scenario: Flaky check
+
+- **WHEN** a check of the pull request failed and passed when it was repeated
+- **THEN** the pull request shows the check as flaky, with the commit
 
 ### Requirement: Changes by people before the merge are noticed
 
@@ -200,3 +205,27 @@ The system SHALL record with a merge whether people changed the merged branch: w
 
 - **WHEN** the merge is recorded, but a merge commit of a person cannot be compared, and no other commit of a person is on the branch
 - **THEN** it stays unknown whether people committed to the branch
+
+### Requirement: Flaky failures do not return to the agents
+
+For a repository that allows failed builds to be repeated, the system SHALL return failed checks that can be repeated only after they were repeated and failed again. A failure that does not repeat SHALL return nothing and count as no rework round.
+
+#### Scenario: Flaky failure
+
+- **WHEN** a check of the latest commit fails, the repository allows repetitions, and the check passes when it is repeated
+- **THEN** no agent runs, no rework round is counted, and the work item stays in review
+
+#### Scenario: Failure repeats
+
+- **WHEN** the repeated check fails again
+- **THEN** the work returns as for a red build, and the Coder is told that the failure repeated
+
+#### Scenario: Review while a check is repeated
+
+- **WHEN** a reviewer requests changes while failed checks are being repeated
+- **THEN** the review is returned at once, and does not wait for the repetition
+
+#### Scenario: Repository that does not allow it
+
+- **WHEN** a check fails in a repository that does not allow repetitions
+- **THEN** it returns to the agents at once and counts as a rework round, as before
