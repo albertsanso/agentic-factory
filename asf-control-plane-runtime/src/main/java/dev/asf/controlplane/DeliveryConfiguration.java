@@ -10,6 +10,8 @@ import dev.asf.changedelivery.core.domain.port.SourceHost;
 import dev.asf.changedelivery.core.domain.port.Workspace;
 import dev.asf.changedelivery.github.GitHubSourceHost;
 import dev.asf.changedelivery.github.GitWorkspace;
+import dev.asf.workmanagement.core.application.requestdiagnosis.RequestDiagnosisCommand;
+import org.springframework.beans.factory.SmartInitializingSingleton;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
@@ -191,6 +193,24 @@ class DeliveryConfiguration {
             @Value("${asf.github.api-url}") String apiUrl, Spans spans) {
         return new PullRequestPoller(commands, queries, interval, PullRequestPoller.minimum(apiUrl), spans);
     }
+
+    @Bean
+    BuildWatchPoller buildWatchPoller(CommandBus commands, Environment environment, DeliveryTargets targets) {
+        return new BuildWatchPoller(commands, watched(environment, targets));
+    }
+
+    /** The factory itself is named as the requester of the diagnoses of watched branches: no user may be. */
+    @Bean
+    SmartInitializingSingleton factoryIsNoUser(ApiUsers users, Environment environment, DeliveryTargets targets) {
+        return () -> {
+            if (!watched(environment, targets).isEmpty() && users.find(FACTORY).isPresent()) {
+                throw new IllegalStateException("The users file has a user '" + FACTORY + "', which is the name of the "
+                        + "factory itself while builds.watch is set for a repository. Rename the user.");
+            }
+        };
+    }
+
+    private static final String FACTORY = RequestDiagnosisCommand.FACTORY;
 
     @Bean
     Workspace workspace(

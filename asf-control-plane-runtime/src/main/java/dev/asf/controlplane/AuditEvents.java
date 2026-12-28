@@ -27,6 +27,7 @@ import dev.asf.agentexecution.api.ReplayEnded;
 import dev.asf.agentexecution.api.ReplayRequested;
 import dev.asf.agentexecution.api.ReplayStopped;
 import dev.asf.agentexecution.api.TranscriptRead;
+import dev.asf.changedelivery.api.BaseBranchBroken;
 import dev.asf.changedelivery.api.BuildJudged;
 import dev.asf.changedelivery.api.BuildRepeated;
 import dev.asf.changedelivery.api.DeliveryFailed;
@@ -128,6 +129,9 @@ final class AuditEvents {
                 e, null, null, null, null,
                 "repository", e.github(), "commit", e.commit(), "state", e.state(), "repeated", e.repeated(),
                 "checks", String.join(", ", e.checks())));
+        map(BaseBranchBroken.class, e -> entry(
+                e, null, null, null, null,
+                "repository", e.repository(), "branch", e.branch(), "commit", e.commit()));
         map(DiagnosisPrepared.class, e -> entry(e, e.workItemId(), null, null, null));
         // What was posted, and nothing of its text.
         map(DiagnosisPosted.class, e -> entry(

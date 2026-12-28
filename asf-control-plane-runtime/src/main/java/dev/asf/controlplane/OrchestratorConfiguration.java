@@ -1,5 +1,8 @@
 package dev.asf.controlplane;
 
+import dev.asf.changedelivery.api.BaseBranchBroken;
+import dev.asf.workmanagement.core.application.requestdiagnosis.RequestDiagnosisCommand;
+import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.agentexecution.api.TaskMergeConflict;
 import dev.asf.agentexecution.api.TaskMergeFailed;
 import dev.asf.agentexecution.api.TaskMerged;
@@ -105,6 +108,20 @@ class OrchestratorConfiguration {
                     span.fail();
                     throw new IllegalStateException(String.valueOf(response.getResponse()));
                 }
+            }
+        });
+    }
+
+    /** A broken base branch becomes a work item, one for each event. */
+    @Bean
+    Subscription<BaseBranchBroken> onBaseBranchBroken(CommandBus commands) {
+        return new Subscription<>(BaseBranchBroken.class, (eventId, event) -> {
+            var id = new WorkItemId(java.util.UUID.nameUUIDFromBytes(
+                    ("broken:" + eventId).getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+            var response = commands.push(RequestDiagnosisCommand.ofBranch(
+                    id, event.repository(), event.branch(), event.commit(), event.lastPassed()));
+            if (!response.isSuccess()) {
+                throw new IllegalStateException(String.valueOf(response.getResponse()));
             }
         });
     }

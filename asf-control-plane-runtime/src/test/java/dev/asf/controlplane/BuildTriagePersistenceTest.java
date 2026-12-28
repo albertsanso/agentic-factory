@@ -6,6 +6,11 @@ import dev.asf.changedelivery.core.domain.model.BuildFailure;
 import dev.asf.changedelivery.core.domain.model.BuildState;
 import dev.asf.changedelivery.core.domain.model.FailedCheck;
 import dev.asf.changedelivery.core.domain.port.BuildFailureRepository;
+import dev.asf.changedelivery.core.domain.model.BuildDiagnosis;
+import dev.asf.changedelivery.core.domain.model.DiagnosedBuild;
+import dev.asf.changedelivery.core.domain.model.DiagnosisState;
+import dev.asf.changedelivery.core.domain.port.DiagnosisRepository;
+import dev.asf.platform.kernel.WorkItemId;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
@@ -67,6 +72,9 @@ class BuildTriagePersistenceTest {
     private BuildFailureRepository failures;
 
     @Autowired
+    private DiagnosisRepository diagnoses;
+
+    @Autowired
     private JdbcClient jdbc;
 
     private static final Instant AT = Instant.parse("2026-01-01T00:00:00Z");
@@ -121,5 +129,34 @@ class BuildTriagePersistenceTest {
 
         assertThat(failures.find("acme/demo", old)).isEmpty();
         assertThat(failures.find("acme/demo", followed)).isPresent();
+    }
+
+    @Test
+    void onlyOneUnfinishedDiagnosisOfAPullRequestAndOfABranchIsStored() {
+        var github = "acme/" + UUID.randomUUID();
+        var first = BuildDiagnosis.ofPullRequest(new WorkItemId(UUID.randomUUID()), "demo", github, 7, "u", "c1", AT);
+        assertThat(diagnoses.insertUnlessInProgress(first)).isEmpty();
+        assertThat(diagnoses.insertUnlessInProgress(
+                        BuildDiagnosis.ofPullRequest(new WorkItemId(UUID.randomUUID()), "demo", github, 7, "u", "c2", AT)))
+                .contains(first.workItemId());
+        var branch = BuildDiagnosis.ofBranch(new WorkItemId(UUID.randomUUID()), "demo", github, "main", "c3", "c0", AT);
+        assertThat(diagnoses.insertUnlessInProgress(branch)).isEmpty();
+        assertThat(diagnoses.insertUnlessInProgress(BuildDiagnosis.ofBranch(
+                        new WorkItemId(UUID.randomUUID()), "demo", github, "main", "c4", null, AT)))
+                .contains(branch.workItemId());
+
+        var build = new DiagnosedBuild(
+                true, List.of(new DiagnosedBuild.Check("test", null, "1 failed", "log")), List.of("lint"),
+                List.of(new DiagnosedBuild.Commit("c3", "Break it", "alice")), null, null, "alice");
+        assertThat(diagnoses.update(branch.workItemId(), d -> d.prepared(build), () -> {})).isTrue();
+        var stored = diagnoses.find(branch.workItemId()).orElseThrow();
+        assertThat(stored.build()).isEqualTo(build);
+        assertThat(stored.state()).isEqualTo(DiagnosisState.PREPARED);
+        assertThat(stored.number()).isNull();
+
+        assertThat(diagnoses.update(first.workItemId(), BuildDiagnosis::withdraw, () -> {})).isTrue();
+        assertThat(diagnoses.insertUnlessInProgress(
+                        BuildDiagnosis.ofPullRequest(new WorkItemId(UUID.randomUUID()), "demo", github, 7, "u", "c5", AT)))
+                .isEmpty();
     }
 }

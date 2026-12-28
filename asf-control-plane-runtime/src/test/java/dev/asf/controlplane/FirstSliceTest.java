@@ -917,6 +917,7 @@ class FirstSliceTest {
                 Map.entry("POST /runs/{id}/budget-checks", model),
                 Map.entry("POST /intents", users),
                 Map.entry("POST /pull-request-reviews", users),
+                Map.entry("POST /build-diagnoses", users),
                 Map.entry("POST /test-generations", users),
                 Map.entry("GET /work-items/{id}/review", readers),
                 Map.entry("GET /work-items/{id}/diagnosis", readers),
@@ -1279,6 +1280,33 @@ class FirstSliceTest {
         } finally {
             removeProjects();
         }
+    }
+
+    @Test
+    void aDiagnosisIsRefusedForWhatCannotBeDiagnosed() {
+        assertThat(diagnose("demo", 7).status()).isEqualTo(400);
+        assertThat(diagnose("nowhere", 7).status()).isEqualTo(400);
+        assertThat(diagnose("pr", 0).status()).isEqualTo(400);
+        var head = "0000000000000000000000000000000000000000";
+        PLATFORM.ofPeople.put(905, new SourceHost.PullRequestState(
+                false, false, null, head, "main", "clean", null, "acme/pr", "alice", "t", "b", "https://x/905"));
+        var closed = diagnose("pr", 905);
+        assertThat(closed.status()).isEqualTo(409);
+        assertThat(closed.body()).contains("closed");
+        PLATFORM.ofPeople.put(906, new SourceHost.PullRequestState(
+                true, false, null, head, "main", "clean", null, "someone/pr", "alice", "t", "b", "https://x/906"));
+        assertThat(diagnose("pr", 906).body()).contains("forks");
+        // No check failed.
+        PLATFORM.ofPeople.put(907, new SourceHost.PullRequestState(
+                true, false, null, head, "main", "clean", null, "acme/pr", "alice", "t", "b", "https://x/907"));
+        var green = diagnose("pr", 907);
+        assertThat(green.status()).isEqualTo(409);
+        assertThat(green.body()).contains("No check");
+        assertThat(reply(http.get().uri("/work-items/{id}/diagnosis", UUID.randomUUID())).status()).isEqualTo(404);
+    }
+
+    private Reply diagnose(String repository, int number) {
+        return reply(http.post().uri("/build-diagnoses").body(Map.of("repository", repository, "pullRequest", number)));
     }
 
     /** Colleague is a member and owner approves for the code; gh-owner has nothing to do with it. */

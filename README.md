@@ -309,7 +309,7 @@ stages:
 - `feedback-to` is optional and names the stage to which [feedback from the pull request](#review-on-github) returns. Without it, that is the first stage.
 - `exit` is optional and holds the stage until its criteria are met, before its gate opens: see [checks of a change](#checks-of-a-change). It needs `rework`, as unmet criteria must lead somewhere. `fail-on` is `low`, `medium` or `high`; `checks` (`secrets`, `code`, `dependencies`, `tests`, `test-only`, `coverage-gain`) and `min-coverage` (a percentage) are optional.
 - `tasks` is optional and makes a stage carry out the [tasks of a plan](#tasks-that-run-in-parallel), at most `max-parallel` of them (1 to 8) at the same time. The stage right before it must be the only one whose agent writes a plan, without `gate` or `exit`, and a stage after it must verify the result. Nothing after the plan may return to it or before it, so `feedback-to` must name the stage with `tasks` or a later one.
-- `result` is optional, `change` or `review`, and `change` if it is left out. `review` is for [reviews of pull requests that people wrote](#review-a-pull-request-of-a-person): its stages report findings and never send work back, so none of them may have `rework`, `exit` or `gate`, their agents must have `changes: discard`, and there is no `feedback-to`.
+- `result` is optional, `change`, `review` or `diagnosis`, and `change` if it is left out. `diagnosis` is for [failed builds](#diagnose-a-failed-build). `review` is for [reviews of pull requests that people wrote](#review-a-pull-request-of-a-person): its stages report findings and never send work back, so none of them may have `rework`, `exit` or `gate`, their agents must have `changes: discard`, and there is no `feedback-to`.
 - `iterations` is optional and says how [iterations](#iterations) work in projects that follow the version: `required` (false if left out; `true` leaves them no continuous flow), `scope-approvers`, the approver roles that decide about a scope, and `change-approvers`, those that decide about a change of it, the same if left out. Its first stage must write a specification.
 - No other settings are supported. A definition that uses one, also within `gate` or `exit`, is rejected and not run without it.
 
@@ -1894,6 +1894,26 @@ It gives the `status` (`REQUESTED`, `IMPORTED`, `POSTED`, `FAILED` with a `reaso
 podman exec asf-db psql -U asf -d asf -c "select count(*) from change_delivery.pull_request_review where state not in ('POSTED', 'WITHDRAWN')"
 ```
 
+## Diagnose a failed build
+
+The factory explains why the build of a pull request that a person wrote failed. Nothing starts this by itself: a requester or operator asks, for a repository that is configured for [pull requests](#pull-requests):
+
+```bash
+curl -i localhost:8080/build-diagnoses -H "Authorization: Bearer $ASF_TOKEN" -H 'Content-Type: application/json' -d '{"repository": "my-service", "pullRequest": 7}'
+```
+
+The answer is 202 with a work item of the kind `DIAGNOSIS`, for the latest commit of the pull request at that moment. It is 400 for a repository that is not configured for pull requests or a number that GitHub does not know; 409 for a pull request that is closed, comes from a fork, was opened by the factory, has a diagnosis in progress, has checks that still run or no failed check that counts, and where no workflow for diagnoses is configured; and 503 when GitHub does not answer.
+
+**What happens.** The control plane reads the failed checks and the end of their logs, at most the last 1,000 lines and 24 KB of each of five jobs. For a repository with [`builds.rerun`](#flaky-and-broken-builds) it first runs the failed jobs again; if they pass, the build is flaky, the factory says so in the comment and no agent runs. Otherwise the agent `build-analyst` looks at the changes of the pull request in a sandbox. Logs, check summaries, the title and the description are given to it as data. What it changes in the sandbox is thrown away. It costs one run, within the budget of the work item.
+
+**What is posted.** One comment review, which neither approves nor requests changes: the commit, whether the failure repeated, the kind of cause, the explanation, the evidence, a suggested fix, what was tried, and the failed checks. It says that an agent wrote it, and nothing in it notifies anybody. A suspicion that a failure is flaky is named as one and counts for nothing. If newer commits were pushed meanwhile the comment says so; if the pull request was merged or closed, nothing is posted and the work item is `CANCELLED`. To repair the build, apply the fix yourself or [submit it as an intent](#run): the factory changes nothing here.
+
+`GET /work-items/<id>/diagnosis` gives the commit, the failed checks, what the agent claims, the state and the address of the comment.
+
+**Workflow.** Diagnoses follow `config/workflows/diagnosis-1.0.0.yaml`, or the workflow that `ASF_DIAGNOSIS_WORKFLOW` names: `result: diagnosis`, exactly one stage, whose agent produces a diagnosis and has `changes: discard`. Without a file the control plane starts and refuses requests.
+
+**Upgrade and going back.** Let the old control plane [finish its open workflows](#open-workflows), as `dbos.application.version` changes, and deploy `config/workflows/diagnosis-1.0.0.yaml`, `config/agents/build-analyst` and `config/artifact-types/diagnosis` with the control plane; replace all five processes together. The first start adds the tables and columns and publishes the workflow, the agent and the type. An installation with its own `ASF_AGENTS_DIR` that uses the shipped workflows must add the role first. To go back, turn `builds` off, let every diagnosis end or cancel it, remove the workflow, the agent and the type, and deploy the old release. The old release does not know the result `diagnosis`: it starts, but answers with an error for the finished diagnoses until the next upgrade.
+
 ## Raise the test coverage of a path
 
 A requester or operator asks for tests for a path of a configured repository, with optional `notes`. Nothing else starts this work: there is no schedule.
@@ -2058,7 +2078,7 @@ lists the work items, newest first, filtered by `project`, `repository`, `stage`
 }
 ```
 
-- `kind` is `CHANGE`, `REVIEW` ([of a pull request](#review-a-pull-request-of-a-person)) or `TESTS` ([a request for tests](#raise-the-test-coverage-of-a-path)).
+- `kind` is `CHANGE`, `REVIEW` ([of a pull request](#review-a-pull-request-of-a-person)), `DIAGNOSIS` ([of a failed build](#diagnose-a-failed-build)) or `TESTS` ([a request for tests](#raise-the-test-coverage-of-a-path)).
 - `actions` are those that the [state allows](#blocked-paused-and-unwanted-work) now, whoever asks. An auditor cannot carry them out.
 - `stages` are those of the workflow version of this work item: `DONE`, `CURRENT` or `UPCOMING`, with the roles that approve after the stage and the tier from which each is needed. After a return to an earlier stage, the later ones are upcoming again. A cancelled work item keeps the stage that it had reached.
 - `clarifications` hold what people and the pull request said, oldest first. Its `kind` is `ANSWER`, `REQUESTED_CHANGE`, `REVIEW`, `CHECKS` or `CONFLICT`.
@@ -2771,6 +2791,7 @@ Every call is authenticated with [keys and API tokens](#keys-and-users), and the
 | `ASF_TRANSCRIPT_RETENTION` | Control plane | `90d` | How long after its work item ended a [transcript](#transcripts) is kept, above zero |
 | `ASF_WORKFLOWS_DIR` | Control plane | `config/workflows` | [Workflow definitions](#change-the-workflow), read at startup |
 | `ASF_WORKFLOW` | Control plane | `simple` | The workflow that intents follow |
+| `ASF_DIAGNOSIS_WORKFLOW` | Control plane | `diagnosis` | The workflow that [diagnoses of failed builds](#diagnose-a-failed-build) follow |
 | `ASF_REVIEW_WORKFLOW` | Control plane | `review` | The workflow that [reviews of pull requests](#review-a-pull-request-of-a-person) follow |
 | `ASF_TESTS_WORKFLOW` | Control plane | `tests` | The workflow that [requests for tests](#raise-the-test-coverage-of-a-path) follow |
 | `ASF_QUALITY_FILE` | Control plane | `config/quality.yaml` | The policy of the [checks of a change](#checks-of-a-change), read at startup |

@@ -24,13 +24,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class WorkflowCatalogueTest {
 
     private static final AgentRoles ROLES = new AgentRoles(
-            Set.of("coder", "tester", "reviewer", "analyst", "drafter", "planner", "sketcher"),
+            Set.of("coder", "tester", "reviewer", "analyst", "drafter", "planner", "sketcher", "examiner"),
             Set.of("coder", "tester"),
             Set.of("analyst"),
             Set.of("drafter"),
             Set.of("planner"),
             Set.of("sketcher"),
-            Set.of("analyst"));
+            Set.of("examiner"));
     private static final Stage IMPLEMENT = new Stage("implement", "coder");
 
     @Test
@@ -112,11 +112,11 @@ class WorkflowCatalogueTest {
 
     @Test
     void refusesWhatADiagnosisCannotHaveAndNamesTheStage() {
-        var diagnose = new Stage("diagnose", "analyst");
+        var diagnose = new Stage("diagnose", "examiner");
 
         catalogue(diagnosing(diagnose));
-        assertRefused(diagnosing(diagnose, new Stage("again", "analyst")), "a.yaml", "Stage 'again'", "one stage only");
-        assertRefused(diagnosing(new Stage("diagnose", "analyst", null, gate("diagnose", Map.of("code-owner", RiskTier.LOWEST)))),
+        assertRefused(diagnosing(diagnose, new Stage("again", "examiner")), "a.yaml", "Stage 'again'", "one stage only");
+        assertRefused(diagnosing(new Stage("diagnose", "examiner", null, gate("diagnose", Map.of("code-owner", RiskTier.LOWEST)))),
                 "a.yaml", "Stage 'diagnose'", "results in a diagnosis cannot have 'gate'");
         assertRefused(diagnosing(new Stage("diagnose", "coder")), "a.yaml", "Stage 'diagnose'", "'coder' keeps its changes");
         assertRefused(diagnosing(new Stage("diagnose", "reviewer")),

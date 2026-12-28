@@ -127,7 +127,9 @@ public class BuildFailureRepositoryJdbc implements BuildFailureRepository {
                         where f.found_at < ?
                           and not exists (
                               select 1 from change_delivery.change_set c
-                              where c.seen_head = f.commit_id and c.status in ('OPEN', 'REVISING', 'FAILED'))""")
+                              where c.seen_head = f.commit_id and c.status in ('OPEN', 'REVISING', 'FAILED'))
+                          and not exists (
+                              select 1 from change_delivery.watched_branch w where w.commit_id = f.commit_id)""")
                 .params(Timestamp.from(cutoff))
                 .update();
     }

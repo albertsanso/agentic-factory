@@ -83,13 +83,14 @@ class World {
     WorkItemStatus status = WorkItemStatus.AWAITING_APPROVAL;
     String description = "Add a rate limit\nwith details that stay here";
     String blockedReason;
+    String requester = "ann";
     WorkItemView.Requirement requirement;
     boolean workExists = true;
 
     WorkItemView work() {
         return new WorkItemView(
                 WORK, "shop", "default", description, status, "implement", blockedReason, List.of(), 0,
-                new WorkflowRef("simple", "2.0.0"), "ann", false, false, requirement);
+                new WorkflowRef("simple", "2.0.0"), requester, false, false, requirement);
     }
 
     final WorkItemApi workItems = (WorkItemApi) Proxy.newProxyInstance(

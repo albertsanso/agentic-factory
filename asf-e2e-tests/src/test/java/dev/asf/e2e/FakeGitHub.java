@@ -758,10 +758,17 @@ final class FakeGitHub implements AutoCloseable {
     }
 
     private Map<String, Object> commitView(String repository, String sha) throws Exception {
-        var fields = run(repository(repository), "git", "log", "-1", "--format=%H%x09%an%x09%s", sha)
+        var fields = run(repository(repository), "git", "log", "-1", "--format=%H%x09%an%x09%ae%x09%s", sha)
                 .strip()
-                .split("\t", 3);
-        return Map.of("sha", fields[0], "commit", Map.of("message", fields[2], "author", Map.of("name", fields[1])));
+                .split("\t", 4);
+        var view = new HashMap<String, Object>(Map.of(
+                "sha", fields[0], "commit", Map.of("message", fields[3], "author", Map.of("name", fields[1]))));
+        // The account that GitHub links an address to.
+        var suffix = "@users.noreply.github.com";
+        if (fields[2].endsWith(suffix)) {
+            view.put("author", Map.of("login", fields[2].substring(0, fields[2].length() - suffix.length())));
+        }
+        return view;
     }
 
     private void builds(HttpExchange exchange, String repository, String commit, String bearer) throws IOException {

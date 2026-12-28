@@ -1,5 +1,7 @@
 package dev.asf.controlplane;
 
+import dev.asf.changedelivery.core.application.checkbranch.CheckBranchCommandHandler;
+import dev.asf.changedelivery.core.domain.port.WatchedBranchRepository;
 import dev.asf.changedelivery.core.DiagnosisPosting;
 import dev.asf.changedelivery.core.application.finddiagnosability.FindDiagnosabilityQueryHandler;
 import dev.asf.changedelivery.core.application.finddiagnosis.FindDiagnosisBuildQueryHandler;
@@ -530,6 +532,7 @@ class BusConfiguration {
             ChangeSetRepository changeSets,
             BuildFailureRepository buildFailures,
             DiagnosisRepository diagnoses,
+            WatchedBranchRepository watchedBranches,
             ReviewRepository reviews,
             DeliveryTargets deliveryTargets,
             SourceHost sourceHost,
@@ -739,7 +742,8 @@ class BusConfiguration {
                         new ReviewPosting(
                                 reviews, deliveryTargets, workItemApi, stageResults, gateRecords, sourceHost))
                         .posting(diagnosisPosting(
-                                diagnoses, deliveryTargets, workItemApi, stageResults, buildFailures, sourceHost)),
+                                diagnoses, deliveryTargets, workItemApi, stageResults, buildFailures, sourceHost,
+                                watchedBranches)),
                 new PublishSuiteVersionsCommandHandler(suiteVersions),
                 new RequestEvaluationCommandHandler(evaluations, suites, agentReleases, sandboxes, clock),
                 new StopEvaluationCommandHandler(evaluations, runApi, clock),
@@ -758,12 +762,16 @@ class BusConfiguration {
                         changeSets, deliveryTargets, workItemApi, runApi, sourceHost, workspace, clock,
                         feedbackMaxChars, new BuildJudge(sourceHost, buildFailures, clock)),
                 new ForgetBuildsCommandHandler(buildFailures, clock),
+                new CheckBranchCommandHandler(
+                        watchedBranches, deliveryTargets, sourceHost,
+                        new BuildJudge(sourceHost, buildFailures, clock), clock),
                 new OpenDiagnosisCommandHandler(diagnoses, deliveryTargets, clock),
                 new PrepareDiagnosisCommandHandler(
                         diagnoses, changeSets, deliveryTargets, workItemApi, runApi, sourceHost, workspace,
                         new BuildJudge(sourceHost, buildFailures, clock),
                         diagnosisPosting(
-                                diagnoses, deliveryTargets, workItemApi, stageResults, buildFailures, sourceHost)),
+                                diagnoses, deliveryTargets, workItemApi, stageResults, buildFailures, sourceHost,
+                                watchedBranches)),
                 new StartPreviewCommandHandler(
                         previews, workItemApi, previewRules, previewAddresses, versionChoice, clock, previewLifetime,
                         maxPreviews),
@@ -1042,8 +1050,15 @@ class BusConfiguration {
             WorkItemApi workItems,
             StageResults stageResults,
             BuildFailureRepository failures,
-            SourceHost host) {
+            SourceHost host,
+            WatchedBranchRepository branches) {
         return new DiagnosisPosting(
-                diagnoses, targets, workItems, stageResults, failures, host, _ -> Optional.empty());
+                diagnoses, targets, workItems, stageResults, failures, host,
+                diagnosis -> diagnosis.branch() == null
+                        ? Optional.empty()
+                        : branches.find(diagnosis.repository())
+                                .filter(watched -> watched.brokenSince() == null && watched.lastPassed() != null
+                                        && !watched.lastPassed().equals(diagnosis.commit()))
+                                .map(_ -> "A later commit of the branch has passed since."));
     }
 }

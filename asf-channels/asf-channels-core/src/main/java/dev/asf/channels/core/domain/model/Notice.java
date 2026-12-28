@@ -13,7 +13,9 @@ import org.albertsanso.commons.model.Entity;
 /**
  * Aggregate root: one thing that people should know, with the messages about it. {@code gateId} is that of a
  * {@link NoticeKind#GATE} notice, {@code result} and {@code pullRequestUrl} (which may be null) those of a
- * {@link NoticeKind#RESULT}, {@code budget} that of a {@link NoticeKind#BUDGET}.
+ * {@link NoticeKind#RESULT}, {@code budget} that of a {@link NoticeKind#BUDGET}. A {@link NoticeKind#BROKEN_BRANCH}
+ * has the {@code commit}, the login of its {@code author} (which may be null) and, as {@code pullRequestUrl}, the
+ * address of the comment about it.
  *
  * <p>A notice is <em>ended</em> once what it is about holds no longer, for good: messages are then only corrected. It is
  * <em>settled</em> once nothing is left to do.
@@ -34,6 +36,8 @@ public class Notice extends Entity {
     private Instant escalatedAt;
     private boolean ended;
     private boolean settled;
+    private String commit;
+    private String author;
 
     private Notice(
             UUID id,
@@ -100,6 +104,26 @@ public class Notice extends Entity {
         return open(NoticeKind.RESULT, workItemId, null, result, pullRequestUrl, null, now);
     }
 
+    public static Notice brokenBranch(
+            WorkItemId workItemId, String commit, String author, String commentUrl, Instant now) {
+        return open(NoticeKind.BROKEN_BRANCH, workItemId, null, null, commentUrl, null, now).about(commit, author);
+    }
+
+    /** Sets what a stored notice about a broken branch names. */
+    public Notice about(String brokenCommit, String authorLogin) {
+        commit = brokenCommit;
+        author = authorLogin;
+        return this;
+    }
+
+    public String commit() {
+        return commit;
+    }
+
+    public String author() {
+        return author;
+    }
+
     /** A notice loaded from storage. */
     public static Notice createExisting(
             UUID id,
@@ -131,12 +155,18 @@ public class Notice extends Entity {
             case RESULT -> "result:" + workItemId.value() + ":" + result;
             case BLOCKED -> "blocked:" + workItemId.value();
             case BUDGET -> "budget:" + workItemId.value();
+            case BROKEN_BRANCH -> "broken:" + workItemId.value();
         };
     }
 
     /** Whether the subject stays taken after the notice ended. */
     public boolean onlyOnce() {
-        return kind == NoticeKind.GATE || kind == NoticeKind.RESULT;
+        return kind == NoticeKind.GATE || toldOnce();
+    }
+
+    /** Whether its messages are sent once and never changed: it says what has happened. */
+    public boolean toldOnce() {
+        return kind == NoticeKind.RESULT || kind == NoticeKind.BROKEN_BRANCH;
     }
 
     /**
