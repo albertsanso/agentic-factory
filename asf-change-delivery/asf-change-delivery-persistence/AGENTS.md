@@ -28,3 +28,7 @@ JPA implementation of `ChangeSetRepository`.
 No tests of its own. Covered by `WorkFactsPersistenceTest` and `FirstSliceTest` (`asf-control-plane-runtime`) and `PullRequestIT` (`asf-e2e-tests`).
 
 - Migration `V6` adds `seen_head` and `delivered_head` to `change_set`.
+
+## Builds
+
+Plain JDBC in `buildfailure` (`V7`), `builddiagnosis` (`V8`, unique for an unfinished diagnosis of a pull request and of a branch) and `watchedbranch` (`V9`).

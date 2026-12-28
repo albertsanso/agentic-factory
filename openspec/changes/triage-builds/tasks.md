@@ -45,16 +45,16 @@ Read the `java-ddd-toolkit` skill and the `AGENTS.md` of each module before chan
 
 ## 7. Requests turned on
 
-- [ ] 7.1 Ship `config/workflows/diagnosis-1.0.0.yaml`, teach `FakeClaude` the role and `FakeGitHub` commit comments. Verify in a new `BuildTriageIT` with real sandboxes: a requested diagnosis is one comment review, a flaky build gets its comment without a run, an agent that edits files changes nothing, and a fork is refused
+- [x] 7.1 Ship `config/workflows/diagnosis-1.0.0.yaml`, teach `FakeClaude` the role and `FakeGitHub` commit comments. Verify in a new `BuildTriageIT` with real sandboxes: a requested diagnosis is one comment review, a flaky build gets its comment without a run, an agent that edits files changes nothing, and a fork is refused
 - [ ] 7.2 Show a diagnosis on the page of its work item in the portal, with the words of the agent marked. Verify in `work-items.test.tsx`, with examples that `FirstSliceTest` compares, and in `PortalIT`
-- [ ] 7.3 Describe requests in the README: asking, what is refused, what is posted, cost, `ASF_DIAGNOSIS_WORKFLOW`, the upgrade and going back. Verify that `ReadmeChecksTest` passes
+- [x] 7.3 Describe requests in the README: asking, what is refused, what is posted, cost, `ASF_DIAGNOSIS_WORKFLOW`, the upgrade and going back. Verify that `ReadmeChecksTest` passes
 
 ## 8. The watched branch
 
-- [ ] 8.1 Write `WatchedBranch`, its table, `CheckBranchCommand` and `BuildWatchPoller`. Verify with unit tests on a fixed clock each scenario of "The base branch is watched on request of the configuration", a branch that is broken at the first look, a build that never ends, and that one failing repository does not hold up the others
+- [x] 8.1 Write `WatchedBranch`, its table, `CheckBranchCommand` and `BuildWatchPoller`. Verify with unit tests on a fixed clock each scenario of "The base branch is watched on request of the configuration", a branch that is broken at the first look, a build that never ends, and that one failing repository does not hold up the others
 - [ ] 8.2 Create the work item from `BaseBranchBroken` with the requester `factory`, and refuse a user of that name while a branch is watched. Verify in handler and startup tests that a repeated event creates one work item, and that the name is free without a watched branch
-- [ ] 8.3 Add the notice `BROKEN_BRANCH` and send `BLOCKED` of such work to the operators. Verify in `NoticeKeeperTest` and `NoticeTextTest` each scenario of the `notifications` delta, and that nothing of the diagnosis is sent
-- [ ] 8.4 Verify in `BuildTriageIT` that main breaks, gets one comment on the failed commit, stays broken without a second one, passes, and gets another when it breaks again; and with `FakeSlack` who is told
+- [x] 8.3 Add the notice `BROKEN_BRANCH` and send `BLOCKED` of such work to the operators. Verify in `NoticeKeeperTest` and `NoticeTextTest` each scenario of the `notifications` delta, and that nothing of the diagnosis is sent
+- [x] 8.4 Verify in `BuildTriageIT` that main breaks, gets one comment on the failed commit, stays broken without a second one, passes, and gets another when it breaks again; and with `FakeSlack` who is told
 - [ ] 8.5 Add to `RecoveryIT` a kill of the control plane between asking for a rerun and recording it, and between posting and its event. Verify one rerun and one comment
 - [ ] 8.6 Describe `builds.watch` in the README, and update "First slice" in `docs/requirements/project-structure-and-modules.md` and the root `AGENTS.md`. Verify that `ReadmeChecksTest` passes, and that every variable, key and endpoint named exists
 

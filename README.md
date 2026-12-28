@@ -1128,6 +1128,7 @@ People get a direct message from the app:
 - when they **can decide a gate**: approvers about a change, the requester about a specification. Only those who have access to the project, and never the requester or a committer about their own change.
 - when their **work is blocked**, with the stage and a link. The question of an agent is answered in the portal.
 - when a **budget is used up** (operators).
+- when a watched [main branch is broken](#flaky-and-broken-builds) and its diagnosis is posted: the author of the commit, or the operators. A blocked diagnosis of such a branch goes to the operators.
 - when their work has a **result**: the pull request is open (once, whatever rounds follow), the work is done, or somebody else cancelled it or closed its pull request.
 
 A gate that stays open for `ASF_GATE_REMINDER` (24 hours) is followed up once by a reminder to those who can decide it, and after twice that time the operators are told too; those of them who cannot decide it get a link only. If nobody who can decide a gate has a Slack account, the operators are told at once. A message changes by itself once it needs nobody any more, such as when somebody else decided.
@@ -1800,6 +1801,16 @@ For a repository with `builds.rerun`, a failed check of a pull request of the fa
 
 A failure is broken without being repeated if one of the failed checks cannot be run again: a commit status, a check of another application, or one that waits for a person. So is a build that a person has run again already, and one that the App may not run again; the log says so once for each repository. A repetition that GitHub has not started after 10 minutes counts as not done.
 
+**The main branch.** With `builds.watch` the factory looks at the builds of the base branch, at the interval of followed pull requests:
+
+```yaml
+        builds:
+          watch: true
+          rerun: true
+```
+
+It follows one commit until its checks have ended, and only then takes the head, so that a busy branch is still judged. A cancelled check is neither passed nor failed; a commit that still runs after six hours is left for the newer head. When a commit is broken, one [diagnosis](#diagnose-a-failed-build) starts by itself, and no other until a commit of the branch passes again. It is posted as a comment on the failed commit, its requester is `factory`, and it has the project and budgets of its repository. No user may be named `factory` while a branch is watched: the control plane does not start. It does not start either without a workflow for diagnoses. **Each time the branch breaks, one agent run is paid for without anybody asking.** Two repositories that watch the same branch of one GitHub repository are refused.
+
 **The permission.** Running jobs again needs *Actions: read and write* on the GitHub App, accepted in each installation. The App then can also start workflows and delete runs; the factory asks for that right only for the call that runs jobs again, in a token that can do nothing else. **Jobs that deploy or publish run again too** if they failed or depend on a failed one: leave `builds.rerun` off for a repository where that is not safe.
 
 `GET /build-failures?repository=<name>` lists the failed builds that the factory judged in the last 90 days, newest first, at most 100, to everybody with access to the [project](#projects) of the repository. A build that a person runs again and that then passes is listed as flaky if the factory still looks at it.
@@ -1907,6 +1918,8 @@ The answer is 202 with a work item of the kind `DIAGNOSIS`, for the latest commi
 **What happens.** The control plane reads the failed checks and the end of their logs, at most the last 1,000 lines and 24 KB of each of five jobs. For a repository with [`builds.rerun`](#flaky-and-broken-builds) it first runs the failed jobs again; if they pass, the build is flaky, the factory says so in the comment and no agent runs. Otherwise the agent `build-analyst` looks at the changes of the pull request in a sandbox. Logs, check summaries, the title and the description are given to it as data. What it changes in the sandbox is thrown away. It costs one run, within the budget of the work item.
 
 **What is posted.** One comment review, which neither approves nor requests changes: the commit, whether the failure repeated, the kind of cause, the explanation, the evidence, a suggested fix, what was tried, and the failed checks. It says that an agent wrote it, and nothing in it notifies anybody. A suspicion that a failure is flaky is named as one and counts for nothing. If newer commits were pushed meanwhile the comment says so; if the pull request was merged or closed, nothing is posted and the work item is `CANCELLED`. To repair the build, apply the fix yourself or [submit it as an intent](#run): the factory changes nothing here.
+
+A broken [main branch](#flaky-and-broken-builds) that the factory watches is diagnosed without a request. The agent then gets the commits since the branch last passed and looks at the failed commit; the comment goes on that commit, also when a later one has passed meanwhile, which it says. With [Slack](#notifications-in-slack), the author of the commit is told if the users file links their `github` login, otherwise the operators.
 
 `GET /work-items/<id>/diagnosis` gives the commit, the failed checks, what the agent claims, the state and the address of the comment.
 
@@ -2743,7 +2756,7 @@ The control plane publishes these, counted as the changes happen. No label names
 | `asf.run.attempts` | histogram | `role` |
 | `asf.model.cost` | counter, USD | `role`, `model` |
 | `asf.gate.wait` | histogram, from opening to decision | `stage`, `decision` (`approved`, `changes_requested`) |
-| `asf.notification.sent`, `asf.notification.failed` | counter of [chat messages](#notifications-in-slack) | `kind` (`gate`, `blocked`, `budget`, `result`) |
+| `asf.notification.sent`, `asf.notification.failed` | counter of [chat messages](#notifications-in-slack) | `kind` (`gate`, `blocked`, `budget`, `result`, `broken_branch`) |
 | `asf.notification.connected` | gauge: 1 while the connection to Slack stands; only with Slack set up | |
 
 Your monitoring tool computes the two failure rates:

@@ -26,3 +26,7 @@ External tools have their registry here (`ExternalTool`), as this context owns w
 A patch is bytes everywhere (`Patch`), over HTTP an `application/octet-stream` body, and the content of a `change-set@2.0.0`.
 
 The control plane reads the agent definitions from files and publishes them. What each process needs of the version of a run travels with what it asks anyway: the prompt and the type of the report, with its schema, with the claim, the tools, limit and rules with the `RunGrant`, the model and effort with the answer of the budget check.
+
+## Builds
+
+`diagnosis` is an artifact type of its own: no later run reads it, and its agent cannot report defects (`StageResults.diagnosis`).

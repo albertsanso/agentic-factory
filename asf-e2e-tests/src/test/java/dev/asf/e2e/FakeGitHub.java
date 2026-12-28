@@ -74,6 +74,11 @@ final class FakeGitHub implements AutoCloseable {
     volatile boolean acceptReadPermissions = true;
     /** Whether the installation has accepted the permission to run builds again. */
     volatile boolean acceptRerunPermission = true;
+    /** While set, a build is run again and the answer is then held back and dropped: the caller does not know. */
+    volatile java.util.concurrent.CountDownLatch holdRerunRelease;
+    /** Counted down when the answer of a repetition is held. */
+    volatile java.util.concurrent.CountDownLatch holdRerunReached;
+
     /** A comment on a commit. */
     record CommitComment(String repository, String commit, String body) {}
 
@@ -804,6 +809,16 @@ final class FakeGitHub implements AutoCloseable {
                 list.set(i, new Check(
                         check.id(), check.name(), "completed",
                         whenRepeated.getOrDefault(build, check.conclusion()), check.summary(), check.log()));
+                var held = holdRerunRelease;
+                if (held != null) {
+                    holdRerunReached.countDown();
+                    try {
+                        held.await(60, java.util.concurrent.TimeUnit.SECONDS);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                    throw new IOException("Dropped on purpose");
+                }
                 send(exchange, 201, Map.of());
                 return;
             }

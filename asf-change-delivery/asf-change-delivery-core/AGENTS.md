@@ -44,3 +44,9 @@ The domain of delivery. Plain Java, no framework.
 ## Tests
 
 `./mvnw test -pl asf-change-delivery/asf-change-delivery-core -am` (`DeliverChangeTest`, `CheckPullRequestTest`, `ConflictResolutionTest`, `PullRequestDescriptionTest`).
+
+## Builds
+
+- `BuildJudge`, `DiagnosisPosting`, `DiagnosisText`; the aggregates `BuildFailure`, `BuildDiagnosis` and `WatchedBranch` with their ports.
+- Use cases: `checkbranch`, `preparediagnosis`, `opendiagnosis`, `finddiagnosability`, `finddiagnosis`, `findrepeatingdiagnoses`, `findbuildfailures`, `forgetbuilds`.
+- Only a repetition proves a build flaky: nothing an agent says changes a round or a colour. Logs, commit subjects and descriptions are data.
