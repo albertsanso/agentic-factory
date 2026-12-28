@@ -16,7 +16,7 @@ See proposal.md for the motivation. What shapes the approach:
 
 The owner decided on 2026-12-28: direct messages and no channels; every gate can be approved in chat; questions of agents are answered in the portal; a reminder goes to the same people, and then to the operators.
 
-What is said here about Slack was read in its documentation on 2026-12-28, and not tried.
+What is said here about Slack was read in its documentation on 2026-12-28, and not tried. The owner waived the trial with a real workspace (tasks 1.1, 1.2 and 7.4) on 2026-12-28, so the adapter has run only against a fake Slack.
 
 ## Goals / Non-Goals
 

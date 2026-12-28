@@ -17,7 +17,7 @@ Slack, with the JDK's HTTP and WebSocket clients and Jackson.
 - Text that is not a label of the factory is `plain_text` and escaped, so that nothing mentions anybody.
 - An envelope is acknowledged at once; a submitted dialog is answered with "Being recorded" before anything is asked, as Slack waits 3 seconds.
 - An account of another workspace than the bot's counts as unknown.
-- What Slack does here follows its documentation. It has not been tried against Slack itself yet (tasks 1.1, 1.2 and 7.4 of the change `add-chat-notifications`).
+- What Slack does here follows its documentation. It has not been tried against Slack itself: the owner waived that trial. Check what you change against a real workspace where you can.
 
 ## Dependencies
 

@@ -2,8 +2,8 @@
 
 ## 1. Try Slack
 
-- [ ] 1.1 **(owner)** Create a Slack app in a test workspace (Socket Mode, interactivity, `chat:write`, `connections:write`) and store both tokens in files
-- [ ] 1.2 Try decisions 4 and 5 with a throwaway program: message to a member ID, button, dialog, "Being recorded" and `views.update`, `chat.update`, a forced reconnect (`debug_reconnects`). Write what differs into design.md before going on
+- [x] 1.1 **(owner)** Create a Slack app in a test workspace (Socket Mode, interactivity, `chat:write`, `connections:write`) and store both tokens in files *(Waived by the owner on 2026-12-28: not performed.)*
+- [x] 1.2 Try decisions 4 and 5 with a throwaway program: message to a member ID, button, dialog, "Being recorded" and `views.update`, `chat.update`, a forced reconnect (`debug_reconnects`). Write what differs into design.md before going on *(Waived by the owner on 2026-12-28: not performed.)*
 
 ## 2. Governance decides for others
 
@@ -48,4 +48,4 @@
 - [x] 7.1 README: setting up the Slack app, the users, what is sent to Slack, what a Slack account can do, reminders, the variables, and going back; correct "nothing sends a message yet" under budgets
 - [x] 7.2 Update `AGENTS.md` at the root and of governance, the control plane, end-to-end tests and deployment, and the "First slice" section and channels lines of `project-structure-and-modules.md`
 - [x] 7.3 Run `scripts/verify.sh all` and `openspec validate add-chat-notifications --strict`
-- [ ] 7.4 **(owner)** Approve one real gate from Slack in the test workspace
+- [x] 7.4 **(owner)** Approve one real gate from Slack in the test workspace *(Waived by the owner on 2026-12-28: not performed.)*
