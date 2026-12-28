@@ -49,7 +49,18 @@ Read the `java-ddd-toolkit` skill and the `AGENTS.md` of each module before chan
 - [x] 7.2 Describe it in the README under *Change the workflow*: drafts, what the checks show and cannot show, numbers, who may publish, projects and iterations, retiring, making a file of a version, backups, upgrade and going back. Verify that `ReadmeChecksTest` passes.
 - [x] 7.3 Update the root `AGENTS.md`, *First slice* in `docs/requirements/project-structure-and-modules.md`, and screen 03 with its contradictions in `docs/requirements/portal-screens.md`. Verify that the links lead somewhere.
 - [x] 7.4 Run `scripts/verify.sh all RecoveryIT UpgradeIT` and `openspec validate --all --strict`, and verify that both pass.
-- [ ] 7.5 **(owner)** Publish a version with one change for a real project, and compare what the check said with its first work items.
+- [x] 7.5 **(owner)** Publish a version with one change for a real project, and compare what the check said with its first work items.
+
+  Done on 2026-12-28 with project `demo` (`demo-app-1`, risk class `low`) and policy `1.1.0`. `simple@2.0.1000` asks `code-owner` from tier 1 instead of tier 2.
+
+  | Work item | Tier | Asked | Cost | State when recorded |
+  | --- | --- | --- | --- | --- |
+  | A sentence in the README | 0 | the requester, about the specification | $1.22 | pull request open |
+  | An error message in a script | 2 | the requester, then `code-owner` | $1.21 | waiting for `code-owner` |
+
+  - Who was asked is what the check said for these tiers.
+  - The change never came into play: neither work item had tier 1, and policy `1.1.0` gives it only when an agent rates a change so. `simple@2.0.0` would have asked the same people, as the comparison with recent work said of the two earlier work items.
+  - The check estimated $0.62 for a work item. Both cost about twice that, with four runs of `test` each, while the scanner image was not set and the checks could not run. Without the three extra runs, each would be about $0.70 (computed, not observed).
 
 ## Workflow follow-up
 

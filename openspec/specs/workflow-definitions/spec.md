@@ -8,7 +8,7 @@ Makes the delivery process versioned configuration that can change without a pla
 
 ### Requirement: Workflows come from configuration
 
-The system SHALL read workflow definitions with stages, agent roles and limits from versioned configuration files. A version is published when the system first starts with its file.
+The system SHALL read workflow definitions with stages, agent roles and limits from versioned configuration files, and SHALL also accept versions that a person publishes in the portal. A version from a file is published when the system first starts with its file.
 
 #### Scenario: New stage
 
@@ -24,6 +24,11 @@ The system SHALL read workflow definitions with stages, agent roles and limits f
 
 - **WHEN** the system runs with the definitions that ship with it
 - **THEN** the Analyst specifies, the requester approves the specification, the Coder implements, the Tester verifies, the factory checks the change, the Reviewer and the Security agent review it, defects and unmet criteria return to the Coder for at most 3 rounds in all, feedback from the pull request returns to the Coder, and a code owner approves the result from tier 2 on, together with security at tier 3
+
+#### Scenario: Version from the portal
+
+- **WHEN** an operator publishes a version in the portal and the system restarts
+- **THEN** the version is still there, without a file, and the projects that follow it keep it
 
 ### Requirement: New work uses the highest version
 
@@ -68,6 +73,11 @@ The system SHALL start new work items with the highest version of the configured
 
 - **WHEN** a project chose `simple@1.2.0` and the files also define `simple@2.0.0`
 - **THEN** an intent to a repository of that project starts with 1.2.0, and one to the default project with 2.0.0
+
+#### Scenario: Higher version from the portal
+
+- **WHEN** the files define `simple@2.0.0`, and an operator publishes `simple@2.0.1000` in the portal
+- **THEN** intents of the default project still start with 2.0.0
 
 ### Requirement: Invalid definitions are rejected
 
@@ -380,3 +390,26 @@ The system SHALL let a definition that results in a change say whether projects 
 
 - **WHEN** a project with iterations chooses `standard@1.1.0`
 - **THEN** a `product-owner` approves the scope and its changes, and its stages and gates are those of `standard@1.0.0`
+
+### Requirement: Numbers of portal versions are separate
+
+The system SHALL number versions published in the portal itself, in a range that definition files cannot use, so that a version that arrives in a file never has the number of one from the portal.
+
+#### Scenario: Upgrade brings a new version
+
+- **WHEN** an operator published a version based on `simple@2.0.0`, and a later release of the factory ships a file for `simple@2.0.1` or `simple@2.1.0`
+- **THEN** the system starts, and all versions exist next to each other
+
+#### Scenario: File in the reserved range
+
+- **WHEN** a new file has a version number of the range for the portal
+- **THEN** the system does not start, and names the file and the range
+
+### Requirement: Agents of portal versions can disappear
+
+The system SHALL start when the agents that are configured no longer fit a version from the portal. No project SHALL be able to choose that version then, and the system SHALL name the reason and the projects that follow it.
+
+#### Scenario: Role removed
+
+- **WHEN** the system starts without the folder of an agent role that only a portal version names
+- **THEN** it starts, the version cannot be chosen, and the log names the role, the version and each project that follows it

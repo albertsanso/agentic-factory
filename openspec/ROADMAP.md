@@ -17,7 +17,6 @@ Phases are those of the [technical overview](../docs/requirements/initial/techni
 | --- | --- | --- |
 | [add-chat-notifications](changes/add-chat-notifications/proposal.md) | 1 | nothing |
 | [detect-duplicate-intents](changes/detect-duplicate-intents/proposal.md) | 0 | nothing |
-| [edit-workflow-definitions](changes/edit-workflow-definitions/proposal.md) | 0 | nothing |
 | [run-maintenance-campaigns](changes/run-maintenance-campaigns/proposal.md) | 0 | nothing |
 | [sign-off-releases](changes/sign-off-releases/proposal.md) | 0 | nothing |
 | [sync-issue-trackers](changes/sync-issue-trackers/proposal.md) | 0 | nothing |
