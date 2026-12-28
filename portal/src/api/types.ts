@@ -667,6 +667,7 @@ export interface PullRequest {
   mergeCommit: string | null;
   checkedAt: string | null;
   feedback: { kinds: string[]; at: string; summary: string; countsAsRound: boolean }[];
+  builds: Build[];
 }
 
 export interface Preview {
@@ -707,6 +708,17 @@ export interface Review {
     consequence: string | null;
     state: string;
   }[];
+}
+
+/** A failed build of a commit of a pull request. */
+export interface Build {
+  commit: string;
+  state: string;
+  repeated: boolean;
+  checks: BuildCheck[];
+  foundAt: string;
+  judgedAt: string | null;
+  workItemId: string | null;
 }
 
 export interface BuildCheck {

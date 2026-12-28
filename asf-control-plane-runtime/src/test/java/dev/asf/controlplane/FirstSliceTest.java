@@ -707,6 +707,9 @@ class FirstSliceTest {
                         Path.of("../config/workflows/review-1.0.0.yaml"), workflows.resolve("review-1.0.0.yaml"),
                         java.nio.file.StandardCopyOption.REPLACE_EXISTING);
                 Files.writeString(workflows.resolve("tests-1.0.0.yaml"), TESTS_WORKFLOW);
+                Files.copy(
+                        Path.of("../config/workflows/diagnosis-1.0.0.yaml"), workflows.resolve("diagnosis-1.0.0.yaml"),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
             }

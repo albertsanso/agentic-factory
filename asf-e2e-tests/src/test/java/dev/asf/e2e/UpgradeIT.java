@@ -151,6 +151,10 @@ class UpgradeIT {
         deleteTree(install.resolve("config/artifact-types/scope-proposal"));
         deleteTree(install.resolve("config/policies/1.1.0"));
         deleteTree(install.resolve("config/agents/analyst"));
+        // Nor diagnoses of failed builds, with their agent and type.
+        Files.delete(install.resolve("config/workflows/diagnosis-1.0.0.yaml"));
+        deleteTree(install.resolve("config/agents/build-analyst"));
+        deleteTree(install.resolve("config/artifact-types/diagnosis"));
         deleteTree(install.resolve("config/agents/tester/1.3.0"));
         var quality = install.resolve("config/quality.yaml");
         var rules = Files.readString(quality);

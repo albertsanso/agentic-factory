@@ -17,5 +17,20 @@
       "countsAsRound": false
     }
   ],
-  "builds": []
+  "builds": [
+    {
+      "commit": "0123456789abcdef0123456789abcdef01234567",
+      "state": "FLAKY",
+      "repeated": true,
+      "checks": [
+        {
+          "name": "build",
+          "url": "https://github.com/acme/payments/actions/runs/1/job/2"
+        }
+      ],
+      "foundAt": "2026-01-02T03:04:05Z",
+      "judgedAt": "2026-01-02T03:14:05Z",
+      "workItemId": "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+    }
+  ]
 }

@@ -72,6 +72,16 @@ class RequestDiagnosisCommandHandlerTest {
     }
 
     @Test
+    void aRepositoryOfAnotherProjectLooksLikeAnUnknownOne() {
+        projects.ofRepositories.put("demo", "theirs");
+
+        assertEquals(
+                new DiagnosisRejection.Invalid("The repository 'demo' is not configured for pull requests."),
+                handle(RequestDiagnosisCommand.ofPullRequest("api", "me", "demo", 7)).getResponse());
+        assertTrue(created.isEmpty());
+    }
+
+    @Test
     void aRepeatedEventOfABrokenBranchCreatesOneWorkItemInTheNameOfTheFactory() {
         var id = new WorkItemId(UUID.randomUUID());
         var command = RequestDiagnosisCommand.ofBranch(id, "demo", "main", "c2", "c1");

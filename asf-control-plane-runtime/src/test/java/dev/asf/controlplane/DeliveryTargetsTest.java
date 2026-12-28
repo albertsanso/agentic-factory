@@ -152,7 +152,8 @@ class DeliveryTargetsTest {
                         "asf.sandbox.repositories.api.builds.watch", "true",
                         "asf.sandbox.repositories.web.github", "acme/api",
                         "asf.sandbox.repositories.web.builds.watch", "true")))
-                .hasMessageContaining("'api' and 'web'");
+                .hasMessageContaining("'api'")
+                .hasMessageContaining("'web'");
     }
 
     @Test

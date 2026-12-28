@@ -114,6 +114,14 @@ final class Factory implements AutoCloseable {
      * Has the control plane tell people in this Slack, with reminders about gates after a minute; to be set before
      * {@link #start()}. The caller closes it.
      */
+    /** The repository "pr" also has {@code builds.watch}: its main branch is diagnosed when it breaks. */
+    Factory watchBuilds() {
+        watching = true;
+        return this;
+    }
+
+    private boolean watching;
+
     Factory slack(FakeSlack fake) {
         slack = fake;
         return this;
@@ -712,8 +720,9 @@ final class Factory implements AutoCloseable {
                 asf.sandbox.repositories.pr.github: acme/pr
                 asf.sandbox.repositories.pr.base: main
                 asf.sandbox.repositories.pr.builds.rerun: true
-                asf.sandbox.repositories.pr.builds.watch: true
-                """.formatted(repository, directory.resolve("notes"), github.url()));
+                %s""".formatted(
+                        repository, directory.resolve("notes"), github.url(),
+                        watching ? "asf.sandbox.repositories.pr.builds.watch: true\n" : ""));
     }
 
     /** Keys, one user of each role and an approver for each role of the gates, as an installation creates them. */

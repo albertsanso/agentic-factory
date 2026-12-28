@@ -33,7 +33,7 @@ class BuildTriageIT {
     static void startFactory() throws Exception {
         claude = new FakeClaude();
         slack = new FakeSlack();
-        factory = new Factory(claude.url(), repositories).slack(slack);
+        factory = new Factory(claude.url(), repositories).slack(slack).watchBuilds();
         factory.start();
         http = factory.api();
     }

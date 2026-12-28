@@ -24,7 +24,12 @@
         "text": "expected 2 but was 1"
       }
     ],
-    "suspectCommits": [],
+    "suspectCommits": [
+      {
+        "commit": "9f2c4a0d6a1f3e7b8c5d2e1f0a9b8c7d6e5f4a3b",
+        "reason": "It changed the rounding."
+      }
+    ],
     "suggestedFix": "Round halves up.",
     "tried": "Ran the failing test."
   },

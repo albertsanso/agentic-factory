@@ -76,8 +76,13 @@ class PullRequestPoller {
 
     @Scheduled(fixedDelayString = "${asf.github.poll-interval}", initialDelayString = "${asf.github.poll-interval}")
     void poll() {
-        commands.push(new ForgetBuildsCommand());
-        prepareRepeated();
+        try {
+            commands.push(new ForgetBuildsCommand());
+            prepareRepeated();
+        } catch (RuntimeException e) {
+            // Neither may keep the pull requests from being looked at.
+            LOG.warn("Could not look after the diagnoses of builds: {}", e.toString());
+        }
         DomainQueryResponse<List<WorkItemId>> followed = queries.push(new FindFollowedQuery());
         if (!followed.isSuccess()) {
             return;
