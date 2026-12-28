@@ -17,6 +17,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.TreeMap;
 import java.util.function.Function;
@@ -58,9 +59,15 @@ class DeliveryConfiguration {
     static DeliveryTargets targets(
             Map<String, Map<String, String>> repositories, Function<String, List<String>> checks) {
         var targets = new TreeMap<String, DeliveryTarget>();
+        var watched = new TreeMap<String, String>();
         repositories.forEach((name, settings) -> {
             var github = settings.get("github");
+            var builds = builds(name, settings);
             if (github == null) {
+                if (!builds.isEmpty()) {
+                    throw new IllegalStateException("Repository '" + name + "': asf.sandbox.repositories." + name
+                            + ".builds needs github, as only builds of GitHub are read.");
+                }
                 return;
             }
             var setting = "asf.sandbox.repositories." + name + ".github";
@@ -73,9 +80,41 @@ class DeliveryConfiguration {
                 throw new IllegalStateException("Repository '" + name + "': asf.sandbox.repositories." + name
                         + ".base is not a branch name: '" + base + "'.");
             }
-            targets.put(name, new DeliveryTarget(github, base, checks(name, checks.apply(name))));
+            var watch = builds.getOrDefault("watch", false);
+            if (watch) {
+                var other = watched.put(github.toLowerCase(java.util.Locale.ROOT) + "#" + Objects.toString(base, ""), name);
+                if (other != null) {
+                    throw new IllegalStateException("Repositories '" + other + "' and '" + name
+                            + "' both watch the builds of the same branch of " + github
+                            + ": set builds.watch for one of them only.");
+                }
+            }
+            targets.put(name, new DeliveryTarget(
+                    github, base, checks(name, checks.apply(name)), watch, builds.getOrDefault("rerun", false)));
         });
         return repository -> Optional.ofNullable(targets.get(repository));
+    }
+
+    /** The settings {@code builds.watch} and {@code builds.rerun} of one repository, those that are there. */
+    private static Map<String, Boolean> builds(String repository, Map<String, String> settings) {
+        var builds = new TreeMap<String, Boolean>();
+        settings.forEach((key, value) -> {
+            if (!key.equals("builds") && !key.startsWith("builds.")) {
+                return;
+            }
+            var setting = "asf.sandbox.repositories." + repository + "." + key;
+            var name = key.equals("builds") ? "" : key.substring("builds.".length());
+            if (!name.equals("watch") && !name.equals("rerun")) {
+                throw new IllegalStateException("Repository '" + repository + "': " + setting
+                        + " is not known. builds has watch and rerun.");
+            }
+            if (!"true".equals(value) && !"false".equals(value)) {
+                throw new IllegalStateException(
+                        "Repository '" + repository + "': " + setting + " must be true or false, not '" + value + "'.");
+            }
+            builds.put(name, Boolean.valueOf(value));
+        });
+        return builds;
     }
 
     /**
@@ -245,7 +284,17 @@ class DeliveryConfiguration {
         }
 
         @Override
-        public List<Check> checks(Credential credential, String repository, String commit) {
+        public List<Check> checks(Credential credential, String repository, String commit, LogSize log) {
+            throw none();
+        }
+
+        @Override
+        public List<Build> builds(Credential credential, String repository, String commit) {
+            throw none();
+        }
+
+        @Override
+        public boolean rerun(String repository, long build) {
             throw none();
         }
     }

@@ -139,10 +139,38 @@ final class FakeHost implements SourceHost {
         return mergeBase;
     }
 
+    /** What a commit of its own reads; other commits read {@link #checks}. */
+    final Map<String, List<Check>> checksOf = new HashMap<>();
+    final Map<String, List<Build>> buildsOf = new HashMap<>();
+    final List<Long> reruns = new ArrayList<>();
+    final List<LogSize> logSizes = new ArrayList<>();
+    boolean rerunAllowed = true;
+    RuntimeException rerunFails;
+
     @Override
-    public List<Check> checks(Credential credential, String repository, String commit) {
+    public List<Check> checks(Credential credential, String repository, String commit, LogSize log) {
         fail();
-        return checks;
+        logSizes.add(log);
+        return checksOf.getOrDefault(commit, checks);
+    }
+
+    @Override
+    public List<Build> builds(Credential credential, String repository, String commit) {
+        fail();
+        return buildsOf.getOrDefault(commit, List.of());
+    }
+
+    @Override
+    public boolean rerun(String repository, long build) {
+        fail();
+        if (rerunFails != null) {
+            throw rerunFails;
+        }
+        if (!rerunAllowed) {
+            return false;
+        }
+        reruns.add(build);
+        return true;
     }
 
     private void fail() {

@@ -619,8 +619,22 @@ class FirstSliceTest {
             }
         }
 
+        final Map<String, List<Build>> buildsOf = new ConcurrentHashMap<>();
+        final List<Long> reruns = new CopyOnWriteArrayList<>();
+
         @Override
-        public List<Check> checks(Credential credential, String repository, String commit) {
+        public List<Build> builds(Credential credential, String repository, String commit) {
+            return buildsOf.getOrDefault(commit, List.of());
+        }
+
+        @Override
+        public boolean rerun(String repository, long build) {
+            reruns.add(build);
+            return true;
+        }
+
+        @Override
+        public List<Check> checks(Credential credential, String repository, String commit, LogSize log) {
             return scenes.values().stream()
                     .flatMap(scene -> scene.checks.getOrDefault(commit, List.of()).stream())
                     .toList();

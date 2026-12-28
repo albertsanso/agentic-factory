@@ -1,6 +1,7 @@
 package dev.asf.changedelivery.core;
 
 import dev.asf.changedelivery.core.domain.port.SourceHost.Check;
+import dev.asf.changedelivery.core.domain.port.SourceHost.LogSize;
 import dev.asf.changedelivery.core.domain.port.SourceHost.Review;
 import dev.asf.changedelivery.core.domain.port.SourceHost.ReviewComment;
 import java.nio.charset.StandardCharsets;
@@ -15,10 +16,6 @@ import java.util.regex.Pattern;
  */
 public final class FeedbackText {
 
-    /** The end of a log that is kept: its last lines, and at most this many bytes. */
-    static final int MAX_LOG_LINES = 200;
-
-    static final int MAX_LOG_BYTES = 8 * 1024;
     private static final int MAX_REVIEW_CHARS = 8 * 1024;
     private static final int MAX_COMMENT_CHARS = 2 * 1024;
     private static final int MAX_COMMENTS = 50;
@@ -108,18 +105,23 @@ public final class FeedbackText {
         return fence + "\n" + content + (content.endsWith("\n") ? "" : "\n") + fence;
     }
 
-    /** The last {@value #MAX_LOG_LINES} lines of a log, and of those at most {@value #MAX_LOG_BYTES} bytes. */
+    /** The end of a log as it is kept for feedback. */
     public static String tail(String log) {
+        return tail(log, LogSize.FEEDBACK);
+    }
+
+    /** The last lines of a log, and of those at most as many bytes as {@code size} says. */
+    public static String tail(String log, LogSize size) {
         var lines = log.stripTrailing().lines().toList();
-        var kept = lines.subList(Math.max(0, lines.size() - MAX_LOG_LINES), lines.size());
+        var kept = lines.subList(Math.max(0, lines.size() - size.lines()), lines.size());
         var text = String.join("\n", kept);
         var bytes = text.getBytes(StandardCharsets.UTF_8);
-        if (bytes.length <= MAX_LOG_BYTES) {
+        if (bytes.length <= size.bytes()) {
             return text;
         }
-        var cut = new String(bytes, bytes.length - MAX_LOG_BYTES, MAX_LOG_BYTES, StandardCharsets.UTF_8);
+        var cut = new String(bytes, bytes.length - size.bytes(), size.bytes(), StandardCharsets.UTF_8);
         // The first character may be half of a character that was cut.
-        return cut.startsWith("�") ? cut.substring(1) : cut;
+        return cut.startsWith("\uFFFD") ? cut.substring(1) : cut;
     }
 
     private static String location(ReviewComment comment) {

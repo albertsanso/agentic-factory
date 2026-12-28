@@ -4,14 +4,14 @@ Read the `java-ddd-toolkit` skill and the `AGENTS.md` of each module before chan
 
 ## 1. Reading builds
 
-- [ ] 1.1 Extend `SourceHost.Check` with its conclusion, check suite and address, let the caller give the size of a log, and add `builds(commit)` with status and attempt of each workflow run. Verify in `GitHubSourceHostTest` against the local HTTP stub: `cancelled` is neither passed nor failed, only the latest attempt of a check is seen, a missing permission is logged once and leaves the checks alone to decide, and followed pull requests still get 200 lines and 8 KB
-- [ ] 1.2 Add `rerun` with a credential of its own that asks for `actions: write` and nothing else. Verify in the same test: the permissions of each token that is asked for, that no other call uses this one, that 403 and 422 become "not repeated" and 5xx is transient, and that no message contains a token
-- [ ] 1.3 Read `builds.watch` and `builds.rerun` into `DeliveryTarget`. Verify in `DeliveryTargetsTest`: both are off without the key, and an unknown key, a value that is no boolean, `builds` without `github`, and two repositories that watch the same branch stop the start and name the repository
+- [x] 1.1 Extend `SourceHost.Check` with its conclusion, check suite and address, let the caller give the size of a log, and add `builds(commit)` with status and attempt of each workflow run. Verify in `GitHubSourceHostTest` against the local HTTP stub: `cancelled` is neither passed nor failed, only the latest attempt of a check is seen, a missing permission is logged once and leaves the checks alone to decide, and followed pull requests still get 200 lines and 8 KB
+- [x] 1.2 Add `rerun` with a credential of its own that asks for `actions: write` and nothing else. Verify in the same test: the permissions of each token that is asked for, that no other call uses this one, that 403 and 422 become "not repeated" and 5xx is transient, and that no message contains a token
+- [x] 1.3 Read `builds.watch` and `builds.rerun` into `DeliveryTarget`. Verify in `DeliveryTargetsTest`: both are off without the key, and an unknown key, a value that is no boolean, `builds` without `github`, and two repositories that watch the same branch stop the start and name the repository
 
 ## 2. Flaky or broken
 
-- [ ] 2.1 Write `BuildFailure` and `BuildJudge` as in decision 2. Verify with unit tests on a fixed clock each answer of the judge and each scenario of "Failed builds are repeated once" and "Failures that cannot be repeated are broken", a build whose next job has not started yet, a job that runs first in attempt 2 and fails, and a crash before and after the request
-- [ ] 2.2 Store it with a new migration in `change_delivery`, unique by GitHub repository and commit, and record events for a repeated and a judged build. Verify in a persistence test with PostgreSQL that it reads back as stored, that two looks at the same time ask for one rerun, and that rows older than 90 days go unless their commit is still followed
+- [x] 2.1 Write `BuildFailure` and `BuildJudge` as in decision 2. Verify with unit tests on a fixed clock each answer of the judge and each scenario of "Failed builds are repeated once" and "Failures that cannot be repeated are broken", a build whose next job has not started yet, a job that runs first in attempt 2 and fails, and a crash before and after the request
+- [x] 2.2 Store it with a new migration in `change_delivery`, unique by GitHub repository and commit, and record events for a repeated and a judged build. Verify in a persistence test with PostgreSQL that it reads back as stored, that two looks at the same time ask for one rerun, and that rows older than 90 days go unless their commit is still followed
 
 ## 3. Pull requests of the factory
 

@@ -269,7 +269,7 @@ public class GitHubSourceHost implements SourceHost {
      * has not accepted: the pull request is followed without them, and the log says so once per repository.
      */
     @Override
-    public List<Check> checks(Credential credential, String repository, String commit) {
+    public List<Check> checks(Credential credential, String repository, String commit, LogSize size) {
         var token = token(credential);
         var checks = new ArrayList<Check>();
         var runs = http.send("GET", "/repos/" + repository + "/commits/" + commit + "/check-runs?per_page=100", token, null);
@@ -290,10 +290,13 @@ public class GitHubSourceHost implements SourceHost {
                         .collect(Collectors.joining("\n"));
                 String log = null;
                 if (failed && "github-actions".equals(run.path("app").path("slug").asString(""))) {
-                    log = log(repository, run.path("id").asLong(), token);
+                    log = log(repository, run.path("id").asLong(), size, token);
                 }
                 checks.add(new Check(
-                        run.path("name").asString(), completed, failed, summary.isEmpty() ? null : summary, log));
+                        run.path("name").asString(), completed, failed, summary.isEmpty() ? null : summary, log,
+                        completed && !conclusion.isEmpty() ? conclusion : null,
+                        run.path("check_suite").path("id").asLong(0),
+                        run.path("html_url").asString(null)));
             }
         }
         var statuses = http.send("GET", "/repos/" + repository + "/commits/" + commit + "/status?per_page=100", token, null);
@@ -313,18 +316,84 @@ public class GitHubSourceHost implements SourceHost {
                     "failure".equals(state) || "error".equals(state),
                     Stream.of(description, target).filter(text -> text != null && !text.isBlank())
                             .collect(Collectors.joining("\n")),
-                    null));
+                    null,
+                    switch (state) {
+                        case "pending" -> null;
+                        case "success" -> "success";
+                        default -> "failure";
+                    },
+                    0,
+                    target));
         }
         return checks;
     }
 
+    /**
+     * The workflow runs of {@code commit}: the latest attempt of each. A 403 is a permission that the installation
+     * has not accepted, as for checks.
+     */
+    @Override
+    public List<Build> builds(Credential credential, String repository, String commit) {
+        var token = token(credential);
+        var response = http.send(
+                "GET", "/repos/" + repository + "/actions/runs?head_sha=" + commit + "&per_page=100", token, null);
+        if (missingPermission(response, repository, "actions")) {
+            return List.of();
+        }
+        if (!response.ok()) {
+            throw http.failure(response, "read the builds of " + commit + " in " + repository, token);
+        }
+        var builds = new ArrayList<Build>();
+        for (var run : response.body().path("workflow_runs")) {
+            builds.add(new Build(
+                    run.path("id").asLong(),
+                    run.path("check_suite_id").asLong(0),
+                    run.path("run_attempt").asInt(1),
+                    "completed".equals(run.path("status").asString(""))));
+        }
+        return builds;
+    }
+
+    @Override
+    public boolean rerun(String repository, long build) {
+        var credential = app.rerunToken(repository);
+        if (credential.isEmpty()) {
+            notAllowedToRerun(repository);
+            return false;
+        }
+        var token = credential.get().token();
+        var response = http.send(
+                "POST", "/repos/" + repository + "/actions/runs/" + build + "/rerun-failed-jobs", token, null);
+        if (response.ok()) {
+            return true;
+        }
+        if (response.status() == 422 || response.status() == 403 && !GitHubHttp.rateLimited(response)) {
+            if (response.status() == 403) {
+                notAllowedToRerun(repository);
+            }
+            return false;
+        }
+        throw http.failure(response, "run a build of " + repository + " again", token);
+    }
+
+    private void notAllowedToRerun(String repository) {
+        if (reported.add(repository + ":rerun")) {
+            LOG.log(
+                    System.Logger.Level.WARNING,
+                    "The GitHub App may not run builds of {0} again, so a flaky failure there is taken for a broken "
+                            + "build. Give the App the permission Actions read and write and accept it in the "
+                            + "installation.",
+                    repository);
+        }
+    }
+
     /** The end of the log of a job of Actions, or null if it cannot be read (it expired, or may not be read). */
-    private String log(String repository, long job, String token) {
+    private String log(String repository, long job, LogSize size, String token) {
         var response = http.send("GET", "/repos/" + repository + "/actions/jobs/" + job + "/logs", token, null);
         if (response.status() == 302 || response.status() == 301) {
             var location = response.raw().headers().firstValue("location").orElse(null);
             var text = location == null ? null : http.getText(location);
-            return text == null ? null : FeedbackText.tail(text);
+            return text == null ? null : FeedbackText.tail(text, size);
         }
         if (response.status() == 403 && !GitHubHttp.rateLimited(response)) {
             missingPermission(response, repository, "actions");
@@ -334,7 +403,7 @@ public class GitHubSourceHost implements SourceHost {
             return null;
         }
         if (response.ok()) {
-            return response.raw().body() == null ? null : FeedbackText.tail(response.raw().body());
+            return response.raw().body() == null ? null : FeedbackText.tail(response.raw().body(), size);
         }
         throw http.failure(response, "read the log of a check in " + repository, token);
     }

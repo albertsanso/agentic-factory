@@ -67,9 +67,43 @@ public interface SourceHost {
 
     /**
      * The checks and commit statuses of {@code commit}, with the end of the log of each failed one. Empty if there
-     * are none, or if the credential may not read them, which the host reports once.
+     * are none, or if the credential may not read them, which the host reports once. Only the latest attempt of a
+     * check that was run again is among them.
      */
-    List<Check> checks(Credential credential, String repository, String commit);
+    default List<Check> checks(Credential credential, String repository, String commit) {
+        return checks(credential, repository, commit, LogSize.FEEDBACK);
+    }
+
+    /** {@link #checks(Credential, String, String)} with logs of at most {@code log}. */
+    List<Check> checks(Credential credential, String repository, String commit, LogSize log);
+
+    /**
+     * The builds (workflow runs) of {@code commit}. Empty if there are none, or if the credential may not read them,
+     * which the host reports once.
+     */
+    List<Build> builds(Credential credential, String repository, String commit);
+
+    /**
+     * Runs the failed jobs of a build again, and those that depend on them. It uses a credential of its own, which
+     * can do nothing but that. Returns false if the platform does not allow it.
+     */
+    boolean rerun(String repository, long build);
+
+    /** How much of the end of a log is kept. */
+    record LogSize(int lines, int bytes) {
+
+        /** For the feedback on a pull request of the factory. */
+        public static final LogSize FEEDBACK = new LogSize(200, 8 * 1024);
+
+        /** For the diagnosis of a build. */
+        public static final LogSize DIAGNOSIS = new LogSize(1_000, 24 * 1024);
+    }
+
+    /**
+     * One build of a commit. {@code checkSuite} is the one that its jobs are checks of; {@code attempt} is 1 for the
+     * first run of it and one more for each time it was run again.
+     */
+    record Build(long id, long checkSuite, int attempt, boolean completed) {}
 
     record PullRequest(int number, String url) {}
 
@@ -143,6 +177,27 @@ public interface SourceHost {
 
     record ReviewComment(String path, Integer line, String body) {}
 
-    /** {@code log} is the end of the log, or null when the check has none or has not failed. */
-    record Check(String name, boolean completed, boolean failed, String summary, String log) {}
+    /**
+     * {@code log} is the end of the log, or null when the check has none or has not failed. {@code conclusion} is the
+     * platform's own word, such as {@code failure} or {@code cancelled}, null while it runs. {@code checkSuite} is 0
+     * and {@code url} null where the platform names none. A check that was cancelled is completed and not failed.
+     */
+    record Check(
+            String name,
+            boolean completed,
+            boolean failed,
+            String summary,
+            String log,
+            String conclusion,
+            long checkSuite,
+            String url) {
+
+        public Check(String name, boolean completed, boolean failed, String summary, String log) {
+            this(name, completed, failed, summary, log, failed ? "failure" : completed ? "success" : null, 0, null);
+        }
+
+        public boolean cancelled() {
+            return "cancelled".equals(conclusion);
+        }
+    }
 }

@@ -27,6 +27,8 @@ import dev.asf.agentexecution.api.ReplayEnded;
 import dev.asf.agentexecution.api.ReplayRequested;
 import dev.asf.agentexecution.api.ReplayStopped;
 import dev.asf.agentexecution.api.TranscriptRead;
+import dev.asf.changedelivery.api.BuildJudged;
+import dev.asf.changedelivery.api.BuildRepeated;
 import dev.asf.changedelivery.api.DeliveryFailed;
 import dev.asf.changedelivery.api.PullRequestClosed;
 import dev.asf.changedelivery.api.PullRequestFeedback;
@@ -108,6 +110,14 @@ final class AuditEvents {
         map(ReviewRequested.class, e -> entry(
                 e, e.workItemId(), null, e.requester(), e.requester() == null ? null : ActorSource.API,
                 "repository", e.repository(), "pullRequest", e.pullRequest()));
+        // A build has no work item; its checks are names, and nothing of their output.
+        map(BuildRepeated.class, e -> entry(
+                e, null, null, null, null,
+                "repository", e.github(), "commit", e.commit(), "checks", String.join(", ", e.checks())));
+        map(BuildJudged.class, e -> entry(
+                e, null, null, null, null,
+                "repository", e.github(), "commit", e.commit(), "state", e.state(), "repeated", e.repeated(),
+                "checks", String.join(", ", e.checks())));
         map(PullRequestImported.class, e -> entry(e, e.workItemId(), null, null, null));
         map(ReviewPosted.class, e -> entry(
                 e, e.workItemId(), e.runId(), null, null,

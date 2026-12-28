@@ -32,6 +32,9 @@ public class GitHubApp {
             "statuses", "read",
             "actions", "read");
 
+    /** The one right of the token that runs a build again. It is asked for alone, and used for nothing else. */
+    static final Map<String, String> RERUN_PERMISSIONS = Map.of("actions", "write");
+
     private final String appId;
     private final PrivateKey key;
     private final GitHubHttp http;
@@ -89,19 +92,39 @@ public class GitHubApp {
     /** A credential for {@code repository} ({@code owner/name}) alone. */
     public GitHubCredential installationToken(String repository) {
         var jwt = jwt();
+        var tokens = tokens(repository, jwt);
+        var created = create(repository, tokens, jwt, PERMISSIONS);
+        if (created.status() == 422) {
+            // The installation has not accepted the permissions to read checks: delivery needs no more than its own.
+            created = create(repository, tokens, jwt, DELIVERY_PERMISSIONS);
+        }
+        return credential(repository, created, jwt);
+    }
+
+    /** A credential that can only run builds again, or empty if the installation did not accept that right. */
+    java.util.Optional<GitHubCredential> rerunToken(String repository) {
+        var jwt = jwt();
+        var created = create(repository, tokens(repository, jwt), jwt, RERUN_PERMISSIONS);
+        return created.status() == 422
+                ? java.util.Optional.empty()
+                : java.util.Optional.of(credential(repository, created, jwt));
+    }
+
+    private String tokens(String repository, String jwt) {
         var installation = http.send("GET", "/repos/" + repository + "/installation", jwt, null);
         if (!installation.ok()) {
             throw http.failure(installation, "find the installation of the GitHub App on " + repository, jwt);
         }
+        return "/app/installations/" + installation.body().path("id").asLong() + "/access_tokens";
+    }
+
+    private GitHubHttp.Response create(
+            String repository, String tokens, String jwt, Map<String, String> permissions) {
         var name = repository.substring(repository.indexOf('/') + 1);
-        var tokens = "/app/installations/" + installation.body().path("id").asLong() + "/access_tokens";
-        var created = http.send(
-                "POST", tokens, jwt, Map.of("repositories", List.of(name), "permissions", PERMISSIONS));
-        if (created.status() == 422) {
-            // The installation has not accepted the permissions to read checks: delivery needs no more than its own.
-            created = http.send(
-                    "POST", tokens, jwt, Map.of("repositories", List.of(name), "permissions", DELIVERY_PERMISSIONS));
-        }
+        return http.send("POST", tokens, jwt, Map.of("repositories", List.of(name), "permissions", permissions));
+    }
+
+    private GitHubCredential credential(String repository, GitHubHttp.Response created, String jwt) {
         if (!created.ok()) {
             throw http.failure(created, "create a token for " + repository, jwt);
         }
