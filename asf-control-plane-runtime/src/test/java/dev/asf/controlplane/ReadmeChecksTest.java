@@ -61,6 +61,30 @@ class ReadmeChecksTest {
         assertThat(CoverageSettings.read(environment).of("my-service")).isPresent();
     }
 
+    @Test
+    void theExampleOfAnApplicationIsRead() throws IOException {
+        var yaml = new YamlPropertiesFactoryBean();
+        yaml.setResources(new ByteArrayResource(example("\n## Add a repository\n", "preview:")
+                .getBytes(StandardCharsets.UTF_8)));
+        var environment = new MockEnvironment();
+        environment.getPropertySources().addFirst(new PropertiesPropertySource("readme", yaml.getObject()));
+
+        var settings = PreviewSettings.read(environment);
+
+        assertThat(settings.application("my-service")).isPresent();
+        assertThat(settings.of("my-service")).isPresent();
+    }
+
+    @Test
+    void theExampleOfAWorkflowWithEndToEndTestsIsAccepted() throws IOException {
+        Files.writeString(directory.resolve("simple-2.1.0.yaml"), example("\n## Checks of a change\n", "workflow:"));
+
+        var workflows = WorkflowFiles.read(directory);
+
+        assertThat(workflows).hasSize(1);
+        assertThat(workflows.toString()).contains("end-to-end");
+    }
+
     /** Only an excerpt of the rules, so it lacks mandatory ones; its examples come out as they say. */
     @Test
     void theExampleOfAPolicyIsReadAndPassesItsExamples() throws IOException {

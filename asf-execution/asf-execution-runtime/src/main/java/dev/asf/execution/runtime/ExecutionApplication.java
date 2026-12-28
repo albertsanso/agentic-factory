@@ -9,7 +9,11 @@ import dev.asf.execution.adapter.kubernetes.KubernetesRuntime;
 import dev.asf.execution.adapter.docker.DockerRuntime.Isolation;
 import dev.asf.execution.adapter.docker.DockerRuntime.Limits;
 import dev.asf.execution.adapter.process.GitSourceControl;
+import dev.asf.execution.core.ApplicationService;
+import dev.asf.execution.core.Previews;
 import dev.asf.execution.core.SandboxService;
+import dev.asf.execution.core.application.requestapplication.RequestApplicationCommandHandler;
+import dev.asf.execution.core.application.startapplication.StartApplicationCommandHandler;
 import dev.asf.execution.core.application.createsandbox.CreateSandboxCommandHandler;
 import dev.asf.execution.core.application.destroysandbox.DestroySandboxCommandHandler;
 import dev.asf.execution.core.application.drainegress.DrainEgressCommandHandler;
@@ -48,12 +52,14 @@ public class ExecutionApplication {
     }
 
     @Bean
-    CommandBus commandBus(SandboxService sandboxes) {
+    CommandBus commandBus(SandboxService sandboxes, ApplicationService applications) {
         return new SynchronousCommandBus(List.of(
                 new CreateSandboxCommandHandler(sandboxes),
                 new RunProgramCommandHandler(sandboxes),
                 new DrainEgressCommandHandler(sandboxes),
-                new DestroySandboxCommandHandler(sandboxes)));
+                new DestroySandboxCommandHandler(sandboxes),
+                new StartApplicationCommandHandler(applications),
+                new RequestApplicationCommandHandler(applications)));
     }
 
     @Bean
@@ -83,7 +89,13 @@ public class ExecutionApplication {
                 new GitSourceControl(),
                 new TracedContainerRuntime(containers, spans),
                 ChangeSizeLimit.bytes(maxChangeSize),
-                new Scanner(properties.scannerImage(), properties.scannerEgress()));
+                new Scanner(properties.scannerImage(), properties.scannerEgress()),
+                new Previews(properties.egressProxyImage(), properties.maxPreviewLifetime()));
+    }
+
+    @Bean
+    ApplicationService applicationService(ContainerRuntime containers) {
+        return new ApplicationService(containers);
     }
 
     @Bean

@@ -804,6 +804,116 @@ class PortalIT {
     }
 
     /** Approves the gates of the work item until it is done. */
+    /**
+     * A factory of its own, whose repository has an application. A person opens its preview from the approval; a page
+     * of it can do nothing in their name; it shows a new version after a reload, says when it ended and ends with the
+     * sign-out. The preview is at a name below {@code localhost}, which the browser resolves to this machine.
+     */
+    @Test
+    void aPreviewOpensFromTheApprovalAndCannotActForThePersonWhoLooks(@TempDir Path own) throws Exception {
+        VerificationIT.buildDoorImage(Factory.containerCli());
+        var repositories = own.resolve("previewed-repositories.yaml");
+        Files.writeString(repositories, """
+                asf.sandbox.repositories.app:
+                  url: %s
+                  preview:
+                    start: [java, App.java]
+                    port: 8080
+                    ready: /greet
+                """.formatted(own.resolve("demo")));
+        var settings = Map.of(
+                Service.CONTROL_PLANE,
+                Map.of("ASF_PORTAL_DIR", ROOT.resolve("portal/dist").toString(),
+                        "ASF_REPOSITORIES_FILE", repositories.toString()),
+                Service.EXECUTION,
+                Map.of("ASF_REPOSITORIES_FILE", repositories.toString(),
+                        "ASF_SANDBOX_EGRESS_PROXY_IMAGE", VerificationIT.DOOR_IMAGE));
+        try (var model = new FakeClaude();
+                var previewed =
+                        new Factory(model.url(), own, VerificationIT::application, "test-key", settings)) {
+            previewed.start();
+            var title = "Preview intent: greet";
+            var item = previewed.api().post().uri("/intents")
+                    .body(Map.of("repository", "app", "text", title))
+                    .retrieve().body(JsonNode.class).path("id").asString();
+            awaitOpenGate(previewed, item);
+            var address = previewed.url(Service.CONTROL_PLANE);
+            try (var context = browser.newContext(new Browser.NewContextOptions()
+                    .setBaseURL(address).setViewportSize(1280, 800))) {
+                var portal = context.newPage();
+                portal.navigate("/portal/approvals");
+                var login = previewed.loginOf(previewed.approverToken("code-owner"));
+                portal.getByLabel("User name").fill(login.name());
+                portal.getByLabel("Password").fill(login.password());
+                button(portal, "Sign in").click();
+                link(portal, title).click();
+                button(portal, "Start a preview").click();
+                assertThat(button(portal, "Open the preview")).isVisible(slow());
+                accessible(portal);
+
+                var preview = context.waitForPage(() -> button(portal, "Open the preview").click());
+                var body = preview.locator("body");
+                assertThat(body).containsText("hello one", containsSlow());
+                assertThat(previewed.sandboxes()).anyMatch(name -> name.endsWith("-door"));
+                assertThat(preview).hasURL(Pattern.compile("^http://p-" + item + "\\.preview\\.localhost:.*"));
+
+                // Neither the API nor anything else than its own address.
+                for (var elsewhere : List.of(address + "/work-items", address + "/session", "https://example.com/")) {
+                    var outcome = (String) preview.evaluate(
+                            "url => fetch(url, {credentials: 'include'}).then(() => 'answered', () => 'refused')",
+                            elsewhere);
+                    assertThat(outcome).as(elsewhere).isEqualTo("refused");
+                }
+                // A cookie for the domain above reaches neither the portal nor the API.
+                preview.evaluate("() => { document.cookie = 'asf_session=planted; Domain=localhost; path=/'; "
+                        + "document.cookie = 'asf_session=planted; Domain=preview.localhost; path=/'; }");
+                assertThat(context.cookies(address))
+                        .filteredOn(cookie -> cookie.name.equals("asf_session"))
+                        .singleElement()
+                        .satisfies(cookie -> assertThat(cookie.value).isNotEqualTo("planted"));
+                var worker = (String) preview.evaluate(
+                        "() => navigator.serviceWorker.register('/sw.js').then(() => 'registered', () => 'refused')");
+                assertThat(worker).isEqualTo("refused");
+
+                // A new version, at the same address.
+                button(portal, "Request changes as code-owner").click();
+                portal.getByLabel("Comment").fill("Please say two");
+                button(portal, "Request changes as code-owner").click();
+                assertThat(portal.getByText("The gate is already decided or withdrawn")).isVisible();
+                awaitOpenGate(previewed, item);
+                await().atMost(Duration.ofSeconds(120)).ignoreExceptions().until(() -> {
+                    preview.reload();
+                    return body.innerText().contains("hello two");
+                });
+
+                portal.navigate("/portal/work-items/" + item);
+                button(portal, "Stop the preview").click();
+                await().atMost(Duration.ofSeconds(60)).until(() -> {
+                    preview.reload();
+                    return body.innerText().contains("The preview has ended");
+                });
+
+                button(portal, "Start a preview").click();
+                assertThat(button(portal, "Open the preview")).isVisible(slow());
+                var again = context.waitForPage(() -> button(portal, "Open the preview").click());
+                assertThat(again.locator("body")).containsText("hello two", containsSlow());
+                button(portal, "Sign out").click();
+                assertThat(portal.getByLabel("Password")).isVisible();
+                again.reload();
+                assertThat(again.locator("body")).containsText("No preview is open here");
+            }
+            previewed.api().post().uri("/work-items/{id}/cancel", item).retrieve().toBodilessEntity();
+            await().atMost(Duration.ofSeconds(90)).until(() -> previewed.sandboxes("--all").isEmpty());
+        }
+    }
+
+    private static void awaitOpenGate(Factory factory, String item) {
+        await().atMost(Duration.ofSeconds(180)).until(() -> {
+            var gates = factory.api().get().uri("/work-items/{id}/gates", item).retrieve().body(JsonNode.class);
+            return gates.valueStream().anyMatch(gate -> gate.path("status").asString().equals("OPEN"));
+        });
+    }
+
     private static void finish(String item) {
         await().atMost(Duration.ofSeconds(180)).until(() -> {
             var status = workItem(item).path("status").asString();

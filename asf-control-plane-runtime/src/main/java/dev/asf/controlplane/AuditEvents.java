@@ -44,6 +44,9 @@ import dev.asf.knowledge.api.ArtifactStored;
 import dev.asf.platform.kernel.DomainEvent;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.messaging.EventReplayed;
+import dev.asf.preview.api.PreviewEnded;
+import dev.asf.preview.api.PreviewStarted;
+import dev.asf.preview.api.PreviewVersionShown;
 import dev.asf.projectworkflow.api.ProjectChanged;
 import dev.asf.projectworkflow.api.ProjectSetUp;
 import dev.asf.projectworkflow.api.ProjectSettingChange;
@@ -287,6 +290,13 @@ final class AuditEvents {
         map(WorkItemBlocked.class, e -> entry(e, e.workItemId(), null, null, null));
         map(WorkItemCancelled.class, e -> entry(e, e.workItemId(), null, null, null));
         map(WorkItemDone.class, e -> entry(e, e.workItemId(), null, null, null));
+        // Never the output of an application.
+        map(PreviewStarted.class, e -> entry(e, e.workItemId(), null, e.startedBy(), ActorSource.API));
+        map(PreviewVersionShown.class, e -> entry(
+                e, e.workItemId(), null, null, null, "generation", e.generation(), "version", e.version()));
+        map(PreviewEnded.class, e -> entry(
+                e, e.workItemId(), null, e.stoppedBy(), e.stoppedBy() == null ? null : ActorSource.API,
+                "reason", e.reason()));
     }
 
     private AuditEvents() {}

@@ -7,6 +7,7 @@ Spring Boot process, port 8083.
 - `ExecutionApplication`: wiring
 - `LocaleCheck`: refuses to start without a UTF-8 locale
 - `SandboxProperties`: `asf.sandbox.*`; `egress` of each repository is a list of `host` or `host:port`, and `egress-proxy-image` (`ASF_SANDBOX_EGRESS_PROXY_IMAGE`) names the proxy image; it refuses to start if a repository has `egress` and no image is set
+- `asf.sandbox.max-preview-lifetime` (`ASF_SANDBOX_MAX_PREVIEW_LIFETIME`, `24h`): the longest that a sandbox of a preview lives; `egress-proxy-image` is also the image of the door
 - `SecurityConfiguration`: which service may do what
 - `asf.max-change-size` (`ASF_MAX_CHANGE_SIZE`, default `20MB`, 1 KB to 100 MB, else it does not start): the largest change that is taken from a sandbox; set it like the control plane
 
@@ -29,6 +30,6 @@ Spring Boot process, port 8083.
 
 ## Tests
 
-`./mvnw test -pl asf-execution/asf-execution-runtime -am` (`LocaleCheckTest`; `ReadinessTest` and `ClusterReadinessTest`; `SandboxPropertiesTest`: it ignores `github` and `base`; `SecurityConfigurationTest`: who may call it, without creating containers; `SandboxChangesOverHttpTest`: client and controller with patches as bytes; `ChangeSizeSettingsTest`); the rest is covered by `DeliveryIT` (`asf-e2e-tests`).
+`./mvnw test -pl asf-execution/asf-execution-runtime -am` (`LocaleCheckTest`; `ReadinessTest` and `ClusterReadinessTest`; `SandboxPropertiesTest`: it ignores `github` and `base`; `SecurityConfigurationTest`: who may call it, without creating containers; `SandboxChangesOverHttpTest`: client and controller with patches as bytes; `ApplicationOverHttpTest`: requests to an application, streamed; `ChangeSizeSettingsTest`); the rest is covered by `DeliveryIT` (`asf-e2e-tests`).
 
 - `asf.sandbox.scanner-image` and `scanner-egress` configure sandboxes of purpose `SCAN`. Only the control plane may create one; the tool gateway creates sandboxes for work only.

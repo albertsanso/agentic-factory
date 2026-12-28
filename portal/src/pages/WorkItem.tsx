@@ -19,6 +19,7 @@ import type {
   WorkItem,
 } from '../api/types';
 import { Card, Loaded } from '../components/Card';
+import { PreviewPanel } from '../components/Preview';
 import { Problem } from '../components/Problem';
 import { projectName } from '../components/project';
 import { ComparedCriteria, CoveredCriteria, SpecificationText } from '../components/specification';
@@ -175,6 +176,7 @@ function Details({ workItem }: { workItem: WorkItem }) {
           )}
         </div>
         <div className={ui.side}>
+          {!isReview && <PreviewPanel workItemId={workItem.id} />}
           <Card title="Approvals">
             <Loaded query={gates}>{(data) => <Gates gates={data} />}</Loaded>
           </Card>

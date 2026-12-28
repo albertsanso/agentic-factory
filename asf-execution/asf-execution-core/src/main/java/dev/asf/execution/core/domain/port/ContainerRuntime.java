@@ -1,5 +1,8 @@
 package dev.asf.execution.core.domain.port;
 
+import dev.asf.execution.core.domain.model.Application;
+import dev.asf.execution.core.domain.model.ApplicationRequest;
+import dev.asf.execution.core.domain.model.ApplicationResponse;
 import java.time.Duration;
 import dev.asf.execution.core.domain.model.RawResult;
 import dev.asf.execution.core.domain.model.Program;
@@ -21,6 +24,24 @@ public interface ContainerRuntime {
      * lets through the listed hosts, as {@code host} or {@code host:port}.
      */
     void start(String name, String image, String baseCommit, List<String> egress);
+
+    /**
+     * As {@link #start}, with a way in to the application: a door beside the container, the only thing that reaches
+     * {@code application.port()}. No port is published. The container, its door and its proxy live for
+     * {@code application.lifetime()}.
+     */
+    default void startPreview(
+            String name, String image, String baseCommit, List<String> egress, Application application) {
+        throw new UnsupportedOperationException();
+    }
+
+    /**
+     * Passes a request to the application of a container that has a door. It is made once. A {@code SandboxFailure} if
+     * it cannot be made or the application gives no usable answer.
+     */
+    default ApplicationResponse request(String name, ApplicationRequest request) {
+        throw new UnsupportedOperationException();
+    }
 
     /** The base commit given at the start, or empty if the container does not exist. */
     Optional<String> baseCommit(String name);

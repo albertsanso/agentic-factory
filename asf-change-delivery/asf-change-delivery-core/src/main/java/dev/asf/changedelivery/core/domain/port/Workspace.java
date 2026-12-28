@@ -97,6 +97,14 @@ public interface Workspace {
      */
     record ImportedChange(String baseCommit, Patch patch, boolean threeWay, List<String> conflictFiles) {}
 
-    /** {@code head} is where the branch is after the update; {@code made} the commits that the factory made. */
-    record Update(String head, List<String> made) {}
+    /**
+     * {@code head} is where the branch is after the update; {@code made} the commits that the factory made;
+     * {@code merged} whether the head also merges what people pushed meanwhile.
+     */
+    record Update(String head, List<String> made, boolean merged) {
+
+        public Update(String head, List<String> made) {
+            this(head, made, false);
+        }
+    }
 }

@@ -63,6 +63,11 @@ services:
       ASF_MODEL_PRICES_FILE: /etc/asf/model-prices.yaml
       ASF_REPOSITORIES_FILE: /etc/asf/repositories.yaml
       ASF_PUBLIC_URL: ${ASF_PUBLIC_URL:-}
+      # Previews of changes. The same port inside and outside, as the default address of previews names it.
+      ASF_PREVIEW_URL: ${ASF_PREVIEW_URL:-}
+      ASF_PREVIEW_PORT: ${ASF_PREVIEW_PORT:-8085}
+      ASF_PREVIEW_LIFETIME: ${ASF_PREVIEW_LIFETIME:-4h}
+      ASF_PREVIEW_MAX: ${ASF_PREVIEW_MAX:-2}
       ASF_TOOL_SERVERS_FILE: /etc/asf/tool-servers.yaml
       # The image brings the web portal (ASF_PORTAL_DIR); how long somebody stays signed in there.
       ASF_PORTAL_SESSION: ${ASF_PORTAL_SESSION:-12h}
@@ -81,8 +86,10 @@ services:
       - ${ASF_HOST_REPOSITORIES_FILE:-../config/repositories.yaml}:/etc/asf/repositories.yaml:ro
       - ${ASF_HOST_TOOL_SERVERS_FILE:-../config/tool-servers.yaml}:/etc/asf/tool-servers.yaml:ro
     ports:
-      # The only port that is published, on this machine only. To offer it to others, see README.md.
+      # The only ports that are published, on this machine only: the API with the portal, and the pages of previews,
+      # which are on another origin. To offer them to others, see README.md.
       - "${ASF_API_BIND:-127.0.0.1}:${ASF_API_PORT:-8080}:8080"
+      - "${ASF_PREVIEW_BIND:-127.0.0.1}:${ASF_PREVIEW_PORT:-8085}:${ASF_PREVIEW_PORT:-8085}"
     networks: [data, agents, sandboxes, egress-control-plane]
     healthcheck:
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9080 && printf 'GET /actuator/health/readiness HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q ' 200 ' <&3"]

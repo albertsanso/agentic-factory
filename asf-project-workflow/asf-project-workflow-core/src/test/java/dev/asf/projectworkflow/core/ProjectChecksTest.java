@@ -161,6 +161,18 @@ class ProjectChecksTest {
     }
 
     @Test
+    void refusesEndToEndTestsThatARepositoryOfTheProjectCannotRun() {
+        factory.files = List.of(ProjectFixtures.Factory.file(factory.simple), ProjectFixtures.Factory.file(factory.endToEnd));
+        factory.tested = Set.of("api");
+        Consumer<Proposal> tested = p -> p.workflow = "simple@4.0.0";
+
+        assertEquals(List.of(), messages(check(tested)));
+        assertEquals(
+                "simple@4.0.0 asks for end-to-end tests, and the repository 'app' has no settings to run them",
+                only(check(tested.andThen(p -> p.repositories = Set.of("api", "app")))).message());
+    }
+
+    @Test
     void aProjectCanAddApprovalsAndNotRemoveOne() {
         // The class asks for code owners from tier 1 and the policy alone from tier 2 on.
         assertEquals(

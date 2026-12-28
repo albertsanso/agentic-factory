@@ -20,6 +20,7 @@ import org.springframework.boot.ApplicationRunner;
 import dev.asf.quality.core.domain.port.CoverageBaselines;
 import dev.asf.quality.core.domain.port.SandboxRemovals;
 import dev.asf.quality.core.CoverageCheck;
+import dev.asf.quality.core.EndToEndCheck;
 import dev.asf.quality.core.SandboxCleanup;
 import dev.asf.quality.core.ScanCheck;
 import dev.asf.projectworkflow.api.Workflows;
@@ -77,11 +78,24 @@ class QualityConfiguration {
         return new CoverageCheck(coverage, rules, sandboxes, baselines, cleanup);
     }
 
+    @Bean
+    PreviewSettings previewSettings(Environment environment) {
+        return PreviewSettings.read(environment);
+    }
+
+    @Bean
+    FactoryCheck endToEndCheck(PreviewSettings preview, SandboxApi sandboxes, SandboxCleanup cleanup) {
+        return new EndToEndCheck(preview, sandboxes, cleanup);
+    }
+
     /** After the definitions are published, and before the web server takes intents. */
     @Bean
     ApplicationRunner requireMeasurableCoverage(
-            ProjectRepository projects, Workflows workflows, CoverageSettings coverage) {
-        return _ -> ProjectConfiguration.requireMeasurable(projects, workflows, coverage);
+            ProjectRepository projects,
+            Workflows workflows,
+            CoverageSettings coverage,
+            PreviewSettings preview) {
+        return _ -> ProjectConfiguration.requireMeasurable(projects, workflows, coverage, preview);
     }
 
     @Bean
@@ -102,7 +116,7 @@ class QualityConfiguration {
         return new VerificationHistory(verifications, artifacts, accepted);
     }
 
-    /** {@code VerificationApi}, {@code VerificationRecords} and {@code CoverageSupport}. */
+    /** {@code VerificationApi}, {@code VerificationRecords}, {@code CoverageSupport} and {@code EndToEndSupport}. */
     @Bean
     VerificationAdapter verificationAdapter(CommandBus commands, QueryBus queries) {
         return new VerificationAdapter(commands, queries);

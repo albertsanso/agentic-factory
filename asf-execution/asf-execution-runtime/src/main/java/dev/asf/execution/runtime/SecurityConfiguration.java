@@ -61,6 +61,9 @@ class SecurityConfiguration {
                 .requestMatchers(HttpMethod.GET, "/repositories", "/sandboxes/*/*/changes", "/sandboxes/*/*/files",
                         "/sandboxes/*/*/conflicts")
                 .hasAuthority(controlPlane)
+                // Only the control plane runs applications and asks them.
+                .requestMatchers(HttpMethod.POST, "/sandboxes/*/*/application", "/sandboxes/*/*/requests")
+                .hasAuthority(controlPlane)
                 // Taking the records of a sandbox is for the control plane, which stores them.
                 .requestMatchers(HttpMethod.POST, "/sandboxes/*/*/egress")
                 .hasAuthority(controlPlane);

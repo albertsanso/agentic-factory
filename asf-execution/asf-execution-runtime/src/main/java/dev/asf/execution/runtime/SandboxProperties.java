@@ -21,6 +21,7 @@ record SandboxProperties(
         @DefaultValue("runsc") String runtime,
         String egressProxyImage,
         String scannerImage,
+        @DefaultValue("24h") Duration maxPreviewLifetime,
         @DefaultValue List<String> scannerEgress,
         @DefaultValue Map<String, RepositoryProperties> repositories) {
 

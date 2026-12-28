@@ -1,6 +1,10 @@
 package dev.asf.changedelivery.adapter.api;
 
+import dev.asf.changedelivery.api.BranchChange;
+import dev.asf.changedelivery.api.BranchHead;
 import dev.asf.changedelivery.api.ChangeDeliveryApi;
+import dev.asf.changedelivery.core.application.findbranchchange.FindBranchChangeQuery;
+import dev.asf.changedelivery.core.application.findbranchhead.FindBranchHeadQuery;
 import dev.asf.changedelivery.api.DeliveryStatus;
 import dev.asf.changedelivery.api.FeedbackKind;
 import dev.asf.changedelivery.api.PullRequestOutcome;
@@ -162,5 +166,25 @@ public class ChangeDeliveryApiAdapter implements ChangeDeliveryApi {
                                 f.summary(),
                                 f.countsAsRound()))
                         .toList());
+    }
+
+    @Override
+    public Optional<BranchHead> branchHead(WorkItemId workItemId) {
+        DomainQueryResponse<dev.asf.changedelivery.core.BranchHead> response =
+                queries.push(new FindBranchHeadQuery(workItemId));
+        return response.isSuccess()
+                ? Optional.of(new BranchHead(response.getResponse().head(), response.getResponse().delivered()))
+                : Optional.empty();
+    }
+
+    @Override
+    public Optional<BranchChange> branchChange(WorkItemId workItemId) {
+        DomainQueryResponse<dev.asf.changedelivery.core.BranchChange> response =
+                queries.push(new FindBranchChangeQuery(workItemId));
+        if (!response.isSuccess()) {
+            return Optional.empty();
+        }
+        var found = response.getResponse();
+        return Optional.of(new BranchChange(found.head(), found.delivered(), found.baseCommit(), found.patch()));
     }
 }

@@ -11,6 +11,8 @@ import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.Severity;
 import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.quality.core.CheckBrokenException;
+import dev.asf.quality.core.domain.model.Acceptance;
+import dev.asf.quality.core.domain.model.AcceptedFinding;
 import dev.asf.quality.core.domain.model.CheckContext;
 import dev.asf.quality.core.CheckReports;
 import dev.asf.quality.core.CheckSandboxes;
@@ -31,6 +33,7 @@ import dev.asf.quality.core.application.requestverification.RequestVerificationC
 import dev.asf.quality.core.application.withdrawverifications.WithdrawVerificationsCommand;
 import dev.asf.quality.core.application.withdrawverifications.WithdrawVerificationsCommandHandler;
 import dev.asf.quality.core.domain.model.Criteria;
+import dev.asf.quality.core.domain.model.Criterion;
 import dev.asf.quality.core.domain.model.Finding;
 import dev.asf.quality.core.domain.model.VerificationStatus;
 import java.time.Clock;
@@ -271,6 +274,71 @@ class VerificationTest {
                         .content())
                 .output();
         assertTrue(!output.contains("test-only"), output);
+    }
+
+    @Test
+    void showsTheOutputOfTheEndToEndTestsOnlyAfterACleanScanInAnyOrder() {
+        for (var scanFirst : List.of(true, false)) {
+            var shown = endToEndReport(Set.of(QualityCheck.SECRETS, QualityCheck.END_TO_END), scanFirst, List.of(), false);
+            assertTrue(shown.contains("output of a machine") && shown.contains("password=hunter2"), shown);
+
+            for (var accepted : List.of(false, true)) {
+                var hidden = endToEndReport(
+                        Set.of(QualityCheck.SECRETS, QualityCheck.END_TO_END), scanFirst, List.of(secret()), accepted);
+                assertTrue(!hidden.contains("hunter2") && hidden.contains("holds a credential"), hidden);
+            }
+
+            var unscanned = endToEndReport(Set.of(QualityCheck.END_TO_END), scanFirst, List.of(), false);
+            assertTrue(!unscanned.contains("hunter2") && unscanned.contains("does not scan"), unscanned);
+        }
+    }
+
+    @Test
+    void theCriterionOfTheEndToEndTestsAppearsOnce() {
+        var output = endToEndReport(Set.of(QualityCheck.END_TO_END), true, List.of(), false);
+
+        assertEquals(1, output.split("\n- end-to-end:", -1).length - 1, output);
+        assertEquals(VerificationStatus.FAILED, status());
+    }
+
+    private static Finding secret() {
+        return new Finding(Severity.HIGH, "secrets", "key", "A.java", 1, "A credential", "Usable", "fingerprint");
+    }
+
+    private String endToEndReport(
+            Set<QualityCheck> requested, boolean scanFirst, List<Finding> secrets, boolean accept) {
+        verifications.stored.clear();
+        artifacts.stored.clear();
+        checks.clear();
+        accepted.stored.clear();
+        report("done", "");
+        FactoryCheck endToEnd = new FactoryCheck() {
+            @Override
+            public Set<QualityCheck> covers() {
+                return Set.of(QualityCheck.END_TO_END);
+            }
+
+            @Override
+            public CheckResult run(CheckContext context) {
+                return new CheckResult(
+                        List.of(),
+                        List.of(new Criterion("end-to-end", "the end-to-end tests pass", "tests failed", false)),
+                        null,
+                        List.of(),
+                        new CheckResult.MachineOutput("step 'tests'", "password=hunter2"));
+            }
+        };
+        var scan = check(_ -> secrets);
+        checks.addAll(scanFirst ? List.of(scan, endToEnd) : List.of(endToEnd, scan));
+        if (accept) {
+            accepted.insertIfAbsent(AcceptedFinding.accept(WORK, "fingerprint", new Acceptance("ann", "test data", now)));
+        }
+        request(requested);
+        evaluate();
+        return CheckReports.read(artifacts.find(verifications.stored.get(ID).artifactId())
+                        .orElseThrow()
+                        .content())
+                .output();
     }
 
     @Test

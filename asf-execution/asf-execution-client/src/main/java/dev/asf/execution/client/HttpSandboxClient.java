@@ -4,6 +4,11 @@ import org.springframework.http.MediaType;
 import org.springframework.http.HttpStatus;
 import java.util.Objects;
 import dev.asf.platform.kernel.Patch;
+import dev.asf.execution.api.ApplicationRequest;
+import dev.asf.execution.api.ApplicationResponse;
+import dev.asf.execution.api.ApplicationStart;
+import dev.asf.execution.api.ApplicationStarted;
+import dev.asf.execution.api.ApplicationWire;
 import dev.asf.execution.api.ChangeSet;
 import dev.asf.execution.api.Command;
 import dev.asf.execution.api.CommandResult;
@@ -14,16 +19,24 @@ import dev.asf.execution.api.SandboxException.Reason;
 import dev.asf.execution.api.SandboxId;
 import dev.asf.execution.api.SandboxPurpose;
 import dev.asf.execution.api.SandboxSpec;
+import java.io.DataInputStream;
+import java.io.FilterInputStream;
+import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Supplier;
+import org.springframework.http.HttpRequest;
 import org.springframework.http.ProblemDetail;
+import org.springframework.web.client.RestClient.RequestHeadersSpec.ConvertibleClientHttpResponse;
+import tools.jackson.databind.json.JsonMapper;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 
 public class HttpSandboxClient implements SandboxApi {
+
+    private static final JsonMapper JSON = JsonMapper.builder().build();
 
     private final RestClient http;
 
@@ -43,7 +56,11 @@ public class HttpSandboxClient implements SandboxApi {
                     .uri(
                             // Absent for work, so that an execution process of the previous release accepts it.
                             "/sandboxes/{runId}/{attempt}?repository={repository}"
-                                    + (spec.purpose() == SandboxPurpose.WORK ? "" : "&purpose=" + spec.purpose()),
+                                    + (spec.purpose() == SandboxPurpose.WORK ? "" : "&purpose=" + spec.purpose())
+                                    + (spec.application() == null
+                                            ? ""
+                                            : "&port=" + spec.application().port()
+                                                    + "&lifetime=" + spec.application().lifetime()),
                             spec.id().runId().value(),
                             spec.id().attempt(),
                             spec.repository())
@@ -148,6 +165,69 @@ public class HttpSandboxClient implements SandboxApi {
     }
 
     @Override
+    public ApplicationStarted startApplication(SandboxId id, ApplicationStart start) {
+        return call(() -> http.post()
+                .uri("/sandboxes/{runId}/{attempt}/application", id.runId(), id.attempt())
+                .body(start)
+                .retrieve()
+                .body(ApplicationStarted.class));
+    }
+
+    @Override
+    public ApplicationResponse request(SandboxId id, ApplicationRequest request) {
+        var head = JSON.writeValueAsBytes(
+                new ApplicationWire.RequestHead(request.method(), request.path(), request.headers()));
+        var message = ByteBuffer.allocate(4 + head.length + request.body().length)
+                .putInt(head.length)
+                .put(head)
+                .put(request.body())
+                .array();
+        return call(() -> http.post()
+                .uri("/sandboxes/{runId}/{attempt}/requests", id.runId(), id.attempt())
+                .contentType(MediaType.APPLICATION_OCTET_STREAM)
+                .body(message)
+                // Left open, as the body arrives while it is read.
+                .exchange((sent, response) -> answer(sent, response), false));
+    }
+
+    private static ApplicationResponse answer(HttpRequest sent, ConvertibleClientHttpResponse response)
+            throws IOException {
+        var complete = false;
+        try {
+            if (response.getStatusCode().isError()) {
+                var problem = response.bodyTo(ProblemDetail.class);
+                throw new SandboxException(
+                        reason(response.getStatusCode().value()),
+                        problem == null || problem.getDetail() == null
+                                ? "The execution service answered " + response.getStatusCode()
+                                : problem.getDetail());
+            }
+            var in = new DataInputStream(response.getBody());
+            var answer = JSON.readValue(in.readNBytes(in.readInt()), ApplicationWire.ResponseHead.class);
+            var body = new FilterInputStream(in) {
+                @Override
+                public void close() {
+                    response.close();
+                }
+            };
+            complete = true;
+            return new ApplicationResponse(answer.status(), answer.headers(), body);
+        } finally {
+            if (!complete) {
+                response.close();
+            }
+        }
+    }
+
+    private static Reason reason(int status) {
+        return switch (status) {
+            case 410 -> Reason.LOST;
+            case 503 -> Reason.UNAVAILABLE;
+            default -> Reason.REJECTED;
+        };
+    }
+
+    @Override
     public List<String> repositories() {
         return List.of(call(() -> http.get().uri("/repositories").retrieve().body(String[].class)));
     }
@@ -158,13 +238,7 @@ public class HttpSandboxClient implements SandboxApi {
         } catch (RestClientResponseException e) {
             var problem = e.getResponseBodyAs(ProblemDetail.class);
             var message = problem == null || problem.getDetail() == null ? e.getMessage() : problem.getDetail();
-            var reason =
-                    switch (e.getStatusCode().value()) {
-                        case 410 -> Reason.LOST;
-                        case 503 -> Reason.UNAVAILABLE;
-                        default -> Reason.REJECTED;
-                    };
-            throw new SandboxException(reason, message, e);
+            throw new SandboxException(reason(e.getStatusCode().value()), message, e);
         } catch (ResourceAccessException e) {
             throw new SandboxException(Reason.UNAVAILABLE, "Execution service not reachable: " + e.getMessage(), e);
         }

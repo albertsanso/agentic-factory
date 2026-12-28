@@ -4,11 +4,12 @@ The domain of delivery. Plain Java, no framework.
 
 ## Contents
 
-- `domain.model`: `ChangeSet` (one per work item), `ChangeSetStatus`, `Follow` (what is known of the pull request after it opened: the branch as last imported, its authors, the commits of the factory, what feedback was returned) and `FeedbackRecord`, `FeedbackKind`
+- `domain.model`: `ChangeSet` (one per work item), `ChangeSetStatus`, `Follow` (what is known of the pull request after it opened: the branch as last imported, its authors, the commits of the factory, what feedback was returned, `seenHead` and `deliveredHead`) and `FeedbackRecord`, `FeedbackKind`
 - `domain.event`: `PullRequestOpenedEvent`, `DeliveryFailedEvent`, `PullRequestFeedbackEvent`, `PullRequestMergedEvent`, `PullRequestClosedEvent`
 - `domain.port`: `ChangeSetRepository` (with `exclusively`, a lock per work item), `DeliveryTargets`, `SourceHost` (the host of the repository: pull requests, commits, reviews, checks), `Workspace` (the push, the import of a branch, the update of it, and merging the parents of a merge commit again), `Credential`
 - `application.deliverchange`: `DeliverChangeCommand` and its handler, the whole delivery
 - `application.checkpullrequest`: `CheckPullRequestCommand` and its handler, the look at a pull request
+- `application.findbranchhead` and `findbranchchange`, with `BranchHead` and `BranchChange`
 - `application.withdrawchangeset`, `findpullrequest`, `finddelivers`, `findauthors`, `findfollowed`
 - `application.findpullrequestends` with `PullRequestEnd`: how far the pull requests of many work items came, in one lookup
 - `FeedbackText`: the text of the feedback, with its fences and limits; `Withdrawal`: closes the pull request and keeps a branch that holds commits of people; `PullRequestDescription`: title, commit message and body; `ConflictResolution`: whether a merge commit of a person keeps the change; `DeliveryRefused`: a failure that repeating cannot fix
@@ -17,6 +18,7 @@ The domain of delivery. Plain Java, no framework.
 
 ## Rules
 
+- `deliveredHead` is null after a round that had to merge what people pushed (`Workspace.Update.merged`): then the head holds more than the delivered change.
 - `DeliveryRefused` is permanent and becomes `DeliveryFailed`; any other exception is transient and the outbox repeats the event.
 - Deliver only the change that was approved: refuse one whose digest differs from the stored one or from the approved one of the last gate about a change. The approval of a specification approves no change.
 - The description holds the approved specification with the coverage of its criteria. Agents wrote both, so mentions and closing keywords in them are put in code spans.

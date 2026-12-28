@@ -74,6 +74,7 @@ final class Factory implements AutoCloseable {
             new PostgreSQLContainer("postgres:17-alpine").withStartupTimeout(Duration.ofMinutes(3));
     private final Map<Instance, Process> processes = new HashMap<>();
     private final Map<Service, Integer> ports = new EnumMap<>(Service.class);
+    private int previewPort;
     private final Map<Service, Map<String, String>> environments = new EnumMap<>(Service.class);
     private final String cli = containerCli();
     private final String modelUrl;
@@ -390,6 +391,11 @@ final class Factory implements AutoCloseable {
     }
 
     /** The GitHub of this factory, which holds the repository "pr" as {@code acme/pr}. */
+    /** The port of the pages of previews. */
+    int previewPort() {
+        return previewPort;
+    }
+
     FakeGitHub github() {
         return github;
     }
@@ -410,8 +416,8 @@ final class Factory implements AutoCloseable {
     }
 
     /**
-     * The names of the containers of this factory's runs, sandboxes and their proxies, sorted. Other tests use the
-     * same container tool at the same time, so a test counts and removes only these. {@code options} go to
+     * The names of this factory's containers: the sandboxes of its runs, previews and checks, and their proxies and
+     * doors, sorted. Other tests use the same container tool at the same time, so a test counts and removes only these. {@code options} go to
      * {@code ps}.
      */
     List<String> sandboxes(String... options) throws Exception {
@@ -437,7 +443,37 @@ final class Factory implements AutoCloseable {
                 runs.add("asf-" + rows.getString(1) + "-");
             }
         }
+        runs.addAll(derived("preview.generation", "select preview_id::text, number::text from preview.generation"));
+        runs.addAll(derived("quality.verification", """
+                select v.id::text, what from quality.verification v
+                cross join unnest(array['scan', 'coverage/base', 'coverage/change', 'end-to-end/base',
+                        'end-to-end/change']) what"""));
         return names.stream().filter(name -> runs.stream().anyMatch(name::startsWith)).toList();
+    }
+
+    /**
+     * The starts of the names of the sandboxes whose IDs follow from two values, as those of previews
+     * ({@code Generation.sandboxOf}) and of checks ({@code CheckSandboxes}) do. None while the table is not there, as
+     * with an earlier release.
+     */
+    private List<String> derived(String table, String query) throws Exception {
+        var names = new ArrayList<String>();
+        try (var connection = database(); var statement = connection.createStatement()) {
+            try (var found = statement.executeQuery("select to_regclass('" + table + "') is not null")) {
+                found.next();
+                if (!found.getBoolean(1)) {
+                    return names;
+                }
+            }
+            try (var rows = statement.executeQuery(query)) {
+                while (rows.next()) {
+                    var id = java.util.UUID.nameUUIDFromBytes(
+                            (rows.getString(1) + "/" + rows.getString(2)).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    names.add("asf-" + id + "-");
+                }
+            }
+        }
+        return names;
     }
 
     /** The command line of Docker or Podman that the sandboxes are created with. */
@@ -547,6 +583,8 @@ final class Factory implements AutoCloseable {
                 Map.entry("ASF_DB_USER", postgres.getUsername()),
                 Map.entry("ASF_DB_PASSWORD", postgres.getPassword()),
                 Map.entry("ASF_EXECUTION_URL", url(Service.EXECUTION)),
+                // Of its own, or factories that run side by side would want the same.
+                Map.entry("ASF_PREVIEW_PORT", "" + previewPort),
                 Map.entry("ASF_WORKFLOWS_DIR", workflowsWithoutSpecification().toString()),
                 Map.entry("ASF_WORKFLOW", "simple"),
                 Map.entry("ASF_AGENTS_DIR", ROOT.resolve("config/agents").toString()),
@@ -784,6 +822,9 @@ final class Factory implements AutoCloseable {
                     managementPorts.put(new Instance(service, number), socket.getLocalPort());
                 }
             }
+            var preview = freePort();
+            sockets.add(preview);
+            previewPort = preview.getLocalPort();
             // While the ports are held, or the proxy could get one of them before its process has bound it.
             // Its idle timeout is far shorter than a long answer, so that only heartbeats keep a call open.
             proxy = new IdleProxy(ports.get(Service.LLM_GATEWAY), Duration.ofSeconds(2));

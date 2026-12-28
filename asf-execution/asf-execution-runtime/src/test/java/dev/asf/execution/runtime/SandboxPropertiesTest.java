@@ -26,6 +26,18 @@ class SandboxPropertiesTest {
                 .containsExactly(Map.entry("api", new SandboxProperties.RepositoryProperties("/home/me/api", "localhost/api", java.util.List.of())));
     }
 
+    /** Previews and end-to-end tests are the control plane's to read. */
+    @Test
+    void ignoresHowAnApplicationStarts() {
+        var properties = bind(Map.of(
+                "asf.sandbox.repositories.api.url", "/home/me/api",
+                "asf.sandbox.repositories.api.preview.start[0]", "npm",
+                "asf.sandbox.repositories.api.preview.port", "8080",
+                "asf.sandbox.repositories.api.end-to-end.command[0]", "npm"));
+
+        assertThat(properties.repositories()).containsOnlyKeys("api");
+    }
+
     @Test
     void isolatesSandboxesUnlessToldOtherwise() {
         var properties = bind(Map.of("asf.sandbox.repositories.api.url", "/home/me/api"));

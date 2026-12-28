@@ -197,6 +197,27 @@ ENV MAVEN_ARGS="-B -o -Dmaven.repo.local=/tmp/m2 -Dmaven.repo.local.tail=/deps"
 
 Rebuild it when the dependencies change. Keep secrets out of the repository and the image: the agents can read both, and what they read goes to Claude.
 
+To preview a change in the browser, or to have the factory run end-to-end tests against it, say how the application starts:
+
+```yaml
+asf:
+  sandbox:
+    repositories:
+      my-service:
+        url: /home/me/dev/my-service
+        image: localhost/my-service-sandbox
+        preview:
+          build: [mvn, -q, -o, package, -DskipTests]
+          start: [java, -jar, target/app.jar]
+          port: 8080
+          ready: /health
+          start-timeout: 2m
+        end-to-end:
+          command: [npx, playwright, test]
+```
+
+`build` is optional and has 10 minutes. `start` runs in the repository directory through no shell; the application must listen on `port` on all addresses, not only the loopback, and is ready once `ready` answers with a status below 400, within `start-timeout` (2 minutes by default, at most 5). `end-to-end` is optional, needs `preview`, and its `command` has 10 minutes; it reaches the application on `localhost`. Both run in the sandbox of the repository, so **the image must hold everything they need, a browser included**: for Playwright, for example, install the browsers and their system libraries while the image is built (`npx playwright install --with-deps chromium`, with `PLAYWRIGHT_BROWSERS_PATH` set to a directory that all users can read). Only the control plane reads `preview` and `end-to-end`; both need `ASF_SANDBOX_EGRESS_PROXY_IMAGE`.
+
 To let the factory measure the test coverage of a repository itself, say how:
 
 ```yaml
@@ -213,6 +234,21 @@ asf:
 ```
 
 `command` runs without a shell in a fresh sandbox of the repository, with the change applied (and once without it, for each base commit), and has 10 minutes. `report` is a path inside the repository, and `format` is `jacoco` or `lcov`. The totals are read from the `LINE` counters of JaCoCo and from the `LF` and `LH` lines of lcov; a report that counts no line at all blocks the work item. Only the control plane reads `coverage`. It is used by the checks `tests` and `coverage-gain` and by [`min-coverage`](#checks-of-a-change), and [requests for tests](#raise-the-test-coverage-of-a-path) need it.
+
+## Previews
+
+A person can start a preview of the change of a work item and open it, while it waits for approval or its pull request is open, if its repository says [how its application starts](#add-a-repository). `POST /work-items/{id}/preview` starts one, `GET` shows its state and `DELETE` stops it; requesters and operators start and stop, auditors may look. A preview follows the change at the same address: a new version at a gate or on the branch of the pull request replaces the old one once it is ready, and if it does not start, the preview has failed and the old one is not shown in its place. It ends when the work ends, when somebody stops it or when its time is over.
+
+| Variable | Default | |
+| --- | --- | --- |
+| `ASF_PREVIEW_LIFETIME` | `4h` | how long a preview lives; it cannot be prolonged, only started again |
+| `ASF_PREVIEW_MAX` | `2` | previews at once |
+| `ASF_PREVIEW_URL` | | the address of previews, a pattern such as `https://*.preview.example.net`; `*` stands for the work item |
+| `ASF_PREVIEW_PORT` | `8085` | the port of the control plane for previews |
+
+Without `ASF_PREVIEW_URL`, previews are at `http://*.preview.localhost:8085` if `ASF_PUBLIC_URL` is empty or on this machine, and otherwise nobody can start one. Give them a domain other than that of the portal: a script of a preview can set a cookie for the domain above its own. The control plane does not start if the two hosts are the same or one lies under the other. A preview needs the memory of a sandbox, and twice that while a new version replaces the old one; count them when you choose the number of agent workers.
+
+**Opening one** takes a session of the [web portal](#web-portal), not an API token: `POST /work-items/{id}/preview/visits` returns an address that works once, within 60 seconds. Every request to the preview then checks that the session still stands and that the person has access to the project, so signing out ends it too. The application sees no cookie of the factory, and a page of it can load from and send to its own address only. Agents wrote that page: nobody should type a real password into it. WebSockets and service workers are refused, and what an application loads from a CDN does not arrive.
 
 ## Change the workflow
 
@@ -420,8 +456,60 @@ Each finding has a severity, `low`, `medium` or `high`. A finding from `fail-on`
 | `tests` | A deleted test, a removed test or assertion, a new marker that disables one, also against what the previous round left; lower coverage, where the repository says how to [measure it](#add-a-repository) | `medium` |
 | `test-only` | A changed file that is not test code. It is a criterion and not a finding, so nobody can accept it | holds the stage |
 | `coverage-gain` | Total line coverage that is not higher with the change than without it. A criterion too, with both values | holds the stage |
+| `end-to-end` | The repository's [end-to-end tests](#end-to-end-tests) failing against the application with the change. A criterion too | holds the stage |
 
 `min-coverage` in `exit` asks for that share of the lines of the changed files that the coverage report names. The control plane does not start if the workflow for intents has it or `coverage-gain` and a repository has no `coverage`.
+
+### End-to-end tests
+
+No shipped workflow has the check `end-to-end`: every repository would need settings, or the factory would not start. To require it, add a version of a workflow with it in the `exit` of the stage after which the change is complete, usually `test`, and set [`preview` and `end-to-end`](#add-a-repository) for every repository whose work follows it:
+
+```yaml
+workflow: simple
+version: 2.1.0
+description:
+  title: Simple with end-to-end tests
+  use: >-
+    As Simple, for applications with end-to-end tests that the factory runs against the running change.
+stages:
+  - id: specify
+    agent: analyst
+    gate:
+      return-to: specify
+      approvers:
+        requester: 0
+  - id: implement
+    agent: coder
+  - id: test
+    agent: tester
+    rework:
+      stage: implement
+      max-rounds: 3
+    exit:
+      checks: [secrets, code, dependencies, tests, end-to-end]
+      fail-on: high
+  - id: review
+    agent: reviewer
+    rework:
+      stage: implement
+      max-rounds: 3
+    exit:
+      fail-on: high
+  - id: security
+    agent: security
+    rework:
+      stage: implement
+      max-rounds: 3
+    exit:
+      fail-on: high
+    gate:
+      return-to: implement
+      approvers:
+        code-owner: 2
+        security: 3
+```
+
+The factory builds and starts the application with the change in a fresh sandbox and runs the tests there against `localhost`. If a step fails, it runs the same steps once without the change: if they fail there too, the work item is blocked, and otherwise the criterion is not met and the work returns to the Coder with which step failed. The end of its output goes along only if the stage also has `secrets` and that scan found nothing, accepted findings included, as the application may print what the scan must not repeat. Tests that fail now and then cost rework rounds; the run without the change catches only those that fail there too. A check can take 25 minutes, and twice that after a failure, and only `ASF_VERIFICATION_PARALLELISM` checks run at a time: raise it, and count the memory of their sandboxes.
 
 [config/quality.yaml](config/quality.yaml) holds the policy (`ASF_QUALITY_FILE` names another file). With an unknown key, an invalid pattern or no file the control plane does not start:
 
@@ -2273,6 +2361,12 @@ Then open [localhost:8080/portal/](http://localhost:8080/portal/) and sign in wi
    ```
 
 The API is on `http://127.0.0.1:8080`; use it as in [Run](#run). `ASF_API_PORT` in `deploy/.env` changes the port. All processes restart after a crash, and the control plane recovers its workflows as it keeps its executor ID (`ASF_EXECUTOR_ID`, `asf-1`).
+
+**Previews** are served on a second port, `http://*.preview.localhost:8085` on this machine (`ASF_PREVIEW_PORT` in `deploy/.env` changes it). To offer them to others:
+
+- Give them a **domain of their own**, such as `*.preview.example.net` beside a portal on `factory.example.com`, never a name below the portal's domain, with a **wildcard DNS name and certificate**. Put a proxy that ends TLS in front of port 8085, which keeps the `Host` header, and set `ASF_PREVIEW_URL=https://*.preview.example.net` in `deploy/.env` (`ASF_PREVIEW_BIND` if the proxy is on another machine).
+- Count their **memory**: each preview is a sandbox with `ASF_SANDBOX_MEMORY` and a door of 96 MB, and two of each while a new version replaces the old one. `ASF_PREVIEW_MAX` limits them.
+- Tell people what an **application can do** there: it loads nothing from elsewhere, so fonts or scripts from a CDN are missing; WebSockets and service workers are refused; and it has no companion services, so a database must be embedded or in the image.
 
 A repository that `config/repositories.yaml` gives as a local path must be visible to the execution process. Set `ASF_LOCAL_REPOSITORIES` in `deploy/.env` to the directory that holds it; it is mounted read-only at the same path. `config/` is mounted from the checkout and read at the start of each process, so restart the control plane after you change agents, workflows or policies.
 

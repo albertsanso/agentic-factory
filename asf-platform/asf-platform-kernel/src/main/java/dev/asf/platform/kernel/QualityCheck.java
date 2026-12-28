@@ -10,7 +10,8 @@ public enum QualityCheck {
     DEPENDENCIES,
     TESTS,
     TEST_ONLY,
-    COVERAGE_GAIN;
+    COVERAGE_GAIN,
+    END_TO_END;
 
     /** As files and documents write it. */
     public String label() {

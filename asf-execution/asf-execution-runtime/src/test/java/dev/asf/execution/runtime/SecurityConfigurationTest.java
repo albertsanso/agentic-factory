@@ -49,7 +49,9 @@ class SecurityConfigurationTest {
             Map.entry("GET /repositories", Set.of(ServiceName.CONTROL_PLANE)),
             Map.entry("GET /sandboxes/{runId}/{attempt}/changes", Set.of(ServiceName.CONTROL_PLANE)),
             Map.entry("GET /sandboxes/{runId}/{attempt}/files", Set.of(ServiceName.CONTROL_PLANE)),
-            Map.entry("POST /sandboxes/{runId}/{attempt}/egress", Set.of(ServiceName.CONTROL_PLANE)));
+            Map.entry("POST /sandboxes/{runId}/{attempt}/egress", Set.of(ServiceName.CONTROL_PLANE)),
+            Map.entry("POST /sandboxes/{runId}/{attempt}/application", Set.of(ServiceName.CONTROL_PLANE)),
+            Map.entry("POST /sandboxes/{runId}/{attempt}/requests", Set.of(ServiceName.CONTROL_PLANE)));
 
     private static final List<ServiceName> CALLERS = List.of(
             ServiceName.CONTROL_PLANE, ServiceName.LLM_GATEWAY, ServiceName.TOOL_GATEWAY, ServiceName.AGENT_WORKER);
@@ -92,7 +94,9 @@ class SecurityConfigurationTest {
                 .uri(parts[1].replace("{runId}", "00000000-0000-0000-0000-000000000001")
                         .replace("{attempt}", "1"));
         if (parts[0].equals("POST")) {
-            request.contentType(MediaType.APPLICATION_JSON).body("{}");
+            request.contentType(parts[1].endsWith("/requests")
+                    ? MediaType.APPLICATION_OCTET_STREAM
+                    : MediaType.APPLICATION_JSON).body("{}");
         }
         return request.exchange((_, response) -> response.getStatusCode().value());
     }
@@ -126,7 +130,7 @@ class SecurityConfigurationTest {
     @Test
     void onlyTheControlPlaneCreatesASandboxThatIsNotForWork() {
         var path = "PUT /sandboxes/{runId}/{attempt}?repository=demo&purpose=";
-        for (var purpose : List.of("SCAN", "scan", "other", "WORK&purpose=SCAN")) {
+        for (var purpose : List.of("SCAN", "scan", "PREVIEW", "other", "WORK&purpose=SCAN")) {
             assertThat(status(path + purpose, ServiceName.TOOL_GATEWAY)).as(purpose).isEqualTo(403);
         }
         assertThat(status(path + "SCAN", ServiceName.CONTROL_PLANE)).isNotIn(401, 403);

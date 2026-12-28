@@ -50,4 +50,17 @@ public interface ChangeDeliveryApi {
 
     /** Empty before delivery was requested. */
     Optional<PullRequestView> find(WorkItemId workItemId);
+
+    /** The head of the branch of the open pull request as last seen, or empty without one. */
+    default Optional<BranchHead> branchHead(WorkItemId workItemId) {
+        throw new UnsupportedOperationException();
+    }
+
+    /**
+     * What the branch of the open pull request holds, or empty without one. It reads from the platform, so it takes
+     * time and can fail, and stores nothing.
+     */
+    default Optional<BranchChange> branchChange(WorkItemId workItemId) {
+        throw new UnsupportedOperationException();
+    }
 }

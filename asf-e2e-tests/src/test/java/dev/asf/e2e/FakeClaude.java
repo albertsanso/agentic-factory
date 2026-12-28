@@ -308,6 +308,23 @@ class FakeClaude implements AutoCloseable {
                     ? use(model, "run_command", Map.of("command", command))
                     : finish(model, "done", "Finished", "added a build");
         }
+        if (task.contains("Preview intent")) {
+            // A second version once a person asked for it.
+            if (coder && step == 0) {
+                var greeting = task.contains("say two") ? "hello two" : "hello one";
+                return use(model, "write_file", Map.of("path", "greet.sh", "content", "echo '" + greeting + "'\n"));
+            }
+            return finish(model, "done", "Finished", "report of the " + (coder ? "coder" : "tester"));
+        }
+        if (task.contains("Breaking intent")) {
+            // The Coder breaks the greeting, and only the output of the failed tests tells it so.
+            if (coder && step == 0) {
+                var told = task.contains("output of a machine") && task.contains("greeting was: goodbye");
+                return use(model, "write_file", Map.of(
+                        "path", "greet.sh", "content", told ? "echo 'hello'\n" : "echo goodbye\n"));
+            }
+            return finish(model, "done", "Finished", "report of the " + (coder ? "coder" : "tester"));
+        }
         if (task.contains("Rework intent")) {
             return rework(model, coder, task, messages, step);
         }

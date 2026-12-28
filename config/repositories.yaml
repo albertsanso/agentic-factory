@@ -11,6 +11,14 @@
 #                                                    # through its own proxy; exact names, no wildcards. Without it: no network.
 #                                                    # Needs asf.sandbox.egress-proxy-image (ASF_SANDBOX_EGRESS_PROXY_IMAGE).
 #                                                    # Tools that read HTTPS_PROXY work; JVM builds need proxy settings in the image.
+#         preview:                                    # optional: how the application starts, for previews and end-to-end tests
+#           build: [mvn, -q, -o, package, -DskipTests] # optional; at most 10 minutes
+#           start: [java, -jar, target/app.jar]        # runs in the repository, through no shell
+#           port: 8080                                 # on all addresses, not only the loopback
+#           ready: /health                             # any answer below 400
+#           start-timeout: 2m                          # the default; at most 5m
+#         end-to-end:                                  # optional, needs "preview"
+#           command: [npx, playwright, test]           # at most 10 minutes; the browser must be in the image
 asf:
   sandbox:
     repositories: {}

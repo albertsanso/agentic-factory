@@ -1,0 +1,12 @@
+{
+  "startable": true,
+  "state": "RUNNING",
+  "startedBy": "ann",
+  "startedAt": "2026-12-27T10:00:00Z",
+  "endsAt": "2026-12-27T14:00:00Z",
+  "version": "change 9f2c4a0d6a1f",
+  "next": "commit 0123456789ab",
+  "reason": "The application was not ready within 120 seconds",
+  "output": "Error: listen EADDRINUSE",
+  "address": "http://p-7c9e6679-7425-40de-944b-e07fc1f90ae7.preview.localhost:8085"
+}

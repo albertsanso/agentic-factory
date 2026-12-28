@@ -120,7 +120,7 @@ public class ChangeSet extends Entity {
     public void pushed(String commitId) {
         if (status == ChangeSetStatus.REQUESTED || status == ChangeSetStatus.WITHDRAWN) {
             commit = Objects.requireNonNull(commitId, "commitId must not be null");
-            follow = follow.withFactoryCommits(List.of(commitId));
+            follow = follow.withFactoryCommits(List.of(commitId)).withDeliveredHead(commitId).withSeenHead(null);
         }
     }
 
@@ -170,11 +170,18 @@ public class ChangeSet extends Entity {
      * withdrawn in the meantime.
      */
     public boolean updated(String head, List<String> made) {
+        return updated(head, made, false);
+    }
+
+    /** As {@link #updated(String, List)}; {@code merged} says that {@code head} also merges what people pushed. */
+    public boolean updated(String head, List<String> made, boolean merged) {
         if (status != ChangeSetStatus.REVISING) {
             return status == ChangeSetStatus.OPEN;
         }
         commit = Objects.requireNonNull(head, "head must not be null");
-        follow = follow.withFactoryCommits(made);
+        follow = follow.withFactoryCommits(made)
+                .withDeliveredHead(merged ? null : commit)
+                .withSeenHead(null);
         status = ChangeSetStatus.OPEN;
         publishEvent(PullRequestOpenedEvent.of(workItemId, runId, number, url));
         return true;
@@ -207,6 +214,18 @@ public class ChangeSet extends Entity {
     /** The pull request was looked at, and nothing needed to change. */
     public void checked(Instant at) {
         follow = follow.withCheckedAt(at);
+    }
+
+    /** The head that the branch of the pull request had when it was looked at. */
+    public void saw(String head) {
+        if (followed() && head != null) {
+            follow = follow.withSeenHead(head);
+        }
+    }
+
+    /** The head of the branch as last seen; until a check saw one, the commit that the factory pushed. */
+    public String head() {
+        return follow.seenHead() != null ? follow.seenHead() : commit;
     }
 
     /** People merged the pull request. Returns whether this recorded it. */

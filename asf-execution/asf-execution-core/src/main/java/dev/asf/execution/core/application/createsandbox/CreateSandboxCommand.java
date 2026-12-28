@@ -1,5 +1,6 @@
 package dev.asf.execution.core.application.createsandbox;
 
+import dev.asf.execution.core.domain.model.Application;
 import dev.asf.execution.core.domain.model.Changes;
 import dev.asf.execution.core.domain.model.Merge;
 import dev.asf.execution.core.domain.model.Purpose;
@@ -16,6 +17,7 @@ public class CreateSandboxCommand extends DomainCommand {
     private final Changes start;
     private final Purpose purpose;
     private final Merge merge;
+    private final Application application;
 
     public CreateSandboxCommand(SandboxKey key, String repository, Changes start) {
         this(key, repository, start, Purpose.WORK);
@@ -27,7 +29,19 @@ public class CreateSandboxCommand extends DomainCommand {
 
     /** {@code merge}, if not null, is merged into {@code start}. */
     public CreateSandboxCommand(SandboxKey key, String repository, Changes start, Purpose purpose, Merge merge) {
+        this(key, repository, start, purpose, merge, null);
+    }
+
+    /** {@code application} belongs to the purpose {@code PREVIEW}. */
+    public CreateSandboxCommand(
+            SandboxKey key,
+            String repository,
+            Changes start,
+            Purpose purpose,
+            Merge merge,
+            Application application) {
         super(ZonedDateTime.now(), UUID.randomUUID().toString());
+        this.application = application;
         this.key = key;
         this.repository = repository;
         this.start = start;
@@ -49,6 +63,10 @@ public class CreateSandboxCommand extends DomainCommand {
 
     public Purpose purpose() {
         return purpose;
+    }
+
+    public Application application() {
+        return application;
     }
 
     public Merge merge() {

@@ -68,7 +68,7 @@ With the container tool an internal network alone does not keep the application 
 
 The sandboxes of agents whose repositories list hosts had the same path. The change `close-sandbox-network-gateway` closed it, on a cluster with a setting of the nodes, and left the resolver of Podman in the deployment; this change builds the network of a preview the same way. The owner agreed on 2026-12-27 to go on with this.
 
-In the deployment the IPv4 address stays, as Podman's Docker API ignores the option (design decision 3 of that change). What answers there is Podman's resolver, in Podman's network namespace. For repositories without a list of hosts this is new: their sandboxes have no network today. See "Open question".
+In the deployment the IPv4 address stays, as Podman's Docker API ignores the option (design decision 3 of that change). What answers there is Podman's resolver, in Podman's network namespace. For repositories without a list of hosts this is new: their sandboxes have no network today. See "Decided question".
 
 The two containers cannot share the network of the sandbox instead, as they do in a pod: with gVisor and Podman a second container that joins it does not reach the application (tried).
 
@@ -243,9 +243,9 @@ Tried again the same day with Podman and `asf-runsc`, for the questions that dec
 
 A pod of Podman was not tried; the Docker client has none. Pull request 147 fixes the first row; the third was not tried again with it.
 
-## Open question
+## Decided question
 
-**(owner)** Is Podman's resolver, which the deployment leaves reachable from every preview and end-to-end check, accepted here as it was on 2026-12-27 for repositories with a list of hosts? Recommended: yes. It answers only about the sandbox's own network and did not resolve other names in the trial. Otherwise execution must make the network through Podman's own API, for both changes.
+Podman's resolver, which the deployment leaves reachable from every preview and end-to-end check, is accepted, as it was for repositories with a list of hosts. It answers only about the sandbox's own network and did not resolve other names in the trial. The owner decided so on 2026-12-27.
 
 ## Migration Plan
 

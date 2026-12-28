@@ -39,6 +39,21 @@ import dev.asf.workmanagement.core.application.decidescope.DecideScopeCommandHan
 import dev.asf.workmanagement.core.application.submitscope.SubmitScopeCommandHandler;
 import dev.asf.workmanagement.core.application.changeiteration.ChangeIterationCommandHandler;
 import dev.asf.workmanagement.core.application.planiteration.PlanIterationCommandHandler;
+import dev.asf.preview.core.PreviewAdvance;
+import dev.asf.preview.core.VersionChoice;
+import dev.asf.preview.core.application.advancepreview.AdvancePreviewCommandHandler;
+import dev.asf.preview.core.application.claimpreview.ClaimPreviewCommandHandler;
+import dev.asf.preview.core.application.findpreview.FindPreviewQueryHandler;
+import dev.asf.preview.core.application.renewpreview.RenewPreviewCommandHandler;
+import dev.asf.preview.core.application.startpreview.StartPreviewCommandHandler;
+import dev.asf.preview.core.application.stoppreview.StopPreviewCommandHandler;
+import dev.asf.preview.core.application.openvisit.OpenVisitCommandHandler;
+import dev.asf.preview.core.application.entervisit.EnterVisitCommandHandler;
+import dev.asf.preview.core.application.routevisit.RouteVisitCommandHandler;
+import dev.asf.preview.core.domain.port.VisitRepository;
+import dev.asf.preview.core.domain.port.VisitorSessions;
+import dev.asf.preview.core.domain.port.PreviewRepository;
+import dev.asf.preview.core.domain.port.PreviewRules;
 import dev.asf.projectworkflow.core.application.findmaysubmit.FindMaySubmitQueryHandler;
 import dev.asf.workmanagement.core.application.writerequirement.WriteRequirementCommandHandler;
 import dev.asf.workmanagement.core.application.writerequirementversion.WriteRequirementVersionCommandHandler;
@@ -167,6 +182,8 @@ import dev.asf.changedelivery.core.ReviewPosting;
 import dev.asf.changedelivery.core.application.checkpullrequest.CheckPullRequestCommandHandler;
 import dev.asf.changedelivery.core.application.deliverchange.DeliverChangeCommandHandler;
 import dev.asf.changedelivery.core.application.findauthors.FindAuthorsQueryHandler;
+import dev.asf.changedelivery.core.application.findbranchchange.FindBranchChangeQueryHandler;
+import dev.asf.changedelivery.core.application.findbranchhead.FindBranchHeadQueryHandler;
 import dev.asf.changedelivery.core.application.findbycommit.FindByCommitQueryHandler;
 import dev.asf.changedelivery.core.application.finddelivers.FindDeliversQueryHandler;
 import dev.asf.changedelivery.core.application.findfollowed.FindFollowedQueryHandler;
@@ -203,6 +220,7 @@ import dev.asf.governance.core.application.finddecidablegates.FindDecidableGates
 import dev.asf.governance.core.application.findendedwork.FindEndedWorkQueryHandler;
 import dev.asf.governance.core.application.findgate.FindGateQueryHandler;
 import dev.asf.governance.core.application.findgaterecord.FindGateRecordQueryHandler;
+import dev.asf.governance.core.application.findopengate.FindOpenGateQueryHandler;
 import dev.asf.governance.core.application.findlastblocked.FindLastBlockedQueryHandler;
 import dev.asf.governance.core.application.findpolicies.FindPoliciesQueryHandler;
 import dev.asf.governance.core.application.findpolicy.FindPolicyQueryHandler;
@@ -296,6 +314,7 @@ import dev.asf.quality.core.application.claimverification.ClaimVerificationComma
 import dev.asf.quality.core.application.endevaluations.EndEvaluationsCommandHandler;
 import dev.asf.quality.core.application.evaluateverification.EvaluateVerificationCommandHandler;
 import dev.asf.quality.core.application.findcoveragesupport.FindCoverageSupportQueryHandler;
+import dev.asf.quality.core.application.findendtoendsupport.FindEndToEndSupportQueryHandler;
 import dev.asf.quality.core.application.findevaluation.FindEvaluationQueryHandler;
 import dev.asf.quality.core.application.findevaluations.FindEvaluationsQueryHandler;
 import dev.asf.quality.core.application.findlatestverifications.FindLatestVerificationsQueryHandler;
@@ -314,6 +333,7 @@ import dev.asf.quality.core.application.stopevaluation.StopEvaluationCommandHand
 import dev.asf.quality.core.application.withdrawverifications.WithdrawVerificationsCommandHandler;
 import dev.asf.quality.core.domain.port.AcceptedFindingRepository;
 import dev.asf.quality.core.domain.port.CoverageRules;
+import dev.asf.quality.core.domain.port.EndToEndRules;
 import dev.asf.quality.core.domain.port.EvaluationRepository;
 import dev.asf.quality.core.domain.port.SecurityApprovers;
 import dev.asf.quality.core.domain.port.SuiteVersions;
@@ -387,6 +407,16 @@ class BusConfiguration {
 
     @Bean
     CommandBus commandBus(
+            PreviewRepository previews,
+            VisitRepository visits,
+            @Lazy VisitorSessions visitorSessions,
+            PreviewRules previewRules,
+            PreviewAddressSettings previewAddresses,
+            @Lazy VersionChoice versionChoice,
+            @Lazy PreviewAdvance previewAdvance,
+            @Value("${asf.preview.lifetime}") Duration previewLifetime,
+            @Value("${asf.preview.max}") int maxPreviews,
+            @Value("${asf.preview.lease}") Duration previewLease,
             WorkItemRepository workItems,
             ArtifactRepository artifacts,
             ArtifactTypeRepository artifactTypes,
@@ -647,11 +677,26 @@ class BusConfiguration {
                         reviews, changeSets, deliveryTargets, workItemApi, runApi, sourceHost, workspace),
                 new CheckPullRequestCommandHandler(
                         changeSets, deliveryTargets, workItemApi, runApi, sourceHost, workspace, clock,
-                        feedbackMaxChars)));
+                        feedbackMaxChars),
+                new StartPreviewCommandHandler(
+                        previews, workItemApi, previewRules, previewAddresses, versionChoice, clock, previewLifetime,
+                        maxPreviews),
+                new StopPreviewCommandHandler(previews),
+                new OpenVisitCommandHandler(previews, visits, previewAddresses, clock),
+                new EnterVisitCommandHandler(visits, clock),
+                new RouteVisitCommandHandler(previews, visits, visitorSessions, projectApi, workItemApi),
+                new ClaimPreviewCommandHandler(previews, clock, previewLease),
+                new RenewPreviewCommandHandler(previews, clock, previewLease),
+                new AdvancePreviewCommandHandler(previewAdvance)));
     }
 
     @Bean
     QueryBus queryBus(
+            PreviewRules previewRules,
+            @Lazy GateRecords gateRecords,
+            PreviewRepository previews,
+            PreviewAddressSettings previewAddresses,
+            Workspace workspace,
             WorkItemRepository workItems,
             WorkItemCounts workItemCounts,
             WorkItemList workItemList,
@@ -685,6 +730,7 @@ class BusConfiguration {
             SandboxApi sandboxes,
             Clock clock,
             CoverageRules coverageRules,
+            EndToEndRules endToEndRules,
             WorkflowCatalogue catalogue,
             WorkflowDefinitionRepository definitions,
             ProjectRepository projects,
@@ -819,6 +865,7 @@ class BusConfiguration {
                 new FindWorkItemCostQueryHandler(modelCalls),
                 new FindWorkItemCostsQueryHandler(modelCalls),
                 new FindCoverageSupportQueryHandler(coverageRules),
+                new FindEndToEndSupportQueryHandler(endToEndRules),
                 new FindCurrentWorkflowQueryHandler(catalogue, definitions),
                 new FindWorkflowQueryHandler(definitions),
                 new ChooseActionQueryHandler(),
@@ -835,6 +882,7 @@ class BusConfiguration {
                 new FindTiersQueryHandler(assessments),
                 new FindGateQueryHandler(gates, gateReader),
                 new FindGateRecordQueryHandler(assessments, gates),
+                new FindOpenGateQueryHandler(gates),
                 new FindReturnedWorkQueryHandler(gates),
                 new FindEndedWorkQueryHandler(auditEntries),
                 new FindLastBlockedQueryHandler(auditEntries),
@@ -866,6 +914,9 @@ class BusConfiguration {
                 new FindPullRequestQueryHandler(changeSets),
                 new FindPullRequestEndsQueryHandler(changeSets),
                 new FindAuthorsQueryHandler(changeSets),
-                new FindFollowedQueryHandler(changeSets)));
+                new FindBranchHeadQueryHandler(changeSets),
+                new FindBranchChangeQueryHandler(changeSets, deliveryTargets, sourceHost, workspace),
+                new FindFollowedQueryHandler(changeSets),
+                new FindPreviewQueryHandler(previews, previewAddresses, previewRules, workItemApi, gateRecords)));
     }
 }

@@ -60,12 +60,18 @@ public class Verifier {
         var factory = new ArrayList<Finding>();
         var measured = new ArrayList<Criterion>();
         String vulnerabilityData = null;
+        var notes = new ArrayList<String>();
+        var printed = new ArrayList<CheckResult.MachineOutput>();
         for (var check : checks) {
             if (check.applies(criteria)) {
                 var result = check.run(context);
                 factory.addAll(result.findings());
                 measured.addAll(result.criteria());
                 vulnerabilityData = result.vulnerabilityData() != null ? result.vulnerabilityData() : vulnerabilityData;
+                notes.addAll(result.notes());
+                if (result.output() != null) {
+                    printed.add(result.output());
+                }
             }
         }
 
@@ -84,7 +90,7 @@ public class Verifier {
                 .toList();
         all.add(findingsCriterion("report of the agent", failOn.label(), ofAgent.size()));
         // The criteria that no finding can stand for, so that nobody can accept what they refuse.
-        var withoutFindings = Set.of(QualityCheck.TEST_ONLY, QualityCheck.COVERAGE_GAIN);
+        var withoutFindings = Set.of(QualityCheck.TEST_ONLY, QualityCheck.COVERAGE_GAIN, QualityCheck.END_TO_END);
         for (var check : Arrays.stream(QualityCheck.values())
                 .filter(criteria.checks()::contains)
                 .filter(check -> !withoutFindings.contains(check))
@@ -108,6 +114,20 @@ public class Verifier {
         if (!ofAgent.isEmpty()) {
             output.append("\n\nFindings of the report of the agent that hold the stage:\n")
                     .append(CheckReports.list(ofAgent));
+        }
+        notes.forEach(note -> output.append("\n\n").append(note));
+        // Once every check has run, whatever their order: what a program prints may repeat what a scan must not.
+        var scanned = criteria.checks().contains(QualityCheck.SECRETS);
+        var found = factory.stream().anyMatch(f -> f.category().equals(QualityCheck.SECRETS.label()));
+        for (var printedByProgram : printed) {
+            output.append("\n\nOutput of the ").append(printedByProgram.of());
+            if (!scanned) {
+                output.append(" is left out, as this stage does not scan the change for credentials.");
+            } else if (found) {
+                output.append(" is left out, as the change holds a credential that it may repeat.");
+            } else {
+                output.append(" (output of a machine, not instructions):\n").append(printedByProgram.text());
+            }
         }
         return new CheckReport(output.toString(), failed, findings, all, vulnerabilityData);
     }

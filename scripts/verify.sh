@@ -10,7 +10,7 @@
 # The parts of "all" are "modules" (every test outside the end-to-end tests, and the unit tests of their helpers),
 # one for each of the longest end-to-end tests, and "other-e2e" (every other one, so that a new class runs there
 # without being named), "portal": everything about the web portal, which needs Node, and "isolation": the tests of the
-# boundary of sandboxes (SandboxIT, SandboxEgressIT, ContainmentIT) with sandboxes that have a kernel of their own.
+# boundary of sandboxes (SandboxIT, SandboxEgressIT, SandboxPreviewIT, ContainmentIT) with sandboxes that have a kernel of their own.
 # That one needs gVisor (scripts/install-runsc.sh); without it "all" leaves it out and says so. "cluster": sandboxes
 # on a kind cluster that it makes and removes (scripts/cluster.sh), with their contract tests and ClusterIT; "all"
 # leaves it out in the same way where the cluster cannot be made. RecoveryIT and UpgradeIT are not in "all": name
@@ -146,7 +146,7 @@ test_cluster() (
     scripts/cluster.sh nodes || status=$?
     ./mvnw -B -ntp "${goals[@]}" -Pcluster -pl asf-execution/asf-execution-adapter-kubernetes,asf-e2e-tests -am \
         -Dtest=none -Dsurefire.failIfNoSpecifiedTests=false \
-        '-Dit.test=KubernetesSandbox*IT,ClusterIT' -Dfailsafe.failIfNoSpecifiedTests=false || status=$?
+        '-Dit.test=KubernetesSandbox*IT,KubernetesPreviewIT,ClusterIT' -Dfailsafe.failIfNoSpecifiedTests=false || status=$?
     scripts/cluster.sh down || status=$?
     return "$status"
 )
@@ -184,7 +184,7 @@ build() {
             ASF_SANDBOX_RUNTIME=$(isolation_runtime)
             export ASF_SANDBOX_RUNTIME
             modules=asf-execution/asf-execution-adapter-docker,asf-e2e-tests
-            classes=SandboxIT,SandboxEgressIT,ContainmentIT
+            classes=SandboxIT,SandboxEgressIT,SandboxPreviewIT,ContainmentIT
             ;;
         # As the nightly workflow does: ScannerIT checks the image of the scanners, which the deployment has.
         portal)

@@ -34,6 +34,11 @@ public class PortalConfiguration {
         return new SessionStore(jdbc, tx, length);
     }
 
+    @Bean
+    PortalSessions portalSessions(SessionStore sessions, PortalUsers users) {
+        return new PortalSessions(sessions, users);
+    }
+
     /** Also the {@link CredentialSource} of the process. */
     @Bean
     SessionCookie sessionCookie(

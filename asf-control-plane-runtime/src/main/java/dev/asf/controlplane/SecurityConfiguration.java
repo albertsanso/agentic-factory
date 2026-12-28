@@ -110,6 +110,7 @@ class SecurityConfiguration {
                         "/work-items/*/gates",
                         "/work-items/*/specifications",
                         "/work-items/*/verifications",
+                        "/work-items/*/preview",
                         "/gates",
                         "/gates/*")
                 .hasAnyAuthority(requester, operator, auditor)
@@ -205,6 +206,7 @@ class SecurityConfiguration {
                         "/work-items/*/cancel",
                         "/work-items/*/pause",
                         "/work-items/*/resume",
+                        "/work-items/*/preview",
                         // Who may accept a finding is up to quality, which asks for the approver roles.
                         "/work-items/*/accepted-findings")
                 .hasAnyAuthority(requester, operator)
@@ -212,6 +214,9 @@ class SecurityConfiguration {
                 .requestMatchers(HttpMethod.POST, "/gates/*/approve", "/gates/*/request-changes")
                 .hasAnyAuthority(requester, operator)
                 .requestMatchers(HttpMethod.PUT, "/work-items/*/budget").hasAuthority(operator)
+                .requestMatchers(HttpMethod.DELETE, "/work-items/*/preview").hasAnyAuthority(requester, operator)
+                .requestMatchers(HttpMethod.POST, "/work-items/*/preview/visits")
+                .hasAnyAuthority(requester, operator, auditor)
                 .requestMatchers(HttpMethod.GET, "/events/failed").hasAuthority(operator)
                 .requestMatchers(HttpMethod.POST, "/events/*/replay").hasAuthority(operator)
                 .requestMatchers(HttpMethod.GET, "/transitions/failed").hasAuthority(operator)

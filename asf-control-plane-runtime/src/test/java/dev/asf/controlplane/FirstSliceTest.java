@@ -1,5 +1,10 @@
 package dev.asf.controlplane;
 
+import java.util.ArrayList;
+import dev.asf.preview.core.domain.port.PreviewRepository;
+import dev.asf.preview.core.domain.model.PreviewVersion;
+import dev.asf.preview.core.domain.model.PreviewState;
+import dev.asf.preview.core.domain.model.Preview;
 import dev.asf.knowledge.core.ArtifactSchemas;
 import java.util.HexFormat;
 import java.security.MessageDigest;
@@ -739,6 +744,9 @@ class FirstSliceTest {
     int port;
 
     @Autowired
+    PreviewRepository previews;
+
+    @Autowired
     JdbcClient jdbc;
 
     @Autowired
@@ -892,6 +900,10 @@ class FirstSliceTest {
                 Map.entry("GET /work-items/{id}/gates", readers),
                 Map.entry("GET /work-items/{id}/specifications", readers),
                 Map.entry("GET /work-items/{id}/verifications", readers),
+                Map.entry("GET /work-items/{id}/preview", readers),
+                Map.entry("POST /work-items/{id}/preview", users),
+                Map.entry("DELETE /work-items/{id}/preview", users),
+                Map.entry("POST /work-items/{id}/preview/visits", readers),
                 Map.entry("POST /work-items/{id}/accepted-findings", users),
                 Map.entry("GET /policies", readers),
                 Map.entry("GET /policies/{version}", readers),
@@ -989,6 +1001,66 @@ class FirstSliceTest {
             request.contentType(MediaType.APPLICATION_JSON).body("{}");
         }
         return request.exchange((_, response) -> response.getStatusCode().value());
+    }
+
+    @Test
+    void twoStartsAtOnceMakeOnePreviewAndTheLimitHoldsForSimultaneousStarts() throws Exception {
+        // In the future, so that the sweep leaves these alone.
+        var later = Instant.now().plus(Duration.ofDays(1));
+        var work = new WorkItemId(UUID.randomUUID());
+
+        var same = insertPreviews(java.util.Collections.nCopies(8, work), later, 100);
+
+        assertThat(same).filteredOn(PreviewRepository.Outcome.CREATED::equals).hasSize(1);
+        assertThat(same).filteredOn(PreviewRepository.Outcome.EXISTS::equals).hasSize(7);
+        var made = new ArrayList<WorkItemId>();
+        made.add(work);
+        var live = jdbc.sql("select count(*) from preview.preview where state in ('STARTING', 'RUNNING')")
+                .query(Integer.class)
+                .single();
+        var others = java.util.stream.Stream.generate(() -> new WorkItemId(UUID.randomUUID())).limit(8).toList();
+        made.addAll(others);
+
+        var limited = insertPreviews(others, later, live + 2);
+
+        assertThat(limited).filteredOn(PreviewRepository.Outcome.CREATED::equals).hasSize(2);
+        assertThat(limited).filteredOn(PreviewRepository.Outcome.LIMIT::equals).hasSize(6);
+        assertThat(previews.claim(Instant.now(), Duration.ofMinutes(1))).isEmpty();
+        // A claim is taken again once its lease ran out, as when the process that held it stopped.
+        var due = later.plusSeconds(1);
+        var claimed = previews.claim(due, Duration.ofMinutes(1)).orElseThrow();
+        var rest = java.util.stream.Stream.generate(() -> previews.claim(due, Duration.ofMinutes(1)))
+                .takeWhile(Optional::isPresent)
+                .map(Optional::get)
+                .toList();
+        assertThat(rest).doesNotContain(claimed);
+        assertThat(previews.claim(due.plusSeconds(120), Duration.ofMinutes(1))).isPresent();
+        for (var one : made) {
+            previews.findLive(one).ifPresent(preview -> previews.update(preview.id(), current -> {
+                current.end("test", null);
+                current.removed(1);
+            }));
+            assertThat(previews.findLive(one)).isEmpty();
+        }
+        assertThat(previews.findLatest(work).orElseThrow().state()).isEqualTo(PreviewState.ENDED);
+    }
+
+    private List<PreviewRepository.Outcome> insertPreviews(List<WorkItemId> work, Instant at, int limit)
+            throws Exception {
+        try (var threads = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+            var tasks = work.stream()
+                    .map(id -> (java.util.concurrent.Callable<PreviewRepository.Outcome>) () -> previews.insert(
+                            Preview.start(
+                                    UUID.randomUUID(), id, "demo", "ann", PreviewVersion.ofChange("abc"), at,
+                                    Duration.ofHours(1)),
+                            limit))
+                    .toList();
+            var outcomes = new ArrayList<PreviewRepository.Outcome>();
+            for (var done : threads.invokeAll(tasks)) {
+                outcomes.add(done.get());
+            }
+            return outcomes;
+        }
     }
 
     @Test

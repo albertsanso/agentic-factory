@@ -36,6 +36,22 @@ public interface SandboxApi {
         throw new UnsupportedOperationException();
     }
 
+    /**
+     * Starts the application of a {@code PREVIEW} sandbox in the background, and waits until it answers, ends or has
+     * had its time.
+     */
+    default ApplicationStarted startApplication(SandboxId id, ApplicationStart start) {
+        throw new UnsupportedOperationException();
+    }
+
+    /**
+     * Passes one request to the application of a {@code PREVIEW} sandbox. The request is made once: it is never
+     * repeated, as it may have changed something.
+     */
+    default ApplicationResponse request(SandboxId id, ApplicationRequest request) {
+        throw new UnsupportedOperationException();
+    }
+
     void destroy(SandboxId id);
 
     /** The names of the repositories that a sandbox can be created for, sorted. Never their URLs. */

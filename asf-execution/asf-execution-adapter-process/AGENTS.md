@@ -5,9 +5,10 @@ What the adapters of both platforms of sandboxes share, as each drives a command
 ## Contents
 
 - `Processes`: runs host programs without a shell, with bounded output that stays bytes until it is read as text. `runToMarker` reads until both outputs hold an end marker and then ends the program, for one that does not end by itself
+- `DoorChannel`: the client of the door of `asf-execution-egress-proxy`, over the one command that stays open into it; a broken one is replaced for the next request, and nothing is sent twice
 - `GitSourceControl`: implements `SourceControl`
 - `ProxyRecords`: reads the JSON lines of `asf-execution-egress-proxy`; change both together
-- In the test jar, `SandboxContract` and `SandboxEgressContract`: what a sandbox does on every platform. Each adapter extends them in an `*IT` and says how it makes a runtime
+- In the test jar, `SandboxContract`, `SandboxEgressContract` and `PreviewContract`: what a sandbox does on every platform. Each adapter extends them in an `*IT` and says how it makes a runtime
 
 ## Rules
 
@@ -16,8 +17,8 @@ What the adapters of both platforms of sandboxes share, as each drives a command
 
 ## Dependencies
 
-- Uses: `asf-execution-core`
-- Used by: `asf-execution-adapter-docker`; its tests use the test jar
+- Uses: `asf-execution-core`, `asf-execution-egress-proxy` (`Frames`)
+- Used by: `asf-execution-adapter-docker`, `asf-execution-adapter-kubernetes`; their tests use the test jar
 
 ## Tests
 

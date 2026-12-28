@@ -32,6 +32,7 @@ import type {
   ProjectChecks,
   ProjectDraft,
   Projects,
+  Preview,
   PullRequest,
   Report,
   Requirement,
@@ -138,6 +139,7 @@ export const queries = {
       queryFn: () => get<WorkItem>(`/work-items/${id(workItem)}`),
     }),
   usage: (workItem: string) => part<Usage>(workItem, 'usage'),
+  preview: (workItem: string) => part<Preview>(workItem, 'preview'),
   tasks: (workItem: string) => part<Task[]>(workItem, 'tasks'),
   budget: (workItem: string) => part<Budget>(workItem, 'budget'),
   reports: (workItem: string) => part<Report[]>(workItem, 'reports'),
@@ -361,7 +363,7 @@ export function useSend<Input, Output>(
     once = false,
     accepted,
   }: {
-    method?: 'POST' | 'PUT' | 'PATCH';
+    method?: 'POST' | 'PUT' | 'PATCH' | 'DELETE';
     once?: boolean;
     /** Runs when it was accepted, also if what sent it is no longer shown: the state may take the button away. */
     accepted?: (output: Output) => void;

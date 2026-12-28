@@ -3,6 +3,7 @@ package dev.asf.quality.adapter.api;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.quality.api.CoverageSupport;
+import dev.asf.quality.api.EndToEndSupport;
 import dev.asf.quality.api.Criteria;
 import dev.asf.quality.api.CriterionRecord;
 import dev.asf.quality.api.FindingRecord;
@@ -12,6 +13,7 @@ import dev.asf.quality.api.VerificationRecord;
 import dev.asf.quality.api.VerificationRecords;
 import dev.asf.quality.core.VerificationDetails;
 import dev.asf.quality.core.application.findcoveragesupport.FindCoverageSupportQuery;
+import dev.asf.quality.core.application.findendtoendsupport.FindEndToEndSupportQuery;
 import dev.asf.quality.core.application.findlatestverifications.FindLatestVerificationsQuery;
 import dev.asf.quality.core.application.requestverification.RequestVerificationCommand;
 import dev.asf.quality.core.application.withdrawverifications.WithdrawVerificationsCommand;
@@ -28,7 +30,7 @@ import org.albertsanso.commons.query.QueryBus;
  * Serves {@link VerificationApi}, {@link VerificationRecords} and {@link CoverageSupport} to other contexts in the
  * same process.
  */
-public class VerificationAdapter implements VerificationApi, VerificationRecords, CoverageSupport {
+public class VerificationAdapter implements VerificationApi, VerificationRecords, CoverageSupport, EndToEndSupport {
 
     private final CommandBus commands;
     private final QueryBus queries;
@@ -92,5 +94,11 @@ public class VerificationAdapter implements VerificationApi, VerificationRecords
         if (!response.isSuccess()) {
             throw new IllegalStateException(String.valueOf(response.getResponse()));
         }
+    }
+
+    @Override
+    public boolean testsEndToEnd(String repository) {
+        DomainQueryResponse<Boolean> response = queries.push(new FindEndToEndSupportQuery(repository));
+        return response.getResponse();
     }
 }

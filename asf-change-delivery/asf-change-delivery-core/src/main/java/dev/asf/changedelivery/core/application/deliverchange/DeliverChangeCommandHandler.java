@@ -203,7 +203,7 @@ public class DeliverChangeCommandHandler extends DomainCommandHandler<DeliverCha
                     extraParent,
                     PullRequestDescription.roundMessage(workItem.description(), id, run),
                     follow.roundAt());
-            changeSets.update(id, updated -> updated.updated(update.head(), update.made()));
+            changeSets.update(id, updated -> updated.updated(update.head(), update.made(), update.merged()));
         } catch (DeliveryRefused refused) {
             changeSets.update(id, failing -> failing.failed(refused.getMessage()));
         }
