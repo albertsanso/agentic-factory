@@ -11,6 +11,10 @@ import dev.asf.changedelivery.api.ChangeDeliveryApi;
 import dev.asf.changedelivery.api.DeliveryFailed;
 import dev.asf.changedelivery.api.PullRequestClosed;
 import dev.asf.changedelivery.api.PullRequestFeedback;
+import dev.asf.changedelivery.api.DiagnosisPosted;
+import dev.asf.changedelivery.api.DiagnosisPrepared;
+import dev.asf.changedelivery.core.application.preparediagnosis.PrepareDiagnosisCommand;
+import dev.asf.workmanagement.api.DiagnosisRequested;
 import dev.asf.changedelivery.api.PullRequestImported;
 import dev.asf.changedelivery.api.PullRequestMerged;
 import dev.asf.changedelivery.api.PullRequestOpened;
@@ -103,6 +107,31 @@ class OrchestratorConfiguration {
                 }
             }
         });
+    }
+
+    /** Reading a failed build and fetching its code is slow, so it runs outside any workflow, as an import does. */
+    @Bean
+    Subscription<DiagnosisRequested> onDiagnosisRequested(CommandBus commands, Spans spans) {
+        return new Subscription<>(DiagnosisRequested.class, (_, event) -> {
+            try (var span = spans.open(Telemetry.DELIVERY_SPAN)) {
+                span.set(Telemetry.WORK_ITEM_ID, event.workItemId().value().toString());
+                var response = commands.push(new PrepareDiagnosisCommand(event.workItemId()));
+                if (!response.isSuccess()) {
+                    span.fail();
+                    throw new IllegalStateException(String.valueOf(response.getResponse()));
+                }
+            }
+        });
+    }
+
+    @Bean
+    Subscription<DiagnosisPrepared> onDiagnosisPrepared(WorkflowStarter starter) {
+        return new Subscription<>(DiagnosisPrepared.class, starter::on);
+    }
+
+    @Bean
+    Subscription<DiagnosisPosted> onDiagnosisPosted(WorkflowStarter starter) {
+        return new Subscription<>(DiagnosisPosted.class, starter::on);
     }
 
     @Bean

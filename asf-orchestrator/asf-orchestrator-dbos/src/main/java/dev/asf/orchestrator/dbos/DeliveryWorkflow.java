@@ -10,7 +10,9 @@ import dev.asf.agentexecution.api.AgentTask;
 import dev.asf.agentexecution.api.RunApi;
 import dev.asf.agentexecution.api.StageResults;
 import dev.asf.changedelivery.api.ChangeDeliveryApi;
+import dev.asf.changedelivery.api.DiagnosisView;
 import dev.asf.changedelivery.api.ReviewView;
+import dev.asf.orchestrator.core.domain.model.BrokenBuild;
 import dev.asf.governance.api.GateApi;
 import dev.asf.orchestrator.core.application.chooseaction.ChooseActionQuery;
 import dev.asf.orchestrator.core.application.composeinstructions.ComposeInstructionsQuery;
@@ -135,7 +137,8 @@ public class DeliveryWorkflow {
     @Workflow(name = "reviewPosted")
     public void reviewPosted(String eventId, String workItemId, String runId) {
         transition("reviewPosted", workItemId, () -> {
-            step("complete", () -> workItems.complete(WorkItemId.parse(workItemId), runId(runId)));
+            step("complete", () -> workItems.complete(
+                    WorkItemId.parse(workItemId), runId == null ? null : runId(runId)));
         });
     }
 
@@ -617,8 +620,25 @@ public class DeliveryWorkflow {
                         .toList(),
                 changeDelivery.review(id).map(review -> reviewed(review, stage.agentRole())).orElse(null),
                 specification,
-                task));
+                task,
+                changeDelivery.diagnosis(id).map(DeliveryWorkflow::broken).orElse(null)));
         return instructions.getResponse();
+    }
+
+    private static BrokenBuild broken(DiagnosisView view) {
+        return new BrokenBuild(
+                view.commit(),
+                view.number() != null,
+                view.repeated(),
+                view.checks().stream()
+                        .map(c -> new BrokenBuild.Check(c.name(), c.summary(), c.log()))
+                        .toList(),
+                view.otherChecks(),
+                view.commits().stream()
+                        .map(c -> new BrokenBuild.Commit(c.sha(), c.subject(), c.author()))
+                        .toList(),
+                view.title(),
+                view.description());
     }
 
     private void requestRun(WorkItemId id, CompiledWorkflow.Stage stage, RunId runId) {

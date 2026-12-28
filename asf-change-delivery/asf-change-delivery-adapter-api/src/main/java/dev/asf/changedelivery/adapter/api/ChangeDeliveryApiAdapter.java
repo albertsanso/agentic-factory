@@ -1,5 +1,13 @@
 package dev.asf.changedelivery.adapter.api;
 
+import dev.asf.changedelivery.api.Diagnosability;
+import dev.asf.changedelivery.api.DiagnosisOpening;
+import dev.asf.changedelivery.api.DiagnosisView;
+import dev.asf.changedelivery.core.DiagnosabilityCheck;
+import dev.asf.changedelivery.core.DiagnosisDetails;
+import dev.asf.changedelivery.core.application.finddiagnosability.FindDiagnosabilityQuery;
+import dev.asf.changedelivery.core.application.finddiagnosis.FindDiagnosisBuildQuery;
+import dev.asf.changedelivery.core.application.opendiagnosis.OpenDiagnosisCommand;
 import dev.asf.changedelivery.api.BranchChange;
 import dev.asf.changedelivery.api.BranchHead;
 import dev.asf.changedelivery.api.ChangeDeliveryApi;
@@ -121,6 +129,60 @@ public class ChangeDeliveryApiAdapter implements ChangeDeliveryApi {
                         .map(f -> new ReviewView.EarlierFinding(
                                 f.id(), f.agentRole(), f.severity(), f.category(), f.path(), f.line(), f.problem()))
                         .toList()));
+    }
+
+    @Override
+    public Diagnosability diagnosability(String repository, int number) {
+        DomainQueryResponse<DiagnosabilityCheck> response =
+                queries.push(new FindDiagnosabilityQuery(repository, number));
+        if (!response.isSuccess()) {
+            throw new IllegalStateException(String.valueOf(response.getResponse()));
+        }
+        return switch (response.getResponse()) {
+            case DiagnosabilityCheck.Diagnosable(var url, var commit) -> new Diagnosability.Diagnosable(url, commit);
+            case DiagnosabilityCheck.Refused(var kind, var reason) ->
+                new Diagnosability.Refused(Diagnosability.Kind.valueOf(kind.name()), reason);
+            case DiagnosabilityCheck.Unavailable() -> new Diagnosability.Unavailable();
+        };
+    }
+
+    @Override
+    public Optional<WorkItemId> openDiagnosis(DiagnosisOpening opening) {
+        var response = commands.push(new OpenDiagnosisCommand(
+                opening.workItemId(), opening.repository(), opening.commit(), opening.number(), opening.url(),
+                opening.branch(), opening.sinceCommit()));
+        if (response.isSuccess()) {
+            return Optional.empty();
+        }
+        if (response.getResponse() instanceof WorkItemId other) {
+            return Optional.of(other);
+        }
+        throw new IllegalStateException(String.valueOf(response.getResponse()));
+    }
+
+    @Override
+    public Optional<DiagnosisView> diagnosis(WorkItemId workItemId) {
+        DomainQueryResponse<DiagnosisDetails> response = queries.push(new FindDiagnosisBuildQuery(workItemId));
+        if (!response.isSuccess() || response.getResponse().build() == null) {
+            return Optional.empty();
+        }
+        var details = response.getResponse();
+        var build = details.build();
+        return Optional.of(new DiagnosisView(
+                details.repository(),
+                details.commit(),
+                details.number(),
+                details.branch(),
+                build.repeated(),
+                build.checks().stream()
+                        .map(c -> new DiagnosisView.Check(c.name(), c.url(), c.summary(), c.log()))
+                        .toList(),
+                build.otherChecks(),
+                build.commits().stream()
+                        .map(c -> new DiagnosisView.Commit(c.sha(), c.subject(), c.author()))
+                        .toList(),
+                build.title(),
+                build.description()));
     }
 
     @Override

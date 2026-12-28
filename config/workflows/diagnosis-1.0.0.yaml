@@ -1,0 +1,8 @@
+# The diagnosis of a failed build: a Build Analyst finds out why and changes nothing. What it says is posted as one
+# comment, on the pull request or on the failed commit of a watched branch.
+workflow: diagnosis
+version: 1.0.0
+result: diagnosis
+stages:
+  - id: diagnose
+    agent: build-analyst

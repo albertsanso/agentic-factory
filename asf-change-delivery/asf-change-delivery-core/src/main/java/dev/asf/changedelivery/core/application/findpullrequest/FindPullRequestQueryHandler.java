@@ -43,6 +43,6 @@ public class FindPullRequestQueryHandler extends DomainQueryHandler<FindPullRequ
         if (changeSet.head() != null) {
             commits.add(changeSet.head());
         }
-        return failures.findByCommits(target.github(), commits).stream().map(BuildDetails::from).toList();
+        return failures.findByCommits(target.github(), commits).stream().map(failure -> BuildDetails.from(failure, null)).toList();
     }
 }

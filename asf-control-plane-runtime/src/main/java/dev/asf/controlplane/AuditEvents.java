@@ -30,6 +30,8 @@ import dev.asf.agentexecution.api.TranscriptRead;
 import dev.asf.changedelivery.api.BuildJudged;
 import dev.asf.changedelivery.api.BuildRepeated;
 import dev.asf.changedelivery.api.DeliveryFailed;
+import dev.asf.changedelivery.api.DiagnosisPosted;
+import dev.asf.changedelivery.api.DiagnosisPrepared;
 import dev.asf.changedelivery.api.PullRequestClosed;
 import dev.asf.changedelivery.api.PullRequestFeedback;
 import dev.asf.changedelivery.api.PullRequestMerged;
@@ -71,6 +73,7 @@ import dev.asf.workmanagement.api.RequirementArranged;
 import dev.asf.workmanagement.api.RequirementSplit;
 import dev.asf.workmanagement.api.RequirementStarted;
 import dev.asf.workmanagement.api.RequirementWritten;
+import dev.asf.workmanagement.api.DiagnosisRequested;
 import dev.asf.workmanagement.api.ReviewRequested;
 import dev.asf.workmanagement.api.ReworkRoundStarted;
 import dev.asf.workmanagement.api.StageRequested;
@@ -107,6 +110,13 @@ final class AuditEvents {
     static {
         map(IntentReceived.class, e -> entry(
                 e, e.workItemId(), null, e.requester(), e.requester() == null ? null : ActorSource.API));
+        map(DiagnosisRequested.class, e -> {
+            // The factory asks for the diagnoses of watched branches itself: no person is named then.
+            var person = e.requester() == null || e.pullRequest() == null ? null : e.requester();
+            return entry(
+                    e, e.workItemId(), null, person, person == null ? null : ActorSource.API,
+                    "repository", e.repository(), "pullRequest", e.pullRequest(), "commit", e.commit());
+        });
         map(ReviewRequested.class, e -> entry(
                 e, e.workItemId(), null, e.requester(), e.requester() == null ? null : ActorSource.API,
                 "repository", e.repository(), "pullRequest", e.pullRequest()));
@@ -118,6 +128,11 @@ final class AuditEvents {
                 e, null, null, null, null,
                 "repository", e.github(), "commit", e.commit(), "state", e.state(), "repeated", e.repeated(),
                 "checks", String.join(", ", e.checks())));
+        map(DiagnosisPrepared.class, e -> entry(e, e.workItemId(), null, null, null));
+        // What was posted, and nothing of its text.
+        map(DiagnosisPosted.class, e -> entry(
+                e, e.workItemId(), e.runId(), null, null,
+                "repository", e.repository(), "commit", e.commit(), "url", e.url(), "flaky", e.flaky()));
         map(PullRequestImported.class, e -> entry(e, e.workItemId(), null, null, null));
         map(ReviewPosted.class, e -> entry(
                 e, e.workItemId(), e.runId(), null, null,

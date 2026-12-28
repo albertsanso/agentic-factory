@@ -74,6 +74,10 @@ final class FakeGitHub implements AutoCloseable {
     volatile boolean acceptReadPermissions = true;
     /** Whether the installation has accepted the permission to run builds again. */
     volatile boolean acceptRerunPermission = true;
+    /** A comment on a commit. */
+    record CommitComment(String repository, String commit, String body) {}
+
+    final List<CommitComment> commitComments = new CopyOnWriteArrayList<>();
     /** The builds that were run again, by ID. */
     final List<Long> reruns = new CopyOnWriteArrayList<>();
     /** The tokens that can run builds again, and nothing else. */
@@ -453,10 +457,36 @@ final class FakeGitHub implements AutoCloseable {
             var range = URLDecoder.decode(rest.substring("/compare/".length()), StandardCharsets.UTF_8).split("\\.\\.\\.");
             try {
                 var base = run(repository(repository), "git", "merge-base", range[0], range[1]).strip();
-                send(exchange, 200, Map.of("merge_base_commit", Map.of("sha", base), "status", "diverged"));
+                var commits = new ArrayList<Map<String, Object>>();
+                for (var sha : run(repository(repository), "git", "rev-list", "--reverse", range[0] + ".." + range[1])
+                        .lines()
+                        .toList()) {
+                    commits.add(commitView(repository, sha));
+                }
+                send(exchange, 200, Map.of(
+                        "merge_base_commit", Map.of("sha", base), "status", "diverged", "commits", commits));
             } catch (Exception e) {
                 message(exchange, 404, "Not Found");
             }
+        } else if (rest.matches("/commits/[0-9a-f]+") && method.equals("GET")) {
+            try {
+                send(exchange, 200, commitView(repository, rest.split("/")[2]));
+            } catch (Exception e) {
+                message(exchange, 404, "Not Found");
+            }
+        } else if (rest.matches("/commits/[0-9a-f]+/comments") && method.equals("GET")) {
+            var sha = rest.split("/")[2];
+            send(exchange, 200, commitComments.stream()
+                    .filter(c -> c.repository().equals(repository) && c.commit().equals(sha))
+                    .map(c -> Map.of(
+                            "user", Map.of("login", "asf[bot]"),
+                            "body", c.body(),
+                            "html_url", url() + "/" + repository + "/commit/" + c.commit()))
+                    .toList());
+        } else if (rest.matches("/commits/[0-9a-f]+/comments") && method.equals("POST")) {
+            var sha = rest.split("/")[2];
+            commitComments.add(new CommitComment(repository, sha, json.readTree(body).path("body").asString()));
+            send(exchange, 201, Map.of("html_url", url() + "/" + repository + "/commit/" + sha));
         } else if (rest.matches("/commits/[0-9a-f]+/check-runs") && method.equals("GET")) {
             checkRuns(exchange, repository, rest.split("/")[2], bearer);
         } else if (rest.matches("/commits/[0-9a-f]+/status") && method.equals("GET")) {
@@ -725,6 +755,13 @@ final class FakeGitHub implements AutoCloseable {
             runs.add(run);
         }
         send(exchange, 200, Map.of("total_count", runs.size(), "check_runs", runs));
+    }
+
+    private Map<String, Object> commitView(String repository, String sha) throws Exception {
+        var fields = run(repository(repository), "git", "log", "-1", "--format=%H%x09%an%x09%s", sha)
+                .strip()
+                .split("\t", 3);
+        return Map.of("sha", fields[0], "commit", Map.of("message", fields[2], "author", Map.of("name", fields[1])));
     }
 
     private void builds(HttpExchange exchange, String repository, String commit, String bearer) throws IOException {

@@ -215,6 +215,9 @@ class FakeClaude implements AutoCloseable {
         if (request.path("system").asString().contains("You are the Iteration Planner agent")) {
             return proposeScope(model, messages.path(0).toString());
         }
+        if (request.path("system").asString().contains("You are the Build Analyst agent")) {
+            return diagnose(model, messages.path(0).toString(), step);
+        }
         var assigned = ASSIGNED.matcher(task);
         if (coder && assigned.find()) {
             return doTask(model, task, assigned.group(1), step);
@@ -585,6 +588,43 @@ class FakeClaude implements AutoCloseable {
                         "findings", findings,
                         "suggestedTests", List.of("Test the feature"),
                         "earlierFindings", earlier),
+                "risk_tier", "none",
+                "risk_reason", ""));
+        return stream(
+                model,
+                "end_turn",
+                Map.of("type", "text", "text", ""),
+                Map.of("type", "text_delta", "text", text));
+    }
+
+    private static final java.util.regex.Pattern LISTED_COMMIT = java.util.regex.Pattern.compile("- ([0-9a-f]{40}) ");
+
+    /**
+     * The Build Analyst: it tries to change a file, and then names the first commit that the task lists and one that
+     * it made up.
+     */
+    private String diagnose(String model, String task, long step) {
+        if (step == 0) {
+            return use(model, "run_command", Map.of("command", "echo meddled > meddled.txt"));
+        }
+        var suspects = new java.util.ArrayList<Map<String, Object>>();
+        var listed = LISTED_COMMIT.matcher(task);
+        if (listed.find()) {
+            suspects.add(Map.of("commit", listed.group(1), "reason", "It changed the greeting"));
+        }
+        suspects.add(Map.of("commit", "f".repeat(40), "reason", "Made up"));
+        var report = Map.of(
+                "cause", "code",
+                "suspectedFlaky", false,
+                "explanation", "The greeting is wrong, as @maintainer can see in #1.",
+                "evidence", List.of(Map.of("check", "build", "file", "greet.sh", "line", 1, "text", "expected hello")),
+                "suspectCommits", suspects,
+                "suggestedFix", "Restore the greeting.",
+                "tried", "Read the log.");
+        var text = json.writeValueAsString(Map.of(
+                "outcome", "done",
+                "summary", "Diagnosed",
+                "report", report,
                 "risk_tier", "none",
                 "risk_reason", ""));
         return stream(

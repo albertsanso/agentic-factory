@@ -2,7 +2,9 @@ package dev.asf.controlplane;
 
 import dev.asf.changedelivery.core.application.checkpullrequest.CheckPullRequestCommand;
 import dev.asf.changedelivery.core.application.findfollowed.FindFollowedQuery;
+import dev.asf.changedelivery.core.application.findrepeatingdiagnoses.FindRepeatingDiagnosesQuery;
 import dev.asf.changedelivery.core.application.forgetbuilds.ForgetBuildsCommand;
+import dev.asf.changedelivery.core.application.preparediagnosis.PrepareDiagnosisCommand;
 import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.platform.observability.Spans;
 import dev.asf.platform.observability.Telemetry;
@@ -57,9 +59,25 @@ class PullRequestPoller {
         return local ? LOCAL_MINIMUM : MINIMUM;
     }
 
+    /** Diagnoses whose failed jobs run again are looked at until the repetition ends. */
+    private void prepareRepeated() {
+        DomainQueryResponse<List<WorkItemId>> waiting = queries.push(new FindRepeatingDiagnosesQuery());
+        if (!waiting.isSuccess()) {
+            return;
+        }
+        for (var id : waiting.getResponse()) {
+            try {
+                commands.push(new PrepareDiagnosisCommand(id));
+            } catch (RuntimeException e) {
+                LOG.warn("Could not prepare the diagnosis of work item {}: {}", id, e.toString());
+            }
+        }
+    }
+
     @Scheduled(fixedDelayString = "${asf.github.poll-interval}", initialDelayString = "${asf.github.poll-interval}")
     void poll() {
         commands.push(new ForgetBuildsCommand());
+        prepareRepeated();
         DomainQueryResponse<List<WorkItemId>> followed = queries.push(new FindFollowedQuery());
         if (!followed.isSuccess()) {
             return;

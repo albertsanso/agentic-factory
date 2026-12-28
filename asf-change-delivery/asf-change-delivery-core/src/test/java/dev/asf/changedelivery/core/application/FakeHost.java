@@ -173,6 +173,36 @@ final class FakeHost implements SourceHost {
         return true;
     }
 
+    List<CommitSummary> since = new ArrayList<>();
+    final Map<String, List<CommitComment>> commitComments = new HashMap<>();
+
+    @Override
+    public List<CommitSummary> commitsSince(
+            Credential credential, String repository, String sinceCommit, String head, int max) {
+        fail();
+        return since;
+    }
+
+    @Override
+    public List<CommitComment> commitComments(Credential credential, String repository, String commit) {
+        fail();
+        return commitComments.getOrDefault(commit, List.of());
+    }
+
+    @Override
+    public String commentOnCommit(Credential credential, String repository, String commit, String body) {
+        fail();
+        if (refusePosting != null) {
+            throw refusePosting;
+        }
+        var comments = new ArrayList<>(commitComments.getOrDefault(commit, List.of()));
+        var url = "https://example.test/commit/" + commit + "#comment-" + (comments.size() + 1);
+        comments.add(new CommitComment(ownLogin(), body, url));
+        commitComments.put(commit, comments);
+        afterPosting.run();
+        return url;
+    }
+
     private void fail() {
         if (unavailable != null) {
             throw unavailable;

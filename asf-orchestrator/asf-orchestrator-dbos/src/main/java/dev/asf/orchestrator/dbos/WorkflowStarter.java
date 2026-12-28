@@ -14,6 +14,8 @@ import dev.asf.changedelivery.api.DeliveryFailed;
 import dev.asf.changedelivery.api.FeedbackKind;
 import dev.asf.changedelivery.api.PullRequestClosed;
 import dev.asf.changedelivery.api.PullRequestFeedback;
+import dev.asf.changedelivery.api.DiagnosisPosted;
+import dev.asf.changedelivery.api.DiagnosisPrepared;
 import dev.asf.changedelivery.api.PullRequestImported;
 import dev.asf.changedelivery.api.PullRequestMerged;
 import dev.asf.changedelivery.api.PullRequestOpened;
@@ -47,6 +49,18 @@ public class WorkflowStarter {
     /** The pull request of a review is imported: its first stage starts, as for an intent. */
     public void on(UUID eventId, PullRequestImported event) {
         start(eventId, id -> delivery.started(id, event.workItemId().toString()));
+    }
+
+    /** The failed build of a diagnosis is read: its stage starts, as for an intent. */
+    public void on(UUID eventId, DiagnosisPrepared event) {
+        start(eventId, id -> delivery.started(id, event.workItemId().toString()));
+    }
+
+    /** The comment is posted: the work is done, with a run or, for a flaky build, without one. */
+    public void on(UUID eventId, DiagnosisPosted event) {
+        start(eventId, id -> delivery.reviewPosted(
+                id, event.workItemId().toString(),
+                event.runId() == null ? null : event.runId().value().toString()));
     }
 
     public void on(UUID eventId, ReviewPosted event) {

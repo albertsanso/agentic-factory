@@ -178,6 +178,54 @@ public class GitHubSourceHost implements SourceHost {
     }
 
     @Override
+    public List<CommitSummary> commitsSince(
+            Credential credential, String repository, String since, String head, int max) {
+        var token = token(credential);
+        if (since == null) {
+            var response = get("/repos/" + repository + "/commits/" + head, token,
+                    "read commit " + head + " of " + repository);
+            return List.of(summary(response.body()));
+        }
+        var response = get("/repos/" + repository + "/compare/" + since + "..." + head, token,
+                "compare " + since + " with " + head + " in " + repository);
+        var commits = new ArrayList<CommitSummary>();
+        response.body().path("commits").forEach(node -> commits.add(summary(node)));
+        return List.copyOf(commits.subList(Math.max(0, commits.size() - max), commits.size()));
+    }
+
+    private static CommitSummary summary(JsonNode node) {
+        var git = node.path("commit");
+        var login = login(node.path("author"));
+        return new CommitSummary(
+                node.path("sha").asString(),
+                git.path("message").asString("").lines().findFirst().orElse(""),
+                login != null ? login : git.path("author").path("name").asString(null),
+                login);
+    }
+
+    @Override
+    public List<CommitComment> commitComments(Credential credential, String repository, String commit) {
+        var token = token(credential);
+        return pages("/repos/" + repository + "/commits/" + commit + "/comments", token,
+                        "read the comments of commit " + commit + " of " + repository).stream()
+                .map(node -> new CommitComment(
+                        login(node.path("user")), node.path("body").asString(""), node.path("html_url").asString(null)))
+                .toList();
+    }
+
+    @Override
+    public String commentOnCommit(Credential credential, String repository, String commit, String body) {
+        var token = token(credential);
+        var response = http.send(
+                "POST", "/repos/" + repository + "/commits/" + commit + "/comments", token,
+                java.util.Map.of("body", body));
+        if (!response.ok()) {
+            throw http.failure(response, "comment on commit " + commit + " of " + repository, token);
+        }
+        return response.body().path("html_url").asString();
+    }
+
+    @Override
     public List<Commit> commits(Credential credential, String repository, int number) {
         var token = token(credential);
         var commits = new ArrayList<Commit>();

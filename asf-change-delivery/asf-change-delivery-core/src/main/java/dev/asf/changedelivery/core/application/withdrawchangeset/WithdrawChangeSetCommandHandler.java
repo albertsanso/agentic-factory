@@ -8,6 +8,8 @@ import dev.asf.changedelivery.core.domain.model.PullRequestReview;
 import dev.asf.changedelivery.core.domain.port.ChangeSetRepository;
 import dev.asf.changedelivery.core.domain.port.DeliveryTargets;
 import dev.asf.changedelivery.core.domain.port.ReviewRepository;
+import dev.asf.changedelivery.core.domain.port.DiagnosisRepository;
+import dev.asf.changedelivery.core.domain.model.BuildDiagnosis;
 import dev.asf.changedelivery.core.domain.port.SourceHost;
 import org.albertsanso.commons.command.DomainCommandHandler;
 import org.albertsanso.commons.command.DomainCommandResponse;
@@ -32,11 +34,22 @@ public class WithdrawChangeSetCommandHandler extends DomainCommandHandler<Withdr
         this.host = host;
     }
 
+    private DiagnosisRepository diagnoses;
+
+    /** With the diagnoses of failed builds, which a cancel withdraws too. */
+    public WithdrawChangeSetCommandHandler diagnoses(DiagnosisRepository repository) {
+        this.diagnoses = repository;
+        return this;
+    }
+
     @Override
     public DomainCommandResponse handle(WithdrawChangeSetCommand command) {
         var id = command.workItemId();
         // A review that is not posted yet is not posted any more.
         reviews.update(id, PullRequestReview::withdraw, () -> {});
+        if (diagnoses != null) {
+            diagnoses.update(id, BuildDiagnosis::withdraw, () -> {});
+        }
         changeSets.update(id, ChangeSet::withdraw);
         var changeSet = changeSets.find(id).orElse(null);
         if (changeSet != null && changeSet.status() == ChangeSetStatus.WITHDRAWN && changeSet.commit() != null) {

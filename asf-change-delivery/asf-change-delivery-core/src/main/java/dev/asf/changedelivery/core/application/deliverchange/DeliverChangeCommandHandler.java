@@ -7,6 +7,7 @@ import dev.asf.changedelivery.core.DeliveryRefused;
 import dev.asf.changedelivery.core.DeliveryTarget;
 import dev.asf.changedelivery.core.Withdrawal;
 import dev.asf.changedelivery.core.PullRequestDescription;
+import dev.asf.changedelivery.core.DiagnosisPosting;
 import dev.asf.changedelivery.core.ReviewPosting;
 import dev.asf.changedelivery.core.domain.model.ChangeSet;
 import dev.asf.changedelivery.core.domain.model.ChangeSetStatus;
@@ -72,6 +73,14 @@ public class DeliverChangeCommandHandler extends DomainCommandHandler<DeliverCha
         this.reviews = reviews;
     }
 
+    private DiagnosisPosting diagnoses;
+
+    /** With the diagnoses of failed builds, which this posts where a change would be delivered. */
+    public DeliverChangeCommandHandler posting(DiagnosisPosting posting) {
+        this.diagnoses = posting;
+        return this;
+    }
+
     @Override
     public DomainCommandResponse handle(DeliverChangeCommand command) {
         var id = command.workItemId();
@@ -89,6 +98,11 @@ public class DeliverChangeCommandHandler extends DomainCommandHandler<DeliverCha
 
     private void deliver(RunId run, WorkItemView workItem) {
         var id = workItem.id();
+        var diagnosis = diagnoses == null ? null : diagnoses.diagnosisOf(id).orElse(null);
+        if (diagnosis != null) {
+            diagnoses.post(run, workItem, diagnosis);
+            return;
+        }
         var review = reviews.reviewOf(id).orElse(null);
         if (review != null) {
             // The work item reviews a pull request of others: there is nothing to push.

@@ -304,6 +304,22 @@ class DeliveryConfiguration {
         public boolean rerun(String repository, long build) {
             throw none();
         }
+
+        @Override
+        public List<CommitSummary> commitsSince(
+                Credential credential, String repository, String since, String head, int max) {
+            throw none();
+        }
+
+        @Override
+        public List<CommitComment> commitComments(Credential credential, String repository, String commit) {
+            throw none();
+        }
+
+        @Override
+        public String commentOnCommit(Credential credential, String repository, String commit, String body) {
+            throw none();
+        }
     }
 
     /** The keys of {@code asf.sandbox.repositories} that this process reads: all as text, by repository. */

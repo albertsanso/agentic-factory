@@ -34,6 +34,7 @@ class WorkItemToWorkItemJPAMapper implements Function<WorkItem, WorkItemJPA> {
         jpa.inReview = workItem.inReview();
         jpa.reviewNumber = workItem.reviewNumber();
         jpa.reviewUrl = workItem.reviewUrl();
+        jpa.diagnosisCommit = workItem.diagnosisCommit();
         var requirement = workItem.requirement();
         if (requirement != null) {
             jpa.requirement = requirement.requirement();

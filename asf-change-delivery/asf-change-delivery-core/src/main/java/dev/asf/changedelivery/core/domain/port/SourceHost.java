@@ -105,6 +105,23 @@ public interface SourceHost {
      */
     record Build(long id, long checkSuite, int attempt, boolean completed) {}
 
+    /**
+     * The commits from {@code since}, not included, to {@code head}, the newest {@code max} of them, oldest first.
+     * Without {@code since}, only {@code head}.
+     */
+    List<CommitSummary> commitsSince(Credential credential, String repository, String since, String head, int max);
+
+    /** The comments on a commit, oldest first. */
+    List<CommitComment> commitComments(Credential credential, String repository, String commit);
+
+    /** Comments on a commit and returns the address of the comment. */
+    String commentOnCommit(Credential credential, String repository, String commit, String body);
+
+    /** {@code author} is the login, or the name where the platform linked no account; {@code login} may be null. */
+    record CommitSummary(String sha, String subject, String author, String login) {}
+
+    record CommitComment(String login, String body, String url) {}
+
     record PullRequest(int number, String url) {}
 
     /**

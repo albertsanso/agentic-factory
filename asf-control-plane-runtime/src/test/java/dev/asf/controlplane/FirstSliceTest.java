@@ -631,6 +631,27 @@ class FirstSliceTest {
         }
 
         @Override
+        public List<CommitSummary> commitsSince(
+                Credential credential, String repository, String since, String head, int max) {
+            return List.of(new CommitSummary(head, "a commit", "alice", "alice"));
+        }
+
+        final Map<String, List<CommitComment>> commitComments = new ConcurrentHashMap<>();
+
+        @Override
+        public List<CommitComment> commitComments(Credential credential, String repository, String commit) {
+            return commitComments.getOrDefault(commit, List.of());
+        }
+
+        @Override
+        public String commentOnCommit(Credential credential, String repository, String commit, String body) {
+            var url = "https://github.test/acme/pr/commit/" + commit;
+            commitComments.computeIfAbsent(commit, _ -> new CopyOnWriteArrayList<>())
+                    .add(new CommitComment("asf[bot]", body, url));
+            return url;
+        }
+
+        @Override
         public boolean rerun(String repository, long build) {
             reruns.add(build);
             return true;
@@ -898,6 +919,7 @@ class FirstSliceTest {
                 Map.entry("POST /pull-request-reviews", users),
                 Map.entry("POST /test-generations", users),
                 Map.entry("GET /work-items/{id}/review", readers),
+                Map.entry("GET /work-items/{id}/diagnosis", readers),
                 Map.entry("GET /session", readers),
                 Map.entry("GET /repositories", readers),
                 Map.entry("GET /work-items", readers),
@@ -1312,7 +1334,8 @@ class FirstSliceTest {
                     assertThat(replies.getFirst().body()).as(operation).doesNotContain("Work of a project");
                 }
                 // Members and those who work for the whole factory see it.
-                if (method.equals(HttpMethod.GET) && !path.endsWith("/pull-request") && !path.endsWith("/review")) {
+                if (method.equals(HttpMethod.GET) && !path.endsWith("/pull-request") && !path.endsWith("/review")
+                        && !path.endsWith("/diagnosis")) {
                     for (var token : List.of(requesterToken, opsToken, auditorToken)) {
                         assertThat(reply(asUser(token).get().uri(path.replace("{id}", real))).status())
                                 .as(operation)

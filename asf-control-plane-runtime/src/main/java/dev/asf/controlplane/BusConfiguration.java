@@ -1,5 +1,13 @@
 package dev.asf.controlplane;
 
+import dev.asf.changedelivery.core.DiagnosisPosting;
+import dev.asf.changedelivery.core.application.finddiagnosability.FindDiagnosabilityQueryHandler;
+import dev.asf.changedelivery.core.application.finddiagnosis.FindDiagnosisBuildQueryHandler;
+import dev.asf.changedelivery.core.application.findrepeatingdiagnoses.FindRepeatingDiagnosesQueryHandler;
+import dev.asf.changedelivery.core.application.opendiagnosis.OpenDiagnosisCommandHandler;
+import dev.asf.changedelivery.core.application.preparediagnosis.PrepareDiagnosisCommandHandler;
+import dev.asf.changedelivery.core.domain.port.DiagnosisRepository;
+import java.util.Optional;
 import dev.asf.workmanagement.core.Proposals;
 import dev.asf.agentexecution.core.ExternalToolOffers;
 import dev.asf.agentexecution.core.domain.port.ExternalTools;
@@ -407,6 +415,7 @@ import dev.asf.workmanagement.core.application.findworkitems.FindWorkItemsQueryH
 import dev.asf.workmanagement.core.application.mergeworkitem.MergeWorkItemCommandHandler;
 import dev.asf.workmanagement.core.application.pauseworkitem.PauseWorkItemCommandHandler;
 import dev.asf.workmanagement.core.application.requestchanges.RequestChangesCommandHandler;
+import dev.asf.workmanagement.core.application.requestdiagnosis.RequestDiagnosisCommandHandler;
 import dev.asf.workmanagement.core.application.requestreview.RequestReviewCommandHandler;
 import dev.asf.workmanagement.core.application.requesttests.RequestTestsCommandHandler;
 import dev.asf.workmanagement.core.application.resumeworkitem.ResumeWorkItemCommandHandler;
@@ -520,6 +529,7 @@ class BusConfiguration {
             Approvers approvers,
             ChangeSetRepository changeSets,
             BuildFailureRepository buildFailures,
+            DiagnosisRepository diagnoses,
             ReviewRepository reviews,
             DeliveryTargets deliveryTargets,
             SourceHost sourceHost,
@@ -591,6 +601,7 @@ class BusConfiguration {
                 new DeleteProjectDraftCommandHandler(projectDrafts),
                 new SubmitIntentCommandHandler(workItems, sandboxes, projectApi, clock),
                 new RequestReviewCommandHandler(workItems, changeDelivery, projectApi, workflows, clock),
+                new RequestDiagnosisCommandHandler(workItems, changeDelivery, projectApi, workflows, clock),
                 new RequestTestsCommandHandler(workItems, sandboxes, projectApi, workflows, coverageSupport, clock),
                 new WriteRequirementCommandHandler(
                         requirements, planning, plannedProjects, backlogs, requirementRules, clock),
@@ -726,7 +737,9 @@ class BusConfiguration {
                         workspace,
                         clock, new FactoryAddress(publicUrl, portal.served()),
                         new ReviewPosting(
-                                reviews, deliveryTargets, workItemApi, stageResults, gateRecords, sourceHost)),
+                                reviews, deliveryTargets, workItemApi, stageResults, gateRecords, sourceHost))
+                        .posting(diagnosisPosting(
+                                diagnoses, deliveryTargets, workItemApi, stageResults, buildFailures, sourceHost)),
                 new PublishSuiteVersionsCommandHandler(suiteVersions),
                 new RequestEvaluationCommandHandler(evaluations, suites, agentReleases, sandboxes, clock),
                 new StopEvaluationCommandHandler(evaluations, runApi, clock),
@@ -736,7 +749,8 @@ class BusConfiguration {
                 new RenewTrialGradingCommandHandler(evaluations, Duration.ofMinutes(1), clock),
                 new GradeTrialCommandHandler(evaluations, suites, runApi, trialGrader),
                 new EndEvaluationsCommandHandler(evaluations, costs, clock),
-                new WithdrawChangeSetCommandHandler(changeSets, deliveryTargets, sourceHost, reviews),
+                new WithdrawChangeSetCommandHandler(changeSets, deliveryTargets, sourceHost, reviews)
+                        .diagnoses(diagnoses),
                 new OpenReviewCommandHandler(reviews, deliveryTargets, clock),
                 new ImportPullRequestCommandHandler(
                         reviews, changeSets, deliveryTargets, workItemApi, runApi, sourceHost, workspace),
@@ -744,6 +758,12 @@ class BusConfiguration {
                         changeSets, deliveryTargets, workItemApi, runApi, sourceHost, workspace, clock,
                         feedbackMaxChars, new BuildJudge(sourceHost, buildFailures, clock)),
                 new ForgetBuildsCommandHandler(buildFailures, clock),
+                new OpenDiagnosisCommandHandler(diagnoses, deliveryTargets, clock),
+                new PrepareDiagnosisCommandHandler(
+                        diagnoses, changeSets, deliveryTargets, workItemApi, runApi, sourceHost, workspace,
+                        new BuildJudge(sourceHost, buildFailures, clock),
+                        diagnosisPosting(
+                                diagnoses, deliveryTargets, workItemApi, stageResults, buildFailures, sourceHost)),
                 new StartPreviewCommandHandler(
                         previews, workItemApi, previewRules, previewAddresses, versionChoice, clock, previewLifetime,
                         maxPreviews),
@@ -826,6 +846,7 @@ class BusConfiguration {
             Approvers approvers,
             ChangeSetRepository changeSets,
             BuildFailureRepository buildFailures,
+            DiagnosisRepository diagnoses,
             ReviewRepository reviews,
             SourceHost sourceHost,
             DeliveryTargets deliveryTargets,
@@ -1003,12 +1024,26 @@ class BusConfiguration {
                 new FindReviewabilityQueryHandler(deliveryTargets, changeSets, reviews, sourceHost),
                 new FindReviewQueryHandler(reviews),
                 new FindPullRequestQueryHandler(changeSets, deliveryTargets, buildFailures),
-                new FindBuildFailuresQueryHandler(deliveryTargets, projectApi, buildFailures),
+                new FindBuildFailuresQueryHandler(deliveryTargets, projectApi, buildFailures, diagnoses),
+                new FindDiagnosabilityQueryHandler(deliveryTargets, changeSets, diagnoses, sourceHost),
+                new FindDiagnosisBuildQueryHandler(diagnoses, buildFailures, stageResults),
+                new FindRepeatingDiagnosesQueryHandler(diagnoses),
                 new FindPullRequestEndsQueryHandler(changeSets),
                 new FindAuthorsQueryHandler(changeSets),
                 new FindBranchHeadQueryHandler(changeSets),
                 new FindBranchChangeQueryHandler(changeSets, deliveryTargets, sourceHost, workspace),
                 new FindFollowedQueryHandler(changeSets),
                 new FindPreviewQueryHandler(previews, previewAddresses, previewRules, workItemApi, gateRecords)));
+    }
+
+    private static DiagnosisPosting diagnosisPosting(
+            DiagnosisRepository diagnoses,
+            DeliveryTargets targets,
+            WorkItemApi workItems,
+            StageResults stageResults,
+            BuildFailureRepository failures,
+            SourceHost host) {
+        return new DiagnosisPosting(
+                diagnoses, targets, workItems, stageResults, failures, host, _ -> Optional.empty());
     }
 }
