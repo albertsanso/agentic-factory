@@ -134,6 +134,13 @@ class DeliveryConfiguration {
         return cleaned;
     }
 
+    /** The names of the repositories whose base branch is watched, in order. */
+    static List<String> watched(Environment environment, DeliveryTargets targets) {
+        return withGithub(environment).stream()
+                .filter(name -> targets.find(name).orElseThrow().watchBuilds())
+                .toList();
+    }
+
     /** The names of the repositories whose work ends with a pull request. */
     private static List<String> withGithub(Environment environment) {
         return RepositoryFile.read(environment).entrySet().stream()

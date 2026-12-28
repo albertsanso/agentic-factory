@@ -24,7 +24,8 @@ public record CompiledWorkflow(
     /** What work that follows a workflow ends with. */
     public enum Result {
         CHANGE,
-        REVIEW
+        REVIEW,
+        DIAGNOSIS
     }
 
     public CompiledWorkflow {
@@ -44,13 +45,13 @@ public record CompiledWorkflow(
                 throw new IllegalArgumentException(
                         "Stage '%s': exit criteria need a rework stage".formatted(stages.get(i).id()));
             }
-            if (result == Result.REVIEW
+            if (result != Result.CHANGE
                     && (stages.get(i).rework() != null || stages.get(i).gate() != null)) {
                 throw new IllegalArgumentException("Stage '%s': a review has no rework, exit criteria or gate"
                         .formatted(stages.get(i).id()));
             }
         }
-        if (feedbackTo != null && result == Result.REVIEW) {
+        if (feedbackTo != null && result != Result.CHANGE) {
             throw new IllegalArgumentException("A review gets no feedback to return");
         }
         if (feedbackTo != null && !ids.contains(feedbackTo)) {

@@ -7,7 +7,8 @@ package dev.asf.projectworkflow.core.domain.model;
 public enum WorkKind {
     INTENT("intents", "asf.workflow (ASF_WORKFLOW)", WorkflowResult.CHANGE),
     REVIEW("reviews", "asf.review-workflow (ASF_REVIEW_WORKFLOW)", WorkflowResult.REVIEW),
-    TESTS("requests for tests", "asf.tests-workflow (ASF_TESTS_WORKFLOW)", WorkflowResult.CHANGE);
+    TESTS("requests for tests", "asf.tests-workflow (ASF_TESTS_WORKFLOW)", WorkflowResult.CHANGE),
+    DIAGNOSIS("diagnoses", "asf.diagnosis-workflow (ASF_DIAGNOSIS_WORKFLOW)", WorkflowResult.DIAGNOSIS);
 
     private final String text;
     private final String setting;

@@ -81,7 +81,9 @@ import dev.asf.agentexecution.api.RunHistory;
 import dev.asf.agentexecution.api.StageResults;
 import dev.asf.agentexecution.core.RunArtifacts;
 import dev.asf.agentexecution.core.SandboxCleaner;
+import dev.asf.agentexecution.core.Diagnoses;
 import dev.asf.agentexecution.core.Specifications;
+import dev.asf.agentexecution.core.application.finddiagnosis.FindDiagnosisQueryHandler;
 import dev.asf.agentexecution.core.StageReports;
 import dev.asf.agentexecution.core.TaskChanges;
 import dev.asf.agentexecution.core.application.findplan.FindPlanQueryHandler;
@@ -899,6 +901,7 @@ class BusConfiguration {
                 new FindChangesQueryHandler(stageReports),
                 new FindStageResultsQueryHandler(runs, stageReports),
                 new FindSpecificationsQueryHandler(new Specifications(artifactStore, agentVersions)),
+                new FindDiagnosisQueryHandler(new Diagnoses(artifactStore)),
                 new FindImportedChangesQueryHandler(stageReports),
                 new FindAgentReportsQueryHandler(stageReports, workItemApi),
                 new FindPreviousChangesQueryHandler(stageReports),

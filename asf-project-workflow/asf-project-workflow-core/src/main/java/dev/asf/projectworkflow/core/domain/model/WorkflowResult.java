@@ -4,10 +4,14 @@ import java.util.Arrays;
 import java.util.Locale;
 import java.util.Optional;
 
-/** What work that follows a definition ends with: a change of the factory, or the review of a pull request. */
+/**
+ * What work that follows a definition ends with: a change of the factory, the review of a pull request or the
+ * diagnosis of a failed build.
+ */
 public enum WorkflowResult {
     CHANGE,
-    REVIEW;
+    REVIEW,
+    DIAGNOSIS;
 
     /** The word that names it in a definition file. */
     public String text() {

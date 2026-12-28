@@ -23,14 +23,14 @@ Read the `java-ddd-toolkit` skill and the `AGENTS.md` of each module before chan
 
 ## 4. Workflows that result in a diagnosis
 
-- [ ] 4.1 Add the result `diagnosis` to `WorkflowDefinition`, `CompiledWorkflow`, `WorkflowFiles` and `WorkflowFileText`, with the checks of decision 7, and keep it out of what projects choose and drafts build on. Verify in `WorkflowFilesTest`, `WorkflowCatalogueTest` and `WorkflowPublicationTest` that each invalid form names the file and the stage, and that no published version is seen as changed
-- [ ] 4.2 Add `WorkKind.DIAGNOSIS` and `ASF_DIAGNOSIS_WORKFLOW`. Verify in startup tests: a workflow with another result stops the start; without a file the control plane starts and logs it, unless a repository is watched
-- [ ] 4.3 Let `WorkflowInterpreter` post after the last stage of a diagnosis. Verify in `WorkflowInterpreterTest` that it posts after success, blocks after a failure, and that changes and reviews decide as before
+- [x] 4.1 Add the result `diagnosis` to `WorkflowDefinition`, `CompiledWorkflow`, `WorkflowFiles` and `WorkflowFileText`, with the checks of decision 7, and keep it out of what projects choose and drafts build on. Verify in `WorkflowFilesTest`, `WorkflowCatalogueTest` and `WorkflowPublicationTest` that each invalid form names the file and the stage, and that no published version is seen as changed
+- [x] 4.2 Add `WorkKind.DIAGNOSIS` and `ASF_DIAGNOSIS_WORKFLOW`. Verify in startup tests: a workflow with another result stops the start; without a file the control plane starts and logs it, unless a repository is watched
+- [x] 4.3 Let `WorkflowInterpreter` post after the last stage of a diagnosis. Verify in `WorkflowInterpreterTest` that it posts after success, blocks after a failure, and that changes and reviews decide as before
 
 ## 5. The agent and what it writes
 
-- [ ] 5.1 Ship `config/artifact-types/diagnosis/1.0.0.json` and take it in `FinishRunCommandHandler`, with `StageResults.diagnosis`. Verify in `ArtifactTypeFilesTest`, the tests of the LLM gateway for the output format, `AgentTest` and the tests of `FinishRunCommandHandler`: a diagnosis is stored, `defects` with one fails the run, and no later run or list of reports shows it
-- [ ] 5.2 Write `config/agents/build-analyst/1.0.0` as in decision 8, with the rules on tool output and repository context of the other agents. Verify in `AgentFilesTest` and `AgentPublicationTest` that it is published with `changes: discard` and that the other agents are unchanged
+- [x] 5.1 Ship `config/artifact-types/diagnosis/1.0.0.json` and take it in `FinishRunCommandHandler`, with `StageResults.diagnosis`. Verify in `ArtifactTypeFilesTest`, the tests of the LLM gateway for the output format, `AgentTest` and the tests of `FinishRunCommandHandler`: a diagnosis is stored, `defects` with one fails the run, and no later run or list of reports shows it
+- [x] 5.2 Write `config/agents/build-analyst/1.0.0` as in decision 8, with the rules on tool output and repository context of the other agents. Verify in `AgentFilesTest` and `AgentPublicationTest` that it is published with `changes: discard` and that the other agents are unchanged
 - [ ] 5.3 Give its runs the failed build in `ComposeInstructionsQueryHandler`. Verify in its test each part of decision 6, with a log, a commit subject and a description that hold fences and address the agent, and the limits of each
 
 ## 6. From a failed build to a comment
