@@ -41,12 +41,12 @@ Read the `java-ddd-toolkit` skill and the `AGENTS.md` of each module before chan
 - [x] 6.4 Start the stage on `DiagnosisPrepared` and complete the work item on `DiagnosisPosted`, with and without a run, and raise `dbos.application.version`. Verify in `DeliveryWorkflowTest` and `WorkflowSerializationTest` that repeats decide the same
 - [x] 6.5 Write `DiagnosisText` and `commentOnCommit`, and post on `DeliveryRequested`. Verify with unit tests that mentions, references and closing keywords do nothing and unknown commits are dropped, and in handler tests each scenario of "A diagnosis is one comment", newer commits and a closed pull request
 - [x] 6.6 Add `GET /work-items/{id}/diagnosis` with its rule. Verify in `FirstSliceTest` a posted, a flaky and a failed one, and 404 for other work items
-- [ ] 6.7 Record the events in `AuditEvents`. Verify in `AuditEventsTest` and `AuditJournalTest` the scenarios of the `audit-trail` delta, that no text of a diagnosis or log is in the journal, and that provenance names no missing delivery
+- [x] 6.7 Record the events in `AuditEvents`. Verify in `AuditEventsTest` and `AuditJournalTest` the scenarios of the `audit-trail` delta, that no text of a diagnosis or log is in the journal, and that provenance names no missing delivery
 
 ## 7. Requests turned on
 
 - [x] 7.1 Ship `config/workflows/diagnosis-1.0.0.yaml`, teach `FakeClaude` the role and `FakeGitHub` commit comments. Verify in a new `BuildTriageIT` with real sandboxes: a requested diagnosis is one comment review, a flaky build gets its comment without a run, an agent that edits files changes nothing, and a fork is refused
-- [ ] 7.2 Show a diagnosis on the page of its work item in the portal, with the words of the agent marked. Verify in `work-items.test.tsx`, with examples that `FirstSliceTest` compares, and in `PortalIT`
+- [x] 7.2 Show a diagnosis on the page of its work item in the portal, with the words of the agent marked. Verify in `work-items.test.tsx`, with examples that `FirstSliceTest` compares, and in `PortalIT`
 - [x] 7.3 Describe requests in the README: asking, what is refused, what is posted, cost, `ASF_DIAGNOSIS_WORKFLOW`, the upgrade and going back. Verify that `ReadmeChecksTest` passes
 
 ## 8. The watched branch
@@ -61,7 +61,7 @@ Read the `java-ddd-toolkit` skill and the `AGENTS.md` of each module before chan
 ## 9. Final check
 
 - [ ] 9.1 Try the way back of the design once by hand on a Compose installation: a finished diagnosis, then the release from before this change (`UpgradeIT` tags one build twice, so it cannot show this). Verify that the old release starts and works on an intent, and that the README names what it cannot answer
-- [ ] 9.2 Run `scripts/verify.sh all RecoveryIT UpgradeIT` and `openspec validate --all --strict`, and verify that both pass
+- [x] 9.2 Run `scripts/verify.sh all RecoveryIT UpgradeIT` and `openspec validate --all --strict`, and verify that both pass
 - [ ] 9.3 **(owner)** Watch the main branch of a real repository with real Claude, which is billed, and break it once. Verify that the diagnosis names the cause, and note the cost in the README
 
 ## Workflow follow-up

@@ -3,6 +3,12 @@ package dev.asf.controlplane;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import dev.asf.changedelivery.core.domain.model.BuildDiagnosis;
+import dev.asf.changedelivery.core.domain.model.BuildFailure;
+import dev.asf.changedelivery.core.domain.model.DiagnosedBuild;
+import dev.asf.changedelivery.core.domain.model.FailedCheck;
+import dev.asf.changedelivery.core.domain.port.BuildFailureRepository;
+import dev.asf.changedelivery.core.domain.port.DiagnosisRepository;
 import dev.asf.governance.core.domain.model.ActorSource;
 import dev.asf.governance.core.domain.model.AuditEntry;
 import dev.asf.governance.core.domain.model.Policy;
@@ -174,6 +180,50 @@ class AuditJournalTest {
                             "\"riskClass.from\":\"low\",\"riskClass.to\":\"high\"",
                             "\"approvers.from\":\"code-owner: ann\",\"approvers.to\":\"code-owner: bob\"")
                     .doesNotContain("repositories");
+        }
+    }
+
+    @Test
+    void aBuildAndItsDiagnosisLeaveTheCommitAndNothingOfAnyOutput() {
+        try (var context = new SpringApplicationBuilder(ControlPlaneApplication.class)
+                .run(Identities.in(identities).and(
+                        "--server.port=0",
+                        "--spring.datasource.url=" + POSTGRES.getJdbcUrl(),
+                        "--spring.datasource.username=" + POSTGRES.getUsername(),
+                        "--spring.datasource.password=" + POSTGRES.getPassword(),
+                        "--asf.workflows-dir=../config/workflows",
+                        "--asf.agents-dir=../config/agents",
+                        "--asf.artifact-types-dir=../config/artifact-types",
+                        "--asf.policies-dir=../config/policies",
+                        "--asf.quality-file=../config/quality.yaml"))) {
+            var commit = "c" + UUID.randomUUID();
+            var failures = context.getBean(BuildFailureRepository.class);
+            failures.insert(BuildFailure.repeating(
+                    "acme/demo", commit, List.of(new FailedCheck("test", "https://ci/SECRET")), Instant.now()));
+            failures.update("acme/demo", commit, failure -> failure.broke(true, Instant.now()));
+            var diagnoses = context.getBean(DiagnosisRepository.class);
+            var id = new WorkItemId(UUID.randomUUID());
+            diagnoses.insertUnlessInProgress(BuildDiagnosis.ofBranch(
+                    id, "demo", "acme/demo", "main", commit, null, Instant.now()));
+            diagnoses.update(id, diagnosis -> diagnosis.prepared(new DiagnosedBuild(
+                    true, List.of(new DiagnosedBuild.Check("test", null, "SECRET summary", "SECRET log")), List.of(),
+                    List.of(), null, null, null)), () -> {});
+            diagnoses.update(id, diagnosis -> diagnosis.posted(null, "https://x/comment"), () -> {});
+
+            var jdbc = context.getBean(JdbcClient.class);
+            // The journal is written from the events, which are delivered after the transaction.
+            var deadline = Instant.now().plusSeconds(30);
+            var types = List.<String>of();
+            while (types.size() < 4 && Instant.now().isBefore(deadline)) {
+                types = jdbc.sql("select type from governance.audit_entry where detail like ? or work_item_id = ?")
+                        .params("%" + commit + "%", id.value())
+                        .query(String.class)
+                        .list();
+            }
+            assertThat(types)
+                    .containsExactlyInAnyOrder("BuildRepeated", "BuildJudged", "DiagnosisPrepared", "DiagnosisPosted");
+            assertThat(jdbc.sql("select detail from governance.audit_entry").query(String.class).list())
+                    .noneMatch(detail -> detail.contains("SECRET"));
         }
     }
 
