@@ -19,7 +19,7 @@ Read the `java-ddd-toolkit` skill and the `AGENTS.md` of each module before chan
 - [x] 3.2 Show repeated and flaky checks in `GET /work-items/{id}/pull-request`, and add `GET /build-failures` with its rule in `SecurityConfiguration`. Verify in `FirstSliceTest` the answers, the access of each role and of a requester outside the project, and in `SeparationTest` that both operations are covered
 - [x] 3.3 Teach `FakeGitHub` workflow runs with attempts and reruns, and verify in `PullRequestIT` that a flaky check of a delivered pull request starts no run and counts no round, and that one that fails twice returns to the Coder
 - [x] 3.4 Describe `builds.rerun`, the permission, the risk for jobs that deploy, and `GET /build-failures` in the README. Verify that `ReadmeChecksTest` passes
-- [ ] 3.5 **(owner)** On a test repository with the permission accepted, let a flaky and a broken job run on a pull request of the factory. Verify that the rerun starts with the narrow credential and that both are judged right; write what differs into design.md
+- [x] 3.5 **(owner)** On a test repository with the permission accepted, let a flaky and a broken job run on a pull request of the factory. Verify that the rerun starts with the narrow credential and that both are judged right; write what differs into design.md (Done on albertsanso/demo-app-1-repository#12, into the branch `triage-main`. A job that fails on its first attempt only was rerun, judged flaky and returned nothing. With a second job that always fails, both were rerun, the build was judged broken and only that job went back to the Coder, as repeated. The rerun works only with the separate token, as the other one may only read Actions.)
 
 ## 4. Workflows that result in a diagnosis
 
