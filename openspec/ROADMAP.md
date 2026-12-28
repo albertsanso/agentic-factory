@@ -15,7 +15,6 @@ Phases are those of the [technical overview](../docs/requirements/initial/techni
 
 | Change | Unblocks | Waits for |
 | --- | --- | --- |
-| [add-chat-notifications](changes/add-chat-notifications/proposal.md) | 1 | nothing |
 | [detect-duplicate-intents](changes/detect-duplicate-intents/proposal.md) | 0 | nothing |
 | [run-maintenance-campaigns](changes/run-maintenance-campaigns/proposal.md) | 0 | nothing |
 | [sign-off-releases](changes/sign-off-releases/proposal.md) | 0 | nothing |
@@ -27,4 +26,4 @@ Phases are those of the [technical overview](../docs/requirements/initial/techni
 | --- | --- | --- |
 | [merge-low-risk-changes](changes/merge-low-risk-changes/proposal.md) | 0 | nothing |
 | [modernise-legacy-code](changes/modernise-legacy-code/proposal.md) | 0 | nothing |
-| [respond-to-incidents](changes/respond-to-incidents/proposal.md) | 0 | `add-chat-notifications` |
+| [respond-to-incidents](changes/respond-to-incidents/proposal.md) | 0 | nothing |
