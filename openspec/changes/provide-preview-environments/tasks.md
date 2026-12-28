@@ -68,7 +68,7 @@ Group 3 needs pull request 147 in `main`, for the `localhost` of a sandbox.
 
 ## 10. Deployment
 
-- [ ] 10.1 Publish the port in `compose.yaml` on `127.0.0.1`, pass the new settings, and describe in the README a domain of its own with wildcard name and certificate, memory for previews, and the limits for applications (CDN, WebSockets, no services); verify that `UpgradeIT` passes from the last release without a change to `deploy/.env`
+- [x] 10.1 Publish the port in `compose.yaml` on `127.0.0.1`, pass the new settings, and describe in the README a domain of its own with wildcard name and certificate, memory for previews, and the limits for applications (CDN, WebSockets, no services); verify that `UpgradeIT` passes from the last release without a change to `deploy/.env`
 - [x] 10.2 Update `deploy/AGENTS.md`; verify that it names the second port as the only other one that is published
 
 ## 11. Whole change
@@ -77,7 +77,7 @@ Group 3 needs pull request 147 in `main`, for the `localhost` of a sandbox.
 - [x] 11.2 Add one preview and one end-to-end check to `ClusterIT`; verify that `scripts/verify.sh cluster` passes
 - [x] 11.3 Extend `ContainmentIT` with an application that tries to reach the factory, the host, another sandbox and a private address; verify that it reaches none
 - [x] 11.4 Update "First slice", the modules and the mapping in `docs/requirements/project-structure-and-modules.md`; verify that previews are no longer listed as missing (`grep -rn -i "preview" docs asf-execution`)
-- [ ] 11.5 Run `scripts/verify.sh all isolation cluster UpgradeIT`; verify all pass
+- [x] 11.5 Run `scripts/verify.sh all isolation cluster UpgradeIT`; verify all pass
 
 ## Workflow follow-up
 
