@@ -623,7 +623,10 @@ class UpgradeIT {
         sql("delete from governance.flyway_schema_history where version = '8'");
         sql("alter table change_delivery.change_set drop column people_committed, drop column seen_head, "
                 + "drop column delivered_head");
-        sql("delete from change_delivery.flyway_schema_history where version in ('5', '6')");
+        // What builds added came after these.
+        sql("drop table change_delivery.build_failure_check, change_delivery.build_failure, "
+                + "change_delivery.build_diagnosis, change_delivery.watched_branch");
+        sql("delete from change_delivery.flyway_schema_history where version in ('5', '6', '7', '8', '9')");
         sql("insert into change_delivery.change_set (work_item_id, run_id, repository, branch, number, url, status, created_at) "
                 + "values ('" + merged + "', gen_random_uuid(), 'demo', 'asf/x', 1, 'https://github.test/pull/1', 'MERGED', now())");
         compose("start", "control-plane");
