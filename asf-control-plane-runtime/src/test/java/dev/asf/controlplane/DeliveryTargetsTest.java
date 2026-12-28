@@ -154,4 +154,24 @@ class DeliveryTargetsTest {
                         "asf.sandbox.repositories.web.builds.watch", "true")))
                 .hasMessageContaining("'api' and 'web'");
     }
+
+    @Test
+    void noUserMayBeNamedAsTheFactoryWhileABranchIsWatched(@org.junit.jupiter.api.io.TempDir java.nio.file.Path directory)
+            throws Exception {
+        var identities = Identities.in(directory);
+        identities.addUser("factory", "requester");
+        var users = ApiUsers.read(identities.users());
+        var environment = new StandardEnvironment();
+        environment.getPropertySources().addFirst(new MapPropertySource(
+                "test", Map.of("asf.sandbox.repositories.api.github", "acme/api")));
+        var configuration = new DeliveryConfiguration();
+        java.util.function.Function<Boolean, org.springframework.beans.factory.SmartInitializingSingleton> start =
+                watched -> configuration.factoryIsNoUser(
+                        users, environment,
+                        _ -> java.util.Optional.of(new DeliveryTarget("acme/api", null, List.of(), watched, false)));
+
+        start.apply(false).afterSingletonsInstantiated();
+        assertThatThrownBy(() -> start.apply(true).afterSingletonsInstantiated())
+                .hasMessageContaining("user 'factory'");
+    }
 }

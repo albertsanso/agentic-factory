@@ -1,6 +1,9 @@
 package dev.asf.controlplane;
 
 import java.util.ArrayList;
+import dev.asf.changedelivery.core.domain.port.DiagnosisRepository;
+import dev.asf.changedelivery.core.domain.model.DiagnosedBuild;
+import dev.asf.changedelivery.core.domain.model.BuildDiagnosis;
 import dev.asf.changedelivery.core.domain.port.BuildFailureRepository;
 import dev.asf.changedelivery.core.domain.model.FailedCheck;
 import dev.asf.changedelivery.core.domain.model.BuildFailure;
@@ -785,6 +788,9 @@ class FirstSliceTest {
     private BuildFailureRepository buildFailures;
 
     @Autowired
+    private DiagnosisRepository buildDiagnoses;
+
+    @Autowired
     PreviewRepository previews;
 
     @Autowired
@@ -1303,6 +1309,54 @@ class FirstSliceTest {
         assertThat(green.status()).isEqualTo(409);
         assertThat(green.body()).contains("No check");
         assertThat(reply(http.get().uri("/work-items/{id}/diagnosis", UUID.randomUUID())).status()).isEqualTo(404);
+        PLATFORM.ofPeople.put(908, new SourceHost.PullRequestState(
+                true, false, null, "1".repeat(40), "main", "clean", null, "acme/pr", "alice", "t", "b",
+                "https://x/908"));
+        PLATFORM.scene(908).unavailable = new IllegalStateException("timeout");
+        assertThat(diagnose("pr", 908).status()).isEqualTo(503);
+        PLATFORM.scene(908).unavailable = null;
+        PLATFORM.scene(908).checks.put(
+                "1".repeat(40), List.of(new SourceHost.Check("build", true, true, null, "boom")));
+        var accepted = diagnose("pr", 908);
+        assertThat(accepted.status()).isEqualTo(202);
+        assertThat(accepted.body()).contains("\"kind\":\"DIAGNOSIS\"");
+        http.post()
+                .uri("/work-items/{id}/cancel", json.readTree(accepted.body()).path("id").asString())
+                .retrieve()
+                .toBodilessEntity();
+    }
+
+    @Test
+    void aPostedAFlakyAndAFailedDiagnosisAreShown() {
+        var posted = storedDiagnosis(31);
+        buildDiagnoses.update(posted, d -> d.prepared(new DiagnosedBuild(
+                true, List.of(new DiagnosedBuild.Check("test", "https://ci/1", null, "log")), List.of(), List.of(),
+                "t", "b", "alice")), () -> {});
+        buildDiagnoses.update(posted, d -> d.posted(null, "https://x/comment"), () -> {});
+        var flaky = storedDiagnosis(32);
+        buildDiagnoses.update(flaky, d -> d.flakyPosted("https://x/flaky", null), () -> {});
+        var failed = storedDiagnosis(33);
+        buildDiagnoses.update(failed, d -> d.preparationFailed("no access"), () -> {});
+
+        assertThat(shownDiagnosis(posted))
+                .contains("\"state\":\"POSTED\"", "\"repeated\":true", "\"name\":\"test\"", "https://x/comment");
+        assertThat(shownDiagnosis(flaky))
+                .contains("\"state\":\"POSTED\"", "https://x/flaky", "\"diagnosis\":null");
+        assertThat(shownDiagnosis(failed)).contains("\"state\":\"FAILED\"", "no access", "\"comment\":null");
+    }
+
+    private WorkItemId storedDiagnosis(int number) {
+        var id = new WorkItemId(UUID.randomUUID());
+        assertThat(buildDiagnoses.insertUnlessInProgress(BuildDiagnosis.ofPullRequest(
+                        id, "pr", "acme/pr", number, "https://x/" + number, "c" + number, Instant.now())))
+                .isEmpty();
+        return id;
+    }
+
+    private String shownDiagnosis(WorkItemId id) {
+        var shown = reply(http.get().uri("/work-items/{id}/diagnosis", id.value()));
+        assertThat(shown.status()).isEqualTo(200);
+        return shown.body();
     }
 
     private Reply diagnose(String repository, int number) {

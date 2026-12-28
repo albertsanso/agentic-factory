@@ -71,6 +71,9 @@ class BuildTriageIT {
         assertThat(shown.path("diagnosis").path("cause").asString()).isEqualTo("code");
         assertThat(http.get().uri("/work-items/{id}", item).retrieve().body(JsonNode.class).path("kind").asString())
                 .isEqualTo("DIAGNOSIS");
+        // Nothing was to be delivered, so nothing of a delivery is missing.
+        var provenance = http.get().uri("/work-items/{id}/provenance", item).retrieve().body(JsonNode.class);
+        assertThat(provenance.path("missing").toString()).doesNotContain("DELIVERY", "PULL_REQUEST", "JOURNAL");
     }
 
     @Test

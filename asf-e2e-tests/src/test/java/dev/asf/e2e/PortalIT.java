@@ -174,6 +174,31 @@ class PortalIT {
     }
 
     @Test
+    void aDiagnosisShowsTheFailedCheckAndTheWordsOfTheAgent() throws Exception {
+        factory.github().createBranch("acme/pr", "portal-broken");
+        var head = factory.github()
+                .commit("acme/pr", "portal-broken", "Broken.java", "class Broken {}\n", "someone");
+        var number = factory.github()
+                .openByPerson("acme/pr", "portal-broken", "Break it", "Please look", "someone", "acme/pr");
+        factory.github().checkRun("acme/pr", head, "build", "failure", "1 failed", "expected hello\n");
+        var item = factory.api().post().uri("/build-diagnoses")
+                .body(Map.of("repository", "pr", "pullRequest", number))
+                .retrieve().body(JsonNode.class).path("id").asString();
+
+        try (var context = context(360)) {
+            var page = signedIn(context, factory.requesterToken(), "/portal/work-items/" + item);
+            var diagnosis = page.getByRole(
+                    AriaRole.REGION, new Page.GetByRoleOptions().setName("Diagnosis").setExact(true));
+            assertThat(diagnosis).containsText("In the words of the agent", containsSlow());
+            assertThat(diagnosis).containsText(head);
+            assertThat(diagnosis).containsText("A defect in the code");
+            assertThat(page.getByText("Diagnosis of a failed build")).isVisible();
+            accessible(page);
+            fits(page);
+        }
+    }
+
+    @Test
     void aRequesterSubmitsWorkAnswersItsQuestionAndSeesItGoOnWithoutAReload() {
         claude.blockedText = "Portal question";
         String item;

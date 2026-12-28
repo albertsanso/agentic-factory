@@ -98,4 +98,14 @@ class NoticeTextTest {
             assertFalse(content.toString().contains("planner wrote"));
         }
     }
+
+    @Test
+    void aBrokenBranchNamesTheRepositoryTheCommitAndWhereToReadIt() {
+        var content = world.text.brokenBranch(world.work(), "0123456789abcdef", "https://example.test/c/1");
+
+        assertEquals("A base branch is broken", content.headline());
+        assertEquals(java.util.List.of("Repository: shop", "Commit: 0123456789ab"), content.facts());
+        assertEquals("https://example.test/c/1", content.links().getFirst().url());
+        assertFalse(content.toString().contains("details that stay here"));
+    }
 }

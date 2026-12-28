@@ -259,6 +259,7 @@ class DiagnosisFlowTest {
         assertFalse(body.contains("made-up"), body);
         assertFalse(body.contains("<!-- hidden"), body);
         assertFalse(body.contains(" @maintainer"), body);
+        assertFalse(body.contains("closes #1 "), body);
     }
 
     @Test
@@ -325,5 +326,42 @@ class DiagnosisFlowTest {
                 new FindDiagnosabilityQueryHandler(targets, changeSets, diagnoses, host)
                         .handle(new FindDiagnosabilityQuery(repository, 7));
         return response.getResponse();
+    }
+
+    @Test
+    void theCommentOnAPullRequestSaysThatNewerCommitsExistAndNoneIsPostedWhenItIsClosed() {
+        host.state = state(true, "acme/demo");
+        build("failure", 2);
+        open(7);
+        prepare();
+        host.state = new PullRequestState(
+                true, false, null, "c2", "main", "clean", null, "acme/demo", "a", "t", "b", "u");
+        post();
+
+        assertEquals(1, host.posted.size());
+        assertTrue(host.posted.getFirst().body().contains("Newer commits"));
+        assertTrue(host.posted.getFirst().comments().isEmpty());
+
+        diagnoses.rows.clear();
+        host.state = state(true, "acme/demo");
+        open(7);
+        prepare();
+        host.state = state(false, "acme/demo");
+        post();
+
+        assertEquals(1, host.posted.size());
+        assertEquals(List.of("pull request closed"), closed);
+        assertEquals(DiagnosisState.WITHDRAWN, state());
+    }
+
+    @Test
+    void theCommentOnABranchSaysThatALaterCommitHasPassed() {
+        brokenBranch();
+        new DiagnosisPosting(
+                        diagnoses, targets, workItems, results, failures, host,
+                        _ -> Optional.of("A later commit of the branch has passed since."))
+                .post(RUN, workItems.find(ID).orElseThrow(), diagnoses.find(ID).orElseThrow());
+
+        assertTrue(host.commitComments.get("c1").getFirst().body().contains("A later commit of the branch"));
     }
 }

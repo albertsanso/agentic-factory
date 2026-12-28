@@ -31,16 +31,16 @@ Read the `java-ddd-toolkit` skill and the `AGENTS.md` of each module before chan
 
 - [x] 5.1 Ship `config/artifact-types/diagnosis/1.0.0.json` and take it in `FinishRunCommandHandler`, with `StageResults.diagnosis`. Verify in `ArtifactTypeFilesTest`, the tests of the LLM gateway for the output format, `AgentTest` and the tests of `FinishRunCommandHandler`: a diagnosis is stored, `defects` with one fails the run, and no later run or list of reports shows it
 - [x] 5.2 Write `config/agents/build-analyst/1.0.0` as in decision 8, with the rules on tool output and repository context of the other agents. Verify in `AgentFilesTest` and `AgentPublicationTest` that it is published with `changes: discard` and that the other agents are unchanged
-- [ ] 5.3 Give its runs the failed build in `ComposeInstructionsQueryHandler`. Verify in its test each part of decision 6, with a log, a commit subject and a description that hold fences and address the agent, and the limits of each
+- [x] 5.3 Give its runs the failed build in `ComposeInstructionsQueryHandler`. Verify in its test each part of decision 6, with a log, a commit subject and a description that hold fences and address the agent, and the limits of each
 
 ## 6. From a failed build to a comment
 
-- [ ] 6.1 Write `BuildDiagnosis` with its states, events and repository, and a unique partial index for unfinished ones. Verify with unit tests that repeating a transition records nothing, and in a persistence test that two requests at once store one
-- [ ] 6.2 Add to `ChangeDeliveryApi` whether a build can be diagnosed, and to `asf-work-management` the use case, `WorkItemKind.DIAGNOSIS`, its columns, the retry before the stage and `POST /build-diagnoses` with its rule. Verify in handler tests each scenario of "Unsuitable requests for a diagnosis are refused", and in `FirstSliceTest` the answers 202, 400, 409 and 503 and each role
-- [ ] 6.3 Prepare the diagnosis outside any workflow, and again at each poll while the build is repeated. Verify in handler tests: a flaky build is posted and done without a run, a broken one is imported once, a closed pull request cancels, a cancel in between starts nothing, and a transient failure is retried; with `GitWorkspace` on local bare repositories, that main starts at the failed commit
-- [ ] 6.4 Start the stage on `DiagnosisPrepared` and complete the work item on `DiagnosisPosted`, with and without a run, and raise `dbos.application.version`. Verify in `DeliveryWorkflowTest` and `WorkflowSerializationTest` that repeats decide the same
-- [ ] 6.5 Write `DiagnosisText` and `commentOnCommit`, and post on `DeliveryRequested`. Verify with unit tests that mentions, references and closing keywords do nothing and unknown commits are dropped, and in handler tests each scenario of "A diagnosis is one comment", newer commits and a closed pull request
-- [ ] 6.6 Add `GET /work-items/{id}/diagnosis` with its rule. Verify in `FirstSliceTest` a posted, a flaky and a failed one, and 404 for other work items
+- [x] 6.1 Write `BuildDiagnosis` with its states, events and repository, and a unique partial index for unfinished ones. Verify with unit tests that repeating a transition records nothing, and in a persistence test that two requests at once store one
+- [x] 6.2 Add to `ChangeDeliveryApi` whether a build can be diagnosed, and to `asf-work-management` the use case, `WorkItemKind.DIAGNOSIS`, its columns, the retry before the stage and `POST /build-diagnoses` with its rule. Verify in handler tests each scenario of "Unsuitable requests for a diagnosis are refused", and in `FirstSliceTest` the answers 202, 400, 409 and 503 and each role
+- [x] 6.3 Prepare the diagnosis outside any workflow, and again at each poll while the build is repeated. Verify in handler tests: a flaky build is posted and done without a run, a broken one is imported once, a closed pull request cancels, a cancel in between starts nothing, and a transient failure is retried; with `GitWorkspace` on local bare repositories, that main starts at the failed commit
+- [x] 6.4 Start the stage on `DiagnosisPrepared` and complete the work item on `DiagnosisPosted`, with and without a run, and raise `dbos.application.version`. Verify in `DeliveryWorkflowTest` and `WorkflowSerializationTest` that repeats decide the same
+- [x] 6.5 Write `DiagnosisText` and `commentOnCommit`, and post on `DeliveryRequested`. Verify with unit tests that mentions, references and closing keywords do nothing and unknown commits are dropped, and in handler tests each scenario of "A diagnosis is one comment", newer commits and a closed pull request
+- [x] 6.6 Add `GET /work-items/{id}/diagnosis` with its rule. Verify in `FirstSliceTest` a posted, a flaky and a failed one, and 404 for other work items
 - [ ] 6.7 Record the events in `AuditEvents`. Verify in `AuditEventsTest` and `AuditJournalTest` the scenarios of the `audit-trail` delta, that no text of a diagnosis or log is in the journal, and that provenance names no missing delivery
 
 ## 7. Requests turned on
@@ -52,11 +52,11 @@ Read the `java-ddd-toolkit` skill and the `AGENTS.md` of each module before chan
 ## 8. The watched branch
 
 - [x] 8.1 Write `WatchedBranch`, its table, `CheckBranchCommand` and `BuildWatchPoller`. Verify with unit tests on a fixed clock each scenario of "The base branch is watched on request of the configuration", a branch that is broken at the first look, a build that never ends, and that one failing repository does not hold up the others
-- [ ] 8.2 Create the work item from `BaseBranchBroken` with the requester `factory`, and refuse a user of that name while a branch is watched. Verify in handler and startup tests that a repeated event creates one work item, and that the name is free without a watched branch
+- [x] 8.2 Create the work item from `BaseBranchBroken` with the requester `factory`, and refuse a user of that name while a branch is watched. Verify in handler and startup tests that a repeated event creates one work item, and that the name is free without a watched branch
 - [x] 8.3 Add the notice `BROKEN_BRANCH` and send `BLOCKED` of such work to the operators. Verify in `NoticeKeeperTest` and `NoticeTextTest` each scenario of the `notifications` delta, and that nothing of the diagnosis is sent
 - [x] 8.4 Verify in `BuildTriageIT` that main breaks, gets one comment on the failed commit, stays broken without a second one, passes, and gets another when it breaks again; and with `FakeSlack` who is told
-- [ ] 8.5 Add to `RecoveryIT` a kill of the control plane between asking for a rerun and recording it, and between posting and its event. Verify one rerun and one comment
-- [ ] 8.6 Describe `builds.watch` in the README, and update "First slice" in `docs/requirements/project-structure-and-modules.md` and the root `AGENTS.md`. Verify that `ReadmeChecksTest` passes, and that every variable, key and endpoint named exists
+- [x] 8.5 Add to `RecoveryIT` a kill of the control plane between asking for a rerun and recording it, and between posting and its event. Verify one rerun and one comment
+- [x] 8.6 Describe `builds.watch` in the README, and update "First slice" in `docs/requirements/project-structure-and-modules.md` and the root `AGENTS.md`. Verify that `ReadmeChecksTest` passes, and that every variable, key and endpoint named exists
 
 ## 9. Final check
 

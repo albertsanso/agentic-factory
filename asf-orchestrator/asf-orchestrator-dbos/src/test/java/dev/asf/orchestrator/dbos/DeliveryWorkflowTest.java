@@ -171,6 +171,14 @@ class DeliveryWorkflowTest {
         verify(workItems).complete(ID, TESTED);
     }
 
+    @Test
+    void aPostedCommentOnAFlakyBuildCompletesTheWorkItemWithoutARun() {
+        delivery.reviewPosted(EVENT.toString(), ID.toString(), null);
+        delivery.reviewPosted(EVENT.toString(), ID.toString(), null);
+
+        verify(workItems, times(2)).complete(ID, null);
+    }
+
     private static final CompiledWorkflow PLANNED = new CompiledWorkflow(
             "planned",
             "1.0.0",
