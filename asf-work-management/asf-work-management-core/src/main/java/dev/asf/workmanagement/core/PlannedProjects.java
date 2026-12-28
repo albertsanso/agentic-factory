@@ -49,6 +49,11 @@ public class PlannedProjects {
         return project;
     }
 
+    /** Has the project take on the workflow version that waits for the end of an iteration, if it can now. */
+    public void settleWorkflow(String key) {
+        projects.settleWorkflow(key);
+    }
+
     /** As {@link #setUp}, and refuses one with continuous flow. */
     public ProjectView iterating(String key) {
         var project = setUp(key);

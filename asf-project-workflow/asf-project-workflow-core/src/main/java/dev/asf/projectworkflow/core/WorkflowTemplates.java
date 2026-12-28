@@ -23,7 +23,8 @@ public record WorkflowTemplates(PolicyDemands policy, List<Template> templates) 
             WorkflowDefinition definition,
             WorkflowDescription description,
             SortedMap<String, RiskTier> approvals,
-            List<String> unfit) {
+            List<String> unfit,
+            boolean fromPortal) {
 
         public Template {
             unfit = List.copyOf(unfit);

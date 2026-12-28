@@ -79,7 +79,8 @@
         "changeApprovers": [
           "product-owner"
         ]
-      }
+      },
+      "origin": "file"
     },
     {
       "workflow": "simple@1.0.0",
@@ -110,7 +111,8 @@
         "required": false,
         "scopeApprovers": [],
         "changeApprovers": []
-      }
+      },
+      "origin": "file"
     }
   ]
 }

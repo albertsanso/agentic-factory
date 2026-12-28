@@ -36,6 +36,7 @@ import org.junit.jupiter.api.TestMethodOrder;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * The deployment of {@code deploy/}, from its images, as an operator runs it: PostgreSQL and the five processes in
@@ -824,6 +825,53 @@ class UpgradeIT {
         awaitDone(after, Duration.ofMinutes(8));
         assertThat(connects(container("tool-gateway"), "1.1.1.1:443")).isFalse();
         toolServer.close();
+    }
+
+    /** The previous release knows nothing of portal versions: to it, one is a version whose file is gone. */
+    @Test
+    @Order(17)
+    void aProjectOnAVersionFromThePortalGoesOnAfterGoingBack() throws Exception {
+        var iterations = api.get().uri("/projects/shop/iterations").retrieve().body(JsonNode.class);
+        for (var iteration : iterations.path("iterations")) {
+            if (iteration.path("status").asString().equals("IN_REVIEW")) {
+                var path = "/projects/shop/iterations/" + iteration.path("number").asInt();
+                // What is not finished goes back to the backlog.
+                var open = api.get().uri(path).retrieve().body(JsonNode.class).path("report").path("open")
+                        .valueStream()
+                        .map(one -> Map.of("requirement", one.path("requirement").asInt(), "decision", "return"))
+                        .toList();
+                post(path + "/close", Map.of("decisions", open));
+            }
+        }
+        var base = api.get().uri("/workflow-versions/simple/2.0.0").retrieve().body(JsonNode.class);
+        // One round less, which takes nobody's control away.
+        for (var stage : base.path("stages")) {
+            if (stage.path("rework").isObject()) {
+                ((ObjectNode) stage.path("rework")).put("maxRounds", 2);
+            }
+        }
+        api.put().uri("/workflow-drafts/simple").body(Map.of(
+                        "base", "simple@2.0.0",
+                        "revision", 0,
+                        "projects", List.of("shop"),
+                        "stages", base.path("stages")))
+                .retrieve().toBodilessEntity();
+        var version = post("/workflow-drafts/simple/publish", Map.of("revision", 1, "reason", "Fewer rounds"))
+                .path("version").asString();
+        assertThat(version).isEqualTo("simple@2.0.1000");
+
+        compose("stop", "control-plane");
+        sql("alter table project_workflow.project drop column next_workflow_name, "
+                + "drop column next_workflow_version, drop column next_workflow_by");
+        sql("drop table project_workflow.workflow_draft, project_workflow.workflow_publication");
+        sql("delete from project_workflow.flyway_schema_history where version = '9'");
+        compose("start", "control-plane");
+        await().atMost(Duration.ofMinutes(3)).pollInterval(Duration.ofSeconds(2)).until(() -> ready("control-plane"));
+
+        var item = submit("On a version from the portal");
+        awaitDone(item, Duration.ofMinutes(8));
+        assertThat(api.get().uri("/work-items/{id}", item).retrieve().body(JsonNode.class).path("workflow").asString())
+                .isEqualTo(version);
     }
 
     private static JsonNode server(String name) {

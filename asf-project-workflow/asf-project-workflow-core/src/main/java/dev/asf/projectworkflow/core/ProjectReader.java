@@ -10,17 +10,17 @@ import java.util.TreeMap;
 public class ProjectReader {
 
     private final ProjectChecks checks;
-    private final WorkflowCatalogue catalogue;
+    private final ChoosableVersions versions;
     private final WorkflowDefinitionRepository published;
     private final ActivePolicy policy;
 
     public ProjectReader(
             ProjectChecks checks,
-            WorkflowCatalogue catalogue,
+            ChoosableVersions versions,
             WorkflowDefinitionRepository published,
             ActivePolicy policy) {
         this.checks = checks;
-        this.catalogue = catalogue;
+        this.versions = versions;
         this.published = published;
         this.policy = policy;
     }
@@ -41,8 +41,20 @@ public class ProjectReader {
                 settings,
                 project.revision(),
                 required,
-                workflow.flatMap(catalogue::newer).orElse(null),
+                workflow.flatMap(versions::newer).orElse(null),
                 findings.problems(),
-                findings.warnings());
+                findings.warnings(),
+                project.next() == null ? null : waiting(project));
+    }
+
+    /** With what keeps the project from taking on the version that waits, apart from an iteration. */
+    private ProjectDetails.Waiting waiting(Project project) {
+        var next = project.next();
+        var reasons = versions.find(next.ref())
+                .map(definition -> checks.checkFollowing(project, definition).problems().stream()
+                        .map(ProjectProblem::message)
+                        .toList())
+                .orElseGet(() -> versions.refusal(next.ref()).stream().toList());
+        return new ProjectDetails.Waiting(next.ref(), next.by(), reasons);
     }
 }

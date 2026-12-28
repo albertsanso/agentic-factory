@@ -50,6 +50,8 @@ import dev.asf.preview.api.PreviewVersionShown;
 import dev.asf.projectworkflow.api.ProjectChanged;
 import dev.asf.projectworkflow.api.ProjectSetUp;
 import dev.asf.projectworkflow.api.ProjectSettingChange;
+import dev.asf.projectworkflow.api.WorkflowVersionPublished;
+import dev.asf.projectworkflow.api.WorkflowVersionRetired;
 import dev.asf.quality.api.EvaluationEnded;
 import dev.asf.quality.api.EvaluationRequested;
 import dev.asf.quality.api.FindingAccepted;
@@ -226,6 +228,10 @@ final class AuditEvents {
                 e, null, null, e.actor(), ActorSource.API, settings(e.project(), e.changes())));
         map(ProjectChanged.class, e -> entry(
                 e, null, null, e.actor(), ActorSource.API, settings(e.project(), e.changes())));
+        // Workflow versions from the portal: names, tiers and numbers, and no title, use or reason.
+        map(WorkflowVersionPublished.class, e -> entry(e, null, null, e.actor(), ActorSource.API, published(e)));
+        map(WorkflowVersionRetired.class, e -> entry(
+                e, null, null, e.actor(), ActorSource.API, "version", e.version()));
         // Requirements: numbers, versions and names, and nothing of what people wrote in them.
         map(RequirementWritten.class, e -> entry(
                 e, null, null, e.actor(), ActorSource.API,
@@ -302,6 +308,21 @@ final class AuditEvents {
     private AuditEvents() {}
 
     /** Each changed setting with its old and new value, such as {@code riskClass.from} and {@code riskClass.to}. */
+    private static Object[] published(WorkflowVersionPublished event) {
+        var fields = new ArrayList<Object>(List.of(
+                "version", event.version(),
+                "base", event.base(),
+                "lessControl", event.lessControl(),
+                "projects", String.join(", ", event.projects())));
+        for (var change : event.changes()) {
+            fields.add(change.setting() + ".from");
+            fields.add(change.from());
+            fields.add(change.setting() + ".to");
+            fields.add(change.to());
+        }
+        return fields.toArray();
+    }
+
     private static Object[] settings(String project, List<ProjectSettingChange> changes) {
         var fields = new ArrayList<Object>(List.of("project", project));
         for (var change : changes) {

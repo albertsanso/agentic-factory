@@ -6,8 +6,27 @@ import dev.asf.projectworkflow.api.CompiledWorkflow;
 import dev.asf.projectworkflow.api.Workflows;
 import dev.asf.projectworkflow.core.ProjectChecks;
 import dev.asf.projectworkflow.core.ProjectReader;
-import dev.asf.projectworkflow.core.TemplateReader;
+import dev.asf.platform.messaging.Subscription;
 import dev.asf.projectworkflow.core.WorkflowCatalogue;
+import dev.asf.projectworkflow.core.WorkflowVersionReader;
+import dev.asf.projectworkflow.core.application.settleworkflow.SettleWorkflowCommand;
+import dev.asf.projectworkflow.core.domain.port.WorkflowText;
+import dev.asf.workmanagement.api.IterationClosed;
+import org.albertsanso.commons.command.CommandBus;
+import dev.asf.projectworkflow.core.AgentRoles;
+import dev.asf.projectworkflow.core.DraftChecks;
+import dev.asf.projectworkflow.core.RecentSample;
+import dev.asf.agentexecution.api.RunCosts;
+import dev.asf.governance.api.RecordedRisks;
+import dev.asf.governance.api.WorkHistory;
+import dev.asf.workmanagement.api.RecentWork;
+import java.time.Clock;
+import dev.asf.projectworkflow.core.WorkflowDefinitionCheck;
+import dev.asf.projectworkflow.core.domain.port.WorkflowPublicationRepository;
+import dev.asf.projectworkflow.core.domain.port.WorkflowWalks;
+import dev.asf.workmanagement.api.IterationApi;
+import dev.asf.projectworkflow.core.TemplateReader;
+import dev.asf.projectworkflow.core.ChoosableVersions;
 import dev.asf.projectworkflow.core.domain.model.Project;
 import dev.asf.projectworkflow.core.domain.port.People;
 import dev.asf.projectworkflow.core.domain.port.ProjectRepository;
@@ -29,28 +48,71 @@ class ProjectConfiguration {
     @Bean
     ProjectChecks projectChecks(
             ProjectRepository projects,
-            WorkflowCatalogue catalogue,
+            ChoosableVersions versions,
             WorkflowDefinitionRepository definitions,
             People people,
             @Lazy ActivePolicy policy,
             SandboxApi sandboxes,
             @Lazy CoverageSupport coverage,
             @Lazy EndToEndSupport endToEnd) {
-        return new ProjectChecks(projects, catalogue, definitions, people, policy, sandboxes, coverage, endToEnd);
+        return new ProjectChecks(projects, versions, definitions, people, policy, sandboxes, coverage, endToEnd);
+    }
+
+    @Bean
+    DraftChecks draftChecks(
+            WorkflowDefinitionRepository definitions,
+            WorkflowPublicationRepository publications,
+            WorkflowDefinitionCheck check,
+            AgentRoles roles,
+            WorkflowWalks walks,
+            @Lazy ActivePolicy policy,
+            ProjectRepository projects,
+            ProjectChecks checks,
+            @Lazy IterationApi iterations,
+            @Lazy RecentWork work,
+            @Lazy WorkHistory history,
+            @Lazy RecordedRisks risks,
+            @Lazy RunCosts costs,
+            Clock clock) {
+        return new DraftChecks(
+                definitions, publications, check, roles, walks, policy, projects, checks, iterations,
+                new RecentSample(work, history, risks, costs, clock));
+    }
+
+    @Bean
+    WorkflowVersionReader workflowVersionReader(
+            WorkflowCatalogue catalogue,
+            WorkflowDefinitionRepository definitions,
+            WorkflowPublicationRepository publications,
+            ChoosableVersions versions,
+            ProjectRepository projects,
+            WorkflowText text) {
+        return new WorkflowVersionReader(catalogue, definitions, publications, versions, projects, text);
+    }
+
+    /** A version that was published during the iteration applies from here on. */
+    @Bean
+    Subscription<IterationClosed> settleWorkflowOfAClosedIteration(CommandBus commands) {
+        return new Subscription<>(IterationClosed.class, (_, event) -> {
+            var response = commands.push(new SettleWorkflowCommand(event.project()));
+            if (!response.isSuccess()) {
+                throw new IllegalStateException(String.valueOf(response.getResponse()));
+            }
+        });
     }
 
     @Bean
     ProjectReader projectReader(
             ProjectChecks checks,
-            WorkflowCatalogue catalogue,
+            ChoosableVersions versions,
             WorkflowDefinitionRepository definitions,
             @Lazy ActivePolicy policy) {
-        return new ProjectReader(checks, catalogue, definitions, policy);
+        return new ProjectReader(checks, versions, definitions, policy);
     }
 
     @Bean
-    TemplateReader templateReader(WorkflowCatalogue catalogue, @Lazy ActivePolicy policy) {
-        return new TemplateReader(catalogue, policy);
+    TemplateReader templateReader(ChoosableVersions versions, @Lazy ActivePolicy policy) {
+        return new TemplateReader(versions, policy);
     }
 
     /** No reason not to start: work that needs what is missing waits, and the project shows it too. */

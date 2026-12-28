@@ -35,6 +35,21 @@ public class WorkFiguresJdbc implements WorkFigures {
     }
 
     @Override
+    public Set<WorkItemId> following(String workflow, Collection<WorkItemId> workItemIds) {
+        if (workItemIds.isEmpty()) {
+            return Set.of();
+        }
+        return jdbc.sql("select id from work_management.work_item where workflow_name = :workflow and id in (:ids)")
+                .param("workflow", workflow)
+                .param("ids", workItemIds.stream().map(WorkItemId::value).toList())
+                .query(java.util.UUID.class)
+                .list()
+                .stream()
+                .map(WorkItemId::new)
+                .collect(java.util.stream.Collectors.toUnmodifiableSet());
+    }
+
+    @Override
     public List<ChangeWork> changes(Collection<WorkItemId> workItemIds, Optional<Set<String>> projects) {
         return jdbc.sql("""
                         select w.id, %s, w.project, w.repository, i.received_at

@@ -6,9 +6,20 @@ Workflow definitions: what makes one valid, and which versions are published. Pr
 
 - Package `domain.model`: `WorkflowDefinition`, `Stage`, `Rework`, `Gate`, `Exit`, `Tasks` (how many tasks of a plan run at a time), `WorkKind` (the kinds of work, each with its setting and the result it needs) (values); `Exit` is validated: known checks and severity, a percentage, and a rework stage
 - `WorkflowCatalogue`: checks what the files declare (`DeclaredWorkflow`) against the known roles (`AgentRoles`: all, those that keep changes, those that write a specification, those that write a plan, and those of which only some versions do either), and picks the current version; `InvalidWorkflowException` names file and stage
+- `WorkflowDefinitionCheck` (`WorkflowProblem`): the rules about a definition that depend on the agents, for files and for drafts
+- `ChoosableVersions`: what projects can follow: the versions of the files, and those from the portal (`WorkflowPublication`) that are not retired and that the agents still fit
+- `WorkflowWalks` (`Demands`, `Walk`): outbound port that finds every way through a definition; `ProjectFloor.demands` says what the policy and a class demand
+- `WorkflowText`: outbound port that writes a definition as a definition file
 - `PublishWorkflowsCommand`, `FindCurrentWorkflowQuery`, `FindWorkflowQuery` and their handlers, each pair in its own `application.<use case>` package
 - `WorkflowDefinitionRepository`: outbound port, in package `domain.port`
 - `WorkflowDescription`: what a file says to people about its version. The catalogue holds it, and it is never published
+
+Drafts and portal versions:
+
+- `WorkflowDraft` (with `DraftContent`, which may be incomplete), `DraftDefinition`, `DraftChecks` (`DraftCheck`), `ControlDifference` (what has less control), `RecentComparison` and `RecentSample` (what a draft would have meant for work that ended), `WorkflowVersionReader`
+- `SaveWorkflowDraftCommand`, `DeleteWorkflowDraftCommand`, `PublishWorkflowDraftCommand`, `RetireWorkflowVersionCommand` (refused with a `WorkflowRefusal`), `SettleWorkflowCommand`, `FindWorkflowDraftQuery`, `FindWorkflowDraftsQuery`, `CheckWorkflowDraftQuery`, `FindWorkflowVersionQuery`, `FindWorkflowVersionsQuery`
+- Ports `WorkflowDraftRepository`, `WorkflowPublicationRepository`, `WorkflowPublications` (publishing and retiring, each all or nothing)
+- Publishing keeps no result of an earlier check. A walk or comparison never stores anything, and the comparison never keeps a draft from being published.
 
 Projects:
 
@@ -26,6 +37,8 @@ Projects:
 - A published version never changes: publishing other content under it fails, and then nothing of that call is stored.
 - Two definitions are the same if their content is, whatever their files look like.
 - New work follows the highest version by number among the files, not among the stored ones.
+- A version whose last number is 1000 or more comes from the portal (`WorkflowVersionNumber`): a new file with one is refused.
+- What a project may choose is asked of `ChoosableVersions`, never of the catalogue.
 - A setting that is not supported must be refused, never ignored.
 - The default project is a rule and never stored: `ProjectOutline.ofDefault`. The key `default` is reserved.
 - An approver role counts in a project if the user configuration gives it **and** the project assigns it. For what concerns every project, such as the right to weaken one, only the user configuration counts.
@@ -44,7 +57,7 @@ Projects:
 
 ## Dependencies
 
-- Uses: `asf-platform-kernel`, `asf-governance-api` (`ActivePolicy`), `asf-quality-api` (`CoverageSupport`), `asf-execution-api` (the names of the repositories), `asf-work-management-api` (`IterationApi`), `commons-core`
+- Uses: `asf-platform-kernel`, `asf-governance-api` (`ActivePolicy`), `asf-quality-api` (`CoverageSupport`), `asf-execution-api` (the names of the repositories), `asf-work-management-api` (`IterationApi`, `RecentWork`), `asf-agent-execution-api` (`RunCosts`), `commons-core`
 - Used by: `asf-project-workflow-adapter-api`, `asf-project-workflow-persistence`, `asf-project-workflow-rest-api`, `asf-control-plane-runtime`
 
 ## Tests

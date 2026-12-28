@@ -26,6 +26,11 @@ public interface ModelCallRepository {
     /** As {@link #costOfWorkItem} for each of these, in one query. A work item without runs is missing. */
     Map<WorkItemId, Cost> costOfWorkItems(Collection<WorkItemId> workItemIds);
 
+    /** As {@link #costOfWorkItems}, apart for each agent role that had a run, in one query. */
+    default Map<WorkItemId, Map<String, Cost>> costByRole(Collection<WorkItemId> workItemIds) {
+        throw new UnsupportedOperationException();
+    }
+
     /** Every run of the work item with its calls: oldest run first, then oldest call. */
     List<UsageLine> usage(WorkItemId workItemId);
 }

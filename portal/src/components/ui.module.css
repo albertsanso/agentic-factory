@@ -44,6 +44,8 @@
 .row { display: flex; flex-wrap: wrap; gap: 6px 12px; justify-content: space-between; align-items: baseline; }
 .muted { color: var(--muted); font-size: 13px; }
 .code { font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
+/* The text of a definition: its lines wrap, so that a phone shows all of it. */
+.definition { composes: code; margin: 0; white-space: pre-wrap; }
 .stack { display: flex; flex-direction: column; gap: 12px; }
 
 .dialog { border: 0; border-radius: 12px; padding: 24px; width: min(440px, calc(100vw - 32px)); box-shadow: 0 20px 50px rgb(15 23 42 / 30%); }

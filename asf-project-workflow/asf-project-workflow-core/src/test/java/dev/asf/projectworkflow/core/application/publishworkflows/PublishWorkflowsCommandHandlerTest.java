@@ -6,6 +6,7 @@ import dev.asf.projectworkflow.core.domain.model.Stage;
 import dev.asf.projectworkflow.core.domain.model.WorkflowDefinition;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -49,6 +50,29 @@ class PublishWorkflowsCommandHandlerTest {
                 "simple@1.0.0 is published with other content. A change needs a new version.",
                 response.getResponse());
         assertEquals(List.of(published), List.copyOf(repository.stored.values()));
+    }
+
+    @Test
+    void refusesANewFileWithANumberOfThePortal() {
+        var definition = definition("2.0.1000", "implement");
+
+        var response = handler.handle(new PublishWorkflowsCommand(
+                List.of(definition), Map.of(definition.ref(), "simple-own.yaml")));
+
+        assertFalse(response.isSuccess());
+        assertEquals(
+                "simple-own.yaml defines simple@2.0.1000, whose last number is in the range of versions from the "
+                        + "portal: it must be below 1000.",
+                response.getResponse());
+        assertTrue(repository.stored.isEmpty());
+    }
+
+    @Test
+    void acceptsAFileWithSuchANumberThatIsAlreadyPublished() {
+        var definition = definition("2.0.1000", "implement");
+        repository.add(List.of(definition));
+
+        assertTrue(handler.handle(new PublishWorkflowsCommand(List.of(definition))).isSuccess());
     }
 
     private static WorkflowDefinition definition(String version, String... stages) {

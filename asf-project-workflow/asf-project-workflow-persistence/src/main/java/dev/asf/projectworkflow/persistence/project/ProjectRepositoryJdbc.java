@@ -9,6 +9,7 @@ import dev.asf.projectworkflow.api.ProjectSettingChange;
 import dev.asf.projectworkflow.core.domain.event.ProjectChangedEvent;
 import dev.asf.projectworkflow.core.domain.event.ProjectSetUpEvent;
 import dev.asf.projectworkflow.core.domain.model.IterationSettings;
+import dev.asf.projectworkflow.core.domain.model.NextWorkflow;
 import dev.asf.projectworkflow.core.domain.model.Project;
 import dev.asf.projectworkflow.core.domain.model.ProjectBudget;
 import dev.asf.projectworkflow.core.domain.model.ProjectChange;
@@ -37,7 +38,7 @@ public class ProjectRepositoryJdbc implements ProjectRepository {
     private static final String PROJECTS = """
             select key, name, risk_class, workflow_name, workflow_version, work_item_usd, run_usd, revision,
                    iteration_weeks, iteration_review_hours, iteration_agent_budget_usd, review_minutes_per_work_item,
-                   cost_per_work_item_usd
+                   cost_per_work_item_usd, next_workflow_name, next_workflow_version, next_workflow_by
             from project_workflow.project
             """;
 
@@ -94,7 +95,8 @@ public class ProjectRepositoryJdbc implements ProjectRepository {
                         set name = ?, risk_class = ?, workflow_name = ?, workflow_version = ?,
                             work_item_usd = ?, run_usd = ?, iteration_weeks = ?, iteration_review_hours = ?,
                             iteration_agent_budget_usd = ?, review_minutes_per_work_item = ?,
-                            cost_per_work_item_usd = ?, revision = revision + 1
+                            cost_per_work_item_usd = ?, next_workflow_name = ?, next_workflow_version = ?,
+                            next_workflow_by = ?, revision = revision + 1
                         where key = ? and revision = ?""")
                 .params(
                         settings.name(),
@@ -108,6 +110,9 @@ public class ProjectRepositoryJdbc implements ProjectRepository {
                         of(settings, IterationSettings::agentBudgetUsd),
                         of(settings, IterationSettings::reviewMinutesPerWorkItem),
                         of(settings, IterationSettings::costPerWorkItemUsd),
+                        project.next() == null ? null : project.next().ref().name(),
+                        project.next() == null ? null : project.next().ref().version(),
+                        project.next() == null ? null : project.next().by(),
                         project.key().value(),
                         project.revision())
                 .update();
@@ -239,7 +244,13 @@ public class ProjectRepositoryJdbc implements ProjectRepository {
                                         row.getBigDecimal("iteration_agent_budget_usd"),
                                         row.getInt("review_minutes_per_work_item"),
                                         row.getBigDecimal("cost_per_work_item_usd"))),
-                row.getInt("revision"));
+                row.getInt("revision"),
+                row.getString("next_workflow_name") == null
+                        ? null
+                        : new NextWorkflow(
+                                new WorkflowRef(
+                                        row.getString("next_workflow_name"), row.getString("next_workflow_version")),
+                                row.getString("next_workflow_by")));
     }
 
     private Set<String> names(String column, String table, String key) {

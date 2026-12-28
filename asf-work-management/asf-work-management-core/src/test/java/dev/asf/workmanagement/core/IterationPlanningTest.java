@@ -169,6 +169,20 @@ class IterationPlanningTest {
         assertEquals(1, shop.workOf(1, "S1").requirement().version());
     }
 
+    /** As closing one iteration and starting the next before anything else has happened. */
+    @Test
+    void aVersionThatWaitsIsTakenOnBeforeTheNextIterationReadsIt() {
+        plan();
+        ok(choose(1));
+        ok(submit());
+        ok(approve("paula"));
+        shop.waiting = new dev.asf.platform.kernel.WorkflowRef("simple", "2.0.1000");
+
+        // The scope was approved for the version from before, so the start sees that it has another one now.
+        assertTrue(refusal(start()).message().contains("not approved"));
+        assertEquals("2.0.1000", shop.workflow.version());
+    }
+
     @Test
     void whoIsGoneIsNamedAndNothingStarts() {
         plan();

@@ -37,6 +37,10 @@ import dev.asf.platform.security.BearerTokenInterceptor;
 import dev.asf.platform.security.ServiceName;
 import dev.asf.platform.security.TokenIssuer;
 import dev.asf.projectworkflow.adapter.api.ProjectsAdapter;
+import dev.asf.governance.adapter.api.RecordedRisksAdapter;
+import dev.asf.governance.api.RecordedRisks;
+import dev.asf.workmanagement.adapter.api.RecentWorkAdapter;
+import dev.asf.workmanagement.api.RecentWork;
 import dev.asf.projectworkflow.adapter.api.WorkflowsAdapter;
 import dev.asf.projectworkflow.api.Projects;
 import dev.asf.projectworkflow.api.Workflows;
@@ -88,8 +92,8 @@ class ContextConfiguration {
     }
 
     @Bean
-    Projects projects(QueryBus queries) {
-        return new ProjectsAdapter(queries);
+    Projects projects(QueryBus queries, @Lazy CommandBus commands) {
+        return new ProjectsAdapter(queries, commands);
     }
 
     @Bean
@@ -207,5 +211,15 @@ class ContextConfiguration {
                 .observationRegistry(observations)
                 .requestInterceptor(new BearerTokenInterceptor(identity, ServiceName.EXECUTION, clock))
                 .build());
+    }
+
+    @Bean
+    RecordedRisks recordedRisks(QueryBus queries) {
+        return new RecordedRisksAdapter(queries);
+    }
+
+    @Bean
+    RecentWork recentWork(QueryBus queries) {
+        return new RecentWorkAdapter(queries);
     }
 }

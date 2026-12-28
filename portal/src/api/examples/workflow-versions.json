@@ -1,0 +1,35 @@
+{
+  "versions": [
+    {
+      "workflow": "simple",
+      "version": "2.0.1000",
+      "title": "Ours",
+      "origin": "portal",
+      "retired": false,
+      "choosable": true,
+      "projects": [
+        "payments"
+      ]
+    },
+    {
+      "workflow": "simple",
+      "version": "2.0.0",
+      "title": "Simple",
+      "origin": "file",
+      "retired": false,
+      "choosable": true,
+      "projects": []
+    },
+    {
+      "workflow": "standard",
+      "version": "1.0.1000",
+      "title": null,
+      "origin": "portal",
+      "retired": true,
+      "choosable": false,
+      "projects": [
+        "shop"
+      ]
+    }
+  ]
+}

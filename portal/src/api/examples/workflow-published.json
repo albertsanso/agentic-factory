@@ -1,0 +1,9 @@
+{
+  "version": "simple@2.0.1000",
+  "projects": [
+    {
+      "project": "payments",
+      "waits": true
+    }
+  ]
+}

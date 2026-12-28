@@ -10,10 +10,12 @@ import dev.asf.projectworkflow.core.application.findprojectaccess.FindProjectAcc
 import dev.asf.projectworkflow.core.application.findprojectofrepository.FindProjectOfRepositoryQuery;
 import dev.asf.projectworkflow.core.application.findprojectoutline.FindProjectOutlineQuery;
 import dev.asf.projectworkflow.core.application.findriskclassesinuse.FindRiskClassesInUseQuery;
+import dev.asf.projectworkflow.core.application.settleworkflow.SettleWorkflowCommand;
 import dev.asf.projectworkflow.core.domain.model.ProjectKey;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.albertsanso.commons.command.CommandBus;
 import org.albertsanso.commons.query.DomainQueryResponse;
 import org.albertsanso.commons.query.QueryBus;
 
@@ -21,9 +23,19 @@ import org.albertsanso.commons.query.QueryBus;
 public class ProjectsAdapter implements Projects {
 
     private final QueryBus queries;
+    private final CommandBus commands;
 
-    public ProjectsAdapter(QueryBus queries) {
+    public ProjectsAdapter(QueryBus queries, CommandBus commands) {
         this.queries = queries;
+        this.commands = commands;
+    }
+
+    @Override
+    public void settleWorkflow(String project) {
+        var response = commands.push(new SettleWorkflowCommand(project));
+        if (!response.isSuccess()) {
+            throw new IllegalStateException(String.valueOf(response.getResponse()));
+        }
     }
 
     @Override

@@ -2,6 +2,7 @@ package dev.asf.agentexecution.adapter.api;
 
 import dev.asf.agentexecution.api.RunCosts;
 import dev.asf.agentexecution.core.RunCostReport;
+import dev.asf.agentexecution.core.application.findrolecosts.FindRoleCostsQuery;
 import dev.asf.agentexecution.core.application.findruncost.FindRunCostQuery;
 import dev.asf.agentexecution.core.application.findworkitemcost.FindWorkItemCostQuery;
 import dev.asf.agentexecution.core.application.findworkitemcosts.FindWorkItemCostsQuery;
@@ -47,6 +48,15 @@ public class RunCostsAdapter implements RunCosts {
                 queries.push(new FindWorkItemCostsQuery(ids));
         return response.getResponse().entrySet().stream()
                 .collect(Collectors.toMap(Map.Entry::getKey, entry -> cost(entry.getValue())));
+    }
+
+    @Override
+    public Map<WorkItemId, Map<String, Cost>> byRole(Collection<WorkItemId> ids) {
+        DomainQueryResponse<Map<WorkItemId, Map<String, dev.asf.agentexecution.core.domain.model.Cost>>> response =
+                queries.push(new FindRoleCostsQuery(ids));
+        return response.getResponse().entrySet().stream()
+                .collect(Collectors.toMap(Map.Entry::getKey, entry -> entry.getValue().entrySet().stream()
+                        .collect(Collectors.toMap(Map.Entry::getKey, role -> cost(role.getValue())))));
     }
 
     private static Cost cost(dev.asf.agentexecution.core.domain.model.Cost cost) {

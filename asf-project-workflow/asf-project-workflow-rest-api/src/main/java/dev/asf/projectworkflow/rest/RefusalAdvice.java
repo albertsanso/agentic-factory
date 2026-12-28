@@ -9,7 +9,8 @@ import org.springframework.web.server.ResponseStatusException;
 /** Says why something about projects was refused, which the default answer leaves out. People read it in the portal. */
 @RestControllerAdvice(
         assignableTypes = {
-            ProjectController.class, ProjectDraftController.class, WorkflowTemplateController.class
+            ProjectController.class, ProjectDraftController.class, WorkflowTemplateController.class,
+            WorkflowDraftController.class, WorkflowVersionController.class
         })
 class RefusalAdvice {
 

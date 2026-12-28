@@ -233,7 +233,7 @@ class ProjectSetupTest {
 
     private WorkflowTemplates templates(String riskClass) {
         var response = new FindWorkflowTemplatesQueryHandler(
-                        new TemplateReader(factory.catalogue(), () -> factory.policy))
+                        new TemplateReader(factory.versions(), () -> factory.policy))
                 .handle(new FindWorkflowTemplatesQuery(riskClass));
         return response.isSuccess() ? response.getResponse() : null;
     }

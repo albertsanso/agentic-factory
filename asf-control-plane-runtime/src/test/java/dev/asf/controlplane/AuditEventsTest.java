@@ -160,6 +160,31 @@ class AuditEventsTest {
         }
     }
 
+    @Test
+    void aWorkflowVersionIsRecordedWithEachChangedSettingAndNoReasonTitleOrUse() {
+        var published = AuditEvents.of(new dev.asf.projectworkflow.api.WorkflowVersionPublished(
+                        "simple@2.0.1000", "simple@2.0.0",
+                        List.of(
+                                new dev.asf.projectworkflow.api.ProjectSettingChange(
+                                        "stage review.gate.approvers.security", null, "from tier 1"),
+                                new dev.asf.projectworkflow.api.ProjectSettingChange(
+                                        "stage test.exit.min-coverage", "80", null)),
+                        true, List.of("payments", "shop"), "ann"))
+                .orElseThrow();
+        assertThat(published.actor()).isEqualTo("ann");
+        assertThat(published.detail()).isEqualTo(java.util.Map.of(
+                "version", "simple@2.0.1000", "base", "simple@2.0.0", "lessControl", true,
+                "projects", "payments, shop",
+                "stage review.gate.approvers.security.to", "from tier 1",
+                "stage test.exit.min-coverage.from", "80"));
+        var retired = AuditEvents.of(new dev.asf.projectworkflow.api.WorkflowVersionRetired("simple@2.0.1000", "bob"))
+                .orElseThrow();
+        assertThat(retired.detail()).isEqualTo(java.util.Map.of("version", "simple@2.0.1000"));
+        assertThat(java.util.Arrays.stream(dev.asf.projectworkflow.api.WorkflowVersionPublished.class
+                        .getRecordComponents()).map(java.lang.reflect.RecordComponent::getName))
+                .doesNotContain("reason", "title", "use");
+    }
+
     /** The events have no field that could hold them, so that no payload or entry does. */
     @Test
     void noEventAboutAnAgentVersionHasAPromptOrAReason() {

@@ -107,6 +107,11 @@ export function readsAgents(session: Session): boolean {
   return session.role === 'operator' || session.role === 'auditor';
 }
 
+/** Whether the role reads workflow versions and drafts, which name every project. The server checks it again. */
+export function readsWorkflows(session: Session): boolean {
+  return session.role === 'operator' || session.role === 'auditor';
+}
+
 /** Whether the role reads the traces of runs, which hold what transcripts hold. The server checks it again. */
 export function readsRuns(session: Session): boolean {
   return session.role === 'operator' || session.role === 'auditor';

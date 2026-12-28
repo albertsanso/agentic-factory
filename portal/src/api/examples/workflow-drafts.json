@@ -1,0 +1,11 @@
+{
+  "drafts": [
+    {
+      "name": "simple",
+      "base": "simple@2.0.0",
+      "title": "Ours",
+      "changedBy": "olga",
+      "changedAt": "2026-12-21T10:00:00Z"
+    }
+  ]
+}

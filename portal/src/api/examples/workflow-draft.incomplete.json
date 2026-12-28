@@ -1,0 +1,129 @@
+{
+  "name": "simple",
+  "base": "simple@2.0.0",
+  "title": "Ours",
+  "use": "For payments.",
+  "stages": [
+    {
+      "id": "specify",
+      "agent": "analyst",
+      "rework": null,
+      "gate": {
+        "returnTo": "specify",
+        "approvers": {
+          "requester": 0
+        }
+      },
+      "exit": null,
+      "maxParallel": null
+    },
+    {
+      "id": "implement",
+      "agent": "coder",
+      "rework": null,
+      "gate": null,
+      "exit": null,
+      "maxParallel": 4
+    },
+    {
+      "id": "test",
+      "agent": "tester",
+      "rework": {
+        "stage": "implement",
+        "maxRounds": 3
+      },
+      "gate": null,
+      "exit": {
+        "checks": [
+          "secrets",
+          "tests"
+        ],
+        "failOn": "high",
+        "minCoverage": 80
+      },
+      "maxParallel": null
+    },
+    {
+      "id": "review",
+      "agent": "reviewer",
+      "rework": {
+        "stage": "implement",
+        "maxRounds": 3
+      },
+      "gate": {
+        "returnTo": "implement",
+        "approvers": {
+          "code-owner": 2
+        }
+      },
+      "exit": null,
+      "maxParallel": null
+    }
+  ],
+  "feedbackTo": "implement",
+  "iterations": {
+    "required": false,
+    "scopeApprovers": [
+      "product-owner"
+    ],
+    "changeApprovers": [
+      "product-owner"
+    ]
+  },
+  "projects": [
+    "payments"
+  ],
+  "revision": 1,
+  "changedBy": "olga",
+  "changedAt": "2026-12-21T10:00:00Z",
+  "text": null,
+  "choices": {
+    "agents": [
+      {
+        "role": "analyst",
+        "keepsChanges": false,
+        "specifies": true,
+        "plans": false
+      },
+      {
+        "role": "coder",
+        "keepsChanges": true,
+        "specifies": false,
+        "plans": false
+      },
+      {
+        "role": "reviewer",
+        "keepsChanges": false,
+        "specifies": false,
+        "plans": false
+      },
+      {
+        "role": "tester",
+        "keepsChanges": true,
+        "specifies": false,
+        "plans": false
+      }
+    ],
+    "checks": [
+      "secrets",
+      "code",
+      "tests"
+    ],
+    "severities": [
+      "low",
+      "medium",
+      "high"
+    ],
+    "approverRoles": [
+      "code-owner",
+      "security"
+    ],
+    "projects": [
+      {
+        "key": "payments",
+        "name": "Payments",
+        "workflow": "simple@2.0.0"
+      }
+    ]
+  }
+}

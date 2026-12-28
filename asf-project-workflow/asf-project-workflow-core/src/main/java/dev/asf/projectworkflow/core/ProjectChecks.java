@@ -45,7 +45,7 @@ import java.util.stream.Stream;
 public class ProjectChecks {
 
     private final ProjectRepository projects;
-    private final WorkflowCatalogue catalogue;
+    private final ChoosableVersions versions;
     private final WorkflowDefinitionRepository published;
     private final People people;
     private final ActivePolicy policy;
@@ -55,7 +55,7 @@ public class ProjectChecks {
 
     public ProjectChecks(
             ProjectRepository projects,
-            WorkflowCatalogue catalogue,
+            ChoosableVersions versions,
             WorkflowDefinitionRepository published,
             People people,
             ActivePolicy policy,
@@ -63,7 +63,7 @@ public class ProjectChecks {
             CoverageSupport coverage,
             EndToEndSupport endToEnd) {
         this.projects = projects;
-        this.catalogue = catalogue;
+        this.versions = versions;
         this.published = published;
         this.people = people;
         this.policy = policy;
@@ -104,15 +104,25 @@ public class ProjectChecks {
 
     /** What keeps the project from being saved as it is now, apart from its repositories, and what a setup warns of. */
     public ProjectFindings lacks(Project project) {
-        var problems = new ArrayList<ProjectProblem>();
         var warnings = new ArrayList<ProjectProblem>();
+        var workflow = project.settings().workflow();
+        if (versions.find(workflow).isEmpty()) {
+            warnings.add(new ProjectProblem(TEMPLATE, noLongerChosen(workflow)));
+        }
+        return following(project, published.find(workflow), warnings);
+    }
+
+    /** What would keep the project from following this definition, which need not be published. */
+    public ProjectFindings checkFollowing(Project project, WorkflowDefinition definition) {
+        return following(project, Optional.of(definition), new ArrayList<>());
+    }
+
+    private ProjectFindings following(
+            Project project, Optional<WorkflowDefinition> workflow, List<ProjectProblem> warnings) {
+        var problems = new ArrayList<ProjectProblem>();
         var settings = project.settings();
         var demands = policy.demands();
         var riskClass = riskClass(demands, settings.riskClass(), problems);
-        var workflow = published.find(settings.workflow());
-        if (catalogue.declared(settings.workflow()).isEmpty()) {
-            warnings.add(new ProjectProblem(TEMPLATE, noLongerChosen(settings.workflow())));
-        }
         workflow.ifPresent(definition -> {
             fit(riskClass, definition, problems);
             coverage(definition, settings.repositories(), problems);
@@ -332,13 +342,15 @@ public class ProjectChecks {
             return Optional.empty();
         }
         var ref = new WorkflowRef(parts[0], parts[1]);
-        var declared = catalogue.declared(ref);
+        var declared = versions.find(ref);
         if (declared.isEmpty() && existing != null && existing.settings().workflow().equals(ref)) {
             warnings.add(new ProjectProblem(TEMPLATE, noLongerChosen(ref)));
             return published.find(ref);
         }
         if (declared.isEmpty()) {
-            problems.add(new ProjectProblem(TEMPLATE, "No file defines the workflow version %s".formatted(ref)));
+            problems.add(new ProjectProblem(TEMPLATE, versions.refusal(ref)
+                    .filter(_ -> versions.publication(ref).isPresent())
+                    .orElseGet(() -> "No file defines the workflow version %s".formatted(ref))));
         } else if (declared.get().result() != WorkflowResult.CHANGE) {
             problems.add(new ProjectProblem(
                     TEMPLATE, "%s results in a %s and not in a change".formatted(ref, declared.get().result().text())));
@@ -347,8 +359,9 @@ public class ProjectChecks {
         return declared;
     }
 
-    private static String noLongerChosen(WorkflowRef ref) {
-        return "The file of %s is gone: the project keeps this version, and it can no longer be chosen".formatted(ref);
+    private String noLongerChosen(WorkflowRef ref) {
+        return "%s: the project keeps this version, and it can no longer be chosen"
+                .formatted(versions.refusal(ref).orElseGet(() -> "The file of %s is gone".formatted(ref)));
     }
 
     private static void fit(RiskClass riskClass, WorkflowDefinition workflow, List<ProjectProblem> problems) {

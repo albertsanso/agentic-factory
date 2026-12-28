@@ -89,7 +89,8 @@ public class WorkflowTemplateController {
             Integer approvalFrom,
             boolean choosable,
             List<String> reasons,
-            IterationsResponse iterations) {
+            IterationsResponse iterations,
+            String origin) {
 
         static TemplateResponse of(Template template) {
             var stages = template.definition().stages();
@@ -115,7 +116,8 @@ public class WorkflowTemplateController {
                             .orElse(null),
                     template.unfit().isEmpty(),
                     template.unfit(),
-                    IterationsResponse.of(template.definition()));
+                    IterationsResponse.of(template.definition()),
+                    template.fromPortal() ? "portal" : "file");
         }
     }
 

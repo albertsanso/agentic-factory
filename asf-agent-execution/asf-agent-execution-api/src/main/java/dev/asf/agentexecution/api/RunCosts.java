@@ -22,6 +22,14 @@ public interface RunCosts {
      */
     Map<WorkItemId, Cost> ofWorkItems(Collection<WorkItemId> ids);
 
+    /**
+     * As {@link #ofWorkItems}, apart for each agent role that had a run of the work item. Trials and replays belong to
+     * no work item and are not in it.
+     */
+    default Map<WorkItemId, Map<String, Cost>> byRole(Collection<WorkItemId> ids) {
+        throw new UnsupportedOperationException();
+    }
+
     /** {@code costUsd} adds up the known costs; {@code complete} is false if a model had no price. */
     record Cost(BigDecimal costUsd, boolean complete) {}
 

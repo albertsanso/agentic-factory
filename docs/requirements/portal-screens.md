@@ -56,6 +56,9 @@ The specs follow the third column. Rows marked **open** are also open questions 
 | 02, 03, 05 | The Regulated template has 12 stages on its card, 10 in the editor and 9 in the work item, where Design is missing | **Open**, `sign-off-releases`, which ships that template |
 | 02, 03 | The card promises a signature at every stage; the editor has 3 signed gates, 2 unsigned ones and 5 automatic stages | **Open**, `sign-off-releases` |
 | 07, overview | At tier 3 the overview asks for a code owner and security; one code owner approves here | Decided: a code owner at tier 2, a code owner and security at tier 3, each another person. The shipped `simple@1.1.0` says so |
+| 03 | The editor publishes a version that a person numbers, such as 3.3.0 | Decided (`edit-workflow-definitions`): the factory numbers portal versions from 1000 on, so that no file of a later release has the same number |
+| 03 | A definition inherits from another one (`extends`) | Decided: a draft is a copy, and there is no inheritance |
+| 03 | The editor runs sample work before publishing | Decided: the effect is computed from the definition and from recent work; no agent runs |
 | 03, 07 | Separation of duties is a setting per gate and off for the Standard template at tier 2; the existing spec always enforces it | Decided: always on for a change. The requester cannot decide, and each role needs another person. The one exception is the specification of their own intent, which only the requester decides |
 | 08, overview | The overview lets the registry promote a canary; the screen has a button | Decided: people promote (`evaluate-agents`), falling back is automatic (`release-agents-gradually`) |
 | 03, 08, overview | Workflows and agents are configuration that is reviewed like code; the screens publish with a button | Decided: the portal publishes directly. Agent versions still need an evaluation before they get work, or a recorded reason if their role has no suite |

@@ -30,8 +30,14 @@ public class WorkflowDefinitionRepositoryJpa implements WorkflowDefinitionReposi
     }
 
     @Override
+    public List<String> versions(String name) {
+        return helper.findByKeyName(name).stream().map(row -> row.key.version()).toList();
+    }
+
+    @Override
     @Transactional
     public void add(List<WorkflowDefinition> definitions) {
-        helper.saveAll(definitions.stream().map(toJpa).toList());
+        // Flushed at once, so that what refers to the rows can be stored in the same transaction.
+        helper.saveAllAndFlush(definitions.stream().map(toJpa).toList());
     }
 }
