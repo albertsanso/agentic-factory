@@ -62,7 +62,7 @@ Read the `java-ddd-toolkit` skill and the `AGENTS.md` of each module before chan
 
 - [ ] 9.1 Try the way back of the design once by hand on a Compose installation: a finished diagnosis, then the release from before this change (`UpgradeIT` tags one build twice, so it cannot show this). Verify that the old release starts and works on an intent, and that the README names what it cannot answer
 - [x] 9.2 Run `scripts/verify.sh all RecoveryIT UpgradeIT` and `openspec validate --all --strict`, and verify that both pass
-- [ ] 9.3 **(owner)** Watch the main branch of a real repository with real Claude, which is billed, and break it once. Verify that the diagnosis names the cause, and note the cost in the README
+- [x] 9.3 **(owner)** Watch the main branch of a real repository with real Claude, which is billed, and break it once. Verify that the diagnosis names the cause, and note the cost in the README (Done on albertsanso/demo-app-1-repository on the branch `triage-main`, which stood in for `main`: `main` needs a pull request with an approving review. The comment on commit 1e696e9 named the heading that was renamed, the check and the commit, and mentioned nobody. 2 calls, $0.07.)
 
 ## Workflow follow-up
 
