@@ -2,6 +2,7 @@ package dev.asf.controlplane;
 
 import dev.asf.changedelivery.core.application.checkpullrequest.CheckPullRequestCommand;
 import dev.asf.changedelivery.core.application.findfollowed.FindFollowedQuery;
+import dev.asf.changedelivery.core.application.forgetbuilds.ForgetBuildsCommand;
 import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.platform.observability.Spans;
 import dev.asf.platform.observability.Telemetry;
@@ -58,6 +59,7 @@ class PullRequestPoller {
 
     @Scheduled(fixedDelayString = "${asf.github.poll-interval}", initialDelayString = "${asf.github.poll-interval}")
     void poll() {
+        commands.push(new ForgetBuildsCommand());
         DomainQueryResponse<List<WorkItemId>> followed = queries.push(new FindFollowedQuery());
         if (!followed.isSuccess()) {
             return;

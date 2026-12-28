@@ -1,5 +1,6 @@
 package dev.asf.changedelivery.rest;
 
+import dev.asf.changedelivery.core.BuildDetails;
 import dev.asf.changedelivery.core.PullRequestDetails;
 import dev.asf.changedelivery.core.application.findpullrequest.FindPullRequestQuery;
 import dev.asf.platform.kernel.WorkItemId;
@@ -46,13 +47,15 @@ public class PullRequestController {
                                 feedback.at(),
                                 feedback.summary(),
                                 feedback.countsAsRound()))
-                        .toList());
+                        .toList(),
+                details.builds());
     }
 
     /**
      * {@code number} and {@code url} are null without a pull request; {@code reason} unless delivery failed;
      * {@code commit} is the latest head that the factory saw; {@code mergeCommit} is set once people merged it,
-     * {@code checkedAt} once the platform was looked at. {@code feedback} is what went back to the agents.
+     * {@code checkedAt} once the platform was looked at. {@code feedback} is what went back to the agents, and {@code builds}
+     * the failed builds of its commits, repeated, flaky or broken.
      */
     public record PullRequestResponse(
             String status,
@@ -63,7 +66,8 @@ public class PullRequestController {
             String reason,
             String mergeCommit,
             Instant checkedAt,
-            List<FeedbackResponse> feedback) {}
+            List<FeedbackResponse> feedback,
+            List<BuildDetails> builds) {}
 
     /** {@code summary} is the first 500 characters of what the agents were given. */
     public record FeedbackResponse(List<String> kinds, Instant at, String summary, boolean countsAsRound) {}

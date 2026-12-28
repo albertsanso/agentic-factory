@@ -26,6 +26,7 @@ class SeparationTest {
             Map.entry("GET /gates", "leaves out those of other projects"),
             Map.entry("GET /scope-approvals", "leaves out those of other projects"),
             Map.entry("GET /session", "is about the caller"),
+            Map.entry("GET /build-failures", "answers for a repository of another project as for an unknown one"),
             Map.entry("GET /agents", "agents serve all projects and name none"));
 
     /** What the caller sees of projects themselves, and what every project can choose from. */

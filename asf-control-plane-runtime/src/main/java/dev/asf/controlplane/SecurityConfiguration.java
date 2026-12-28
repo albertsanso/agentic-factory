@@ -106,6 +106,7 @@ class SecurityConfiguration {
                         "/work-items/*/budget",
                         "/work-items/*/risk",
                         "/work-items/*/pull-request",
+                        "/build-failures",
                         "/work-items/*/review",
                         "/work-items/*/gates",
                         "/work-items/*/specifications",

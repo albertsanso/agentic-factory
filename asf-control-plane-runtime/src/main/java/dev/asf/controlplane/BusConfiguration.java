@@ -178,7 +178,11 @@ import dev.asf.agentexecution.core.domain.port.ToolCallRepository;
 import dev.asf.agentexecution.core.domain.port.TranscriptRepository;
 import dev.asf.changedelivery.api.ChangeDeliveryApi;
 import dev.asf.changedelivery.core.FactoryAddress;
+import dev.asf.changedelivery.core.BuildJudge;
 import dev.asf.changedelivery.core.ReviewPosting;
+import dev.asf.changedelivery.core.application.findbuildfailures.FindBuildFailuresQueryHandler;
+import dev.asf.changedelivery.core.application.forgetbuilds.ForgetBuildsCommandHandler;
+import dev.asf.changedelivery.core.domain.port.BuildFailureRepository;
 import dev.asf.changedelivery.core.application.checkpullrequest.CheckPullRequestCommandHandler;
 import dev.asf.changedelivery.core.application.deliverchange.DeliverChangeCommandHandler;
 import dev.asf.changedelivery.core.application.findauthors.FindAuthorsQueryHandler;
@@ -513,6 +517,7 @@ class BusConfiguration {
             AuditEntryRepository auditEntries,
             Approvers approvers,
             ChangeSetRepository changeSets,
+            BuildFailureRepository buildFailures,
             ReviewRepository reviews,
             DeliveryTargets deliveryTargets,
             SourceHost sourceHost,
@@ -735,7 +740,8 @@ class BusConfiguration {
                         reviews, changeSets, deliveryTargets, workItemApi, runApi, sourceHost, workspace),
                 new CheckPullRequestCommandHandler(
                         changeSets, deliveryTargets, workItemApi, runApi, sourceHost, workspace, clock,
-                        feedbackMaxChars),
+                        feedbackMaxChars, new BuildJudge(sourceHost, buildFailures, clock)),
+                new ForgetBuildsCommandHandler(buildFailures, clock),
                 new StartPreviewCommandHandler(
                         previews, workItemApi, previewRules, previewAddresses, versionChoice, clock, previewLifetime,
                         maxPreviews),
@@ -817,6 +823,7 @@ class BusConfiguration {
             GateRepository gates,
             Approvers approvers,
             ChangeSetRepository changeSets,
+            BuildFailureRepository buildFailures,
             ReviewRepository reviews,
             SourceHost sourceHost,
             DeliveryTargets deliveryTargets,
@@ -992,7 +999,8 @@ class BusConfiguration {
                 new FindDeliversQueryHandler(deliveryTargets),
                 new FindReviewabilityQueryHandler(deliveryTargets, changeSets, reviews, sourceHost),
                 new FindReviewQueryHandler(reviews),
-                new FindPullRequestQueryHandler(changeSets),
+                new FindPullRequestQueryHandler(changeSets, deliveryTargets, buildFailures),
+                new FindBuildFailuresQueryHandler(deliveryTargets, projectApi, buildFailures),
                 new FindPullRequestEndsQueryHandler(changeSets),
                 new FindAuthorsQueryHandler(changeSets),
                 new FindBranchHeadQueryHandler(changeSets),

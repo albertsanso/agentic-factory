@@ -1,6 +1,9 @@
 package dev.asf.controlplane;
 
 import java.util.ArrayList;
+import dev.asf.changedelivery.core.domain.port.BuildFailureRepository;
+import dev.asf.changedelivery.core.domain.model.FailedCheck;
+import dev.asf.changedelivery.core.domain.model.BuildFailure;
 import dev.asf.preview.core.domain.port.PreviewRepository;
 import dev.asf.preview.core.domain.model.PreviewVersion;
 import dev.asf.preview.core.domain.model.PreviewState;
@@ -758,6 +761,9 @@ class FirstSliceTest {
     int port;
 
     @Autowired
+    private BuildFailureRepository buildFailures;
+
+    @Autowired
     PreviewRepository previews;
 
     @Autowired
@@ -911,6 +917,7 @@ class FirstSliceTest {
                 Map.entry("POST /work-items/{id}/resume", users),
                 Map.entry("GET /work-items/{id}/risk", readers),
                 Map.entry("GET /work-items/{id}/pull-request", readers),
+                Map.entry("GET /build-failures", readers),
                 Map.entry("GET /work-items/{id}/gates", readers),
                 Map.entry("GET /work-items/{id}/specifications", readers),
                 Map.entry("GET /work-items/{id}/verifications", readers),
@@ -1221,6 +1228,35 @@ class FirstSliceTest {
                 .param("%\"" + tool + "\"%")
                 .query(String.class)
                 .list();
+    }
+
+    @Test
+    void theFailedBuildsOfARepositoryAreShownToThoseWithAccessToItsProject() {
+        var commit = UUID.randomUUID().toString();
+        assertThat(buildFailures.insert(BuildFailure.broken(
+                        "acme/pr", commit, List.of(new FailedCheck("test", "https://ci/1")), true, Instant.now())))
+                .isTrue();
+        for (var token : List.of(requesterToken, opsToken, auditorToken)) {
+            var listed = reply(asUser(token).get().uri("/build-failures?repository=pr"));
+            assertThat(listed.status()).isEqualTo(200);
+            assertThat(listed.body()).contains(commit, "\"state\":\"BROKEN\"", "\"repeated\":true", "https://ci/1");
+        }
+        var unknown = reply(http.get().uri("/build-failures?repository=nowhere"));
+        assertThat(unknown.status()).isEqualTo(404);
+        // A repository without pull requests is as unknown.
+        assertThat(reply(http.get().uri("/build-failures?repository=demo")).status()).isEqualTo(404);
+        assertThat(projects.add(Project.createNew(new ProjectKey("apart"), apart("pr"), "ops")))
+                .isEqualTo(ProjectRepository.Saved.SAVED);
+        try {
+            var hidden = reply(asUser(githubOwnerToken).get().uri("/build-failures?repository=pr"));
+            assertThat(hidden.status()).isEqualTo(404);
+            assertThat(hidden.body()).doesNotContain(commit);
+            // A member of the project sees them.
+            assertThat(reply(asUser(requesterToken).get().uri("/build-failures?repository=pr")).status())
+                    .isEqualTo(200);
+        } finally {
+            removeProjects();
+        }
     }
 
     /** Colleague is a member and owner approves for the code; gh-owner has nothing to do with it. */

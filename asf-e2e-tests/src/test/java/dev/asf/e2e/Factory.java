@@ -711,6 +711,7 @@ final class Factory implements AutoCloseable {
                 asf.sandbox.repositories.pr.url: %s/acme/pr.git
                 asf.sandbox.repositories.pr.github: acme/pr
                 asf.sandbox.repositories.pr.base: main
+                asf.sandbox.repositories.pr.builds.rerun: true
                 """.formatted(repository, directory.resolve("notes"), github.url()));
     }
 

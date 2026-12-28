@@ -1748,6 +1748,13 @@ asf:
         checks: [build, test]
 ```
 
+`builds.rerun` is optional and `false`. With it, the factory tells [flaky builds from broken ones](#flaky-and-broken-builds):
+
+```yaml
+        builds:
+          rerun: true
+```
+
 **Create the GitHub App.** Only the control plane gets credentials, and they are short-lived:
 
 1. Create a GitHub App for your account or organisation, with exactly these repository permissions: *Contents: read and write*, *Pull requests: read and write*, *Checks: read-only*, *Commit statuses: read-only* and *Actions: read-only*. Nothing else, and no webhook. The last three let the factory read the checks of a pull request and the logs of failed ones. An App that lacks them still delivers and follows reviews, conflicts, merges and closings, but not checks, and the control plane logs once for each repository which permission is missing. **An App that exists already** needs the three permissions added, and an owner of each installation must accept them, before checks are followed.
@@ -1776,15 +1783,45 @@ curl -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/work-items/<id>/pull-r
   "reason": null,
   "mergeCommit": null,
   "checkedAt": "2026-01-02T03:04:05Z",
-  "feedback": []
+  "feedback": [],
+  "builds": []
 }
 ```
 
-The answer is 404 for work that was never delivered, such as work on a repository without `github`. `status` is `REQUESTED` while it is being made, `OPEN`, `REVISING` while agents work on feedback, `MERGED` or `CLOSED` once people did that, `FAILED` with a `reason`, `EMPTY` when the change had nothing to deliver (the work item is `DONE` without a pull request), or `WITHDRAWN` after a cancel. `commit` is the latest head of the branch that the factory saw, `mergeCommit` is set once the pull request is merged, `checkedAt` is when the factory last looked at it on GitHub, and `feedback` is what it returned to the agents, oldest first: the `kinds` (`REVIEW`, `CHECKS`, `CONFLICT`), the time, whether it counted as a rework round, and the first 500 characters of the text.
+The answer is 404 for work that was never delivered, such as work on a repository without `github`. `status` is `REQUESTED` while it is being made, `OPEN`, `REVISING` while agents work on feedback, `MERGED` or `CLOSED` once people did that, `FAILED` with a `reason`, `EMPTY` when the change had nothing to deliver (the work item is `DONE` without a pull request), or `WITHDRAWN` after a cancel. `commit` is the latest head of the branch that the factory saw, `mergeCommit` is set once the pull request is merged, `checkedAt` is when the factory last looked at it on GitHub, and `feedback` is what it returned to the agents, oldest first: the `kinds` (`REVIEW`, `CHECKS`, `CONFLICT`), the time, whether it counted as a rework round, and the first 500 characters of the text. `builds` are the [failed builds](#flaky-and-broken-builds) of its commits.
 
 **When it fails.** A failure that repeating can fix, such as GitHub being down or slow, is retried by itself with growing delays; the work item stays `DELIVERING`. One that repeating cannot fix, such as a key that GitHub refuses, a repository that the App is not installed on or a change that is not the one that was approved, makes the work item `BLOCKED` with the reason. Fix the cause and [retry](#blocked-paused-and-unwanted-work); it delivers again and finds the branch and the pull request that exist. It is safe to repeat at any point: there is one branch and one open pull request for a work item.
 
 **Cancel** a work item that is `DELIVERING` or `IN_REVIEW` to stop the delivery, and to close its pull request. The branch is removed too, unless people pushed commits to it: then it stays. A work item that is `DONE` cannot be cancelled, and the factory never merges.
+
+### Flaky and broken builds
+
+For a repository with `builds.rerun`, a failed check of a pull request of the factory is not returned at once. When the whole build of the commit has ended, the control plane asks GitHub to run the failed jobs again, once for a commit. If every failed check then passes, the build was **flaky**: nothing goes back to the agents and no rework round is counted. If one fails again, the build is **broken** and goes back as any failed check does, and the Coder is told that the failure repeated. A review or a conflict does not wait for the repetition.
+
+A failure is broken without being repeated if one of the failed checks cannot be run again: a commit status, a check of another application, or one that waits for a person. So is a build that a person has run again already, and one that the App may not run again; the log says so once for each repository. A repetition that GitHub has not started after 10 minutes counts as not done.
+
+**The permission.** Running jobs again needs *Actions: read and write* on the GitHub App, accepted in each installation. The App then can also start workflows and delete runs; the factory asks for that right only for the call that runs jobs again, in a token that can do nothing else. **Jobs that deploy or publish run again too** if they failed or depend on a failed one: leave `builds.rerun` off for a repository where that is not safe.
+
+`GET /build-failures?repository=<name>` lists the failed builds that the factory judged in the last 90 days, newest first, at most 100, to everybody with access to the [project](#projects) of the repository. A build that a person runs again and that then passes is listed as flaky if the factory still looks at it.
+
+```bash
+curl -H "Authorization: Bearer $ASF_TOKEN" 'localhost:8080/build-failures?repository=my-service'
+```
+
+```json
+[
+  {
+    "commit": "9f2c4a0d6a1f3e7b8c5d2e1f0a9b8c7d6e5f4a3b",
+    "state": "FLAKY",
+    "repeated": true,
+    "checks": [{"name": "test", "url": "https://github.com/acme/my-service/actions/runs/1/job/2"}],
+    "foundAt": "2026-01-02T03:04:05Z",
+    "judgedAt": "2026-01-02T03:14:05Z"
+  }
+]
+```
+
+`state` is `REPEATING`, `FLAKY` or `BROKEN`; `repeated` says whether the jobs ran a second time.
 
 ### Review on GitHub
 
@@ -1796,7 +1833,7 @@ The work item is `IN_REVIEW` and waits. Each of these sends it back to the stage
 
 | Feedback | What the Coder gets | Rework round |
 | --- | --- | --- |
-| Failed checks of the latest commit, once all checks of that commit have finished | The names of the failed checks, their summaries and the end of their logs, as output of a machine | Counts as one. When the [rounds](#change-the-workflow) are used up, the work item is `BLOCKED` with the failed checks at that stage; retry or answer runs it again |
+| Failed checks of the latest commit, once all checks of that commit have finished, [repetitions](#flaky-and-broken-builds) included | The names of the failed checks, their summaries and the end of their logs, as output of a machine | Counts as one. When the [rounds](#change-the-workflow) are used up, the work item is `BLOCKED` with the failed checks at that stage; retry or answer runs it again |
 | A review that requests changes, from someone with *write*, *maintain* or *admin* on the repository | The review and its comments with file and line, as the words of a person, naming the reviewer. Each review returns once | Counts as none, and allows the full number of rounds again, as a request for changes at a gate |
 | A conflict between the branch and the base branch | The files in conflict. The sandbox holds the change applied to the head of the base branch with conflict markers, and the commit that follows merges the base branch into the branch | Counts as none |
 

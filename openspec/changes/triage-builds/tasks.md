@@ -15,10 +15,10 @@ Read the `java-ddd-toolkit` skill and the `AGENTS.md` of each module before chan
 
 ## 3. Pull requests of the factory
 
-- [ ] 3.1 Let `CheckPullRequestCommandHandler` ask `BuildJudge`, and say in `FeedbackText` that a failure repeated. Verify in `CheckPullRequestTest` each scenario of "Flaky failures do not return to the agents", that a push during the repetition makes the new head count, and that the existing tests pass unchanged for a repository without `rerun`
-- [ ] 3.2 Show repeated and flaky checks in `GET /work-items/{id}/pull-request`, and add `GET /build-failures` with its rule in `SecurityConfiguration`. Verify in `FirstSliceTest` the answers, the access of each role and of a requester outside the project, and in `SeparationTest` that both operations are covered
-- [ ] 3.3 Teach `FakeGitHub` workflow runs with attempts and reruns, and verify in `PullRequestIT` that a flaky check of a delivered pull request starts no run and counts no round, and that one that fails twice returns to the Coder
-- [ ] 3.4 Describe `builds.rerun`, the permission, the risk for jobs that deploy, and `GET /build-failures` in the README. Verify that `ReadmeChecksTest` passes
+- [x] 3.1 Let `CheckPullRequestCommandHandler` ask `BuildJudge`, and say in `FeedbackText` that a failure repeated. Verify in `CheckPullRequestTest` each scenario of "Flaky failures do not return to the agents", that a push during the repetition makes the new head count, and that the existing tests pass unchanged for a repository without `rerun`
+- [x] 3.2 Show repeated and flaky checks in `GET /work-items/{id}/pull-request`, and add `GET /build-failures` with its rule in `SecurityConfiguration`. Verify in `FirstSliceTest` the answers, the access of each role and of a requester outside the project, and in `SeparationTest` that both operations are covered
+- [x] 3.3 Teach `FakeGitHub` workflow runs with attempts and reruns, and verify in `PullRequestIT` that a flaky check of a delivered pull request starts no run and counts no round, and that one that fails twice returns to the Coder
+- [x] 3.4 Describe `builds.rerun`, the permission, the risk for jobs that deploy, and `GET /build-failures` in the README. Verify that `ReadmeChecksTest` passes
 - [ ] 3.5 **(owner)** On a test repository with the permission accepted, let a flaky and a broken job run on a pull request of the factory. Verify that the rerun starts with the narrow credential and that both are judged right; write what differs into design.md
 
 ## 4. Workflows that result in a diagnosis

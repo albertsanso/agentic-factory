@@ -482,4 +482,35 @@ class PullRequestIT {
                 .map(gate -> gate.path("workItemId").asString())
                 .toList();
     }
+
+    @Test
+    void aFlakyCheckIsRepeatedAndReturnsNothingAndOneThatFailsAgainGoesToTheCoder() throws Exception {
+        var item = inReview("Pull request intent: add a note, with a flaky build");
+        var head = branch(item);
+        var before = factory.github().reruns.size();
+        factory.github().flakyCheck(PLATFORM_REPOSITORY, head, "build", "FAILED: sometimes\n");
+
+        var shown = await().atMost(Duration.ofSeconds(60))
+                .pollInterval(Duration.ofSeconds(1))
+                .until(
+                        () -> pullRequest(item),
+                        view -> view.path("builds").path(0).path("state").asString("").equals("FLAKY"));
+
+        assertThat(factory.github().reruns).hasSize(before + 1);
+        assertThat(shown.path("feedback").size()).isZero();
+        assertThat(http.get().uri("/work-items/{id}", item).retrieve().body(JsonNode.class).path("status").asString())
+                .isEqualTo("IN_REVIEW");
+        assertThat(branch(item)).isEqualTo(head);
+
+        // A commit is repeated once, so what fails always is shown with a commit of its own.
+        var next = factory.github().commit(PLATFORM_REPOSITORY, "asf/" + item, "more.txt", "more\n", "committer-gh");
+        factory.github().checkRun(PLATFORM_REPOSITORY, next, "test", "failure", "1 test failed", "FAILED: always\n");
+        var returned = awaitFeedback(item, 1);
+
+        assertThat(returned.path("feedback").get(0).path("kinds").get(0).asString()).isEqualTo("CHECKS");
+        assertThat(returned.path("feedback").get(0).path("summary").asString())
+                .contains("It failed again when it was repeated.");
+        assertThat(factory.github().reruns).hasSize(before + 2);
+        awaitReview(item);
+    }
 }

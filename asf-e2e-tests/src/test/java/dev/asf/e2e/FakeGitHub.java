@@ -72,6 +72,17 @@ final class FakeGitHub implements AutoCloseable {
     volatile boolean issueExpired;
     /** Whether the installation has accepted the permissions to read checks, statuses and logs. */
     volatile boolean acceptReadPermissions = true;
+    /** Whether the installation has accepted the permission to run builds again. */
+    volatile boolean acceptRerunPermission = true;
+    /** The builds that were run again, by ID. */
+    final List<Long> reruns = new CopyOnWriteArrayList<>();
+    /** The tokens that can run builds again, and nothing else. */
+    private final java.util.Set<String> rerunTokens = ConcurrentHashMap.newKeySet();
+    /** The attempt of each build that was run more than once; a check of Actions is a build of its own here. */
+    private final Map<Long, Integer> attempts = new ConcurrentHashMap<>();
+    /** How a check ends when its build is run again; without one, as before. */
+    private final Map<Long, String> whenRepeated = new ConcurrentHashMap<>();
+
     /** How many requests were answered with 304, because the caller had the answer already. */
     final AtomicInteger notModified = new AtomicInteger();
 
@@ -344,6 +355,17 @@ final class FakeGitHub implements AutoCloseable {
             var request = json.readTree(body);
             var repositories = request.path("repositories");
             var permissions = request.path("permissions");
+            if (repositories.size() == 1 && permissions.size() == 1
+                    && permissions.path("actions").asString().equals("write")) {
+                if (!acceptRerunPermission) {
+                    message(exchange, 422, "The permissions requested are not granted to this installation.");
+                    return;
+                }
+                var token = "ghs_rerun" + tokenCount.incrementAndGet();
+                rerunTokens.add(token);
+                send(exchange, 201, Map.of("token", token, "expires_at", Instant.now().plusSeconds(3600).toString()));
+                return;
+            }
             var reads = permissions.size() == 5
                     && permissions.path("checks").asString().equals("read")
                     && permissions.path("statuses").asString().equals("read")
@@ -386,6 +408,10 @@ final class FakeGitHub implements AutoCloseable {
             return;
         }
         var repository = segments[1] + "/" + segments[2];
+        if (path.matches("/repos/[^/]+/[^/]+/actions/runs/\\d+/rerun-failed-jobs") && method.equals("POST")) {
+            rerun(exchange, repository, Long.parseLong(segments[5]), bearer);
+            return;
+        }
         var problem = check(bearer, repository);
         if (problem != null) {
             message(exchange, problem.equals("Bad credentials") ? 401 : 403, problem);
@@ -435,6 +461,8 @@ final class FakeGitHub implements AutoCloseable {
             checkRuns(exchange, repository, rest.split("/")[2], bearer);
         } else if (rest.matches("/commits/[0-9a-f]+/status") && method.equals("GET")) {
             statuses(exchange, repository, rest.split("/")[2], bearer);
+        } else if (rest.equals("/actions/runs") && method.equals("GET")) {
+            builds(exchange, repository, param(query, "head_sha"), bearer);
         } else if (rest.matches("/actions/jobs/\\d+/logs") && method.equals("GET")) {
             var job = Long.parseLong(rest.split("/")[3]);
             if (!tokens.get(bearer).reads()) {
@@ -691,10 +719,52 @@ final class FakeGitHub implements AutoCloseable {
             run.put("status", check.status());
             run.put("conclusion", check.conclusion());
             run.put("app", Map.of("slug", "github-actions"));
+            run.put("check_suite", Map.of("id", check.id()));
+            run.put("html_url", url() + "/" + repository + "/runs/" + check.id());
             run.put("output", Map.of("title", "", "summary", check.summary() == null ? "" : check.summary()));
             runs.add(run);
         }
         send(exchange, 200, Map.of("total_count", runs.size(), "check_runs", runs));
+    }
+
+    private void builds(HttpExchange exchange, String repository, String commit, String bearer) throws IOException {
+        if (!tokens.get(bearer).reads()) {
+            message(exchange, 403, "Resource not accessible by integration");
+            return;
+        }
+        var runs = checks.getOrDefault(repository + "@" + commit, List.of()).stream()
+                .filter(check -> check.id() >= 0)
+                .map(check -> Map.of(
+                        "id", check.id(),
+                        "check_suite_id", check.id(),
+                        "run_attempt", attempts.getOrDefault(check.id(), 1),
+                        "status", check.status()))
+                .toList();
+        send(exchange, 200, Map.of("total_count", runs.size(), "workflow_runs", runs));
+    }
+
+    private void rerun(HttpExchange exchange, String repository, long build, String bearer) throws IOException {
+        if (!rerunTokens.contains(bearer)) {
+            message(exchange, 403, "Resource not accessible by integration");
+            return;
+        }
+        for (var entry : checks.entrySet()) {
+            var list = entry.getValue();
+            for (int i = 0; i < list.size() && entry.getKey().startsWith(repository + "@"); i++) {
+                var check = list.get(i);
+                if (check.id() != build) {
+                    continue;
+                }
+                reruns.add(build);
+                attempts.merge(build, 2, (now, _) -> now + 1);
+                list.set(i, new Check(
+                        check.id(), check.name(), "completed",
+                        whenRepeated.getOrDefault(build, check.conclusion()), check.summary(), check.log()));
+                send(exchange, 201, Map.of());
+                return;
+            }
+        }
+        message(exchange, 404, "Not Found");
     }
 
     private void statuses(HttpExchange exchange, String repository, String commit, String bearer) throws IOException {
@@ -764,6 +834,13 @@ final class FakeGitHub implements AutoCloseable {
         }
         checks.computeIfAbsent(repository + "@" + commit, _ -> new CopyOnWriteArrayList<>())
                 .add(new Check(id, name, "completed", conclusion, summary, log));
+    }
+
+    /** A check run of Actions that fails now and passes when its build is run again. */
+    void flakyCheck(String repository, String commit, String name, String log) {
+        checkRun(repository, commit, name, "failure", "", log);
+        var list = checks.get(repository + "@" + commit);
+        whenRepeated.put(list.get(list.size() - 1).id(), "success");
     }
 
     /** A run that has not finished. */
