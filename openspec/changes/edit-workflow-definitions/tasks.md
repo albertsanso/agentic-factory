@@ -48,7 +48,7 @@ Read the `java-ddd-toolkit` skill and the `AGENTS.md` of each module before chan
 - [x] 7.1 Extend `UpgradeIT`: after going back to the previous release, a project on a portal version still takes an intent and finishes it.
 - [x] 7.2 Describe it in the README under *Change the workflow*: drafts, what the checks show and cannot show, numbers, who may publish, projects and iterations, retiring, making a file of a version, backups, upgrade and going back. Verify that `ReadmeChecksTest` passes.
 - [x] 7.3 Update the root `AGENTS.md`, *First slice* in `docs/requirements/project-structure-and-modules.md`, and screen 03 with its contradictions in `docs/requirements/portal-screens.md`. Verify that the links lead somewhere.
-- [ ] 7.4 Run `scripts/verify.sh all RecoveryIT UpgradeIT` and `openspec validate --all --strict`, and verify that both pass.
+- [x] 7.4 Run `scripts/verify.sh all RecoveryIT UpgradeIT` and `openspec validate --all --strict`, and verify that both pass.
 - [ ] 7.5 **(owner)** Publish a version with one change for a real project, and compare what the check said with its first work items.
 
 ## Workflow follow-up
