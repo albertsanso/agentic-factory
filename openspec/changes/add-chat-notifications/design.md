@@ -8,12 +8,15 @@ See proposal.md for the motivation. What shapes the approach:
 - `GateReader.showDecidable` says, for one person, whether they can decide a gate now, access included. There is no question the other way round, "who can decide".
 - The outbox relay delivers one event at a time, inside a transaction, on one thread. A handler that calls Slack would hold up every transition.
 - A withdrawn gate has no event of its own, and an approval that leaves another role missing has none either.
+- `PullRequestOpened` is recorded again after each round of rework, and when a delivery is published again. `BudgetExceeded` is recorded once per run, so several times for a work item with parallel tasks, and also for trials and replays, whose ID stands for no work item.
+- The first line of an intent is not always the requester's: for work from a requirement it is the title of the slice, which the Iteration Planner may have written.
+- That auditors decide no gates is a rule of `SecurityConfiguration`, so of HTTP. Governance does not know it.
 - Users are in `ASF_USERS_FILE`, read at startup; `github` is the precedent for an account elsewhere.
 - Nothing of the factory is reachable from GitHub: the control plane polls. Slack should not need an open address either.
 
 The owner decided on 2026-12-28: direct messages and no channels; every gate can be approved in chat; questions of agents are answered in the portal; a reminder goes to the same people, and then to the operators.
 
-What is said here about Slack was read in its documentation on 2026-12-28, and not tried.
+What is said here about Slack was read in its documentation on 2026-12-28, and not tried. The owner waived the trial with a real workspace (tasks 1.1, 1.2 and 7.4) on 2026-12-28, so the adapter has run only against a fake Slack.
 
 ## Goals / Non-Goals
 
@@ -50,9 +53,21 @@ Event handlers only insert a row. The sweep computes the rest from the present s
 | `GATE` | `GateRequested` | those who can decide | the gate is not open |
 | `BLOCKED` | `WorkItemBlocked` | requester | the work item is not blocked |
 | `BUDGET` | `BudgetExceeded` | operators | the work item is not blocked, or after the block did not come within 10 minutes |
-| `RESULT` | `PullRequestOpened` with a number, `WorkItemDone`, `PullRequestClosed`, `WorkItemActionTaken` with a cancellation by somebody else | requester | it was sent |
+| `RESULT` | `PullRequestOpened` with a number, `WorkItemDone`, `PullRequestClosed`, `WorkItemActionTaken` with `CANCEL` by somebody else | requester | it was sent |
 
-`BLOCKED`, `BUDGET` and `RESULT` are keyed by event ID, as work can be blocked twice; `GATE` by gate ID. A budget that is used up gives the requester `BLOCKED` and the operators `BUDGET`: only operators can raise it.
+What makes two events the same notice:
+
+- `GATE`: the gate ID.
+- `RESULT`: the work item and the outcome. So the pull request is announced once, whatever number of rounds follow.
+- `BLOCKED` and `BUDGET`: a work item has at most one of each that is not over, held by a partial unique index. A further event joins it and sends no second message. This covers parallel tasks that use up their budgets, and work that is retried and blocked again between two looks. A `BUDGET` notice keeps its amounts, unless the further event is about the budget of the work item and the first was about that of a run. Once a notice is over, the next event makes a new one, as work can be blocked twice.
+
+The IDs of the events are kept with the notice, so that a repeated event makes none. A notice whose work item does not exist is over at once and sends nothing: trials and replays are the business of the operator who started them.
+
+The sweep ticks every second, so that a decision shows soon; a notice is looked at again after 5 seconds. A reminder goes only to those whose first message was sent before the time was up: whoever got it later needs no reminder of it.
+
+Before each message of any kind, reminders and results included, the sweep asks `Projects.accessOf` whether its reader may see the project of the work. If not, nothing is sent. A message that they already have is changed to say only that it no longer needs them, without what happened since.
+
+A budget that is used up gives the requester `BLOCKED` and the operators `BUDGET`: only operators can raise it.
 
 *Alternative:* sending in the event handler. Simple, but it blocks the relay for as long as Slack takes, and 20 failed attempts set the event aside.
 
@@ -66,11 +81,13 @@ New `GateDecisions` in `asf-governance-api`, served by `asf-governance-adapter-a
 
 Access is checked inside governance, in a use case of its own and not in Slack's adapter, so that the next caller cannot forget it. `ProjectSeparation` stays for HTTP.
 
-`asf-channels-core` uses the `api` of governance and work management only. Who the users are comes through its port `Contacts` (all users with a chat account, the operators, the user of an account), which the control plane implements from `ApiUsers`.
+`asf-channels-core` uses the `api` of governance, work management and project workflow (`Projects`, for access) only. Who the users are comes through its port `Contacts` (all users with a chat account, the operators, the user of an account), which the control plane implements from `ApiUsers`.
 
 ### 3. A chat account is an ID in the users file
 
 `slack: U012AB3CD` in `ASF_USERS_FILE`, checked for its form and for being unique; `scripts/identities.sh add-user ... --slack <id>`. The adapter compares the workspace of each interaction with that of the bot token (`auth.test` when it connects).
+
+An auditor with `slack` stops the start, as one with `approves` does, and `identities.sh` refuses to add one. Otherwise somebody who asked for work and became an auditor later could approve its specification in chat, which the API refuses.
 
 It is a member ID, not an e-mail address: people can change the latter in Slack, and looking it up needs one more scope.
 
@@ -96,7 +113,11 @@ The comment that a person types passes through Slack; the dialog says so. It is 
 
 ### 6. What a message holds
 
-Kind, title, repository, stage, tier, amounts of a budget, names of people who decided, links. The title is the first line of what the requester wrote, at most 150 characters, with `&`, `<` and `>` escaped, in a `plain_text` object, and link previews off. `blockedReason` is never sent, as it can hold the words of an agent; the stage is.
+Kind, title, repository, stage, tier, amounts of a budget, names of people who decided, links. The title is the first line of the intent, at most 150 characters, in a `plain_text` object with `&`, `<` and `>` escaped, and link previews off. The escaping is Slack's, so the adapter does it: `NoticeText` keeps the title apart from the words of the factory.
+
+For work from a requirement the title is `Requirement 12, S2` instead, from `WorkItemView.requirement`, as the Iteration Planner may have written the title of the slice and the work item does not say so. This also leaves out titles that people wrote; the link leads to them. The planner may choose the ID of the slice too, but that is at most 20 letters, digits, dots and hyphens.
+
+`blockedReason` is never sent, as it can hold the words of an agent; the stage is.
 
 `NoticeText` in the core builds this from typed fields and has no parameter for other text, so that a test can hold it. A requester who writes a secret into the first line of an intent sends it to Slack: accepted, and in the README.
 

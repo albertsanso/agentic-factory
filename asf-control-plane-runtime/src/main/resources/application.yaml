@@ -141,6 +141,17 @@ asf:
   feedback:
     # The most characters of reviews, check output and conflicts that one round of feedback sends to the agents.
     max-chars: ${ASF_FEEDBACK_MAX_CHARS:32000}
+  # Telling people in Slack, and taking their decisions there. Both token files or neither: without them nothing is
+  # kept and nothing connects. With them, public-url and portal.dir are needed, as every message leads to the portal.
+  slack:
+    bot-token-file: ${ASF_SLACK_BOT_TOKEN_FILE:}
+    app-token-file: ${ASF_SLACK_APP_TOKEN_FILE:}
+    # Another host than Slack's only on this machine, as in tests.
+    api-url: ${ASF_SLACK_API_URL:https://slack.com/api/}
+    # How long a gate is open until those who can decide it are reminded; after twice this the operators are told.
+    gate-reminder: ${ASF_GATE_REMINDER:24h}
+  notifications:
+    sweep-interval: 1s
   # The address of the factory, for the link in a pull request. Without it the description names the work item only.
   public-url: ${ASF_PUBLIC_URL:}
   # The web portal, under /portal: the directory of its built files. Without it only the API is served.

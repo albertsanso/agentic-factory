@@ -30,10 +30,30 @@ The system SHALL send a direct message to each person who can decide a gate when
 - **WHEN** a work item is blocked
 - **THEN** its requester gets a message that says at which stage, with a link to the work item
 
+#### Scenario: Blocked again
+
+- **WHEN** a work item is blocked, goes on, and is blocked again later
+- **THEN** its requester gets another message
+
 #### Scenario: Budget used up
 
 - **WHEN** a budget of a work item is used up
 - **THEN** the operators get a message with the budget and what was spent
+
+#### Scenario: Several tasks use up their budgets
+
+- **WHEN** several runs of one work item use up their budgets before the work goes on
+- **THEN** each operator gets one message about it
+
+#### Scenario: Run without a work item
+
+- **WHEN** a trial or a replay uses up its budget
+- **THEN** nobody gets a message
+
+#### Scenario: Requester without access
+
+- **WHEN** the work of a person is blocked or has a result after they lost access to its project
+- **THEN** they get no message about it
 
 #### Scenario: Nobody can be reached
 
@@ -48,6 +68,11 @@ The system SHALL tell the requester when the pull request of their work opens, w
 
 - **WHEN** the pull request of a work item opens
 - **THEN** its requester gets a message with a link to it
+
+#### Scenario: Pull request updated
+
+- **WHEN** a round of rework updates the pull request
+- **THEN** the requester gets no further message that it opened
 
 #### Scenario: Own cancellation
 
@@ -97,6 +122,11 @@ The system SHALL apply the same identity, access and approval rules in chat as i
 - **WHEN** a chat account that no user has, or one of another workspace, presses a button
 - **THEN** nothing about the work is shown, and nothing changes
 
+#### Scenario: Auditor
+
+- **WHEN** the user configuration names a chat account for an auditor
+- **THEN** the factory does not start, and says which user it is about
+
 #### Scenario: Access lost
 
 - **WHEN** a person who lost access to the project after the message was sent decides
@@ -118,7 +148,7 @@ The system SHALL ask for a confirmation before it records an approval in chat, a
 
 ### Requirement: Messages reveal little
 
-The system SHALL NOT include source code, secrets that it knows, or any text that an agent wrote in what it sends to the chat system. The only free text SHALL be the title of the work, shortened, as text without formatting or mentions.
+The system SHALL NOT include source code, secrets that it knows, or any text that an agent wrote in what it sends to the chat system. The only free text SHALL be the title of the work, shortened, as text without formatting or mentions. Work from a requirement SHALL be named by the number of the requirement and the ID of its part, and not by a title.
 
 #### Scenario: Gate message
 
@@ -129,6 +159,11 @@ The system SHALL NOT include source code, secrets that it knows, or any text tha
 
 - **WHEN** work is blocked with a question of an agent
 - **THEN** the message says that the work is blocked, and holds neither the question nor the reason in the words of the agent
+
+#### Scenario: Work from a requirement
+
+- **WHEN** a message is about work whose title the Iteration Planner wrote
+- **THEN** it names the requirement and the part, and does not hold that title
 
 #### Scenario: Title with a mention
 

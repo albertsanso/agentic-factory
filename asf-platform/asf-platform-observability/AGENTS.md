@@ -14,7 +14,7 @@ Traces, metrics and health, in the vocabulary that all processes share.
 - `HealthEndpointsOnly`, `ManagementPortConfiguration`, `ManagementPortSecurityAutoConfiguration`: what a management port serves, without a token
 - `Answers`: whether another process answers, for readiness
 - `PlatformRequestThreadsAutoConfiguration`: Tomcat serves requests on platform threads, also with `spring.threads.virtual.enabled`
-- `FactoryMetrics`: an `OutboxListener` that maps events to the metrics of the factory; only the control plane registers it
+- `FactoryMetrics`: an `OutboxListener` that maps events to the metrics of the factory; only the control plane registers it; also the counters of chat messages and the gauge of the chat connection, which the control plane calls directly
 
 ## Rules
 

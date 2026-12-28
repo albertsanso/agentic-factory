@@ -67,7 +67,8 @@ final class ApiUsers implements TokenAuthenticator, PortalUsers, People {
             PasswordHash password,
             byte[] sessionKey,
             Set<String> approves,
-            String github) {
+            String github,
+            String slack) {
 
         Caller caller() {
             return new Caller(name, "user " + name, List.of(role.authority()));
@@ -90,7 +91,11 @@ final class ApiUsers implements TokenAuthenticator, PortalUsers, People {
     /** A login on GitHub: up to 39 letters, digits and single hyphens, which neither start nor end it. */
     private static final Pattern GITHUB_LOGIN = Pattern.compile("[A-Za-z0-9]+(-[A-Za-z0-9]+)*");
 
-    private static final Set<String> KEYS = Set.of("name", "role", "token-sha256", "password", "approves", "github");
+    /** A member ID of Slack, which people cannot change as they can their e-mail address. */
+    private static final Pattern SLACK_MEMBER = Pattern.compile("[UW][A-Z0-9]{2,31}");
+
+    private static final Set<String> KEYS =
+            Set.of("name", "role", "token-sha256", "password", "approves", "github", "slack");
 
     private final List<User> users;
 
@@ -115,6 +120,11 @@ final class ApiUsers implements TokenAuthenticator, PortalUsers, People {
             for (var earlier : users) {
                 if (earlier.name().equals(user.name())) {
                     throw invalid(where, "there are two users '%s'".formatted(user.name()));
+                }
+                if (earlier.slack() != null && earlier.slack().equals(user.slack())) {
+                    throw invalid(
+                            where,
+                            "users '%s' and '%s' have the same slack account".formatted(earlier.name(), user.name()));
                 }
                 if (MessageDigest.isEqual(earlier.tokenHash(), user.tokenHash())) {
                     throw invalid(
@@ -229,7 +239,8 @@ final class ApiUsers implements TokenAuthenticator, PortalUsers, People {
         }
         var named = "user '%s' (%s)".formatted(name, numbered);
         if (!KEYS.containsAll(entry.keySet())) {
-            throw invalid(where, named + " has a setting other than name, role, token-sha256, password, approves and github");
+            throw invalid(where, named + " has a setting other than name, role, token-sha256, password, approves, github "
+                    + "and slack");
         }
         Role role = null;
         for (var candidate : Role.values()) {
@@ -247,11 +258,37 @@ final class ApiUsers implements TokenAuthenticator, PortalUsers, People {
         if (role == Role.AUDITOR && !approves.isEmpty()) {
             throw invalid(where, named + " is an auditor, who reads and decides nothing, so it cannot have approves");
         }
+        var slack = slack(where, named, entry);
+        // Somebody who asked for work and became an auditor could approve its specification in chat.
+        if (role == Role.AUDITOR && slack != null) {
+            throw invalid(where, named + " is an auditor, who reads and decides nothing, so it cannot have slack");
+        }
         var tokenHash = HexFormat.of().parseHex(hash);
         var password = password(where, named, entry);
         return new User(
                 name, role, tokenHash, password, sessionKey(tokenHash, entry.get("password")), approves,
-                github(where, named, entry));
+                github(where, named, entry), slack);
+    }
+
+    private static String slack(String where, String named, Map<?, ?> entry) {
+        if (!entry.containsKey("slack")) {
+            return null;
+        }
+        if (!(entry.get("slack") instanceof String member) || !SLACK_MEMBER.matcher(member).matches()) {
+            throw invalid(where, named + " needs slack to be a member ID of Slack, such as U012AB3CD");
+        }
+        return member;
+    }
+
+    /** A user with a chat account. */
+    record ChatUser(String name, String slack, boolean operator) {}
+
+    /** Those with a {@code slack} account. */
+    List<ChatUser> withSlack() {
+        return users.stream()
+                .filter(user -> user.slack() != null)
+                .map(user -> new ChatUser(user.name(), user.slack(), user.role() == Role.OPERATOR))
+                .toList();
     }
 
     private static PasswordHash password(String where, String named, Map<?, ?> entry) {

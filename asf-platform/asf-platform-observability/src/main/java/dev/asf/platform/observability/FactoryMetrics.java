@@ -26,6 +26,7 @@ import java.time.Instant;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.Executor;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -150,6 +151,23 @@ public class FactoryMetrics implements OutboxListener {
                 log.warn("No cost for the metrics of work item {}: {}", workItem.value(), e.toString());
             }
         });
+    }
+
+    /** A chat message was sent, about a notice of this kind. */
+    public void notificationSent(String kind) {
+        Counter.builder("asf.notification.sent").tags("kind", kind).register(meters).increment();
+    }
+
+    /** A chat message was refused for good, or given up. */
+    public void notificationFailed(String kind) {
+        Counter.builder("asf.notification.failed").tags("kind", kind).register(meters).increment();
+    }
+
+    /** Whether the connection to the chat system stands: 1 or 0. */
+    public void chatConnection(BooleanSupplier connected) {
+        Gauge.builder("asf.notification.connected", () -> connected.getAsBoolean() ? 1 : 0)
+                .strongReference(true)
+                .register(meters);
     }
 
     private void runFinished(String role, String status, Integer attempts) {

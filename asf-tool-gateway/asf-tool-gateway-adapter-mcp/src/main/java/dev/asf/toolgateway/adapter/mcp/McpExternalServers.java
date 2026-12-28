@@ -21,6 +21,8 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Talks to external MCP servers over Streamable HTTP. It declares no capabilities, so that a server can ask nothing of
@@ -45,6 +47,7 @@ public class McpExternalServers implements ExternalServers, AutoCloseable {
     private static final int MAX_RESULT_BYTES = 30_000;
     private static final int MAX_PROBLEM = 500;
     private static final String REDACTED = "[credential]";
+    private static final Logger log = LoggerFactory.getLogger(McpExternalServers.class);
 
     private final Map<String, Server> servers;
     private final Map<String, McpSyncClient> clients = new ConcurrentHashMap<>();
@@ -81,7 +84,7 @@ public class McpExternalServers implements ExternalServers, AutoCloseable {
 
     @Override
     public void close() {
-        clients.values().forEach(McpSyncClient::close);
+        clients.values().forEach(McpExternalServers::discard);
         clients.clear();
     }
 
@@ -136,7 +139,19 @@ public class McpExternalServers implements ExternalServers, AutoCloseable {
 
     private void forget(Server server, McpSyncClient client) {
         if (clients.remove(server.name(), client)) {
+            discard(client);
+        }
+    }
+
+    /**
+     * Closes a client that nothing will use again. One that lost its session starts a new one by itself, and until that
+     * has one, the SDK fails to close it: that must not take the place of the request that is sent again.
+     */
+    private static void discard(McpSyncClient client) {
+        try {
             client.close();
+        } catch (RuntimeException e) {
+            log.debug("A client of an external server did not close: {}", e.getClass().getSimpleName());
         }
     }
 

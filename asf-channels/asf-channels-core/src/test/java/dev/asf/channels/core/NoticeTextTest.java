@@ -1,0 +1,101 @@
+package dev.asf.channels.core;
+
+import static dev.asf.channels.core.World.GATE;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.asf.channels.core.domain.model.BudgetSpent;
+import dev.asf.channels.core.domain.model.MessageContent;
+import dev.asf.channels.core.domain.model.MessageKind;
+import dev.asf.channels.core.domain.model.WorkResult;
+import dev.asf.governance.api.BudgetScope;
+import dev.asf.governance.api.GateDecisions;
+import dev.asf.workmanagement.api.WorkItemView;
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+class NoticeTextTest {
+
+    private final World world = new World();
+
+    /** Every message that there is about the work as it is now. */
+    private List<MessageContent> all() {
+        var text = world.text;
+        var work = world.work();
+        var gate = world.gates.find(GATE).orElseThrow();
+        var budget = new BudgetSpent(BudgetScope.RUN, BigDecimal.ONE, BigDecimal.ONE);
+        var all = new ArrayList<MessageContent>();
+        for (var kind : MessageKind.values()) {
+            all.add(text.asking(work, gate, kind));
+        }
+        all.add(text.waiting(work, gate));
+        all.add(text.decided(work, gate));
+        all.add(text.noLongerNeedsYou(work));
+        all.add(text.blocked(work));
+        all.add(text.budgetUsedUp(work, budget));
+        all.add(text.goesOn(work));
+        for (var result : WorkResult.values()) {
+            all.add(text.result(work, result, null));
+        }
+        return all;
+    }
+
+    @Test
+    void holdsTheFirstLineOfTheIntentAndALinkToThePortal() {
+        var content = world.text.blocked(world.work());
+
+        assertEquals("Add a rate limit", content.title());
+        assertEquals(
+                "https://factory.example/portal/work-items/" + World.WORK.value(),
+                content.links().getFirst().url());
+    }
+
+    @Test
+    void shortensALongTitleWithoutCuttingACharacterInHalf() {
+        world.description = "x".repeat(148) + "😀".repeat(20);
+
+        var title = NoticeText.title(world.work());
+
+        assertTrue(title.length() <= NoticeText.TITLE_LENGTH);
+        assertEquals("x".repeat(148) + "…", title);
+    }
+
+    @Test
+    void theTitleStaysApartFromTheWordsOfTheFactory() {
+        world.description = "Fix <!channel> & <https://evil.example|this>";
+
+        for (var content : all()) {
+            assertEquals(world.description, content.title());
+            assertFalse(content.headline().contains("<"));
+            assertFalse(content.facts().toString().contains("<"));
+        }
+    }
+
+    @Test
+    void neverHoldsTheReasonOfABlockNorAComment() {
+        world.blockedReason = "SECRET question of the agent";
+        world.decisions.add(new GateDecisions.Decision("code-owner", "cora", false, world.now));
+
+        assertFalse(all().toString().contains("SECRET"));
+        // A decision has no place for a comment at all.
+        assertEquals(
+                List.of("role", "approver", "approved", "decidedAt"),
+                java.util.Arrays.stream(GateDecisions.Decision.class.getRecordComponents())
+                        .map(java.lang.reflect.RecordComponent::getName)
+                        .toList());
+    }
+
+    @Test
+    void namesWorkFromARequirementWithoutItsTitle() {
+        world.description = "A title that the planner wrote";
+        world.requirement = new WorkItemView.Requirement(12, 3, "S2", List.of("C1"), null);
+
+        for (var content : all()) {
+            assertEquals("Requirement 12, S2", content.title());
+            assertFalse(content.toString().contains("planner wrote"));
+        }
+    }
+}

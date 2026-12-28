@@ -7,6 +7,13 @@ import dev.asf.agentexecution.api.StageOutput;
 import dev.asf.agentexecution.api.StageResults;
 import dev.asf.changedelivery.api.ChangeDeliveryApi;
 import dev.asf.governance.core.GateDetails;
+import dev.asf.governance.core.GateOutline;
+import dev.asf.governance.core.application.checkgateaccess.CheckGateAccessQuery;
+import dev.asf.governance.core.application.checkgateaccess.CheckGateAccessQueryHandler;
+import dev.asf.governance.core.application.findgatedeciders.FindGateDecidersQuery;
+import dev.asf.governance.core.application.findgatedeciders.FindGateDecidersQueryHandler;
+import dev.asf.governance.core.application.findgateoutline.FindGateOutlineQuery;
+import dev.asf.governance.core.application.findgateoutline.FindGateOutlineQueryHandler;
 import dev.asf.governance.core.GateReader;
 import dev.asf.governance.core.GateRejection;
 import dev.asf.governance.core.application.approvegate.ApproveGateCommand;
@@ -433,6 +440,70 @@ class GateTest {
         assertEquals(rejection, find(id, user).decidable().rejection(), user);
         assertTrue(find(id, user).decidable().roles().isEmpty(), user);
         assertTrue(decidable(user).isEmpty(), user);
+    }
+
+    @Test
+    void theDecidersOfAGateAreThoseWhoseListHoldsIt() {
+        authors = List.of("alice-gh");
+        var id = open("code-owner", "security");
+        var users = List.of("requester", "alice", "bob", "carol", "operator");
+
+        // Requester, author of a commit, unknown login and missing role are left out.
+        assertEquals(Map.of("bob", Set.of("security")), deciders(id, users));
+
+        authors = List.of();
+        assertEquals(
+                Map.of("alice", Set.of("code-owner"), "bob", Set.of("security"), "carol", Set.of("code-owner", "security")),
+                deciders(id, users));
+        users.forEach(user -> assertEquals(decidable(user).contains(id), deciders(id, users).containsKey(user), user));
+
+        access = new ProjectAccess(false, Set.of());
+        assertEquals(Map.of(), deciders(id, users));
+        access = ProjectAccess.EVERY;
+
+        approve(id, "alice", "code-owner");
+        approve(id, "bob", "security");
+        assertEquals(Map.of(), deciders(id, users));
+        assertEquals(Map.of(), deciders(UUID.randomUUID(), users));
+    }
+
+    @Test
+    void nobodyHasAccessToAGateOfAnotherProjectOrToOneThatDoesNotExist() {
+        var id = open("code-owner");
+
+        assertTrue(mayAccess(id, "alice"));
+        assertFalse(mayAccess(UUID.randomUUID(), "alice"));
+        access = new ProjectAccess(false, Set.of("another"));
+        assertFalse(mayAccess(id, "alice"));
+    }
+
+    @Test
+    void theOutlineOfAGateHasNoCommentsToHide() {
+        var id = open("code-owner", "security");
+        approve(id, "alice", "code-owner");
+
+        var outline = (GateOutline) new FindGateOutlineQueryHandler(gates)
+                .handle(new FindGateOutlineQuery(id))
+                .getResponse();
+
+        assertEquals(WORK_ITEM, outline.workItemId());
+        assertEquals(CHANGE.digest(), outline.changeDigest());
+        assertEquals(GateStatus.OPEN, outline.status());
+        assertEquals("alice", outline.decisions().getFirst().approver());
+        assertEquals(0, outline.attention());
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Set<String>> deciders(UUID id, List<String> users) {
+        return (Map<String, Set<String>>) (Map<String, ?>) new FindGateDecidersQueryHandler(gates, reader(), projects())
+                .handle(new FindGateDecidersQuery(id, users))
+                .getResponse();
+    }
+
+    private boolean mayAccess(UUID id, String user) {
+        return (Boolean) new CheckGateAccessQueryHandler(gates, workItems(), projects())
+                .handle(new CheckGateAccessQuery(id, user))
+                .getResponse();
     }
 
     private UUID open(String... required) {
