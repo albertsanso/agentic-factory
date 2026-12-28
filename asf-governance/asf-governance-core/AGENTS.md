@@ -24,6 +24,7 @@ The `Budget`, `Gate` and `PolicyActivation` aggregates, the policy, the risk ass
 - `GateRequestedEvent`, `GateDecidedEvent`: recorded by `Gate`; in package `domain.event`
 - `GateRepository`: outbound port; it also publishes the events a gate recorded; `Approvers`: the approver roles of a user in the project of a work item, and all of them for policies, implemented by the runtime
 - `OpenGateCommand`, `WithdrawGatesCommand`, `ApproveGateCommand`, `RequestGateChangesCommand`, `FindGateQuery`, `FindWorkItemOfGateQuery` (for the separation of projects), `FindWorkItemGatesQuery`, `FindDecidableGatesQuery`: the way in to gates
+- `FindGateOutlineQuery` (`GateOutline`, without comments), `FindGateDecidersQuery` and `CheckGateAccessQuery`: what `GateDecisions` rests on
 - `FindGateRecordQuery` with `GateHistory`: the assessment and decided gates of a work item
 - `GateDetails` also lists those authors and says whether the person who asks can decide (`Decidability`); `GateReader` composes it.
 - `FindTiersQuery`: the latest tier of many work items, in one query
@@ -49,7 +50,8 @@ The `Budget`, `Gate` and `PolicyActivation` aggregates, the policy, the risk ass
 - The role that activates a policy, `security`, is fixed in `ActivatePolicyCommandHandler`. A rule that a policy does not name (unreadable changes, claims of agents) is in `RiskAssessor`.
 - A gate is about a specification if its run stored one (`OpenGateCommandHandler`), whatever the workflow definition says. Then only the requester decides, for the built-in role `requester`; roles and commits do not matter. This is the one exception to the next rule, and it must never rest on configuration.
 - The requester of the work never decides a gate about its change, a role needs one approval, and each approval of a gate comes from another person. Nothing switches this off. Neither do those who authored or committed a commit that people pushed to the change (`ChangeDeliveryApi.authors`, compared with the GitHub login that `Approvers.loginOf` gives, without regard to case); an approver without a login cannot decide a change that holds such commits.
-- `Gate.decidableBy` is the one rule of who can decide: the list of gates, `decidable` of a gate and the decisions follow it.
+- `Gate.decidableBy` is the one rule of who can decide: the list of gates, `decidable` of a gate, the deciders that channels tell and the decisions follow it.
+- `ApproveGateCommand` and `RequestGateChangesCommand` do not check access to the project: over HTTP `ProjectSeparation` does, and whoever else pushes them asks `CheckGateAccessQuery` first.
 - A decision must name the digest of its gate: that of the change, or the SHA-256 of the specification. A closed gate takes no decision.
 - Decisions belong to a version of a specification by its run and not by its digest: two versions can have the same text.
 - The provenance names the plan of a work item with its tasks and their runs, and each run its task and whether it resolved a conflict. What the work item waits for while tasks run has the ID of a run and is none: it can have an assessment and a gate, and the provenance never shows it as a run.

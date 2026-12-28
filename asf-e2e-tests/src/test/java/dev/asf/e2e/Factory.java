@@ -1,5 +1,6 @@
 package dev.asf.e2e;
 
+import dev.asf.channels.adapter.slack.FakeSlack;
 import dev.asf.execution.adapter.docker.DockerRuntime;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
@@ -100,6 +101,23 @@ final class Factory implements AutoCloseable {
     private String leadToken;
     private String committerToken;
     private String productOwnerToken;
+
+    /** The member IDs that the users of {@link #slack} have in Slack. The operator of {@link #api} has none. */
+    static final String REQUESTER_ACCOUNT = "U0REQUESTER";
+    static final String OPERATOR_ACCOUNT = "U0OPERATOR";
+    static final String CODE_OWNER_ACCOUNT = "U0CODEOWNER";
+    static final String COMMITTER_ACCOUNT = "U0COMMITTER";
+
+    private FakeSlack slack;
+
+    /**
+     * Has the control plane tell people in this Slack, with reminders about gates after a minute; to be set before
+     * {@link #start()}. The caller closes it.
+     */
+    Factory slack(FakeSlack fake) {
+        slack = fake;
+        return this;
+    }
 
     /** Puts files into an empty directory and commits them. */
     interface RepositoryContent {
@@ -648,6 +666,21 @@ final class Factory implements AutoCloseable {
             }
             environments.put(service, environment);
         }
+        if (slack != null) {
+            var environment = new HashMap<>(environments.get(Service.CONTROL_PLANE));
+            var botToken = Files.writeString(directory.resolve("slack-bot-token"), FakeSlack.BOT_TOKEN);
+            var appToken = Files.writeString(directory.resolve("slack-app-token"), FakeSlack.APP_TOKEN);
+            // Every message leads to the portal, which these tests do not use: one page stands for it.
+            var portal = Files.createDirectory(directory.resolve("portal-page"));
+            Files.writeString(portal.resolve("index.html"), "<!doctype html><title>Portal</title>");
+            environment.put("ASF_SLACK_BOT_TOKEN_FILE", botToken.toString());
+            environment.put("ASF_SLACK_APP_TOKEN_FILE", appToken.toString());
+            environment.put("ASF_SLACK_API_URL", slack.url());
+            environment.put("ASF_GATE_REMINDER", "1m");
+            environment.put("ASF_PUBLIC_URL", url(Service.CONTROL_PLANE));
+            environment.put("ASF_PORTAL_DIR", portal.toString());
+            environments.put(Service.CONTROL_PLANE, environment);
+        }
         settings.forEach((service, extra) -> {
             var environment = new HashMap<>(environments.get(service));
             environment.putAll(extra);
@@ -685,17 +718,29 @@ final class Factory implements AutoCloseable {
     private void createIdentities() throws Exception {
         identities("", "init");
         operatorToken = user("e2e", "operator");
-        secondOperatorToken = user("e2e-operator", "operator");
-        requesterToken = user("e2e-requester", "requester");
+        secondOperatorToken = user("e2e-operator", withSlack(OPERATOR_ACCOUNT, "operator"));
+        requesterToken = user("e2e-requester", withSlack(REQUESTER_ACCOUNT, "requester"));
         // With the logins that the approvers have on the platform: needed when people committed to a pull request.
-        codeOwnerToken = user("e2e-code-owner", "requester", "code-owner", "--github", "code-owner-gh");
+        codeOwnerToken = user(
+                "e2e-code-owner",
+                withSlack(CODE_OWNER_ACCOUNT, "requester", "code-owner", "--github", "code-owner-gh"));
         securityToken = user("e2e-security", "requester", "security", "--github", "security-gh");
         // Somebody who writes to a pull request, and who then may not approve it.
         // Has the role security and requests work of its own, for what a requester may not do about it.
         leadToken = user("e2e-lead", "requester", "security");
         // Approves the scope of iterations.
         productOwnerToken = user("e2e-product-owner", "requester", "product-owner");
-        committerToken = user("e2e-committer", "requester", "code-owner", "--github", "committer-gh");
+        committerToken = user(
+                "e2e-committer",
+                withSlack(COMMITTER_ACCOUNT, "requester", "code-owner", "--github", "committer-gh"));
+    }
+
+    private String[] withSlack(String account, String... roleAndMore) {
+        var arguments = new ArrayList<>(List.of(roleAndMore));
+        if (slack != null) {
+            arguments.addAll(List.of("--slack", account));
+        }
+        return arguments.toArray(String[]::new);
     }
 
     /** The name and password with which the holder of this token signs in to the portal. */

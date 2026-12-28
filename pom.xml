@@ -17,6 +17,7 @@
     <module>asf-quality</module>
     <module>asf-change-delivery</module>
     <module>asf-preview</module>
+    <module>asf-channels</module>
     <module>asf-orchestrator</module>
     <module>asf-llm-gateway</module>
     <module>asf-execution</module>
@@ -190,6 +191,27 @@
         <groupId>dev.asf</groupId>
         <artifactId>asf-agent-execution-persistence</artifactId>
         <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.asf</groupId>
+        <artifactId>asf-channels-core</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.asf</groupId>
+        <artifactId>asf-channels-persistence</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.asf</groupId>
+        <artifactId>asf-channels-adapter-slack</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.asf</groupId>
+        <artifactId>asf-channels-adapter-slack</artifactId>
+        <version>${project.version}</version>
+        <type>test-jar</type>
       </dependency>
       <dependency>
         <groupId>dev.asf</groupId>

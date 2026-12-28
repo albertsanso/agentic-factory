@@ -5,6 +5,7 @@ Serves `GateApi`, `GateRecords`, `WorkHistory` and others to other contexts in t
 ## Contents
 
 - `GateApiAdapter`: implements `GateApi`
+- `GateDecisionsAdapter`: implements `GateDecisions`; asks `CheckGateAccessQuery` before it pushes a decision, and answers as for no gate without access
 - `GateRecordsAdapter`: implements `GateRecords`
 - `WorkHistoryAdapter`: implements `WorkHistory`
 - `RiskTiersAdapter`: implements `RiskTiers`
@@ -23,4 +24,4 @@ Serves `GateApi`, `GateRecords`, `WorkHistory` and others to other contexts in t
 
 ## Tests
 
-No tests of its own. Covered by `FirstSliceTest` (`asf-control-plane-runtime`) and `DeliveryIT` (`asf-e2e-tests`).
+`GateDecisionsAdapterTest`. Otherwise covered by `FirstSliceTest` (`asf-control-plane-runtime`) and `DeliveryIT` (`asf-e2e-tests`).

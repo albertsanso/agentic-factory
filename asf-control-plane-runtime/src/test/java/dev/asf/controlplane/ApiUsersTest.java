@@ -239,4 +239,33 @@ class ApiUsersTest {
                 .hasMessageContaining("user 'heidi' (entry 1)")
                 .hasMessageContaining("auditor");
     }
+
+    @Test
+    void knowsWhoHasASlackAccount() throws IOException {
+        var users = ApiUsers.read(file("users:\n"
+                + user("alice", "operator", HASH) + "    slack: U012AB3CD\n"
+                + user("bob", "requester", OTHER)));
+
+        assertThat(users.withSlack()).containsExactly(new ApiUsers.ChatUser("alice", "U012AB3CD", true));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"'slack: alice@example.com'", "'slack: u012ab3cd'", "'slack: C012AB3CD'", "'slack: [U012AB3CD]'",
+            "'slack: '"})
+    void refusesWhatIsNoSlackMemberIdAndNamesTheUser(String setting) throws IOException {
+        var file = file("users:\n" + user("alice", "requester", HASH) + "    " + setting + "\n");
+
+        assertThatThrownBy(() -> ApiUsers.read(file))
+                .hasMessageContaining("user 'alice' (entry 1) needs slack to be a member ID of Slack");
+    }
+
+    @Test
+    void refusesOneSlackAccountForTwoUsersAndForAnAuditor() throws IOException {
+        var slack = "    slack: U012AB3CD\n";
+
+        rejects(
+                "users:\n" + user("alice", "operator", HASH) + slack + user("bob", "requester", OTHER) + slack,
+                "users 'alice' and 'bob' have the same slack account");
+        rejects("users:\n" + user("ada", "auditor", HASH) + slack, "user 'ada' (entry 1) is an auditor");
+    }
 }

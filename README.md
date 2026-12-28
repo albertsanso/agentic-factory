@@ -1119,6 +1119,45 @@ Everybody with an API token can read all gates of a work item, newest first, wit
 curl -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/work-items/<id>/gates
 ```
 
+## Notifications in Slack
+
+The factory can tell people in Slack when they are needed, and let them decide gates there. Without the settings below it keeps no message and connects to nothing.
+
+People get a direct message from the app:
+
+- when they **can decide a gate**: approvers about a change, the requester about a specification. Only those who have access to the project, and never the requester or a committer about their own change.
+- when their **work is blocked**, with the stage and a link. The question of an agent is answered in the portal.
+- when a **budget is used up** (operators).
+- when their work has a **result**: the pull request is open (once, whatever rounds follow), the work is done, or somebody else cancelled it or closed its pull request.
+
+A gate that stays open for `ASF_GATE_REMINDER` (24 hours) is followed up once by a reminder to those who can decide it, and after twice that time the operators are told too; those of them who cannot decide it get a link only. If nobody who can decide a gate has a Slack account, the operators are told at once. A message changes by itself once it needs nobody any more, such as when somebody else decided.
+
+**Deciding.** *Approve* and *Request changes* open a dialog that shows the tier, how many points of the evidence need attention, your role and a link to the change; nothing is recorded before you confirm it. The rules are those of the API, and the decision is recorded under your name in the factory, about the change that the message was about.
+
+**What this means for security.** A Slack account named for a user is as good as their API token for deciding gates, so whoever controls your Slack workspace can decide in the name of its members. Leave `slack` out for a user to keep them out of chat, which is the way to keep, say, security approvers in the portal. An auditor cannot have one: the factory does not start.
+
+**What Slack learns:** the first line of the intent (at most 150 characters; for work from a requirement only its number and part), the repository, stage, risk tier, the amounts of a budget, the names of those who decided, and links to the factory and to the pull request. It gets no code, no words of an agent, no reason why work is blocked and no token. So whoever writes a secret into the first line of an intent sends it to Slack. A comment that somebody types in a dialog passes through Slack, and is repeated in no message.
+
+### Set up the Slack app
+
+1. Create an app at <https://api.slack.com/apps> for your workspace.
+2. Under *Socket Mode*, enable it and create an app-level token with the scope `connections:write` (`xapp-…`). The factory connects to Slack, so no address of yours has to be reachable.
+3. Enable *Interactivity*.
+4. Under *OAuth & Permissions*, add the bot scope `chat:write`, install the app to the workspace and copy the bot token (`xoxb-…`).
+5. Put each token into a file that only the control plane can read, such as with `chmod 600`.
+6. Name the member ID of each user, such as `U012AB3CD` (in Slack: the profile of the person, *Copy member ID*): `scripts/identities.sh add-user <name> <role> <approver role> --slack <member ID>`, or `slack:` in the entry of a user in `.asf/users.yaml`.
+7. Set these for the control plane, together with `ASF_PUBLIC_URL` and `ASF_PORTAL_DIR`, as every message leads to the [portal](#web-portal), and restart it:
+
+```bash
+export ASF_SLACK_BOT_TOKEN_FILE=/path/to/bot-token ASF_SLACK_APP_TOKEN_FILE=/path/to/app-token
+```
+
+With a [deployment in containers](#deploy-with-containers), give the files to `deploy/prepare.sh` as `ASF_SLACK_BOT_TOKEN` and `ASF_SLACK_APP_TOKEN` (and again each time you run it), and set `ASF_PUBLIC_URL` in `deploy/.env`.
+
+A mistake in the settings stops the start and names the setting. A Slack that does not answer does not: the factory works as before and sends what is still true once Slack is back. A token that Slack refuses is logged as an error and tried again every 5 minutes. Gates that are already open when you set Slack up are not announced.
+
+**Going back** to a release without this: remove `slack` from the users file first, as older releases refuse unknown settings of a user. The schema `channels` can stay in the database.
+
 ## Projects
 
 A project keeps the work of one team apart from that of the others, and says how much control it needs. It has a key, repositories, members, approvers, one version of a [workflow](#change-the-workflow), a [risk class](#risk-tiers), and optionally budgets and further approvals.
@@ -1605,6 +1644,8 @@ Deciding a [gate](#gates-and-approvals) takes an approver role, which any user c
 ```bash
 export ASF_APPROVER_TOKEN=$(scripts/identities.sh add-user alice requester code-owner)
 ```
+
+Add `--slack <member ID>` to tell a user [in Slack](#notifications-in-slack).
 
 It is `approves: [code-owner]` in the entry of the user. Somebody with every right is an `operator` with all approver roles. `requester` is no approver role that a user can have: it stands for whoever submitted the work, and with it in the file the control plane does not start. Nobody can approve the code of what they submitted, so **working alone needs a second user**: submit and approve the [specification](#specifications) with one token, and approve the code with the other. A change of tier 3 needs two different approvers besides the requester. The factory cannot know that two users are one person, so whoever adds users must see to that.
 
@@ -2224,7 +2265,7 @@ Both amounts are required and above zero, otherwise the answer is 400. An unknow
 
 **A budget can be exceeded by one call**, and that of a work item by one call for each of its [tasks](#tasks-that-run-in-parallel) that run at the same time. A call is allowed as long as anything is left, and is not cut off. With the default model and output limit, that is at most $1.28 for the output, plus the input.
 
-**When a budget is used up**, the call is refused without reaching Claude, the run fails and the work item is `BLOCKED`. `blockedReason` says which budget it is, how large it is and what was spent, for example `Stage 'implement' failed: The budget of this run is used up: $6.12 of $6.00 spent`. `BudgetExceeded` is recorded in the outbox; nothing sends a message yet. As for any failed run, the unfinished work of the stage is lost. Raise the budget and then [retry](#blocked-paused-and-unwanted-work). A retry has the full budget of a run again. A retry without raising the budget of a work item that used it up is blocked again, without a model call.
+**When a budget is used up**, the call is refused without reaching Claude, the run fails and the work item is `BLOCKED`. `blockedReason` says which budget it is, how large it is and what was spent, for example `Stage 'implement' failed: The budget of this run is used up: $6.12 of $6.00 spent`. `BudgetExceeded` is recorded in the outbox, and with [Slack](#notifications-in-slack) set up the operators get a message. As for any failed run, the unfinished work of the stage is lost. Raise the budget and then [retry](#blocked-paused-and-unwanted-work). A retry has the full budget of a run again. A retry without raising the budget of a work item that used it up is blocked again, without a model call.
 
 **While the control plane is unreachable**, agents keep working only within what was left when the gateway last checked their run, less what their calls cost since. After that, and for a run that the gateway never checked, a call is answered with 503 and the worker tries again, so the recorded cost decides once the control plane is back. If the outage outlasts the retries of the worker, the attempt is lost. The gateway keeps count for each run on its own, so runs of [tasks](#tasks-that-run-in-parallel) that work at the same time can together exceed the budget of the work item then, and none of them its own by more than one call.
 
@@ -2384,7 +2425,7 @@ Then open [localhost:8080/portal/](http://localhost:8080/portal/) and sign in wi
    loginctl enable-linger
    ```
 
-4. Give each process its own secrets, in `deploy/run/`. This writes `deploy/.env`, which names your user ID, the container socket and the directory of local repositories, and a random database password. Add `ASF_GITHUB_APP_KEY=/path/to/key.pem` if you use [pull requests](#pull-requests), and run it again after you change keys, users or that key. It starts a container through the [socket for sandboxes](#the-container-socket) and stops, before it writes anything, unless that has a kernel of its own and its memory limit:
+4. Give each process its own secrets, in `deploy/run/`. This writes `deploy/.env`, which names your user ID, the container socket and the directory of local repositories, and a random database password. Add `ASF_GITHUB_APP_KEY=/path/to/key.pem` if you use [pull requests](#pull-requests), and run it again after you change keys, users or that key; for [Slack](#notifications-in-slack) add `ASF_SLACK_BOT_TOKEN` and `ASF_SLACK_APP_TOKEN` the same way. It starts a container through the [socket for sandboxes](#the-container-socket) and stops, before it writes anything, unless that has a kernel of its own and its memory limit:
 
    ```bash
    deploy/prepare.sh
@@ -2427,7 +2468,7 @@ Each process mounts only its own private key, the public keys of its callers and
 
 ### Networks
 
-The processes reach each other only as far as they must. The database is on a network with the control plane only; the agent workers, both gateways and the control plane share another; the control plane, execution and the tool gateway share a third. None of these has a way out to the internet. The control plane (GitHub), the LLM gateway (Claude) and execution (cloning) each have a network of their own that does, and the tool gateway one only if you use [external tools](#external-tools). Only the API of the control plane is published, on `127.0.0.1`. Health ports are not.
+The processes reach each other only as far as they must. The database is on a network with the control plane only; the agent workers, both gateways and the control plane share another; the control plane, execution and the tool gateway share a third. None of these has a way out to the internet. The control plane (GitHub and Slack), the LLM gateway (Claude) and execution (cloning) each have a network of their own that does, and the tool gateway one only if you use [external tools](#external-tools). Only the API of the control plane is published, on `127.0.0.1`. Health ports are not.
 
 Processes that share a network reach each other in both directions; their [authenticated calls](#keys-and-users) decide there. The processes talk HTTP without TLS and warn about it at start; the networks never leave the host. A collector for traces and metrics (`ASF_OTLP_ENDPOINT`) must join the networks `agents` and `sandboxes`, as workers and the tool gateway have no way out.
 
@@ -2645,6 +2686,8 @@ The control plane publishes these, counted as the changes happen. No label names
 | `asf.run.attempts` | histogram | `role` |
 | `asf.model.cost` | counter, USD | `role`, `model` |
 | `asf.gate.wait` | histogram, from opening to decision | `stage`, `decision` (`approved`, `changes_requested`) |
+| `asf.notification.sent`, `asf.notification.failed` | counter of [chat messages](#notifications-in-slack) | `kind` (`gate`, `blocked`, `budget`, `result`) |
+| `asf.notification.connected` | gauge: 1 while the connection to Slack stands; only with Slack set up | |
 
 Your monitoring tool computes the two failure rates:
 
@@ -2723,6 +2766,9 @@ Every call is authenticated with [keys and API tokens](#keys-and-users), and the
 | `ASF_PUBLIC_URL` | Control plane | none | The address of the factory, for the link in a pull request; without it the pull request names the work item only. With an `https` address the cookie of the [portal](#web-portal) is sent over `https` only |
 | `ASF_PORTAL_DIR` | Control plane | none | The directory of the built [portal](#web-portal), read at startup; without it only the API is served |
 | `ASF_PORTAL_SESSION` | Control plane | `12h` | How long somebody stays signed in to the [portal](#web-portal), at least `1s` |
+| `ASF_SLACK_BOT_TOKEN_FILE`, `ASF_SLACK_APP_TOKEN_FILE` | Control plane | none | The files with the two tokens of the [Slack app](#notifications-in-slack); both or neither. With them `ASF_PUBLIC_URL` and `ASF_PORTAL_DIR` are needed |
+| `ASF_GATE_REMINDER` | Control plane | `24h` | How long a gate is open until a [reminder](#notifications-in-slack), at least `1m`; after twice that the operators are told |
+| `ASF_SLACK_API_URL` | Control plane | `https://slack.com/api/` | For tests: another host than Slack's only on this machine |
 | `ASF_SANDBOX_ISOLATION` | Execution | `own-kernel` | `own-kernel`: each sandbox has a [kernel of its own](#isolate-sandboxes) or does not start; `shared-kernel`: ordinary containers, for development |
 | `ASF_SANDBOX_RUNTIME` | Execution | `runsc` | The runtime that isolates; `asf-runsc` with rootless Podman |
 | `ASF_SANDBOX_MEMORY`, `ASF_SANDBOX_CPUS` | Execution | `4g`, `2` | Limits per sandbox; its files are in memory and count towards the limit |

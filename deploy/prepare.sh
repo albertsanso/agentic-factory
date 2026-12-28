@@ -4,6 +4,8 @@
 # users or the GitHub App, and then restart the processes that it concerns.
 #
 #   ASF_GITHUB_APP_KEY=/path/to/app.pem   copied for the control plane, if you use pull requests
+#   ASF_SLACK_BOT_TOKEN=/path/to/file     the two tokens of the Slack app, copied for the control plane, if you use
+#   ASF_SLACK_APP_TOKEN=/path/to/file     Slack; also set ASF_PUBLIC_URL in deploy/.env
 set -eu
 
 cd "$(dirname "$0")/.."
@@ -114,6 +116,12 @@ if [ -n "${ASF_GITHUB_APP_KEY:-}" ]; then
     [ -f "$ASF_GITHUB_APP_KEY" ] || fail "$ASF_GITHUB_APP_KEY is missing"
     cp "$ASF_GITHUB_APP_KEY" "$secrets/control-plane/github-app.pem"
 fi
+if [ -n "${ASF_SLACK_BOT_TOKEN:-}${ASF_SLACK_APP_TOKEN:-}" ]; then
+    [ -f "${ASF_SLACK_BOT_TOKEN:-}" ] || fail "ASF_SLACK_BOT_TOKEN must name the file with the bot token of the Slack app"
+    [ -f "${ASF_SLACK_APP_TOKEN:-}" ] || fail "ASF_SLACK_APP_TOKEN must name the file with the app token of the Slack app"
+    cp "$ASF_SLACK_BOT_TOKEN" "$secrets/control-plane/slack-bot-token"
+    cp "$ASF_SLACK_APP_TOKEN" "$secrets/control-plane/slack-app-token"
+fi
 
 # The credentials of external tool servers, one file for each server: the tool gateway only.
 mkdir -p "$secrets/tool-gateway/tool-credentials"
@@ -136,6 +144,10 @@ if ! grep -q '^POSTGRES_PASSWORD=' "$run/env/postgres.env"; then
 fi
 if [ -n "${ASF_GITHUB_APP_KEY:-}" ] && ! grep -q '^ASF_GITHUB_APP_KEY_FILE=' "$run/env/control-plane.env"; then
     echo "ASF_GITHUB_APP_KEY_FILE=/run/asf/github-app.pem" >> "$run/env/control-plane.env"
+fi
+if [ -n "${ASF_SLACK_BOT_TOKEN:-}" ] && ! grep -q '^ASF_SLACK_BOT_TOKEN_FILE=' "$run/env/control-plane.env"; then
+    echo "ASF_SLACK_BOT_TOKEN_FILE=/run/asf/slack-bot-token" >> "$run/env/control-plane.env"
+    echo "ASF_SLACK_APP_TOKEN_FILE=/run/asf/slack-app-token" >> "$run/env/control-plane.env"
 fi
 
 # Adds a setting to deploy/.env unless it has that line already: what an operator put there stays. Each is added by

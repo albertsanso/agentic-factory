@@ -4,7 +4,7 @@
 set -eu
 
 usage() {
-    echo "Usage: $0 init | add-user <name> <requester|operator|auditor> [<approver role>...] [--github <login>] | set-password <name>" >&2
+    echo "Usage: $0 init | add-user <name> <requester|operator|auditor> [<approver role>...] [--github <login>] [--slack <member ID>] | set-password <name>" >&2
     exit 2
 }
 
@@ -49,6 +49,7 @@ add_user() {
     shift 2
     approves=
     github=
+    slack=
     while [ $# -gt 0 ]; do
         approver=$1
         shift
@@ -63,6 +64,21 @@ add_user() {
             [ ${#github} -le 39 ] || fail "A GitHub login has at most 39 characters"
             continue
         fi
+        if [ "$approver" = --slack ]; then
+            [ $# -gt 0 ] || fail "--slack needs a member ID of Slack"
+            slack=$1
+            shift
+            # U or W, then 2 to 31 capital letters and digits.
+            case $slack in
+                [UW]??*) ;;
+                *) fail "A member ID of Slack looks like U012AB3CD, not '$slack'" ;;
+            esac
+            case $slack in
+                *[!A-Z0-9]*) fail "A member ID of Slack looks like U012AB3CD, not '$slack'" ;;
+            esac
+            [ ${#slack} -le 32 ] || fail "A member ID of Slack has at most 32 characters"
+            continue
+        fi
         case $approver in
             requester) fail "The approver role 'requester' is reserved: it stands for the person who submitted an intent" ;;
             '' | [!a-z]* | *[!a-z0-9-]* | *- | *--*) fail "An approver role is lower-case words with hyphens, not '$approver'" ;;
@@ -74,13 +90,19 @@ add_user() {
     esac
     case $role in
         requester | operator) ;;
-        auditor) [ -z "$approves" ] || fail "An auditor reads and decides nothing, so it cannot approve as $approves" ;;
+        auditor)
+            [ -z "$approves" ] || fail "An auditor reads and decides nothing, so it cannot approve as $approves"
+            [ -z "$slack" ] || fail "An auditor reads and decides nothing, so it cannot have a Slack account"
+            ;;
         *) fail "The role is requester, operator or auditor, not '$role'" ;;
     esac
     [ -f "$users" ] || fail "$users is missing. Run '$0 init' first."
     grep -q '^users:' "$users" || fail "$users has no line 'users:'"
     if sed -n 's/^[ -]*name:[ ]*//p' "$users" | tr -d "\"'\r" | sed 's/[ ]*$//' | grep -qxF -- "$name"; then
         fail "There is already a user '$name'"
+    fi
+    if [ -n "$slack" ] && sed -n 's/^[ -]*slack:[ ]*//p' "$users" | tr -d "\"'\r" | sed 's/[ ]*$//' | grep -qxF -- "$slack"; then
+        fail "Another user has the Slack account $slack"
     fi
     token=asf_$(openssl rand -hex 32)
     hash=$(printf %s "$token" | openssl dgst -sha256 -r | cut -d ' ' -f 1)
@@ -94,8 +116,9 @@ add_user() {
         "$indent" "$name" "$indent" "$role" "$indent" "$hash" >> "$new"
     [ -z "$approves" ] || printf '%s  approves: [%s]\n' "$indent" "$approves" >> "$new"
     [ -z "$github" ] || printf '%s  github: %s\n' "$indent" "$github" >> "$new"
+    [ -z "$slack" ] || printf '%s  slack: %s\n' "$indent" "$slack" >> "$new"
     mv "$new" "$users"
-    echo "Added $name as $role${approves:+, who approves as $approves}${github:+, with the GitHub login $github}. The token is shown only now:" >&2
+    echo "Added $name as $role${approves:+, who approves as $approves}${github:+, with the GitHub login $github}${slack:+, with the Slack account $slack}. The token is shown only now:" >&2
     echo "$token"
 }
 

@@ -201,6 +201,17 @@ import dev.asf.changedelivery.core.domain.port.SourceHost;
 import dev.asf.changedelivery.core.domain.port.Workspace;
 import dev.asf.controlplane.AgentConfiguration.PricedModels;
 import dev.asf.execution.api.SandboxApi;
+import dev.asf.channels.core.NoticeKeeper;
+import dev.asf.channels.core.NoticeText;
+import dev.asf.channels.core.application.advancenotice.AdvanceNoticeCommandHandler;
+import dev.asf.channels.core.application.claimnotice.ClaimNoticeCommandHandler;
+import dev.asf.channels.core.application.decide.DecideCommandHandler;
+import dev.asf.channels.core.application.opendecision.OpenDecisionQueryHandler;
+import dev.asf.channels.core.application.recordnotice.RecordNoticeCommandHandler;
+import dev.asf.channels.core.application.renewnotice.RenewNoticeCommandHandler;
+import dev.asf.channels.core.domain.port.Contacts;
+import dev.asf.channels.core.domain.port.NoticeRepository;
+import dev.asf.governance.api.GateDecisions;
 import dev.asf.governance.api.GateRecords;
 import dev.asf.governance.api.RiskTiers;
 import dev.asf.governance.api.WorkHistory;
@@ -211,6 +222,9 @@ import dev.asf.governance.core.ProvenanceComposer;
 import dev.asf.governance.core.RiskAssessor;
 import dev.asf.governance.core.application.activatepolicy.ActivatePolicyCommandHandler;
 import dev.asf.governance.core.application.approvegate.ApproveGateCommandHandler;
+import dev.asf.governance.core.application.checkgateaccess.CheckGateAccessQueryHandler;
+import dev.asf.governance.core.application.findgatedeciders.FindGateDecidersQueryHandler;
+import dev.asf.governance.core.application.findgateoutline.FindGateOutlineQueryHandler;
 import dev.asf.governance.core.application.assessrisk.AssessRiskCommandHandler;
 import dev.asf.governance.core.application.checkbudget.CheckBudgetCommandHandler;
 import dev.asf.governance.core.application.findauditentries.FindAuditEntriesQueryHandler;
@@ -429,6 +443,10 @@ class BusConfiguration {
 
     @Bean
     CommandBus commandBus(
+            NoticeRepository notices,
+            NoticeKeeper noticeKeeper,
+            Contacts chatContacts,
+            @Lazy GateDecisions gateDecisions,
             PreviewRepository previews,
             VisitRepository visits,
             @Lazy VisitorSessions visitorSessions,
@@ -689,6 +707,11 @@ class BusConfiguration {
                 new RemoveCheckSandboxesCommandHandler(sandboxCleanup),
                 new AcceptFindingCommandHandler(
                         acceptedFindings, verificationHistory, securityApprovers, workItemApi, clock),
+                new RecordNoticeCommandHandler(notices, workItemApi, clock),
+                new ClaimNoticeCommandHandler(notices, Duration.ofSeconds(60), clock),
+                new RenewNoticeCommandHandler(notices, Duration.ofSeconds(60), clock),
+                new AdvanceNoticeCommandHandler(noticeKeeper, notices, clock),
+                new DecideCommandHandler(chatContacts, gateDecisions, notices, clock),
                 new ApproveGateCommandHandler(gates, approvers, changeDelivery, clock),
                 new RequestGateChangesCommandHandler(gates, approvers, changeDelivery, clock),
                 new DeliverChangeCommandHandler(
@@ -727,6 +750,9 @@ class BusConfiguration {
 
     @Bean
     QueryBus queryBus(
+            Contacts chatContacts,
+            @Lazy GateDecisions gateDecisions,
+            NoticeText noticeText,
             PreviewRules previewRules,
             @Lazy GateRecords gateRecords,
             PreviewRepository previews,
@@ -931,6 +957,7 @@ class BusConfiguration {
                 new FindPolicyActivationsQueryHandler(policies),
                 new FindPolicyComparisonQueryHandler(policies, assessments, policyComparer, projectApi, approvers),
                 new FindTiersQueryHandler(assessments),
+                new OpenDecisionQueryHandler(chatContacts, gateDecisions, workItemApi, noticeText),
                 new FindGateQueryHandler(gates, gateReader),
                 new FindGateRecordQueryHandler(assessments, gates),
                 new FindOpenGateQueryHandler(gates),
@@ -943,6 +970,9 @@ class BusConfiguration {
                 new FindWorkItemGatesQueryHandler(gates, workItemApi, gateReader),
                 new FindDecidableGatesQueryHandler(gates, gateReader, projectApi),
                 new FindWorkItemOfGateQueryHandler(gates),
+                new FindGateOutlineQueryHandler(gates),
+                new FindGateDecidersQueryHandler(gates, gateReader, projectApi),
+                new CheckGateAccessQueryHandler(gates, workItemApi, projectApi),
                 new FindProjectOfRepositoryQueryHandler(projects, catalogue, definitions),
                 new FindProjectOutlineQueryHandler(projects, catalogue, definitions),
                 new FindProjectAccessQueryHandler(projectAccess),

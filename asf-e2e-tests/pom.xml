@@ -25,6 +25,13 @@
   </properties>
 
   <dependencies>
+    <!-- The fake Slack of the tests of the adapter. -->
+    <dependency>
+      <groupId>dev.asf</groupId>
+      <artifactId>asf-channels-adapter-slack</artifactId>
+      <type>test-jar</type>
+      <scope>test</scope>
+    </dependency>
     <!-- The tests start these processes from their jars; the dependencies only order the build. -->
     <dependency>
       <groupId>dev.asf</groupId>

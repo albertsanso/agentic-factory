@@ -21,6 +21,8 @@ After every stage that succeeds the orchestrator asks `GateApi` for the risk tie
 
 Policy versions come from `config/policies`, which the control plane publishes at startup. A person with the approver role `security` compares a version with the active one, on its examples and on past assessments, and activates it.
 
+Channels lets people decide in chat through `GateDecisions`, which asks the same rules and checks access to the project.
+
 A gate is about a change or about a specification (`GateSubject`). Only the requester decides about a specification, and never about a change.
 
 `GateRecords` gives change delivery the assessment and the decided gates of a work item, for the pull request. It also keeps the audit journal (`governance.audit_entry`): one entry per event, written in the transaction of the event by `AuditRecorder` of the control plane.

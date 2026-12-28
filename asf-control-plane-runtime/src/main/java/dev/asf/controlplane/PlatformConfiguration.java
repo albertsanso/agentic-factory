@@ -107,7 +107,8 @@ class PlatformConfiguration {
     @Bean
     FlywayMigrationStrategy migratePerSchema() {
         return flyway -> List.of("platform", "project_workflow", "work_management", "agent_execution", "knowledge", "governance",
-                        "change_delivery", "quality", "portal", "preview")
+                        "change_delivery", "quality", "portal", "preview",
+                        "channels")
                 .forEach(schema -> Flyway.configure()
                 .configuration(flyway.getConfiguration())
                 .schemas(schema)

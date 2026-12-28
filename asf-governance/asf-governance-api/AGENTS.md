@@ -12,6 +12,7 @@ Contracts of the budget check, the risk assessment and the gates.
 - `WorkHistory`: which work items ended in a period, how given ones ended, how many rework rounds they had, and when each of many was blocked the last time; for the figures and the overview of work management
 - `RiskTiers`: the latest tier of many work items, for their list
 - `ActivePolicy` with `PolicyDemands`: for setting up projects; the approvals and risk classes of the active version, and which versions define classes
+- `GateDecisions`: gates for a context that lets people decide (channels); which of given users can decide one, and deciding, with access to the project checked
 - `BudgetCheck`: the budgets that apply to a run and what was spent of them, and the model and effort of its agent version
 - `BudgetChanged`: a person set the budgets, with both amounts and their name
 - `PolicyActivated`: a policy version became the active one, with the one before and who did it; without one before it was the system, at the first start. Only the audit journal takes it
@@ -25,12 +26,12 @@ Contracts of the budget check, the risk assessment and the gates.
 - A budget is used up when its cost has reached it.
 - `open` is idempotent for its gate ID, which the caller chooses.
 - Events are matched by their simple class names, so renaming one strands pending ones.
-- `BudgetExceeded` is stored in the outbox by its simple class name. Nothing subscribes to it yet.
+- `BudgetExceeded` is stored in the outbox by its simple class name. Channels subscribes to it, to tell the operators.
 
 ## Dependencies
 
 - Uses: `asf-platform-kernel`
-- Used by: `asf-governance-client`, `asf-governance-persistence`, `asf-governance-rest-api`, `asf-governance-adapter-api`, `asf-llm-gateway-core`, `asf-orchestrator-dbos`, `asf-project-workflow-core`, `asf-project-workflow-rest-api`, `asf-change-delivery-core`, `asf-work-management-core`
+- Used by: `asf-governance-client`, `asf-governance-persistence`, `asf-governance-rest-api`, `asf-governance-adapter-api`, `asf-llm-gateway-core`, `asf-orchestrator-dbos`, `asf-project-workflow-core`, `asf-project-workflow-rest-api`, `asf-change-delivery-core`, `asf-work-management-core`, `asf-channels-core`
 
 ## Tests
 

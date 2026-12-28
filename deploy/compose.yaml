@@ -63,6 +63,8 @@ services:
       ASF_MODEL_PRICES_FILE: /etc/asf/model-prices.yaml
       ASF_REPOSITORIES_FILE: /etc/asf/repositories.yaml
       ASF_PUBLIC_URL: ${ASF_PUBLIC_URL:-}
+      # Reminders about gates, if Slack is set up (the token files are named in run/env/control-plane.env).
+      ASF_GATE_REMINDER: ${ASF_GATE_REMINDER:-24h}
       # Previews of changes. The same port inside and outside, as the default address of previews names it.
       ASF_PREVIEW_URL: ${ASF_PREVIEW_URL:-}
       ASF_PREVIEW_PORT: ${ASF_PREVIEW_PORT:-8085}

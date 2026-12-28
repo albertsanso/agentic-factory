@@ -20,10 +20,12 @@ import dev.asf.execution.client.HttpSandboxClient;
 import dev.asf.governance.adapter.api.ActivePolicyAdapter;
 import dev.asf.governance.api.ActivePolicy;
 import dev.asf.governance.adapter.api.GateApiAdapter;
+import dev.asf.governance.adapter.api.GateDecisionsAdapter;
 import dev.asf.governance.adapter.api.GateRecordsAdapter;
 import dev.asf.governance.adapter.api.RiskTiersAdapter;
 import dev.asf.governance.adapter.api.WorkHistoryAdapter;
 import dev.asf.governance.api.GateApi;
+import dev.asf.governance.api.GateDecisions;
 import dev.asf.governance.api.GateRecords;
 import dev.asf.governance.api.RiskTiers;
 import dev.asf.governance.api.WorkHistory;
@@ -160,6 +162,11 @@ class ContextConfiguration {
     @Bean
     ChangeDeliveryApi changeDeliveryApi(CommandBus commands, QueryBus queries) {
         return new ChangeDeliveryApiAdapter(commands, queries);
+    }
+
+    @Bean
+    GateDecisions gateDecisions(CommandBus commands, QueryBus queries) {
+        return new GateDecisionsAdapter(commands, queries);
     }
 
     @Bean
