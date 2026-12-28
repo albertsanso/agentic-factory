@@ -52,7 +52,8 @@
         "agentBudgetUsd": 800,
         "reviewMinutesPerWorkItem": 180,
         "costPerWorkItemUsd": 40
-      }
+      },
+      "waiting": null
     }
   ],
   "setup": {

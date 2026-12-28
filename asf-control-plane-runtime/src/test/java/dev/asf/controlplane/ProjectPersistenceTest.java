@@ -10,6 +10,12 @@ import dev.asf.projectworkflow.core.domain.model.ProjectBudget;
 import dev.asf.projectworkflow.core.domain.model.ProjectDraft;
 import dev.asf.projectworkflow.core.domain.model.ProjectKey;
 import dev.asf.projectworkflow.core.domain.model.ProjectSettings;
+import dev.asf.projectworkflow.core.domain.model.WorkflowDefinition;
+import dev.asf.projectworkflow.core.domain.model.WorkflowDifference;
+import dev.asf.projectworkflow.core.domain.model.WorkflowPublication;
+import dev.asf.projectworkflow.core.domain.port.WorkflowDefinitionRepository;
+import dev.asf.projectworkflow.core.domain.port.WorkflowPublications;
+import dev.asf.projectworkflow.core.domain.port.WorkflowPublications.Outcome;
 import dev.asf.projectworkflow.core.domain.port.ProjectDraftRepository;
 import dev.asf.projectworkflow.core.domain.port.ProjectRepository;
 import dev.asf.projectworkflow.core.domain.port.ProjectRepository.Saved;
@@ -168,6 +174,83 @@ class ProjectPersistenceTest {
                     .containsExactlyInAnyOrder(Saved.SAVED, Saved.OUTDATED);
             removeProjects();
         }
+    }
+
+    @Test
+    void publishingStoresTheVersionTheProjectAndTheEventTogetherOrNothing() throws Exception {
+        var publications = context.getBean(WorkflowPublications.class);
+        var definitions = context.getBean(WorkflowDefinitionRepository.class);
+        var simple = definitions.find(new WorkflowRef("simple", "2.0.0")).orElseThrow();
+        projects.add(Project.createNew(ONE, settings("a"), "olga"));
+        var events = events();
+        jdbc.sql("""
+                insert into project_workflow.workflow_draft
+                    (name, base_name, base_version, content, projects, revision, changed_by, changed_at)
+                values ('team', 'simple', '2.0.0', '{"stages":[]}', '{one}', 1, 'olga', now())""")
+                .update();
+
+        // The project changed after it was read.
+        var stale = projects.find(ONE).orElseThrow();
+        var meanwhile = projects.find(ONE).orElseThrow();
+        meanwhile.change(settings("b"), "oscar");
+        assertThat(projects.update(meanwhile)).isEqualTo(Saved.SAVED);
+        assertThat(publications.publish(as(simple, "1.0.1000"), publication("1.0.1000"), 1, List.of(move(stale))))
+                .isEqualTo(Outcome.PROJECT_CHANGED);
+        assertThat(definitions.find(new WorkflowRef("team", "1.0.1000"))).isEmpty();
+        assertThat(jdbc.sql("select count(*) from project_workflow.workflow_draft").query(Long.class).single())
+                .isEqualTo(1L);
+        assertThat(events()).isEqualTo(events + 1);
+
+        var current = projects.find(ONE).orElseThrow();
+        assertThat(publications.publish(as(simple, "1.0.1000"), publication("1.0.1000"), 1, List.of(move(current))))
+                .isEqualTo(Outcome.STORED);
+        assertThat(projects.find(ONE).orElseThrow().settings().workflow().toString()).isEqualTo("team@1.0.1000");
+        // The number is taken, and the next one is free.
+        assertThat(publications.publish(as(simple, "1.0.1000"), publication("1.0.1000"), 1, List.of()))
+                .isEqualTo(Outcome.VERSION_TAKEN);
+        jdbc.sql("""
+                insert into project_workflow.workflow_draft
+                    (name, base_name, base_version, content, projects, revision, changed_by, changed_at)
+                values ('team', 'team', '1.0.1000', '{"stages":[]}', '{}', 1, 'olga', now())""")
+                .update();
+        assertThat(publications.publish(as(simple, "1.0.1001"), publication("1.0.1001"), 1, List.of()))
+                .isEqualTo(Outcome.STORED);
+        // Two at the same moment: one gets the number, and the other is told to take the next one.
+        jdbc.sql("""
+                insert into project_workflow.workflow_draft
+                    (name, base_name, base_version, content, projects, revision, changed_by, changed_at)
+                values ('team', 'team', '1.0.1001', '{"stages":[]}', '{}', 1, 'olga', now())""")
+                .update();
+        Callable<Outcome> publish =
+                () -> publications.publish(as(simple, "1.0.1002"), publication("1.0.1002"), 1, List.of());
+        try (var threads = Executors.newFixedThreadPool(2)) {
+            var first = threads.submit(publish);
+            var second = threads.submit(publish);
+            assertThat(List.of(first.get(), second.get()))
+                    .containsExactlyInAnyOrder(Outcome.STORED, Outcome.VERSION_TAKEN);
+        }
+        removeProjects();
+    }
+
+    private static Project move(Project project) {
+        project.change(project.settings().withWorkflow(new WorkflowRef("team", "1.0.1000")), "olga");
+        return project;
+    }
+
+    private static WorkflowDefinition as(WorkflowDefinition definition, String version) {
+        return new WorkflowDefinition(
+                new WorkflowRef("team", version), definition.stages(), definition.result(), definition.feedbackTo(),
+                definition.iterations());
+    }
+
+    private static WorkflowPublication publication(String version) {
+        return new WorkflowPublication(
+                new WorkflowRef("team", version), new WorkflowRef("simple", "2.0.0"), null, null, "olga",
+                Instant.now(), "r", new WorkflowDifference(List.of(), List.of()), null, null, null);
+    }
+
+    private static long events() {
+        return jdbc.sql("select count(*) from platform.outbox").query(Long.class).single();
     }
 
     @Test

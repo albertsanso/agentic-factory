@@ -634,7 +634,7 @@ The first slice of phase 1 is implemented: 77 modules, packaged as five processe
 | Project | Modules present |
 | --- | --- |
 | `asf-platform` | kernel, messaging, messaging-rest-api, security, web, observability |
-| `asf-project-workflow` | api, core, adapter-api, persistence, rest-api; definitions, and projects with their setup and the settings of their iterations |
+| `asf-project-workflow` | api, core, adapter-api, persistence, rest-api; definitions, drafts and publication of workflow versions, and projects with their setup and the settings of their iterations |
 | `asf-work-management` | api, core, adapter-api, persistence, rest-api; work items, the requirements, backlog and iterations of projects, and the overview and figures of the work |
 | `asf-agent-execution` | api, core, adapter-api, persistence, rest-api, client |
 | `asf-knowledge` | api, core, adapter-api, persistence; the artifact store, with the types and schemas of artifacts, inside the control plane |
@@ -653,6 +653,7 @@ The first slice of phase 1 is implemented: 77 modules, packaged as five processe
 
 What is still simplified, to be replaced as phase 1 continues:
 
+- **Workflows are edited as a form, and checked without agents.** Operators publish versions in the portal; the check computes every way through a definition and compares it with recent work from what was recorded. It does not say whether the new process is better. Portal versions exist only in the database, and only projects follow them.
 - **A specification stands alone.** It belongs to one work item, and only its requester approves it, or the owner of the requirement that it implements, whose criteria it must keep. Which tests cover a criterion is what the Tester says; nothing proves it.
 - **The tool policy is small**, part of each agent version in `config/agents`: an allow-list, a number of calls per run attempt and generic rules on arguments. Agent execution admits and records each call, without its content, and publishes `ToolInvoked`; there is no policy engine and no limit over time. What calls did is not kept, apart from their hashes and sizes in `tool_call`.
 - **External tools only read.** Tools of configured MCP servers (`config/tool-servers.yaml`, Streamable HTTP) are offered through the tool gateway, under the rules of every tool. A person with the approver role `security` approves each one as it was seen; a changed one is withheld, and agent execution keeps the registry. There are no tools that write, which would have to wait for a gate and not be repeated with an attempt, no servers started as a process, no OAuth, no resources or prompts, and no screen for approvals. What the server does cannot be checked, and code can leave the factory in the arguments of a call.

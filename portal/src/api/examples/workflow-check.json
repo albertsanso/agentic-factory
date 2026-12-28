@@ -1,0 +1,105 @@
+{
+  "version": "simple@2.0.1000",
+  "publishable": true,
+  "problem": null,
+  "demands": [
+    {
+      "kind": "APPROVAL",
+      "item": "code-owner",
+      "tier": 1,
+      "sources": [
+        "the risk class 'high' of the project 'payments'"
+      ]
+    },
+    {
+      "kind": "CHECK",
+      "item": "secrets",
+      "tier": null,
+      "sources": [
+        "the risk class 'high' of the project 'payments'"
+      ]
+    },
+    {
+      "kind": "SPECIFICATION",
+      "item": null,
+      "tier": null,
+      "sources": [
+        "the risk class 'high' of the project 'payments'"
+      ]
+    }
+  ],
+  "violations": [],
+  "changes": [
+    {
+      "setting": "stage review.gate.approvers.security",
+      "from": null,
+      "to": "from tier 1"
+    }
+  ],
+  "lessControl": [
+    "The check 'tests' is gone"
+  ],
+  "unfit": [
+    {
+      "name": "high",
+      "reasons": [
+        "The risk class 'high' requires the check 'code', and no stage of simple@2.0.1000 has it"
+      ]
+    }
+  ],
+  "projects": [
+    {
+      "key": "payments",
+      "name": "Payments",
+      "workflow": "simple@2.0.0",
+      "waits": true,
+      "problems": [],
+      "warnings": []
+    }
+  ],
+  "asked": [
+    {
+      "tier": 1,
+      "stage": "review",
+      "byDefinition": [],
+      "byDemands": [
+        "code-owner"
+      ]
+    }
+  ],
+  "mostRuns": 10,
+  "recent": {
+    "sample": 3,
+    "withoutAssessment": 1,
+    "scrutiny": [
+      {
+        "workItem": "0b1f6d8e-1f7a-4a53-9a55-1d1f4b9f0a11",
+        "before": [
+          "code-owner"
+        ],
+        "after": [],
+        "less": true
+      }
+    ],
+    "checksAdded": [],
+    "checksRemoved": [
+      "tests"
+    ],
+    "blocked": [
+      {
+        "workItem": "0b1f6d8e-1f7a-4a53-9a55-1d1f4b9f0a11",
+        "rounds": 4,
+        "allowed": 3
+      }
+    ],
+    "estimate": {
+      "baseUsd": 4.0,
+      "draftUsd": 6.5,
+      "lowerBound": true,
+      "rolesWithoutWork": [
+        "security"
+      ],
+      "unpriced": false
+    }
+  }
+}

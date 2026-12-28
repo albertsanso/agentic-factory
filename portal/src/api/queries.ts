@@ -51,6 +51,11 @@ import type {
   WorkItem,
   WorkItemPage,
   WorkflowTemplates,
+  WorkflowDraft,
+  WorkflowDrafts,
+  WorkflowVersion,
+  WorkflowVersions,
+  DraftCheck,
 } from './types';
 
 /** How often an open page asks again. Nothing else sets a pace. */
@@ -245,6 +250,36 @@ export const queries = {
     queryFn: () => get<ScopeApproval[]>('/scope-approvals'),
   }),
   /** Not polled: a form takes its first entries from it. */
+  workflowVersions: queryOptions({
+    queryKey: ['workflow-versions'],
+    queryFn: () => get<WorkflowVersions>('/workflow-versions'),
+  }),
+  workflowVersion: (name: string, version: string) =>
+    queryOptions({
+      queryKey: ['workflow-version', name, version],
+      queryFn: () => get<WorkflowVersion>(`/workflow-versions/${id(name)}/${id(version)}`),
+    }),
+  workflowDrafts: queryOptions({
+    queryKey: ['workflow-drafts'],
+    queryFn: () => get<WorkflowDrafts>('/workflow-drafts'),
+  }),
+  /** Not renewed by itself: the form holds what somebody is writing. */
+  workflowDraft: (name: string) =>
+    queryOptions({
+      queryKey: ['workflow-draft', name],
+      queryFn: () => getIfAny<WorkflowDraft>(`/workflow-drafts/${id(name)}`),
+      refetchInterval: false,
+      refetchOnWindowFocus: false,
+      gcTime: 0,
+    }),
+  /** Computed by the factory for the draft as it is stored, and asked for again after each save. */
+  workflowCheck: (name: string, revision: number) =>
+    queryOptions({
+      queryKey: ['workflow-check', name, revision],
+      queryFn: () => get<DraftCheck>(`/workflow-drafts/${id(name)}/check`),
+      refetchInterval: false,
+      refetchOnWindowFocus: false,
+    }),
   projectDraft: (key: string) =>
     queryOptions({
       queryKey: ['project-draft', key],

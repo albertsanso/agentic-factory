@@ -182,6 +182,75 @@ class IterationsIT {
         });
     }
 
+    @Test
+    void aVersionThatIsPublishedDuringAnIterationAppliesToTheNextOne() throws Exception {
+        var notes = iterating("later", "notes");
+        var first = notes.write(story("notes", "The first note", 1, "AC-1"));
+        var number = notes.post(notes.owner, "/iterations", Map.of("goal", "Notes")).path("number").asInt();
+        notes.commit(number, Map.of(first, 1));
+        notes.approveAndStart(number);
+        var work = notes.awaitWork(first, "S1");
+
+        // standard@1.1.0 with one more rework round, for this project alone.
+        notes.operator.put()
+                .uri("/workflow-drafts/{name}", "standard")
+                .body(standardWithAnotherRound("later"))
+                .retrieve()
+                .toBodilessEntity();
+        var published = notes.operator.post()
+                .uri("/workflow-drafts/{name}/publish", "standard")
+                .body(Map.of("revision", 1, "reason", "One more round"))
+                .retrieve()
+                .body(JsonNode.class);
+        assertThat(published.path("projects").get(0).path("waits").asBoolean()).isTrue();
+        var version = published.path("version").asString();
+        var waiting = notes.operator.get().uri("/projects/later").retrieve().body(JsonNode.class);
+        assertThat(waiting.path("workflow").asString()).isEqualTo("standard@1.1.0");
+        assertThat(waiting.path("waiting").path("workflow").asString()).isEqualTo(version);
+        assertThat(notes.item(work).path("workflow").asString()).isEqualTo("standard@1.1.0");
+
+        notes.act(notes.owner, number, "end", Map.of());
+        notes.act(notes.owner, number, "close", Map.of(
+                "decisions", List.of(Map.of("requirement", first, "decision", "return"))));
+
+        await().atMost(Duration.ofSeconds(30)).until(() -> notes.operator.get()
+                .uri("/projects/later")
+                .retrieve()
+                .body(JsonNode.class)
+                .path("workflow")
+                .asString()
+                .equals(version));
+    }
+
+    /** A draft of {@code standard} from 1.1.0 that differs in the rounds of the Tester only. */
+    private static Map<String, Object> standardWithAnotherRound(String project) {
+        var checks = List.of("secrets", "code", "dependencies", "tests");
+        return Map.of(
+                "base", "standard@1.1.0",
+                "revision", 0,
+                "projects", List.of(project),
+                "feedbackTo", "implement",
+                "iterations", Map.of(
+                        "required", false,
+                        "scopeApprovers", List.of("product-owner"),
+                        "changeApprovers", List.of("product-owner")),
+                "stages", List.of(
+                        Map.of("id", "specify", "agent", "analyst", "gate",
+                                Map.of("returnTo", "specify", "approvers", Map.of("requester", 0))),
+                        Map.of("id", "implement", "agent", "coder"),
+                        Map.of("id", "test", "agent", "tester",
+                                "rework", Map.of("stage", "implement", "maxRounds", 4),
+                                "exit", Map.of("checks", checks, "failOn", "high")),
+                        Map.of("id", "review", "agent", "reviewer",
+                                "rework", Map.of("stage", "implement", "maxRounds", 3),
+                                "exit", Map.of("failOn", "high")),
+                        Map.of("id", "security", "agent", "security",
+                                "rework", Map.of("stage", "implement", "maxRounds", 3),
+                                "exit", Map.of("failOn", "high"),
+                                "gate", Map.of("returnTo", "implement",
+                                        "approvers", Map.of("code-owner", 1, "security", 2)))));
+    }
+
     private static JsonNode awaitProposal(Planned project, int number) {
         return await().atMost(Duration.ofSeconds(60)).pollInterval(Duration.ofMillis(300)).until(
                 () -> project.iteration(number),

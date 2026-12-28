@@ -944,6 +944,15 @@ class FirstSliceTest {
                 Map.entry("GET /project-drafts/{key}", operators),
                 Map.entry("PUT /project-drafts/{key}", operators),
                 Map.entry("DELETE /project-drafts/{key}", operators),
+                Map.entry("GET /workflow-drafts", transcripts),
+                Map.entry("GET /workflow-drafts/{name}", transcripts),
+                Map.entry("GET /workflow-drafts/{name}/check", transcripts),
+                Map.entry("PUT /workflow-drafts/{name}", operators),
+                Map.entry("DELETE /workflow-drafts/{name}", operators),
+                Map.entry("POST /workflow-drafts/{name}/publish", operators),
+                Map.entry("GET /workflow-versions", transcripts),
+                Map.entry("GET /workflow-versions/{name}/{version}", transcripts),
+                Map.entry("POST /workflow-versions/{name}/{version}/retire", operators),
                 Map.entry("GET /gates", readers),
                 Map.entry("GET /gates/{id}", readers),
                 Map.entry("POST /gates/{id}/approve", users),
@@ -1710,6 +1719,140 @@ class FirstSliceTest {
         } finally {
             removeProjects();
             jdbc.sql("delete from project_workflow.project_draft").update();
+        }
+    }
+
+    @Test
+    void operatorsEditTheDraftOfAWorkflowAndAuditorsReadItWithItsCheck() {
+        var drafts = "/workflow-drafts/{name}";
+        var check = "/workflow-drafts/{name}/check";
+        try {
+            var stages = json.writeValueAsString(List.of(
+                    Map.of("id", "implement", "agent", "coder"),
+                    Map.of("id", "test", "agent", "tester",
+                            "rework", Map.of("stage", "implement", "maxRounds", 3))));
+            var draft = "{\"base\":\"simple@1.1.0\",\"stages\":%s,\"revision\":0}".formatted(stages);
+            assertThat(reply(json(asUser(opsToken).put().uri(drafts, "team"), draft)).status()).isEqualTo(200);
+            refused(reply(json(asUser(securityToken).put().uri(drafts, "team"), draft)), 409, "changed the draft");
+
+            var found = json.readTree(reply(asUser(auditorToken).get().uri(drafts, "team")).body());
+            assertThat(found.path("revision").asInt()).isEqualTo(1);
+            assertThat(found.path("changedBy").asString()).isEqualTo("ops");
+            assertThat(found.path("text").asString()).contains("workflow: team", "version: 1.0.1000");
+            assertThat(found.path("choices").path("checks").toString()).contains("secrets");
+            assertThat(json.readTree(reply(asUser(opsToken).get().uri("/workflow-drafts")).body()).path("drafts"))
+                    .extracting(d -> d.path("name").asString())
+                    .containsExactly("team");
+
+            var checked = json.readTree(reply(asUser(auditorToken).get().uri(check, "team")).body());
+            assertThat(checked.path("version").asString()).isEqualTo("team@1.0.1000");
+            assertThat(checked.path("publishable").asBoolean()).as(checked.toString()).isTrue();
+            assertThat(checked.path("lessControl").toString()).contains("gone");
+            assertThat(checked.path("unfit").toString()).contains("high");
+
+            // A stage cannot send work back to a later one.
+            var later = draft.replace("\"stage\":\"implement\"", "\"stage\":\"test\"")
+                    .replace("\"revision\":0", "\"revision\":1");
+            assertThat(reply(json(asUser(opsToken).put().uri(drafts, "team"), later)).status()).isEqualTo(200);
+            var wrong = json.readTree(reply(asUser(opsToken).get().uri(check, "team")).body());
+            assertThat(wrong.path("problem").path("stage").asString()).isEqualTo("test");
+            assertThat(wrong.path("publishable").asBoolean()).isFalse();
+
+            refused(reply(json(asUser(opsToken).put().uri(drafts, "review"),
+                    draft.replace("simple@1.1.0", "review@1.0.0"))), 400, "results in a review");
+            refused(reply(json(asUser(opsToken).put().uri(drafts, "tests"), draft)), 400, "There is a workflow");
+            refused(reply(json(asUser(opsToken).put().uri(drafts, "team"), "{\"base\":\"x\"}")), 400, "'base'");
+            for (var client : List.of(asUser(requesterToken))) {
+                assertThat(reply(client.get().uri(drafts, "team")).status()).isEqualTo(403);
+                assertThat(reply(client.get().uri(check, "team")).status()).isEqualTo(403);
+            }
+            assertThat(reply(json(asUser(auditorToken).put().uri(drafts, "team"), draft)).status()).isEqualTo(403);
+            assertThat(reply(asUser(auditorToken).delete().uri(drafts, "team")).status()).isEqualTo(403);
+            assertThat(reply(asUser(opsToken).delete().uri(drafts, "team")).status()).isEqualTo(204);
+            assertThat(reply(asUser(opsToken).get().uri(drafts, "team")).status()).isEqualTo(404);
+            assertThat(reply(asUser(opsToken).get().uri(check, "team")).status()).isEqualTo(404);
+        } finally {
+            jdbc.sql("delete from project_workflow.workflow_draft").update();
+        }
+    }
+
+    @Test
+    void operatorsPublishDraftsAndRetireVersions() {
+        var drafts = "/workflow-drafts/{name}";
+        var publish = "/workflow-drafts/{name}/publish";
+        var versions = "/workflow-versions/{name}/{version}";
+        try {
+            assertThat(setUp(opsToken, project("shop", Map.of())).status()).isEqualTo(201);
+            // As the base, without the stage that tests: a version with less control.
+            var weaker = "{\"base\":\"simple@1.1.0\",\"stages\":[{\"id\":\"implement\",\"agent\":\"coder\"}],"
+                    + "\"projects\":[\"shop\"],\"revision\":0}";
+            assertThat(reply(json(asUser(opsToken).put().uri(drafts, "team"), weaker)).status()).isEqualTo(200);
+            var reason = "{\"revision\":1,\"reason\":\"Secret reason\"}";
+
+            refused(reply(json(asUser(opsToken).post().uri(publish, "team"), reason)), 403, "approver role 'security'");
+            refused(reply(json(asUser(securityToken).post().uri(publish, "team"), "{\"revision\":7,\"reason\":\"r\"}")),
+                    409, "changed the draft");
+            refused(reply(json(asUser(securityToken).post().uri(publish, "team"), "{\"revision\":1}")), 400, "reason");
+            assertThat(reply(json(asUser(auditorToken).post().uri(publish, "team"), reason)).status()).isEqualTo(403);
+            assertThat(reply(asUser(opsToken).get().uri(versions, "team", "1.0.1000")).status()).isEqualTo(404);
+
+            var published = reply(json(asUser(securityToken).post().uri(publish, "team"), reason));
+            assertThat(published.status()).as(published.body()).isEqualTo(201);
+            assertThat(json.readTree(published.body()).toString())
+                    .isEqualTo("{\"version\":\"team@1.0.1000\",\"projects\":[{\"project\":\"shop\",\"waits\":false}]}");
+            assertThat(reply(asUser(opsToken).get().uri(drafts, "team")).status()).isEqualTo(404);
+            assertThat(json.readTree(reply(asUser(opsToken).get().uri("/projects/shop")).body())
+                            .path("workflow").asString())
+                    .isEqualTo("team@1.0.1000");
+
+            var version = json.readTree(reply(asUser(auditorToken).get().uri(versions, "team", "1.0.1000")).body());
+            assertThat(version.path("origin").asString()).isEqualTo("portal");
+            assertThat(version.path("publication").path("reason").asString()).isEqualTo("Secret reason");
+            assertThat(version.path("publication").path("lessControl").toString()).contains("gone");
+            assertThat(version.path("projects").toString()).isEqualTo("[\"shop\"]");
+            assertThat(json.readTree(reply(asUser(requesterToken).get().uri("/workflow-templates")).body()).toString())
+                    .contains("\"origin\":\"portal\"")
+                    .doesNotContain("Secret reason");
+
+            // The same content again is no new version.
+            var same = weaker.replace("simple@1.1.0", "team@1.0.1000");
+            assertThat(reply(json(asUser(opsToken).put().uri(drafts, "team"), same)).status()).isEqualTo(200);
+            refused(reply(json(asUser(opsToken).post().uri(publish, "team"), reason)), 400, "equals team@1.0.1000");
+
+            var retirement = "{\"reason\":\"Secret reason\"}";
+            refused(reply(json(asUser(opsToken).post().uri(versions + "/retire", "simple", "1.1.0"), retirement)),
+                    409, "definition file");
+            assertThat(reply(json(asUser(auditorToken).post().uri(versions + "/retire", "team", "1.0.1000"), retirement))
+                            .status())
+                    .isEqualTo(403);
+            assertThat(reply(json(asUser(opsToken).post().uri(versions + "/retire", "team", "1.0.1000"), retirement))
+                            .status())
+                    .isEqualTo(200);
+            var shop = json.readTree(reply(asUser(opsToken).get().uri("/projects/shop")).body());
+            assertThat(shop.path("workflow").asString()).isEqualTo("team@1.0.1000");
+            assertThat(shop.path("warnings").toString()).contains("was retired");
+            assertThat(json.readTree(reply(asUser(requesterToken).get().uri("/workflow-templates")).body()).toString())
+                    .doesNotContain("team@1.0.1000");
+            // A retired version is no reason to refuse the same content.
+            assertThat(reply(json(asUser(opsToken).post().uri(publish, "team"), reason)).status()).isEqualTo(201);
+
+            await().untilAsserted(() -> assertThat(jdbc.sql("""
+                            select detail::text from governance.audit_entry where type like 'WorkflowVersion%'""")
+                            .query(String.class)
+                            .list())
+                    .hasSize(3)
+                    .noneMatch(detail -> detail.contains("Secret reason")));
+        } finally {
+            removeProjects();
+            jdbc.sql("delete from project_workflow.workflow_draft").update();
+            // Versions are never removed by the factory, and other tests share this database.
+            for (var table : List.of("workflow_publication", "workflow_definition")) {
+                if (table.equals("workflow_definition")) {
+                    jdbc.sql("delete from project_workflow.workflow_gate_approver where workflow_name = 'team'").update();
+                    jdbc.sql("delete from project_workflow.workflow_stage where workflow_name = 'team'").update();
+                }
+                jdbc.sql("delete from project_workflow." + table + " where name = 'team'").update();
+            }
         }
     }
 

@@ -92,6 +92,11 @@ public record ProjectSettings(
         });
     }
 
+    public ProjectSettings withWorkflow(WorkflowRef version) {
+        return new ProjectSettings(
+                name, riskClass, version, repositories, members, approvers, approvals, budget, iterations);
+    }
+
     /** Those who approve for this role; none if the project names nobody. */
     public SortedSet<String> approversFor(String role) {
         return approvers.getOrDefault(role, Collections.emptySortedSet());

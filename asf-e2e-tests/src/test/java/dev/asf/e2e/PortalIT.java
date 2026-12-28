@@ -907,6 +907,92 @@ class PortalIT {
         }
     }
 
+    /** In a factory of its own: the project takes a repository that other tests submit to. */
+    @Test
+    void anOperatorAddsAGateToAWorkflowPublishesItAndTheNextWorkItemFollowsIt(@TempDir Path own) throws Exception {
+        var settings = Map.of(Service.CONTROL_PLANE, Map.of(
+                "ASF_PORTAL_DIR", ROOT.resolve("portal/dist").toString(),
+                "ASF_WORKFLOWS_DIR", Factory.shippedWorkflows().toString()));
+        try (var model = new FakeClaude();
+                var publishing = new Factory(model.url(), own, Factory::writeReadme, "test-key", settings)) {
+            publishing.start();
+            publishing.api().post().uri("/projects").body(Map.of(
+                            "key", "shop",
+                            "name", "Shop",
+                            "riskClass", "low",
+                            "workflow", "simple@2.0.0",
+                            "repositories", List.of("demo"),
+                            "members", List.of("e2e-requester", "e2e-code-owner", "e2e-security"),
+                            "approvers",
+                            Map.of("code-owner", List.of("e2e-code-owner"), "security", List.of("e2e-security"))))
+                    .retrieve()
+                    .toBodilessEntity();
+            try (var context = browser.newContext(new Browser.NewContextOptions()
+                    .setBaseURL(publishing.url(Service.CONTROL_PLANE))
+                    .setViewportSize(1280, 800))) {
+                var page = context.newPage();
+                page.navigate("/portal/workflows/simple/2.0.0");
+                var login = publishing.loginOf(publishing.operatorToken());
+                page.getByLabel("User name").fill(login.name());
+                page.getByLabel("Password").fill(login.password());
+                button(page, "Sign in").click();
+
+                assertThat(heading(page, "simple@2.0.0")).isVisible();
+                accessible(page);
+                button(page, "New version from this").click();
+                assertThat(heading(page, "Draft of simple")).isVisible();
+                button(page, "2. implement").click();
+                page.getByLabel("People decide after this stage").check();
+                page.getByRole(AriaRole.COMBOBOX, new Page.GetByRoleOptions().setName("code-owner").setExact(true))
+                        .selectOption("0");
+                page.getByLabel(Pattern.compile("^Shop \\(shop\\)")).check();
+                button(page, "Save").click();
+                // Once the saved draft was checked.
+                assertThat(button(page, "Publish…"))
+                        .isEnabled(new LocatorAssertions.IsEnabledOptions().setTimeout(SLOW));
+                accessible(page);
+                button(page, "Publish…").click();
+                var dialog = page.getByRole(AriaRole.DIALOG);
+                assertThat(dialog).containsText("Work that is running keeps the version");
+                dialog.getByLabel("Why").fill("Look at the change earlier");
+                button(dialog, "Publish").click();
+                // The page of the version; its number is also in the headings of the draft that is left.
+                assertThat(page.getByRole(AriaRole.HEADING, new Page.GetByRoleOptions()
+                        .setName("simple@2.0.1000")
+                        .setExact(true))).isVisible();
+                accessible(page);
+
+                // The pages of workflows on a phone, and to the list without a mouse.
+                page.setViewportSize(360, 800);
+                fits(page);
+                accessible(page);
+                page.navigate("/portal/workflows");
+                assertThat(link(page, "simple@2.0.1000")).isVisible();
+                fits(page);
+                accessible(page);
+                tabTo(page, link(page, "simple@2.0.1000"));
+                page.keyboard().press("Enter");
+                button(page, "New version from this").click();
+                assertThat(heading(page, "Draft of simple")).isVisible();
+                button(page, "2. implement").click();
+                assertThat(page.getByLabel("People decide after this stage")).isChecked();
+                fits(page);
+                accessible(page);
+                page.setViewportSize(1280, 800);
+
+                page.navigate("/portal/new");
+                page.getByLabel("Repository").selectOption("demo");
+                page.getByLabel("What should change?").fill("Follow the published version");
+                button(page, "Submit").click();
+                assertThat(page).hasURL(Pattern.compile("/work-items/[0-9a-f-]{36}$"));
+                assertThat(page.getByText("simple@2.0.1000")).isVisible();
+                var item = page.url().substring(page.url().lastIndexOf('/') + 1);
+                publishing.api().post().uri("/work-items/{id}/cancel", item).retrieve().toBodilessEntity();
+                await().atMost(Duration.ofSeconds(90)).until(() -> publishing.sandboxes("--all").isEmpty());
+            }
+        }
+    }
+
     private static void awaitOpenGate(Factory factory, String item) {
         await().atMost(Duration.ofSeconds(180)).until(() -> {
             var gates = factory.api().get().uri("/work-items/{id}/gates", item).retrieve().body(JsonNode.class);

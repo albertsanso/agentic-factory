@@ -18,6 +18,11 @@ public class InMemoryWorkflowDefinitions implements WorkflowDefinitionRepository
     }
 
     @Override
+    public List<String> versions(String name) {
+        return stored.keySet().stream().filter(ref -> ref.name().equals(name)).map(WorkflowRef::version).toList();
+    }
+
+    @Override
     public void add(List<WorkflowDefinition> definitions) {
         for (var definition : definitions) {
             if (stored.putIfAbsent(definition.ref(), definition) != null) {

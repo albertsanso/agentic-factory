@@ -1,6 +1,7 @@
 package dev.asf.projectworkflow.core.application.publishworkflows;
 
 import dev.asf.projectworkflow.core.domain.model.WorkflowDefinition;
+import dev.asf.projectworkflow.core.domain.model.WorkflowVersionNumber;
 import dev.asf.projectworkflow.core.domain.port.WorkflowDefinitionRepository;
 import java.util.ArrayList;
 import org.albertsanso.commons.command.DomainCommandHandler;
@@ -19,6 +20,13 @@ public class PublishWorkflowsCommandHandler extends DomainCommandHandler<Publish
         var unpublished = new ArrayList<WorkflowDefinition>();
         for (var definition : command.definitions()) {
             var published = repository.find(definition.ref());
+            if (published.isEmpty() && WorkflowVersionNumber.isOfPortal(definition.ref().version())) {
+                return DomainCommandResponse.failResponse(
+                        ("%s defines %s, whose last number is in the range of versions from the portal: it must be "
+                                        + "below %d.")
+                                .formatted(command.file(definition.ref()), definition.ref(),
+                                        WorkflowVersionNumber.FIRST_OF_PORTAL));
+            }
             if (published.isEmpty()) {
                 unpublished.add(definition);
             } else if (!published.get().equals(definition)) {

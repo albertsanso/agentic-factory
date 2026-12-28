@@ -10,6 +10,12 @@ import dev.asf.knowledge.core.application.publishartifacttypes.PublishArtifactTy
 import dev.asf.projectworkflow.api.CompiledWorkflow;
 import dev.asf.projectworkflow.api.Workflows;
 import dev.asf.projectworkflow.core.AgentRoles;
+import dev.asf.projectworkflow.core.ChoosableVersions;
+import dev.asf.projectworkflow.core.WorkflowDefinitionCheck;
+import dev.asf.projectworkflow.core.domain.port.WorkflowDefinitionRepository;
+import dev.asf.projectworkflow.core.domain.port.WorkflowPublicationRepository;
+import dev.asf.projectworkflow.core.domain.port.WorkflowText;
+import dev.asf.projectworkflow.core.domain.port.WorkflowWalks;
 import dev.asf.projectworkflow.core.WorkflowCatalogue;
 import dev.asf.projectworkflow.core.application.publishworkflows.PublishWorkflowsCommand;
 import dev.asf.projectworkflow.core.domain.model.Gate;
@@ -24,12 +30,14 @@ import java.util.Map;
 import java.util.Set;
 import org.albertsanso.commons.command.CommandBus;
 import org.albertsanso.commons.command.DomainCommand;
+import org.albertsanso.commons.query.QueryBus;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Lazy;
 
 /**
  * The workflow definitions of the files, and the publication of those and of the agents. With a wrong one the
@@ -43,25 +51,54 @@ class WorkflowConfiguration {
      * files and not the working directory.
      */
     @Bean
+    AgentRoles workflowAgentRoles(AgentCatalogue agents) {
+        return new AgentRoles(
+                agents.roles(),
+                agents.rolesThatKeepChanges(),
+                agents.rolesThatSpecify(),
+                agents.rolesThatSometimesSpecify(),
+                agents.rolesThatPlan(),
+                agents.rolesThatSometimesPlan());
+    }
+
+    @Bean
+    WorkflowDefinitionCheck workflowDefinitionCheck(AgentRoles roles) {
+        return new WorkflowDefinitionCheck(roles);
+    }
+
+    @Bean
+    WorkflowText workflowText() {
+        return new WorkflowFileText();
+    }
+
+    @Bean
+    WorkflowWalks workflowWalks(@Lazy QueryBus queries, AgentRoles roles) {
+        return new OrchestratorWalks(queries, roles);
+    }
+
+    @Bean
+    ChoosableVersions choosableVersions(
+            WorkflowCatalogue catalogue,
+            WorkflowDefinitionRepository definitions,
+            WorkflowPublicationRepository publications,
+            WorkflowDefinitionCheck check) {
+        return new ChoosableVersions(catalogue, definitions, publications, check);
+    }
+
+    @Bean
     WorkflowCatalogue workflowCatalogue(
             @Value("${asf.workflows-dir}") String workflowsDir,
             @Value("${asf.workflow}") String workflow,
             @Value("${asf.review-workflow}") String reviewWorkflow,
             @Value("${asf.tests-workflow}") String testsWorkflow,
-            AgentCatalogue agents)
+            AgentRoles roles)
             throws IOException {
         var workflows = Path.of(workflowsDir);
         var names = Map.of(
                 WorkKind.INTENT, workflow, WorkKind.REVIEW, reviewWorkflow, WorkKind.TESTS, testsWorkflow);
         var catalogue = new WorkflowCatalogue(
                 WorkflowFiles.read(workflows),
-                new AgentRoles(
-                        agents.roles(),
-                        agents.rolesThatKeepChanges(),
-                        agents.rolesThatSpecify(),
-                        agents.rolesThatSometimesSpecify(),
-                        agents.rolesThatPlan(),
-                        agents.rolesThatSometimesPlan()),
+                roles,
                 names,
                 workflows.toAbsolutePath().toString());
         var unavailable = Map.of(
@@ -98,7 +135,7 @@ class WorkflowConfiguration {
             publish(commands, new PublishPoliciesCommand(policies.policies(), policies.source()));
             publish(commands, new PublishAgentVersionsCommand(agents.definitions()));
             publish(commands, new PublishSuiteVersionsCommand(suites.all()));
-            publish(commands, new PublishWorkflowsCommand(catalogue.definitions()));
+            publish(commands, new PublishWorkflowsCommand(catalogue.definitions(), catalogue.files()));
         };
     }
 

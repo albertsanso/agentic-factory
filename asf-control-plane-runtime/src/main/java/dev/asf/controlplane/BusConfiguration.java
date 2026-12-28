@@ -289,7 +289,29 @@ import dev.asf.projectworkflow.core.application.findpeople.FindPeopleQueryHandle
 import dev.asf.projectworkflow.core.application.findprojectdraft.FindProjectDraftQueryHandler;
 import dev.asf.projectworkflow.core.application.findworkflowtemplates.FindWorkflowTemplatesQueryHandler;
 import dev.asf.projectworkflow.core.application.findapproverroles.FindApproverRolesQueryHandler;
+import dev.asf.orchestrator.core.application.walkworkflow.WalkWorkflowQueryHandler;
 import dev.asf.projectworkflow.core.application.findcurrentworkflow.FindCurrentWorkflowQueryHandler;
+import dev.asf.projectworkflow.core.AgentRoles;
+import dev.asf.projectworkflow.core.DraftChecks;
+import dev.asf.workmanagement.core.application.findrecentwork.FindRecentWorkQueryHandler;
+import dev.asf.governance.core.application.findrecordedrisks.FindRecordedRisksQueryHandler;
+import dev.asf.agentexecution.core.application.findrolecosts.FindRoleCostsQueryHandler;
+import dev.asf.projectworkflow.core.ChoosableVersions;
+import dev.asf.projectworkflow.core.WorkflowVersionReader;
+import dev.asf.projectworkflow.core.application.publishworkflowdraft.PublishWorkflowDraftCommandHandler;
+import dev.asf.projectworkflow.core.application.retireworkflowversion.RetireWorkflowVersionCommandHandler;
+import dev.asf.projectworkflow.core.application.settleworkflow.SettleWorkflowCommandHandler;
+import dev.asf.projectworkflow.core.application.findworkflowversion.FindWorkflowVersionQueryHandler;
+import dev.asf.projectworkflow.core.application.findworkflowversions.FindWorkflowVersionsQueryHandler;
+import dev.asf.projectworkflow.core.domain.port.WorkflowPublications;
+import dev.asf.projectworkflow.core.domain.port.WorkflowPublicationRepository;
+import dev.asf.projectworkflow.core.application.checkworkflowdraft.CheckWorkflowDraftQueryHandler;
+import dev.asf.projectworkflow.core.application.deleteworkflowdraft.DeleteWorkflowDraftCommandHandler;
+import dev.asf.projectworkflow.core.application.findworkflowdraft.FindWorkflowDraftQueryHandler;
+import dev.asf.projectworkflow.core.application.findworkflowdrafts.FindWorkflowDraftsQueryHandler;
+import dev.asf.projectworkflow.core.application.saveworkflowdraft.SaveWorkflowDraftCommandHandler;
+import dev.asf.projectworkflow.core.domain.port.WorkflowDraftRepository;
+import dev.asf.projectworkflow.core.domain.port.WorkflowText;
 import dev.asf.projectworkflow.core.application.findprojectaccess.FindProjectAccessQueryHandler;
 import dev.asf.projectworkflow.core.application.findprojectofrepository.FindProjectOfRepositoryQueryHandler;
 import dev.asf.projectworkflow.core.application.findprojectoutline.FindProjectOutlineQueryHandler;
@@ -455,6 +477,11 @@ class BusConfiguration {
             WorkflowDefinitionRepository definitions,
             ProjectRepository projects,
             ProjectDraftRepository projectDrafts,
+            WorkflowDraftRepository workflowDrafts,
+            DraftChecks draftChecks,
+            WorkflowPublications workflowPublications,
+            WorkflowPublicationRepository publications,
+            ChoosableVersions choosableVersions,
             ProjectChecks projectChecks,
             People people,
             @Lazy Projects projectApi,
@@ -528,6 +555,14 @@ class BusConfiguration {
                 new SetUpProjectCommandHandler(projects, projectChecks),
                 new ChangeProjectCommandHandler(projects, projectChecks, people, iterationApi),
                 new SaveProjectDraftCommandHandler(projectDrafts, clock),
+                new SaveWorkflowDraftCommandHandler(workflowDrafts, definitions, clock),
+                new PublishWorkflowDraftCommandHandler(
+                        workflowDrafts, definitions, draftChecks, projects, people, iterationApi,
+                        workflowPublications, clock),
+                new RetireWorkflowVersionCommandHandler(
+                        publications, definitions, projects, workflowPublications, clock),
+                new SettleWorkflowCommandHandler(projects, choosableVersions, projectChecks, iterationApi),
+                new DeleteWorkflowDraftCommandHandler(workflowDrafts),
                 new DeleteProjectDraftCommandHandler(projectDrafts),
                 new SubmitIntentCommandHandler(workItems, sandboxes, projectApi, clock),
                 new RequestReviewCommandHandler(workItems, changeDelivery, projectApi, workflows, clock),
@@ -735,6 +770,12 @@ class BusConfiguration {
             WorkflowDefinitionRepository definitions,
             ProjectRepository projects,
             ProjectDraftRepository projectDrafts,
+            WorkflowDraftRepository workflowDrafts,
+            DraftChecks draftChecks,
+            WorkflowText workflowText,
+            AgentRoles workflowRoles,
+            WorkflowVersionReader workflowVersionReader,
+            @Lazy dev.asf.governance.api.ActivePolicy activePolicy,
             ProjectChecks projectChecks,
             ProjectReader projectReader,
             TemplateReader templateReader,
@@ -867,6 +908,16 @@ class BusConfiguration {
                 new FindCoverageSupportQueryHandler(coverageRules),
                 new FindEndToEndSupportQueryHandler(endToEndRules),
                 new FindCurrentWorkflowQueryHandler(catalogue, definitions),
+                new FindWorkflowDraftQueryHandler(
+                        workflowDrafts, definitions, workflowText, workflowRoles, activePolicy, people, projects),
+                new FindWorkflowDraftsQueryHandler(workflowDrafts),
+                new FindRecentWorkQueryHandler(workHistory, workFigures),
+                new FindRecordedRisksQueryHandler(assessments),
+                new FindRoleCostsQueryHandler(modelCalls),
+                new FindWorkflowVersionQueryHandler(workflowVersionReader),
+                new FindWorkflowVersionsQueryHandler(workflowVersionReader),
+                new CheckWorkflowDraftQueryHandler(workflowDrafts, draftChecks),
+                new WalkWorkflowQueryHandler(),
                 new FindWorkflowQueryHandler(definitions),
                 new ChooseActionQueryHandler(),
                 new ComposeInstructionsQueryHandler(),

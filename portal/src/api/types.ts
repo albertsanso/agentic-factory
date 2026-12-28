@@ -735,6 +735,8 @@ export interface Project {
   riskClass: string;
   workflow: string;
   newerWorkflow: string | null;
+  /** The version that the project gets once its iteration is closed, and what keeps it from that besides. */
+  waiting: { workflow: string; publishedBy: string; reasons: string[] } | null;
   repositories: string[];
   members: string[];
   /** Who approves for each role. */
@@ -815,6 +817,8 @@ export interface WorkflowTemplate {
   reasons: string[];
   /** Whether projects can and must work in iterations, and which roles approve the scope of one. */
   iterations: { possible: boolean; required: boolean; scopeApprovers: string[]; changeApprovers: string[] };
+  /** From a definition file, or published in the portal. */
+  origin: 'file' | 'portal';
 }
 
 export interface WorkflowTemplates {
@@ -1188,4 +1192,163 @@ export interface RunBudget {
   runBudgetUsd: number;
   costUsd: number;
   costComplete: boolean;
+}
+
+/** A workflow version that operators and auditors look at. */
+export interface WorkflowVersionSummary {
+  workflow: string;
+  version: string;
+  title: string | null;
+  origin: 'file' | 'portal';
+  retired: boolean;
+  choosable: boolean;
+  projects: string[];
+}
+
+export interface WorkflowVersions {
+  versions: WorkflowVersionSummary[];
+}
+
+export interface SettingChange {
+  setting: string;
+  /** Null for a setting that is new. */
+  from: string | null;
+  /** Null for one that is gone. */
+  to: string | null;
+}
+
+export interface WorkflowPublication {
+  base: string;
+  publishedBy: string;
+  publishedAt: string;
+  reason: string;
+  changes: SettingChange[];
+  lessControl: string[];
+  retiredBy: string | null;
+  retiredAt: string | null;
+  retireReason: string | null;
+}
+
+/** A stage as a draft holds it: everything may still be missing. */
+export interface DraftStage {
+  id: string | null;
+  agent: string | null;
+  rework: { stage: string | null; maxRounds: number } | null;
+  gate: { returnTo: string | null; approvers: Record<string, number> } | null;
+  exit: { checks: string[]; failOn: string | null; minCoverage: number | null } | null;
+  maxParallel: number | null;
+}
+
+export interface DraftIterations {
+  required: boolean;
+  scopeApprovers: string[];
+  changeApprovers: string[];
+}
+
+export interface WorkflowVersion {
+  workflow: string;
+  version: string;
+  title: string | null;
+  use: string | null;
+  text: string;
+  origin: 'file' | 'portal';
+  /** Null for a version from a file. */
+  publication: WorkflowPublication | null;
+  /** Why no project can choose it, or null. */
+  refusal: string | null;
+  projects: string[];
+  /** Those that get it once their iteration is closed. */
+  waiting: string[];
+  stages: DraftStage[];
+  feedbackTo: string | null;
+  iterations: DraftIterations | null;
+}
+
+export interface WorkflowDraftSummary {
+  name: string;
+  base: string;
+  title: string | null;
+  changedBy: string;
+  changedAt: string;
+}
+
+export interface WorkflowDrafts {
+  drafts: WorkflowDraftSummary[];
+}
+
+export interface AgentChoice {
+  role: string;
+  keepsChanges: boolean;
+  specifies: boolean;
+  plans: boolean;
+}
+
+export interface DraftChoices {
+  agents: AgentChoice[];
+  checks: string[];
+  severities: string[];
+  approverRoles: string[];
+  projects: { key: string; name: string; workflow: string }[];
+}
+
+export interface WorkflowDraft {
+  name: string;
+  base: string;
+  title: string | null;
+  use: string | null;
+  stages: DraftStage[];
+  feedbackTo: string | null;
+  iterations: DraftIterations | null;
+  projects: string[];
+  revision: number;
+  changedBy: string;
+  changedAt: string;
+  /** The definition that publishing would add, or null while the entries are not one. */
+  text: string | null;
+  choices: DraftChoices;
+}
+
+export type DemandKind = 'CHECK' | 'APPROVAL' | 'SPECIFICATION' | 'NO_DELIVERY';
+
+export interface RecentWork {
+  sample: number;
+  withoutAssessment: number;
+  scrutiny: { workItem: string; before: string[]; after: string[]; less: boolean }[];
+  checksAdded: string[];
+  checksRemoved: string[];
+  blocked: { workItem: string; rounds: number; allowed: number }[];
+  estimate: {
+    baseUsd: number;
+    draftUsd: number;
+    lowerBound: boolean;
+    rolesWithoutWork: string[];
+    unpriced: boolean;
+  } | null;
+}
+
+export interface DraftCheck {
+  version: string;
+  publishable: boolean;
+  problem: { stage: string | null; message: string } | null;
+  demands: { kind: DemandKind; item: string | null; tier: number | null; sources: string[] }[];
+  violations: { kind: DemandKind; missing: string | null; changedBy: string | null; way: string[]; message: string }[];
+  changes: SettingChange[];
+  lessControl: string[];
+  unfit: { name: string; reasons: string[] }[];
+  projects: {
+    key: string;
+    name: string | null;
+    workflow: string | null;
+    waits: boolean;
+    problems: string[];
+    warnings: string[];
+  }[];
+  asked: { tier: number; stage: string; byDefinition: string[]; byDemands: string[] }[];
+  mostRuns: number;
+  recent: RecentWork | null;
+}
+
+export interface Published {
+  version: string;
+  projects: { project: string; waits: boolean }[];
 }

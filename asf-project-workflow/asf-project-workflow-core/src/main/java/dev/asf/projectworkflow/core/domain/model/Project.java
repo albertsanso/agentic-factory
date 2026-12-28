@@ -19,6 +19,7 @@ public class Project extends Entity {
     private final ProjectKey key;
     private ProjectSettings settings;
     private final int revision;
+    private NextWorkflow next;
 
     private Project(ProjectKey key, ProjectSettings settings, int revision) {
         this.key = Objects.requireNonNull(key, "key must not be null");
@@ -42,8 +43,41 @@ public class Project extends Entity {
         return new Project(key, settings, revision);
     }
 
+    /** As above, with the version that waits, or null. */
+    public static Project createExisting(ProjectKey key, ProjectSettings settings, int revision, NextWorkflow next) {
+        var project = new Project(key, settings, revision);
+        project.next = next;
+        return project;
+    }
+
+    /** The version that waits for the end of an iteration, in place of one that waited before. */
+    public void await(NextWorkflow waiting) {
+        next = waiting.ref().equals(settings.workflow()) ? null : waiting;
+    }
+
+    public void dropWaiting() {
+        next = null;
+    }
+
+    /** Takes on the version that waits, under the name of the person who published it. */
+    public void settle() {
+        if (next != null) {
+            change(settings.withWorkflow(next.ref()), next.by());
+            next = null;
+        }
+    }
+
+    /** Null if no version waits. */
+    public NextWorkflow next() {
+        return next;
+    }
+
     /** Applies to new work, and who may see and approve also to work that exists. The same settings change nothing. */
     public void change(ProjectSettings changed, String actor) {
+        // Another version replaces the one that waits.
+        if (!settings.workflow().equals(changed.workflow())) {
+            next = null;
+        }
         var differences = differences(settings, changed);
         if (!differences.isEmpty()) {
             settings = changed;

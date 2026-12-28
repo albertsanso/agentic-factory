@@ -18,6 +18,9 @@ public interface WorkFigures {
     /** Those of these work items that asked for a change. Reviews of pull requests are left out. */
     List<ChangeWork> changes(Collection<WorkItemId> workItemIds, Optional<Set<String>> projects);
 
+    /** Those of these work items that followed any version of the workflow with this name. */
+    Set<WorkItemId> following(String workflow, Collection<WorkItemId> workItemIds);
+
     /** Every work item that has not ended, counted. */
     List<OpenCount> open(Optional<Set<String>> projects);
 

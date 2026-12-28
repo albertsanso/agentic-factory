@@ -197,6 +197,75 @@ class WorkflowVersionsIT {
         }
     }
 
+    /** Published in the portal, a version applies without a restart and survives one. */
+    @Test
+    void aPublishedVersionAppliesWithoutARestartToTheProjectsThatWereNamed() throws Exception {
+        try (var claude = new FakeClaude();
+                var factory = new Factory(claude.url(), directory)) {
+            var held = new CompletableFuture<Void>();
+            claude.gate = request -> request.path("messages").toString().contains("Old work")
+                    ? held
+                    : CompletableFuture.completedFuture(null);
+            factory.start();
+            http = factory.api();
+            post("/projects", Map.of(
+                    "key", "shop",
+                    "name", "Shop",
+                    "riskClass", "low",
+                    "workflow", "simple@1.1.0",
+                    "repositories", List.of("demo"),
+                    "members", List.of("e2e-requester", "e2e-code-owner", "e2e-lead"),
+                    "approvers", Map.of("code-owner", List.of("e2e-code-owner"), "security", List.of("e2e-lead"))));
+            var old = submit("Old work");
+            await().atMost(Duration.ofSeconds(30)).until(() -> !claude.requests.isEmpty());
+
+            // simple@1.1.0 with a gate after the Coder, which asks a code owner for every change.
+            http.put()
+                    .uri("/workflow-drafts/{name}", "simple")
+                    .body(Map.of(
+                            "base", "simple@1.1.0",
+                            "revision", 0,
+                            "projects", List.of("shop"),
+                            "stages", List.of(
+                                    Map.of("id", "implement", "agent", "coder",
+                                            "gate", Map.of("returnTo", "implement",
+                                                    "approvers", Map.of("code-owner", 0))),
+                                    Map.of("id", "test", "agent", "tester",
+                                            "rework", Map.of("stage", "implement", "maxRounds", 3),
+                                            "gate", Map.of("returnTo", "implement",
+                                                    "approvers", Map.of("code-owner", 2, "security", 3))))))
+                    .retrieve()
+                    .toBodilessEntity();
+            var published = post("/workflow-drafts/simple/publish", Map.of("revision", 1, "reason", "Look earlier"));
+            assertThat(published.path("version").asString()).isEqualTo("simple@1.1.1000");
+            held.complete(null);
+
+            var added = submit("New work");
+            assertThat(awaitStatus(added, "AWAITING_APPROVAL").path("workflow").asString())
+                    .isEqualTo("simple@1.1.1000");
+            assertThat(awaitGate(added).path("stage").asString()).isEqualTo("implement");
+            // The work that ran finishes as it started: its first gate is after the last stage.
+            assertThat(awaitStatus(old, "AWAITING_APPROVAL").path("workflow").asString()).isEqualTo("simple@1.1.0");
+            assertThat(awaitGate(old).path("stage").asString()).isEqualTo("test");
+            var other = http.post()
+                    .uri("/intents")
+                    .body(Map.of("repository", "notes", "text", "Work of the default project"))
+                    .retrieve()
+                    .body(JsonNode.class);
+            assertThat(other.path("workflow").asString()).isEqualTo("simple@1.2.0");
+
+            factory.restart(Service.CONTROL_PLANE);
+            assertThat(get("/projects/shop").path("workflow").asString()).isEqualTo("simple@1.1.1000");
+            var after = submit("Work after the restart");
+            assertThat(awaitStatus(after, "AWAITING_APPROVAL").path("workflow").asString())
+                    .isEqualTo("simple@1.1.1000");
+        }
+    }
+
+    private JsonNode post(String path, Object body) {
+        return http.post().uri(path).body(body).retrieve().body(JsonNode.class);
+    }
+
     private JsonNode get(String path) {
         return http.get().uri(path).retrieve().body(JsonNode.class);
     }

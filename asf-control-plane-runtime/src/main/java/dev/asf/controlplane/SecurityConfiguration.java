@@ -183,6 +183,16 @@ class SecurityConfiguration {
                 .requestMatchers(HttpMethod.PUT, "/projects/*/iterations/*").hasAnyAuthority(requester, operator)
                 .requestMatchers(HttpMethod.GET, "/people").hasAuthority(operator)
                 .requestMatchers("/project-drafts/*").hasAuthority(operator)
+                // Drafts of workflows: operators edit them, and auditors read them and their checks.
+                .requestMatchers(HttpMethod.GET, "/workflow-drafts", "/workflow-drafts/*", "/workflow-drafts/*/check")
+                .hasAnyAuthority(operator, auditor)
+                .requestMatchers(HttpMethod.PUT, "/workflow-drafts/*").hasAuthority(operator)
+                .requestMatchers(HttpMethod.DELETE, "/workflow-drafts/*").hasAuthority(operator)
+                // Who also needs the approver role security is up to project workflow, which knows the difference.
+                .requestMatchers(HttpMethod.POST, "/workflow-drafts/*/publish").hasAuthority(operator)
+                .requestMatchers(HttpMethod.GET, "/workflow-versions", "/workflow-versions/*/*")
+                .hasAnyAuthority(operator, auditor)
+                .requestMatchers(HttpMethod.POST, "/workflow-versions/*/*/retire").hasAuthority(operator)
                 // Only those with the approver role security, which governance asks for.
                 .requestMatchers(HttpMethod.POST, "/policy-activations").hasAnyAuthority(requester, operator)
                 .requestMatchers(HttpMethod.POST, "/runs/*/replays", "/runs/*/stop").hasAuthority(operator)

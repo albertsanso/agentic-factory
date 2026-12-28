@@ -10,6 +10,9 @@ public interface WorkflowDefinitionRepository {
 
     Optional<WorkflowDefinition> find(WorkflowRef ref);
 
+    /** The versions of the workflow with this name, in no order. */
+    List<String> versions(String name);
+
     /** Stores all of them or none, and fails if one of the versions is already stored. */
     void add(List<WorkflowDefinition> definitions);
 }

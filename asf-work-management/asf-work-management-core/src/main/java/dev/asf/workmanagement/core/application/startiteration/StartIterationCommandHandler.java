@@ -48,6 +48,9 @@ public class StartIterationCommandHandler extends DomainCommandHandler<StartIter
     @Override
     public DomainCommandResponse handle(StartIterationCommand command) {
         return PlanningRefusedException.answer(() -> {
+            projects.iterating(command.project());
+            // An iteration that starts right after the last one was closed must not take the version from before.
+            projects.settleWorkflow(command.project());
             var project = projects.iterating(command.project());
             return transactions.inProject(command.project(), () -> {
                 var iteration = plans.required(command.project(), command.number());

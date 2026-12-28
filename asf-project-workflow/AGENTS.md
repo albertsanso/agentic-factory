@@ -16,4 +16,4 @@ Bounded context for projects and workflow definitions. The control plane reads t
 
 A repository that no project names belongs to the *default project*, which is a rule and never a row: it follows the settings of the factory, is open to everybody and has no risk class. Other contexts ask `Projects` and never decide by themselves which project something belongs to, who sees it or whose approver role counts. Work management stores the key of the project with each work item, for good; everything else about a project applies as it is at the moment.
 
-Planned but not present yet: editing the stages of a template.
+Operators edit a workflow as a draft, which `DraftChecks` judges and `PublishWorkflowDraftCommand` turns into a version beside those of the files (`workflow_publication`). Projects that the draft names move to it, at once or when their iteration is closed. A portal version can be retired.

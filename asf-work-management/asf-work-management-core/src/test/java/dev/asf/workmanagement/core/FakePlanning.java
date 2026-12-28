@@ -72,6 +72,9 @@ public class FakePlanning
     /** The approver roles of each user in the project. */
     public final Map<String, Set<String>> roles = new HashMap<>();
 
+    /** The version that waits for the project, which it takes on when asked to; or null. */
+    public WorkflowRef waiting;
+
     private int numbers;
     private int iterationNumbers;
 
@@ -99,6 +102,14 @@ public class FakePlanning
         @Override
         public Set<String> approverRolesOf(String user, String project) {
             return roles.getOrDefault(user, Set.of());
+        }
+
+        @Override
+        public void settleWorkflow(String project) {
+            if (waiting != null) {
+                workflow = waiting;
+                waiting = null;
+            }
         }
 
         @Override

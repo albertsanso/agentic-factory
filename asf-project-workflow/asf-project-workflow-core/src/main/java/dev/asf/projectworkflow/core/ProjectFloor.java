@@ -4,18 +4,28 @@ import dev.asf.governance.api.PolicyDemands;
 import dev.asf.governance.api.PolicyDemands.RiskClass;
 import dev.asf.platform.kernel.QualityCheck;
 import dev.asf.platform.kernel.RiskTier;
+import dev.asf.projectworkflow.core.domain.model.Demands;
 import dev.asf.projectworkflow.core.domain.model.Gate;
 import dev.asf.projectworkflow.core.domain.model.WorkflowDefinition;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.SortedMap;
 import java.util.TreeMap;
 
 /** What applies to a project whatever it adds: the policy, its risk class and its workflow version together. */
-final class ProjectFloor {
+public final class ProjectFloor {
 
     private ProjectFloor() {}
+
+    /** What the policy and the class, which can be null, demand of a delivered change, whatever its workflow says. */
+    public static Demands demands(PolicyDemands policy, RiskClass riskClass) {
+        return new Demands(
+                ofPolicy(policy, riskClass),
+                riskClass == null ? Set.of() : riskClass.checks(),
+                riskClass != null && riskClass.specification());
+    }
 
     /** Each approver role with the lowest tier from which any of them requires it. {@code riskClass} can be null. */
     static SortedMap<String, RiskTier> approvals(
@@ -46,7 +56,7 @@ final class ProjectFloor {
     }
 
     /** What the class demands of a workflow and this version lacks, in words; empty if it fits. */
-    static List<String> lacking(RiskClass riskClass, WorkflowDefinition workflow) {
+    public static List<String> lacking(RiskClass riskClass, WorkflowDefinition workflow) {
         var lacking = new ArrayList<String>();
         var first = workflow.stages().getFirst();
         if (riskClass.specification() && (first.gate() == null || !first.gate().asksRequester())) {

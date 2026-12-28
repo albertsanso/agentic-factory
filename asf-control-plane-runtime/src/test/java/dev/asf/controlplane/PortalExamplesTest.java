@@ -88,7 +88,13 @@ class PortalExamplesTest {
             Map.entry("run-trace", dev.asf.agentexecution.core.RunTrace.class),
             Map.entry("run-step", dev.asf.agentexecution.core.StepContent.class),
             Map.entry("run-budget", dev.asf.governance.core.RunBudgetView.class),
-            Map.entry("workflow-templates", TemplatesResponse.class));
+            Map.entry("workflow-templates", TemplatesResponse.class),
+            Map.entry("workflow-versions", dev.asf.projectworkflow.rest.WorkflowVersionController.VersionsResponse.class),
+            Map.entry("workflow-version", dev.asf.projectworkflow.rest.WorkflowVersionController.VersionResponse.class),
+            Map.entry("workflow-published", dev.asf.projectworkflow.rest.WorkflowVersionController.PublishedResponse.class),
+            Map.entry("workflow-drafts", dev.asf.projectworkflow.rest.WorkflowDraftController.DraftsResponse.class),
+            Map.entry("workflow-draft", dev.asf.projectworkflow.rest.WorkflowDraftController.DraftResponse.class),
+            Map.entry("workflow-check", dev.asf.projectworkflow.rest.WorkflowDraftController.CheckResponse.class));
 
     private final JsonMapper json = new JsonMapper();
 

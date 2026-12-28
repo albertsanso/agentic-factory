@@ -12,11 +12,11 @@ import java.util.Optional;
 /** Compares the versions that projects can choose. Everything shown follows from the definitions and the policy. */
 public class TemplateReader {
 
-    private final WorkflowCatalogue catalogue;
+    private final ChoosableVersions versions;
     private final ActivePolicy policy;
 
-    public TemplateReader(WorkflowCatalogue catalogue, ActivePolicy policy) {
-        this.catalogue = catalogue;
+    public TemplateReader(ChoosableVersions versions, ActivePolicy policy) {
+        this.versions = versions;
         this.policy = policy;
     }
 
@@ -29,16 +29,17 @@ public class TemplateReader {
         }
         return Optional.of(new WorkflowTemplates(
                 demands,
-                catalogue.definitions().stream()
+                versions.all().stream()
                         .filter(definition -> definition.result() == WorkflowResult.CHANGE)
                         .sorted(Comparator.comparing((WorkflowDefinition definition) -> definition.ref().name())
                                 .thenComparing(Comparator.comparing(
                                         definition -> definition, (one, other) -> other.compareVersion(one))))
                         .map(definition -> new Template(
                                 definition,
-                                catalogue.description(definition.ref()).orElse(null),
+                                versions.description(definition.ref()).orElse(null),
                                 ProjectFloor.approvals(demands, riskClass, definition),
-                                unfit(riskClass, definition)))
+                                unfit(riskClass, definition),
+                                versions.publication(definition.ref()).isPresent()))
                         .toList()));
     }
 

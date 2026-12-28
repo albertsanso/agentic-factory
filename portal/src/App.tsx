@@ -23,6 +23,8 @@ import { IterationPage } from './pages/Iteration';
 import { Iterations } from './pages/Iterations';
 import { WorkItemPage } from './pages/WorkItem';
 import { WorkItems } from './pages/WorkItems';
+import { WorkflowDraftPage } from './pages/WorkflowDraft';
+import { Workflows, WorkflowVersionPage } from './pages/Workflows';
 import { Login } from './shell/Login';
 import { Shell } from './shell/Shell';
 
@@ -43,6 +45,9 @@ export const routes: RouteObject[] = [
       { path: '/agents/:role', element: <AgentRolePage /> },
       { path: '/agents/:role/compare', element: <AgentCompare /> },
       { path: '/agents/:role/new', element: <NewAgentVersion /> },
+      { path: '/workflows', element: <Workflows /> },
+      { path: '/workflows/:name/draft', element: <WorkflowDraftPage /> },
+      { path: '/workflows/:name/:version', element: <WorkflowVersionPage /> },
       { path: '/projects', element: <Projects /> },
       { path: '/projects/:key', element: <ProjectPage /> },
       { path: '/projects/:key/change', element: <ProjectChange /> },

@@ -23,6 +23,12 @@ public interface Projects {
     /** The approver roles that count for this user in this project. */
     Set<String> approverRolesOf(String user, String project);
 
+    /**
+     * Gives the project the workflow version that waits for the end of its iteration, if there is one, no iteration holds
+     * the project and it fits. Repeating it changes nothing.
+     */
+    default void settleWorkflow(String project) {}
+
     /** The risk classes that projects have. */
     Set<String> riskClassesInUse();
 }

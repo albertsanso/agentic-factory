@@ -323,6 +323,43 @@ stages:
 
 **A new agent role** needs its [folder](#agents) in `config/agents` and a restart of the control plane, which reads both.
 
+### Edit a workflow in the portal
+
+Operators can change a workflow without a file, a pull request or a restart: **Workflows** in the [portal](#web-portal), or the API below. A version from the portal is stored in the database only. The files in `config/workflows` remain the source of the templates that ship with the factory, and the default project, reviews and requests for tests follow the files alone.
+
+**Drafts.** A draft starts from a published version that results in a change, under the name of its workflow or a new one for a workflow of your own. There is one draft for each name, shared by all operators: a save names the revision that was read, and the second of two is refused. A draft may be incomplete, has at most 20 stages and a stage at most 10 rework rounds, and no work item uses it.
+
+```bash
+curl -s -H "Authorization: Bearer $TOKEN" localhost:8080/workflow-drafts/simple/check
+```
+
+**What the check shows.** The check runs when a draft is saved and again when it is published, and stores nothing:
+
+- whether the draft is a valid definition, by the rules of definition files
+- every way that work can take through it, with the rules by which work really moves on: where a change would be delivered without a check or approval that the policy or the risk class of a chosen project demands, or after an agent changed it again
+- who is asked at each [risk tier](#risk-tiers), and how many runs a work item can have without a decision of a person
+- the difference to the base, what has *less control* than the base, and which risk classes could not choose it
+- whether each project that you chose could follow it
+- what it would have meant for the latest 100 work items of the workflow that ended in the last 90 days: who would have been asked, which checks would run, which would have run out of rework rounds, and an estimate of the cost of a work item
+
+**What it cannot show.** The comparison with recent work is computed from what was recorded. No agent runs, so it says nothing about how well agents do in the new process. The cost is an estimate from the average cost of each agent; an agent that did no work in the sample, or a model without a price, makes it a lower bound. Move one project first and look at its work.
+
+**Numbers.** The factory numbers these versions: one based on `simple@2.0.0` becomes `simple@2.0.1000`, the next `simple@2.0.1001`, and a new workflow starts with `1.0.1000`. Numbers whose last part is 1000 or more belong to the portal: a new file with one stops the start.
+
+**Publishing** takes effect at once, needs a reason, and is recorded in the [audit trail](#audit-trail) with each changed setting. Every operator may publish. A version with less control than its base needs an operator who also has the approver role `security`: a gate, approver role, check or judging stage that is gone or comes before a stage that can change the code, a role that is asked only from a higher tier, a weaker threshold, or a weaker rule for iterations. A draft that equals a published version is refused.
+
+```bash
+curl -s -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' localhost:8080/workflow-drafts/simple/publish -d '{"revision": 3, "reason": "Security looks at every change"}'
+```
+
+**Projects and iterations.** The projects that the draft names move to the version when it is published; no other project changes, and running work keeps its version. A project whose [iteration](#iterations) is active or in review gets the version once that is closed and before the next one starts, and shows it until then. If it no longer fits then, for example because nobody approves for a role of the version, it keeps its version and shows why. A scope that was submitted for its next iteration must be approved again.
+
+**Retiring.** An operator can retire a version from the portal with a reason: no project can choose it any more, while projects that follow it and work that has started keep it. A version from a file cannot be retired, as the file decides.
+
+**A version that is worth keeping** can be made a file: copy its text, from the page of the version or `GET /workflow-versions/{name}/{version}`, into `config/workflows` under a number below 1000.
+
+**Backups** of the database cover these versions; nothing else holds them.
+
 ## Specifications
 
 Before any code is written, the Analyst of the shipped `simple@2.0.0` reads the repository and turns the intent into a specification, and **the person who submitted the intent approves it**. So a misunderstanding costs one short page and not a pull request.
@@ -2449,6 +2486,8 @@ podman exec asf-db psql -U asf -d asf -c "select count(*) from work_management.w
 ```
 
 Then release `tester@1.2.0`, remove `config/workflows/simple-2.0.0.yaml`, `config/agents/analyst` and `config/agents/tester/1.3.0`, and deploy the old release. The columns can stay. The old release cannot show the gates of work that had a specification; they come back with the next upgrade.
+
+To a release where workflows can be [edited in the portal](#edit-a-workflow-in-the-portal), replace the control plane only. No workflow has to finish first, as `dbos.application.version` stays the same; the first start adds two tables and three columns. Before it, make sure that no file in `config/workflows` whose version has not been published yet has a last number of 1000 or more, or renumber it. To go back, deploy the old release, which ignores the new tables and columns: projects on a version from the portal keep it, as with a file that is gone, running work finishes, and a version that waits for the end of an iteration is applied only after the next upgrade.
 
 To a release with released agent versions, **a new version on disk no longer gets work at the next restart: a person has to [release](#release-a-version) it**, and removing a folder no longer rolls back. Replace the control plane, with `config/suites`, and see [evaluating agents](#evaluate-agents): a new Coder version needs the task repository. The first start records the highest version of each role as released, so new work gets the same agents as before. No workflow has to finish first, as `dbos.application.version` stays the same. To go back, first remove the folders of versions above the released ones, as the old release gives new work the highest version on disk, and then deploy it.
 

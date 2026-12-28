@@ -257,6 +257,12 @@ public class ProjectController {
      * {@code lacks} says what keeps some work from being approved by now. {@code newerWorkflow} is null if the version
      * is the highest.
      */
+    /**
+     * The version that the project gets once its iteration is closed. {@code reasons} say what keeps it from that apart
+     * from the iteration.
+     */
+    public record WaitingResponse(String workflow, String publishedBy, List<String> reasons) {}
+
     public record ProjectResponse(
             String key,
             int revision,
@@ -273,7 +279,8 @@ public class ProjectController {
             BigDecimal runBudgetUsd,
             List<ProblemResponse> lacks,
             List<ProblemResponse> warnings,
-            IterationsBody iterations) {
+            IterationsBody iterations,
+            WaitingResponse waiting) {
 
         static ProjectResponse of(ProjectDetails project) {
             var settings = project.settings();
@@ -295,7 +302,13 @@ public class ProjectController {
                     plain(settings.budget().runUsd()),
                     ProblemResponse.of(project.lacks()),
                     ProblemResponse.of(project.warnings()),
-                    IterationsBody.of(settings.iterations()));
+                    IterationsBody.of(settings.iterations()),
+                    project.waiting() == null
+                            ? null
+                            : new WaitingResponse(
+                                    project.waiting().workflow().toString(),
+                                    project.waiting().publishedBy(),
+                                    project.waiting().reasons()));
         }
 
         /** 40 and not 4E+1. */

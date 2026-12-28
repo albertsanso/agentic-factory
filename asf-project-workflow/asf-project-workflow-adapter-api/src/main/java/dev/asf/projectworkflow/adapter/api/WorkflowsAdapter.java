@@ -42,7 +42,8 @@ public class WorkflowsAdapter implements Workflows {
         return response.isSuccess() ? Optional.of(compiled(response.getResponse())) : Optional.empty();
     }
 
-    private static CompiledWorkflow compiled(WorkflowDefinition definition) {
+    /** The definition as the orchestrator interprets it. */
+    public static CompiledWorkflow compiled(WorkflowDefinition definition) {
         return new CompiledWorkflow(
                 definition.ref().name(),
                 definition.ref().version(),

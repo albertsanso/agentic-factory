@@ -5,7 +5,6 @@ import dev.asf.platform.kernel.WorkflowRef;
 import dev.asf.projectworkflow.core.DeclaredWorkflow;
 import dev.asf.projectworkflow.core.WorkflowDescription;
 import dev.asf.projectworkflow.core.InvalidWorkflowException;
-import dev.asf.platform.kernel.WorkflowRef;
 import dev.asf.projectworkflow.core.domain.model.Exit;
 import dev.asf.projectworkflow.core.domain.model.WorkflowDefinition;
 import dev.asf.projectworkflow.core.domain.model.WorkflowResult;
@@ -47,6 +46,32 @@ class WorkflowFilesTest {
 
     @TempDir
     Path directory;
+
+    @Test
+    void writesEveryShippedFileSoThatReadingItGivesTheSame() throws Exception {
+        var shipped = WorkflowFiles.read(SHIPPED);
+        assertThat(shipped).isNotEmpty();
+        for (var file : shipped) {
+            var definition = definition(file);
+            var text = new WorkflowFileText().write(definition, file.description());
+            var target = Files.createDirectory(directory.resolve(file.file() + ".d"));
+            Files.writeString(target.resolve(file.file()), text);
+
+            var again = WorkflowFiles.read(target).getFirst();
+
+            assertThat(definition(again)).as(file.file()).isEqualTo(definition);
+            assertThat(again.description()).as(file.file()).isEqualTo(file.description());
+        }
+    }
+
+    private static WorkflowDefinition definition(DeclaredWorkflow declared) {
+        return new WorkflowDefinition(
+                new WorkflowRef(declared.name(), declared.version()),
+                declared.stages(),
+                declared.result() == null ? WorkflowResult.CHANGE : WorkflowResult.of(declared.result()).orElseThrow(),
+                declared.feedbackTo(),
+                declared.iterations());
+    }
 
     /** So that the file and what work from before the upgrade follows are the same. */
     @Test

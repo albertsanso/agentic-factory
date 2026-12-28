@@ -90,6 +90,16 @@ interface ModelCallRepositoryHelper extends JpaRepository<ModelCallJPA, UUID> {
     List<WorkItemCostRow> costOfWorkItems(Collection<UUID> workItemIds);
 
     @Query("""
+            select new dev.asf.agentexecution.persistence.modelcall.RoleCostRow(
+                r.workItemId, r.agentRole, sum(u.costUsd), count(u.callId) - count(u.costUsd))
+            from RunJPA r
+            left join ModelCallJPA c on c.runId = r.id
+            left join ModelUsageJPA u on u.callId = c.id
+            where r.workItemId in :workItemIds
+            group by r.workItemId, r.agentRole""")
+    List<RoleCostRow> costByRole(Collection<UUID> workItemIds);
+
+    @Query("""
             select new dev.asf.agentexecution.persistence.modelcall.UsageRow(
                 r.id, r.stage, r.agentRole, r.agentVersion, r.status, r.attempt, c.id, u.model, u.inputTokens,
                 u.cacheWrite5mTokens, u.cacheWrite1hTokens, u.cacheReadTokens, u.outputTokens, u.costUsd,

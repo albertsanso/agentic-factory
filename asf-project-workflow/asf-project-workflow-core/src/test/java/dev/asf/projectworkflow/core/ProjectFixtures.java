@@ -20,6 +20,10 @@ import dev.asf.projectworkflow.core.domain.model.Rework;
 import dev.asf.projectworkflow.core.domain.model.Stage;
 import dev.asf.projectworkflow.core.domain.model.WorkKind;
 import dev.asf.projectworkflow.core.domain.model.WorkflowDefinition;
+import dev.asf.projectworkflow.core.domain.model.WorkflowDraft;
+import dev.asf.projectworkflow.core.domain.port.WorkflowDraftRepository;
+import dev.asf.projectworkflow.core.domain.model.WorkflowPublication;
+import dev.asf.projectworkflow.core.domain.port.WorkflowPublicationRepository;
 import dev.asf.projectworkflow.core.domain.port.People;
 import dev.asf.projectworkflow.core.domain.port.ProjectDraftRepository;
 import dev.asf.projectworkflow.core.domain.port.ProjectRepository;
@@ -103,14 +107,15 @@ public final class ProjectFixtures {
             }
             events.addAll(project.getEvents());
             projects.put(
-                    project.key().value(), Project.createExisting(project.key(), project.settings(), revision));
+                    project.key().value(),
+                    Project.createExisting(project.key(), project.settings(), revision, project.next()));
             return Saved.SAVED;
         }
 
         @Override
         public Optional<Project> find(ProjectKey key) {
             return Optional.ofNullable(projects.get(key.value()))
-                    .map(p -> Project.createExisting(p.key(), p.settings(), p.revision()));
+                    .map(p -> Project.createExisting(p.key(), p.settings(), p.revision(), p.next()));
         }
 
         @Override
@@ -131,6 +136,51 @@ public final class ProjectFixtures {
                     .filter(project -> project.settings().members().contains(user))
                     .map(Project::key)
                     .collect(Collectors.toSet());
+        }
+    }
+
+    public static class InMemoryPublications implements WorkflowPublicationRepository {
+
+        public final Map<WorkflowRef, WorkflowPublication> publications = new java.util.LinkedHashMap<>();
+
+        @Override
+        public Optional<WorkflowPublication> find(WorkflowRef ref) {
+            return Optional.ofNullable(publications.get(ref));
+        }
+
+        @Override
+        public List<WorkflowPublication> all() {
+            return List.copyOf(publications.values());
+        }
+    }
+
+    public static class InMemoryWorkflowDrafts implements WorkflowDraftRepository {
+
+        public final Map<String, WorkflowDraft> drafts = new TreeMap<>();
+
+        @Override
+        public Optional<WorkflowDraft> find(String name) {
+            return Optional.ofNullable(drafts.get(name));
+        }
+
+        @Override
+        public List<WorkflowDraft> all() {
+            return List.copyOf(drafts.values());
+        }
+
+        @Override
+        public boolean save(WorkflowDraft draft) {
+            var stored = drafts.get(draft.name());
+            if ((stored == null ? 0 : stored.revision()) != draft.revision() - 1) {
+                return false;
+            }
+            drafts.put(draft.name(), draft);
+            return true;
+        }
+
+        @Override
+        public void delete(String name) {
+            drafts.remove(name);
         }
     }
 
@@ -227,12 +277,17 @@ public final class ProjectFixtures {
                     new WorkflowDescription("Title of " + definition.ref(), "For tests."), definition.iterations());
         }
 
+        /** The configured agent roles; a test can take one away. */
+        public Set<String> agents = Set.of("analyst", "coder", "tester", "reviewer");
+
+        public AgentRoles roles() {
+            return new AgentRoles(agents, Set.of("coder", "tester"), Set.of("analyst"), Set.of());
+        }
+
         public WorkflowCatalogue catalogue() {
             return new WorkflowCatalogue(
                     files,
-                    new AgentRoles(
-                            Set.of("analyst", "coder", "tester", "reviewer"), Set.of("coder", "tester"),
-                            Set.of("analyst"), Set.of()),
+                    roles(),
                     Map.of(WorkKind.INTENT, "simple", WorkKind.REVIEW, "review", WorkKind.TESTS, "tests"),
                     "here");
         }
@@ -242,6 +297,15 @@ public final class ProjectFixtures {
                 @Override
                 public Optional<WorkflowDefinition> find(WorkflowRef ref) {
                     return published.stream().filter(definition -> definition.ref().equals(ref)).findFirst();
+                }
+
+                @Override
+                public List<String> versions(String name) {
+                    return published.stream()
+                            .map(WorkflowDefinition::ref)
+                            .filter(ref -> ref.name().equals(name))
+                            .map(WorkflowRef::version)
+                            .toList();
                 }
 
                 @Override
@@ -265,13 +329,20 @@ public final class ProjectFixtures {
                     });
         }
 
+        public final InMemoryPublications publications = new InMemoryPublications();
+
+        public ChoosableVersions versions() {
+            return new ChoosableVersions(
+                    catalogue(), definitions(), publications, new WorkflowDefinitionCheck(roles()));
+        }
+
         public ProjectChecks checks() {
             return new ProjectChecks(
-                    projects, catalogue(), definitions(), people, () -> policy, sandboxes(), name -> measured.contains(name), name -> tested.contains(name));
+                    projects, versions(), definitions(), people, () -> policy, sandboxes(), name -> measured.contains(name), name -> tested.contains(name));
         }
 
         public ProjectReader reader() {
-            return new ProjectReader(checks(), catalogue(), definitions(), () -> policy);
+            return new ProjectReader(checks(), versions(), definitions(), () -> policy);
         }
     }
 

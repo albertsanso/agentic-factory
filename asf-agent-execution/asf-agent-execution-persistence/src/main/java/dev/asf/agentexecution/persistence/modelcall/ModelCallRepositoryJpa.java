@@ -96,6 +96,15 @@ public class ModelCallRepositoryJpa implements ModelCallRepository {
                         row -> cost(new CostRow(row.costUsd(), row.unpriced()))));
     }
 
+    @Override
+    public Map<WorkItemId, Map<String, Cost>> costByRole(Collection<WorkItemId> workItemIds) {
+        return helper.costByRole(workItemIds.stream().map(WorkItemId::value).toList()).stream()
+                .collect(Collectors.groupingBy(
+                        row -> new WorkItemId(row.workItemId()),
+                        Collectors.toMap(
+                                RoleCostRow::agentRole, row -> cost(new CostRow(row.costUsd(), row.unpriced())))));
+    }
+
     private static Cost cost(CostRow row) {
         return new Cost(row.costUsd() == null ? BigDecimal.ZERO : row.costUsd(), row.unpriced() == 0);
     }

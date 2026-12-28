@@ -7,6 +7,7 @@ HTTP side of projects: reading them, setting them up and changing them, and comp
 - `ProjectController`: `GET /projects`, `GET /projects/{key}`, `POST /projects`, `PUT /projects/{key}`, `POST /project-checks`, `GET /people`
 - `ProjectDraftController`: `GET`, `PUT` and `DELETE /project-drafts/{key}`
 - `WorkflowTemplateController`: `GET /workflow-templates`, with `class` also what a project of that class cannot choose
+- `WorkflowDraftController`: `/workflow-drafts` and their `check`; `WorkflowVersionController`: `POST /workflow-drafts/{name}/publish`, `GET /workflow-versions`, one version and `retire`. Requesters read none of these
 - `RefusalAdvice`: puts the reason of a refusal into its answer, for these controllers only
 
 ## Rules

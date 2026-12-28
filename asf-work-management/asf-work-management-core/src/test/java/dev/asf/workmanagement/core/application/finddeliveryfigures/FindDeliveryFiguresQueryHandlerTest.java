@@ -315,6 +315,12 @@ class FindDeliveryFiguresQueryHandlerTest {
     private class Rows implements WorkFigures {
 
         @Override
+        public java.util.Set<dev.asf.platform.kernel.WorkItemId> following(
+                String workflow, java.util.Collection<dev.asf.platform.kernel.WorkItemId> workItemIds) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
         public List<ChangeWork> changes(Collection<WorkItemId> workItemIds, Optional<Set<String>> projects) {
             asked.add("work");
             return rows.stream()
