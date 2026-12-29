@@ -201,6 +201,7 @@ function Actions({ data }: { data: WorkflowVersion }) {
           stages: data.stages,
           feedbackTo: data.feedbackTo,
           iterations: data.iterations,
+          release: data.release,
           projects: [],
           revision: 0,
         });

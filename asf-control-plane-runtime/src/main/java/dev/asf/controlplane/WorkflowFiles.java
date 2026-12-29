@@ -7,6 +7,7 @@ import dev.asf.projectworkflow.core.WorkflowDescription;
 import dev.asf.projectworkflow.core.domain.model.Exit;
 import dev.asf.projectworkflow.core.domain.model.Gate;
 import dev.asf.projectworkflow.core.domain.model.IterationRules;
+import dev.asf.projectworkflow.core.domain.model.ReleaseRules;
 import dev.asf.projectworkflow.core.domain.model.Rework;
 import dev.asf.projectworkflow.core.domain.model.Stage;
 import dev.asf.projectworkflow.core.domain.model.Tasks;
@@ -52,7 +53,7 @@ final class WorkflowFiles {
 
     private static DeclaredWorkflow workflow(String file, String text) {
         var content = mapping(load(file, text), file, "the file");
-        requireKeys(content, file, Set.of("workflow", "version", "stages"), Set.of("result", "feedback-to", "description", "iterations"));
+        requireKeys(content, file, Set.of("workflow", "version", "stages"), Set.of("result", "feedback-to", "description", "iterations", "release"));
         var stages = list(content.get("stages"), file, "'stages'");
         var declared = new ArrayList<Stage>();
         for (int i = 0; i < stages.size(); i++) {
@@ -66,7 +67,8 @@ final class WorkflowFiles {
                 content.containsKey("result") ? text(content, "result", file) : null,
                 content.containsKey("feedback-to") ? text(content, "feedback-to", file) : null,
                 content.containsKey("description") ? description(file, content.get("description")) : null,
-                content.containsKey("iterations") ? iterations(file, content.get("iterations")) : null);
+                content.containsKey("iterations") ? iterations(file, content.get("iterations")) : null,
+                content.containsKey("release") ? release(file, content.get("release")) : null);
     }
 
     /** Those who approve a scope also approve its changes, unless the file names others. */
@@ -81,6 +83,16 @@ final class WorkflowFiles {
                 scope,
                 declared.containsKey("change-approvers") ? roles(declared, "change-approvers", where) : scope,
                 flag(declared, "signature", where));
+    }
+
+    private static ReleaseRules release(String file, Object value) {
+        var where = file + ": 'release'";
+        var declared = mapping(value, file, "'release'");
+        requireKeys(declared, where, Set.of("approvers"), Set.of("signature", "audit-pack"));
+        return new ReleaseRules(
+                roles(declared, "approvers", where),
+                flag(declared, "signature", where),
+                flag(declared, "audit-pack", where));
     }
 
     /** False where the setting is left out. */

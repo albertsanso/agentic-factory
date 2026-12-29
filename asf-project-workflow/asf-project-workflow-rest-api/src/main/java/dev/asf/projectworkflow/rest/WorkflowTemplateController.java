@@ -90,6 +90,7 @@ public class WorkflowTemplateController {
             boolean choosable,
             List<String> reasons,
             IterationsResponse iterations,
+            WorkflowDraftController.ReleaseRequest release,
             String origin) {
 
         static TemplateResponse of(Template template) {
@@ -117,6 +118,7 @@ public class WorkflowTemplateController {
                     template.unfit().isEmpty(),
                     template.unfit(),
                     IterationsResponse.of(template.definition()),
+                    WorkflowDraftController.ReleaseRequest.of(template.definition().release()),
                     template.fromPortal() ? "portal" : "file");
         }
     }

@@ -82,6 +82,12 @@ public class WorkflowsAdapter implements Workflows {
                                 definition.iterations().required(),
                                 definition.iterations().scopeApprovers(),
                                 definition.iterations().changeApprovers(),
-                                definition.iterations().signature()));
+                                definition.iterations().signature()),
+                definition.release() == null
+                        ? null
+                        : new CompiledWorkflow.Release(
+                                definition.release().approvers(),
+                                definition.release().signature(),
+                                definition.release().auditPack()));
     }
 }

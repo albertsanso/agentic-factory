@@ -9,6 +9,7 @@ import dev.asf.projectworkflow.core.domain.model.Exit;
 import dev.asf.projectworkflow.core.domain.model.Gate;
 import dev.asf.projectworkflow.core.domain.model.IterationRules;
 import dev.asf.projectworkflow.core.domain.model.Rework;
+import dev.asf.projectworkflow.core.domain.model.ReleaseRules;
 import dev.asf.projectworkflow.core.domain.model.Stage;
 import dev.asf.projectworkflow.core.domain.model.WorkflowDefinition;
 import dev.asf.projectworkflow.core.domain.model.WorkflowDifference.SettingChange;
@@ -151,6 +152,29 @@ class ControlDifferenceTest {
         assertEquals(List.of(), added.lessControl());
         assertTrue(added.changes().contains(new SettingChange("stage review.gate.signature", null, "true")));
         assertTrue(added.changes().contains(new SettingChange("iterations.signature", null, "true")));
+    }
+
+    @Test
+    void countsWeakerRulesForReleasesAsLessControl() {
+        var released = released(new ReleaseRules(List.of("qa-lead", "release-manager"), true, true));
+
+        var weaker = ControlDifference.of(released, released(new ReleaseRules(List.of("qa-lead"), false, false)), KEEPING)
+                .lessControl();
+        var gone = ControlDifference.of(released, BASE, KEEPING).lessControl();
+        var added = ControlDifference.of(BASE, released, KEEPING);
+
+        assertLess("'release-manager' no longer approves a release", weaker);
+        assertLess("a release no longer needs a signature", weaker);
+        assertLess("no longer has an audit pack", weaker);
+        assertEquals(List.of("Releases are no longer signed off"), gone);
+        assertEquals(List.of(), added.lessControl());
+        assertTrue(added.changes().contains(new SettingChange("release.approvers", null, "qa-lead, release-manager")));
+        assertTrue(added.changes().contains(new SettingChange("release.audit-pack", null, "true")));
+    }
+
+    private static WorkflowDefinition released(ReleaseRules release) {
+        return new WorkflowDefinition(
+                BASE.ref(), BASE.stages(), WorkflowResult.CHANGE, null, RULES, release);
     }
 
     @Test

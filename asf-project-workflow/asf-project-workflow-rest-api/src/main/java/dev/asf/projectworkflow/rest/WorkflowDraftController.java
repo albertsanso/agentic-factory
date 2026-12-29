@@ -16,6 +16,7 @@ import dev.asf.projectworkflow.core.domain.model.DraftContent;
 import dev.asf.projectworkflow.core.domain.model.Exit;
 import dev.asf.projectworkflow.core.domain.model.Gate;
 import dev.asf.projectworkflow.core.domain.model.IterationRules;
+import dev.asf.projectworkflow.core.domain.model.ReleaseRules;
 import dev.asf.projectworkflow.core.domain.model.Rework;
 import dev.asf.projectworkflow.core.domain.model.Stage;
 import dev.asf.projectworkflow.core.domain.model.Tasks;
@@ -160,7 +161,8 @@ public class WorkflowDraftController {
                                 iterations.changeApprovers() == null
                                         ? List.of()
                                         : present(iterations.changeApprovers()),
-                                Boolean.TRUE.equals(iterations.signature())));
+                                Boolean.TRUE.equals(iterations.signature())),
+                request.release() == null ? null : request.release().rules());
     }
 
     /** {@code revision} is that which was read, 0 for a new draft. Everything of a stage may be left out. */
@@ -171,8 +173,23 @@ public class WorkflowDraftController {
             List<StageRequest> stages,
             String feedbackTo,
             IterationsRequest iterations,
+            ReleaseRequest release,
             List<String> projects,
             Integer revision) {}
+
+    public record ReleaseRequest(List<String> approvers, Boolean signature, Boolean auditPack) {
+
+        ReleaseRules rules() {
+            return new ReleaseRules(
+                    approvers == null ? List.of() : present(approvers),
+                    Boolean.TRUE.equals(signature),
+                    Boolean.TRUE.equals(auditPack));
+        }
+
+        static ReleaseRequest of(ReleaseRules rules) {
+            return rules == null ? null : new ReleaseRequest(rules.approvers(), rules.signature(), rules.auditPack());
+        }
+    }
 
     public record IterationsRequest(
             boolean required, List<String> scopeApprovers, List<String> changeApprovers, Boolean signature) {}
@@ -256,6 +273,7 @@ public class WorkflowDraftController {
             List<StageRequest> stages,
             String feedbackTo,
             IterationsRequest iterations,
+            ReleaseRequest release,
             List<String> projects,
             int revision,
             String changedBy,
@@ -281,6 +299,7 @@ public class WorkflowDraftController {
                                     iterations.scopeApprovers(),
                                     iterations.changeApprovers(),
                                     iterations.signature()),
+                    ReleaseRequest.of(content.release()),
                     List.copyOf(draft.projects()),
                     draft.revision(),
                     draft.changedBy(),

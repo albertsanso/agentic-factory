@@ -30,7 +30,7 @@ Projects:
 - `ProjectReader` (`ProjectDetails`), `TemplateReader` (`WorkflowTemplates`): what people read
 - `SetUpProjectCommand`, `ChangeProjectCommand` (refused with a `ProjectRefusal`), `CheckProjectQuery`, `FindProjectQuery`, `FindProjectsQuery` (`ProjectsOverview`), `FindPeopleQuery`, `FindWorkflowTemplatesQuery`, `SaveProjectDraftCommand` (`DraftRejection`), `DeleteProjectDraftCommand`, `FindProjectDraftQuery`: for people
 - `FindProjectOfRepositoryQuery`, `FindProjectOutlineQuery` (`ProjectOutline`), `FindProjectAccessQuery`, `FindApproverRolesQuery`, `FindRiskClassesInUseQuery`: for other contexts
-- `IterationRules` (of a definition), `IterationSettings` (of a project) and `ProposedIterations`; `FindMaySubmitQuery`
+- `IterationRules` and `ReleaseRules` (of a definition), `IterationSettings` (of a project) and `ProposedIterations`; `FindMaySubmitQuery`
 
 ## Rules
 
@@ -52,13 +52,14 @@ Projects:
 - A definition has a `result` (`change`, the default, or `review`). A review has no `rework`, `exit` or `gate`, and no agent that keeps its changes. The catalogue picks the current workflow of each `WorkKind` (only that of intents must have a file) and refuses one with the wrong result. That of requests for tests must require the check `test-only` in a stage and have no agent that keeps its changes after it.
 
 - A gate or the rules of iterations can ask for signatures (`signature`), false in every version from before. Then `ProjectChecks` wants a member with a password (`Person.canSign`) for each role that must sign, and `ControlDifference` counts a dropped one.
+- `release` of a definition names the approver roles of releases; only one that results in a change and has a specification can have it. `ProjectChecks` wants a member for each role, warns when no repository delivers pull requests, and `ControlDifference` counts weaker rules.
 - `Gate.REQUESTER` is a built-in approver: only of the first stage, alone and from tier 0 (`WorkflowDefinition`), and only if every version of the agent of that stage writes a specification and has its changes discarded (`WorkflowCatalogue`). A stage with such an agent needs exactly this gate.
 - A stage with `tasks` needs a plan from the stage right before it and a stage after it, and nothing from it on, `feedback-to` included, returns to the plan or before it: `WorkflowDefinition` checks what a definition alone shows, `WorkflowCatalogue.plan` what depends on the agents. A planning stage has no `gate` and no `exit`.
 - `feedbackTo` names a stage of a definition that results in a change. It is null, not the first stage, where a file names none, so that definitions from before stay equal to their files.
 
 ## Dependencies
 
-- Uses: `asf-platform-kernel`, `asf-governance-api` (`ActivePolicy`), `asf-quality-api` (`CoverageSupport`), `asf-execution-api` (the names of the repositories), `asf-work-management-api` (`IterationApi`, `RecentWork`), `asf-agent-execution-api` (`RunCosts`), `commons-core`
+- Uses: `asf-platform-kernel`, `asf-governance-api` (`ActivePolicy`), `asf-quality-api` (`CoverageSupport`), `asf-execution-api` (the names of the repositories), `asf-change-delivery-api` (which repositories deliver pull requests), `asf-work-management-api` (`IterationApi`, `RecentWork`), `asf-agent-execution-api` (`RunCosts`), `commons-core`
 - Used by: `asf-project-workflow-adapter-api`, `asf-project-workflow-persistence`, `asf-project-workflow-rest-api`, `asf-control-plane-runtime`
 
 ## Tests

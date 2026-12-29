@@ -17,10 +17,16 @@ import java.util.stream.IntStream;
  * One version of a workflow. It never changes: two definitions with the same content are equal, however
  * their files are written. {@code feedbackTo} is the stage to which feedback from the pull request returns, or null
  * if the definition names none; then it is the first one. {@code iterations} is null if it says nothing about them, as
- * every definition from before they existed: then projects choose freely and nobody approves a scope.
+ * every definition from before they existed: then projects choose freely and nobody approves a scope. {@code release} is
+ * null if it says nothing about releases: then projects that follow it have none.
  */
 public record WorkflowDefinition(
-        WorkflowRef ref, List<Stage> stages, WorkflowResult result, String feedbackTo, IterationRules iterations) {
+        WorkflowRef ref,
+        List<Stage> stages,
+        WorkflowResult result,
+        String feedbackTo,
+        IterationRules iterations,
+        ReleaseRules release) {
 
     private static final Pattern NAME = Pattern.compile("[a-z][a-z0-9]*(-[a-z0-9]+)*");
     private static final Pattern VERSION = Pattern.compile("(0|[1-9][0-9]*)(\\.(0|[1-9][0-9]*)){2}");
@@ -62,10 +68,16 @@ public record WorkflowDefinition(
         }
         validateTasks(stages, feedbackTo);
         validateIterations(iterations, stages, result);
+        validateRelease(release, stages, result);
+    }
+
+    public WorkflowDefinition(
+            WorkflowRef ref, List<Stage> stages, WorkflowResult result, String feedbackTo, IterationRules iterations) {
+        this(ref, stages, result, feedbackTo, iterations, null);
     }
 
     public WorkflowDefinition(WorkflowRef ref, List<Stage> stages, WorkflowResult result, String feedbackTo) {
-        this(ref, stages, result, feedbackTo, null);
+        this(ref, stages, result, feedbackTo, null, null);
     }
 
     public WorkflowDefinition(WorkflowRef ref, List<Stage> stages, WorkflowResult result) {
@@ -213,6 +225,34 @@ public record WorkflowDefinition(
         if (iterations.required() && !specifies(stages)) {
             throw new IllegalArgumentException("'iterations': 'required' needs a stage that writes a specification, as "
                     + "nothing else would link the requirements of an iteration to tests");
+        }
+    }
+
+    private static void validateRelease(ReleaseRules release, List<Stage> stages, WorkflowResult result) {
+        if (release == null) {
+            return;
+        }
+        if (result != WorkflowResult.CHANGE) {
+            throw new IllegalArgumentException(
+                    "'release': a workflow that results in a %s cannot have releases".formatted(result.text()));
+        }
+        if (release.approvers().isEmpty()) {
+            throw new IllegalArgumentException("'release': 'approvers' needs at least one role");
+        }
+        for (var role : release.approvers()) {
+            if (role.equals(Gate.REQUESTER)) {
+                throw new IllegalArgumentException(
+                        "'release': 'approvers' cannot name '%s', as nobody requests a release".formatted(role));
+            }
+            if (!NAME.matcher(role).matches()) {
+                throw new IllegalArgumentException(
+                        "'release': 'approvers' has the role '%s', which must be lower-case words with hyphens"
+                                .formatted(role));
+            }
+        }
+        if (!specifies(stages)) {
+            throw new IllegalArgumentException("'release' needs a stage that writes a specification, as nothing else "
+                    + "would say what the tests of a release must cover");
         }
     }
 

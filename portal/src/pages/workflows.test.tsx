@@ -141,6 +141,27 @@ describe('the editor', () => {
     expect(body.stages[0]?.gate?.signature).toBe(true);
   });
 
+  it('sets who signs off releases, and saves it', async () => {
+    const factory = factoryOf(OPERATOR);
+    factory.on(`PUT ${DRAFT}`, () => answer({ revision: 9 }));
+    const user = userEvent.setup();
+    open('/workflows/simple/draft');
+
+    await user.click(await screen.findByRole('checkbox', { name: 'Projects sign off releases' }));
+    await user.click(screen.getByRole('checkbox', { name: 'An audit pack is made of each release' }));
+    const approvers = screen.getByRole('group', { name: 'Who signs off a release' });
+    await user.click(within(approvers).getAllByRole('checkbox')[0] as HTMLElement);
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(factory.count(`PUT ${DRAFT}`)).toBe(1));
+    const body = factory.sent(`PUT ${DRAFT}`)[0]?.body as {
+      release: { approvers: string[]; signature: boolean; auditPack: boolean };
+    };
+    expect(body.release.auditPack).toBe(true);
+    expect(body.release.signature).toBe(false);
+    expect(body.release.approvers).toHaveLength(1);
+  });
+
   it('keeps the entries of a save that is refused, and asks before leaving with them', async () => {
     const factory = factoryOf(OPERATOR);
     factory.on(`PUT ${DRAFT}`, () => refusal(409, 'ann changed the draft after you had read it'));

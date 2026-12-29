@@ -864,6 +864,8 @@ export interface WorkflowTemplate {
   reasons: string[];
   /** Whether projects can and must work in iterations, and which roles approve the scope of one. */
   iterations: { possible: boolean; required: boolean; scopeApprovers: string[]; changeApprovers: string[] };
+  /** Who signs off a release of the projects that follow it, or null if they have none. */
+  release: DraftRelease | null;
   /** From a definition file, or published in the portal. */
   origin: 'file' | 'portal';
 }
@@ -1293,6 +1295,12 @@ export interface DraftIterations {
   signature: boolean;
 }
 
+export interface DraftRelease {
+  approvers: string[];
+  signature: boolean;
+  auditPack: boolean;
+}
+
 export interface WorkflowVersion {
   workflow: string;
   version: string;
@@ -1310,6 +1318,7 @@ export interface WorkflowVersion {
   stages: DraftStage[];
   feedbackTo: string | null;
   iterations: DraftIterations | null;
+  release: DraftRelease | null;
 }
 
 export interface WorkflowDraftSummary {
@@ -1347,6 +1356,7 @@ export interface WorkflowDraft {
   stages: DraftStage[];
   feedbackTo: string | null;
   iterations: DraftIterations | null;
+  release: DraftRelease | null;
   projects: string[];
   revision: number;
   changedBy: string;

@@ -40,6 +40,17 @@ class WorkflowFileText implements WorkflowText {
             }
             file.put("iterations", rules);
         }
+        var release = definition.release();
+        if (release != null) {
+            var rules = ordered("approvers", release.approvers());
+            if (release.signature()) {
+                rules.put("signature", true);
+            }
+            if (release.auditPack()) {
+                rules.put("audit-pack", true);
+            }
+            file.put("release", rules);
+        }
         file.put("stages", definition.stages().stream().map(WorkflowFileText::stage).toList());
 
         var options = new DumperOptions();

@@ -23,6 +23,11 @@ class WorkflowDefinitionToWorkflowDefinitionJPAMapper
             row.changeApprovers = definition.iterations().changeApprovers().toArray(String[]::new);
             row.scopeSignature = definition.iterations().signature();
         }
+        if (definition.release() != null) {
+            row.releaseApprovers = definition.release().approvers().toArray(String[]::new);
+            row.releaseSignature = definition.release().signature();
+            row.releaseAuditPack = definition.release().auditPack();
+        }
         row.stages = definition.stages().stream()
                 .map(WorkflowDefinitionToWorkflowDefinitionJPAMapper::row)
                 .collect(Collectors.toCollection(ArrayList::new));

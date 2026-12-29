@@ -80,6 +80,7 @@
           "product-owner"
         ]
       },
+      "release": null,
       "origin": "file"
     },
     {
@@ -112,6 +113,7 @@
         "scopeApprovers": [],
         "changeApprovers": []
       },
+      "release": null,
       "origin": "file"
     }
   ]

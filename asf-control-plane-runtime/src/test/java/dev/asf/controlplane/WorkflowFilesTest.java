@@ -2,6 +2,7 @@ package dev.asf.controlplane;
 
 import dev.asf.platform.kernel.RiskTier;
 import dev.asf.platform.kernel.WorkflowRef;
+import dev.asf.projectworkflow.core.domain.model.ReleaseRules;
 import dev.asf.projectworkflow.core.DeclaredWorkflow;
 import dev.asf.projectworkflow.core.WorkflowDescription;
 import dev.asf.projectworkflow.core.InvalidWorkflowException;
@@ -70,7 +71,8 @@ class WorkflowFilesTest {
                 declared.stages(),
                 declared.result() == null ? WorkflowResult.CHANGE : WorkflowResult.of(declared.result()).orElseThrow(),
                 declared.feedbackTo(),
-                declared.iterations());
+                declared.iterations(),
+                declared.release());
     }
 
     /** So that the file and what work from before the upgrade follows are the same. */
@@ -284,6 +286,71 @@ class WorkflowFilesTest {
         assertRefused(
                 VALID + "iterations: { signature: 1 }\n",
                 "a.yaml: 'iterations': 'signature' must be true or false");
+    }
+
+    /** Starts with the gate of a specification, without which nothing can be released. */
+    private static final String SPECIFIED = """
+            workflow: signed
+            version: 1.0.0
+            stages:
+              - id: specify
+                agent: analyst
+                gate:
+                  return-to: specify
+                  approvers:
+                    requester: 0
+              - id: implement
+                agent: coder
+            """;
+
+    @Test
+    void readsWhoSignsOffReleases() throws IOException {
+        Files.writeString(directory.resolve("a.yaml"), SPECIFIED + """
+                release:
+                  approvers: [release-manager, qa-lead]
+                  signature: true
+                  audit-pack: true
+                """);
+        Files.writeString(directory.resolve("b.yaml"), SPECIFIED + "release:\n  approvers: [release-manager]\n");
+        Files.writeString(directory.resolve("c.yaml"), SPECIFIED);
+
+        var read = WorkflowFiles.read(directory);
+
+        assertThat(definition(read.get(0)).release())
+                .isEqualTo(new ReleaseRules(List.of("qa-lead", "release-manager"), true, true));
+        assertThat(read.get(1).release()).isEqualTo(new ReleaseRules(List.of("release-manager"), false, false));
+        assertThat(read.get(2).release()).isNull();
+        var text = new WorkflowFileText().write(definition(read.get(0)), null);
+        assertThat(text).contains("release:", "signature: true", "audit-pack: true");
+        Files.writeString(directory.resolve("d.yaml"), text);
+        assertThat(definition(WorkflowFiles.read(directory).get(3))).isEqualTo(definition(read.get(0)));
+        assertThat(new WorkflowFileText().write(definition(read.get(2)), null)).doesNotContain("release");
+    }
+
+    @Test
+    void refusesReleaseRulesThatCannotWork() throws IOException {
+        assertRefused(SPECIFIED + "release: { approvers: [qa-lead], audit: true }\n", "a.yaml: 'release'");
+        assertRefused(SPECIFIED + "release: { signature: true }\n", "a.yaml: 'release'");
+        assertRefused(
+                SPECIFIED + "release: { approvers: [qa-lead], audit-pack: yes please }\n",
+                "a.yaml: 'release': 'audit-pack' must be true or false");
+        assertDefinitionRefused(SPECIFIED + "release: { approvers: [] }\n", "'release': 'approvers' needs at least one");
+        assertDefinitionRefused(
+                SPECIFIED + "release: { approvers: [requester] }\n", "'release': 'approvers' cannot name 'requester'");
+        assertDefinitionRefused(
+                VALID + "release: { approvers: [qa-lead] }\n", "'release' needs a stage that writes a specification");
+        assertDefinitionRefused(
+                SPECIFIED.replace("version: 1.0.0", "version: 1.0.0\nresult: review")
+                        + "release: { approvers: [qa-lead] }\n",
+                "a workflow that results in a review");
+    }
+
+    private void assertDefinitionRefused(String content, String message) throws IOException {
+        Files.writeString(directory.resolve("a.yaml"), content);
+        var declared = WorkflowFiles.read(directory).getFirst();
+        assertThatThrownBy(() -> definition(declared))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining(message);
     }
 
     private static final String CHECKED = VALID + """

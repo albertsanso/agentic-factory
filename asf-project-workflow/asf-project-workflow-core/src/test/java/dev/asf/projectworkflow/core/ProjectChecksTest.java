@@ -388,6 +388,73 @@ class ProjectChecksTest {
                 findings.warnings().stream().map(ProjectProblem::message).toList());
     }
 
+    // -------------------------------------------------------------------------------------------- releases
+
+    @Test
+    void aRoleOfReleasesNeedsAMember() {
+        releasing(false);
+        factory.delivering.addAll(proposal().build().repositories());
+
+        var problem = only(check(p -> p.workflow = "released@1.0.0"));
+
+        assertEquals(SetupStep.PEOPLE, problem.step());
+        assertEquals("Nobody approves as 'qa-lead', which released@1.0.0 requires for the sign-off of a release: name "
+                + "a member who has this role", problem.message());
+    }
+
+    @Test
+    void saysThatNothingCanBeReleasedWithoutPullRequests() {
+        releasing(false);
+        factory.people.people.add(new Person("quinn", false, false, Set.of("qa-lead"), true));
+        Consumer<Proposal> named = p -> {
+            p.workflow = "released@1.0.0";
+            nameQuinn(p);
+        };
+
+        var without = check(named);
+        factory.delivering.addAll(proposal().build().repositories());
+        var with = check(named);
+
+        assertEquals(List.of(), messages(without));
+        assertEquals(
+                List.of("released@1.0.0 signs off releases, and no repository of the project delivers pull requests: "
+                        + "nothing can be released"),
+                without.warnings().stream().map(ProjectProblem::message).toList());
+        assertEquals(List.of(), with.warnings());
+    }
+
+    @Test
+    void aRoleThatSignsReleasesNeedsAMemberWithAPassword() {
+        releasing(true);
+        factory.delivering.addAll(proposal().build().repositories());
+        factory.people.people.add(new Person("quinn", false, false, Set.of("qa-lead"), false));
+
+        var problem = only(check(p -> {
+            p.workflow = "released@1.0.0";
+            nameQuinn(p);
+        }));
+
+        assertEquals("released@1.0.0 asks for a signature as 'qa-lead', and 'quinn' cannot sign: a member who has this "
+                + "role needs a password", problem.message());
+    }
+
+    private static void nameQuinn(Proposal proposal) {
+        proposal.members = new java.util.HashSet<>(proposal.members);
+        proposal.members.add("quinn");
+        proposal.approvers = new java.util.HashMap<>(proposal.approvers);
+        proposal.approvers.put("qa-lead", Set.of("quinn"));
+    }
+
+    /** simple@2.0.0 whose releases a QA lead signs off, as released@1.0.0 beside it. */
+    private void releasing(boolean signature) {
+        var released = new dev.asf.projectworkflow.core.domain.model.WorkflowDefinition(
+                new dev.asf.platform.kernel.WorkflowRef("released", "1.0.0"), factory.simple.stages(),
+                factory.simple.result(), factory.simple.feedbackTo(), null,
+                new dev.asf.projectworkflow.core.domain.model.ReleaseRules(List.of("qa-lead"), signature, false));
+        factory.files = List.of(
+                ProjectFixtures.Factory.file(factory.simple), ProjectFixtures.Factory.file(released));
+    }
+
     /** simple@2.0.0 with signed gates, as signed@1.0.0 beside it. */
     private void signing() {
         var stages = factory.simple.stages().stream()

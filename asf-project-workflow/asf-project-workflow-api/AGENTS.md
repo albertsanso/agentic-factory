@@ -12,6 +12,7 @@ Contracts of the workflow definitions and of projects.
 - `ProjectSetUp`, `ProjectChanged` (with a `ProjectSettingChange` for each setting): events for the audit journal
 - `CompiledWorkflow.Result`; `Workflows.current(WorkKind)`, empty if that kind of work has no workflow
 - `CompiledWorkflow.iterations`: whether projects must work in iterations and who approves their scope, null for versions without it; `specifies()`: whether the first stage writes a specification
+- `CompiledWorkflow.release`: who signs off releases, whether they sign, and whether an audit pack is made; null for versions whose projects have no releases
 - `ProjectView.iterations`: the length and capacity of iterations, null for continuous flow; `Projects.maySubmit`: whether a user may submit intents to a project
 
 ## Rules

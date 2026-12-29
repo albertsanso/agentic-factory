@@ -46,10 +46,10 @@ function Draft() {
 }
 
 /** What the form holds: what the factory keeps of a draft, apart from who changed it. */
-export type Entries = Pick<WorkflowDraft, 'title' | 'use' | 'stages' | 'feedbackTo' | 'iterations' | 'projects'>;
+export type Entries = Pick<WorkflowDraft, 'title' | 'use' | 'stages' | 'feedbackTo' | 'iterations' | 'release' | 'projects'>;
 
-function entriesOf({ title, use, stages, feedbackTo, iterations, projects: chosen }: WorkflowDraft): Entries {
-  return { title, use, stages, feedbackTo, iterations, projects: chosen };
+function entriesOf({ title, use, stages, feedbackTo, iterations, release, projects: chosen }: WorkflowDraft): Entries {
+  return { title, use, stages, feedbackTo, iterations, release, projects: chosen };
 }
 
 function Editor({ draft }: { draft: WorkflowDraft }) {
@@ -315,6 +315,7 @@ function WorkflowFields({
   const hint = useId();
   const ids = entries.stages.map((stage) => stage.id).filter((id): id is string => id !== null);
   const rules = entries.iterations;
+  const release = entries.release;
   const roles = draft.choices.approverRoles;
   return (
     <div className={ui.form}>
@@ -412,6 +413,61 @@ function WorkflowFields({
                 ))}
               </fieldset>
             ))}
+          </>
+        )}
+      </fieldset>
+      <fieldset className={projects.group}>
+        <legend>Releases</legend>
+        <label className={projects.choice}>
+          <input
+            type="checkbox"
+            checked={release !== null}
+            onChange={(event) => {
+              change({ release: event.target.checked ? { approvers: [], signature: false, auditPack: false } : null });
+            }}
+          />
+          Projects sign off releases
+        </label>
+        {release !== null && (
+          <>
+            <label className={projects.choice}>
+              <input
+                type="checkbox"
+                checked={release.signature}
+                onChange={(event) => {
+                  change({ release: { ...release, signature: event.target.checked } });
+                }}
+              />
+              Approvals of a release are signed with the password
+            </label>
+            <label className={projects.choice}>
+              <input
+                type="checkbox"
+                checked={release.auditPack}
+                onChange={(event) => {
+                  change({ release: { ...release, auditPack: event.target.checked } });
+                }}
+              />
+              An audit pack is made of each release
+            </label>
+            <fieldset className={projects.group}>
+              <legend>Who signs off a release</legend>
+              {roles.map((role) => (
+                <label key={role} className={projects.choice}>
+                  <input
+                    type="checkbox"
+                    checked={release.approvers.includes(role)}
+                    onChange={(event) => {
+                      const others = release.approvers.filter((one) => one !== role);
+                      change({
+                        release: { ...release, approvers: event.target.checked ? [...others, role] : others },
+                      });
+                    }}
+                  />
+                  {role}
+                </label>
+              ))}
+            </fieldset>
           </>
         )}
       </fieldset>

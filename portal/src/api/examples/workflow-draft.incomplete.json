@@ -73,6 +73,7 @@
     ],
     "signature": false
   },
+  "release": null,
   "projects": [
     "payments"
   ],

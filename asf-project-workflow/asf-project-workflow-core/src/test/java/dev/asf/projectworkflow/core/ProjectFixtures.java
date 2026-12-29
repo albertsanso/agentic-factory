@@ -1,5 +1,6 @@
 package dev.asf.projectworkflow.core;
 
+import dev.asf.changedelivery.api.ChangeDeliveryApi;
 import dev.asf.execution.api.SandboxApi;
 import dev.asf.execution.api.SandboxException;
 import dev.asf.governance.api.PolicyDemands;
@@ -29,6 +30,7 @@ import dev.asf.projectworkflow.core.domain.port.ProjectDraftRepository;
 import dev.asf.projectworkflow.core.domain.port.ProjectRepository;
 import dev.asf.projectworkflow.core.domain.port.WorkflowDefinitionRepository;
 import java.math.BigDecimal;
+import java.util.HashSet;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -274,7 +276,8 @@ public final class ProjectFixtures {
             return new DeclaredWorkflow(
                     definition.ref() + ".yaml", definition.ref().name(), definition.ref().version(),
                     definition.stages(), definition.result().text(), null,
-                    new WorkflowDescription("Title of " + definition.ref(), "For tests."), definition.iterations());
+                    new WorkflowDescription("Title of " + definition.ref(), "For tests."), definition.iterations(),
+                    definition.release());
         }
 
         /** The configured agent roles; a test can take one away. */
@@ -338,7 +341,22 @@ public final class ProjectFixtures {
 
         public ProjectChecks checks() {
             return new ProjectChecks(
-                    projects, versions(), definitions(), people, () -> policy, sandboxes(), name -> measured.contains(name), name -> tested.contains(name));
+                    projects, versions(), definitions(), people, () -> policy, sandboxes(), name -> measured.contains(name),
+                    name -> tested.contains(name), delivery());
+        }
+
+        /** The repositories whose changes become pull requests. */
+        public Set<String> delivering = new HashSet<>();
+
+        private ChangeDeliveryApi delivery() {
+            return (ChangeDeliveryApi) java.lang.reflect.Proxy.newProxyInstance(
+                    ChangeDeliveryApi.class.getClassLoader(), new Class<?>[] {ChangeDeliveryApi.class},
+                    (_, method, arguments) -> {
+                        if (!method.getName().equals("delivers")) {
+                            throw new UnsupportedOperationException(method.getName());
+                        }
+                        return delivering.contains((String) arguments[0]);
+                    });
         }
 
         public ProjectReader reader() {

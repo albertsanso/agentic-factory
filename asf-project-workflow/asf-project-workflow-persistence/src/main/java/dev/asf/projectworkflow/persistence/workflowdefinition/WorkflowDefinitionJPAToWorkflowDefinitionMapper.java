@@ -5,6 +5,7 @@ import dev.asf.platform.kernel.WorkflowRef;
 import dev.asf.projectworkflow.core.domain.model.Exit;
 import dev.asf.projectworkflow.core.domain.model.Gate;
 import dev.asf.projectworkflow.core.domain.model.IterationRules;
+import dev.asf.projectworkflow.core.domain.model.ReleaseRules;
 import dev.asf.projectworkflow.core.domain.model.Rework;
 import dev.asf.projectworkflow.core.domain.model.Stage;
 import dev.asf.projectworkflow.core.domain.model.Tasks;
@@ -35,7 +36,13 @@ class WorkflowDefinitionJPAToWorkflowDefinitionMapper
                                 row.iterationsRequired,
                                 List.of(row.scopeApprovers),
                                 List.of(row.changeApprovers),
-                                Boolean.TRUE.equals(row.scopeSignature)));
+                                Boolean.TRUE.equals(row.scopeSignature)),
+                row.releaseApprovers == null
+                        ? null
+                        : new ReleaseRules(
+                                List.of(row.releaseApprovers),
+                                Boolean.TRUE.equals(row.releaseSignature),
+                                Boolean.TRUE.equals(row.releaseAuditPack)));
     }
 
     private static Stage stage(WorkflowDefinitionJPA row, int position) {

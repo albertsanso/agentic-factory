@@ -191,7 +191,8 @@ public class DraftChecks {
                 .filter(ref -> published.find(ref)
                         .filter(other -> new WorkflowDefinition(
                                         draft.ref(), other.stages(), other.result(), other.feedbackTo(),
-                                        other.iterations())
+                                        other.iterations(),
+                                        other.release())
                                 .equals(draft))
                         .isPresent())
                 .findFirst()

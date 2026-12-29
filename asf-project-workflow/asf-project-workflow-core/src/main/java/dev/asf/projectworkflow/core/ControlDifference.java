@@ -44,7 +44,27 @@ public final class ControlDifference {
         judges(base, draft, keeping, less);
         iterations(base, draft, less);
         signatures(base, draft, keeping, less);
+        release(base, draft, less);
         return less;
+    }
+
+    private static void release(WorkflowDefinition base, WorkflowDefinition draft, List<String> less) {
+        var before = base.release();
+        if (before == null) {
+            return;
+        }
+        var after = draft.release();
+        if (after == null) {
+            less.add("Releases are no longer signed off");
+            return;
+        }
+        gone(before.approvers(), after.approvers(), "release", less);
+        if (before.signature() && !after.signature()) {
+            less.add("The approval of a release no longer needs a signature");
+        }
+        if (before.auditPack() && !after.auditPack()) {
+            less.add("A release no longer has an audit pack");
+        }
     }
 
     private static void approvers(
@@ -245,6 +265,16 @@ public final class ControlDifference {
             settings.put("iterations.change-approvers", String.join(", ", iterations.changeApprovers()));
             if (iterations.signature()) {
                 settings.put("iterations.signature", "true");
+            }
+        }
+        var release = definition.release();
+        if (release != null) {
+            settings.put("release.approvers", String.join(", ", release.approvers()));
+            if (release.signature()) {
+                settings.put("release.signature", "true");
+            }
+            if (release.auditPack()) {
+                settings.put("release.audit-pack", "true");
             }
         }
         for (var stage : definition.stages()) {
