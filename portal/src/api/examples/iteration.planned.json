@@ -147,7 +147,8 @@
     "outdated": false,
     "decisions": [],
     "decidable": [],
-    "reason": null
+    "reason": null,
+    "needsSignature": false
   },
   "workflow": null,
   "startedAt": null,

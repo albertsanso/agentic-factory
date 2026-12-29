@@ -27,6 +27,9 @@ import org.albertsanso.commons.model.Entity;
  *
  * <p>The {@link GateSubject} says who may decide. About a change, never its requester. About a specification, only its
  * requester, for the built-in role {@link #REQUESTER}. {@code changeDigest} is that of either.
+ *
+ * <p>With {@code needsSignature}, which the workflow of the work item says, an approval counts only as a signature.
+ * A request for changes stops the work and needs none.
  */
 public class Gate extends Entity {
 
@@ -45,6 +48,7 @@ public class Gate extends Entity {
     private final Evidence evidence;
     private final Instant openedAt;
     private final List<Decision> decisions;
+    private final boolean needsSignature;
     private GateStatus status;
 
     private Gate(
@@ -60,7 +64,9 @@ public class Gate extends Entity {
             Evidence evidence,
             Instant openedAt,
             GateStatus status,
-            List<Decision> decisions) {
+            List<Decision> decisions,
+            boolean needsSignature) {
+        this.needsSignature = needsSignature;
         this.id = Objects.requireNonNull(id, "id must not be null");
         this.workItemId = Objects.requireNonNull(workItemId, "workItemId must not be null");
         this.stage = Objects.requireNonNull(stage, "stage must not be null");
@@ -91,6 +97,24 @@ public class Gate extends Entity {
             String changeDigest,
             Evidence evidence,
             Instant now) {
+        return open(
+                id, workItemId, stage, runId, requester, tier, requiredRoles, subject, changeDigest, evidence, now,
+                false);
+    }
+
+    public static Gate open(
+            UUID id,
+            WorkItemId workItemId,
+            String stage,
+            RunId runId,
+            String requester,
+            RiskTier tier,
+            Collection<String> requiredRoles,
+            GateSubject subject,
+            String changeDigest,
+            Evidence evidence,
+            Instant now,
+            boolean needsSignature) {
         var gate = new Gate(
                 id,
                 workItemId,
@@ -104,7 +128,8 @@ public class Gate extends Entity {
                 evidence,
                 now,
                 GateStatus.OPEN,
-                List.of());
+                List.of(),
+                needsSignature);
         gate.publishEvent(GateRequestedEvent.of(id, workItemId, stage));
         return gate;
     }
@@ -124,6 +149,26 @@ public class Gate extends Entity {
             Instant openedAt,
             GateStatus status,
             List<Decision> decisions) {
+        return createExisting(
+                id, workItemId, stage, runId, requester, tier, requiredRoles, subject, changeDigest, evidence,
+                openedAt, status, decisions, false);
+    }
+
+    public static Gate createExisting(
+            UUID id,
+            WorkItemId workItemId,
+            String stage,
+            RunId runId,
+            String requester,
+            RiskTier tier,
+            Collection<String> requiredRoles,
+            GateSubject subject,
+            String changeDigest,
+            Evidence evidence,
+            Instant openedAt,
+            GateStatus status,
+            List<Decision> decisions,
+            boolean needsSignature) {
         return new Gate(
                 id,
                 workItemId,
@@ -137,7 +182,8 @@ public class Gate extends Entity {
                 evidence,
                 openedAt,
                 status,
-                decisions);
+                decisions,
+                needsSignature);
     }
 
     /** {@code approverRoles} are those that {@code approver} has; {@code change} is the digest they name. */
@@ -157,8 +203,28 @@ public class Gate extends Entity {
             Instant now,
             String login,
             Set<String> authors) {
+        approve(approver, approverRoles, role, change, now, login, authors, false);
+    }
+
+    /** {@code signed} is true if {@code approver} confirmed this approval with their password. */
+    public void approve(
+            String approver,
+            Set<String> approverRoles,
+            String role,
+            String change,
+            Instant now,
+            String login,
+            Set<String> authors,
+            boolean signed) {
         requireDecidable(approver, approverRoles, role, change, login, authors);
-        decisions.add(new Decision(role, approver, true, null, change, now));
+        if (needsSignature && !signed) {
+            throw new GateRejectedException(GateRejection.SIGNATURE_REQUIRED);
+        }
+        var meaning = needsSignature
+                ? "I approve this %s as %s"
+                        .formatted(subject == GateSubject.CHANGE ? "change" : "specification", role)
+                : null;
+        decisions.add(new Decision(role, approver, true, null, change, now, meaning));
         if (missingRoles().isEmpty()) {
             close(GateStatus.APPROVED, approver, null);
         }
@@ -275,8 +341,10 @@ public class Gate extends Entity {
 
     private void close(GateStatus closed, String approver, String comment) {
         status = closed;
+        var approved = closed == GateStatus.APPROVED;
         publishEvent(GateDecidedEvent.of(
-                id, workItemId, stage, runId, closed == GateStatus.APPROVED, approver, comment, openedAt));
+                id, workItemId, stage, runId, approved, approver, comment, openedAt,
+                approved ? needsSignature : null));
     }
 
     public UUID id() {
@@ -326,6 +394,11 @@ public class Gate extends Entity {
 
     public GateStatus status() {
         return status;
+    }
+
+    /** Whether an approval must be a signature. */
+    public boolean needsSignature() {
+        return needsSignature;
     }
 
     /** Oldest first. */

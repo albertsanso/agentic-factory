@@ -76,7 +76,7 @@ final class ApiUsers implements TokenAuthenticator, PortalUsers, People {
 
         /** Operators and auditors work for the factory as a whole. */
         Person person() {
-            return new Person(name, role != Role.REQUESTER, role == Role.OPERATOR, approves);
+            return new Person(name, role != Role.REQUESTER, role == Role.OPERATOR, approves, password != null);
         }
 
         PortalUser inPortal() {
@@ -157,6 +157,11 @@ final class ApiUsers implements TokenAuthenticator, PortalUsers, People {
                 .filter(user -> MessageDigest.isEqual(user.sessionKey(), key))
                 .findFirst()
                 .map(User::inPortal);
+    }
+
+    @Override
+    public boolean canSign(String name) {
+        return users.stream().anyMatch(user -> user.name().equals(name) && user.password() != null);
     }
 
     @Override

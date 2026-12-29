@@ -931,6 +931,8 @@ class FirstSliceTest {
                 Map.entry("GET /work-items/{id}/review", readers),
                 Map.entry("GET /work-items/{id}/diagnosis", readers),
                 Map.entry("GET /session", readers),
+                // No token: only a session of the portal signs.
+                Map.entry("POST /signatures", Set.of()),
                 Map.entry("GET /repositories", readers),
                 Map.entry("GET /work-items", readers),
                 Map.entry("GET /overview", readers),
@@ -7629,6 +7631,11 @@ class FirstSliceTest {
                 .forEach((role, token) -> {
                     var session = inPortal(session(token));
                     ALLOWED.forEach((operation, allowed) -> {
+                        // What a session may and a token may not: it gets as far as the empty body.
+                        if (operation.equals("POST /signatures")) {
+                            assertThat(status(session, operation)).as(role + " " + operation).isEqualTo(400);
+                            return;
+                        }
                         var status = assertThat(status(session, operation)).as(role + " " + operation);
                         if (allowed.contains(role)) {
                             status.isNotIn(401, 403);

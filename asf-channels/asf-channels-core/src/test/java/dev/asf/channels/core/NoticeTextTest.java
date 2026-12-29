@@ -54,6 +54,28 @@ class NoticeTextTest {
     }
 
     @Test
+    void aGateThatNeedsSignaturesOffersNoApprovalAndLinksToThePortal() {
+        world.needsSignature = true;
+        var gate = world.gates.find(GATE).orElseThrow();
+
+        var content = world.text.asking(world.work(), gate, MessageKind.FIRST);
+
+        assertTrue(content.decide().needsSignature());
+        assertTrue(content.facts().stream().anyMatch(fact -> fact.contains("signature")));
+        assertEquals("Sign in the portal", content.links().getFirst().label());
+        assertEquals(
+                "https://factory.example/portal/work-items/" + World.WORK.value(),
+                content.links().getFirst().url());
+    }
+
+    @Test
+    void aMessageAboutAGateWithoutSignaturesKeepsTheFingerprintOfAnEarlierRelease() {
+        var decide = new MessageContent.Decide(GATE, "digest");
+
+        assertEquals("Decide[gateId=" + GATE + ", digest=digest]", decide.toString());
+    }
+
+    @Test
     void shortensALongTitleWithoutCuttingACharacterInHalf() {
         world.description = "x".repeat(148) + "😀".repeat(20);
 

@@ -11,6 +11,7 @@ import dev.asf.governance.core.application.requestgatechanges.RequestGateChanges
 import dev.asf.governance.core.domain.model.Decision;
 import dev.asf.governance.core.domain.model.Evidence;
 import dev.asf.governance.core.domain.model.RiskReason;
+import dev.asf.platform.kernel.Signatures;
 import dev.asf.platform.kernel.WorkItemId;
 import java.security.Principal;
 import java.time.Instant;
@@ -37,9 +38,12 @@ public class GateController {
     private final CommandBus commands;
     private final QueryBus queries;
 
-    public GateController(CommandBus commands, QueryBus queries) {
+    private final Signatures signatures;
+
+    public GateController(CommandBus commands, QueryBus queries, Signatures signatures) {
         this.commands = commands;
         this.queries = queries;
+        this.signatures = signatures;
     }
 
     /** The open gates that the caller can decide now, oldest first. */
@@ -75,7 +79,19 @@ public class GateController {
             @PathVariable UUID id, @RequestBody DecisionRequest request, Principal caller) {
         require(request.role(), "role");
         require(request.change(), "change");
-        return decide(id, caller, new ApproveGateCommand(id, caller.getName(), request.role(), request.change()));
+        var signed = request.signature() != null;
+        if (signed
+                && !signatures.redeem(
+                        request.signature(), caller.getName(), Signatures.gate(id), request.change())) {
+            return ResponseEntity.of(ProblemDetail.forStatusAndDetail(
+                            HttpStatus.FORBIDDEN,
+                            "The signature does not count: it was used, is too old or was made for another decision"))
+                    .build();
+        }
+        return decide(
+                id,
+                caller,
+                new ApproveGateCommand(id, caller.getName(), request.role(), request.change(), signed));
     }
 
     @PostMapping("/gates/{id}/request-changes")
@@ -99,7 +115,8 @@ public class GateController {
         var rejection = (GateRejection) response.getResponse();
         var status = switch (rejection) {
             case NOT_FOUND -> HttpStatus.NOT_FOUND;
-            case REQUESTER, ONLY_REQUESTER, NOT_AN_APPROVER, OWN_COMMIT, UNKNOWN_LOGIN -> HttpStatus.FORBIDDEN;
+            case REQUESTER, ONLY_REQUESTER, NOT_AN_APPROVER, OWN_COMMIT, UNKNOWN_LOGIN, SIGNATURE_REQUIRED ->
+                    HttpStatus.FORBIDDEN;
             case NO_COMMENT -> HttpStatus.BAD_REQUEST;
             case CLOSED, OTHER_CHANGE, ROLE_NOT_MISSING, ALREADY_APPROVED -> HttpStatus.CONFLICT;
         };
@@ -114,7 +131,19 @@ public class GateController {
     }
 
     /** {@code change} is the digest of the change, or the SHA-256 of the specification, that the caller decides about. */
-    public record DecisionRequest(String role, String change, String comment) {}
+    public record DecisionRequest(String role, String change, String comment, String signature) {
+
+        /** A decision without a signature. */
+        public DecisionRequest(String role, String change, String comment) {
+            this(role, change, comment, null);
+        }
+
+        /** The confirmation counts as much as the password until it was used. */
+        @Override
+        public String toString() {
+            return "DecisionRequest[role=" + role + ", change=" + change + "]";
+        }
+    }
 
     public record OpenGate(
             UUID id,
@@ -166,7 +195,8 @@ public class GateController {
             List<Check> evidence,
             List<DecisionResponse> decisions,
             List<String> authors,
-            Decidable decidable) {
+            Decidable decidable,
+            boolean needsSignature) {
 
         static GateResponse of(GateDetails gate) {
             return new GateResponse(
@@ -186,7 +216,8 @@ public class GateController {
                     gate.evidence().items().stream().map(Check::of).toList(),
                     gate.decisions().stream().map(DecisionResponse::of).toList(),
                     gate.authors(),
-                    Decidable.of(gate.decidable()));
+                    Decidable.of(gate.decidable()),
+                    gate.needsSignature());
         }
     }
 
@@ -217,7 +248,13 @@ public class GateController {
     }
 
     public record DecisionResponse(
-            String role, String approver, String decision, String comment, String change, Instant decidedAt) {
+            String role,
+            String approver,
+            String decision,
+            String comment,
+            String change,
+            Instant decidedAt,
+            String meaning) {
 
         static DecisionResponse of(Decision decision) {
             return new DecisionResponse(
@@ -226,7 +263,8 @@ public class GateController {
                     decision.approved() ? "APPROVED" : "CHANGES_REQUESTED",
                     decision.comment(),
                     decision.changeDigest(),
-                    decision.decidedAt());
+                    decision.decidedAt(),
+                    decision.meaning());
         }
     }
 }

@@ -62,12 +62,12 @@ public final class ProjectFixtures {
     public static class InMemoryPeople implements People {
 
         public final List<Person> people = new ArrayList<>(List.of(
-                new Person("adam", true, false, Set.of()),
-                new Person("ann", false, false, Set.of()),
-                new Person("bob", false, false, Set.of("code-owner", "security")),
-                new Person("carol", false, false, Set.of("code-owner")),
-                new Person("dave", false, false, Set.of("security")),
-                new Person("olga", true, true, Set.of("security"))));
+                new Person("adam", true, false, Set.of(), true),
+                new Person("ann", false, false, Set.of(), true),
+                new Person("bob", false, false, Set.of("code-owner", "security"), true),
+                new Person("carol", false, false, Set.of("code-owner"), true),
+                new Person("dave", false, false, Set.of("security"), true),
+                new Person("olga", true, true, Set.of("security"), true)));
 
         @Override
         public Optional<Person> find(String name) {

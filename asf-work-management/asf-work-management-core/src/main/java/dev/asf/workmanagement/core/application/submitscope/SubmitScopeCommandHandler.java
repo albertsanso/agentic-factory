@@ -48,7 +48,8 @@ public class SubmitScopeCommandHandler extends DomainCommandHandler<SubmitScopeC
                         scope.digest(project.workflow()),
                         projects.scopeApprovers(project.workflow()),
                         command.actor(),
-                        clock.instant());
+                        clock.instant(),
+                        projects.scopesNeedSignature(project.workflow()));
                 iterations.save(iteration);
                 return iteration.number();
             });

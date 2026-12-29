@@ -167,6 +167,10 @@ class PlanningSliceTest {
                 workflows.resolve("simple-2.1.0.yaml"),
                 WORKFLOW.replace("version: 2.0.0", "version: 2.1.0")
                         + "iterations: { scope-approvers: [product-owner] }\n");
+        Files.writeString(
+                workflows.resolve("signed-1.0.0.yaml"),
+                WORKFLOW.replace("workflow: simple", "workflow: signed").replace("version: 2.0.0", "version: 1.0.0")
+                        + "iterations: { scope-approvers: [product-owner], signature: true }\n");
         registry.add("asf.workflows-dir", workflows::toString);
         registry.add("asf.service-key-file", () -> identities().keyFile(ServiceName.CONTROL_PLANE).toString());
         registry.add("asf.service-public-keys-dir", () -> identities().publicKeys().toString());
@@ -558,6 +562,53 @@ class PlanningSliceTest {
         assertThat(journal.toString()).doesNotContain("SECRET");
         cancelAll(1);
         cancelAll(2);
+    }
+
+    @Test
+    void aScopeThatNeedsASignatureIsApprovedOnlyWithOne() throws Exception {
+        iterates();
+        jdbc.sql("update project_workflow.project set workflow_name = 'signed', workflow_version = '1.0.0'").update();
+        write(story("One", "AC-1"));
+        var number = planIteration(1);
+        var digest = submitted(number).path("approval").path("digest").asString();
+        assertThat(iteration(colleague, number).path("approval").path("needsSignature").asBoolean()).isTrue();
+
+        var unsigned = approveScope(colleague, number, digest);
+        assertThat(unsigned.status()).as(unsigned.body()).isEqualTo(403);
+        assertThat(unsigned.body()).contains("signed approval");
+        assertThat(act(requester, number, "start", Map.of()).status()).isEqualTo(409);
+
+        // As POST /signatures would have recorded it, for another subject first: it counts for nothing else.
+        var confirmation = confirm("colleague", "scope:" + key + "/" + (number + 1), digest);
+        assertThat(act(colleague, number, "approve",
+                        Map.of("role", "product-owner", "digest", digest, "signature", confirmation)).status())
+                .isEqualTo(403);
+        confirmation = confirm("colleague", "scope:" + key + "/" + number, digest);
+        var signed = ok(act(colleague, number, "approve",
+                Map.of("role", "product-owner", "digest", digest, "signature", confirmation)));
+
+        var decision = signed.path("approval").path("decisions").get(0);
+        assertThat(decision.path("person").asString()).isEqualTo("colleague");
+        assertThat(decision.path("role").asString()).isEqualTo("product-owner");
+        assertThat(decision.path("meaning").asString()).isEqualTo("I approve this scope as product-owner");
+        assertThat(decision.path("decidedAt").asString()).isNotBlank();
+        ok(act(requester, number, "start", Map.of()));
+        assertThat(iteration(requester, number).path("approval").path("decisions").get(0).path("meaning").asString())
+                .isEqualTo("I approve this scope as product-owner");
+        cancelAll(1);
+    }
+
+    private String confirm(String user, String subject, String digest) throws Exception {
+        var value = "asfc_" + UUID.randomUUID();
+        jdbc.sql("""
+                        insert into portal.signature_confirmation (value_sha256, user_name, subject, digest, ends_at)
+                        values (?, ?, ?, ?, now() + interval '2 minutes')""")
+                .params(
+                        java.security.MessageDigest.getInstance("SHA-256")
+                                .digest(value.getBytes(java.nio.charset.StandardCharsets.UTF_8)),
+                        user, subject, digest)
+                .update();
+        return value;
     }
 
     private List<JsonNode> scopeApprovals(String token) {

@@ -81,6 +81,30 @@ class WorkflowSerializationTest {
                 serializer.deserialize(before));
     }
 
+    @Test
+    void aWorkflowWithSignaturesSurvivesBeingStoredAndIsReadWithoutThem() {
+        var stages = List.of(new Stage("implement", "coder", null,
+                new Gate("implement", Map.of("code-owner", new RiskTier(0)), true)));
+        var workflow = new CompiledWorkflow(
+                "regulated",
+                "1.0.0",
+                stages,
+                CompiledWorkflow.Result.CHANGE,
+                null,
+                new CompiledWorkflow.Iterations(true, List.of("product-owner"), List.of("product-owner"), true));
+        var serializer = DBOSJavaSerializer.INSTANCE;
+        var stored = serializer.serialize(workflow);
+
+        assertEquals(workflow, serializer.deserialize(stored));
+
+        // As an earlier release stored it.
+        var before = stored.replaceAll(",\\\\?\"signature\\\\?\":true", "");
+        assertEquals(false, before.contains("signature"), before);
+        var read = (CompiledWorkflow) serializer.deserialize(before);
+        assertEquals(false, read.stages().getFirst().gate().signature());
+        assertEquals(false, read.iterations().signature());
+    }
+
     /** The result of the step {@code assessRisk}. */
     @Test
     void anAssessmentSurvivesBeingStored() {

@@ -18,6 +18,7 @@ public class GateDecidedEvent extends DomainEvent {
     private final String approver;
     private final String comment;
     private final Instant openedAt;
+    private final Boolean signed;
 
     private GateDecidedEvent(
             UUID gateId,
@@ -27,7 +28,8 @@ public class GateDecidedEvent extends DomainEvent {
             boolean approved,
             String approver,
             String comment,
-            Instant openedAt) {
+            Instant openedAt,
+            Boolean signed) {
         super(ZonedDateTime.now(), UUID.randomUUID().toString());
         this.gateId = gateId;
         this.workItemId = workItemId;
@@ -37,6 +39,7 @@ public class GateDecidedEvent extends DomainEvent {
         this.approver = approver;
         this.comment = comment;
         this.openedAt = openedAt;
+        this.signed = signed;
     }
 
     public static GateDecidedEvent of(
@@ -47,8 +50,9 @@ public class GateDecidedEvent extends DomainEvent {
             boolean approved,
             String approver,
             String comment,
-            Instant openedAt) {
-        return new GateDecidedEvent(gateId, workItemId, stage, runId, approved, approver, comment, openedAt);
+            Instant openedAt,
+            Boolean signed) {
+        return new GateDecidedEvent(gateId, workItemId, stage, runId, approved, approver, comment, openedAt, signed);
     }
 
     public UUID gateId() {
@@ -77,6 +81,11 @@ public class GateDecidedEvent extends DomainEvent {
 
     public String comment() {
         return comment;
+    }
+
+    /** Whether the approval was signed; null for a request for changes. */
+    public Boolean signed() {
+        return signed;
     }
 
     /** When the gate that was decided opened. */

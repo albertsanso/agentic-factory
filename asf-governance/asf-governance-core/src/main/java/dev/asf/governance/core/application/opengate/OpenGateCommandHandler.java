@@ -9,8 +9,10 @@ import dev.asf.governance.core.domain.model.Gate;
 import dev.asf.governance.core.domain.model.GateSubject;
 import dev.asf.governance.core.domain.port.GateRepository;
 import dev.asf.governance.core.domain.port.RiskAssessmentRepository;
+import dev.asf.projectworkflow.api.Workflows;
 import dev.asf.quality.api.VerificationRecords;
 import dev.asf.workmanagement.api.WorkItemApi;
+import dev.asf.workmanagement.api.WorkItemView;
 import java.time.Clock;
 import org.albertsanso.commons.command.DomainCommandHandler;
 import org.albertsanso.commons.command.DomainCommandResponse;
@@ -26,6 +28,7 @@ public class OpenGateCommandHandler extends DomainCommandHandler<OpenGateCommand
     private final StageResults results;
     private final WorkItemApi workItems;
     private final VerificationRecords verifications;
+    private final Workflows workflows;
     private final Clock clock;
 
     public OpenGateCommandHandler(
@@ -34,7 +37,9 @@ public class OpenGateCommandHandler extends DomainCommandHandler<OpenGateCommand
             StageResults results,
             WorkItemApi workItems,
             VerificationRecords verifications,
+            Workflows workflows,
             Clock clock) {
+        this.workflows = workflows;
         this.gates = gates;
         this.assessments = assessments;
         this.results = results;
@@ -53,12 +58,13 @@ public class OpenGateCommandHandler extends DomainCommandHandler<OpenGateCommand
                     .reduce((_, later) -> later);
             var subject = written.isPresent() ? GateSubject.SPECIFICATION : GateSubject.CHANGE;
             var collected = results.of(command.workItemId());
+            var workItem = workItems.find(command.workItemId()).orElseThrow();
             gates.insertIfAbsent(Gate.open(
                     command.gateId(),
                     command.workItemId(),
                     command.stage(),
                     command.runId(),
-                    workItems.find(command.workItemId()).orElseThrow().requester(),
+                    workItem.requester(),
                     assessment.tier(),
                     command.roles(),
                     subject,
@@ -74,8 +80,22 @@ public class OpenGateCommandHandler extends DomainCommandHandler<OpenGateCommand
                                     collected.reports(),
                                     verifications.latest(command.workItemId()),
                                     specifications.isEmpty() ? null : specifications.getLast())),
-                    clock.instant()));
+                    clock.instant(),
+                    needsSignature(workItem, command.stage())));
         }
         return DomainCommandResponse.successResponse(command.gateId());
+    }
+
+    /**
+     * By the version that the work item follows, so that a later version changes nothing for it. A gate that only the
+     * policy asks for, after a stage without one in the definition, needs none.
+     */
+    private boolean needsSignature(WorkItemView workItem, String stage) {
+        return workflows
+                .find(workItem.workflow())
+                .orElseThrow()
+                .stages()
+                .stream()
+                .anyMatch(one -> one.id().equals(stage) && one.gate() != null && one.gate().signature());
     }
 }

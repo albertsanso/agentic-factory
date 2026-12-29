@@ -119,6 +119,18 @@ class SlackAdapterTest {
     }
 
     @Test
+    void offersNoApprovalForAGateThatNeedsSignaturesButStillChanges() {
+        var content = content("A change waits for your approval");
+        chat.post("U-cora", new MessageContent(
+                content.headline(), content.title(), content.facts(), content.links(),
+                new MessageContent.Decide(GATE, "digest", true)));
+
+        var message = slack.messages("U-cora").getFirst();
+        assertNull(message.button(SlackBlocks.APPROVE));
+        assertEquals(VALUE, message.button(SlackBlocks.CHANGES));
+    }
+
+    @Test
     void changesAMessageInItsPlace() {
         var ref = chat.post("U-cora", content("A change waits for your approval"));
 

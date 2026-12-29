@@ -16,6 +16,9 @@ public interface PortalUsers {
     /** The user whose sessions have this key; empty if none has it, or no longer. */
     Optional<PortalUser> bySessionKey(byte[] key);
 
+    /** Whether this user has a password, without which they cannot sign. */
+    boolean canSign(String name);
+
     /** The user with this name, who is signed in. */
     Optional<PortalUser> byName(String name);
 

@@ -19,6 +19,7 @@ Contracts of the workflow definitions and of projects.
 - A stage with `Exit` criteria (checks, `fail-on`, minimum coverage) needs `Rework`.
 - A workflow needs at least one stage, each with its own ID; the stage list is immutable.
 - `Rework` must name an earlier stage and allow at least one round.
+- `signature` of a `Gate` or of `Iterations` is never null and is a `Boolean`: DBOS cannot read a stored record whose new `boolean` is missing. Do the same for a new flag.
 - `Gate` names its own stage or an earlier one and at least one approver role.
 
 - `Projects` answers with the state of now: do not keep an answer. `ProjectView.DEFAULT` is the key of the default project, whose `riskClass` is null; a null budget is the default of the factory.

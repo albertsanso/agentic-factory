@@ -36,7 +36,8 @@
         "returnTo": "specify",
         "approvers": {
           "requester": 0
-        }
+        },
+        "signature": false
       },
       "exit": null,
       "maxParallel": null
@@ -78,7 +79,8 @@
         "returnTo": "implement",
         "approvers": {
           "code-owner": 2
-        }
+        },
+        "signature": false
       },
       "exit": null,
       "maxParallel": null

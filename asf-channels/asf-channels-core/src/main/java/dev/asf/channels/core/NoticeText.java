@@ -61,9 +61,15 @@ public class NoticeText {
             case REMINDER -> "Reminder: " + lower(what) + " still waits for your approval";
             case OPERATORS -> what + " is waiting for an approval";
         };
-        return of(
-                headline, work, gateFacts(work, gate), null,
-                new MessageContent.Decide(gate.id(), gate.changeDigest()));
+        var decide = new MessageContent.Decide(gate.id(), gate.changeDigest(), gate.needsSignature());
+        if (!gate.needsSignature()) {
+            return of(headline, work, gateFacts(work, gate), null, decide);
+        }
+        var facts = new ArrayList<>(gateFacts(work, gate));
+        facts.add("Approving needs your signature, which you give in the portal with your password");
+        return new MessageContent(
+                headline, title(work), facts,
+                List.of(new MessageContent.Link("Sign in the portal", link(work.id()))), decide);
     }
 
     /** A gate that waits, for an operator who cannot decide it. */

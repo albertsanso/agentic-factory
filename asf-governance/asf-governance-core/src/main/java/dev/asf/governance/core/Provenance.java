@@ -139,8 +139,8 @@ public record Provenance(
         }
     }
 
-    /** Without the comment. */
-    public record Decision(String role, String approver, boolean approved, Instant decidedAt) {}
+    /** Without the comment. {@code signed} says whether an approval was a signature. */
+    public record Decision(String role, String approver, boolean approved, Instant decidedAt, boolean signed) {}
 
     /** What a person did, from the journal. {@code actorSource} is {@code API} or {@code GITHUB}. */
     public record Action(

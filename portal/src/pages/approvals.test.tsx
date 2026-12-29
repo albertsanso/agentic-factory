@@ -168,7 +168,7 @@ describe('the page of a gate', () => {
 
   it('knows every reason of the server', () => {
     expect(messages.map(([name]) => name)).toContain('UNKNOWN_LOGIN');
-    expect(messages).toHaveLength(11);
+    expect(messages).toHaveLength(12);
     expect(messages.map(([name]) => name)).toContain('ONLY_REQUESTER');
   });
 
@@ -339,5 +339,77 @@ describe('the page of a gate about a specification', () => {
     expect(item).toHaveTextContent('Specification');
     expect(item).toHaveTextContent('needs requester');
     expect(item).not.toHaveTextContent('Tier');
+  });
+});
+
+describe('a gate that needs signatures', () => {
+  const signing = () => gateOf({ needsSignature: true });
+  const sign = () => screen.findByRole('button', { name: 'Sign and approve as code-owner' });
+
+  it('says what is signed, asks for the password and sends the confirmation with the decision', async () => {
+    const factory = signing();
+    factory.on('POST /signatures', () => answer({ signature: 'asfc_once' }));
+    factory.on(`POST /gates/${GATE}/approve`, () => answer(example('gate.half-approved')));
+    const user = userEvent.setup();
+    const page = open(`/approvals/${GATE}`);
+    const button = await sign();
+    expect(screen.getByText(/You sign: “I approve this change as code-owner”/)).toBeVisible();
+    await expectAccessible(page.container);
+
+    await user.click(button);
+    expect(screen.getByLabelText('Your password')).toHaveFocus();
+    expect(factory.count('POST /signatures')).toBe(0);
+    await user.keyboard('correct horse');
+    await user.click(button);
+
+    await waitFor(() => expect(factory.count(`POST /gates/${GATE}/approve`)).toBe(1));
+    expect(factory.sent('POST /signatures')[0]?.body).toEqual({
+      password: 'correct horse',
+      subject: `gate:${GATE}`,
+      digest: DIGEST,
+    });
+    expect(factory.sent(`POST /gates/${GATE}/approve`)[0]?.body).toEqual({
+      role: 'code-owner',
+      change: DIGEST,
+      signature: 'asfc_once',
+    });
+  });
+
+  it('decides nothing for a wrong password, and keeps the comment', async () => {
+    const factory = signing();
+    factory.on('POST /signatures', () => refusal(403, 'The password is wrong'));
+    const user = userEvent.setup();
+    open(`/approvals/${GATE}`);
+    const button = await sign();
+    await user.type(screen.getByLabelText('Comment'), 'Looks right');
+    await user.type(screen.getByLabelText('Your password'), 'wrong');
+
+    await user.click(button);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('The password is wrong');
+    expect(factory.count(`POST /gates/${GATE}/approve`)).toBe(0);
+    expect(screen.getByLabelText('Comment')).toHaveValue('Looks right');
+    expect(screen.getByLabelText('Your password')).toHaveValue('');
+  });
+
+  it('requests changes without a password', async () => {
+    const factory = signing();
+    factory.on(`POST /gates/${GATE}/request-changes`, () => answer(example('gate.changes-requested')));
+    const user = userEvent.setup();
+    open(`/approvals/${GATE}`);
+    await sign();
+    await user.type(screen.getByLabelText('Comment'), 'Not yet');
+
+    await user.click(screen.getByRole('button', { name: 'Request changes as code-owner' }));
+
+    await waitFor(() => expect(factory.count(`POST /gates/${GATE}/request-changes`)).toBe(1));
+    expect(factory.count('POST /signatures')).toBe(0);
+  });
+
+  it('shows the signature of a decision with name and role', async () => {
+    gateOf({ needsSignature: true, decisions: example<Gate>('gate.half-approved').decisions });
+    open(`/approvals/${GATE}`);
+
+    expect(await screen.findByText(/Signed: “I approve this change as/)).toBeVisible();
   });
 });

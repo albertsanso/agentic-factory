@@ -70,9 +70,26 @@ public class ScopeChange extends Entity {
             List<String> roles,
             String person,
             Instant now) {
+        return submit(
+                project, iteration, id, requirement, from, to, cancels, digest, roles, person, now, false);
+    }
+
+    public static ScopeChange submit(
+            String project,
+            int iteration,
+            int id,
+            int requirement,
+            Integer from,
+            Integer to,
+            Map<WorkItemId, Boolean> cancels,
+            String digest,
+            List<String> roles,
+            String person,
+            Instant now,
+            boolean needsSignature) {
         var change = new ScopeChange(
                 project, iteration, id, requirement, from, to, cancels,
-                new Submission(digest, roles, person, now, List.of()), Status.SUBMITTED);
+                new Submission(digest, roles, person, now, List.of(), needsSignature), Status.SUBMITTED);
         change.publishEvent(ScopeSubmittedEvent.of(project, iteration, id, digest, person));
         return change;
     }

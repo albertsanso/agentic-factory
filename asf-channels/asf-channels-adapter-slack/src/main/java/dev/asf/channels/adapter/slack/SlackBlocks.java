@@ -41,9 +41,11 @@ final class SlackBlocks {
         var buttons = new ArrayList<Object>();
         if (content.decide() != null) {
             var value = content.decide().gateId() + " " + content.decide().digest();
-            buttons.add(Map.of(
-                    "type", "button", "action_id", APPROVE, "style", "primary", "value", value,
-                    "text", plain("Approve")));
+            if (!content.decide().needsSignature()) {
+                buttons.add(Map.of(
+                        "type", "button", "action_id", APPROVE, "style", "primary", "value", value,
+                        "text", plain("Approve")));
+            }
             buttons.add(Map.of(
                     "type", "button", "action_id", CHANGES, "value", value, "text", plain("Request changes")));
         }

@@ -259,6 +259,33 @@ class WorkflowFilesTest {
                 "'approvers' must be a list of keys and values");
     }
 
+    @Test
+    void readsWhichApprovalsAreSigned() throws IOException {
+        Files.writeString(directory.resolve("a.yaml"), GATED);
+        Files.writeString(directory.resolve("b.yaml"), GATED.replace(
+                "return-to: implement", "return-to: implement\n      signature: true"));
+        Files.writeString(directory.resolve("c.yaml"), VALID + """
+                iterations:
+                  scope-approvers: [product-owner]
+                  signature: true
+                """);
+
+        var read = WorkflowFiles.read(directory);
+
+        assertThat(read.get(0).stages().getLast().gate().signature()).isFalse();
+        assertThat(read.get(1).stages().getLast().gate().signature()).isTrue();
+        assertThat(read.get(2).iterations().signature()).isTrue();
+        var text = new WorkflowFileText().write(definition(read.get(1)), null);
+        assertThat(text).contains("signature: true");
+        assertThat(new WorkflowFileText().write(definition(read.get(0)), null)).doesNotContain("signature");
+        assertRefused(
+                GATED.replace("return-to: implement", "return-to: implement\n      signature: yes please"),
+                "a.yaml: Stage 'test': 'gate': 'signature' must be true or false");
+        assertRefused(
+                VALID + "iterations: { signature: 1 }\n",
+                "a.yaml: 'iterations': 'signature' must be true or false");
+    }
+
     private static final String CHECKED = VALID + """
                 exit:
                   checks: [secrets, tests]

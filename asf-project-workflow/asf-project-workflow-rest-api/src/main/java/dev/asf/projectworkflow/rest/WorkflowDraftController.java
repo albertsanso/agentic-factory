@@ -159,7 +159,8 @@ public class WorkflowDraftController {
                                         : present(iterations.scopeApprovers()),
                                 iterations.changeApprovers() == null
                                         ? List.of()
-                                        : present(iterations.changeApprovers())));
+                                        : present(iterations.changeApprovers()),
+                                Boolean.TRUE.equals(iterations.signature())));
     }
 
     /** {@code revision} is that which was read, 0 for a new draft. Everything of a stage may be left out. */
@@ -173,7 +174,8 @@ public class WorkflowDraftController {
             List<String> projects,
             Integer revision) {}
 
-    public record IterationsRequest(boolean required, List<String> scopeApprovers, List<String> changeApprovers) {}
+    public record IterationsRequest(
+            boolean required, List<String> scopeApprovers, List<String> changeApprovers, Boolean signature) {}
 
     public record StageRequest(
             String id, String agent, ReworkRequest rework, GateRequest gate, ExitRequest exit, Integer maxParallel) {
@@ -203,7 +205,8 @@ public class WorkflowDraftController {
                     rework == null ? null : new ReworkRequest(rework.stage(), rework.maxRounds()),
                     gate == null
                             ? null
-                            : new GateRequest(gate.returnTo(), ProjectController.levels(gate.approvers())),
+                            : new GateRequest(
+                                    gate.returnTo(), ProjectController.levels(gate.approvers()), gate.signature()),
                     exit == null ? null : new ExitRequest(exit.checks(), exit.failOn(), exit.minCoverage()),
                     stage.tasks() == null ? null : stage.tasks().maxParallel());
         }
@@ -212,7 +215,7 @@ public class WorkflowDraftController {
     public record ReworkRequest(String stage, int maxRounds) {}
 
     /** {@code approvers} has the lowest tier of each role. */
-    public record GateRequest(String returnTo, Map<String, Integer> approvers) {
+    public record GateRequest(String returnTo, Map<String, Integer> approvers, Boolean signature) {
 
         Gate gate() {
             var tiers = new LinkedHashMap<String, RiskTier>();
@@ -226,7 +229,7 @@ public class WorkflowDraftController {
                     tiers.put(role, new RiskTier(level));
                 });
             }
-            return new Gate(returnTo, tiers);
+            return new Gate(returnTo, tiers, Boolean.TRUE.equals(signature));
         }
     }
 
@@ -276,7 +279,8 @@ public class WorkflowDraftController {
                             : new IterationsRequest(
                                     iterations.required(),
                                     iterations.scopeApprovers(),
-                                    iterations.changeApprovers()),
+                                    iterations.changeApprovers(),
+                                    iterations.signature()),
                     List.copyOf(draft.projects()),
                     draft.revision(),
                     draft.changedBy(),

@@ -126,6 +126,21 @@ describe('the editor', () => {
     await expectAccessible(container);
   });
 
+  it('sets which gates and scopes need signatures, and saves them', async () => {
+    const factory = factoryOf(OPERATOR);
+    factory.on(`PUT ${DRAFT}`, () => answer({ revision: 9 }));
+    const user = userEvent.setup();
+    open('/workflows/simple/draft');
+
+    await user.click(await screen.findByRole('button', { name: '1. specify' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Approvals are signed with the password' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(factory.count(`PUT ${DRAFT}`)).toBe(1));
+    const body = factory.sent(`PUT ${DRAFT}`)[0]?.body as { stages: { gate: { signature: boolean } | null }[] };
+    expect(body.stages[0]?.gate?.signature).toBe(true);
+  });
+
   it('keeps the entries of a save that is refused, and asks before leaving with them', async () => {
     const factory = factoryOf(OPERATOR);
     factory.on(`PUT ${DRAFT}`, () => refusal(409, 'ann changed the draft after you had read it'));

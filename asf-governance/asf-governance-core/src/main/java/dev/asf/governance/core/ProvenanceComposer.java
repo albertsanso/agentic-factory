@@ -279,7 +279,8 @@ public class ProvenanceComposer {
                 gate.openedAt(),
                 gate.decisions().stream()
                         .map(decision -> new Provenance.Decision(
-                                decision.role(), decision.approver(), decision.approved(), decision.decidedAt()))
+                                decision.role(), decision.approver(), decision.approved(), decision.decidedAt(),
+                                decision.signed()))
                         .toList());
     }
 

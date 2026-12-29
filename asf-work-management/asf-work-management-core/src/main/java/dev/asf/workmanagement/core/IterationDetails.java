@@ -82,7 +82,7 @@ public record IterationDetails(
     /**
      * Who approves the scope. {@code digest} names it as it is now. {@code decidable} are the roles that the reader can
      * decide for, and {@code reason} says why there is none. The submission is null if there is none, and
-     * {@code outdated} if the scope changed since.
+     * {@code outdated} if the scope changed since. With {@code needsSignature} an approval is a signature.
      */
     public record Approval(
             List<String> requiredRoles,
@@ -93,5 +93,6 @@ public record IterationDetails(
             boolean outdated,
             List<ScopeDecision> decisions,
             List<String> decidable,
-            String reason) {}
+            String reason,
+            boolean needsSignature) {}
 }

@@ -32,7 +32,8 @@ public record GateDetails(
         Evidence evidence,
         List<Decision> decisions,
         List<String> authors,
-        Decidability decidable) {
+        Decidability decidable,
+        boolean needsSignature) {
 
     /**
      * {@code policyVersion} is that of the assessment that the gate rests on, or null if it is not known.
@@ -63,6 +64,7 @@ public record GateDetails(
                 gate.evidence(),
                 gate.decisions(),
                 List.copyOf(authors),
-                decidable);
+                decidable,
+                gate.needsSignature());
     }
 }

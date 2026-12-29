@@ -31,6 +31,7 @@ The web portal: an npm project, not a Maven module. React, TypeScript in strict 
 - **Polling has one pace**, in `queries.ts`. A large answer is not polled, nor are the figures of delivery, which have a button instead. An update must not move the focus, the scroll position or a text being written.
 - **What changes something uses `useSend`**: it sends once however often a button is pressed, shows the message of the API when it is refused, and loads the state again. Name the effect of a button before it is pressed.
 - **Keyboard, screen reader, 360 pixels**: use the elements of HTML, label every field (with a `label` that holds only its name; a hint is tied by `aria-describedby`), move the focus to what is missing, and keep everything but the lines of a change within the width. The tests run axe on every page.
+- **A signature** is asked for where the server says `needsSignature`: `pages/signing.tsx` sends the password to `POST /signatures` alone and keeps it nowhere. Never decide in the portal whether one is needed.
 
 ## Rules
 

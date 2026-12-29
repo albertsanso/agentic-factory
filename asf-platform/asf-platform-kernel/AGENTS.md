@@ -11,6 +11,7 @@ Types that several contexts need in their contracts.
 - `PathPattern`: a pattern for repository paths, for the risk rules of governance and the test rules of quality
 - `WorkflowRef`: one version of a workflow, written as `simple@1.0.0`
 - `CanonicalJson`: JSON with sorted keys, so that equal values have equal digests; `ToolDigest`: what identifies the definition of an external tool, computed alike by the tool gateway and the control plane
+- `Signatures`: redeems the confirmation by password of a signed decision, once, and names the subjects (`gate:`, `scope:`, `release:`); implemented by `asf-platform-portal`
 - `RiskTier`: from 0 to 3, for governance, workflow definitions and agent execution
 - `Severity` (of a finding), `QualityCheck` (`secrets`, `code`, `dependencies`, `tests`, `test-only`, `coverage-gain`): for workflow definitions and quality
 

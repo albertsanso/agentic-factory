@@ -53,4 +53,7 @@ class GateJPA {
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false)
     GateStatus status;
+
+    @Column(name = "needs_signature", nullable = false)
+    boolean needsSignature;
 }

@@ -116,6 +116,7 @@ class World {
     GateDecisions.Subject subject = GateDecisions.Subject.CHANGE;
     final Set<String> deciders = new LinkedHashSet<>(List.of("cora", "sam"));
     final List<GateDecisions.Decision> decisions = new ArrayList<>();
+    boolean needsSignature;
     final Instant openedAt = now;
     final List<String> recorded = new ArrayList<>();
 
@@ -123,7 +124,7 @@ class World {
         @Override
         public Optional<Gate> find(UUID gateId) {
             return Optional.of(new Gate(
-                    gateId, WORK, "implement", subject, new RiskTier(2), "digest", openedAt, gateStatus, decisions, 2));
+                    gateId, WORK, "implement", subject, new RiskTier(2), "digest", openedAt, gateStatus, decisions, 2, needsSignature));
         }
 
         @Override

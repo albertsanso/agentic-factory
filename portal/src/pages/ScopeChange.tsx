@@ -303,6 +303,7 @@ function OpenChange({ project, iteration, change }: { project: string; iteration
         decidable={change.decidable}
         missing={change.missingRoles}
         problem={change.problem}
+        needsSignature={change.needsSignature}
       />
     </div>
   );

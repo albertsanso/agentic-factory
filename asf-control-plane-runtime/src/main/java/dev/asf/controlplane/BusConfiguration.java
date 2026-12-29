@@ -716,7 +716,7 @@ class BusConfiguration {
                 new PublishPoliciesCommandHandler(policies, policyEngine, clock),
                 new ActivatePolicyCommandHandler(policies, approvers, projectApi, clock),
                 new OpenGateCommandHandler(
-                        gates, assessments, stageResults, workItemApi, verificationRecords, clock),
+                        gates, assessments, stageResults, workItemApi, verificationRecords, workflows, clock),
                 new WithdrawGatesCommandHandler(gates),
                 new RequestVerificationCommandHandler(verifications, clock),
                 new ClaimVerificationCommandHandler(verifications, sandboxCleanup, verificationLease, clock),

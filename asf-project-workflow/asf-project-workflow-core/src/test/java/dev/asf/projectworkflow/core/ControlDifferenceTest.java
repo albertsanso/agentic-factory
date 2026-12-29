@@ -135,6 +135,25 @@ class ControlDifferenceTest {
     }
 
     @Test
+    void countsADroppedSignatureAsLessControlAndAnAddedOneNot() {
+        var signed = new Stage(
+                "review", "reviewer", new Rework("implement", 3),
+                new Gate("implement", REVIEW.gate().approvers(), true));
+        var signing = definition(
+                new IterationRules(true, List.of("product-owner"), List.of("product-owner"), true),
+                SPECIFY, IMPLEMENT, TEST, signed);
+
+        var dropped = ControlDifference.of(signing, BASE, KEEPING).lessControl();
+        var added = ControlDifference.of(BASE, signing, KEEPING);
+
+        assertLess("Stage 'review': the gate no longer needs a signature", dropped);
+        assertLess("a scope no longer needs a signature", dropped);
+        assertEquals(List.of(), added.lessControl());
+        assertTrue(added.changes().contains(new SettingChange("stage review.gate.signature", null, "true")));
+        assertTrue(added.changes().contains(new SettingChange("iterations.signature", null, "true")));
+    }
+
+    @Test
     void liststEachChangedSettingWithItsValues() {
         Consumer<List<SettingChange>> expect = changes -> {
             assertTrue(changes.contains(new SettingChange(

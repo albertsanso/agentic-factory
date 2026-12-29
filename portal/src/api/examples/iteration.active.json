@@ -150,11 +150,13 @@
         "person": "bob",
         "approved": true,
         "comment": "Go on",
-        "decidedAt": "2026-12-23T09:00:00Z"
+        "decidedAt": "2026-12-23T09:00:00Z",
+        "meaning": "I approve this scope as sponsor"
       }
     ],
     "decidable": [],
-    "reason": null
+    "reason": null,
+    "needsSignature": true
   },
   "workflow": "standard@1.1.0",
   "startedAt": "2026-12-23T10:00:00Z",
@@ -425,7 +427,8 @@
       "decidable": [
         "product-owner"
       ],
-      "reason": null
+      "reason": null,
+      "needsSignature": false
     },
     {
       "id": 3,
@@ -553,7 +556,8 @@
       "decidable": [
         "product-owner"
       ],
-      "reason": null
+      "reason": null,
+      "needsSignature": false
     },
     {
       "id": 2,
@@ -582,17 +586,27 @@
       ],
       "decisions": [
         {
+          "role": "sponsor",
+          "person": "bob",
+          "approved": true,
+          "comment": null,
+          "decidedAt": "2026-12-24T08:00:00Z",
+          "meaning": "I approve this change of the scope as sponsor"
+        },
+        {
           "role": "product-owner",
           "person": "paula",
           "approved": false,
           "comment": "Not in this iteration",
-          "decidedAt": "2026-12-24T09:00:00Z"
+          "decidedAt": "2026-12-24T09:00:00Z",
+          "meaning": null
         }
       ],
       "impact": null,
       "problem": "An example of why it cannot be approved",
       "decidable": [],
-      "reason": "An example of a reason"
+      "reason": "An example of a reason",
+      "needsSignature": true
     }
   ],
   "proposal": null

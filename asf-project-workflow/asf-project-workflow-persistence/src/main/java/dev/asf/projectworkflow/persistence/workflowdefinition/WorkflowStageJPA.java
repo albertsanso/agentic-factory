@@ -22,6 +22,10 @@ class WorkflowStageJPA {
     @Column(name = "gate_return_to")
     String gateReturnTo;
 
+    /** Null, as false, for a gate without signatures and for every stage without a gate. */
+    @Column(name = "gate_signature")
+    Boolean gateSignature;
+
     @Column(name = "exit_checks")
     String exitChecks;
 

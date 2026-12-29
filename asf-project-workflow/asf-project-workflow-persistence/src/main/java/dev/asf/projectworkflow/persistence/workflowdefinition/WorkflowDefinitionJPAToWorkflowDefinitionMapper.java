@@ -32,7 +32,10 @@ class WorkflowDefinitionJPAToWorkflowDefinitionMapper
                 row.iterationsRequired == null
                         ? null
                         : new IterationRules(
-                                row.iterationsRequired, List.of(row.scopeApprovers), List.of(row.changeApprovers)));
+                                row.iterationsRequired,
+                                List.of(row.scopeApprovers),
+                                List.of(row.changeApprovers),
+                                Boolean.TRUE.equals(row.scopeSignature)));
     }
 
     private static Stage stage(WorkflowDefinitionJPA row, int position) {
@@ -49,7 +52,8 @@ class WorkflowDefinitionJPAToWorkflowDefinitionMapper
                                         .filter(approver -> approver.position == position)
                                         .collect(Collectors.toMap(
                                                 approver -> approver.role,
-                                                approver -> new RiskTier(approver.tier)))),
+                                                approver -> new RiskTier(approver.tier))),
+                                Boolean.TRUE.equals(stage.gateSignature)),
                 stage.exitFailOn == null
                         ? null
                         : new Exit(

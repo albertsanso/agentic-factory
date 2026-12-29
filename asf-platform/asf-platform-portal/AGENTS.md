@@ -13,6 +13,7 @@ The sign-in of the web portal and the serving of its files, for the control plan
 - `SignInLimit`: refuses to check passwords for a name after five wrong ones in a row, and checks at most two at once
 - `SessionController`: `POST`, `GET` and `DELETE /session`
 - `PortalUsers`: the users, implemented by the runtime
+- `SignatureController`: `POST /signatures`, which confirms a signature with the password; `SignatureStore` implements `Signatures` of the kernel, in the schema `portal`
 
 ## Rules
 
@@ -24,6 +25,7 @@ The sign-in of the web portal and the serving of its files, for the control plan
 - Without a portal no session starts and none is accepted.
 - `PortalUsers.signIn` must take as long for a name that nobody has as for a wrong password.
 - No message, log or `toString` holds a password, a token or a session, and a refused sign-in does not say why.
+- A password for a signature is taken by `POST /signatures` alone, only with a session and never with a bearer token, under the same `SignInLimit` as the sign-in. A confirmation counts once, for two minutes, for one person, subject and digest; the controllers of decisions redeem it and give their command `signed`. A `core` never sees a password. Nothing there answers 401, as the session goes on.
 - Uses only `asf-platform-*` (an ArchUnit rule). Not part of `asf-platform-web`, which processes without a database use.
 - Owns the schema `portal` (`src/main/resources/db/migration/portal`).
 
@@ -34,4 +36,4 @@ The sign-in of the web portal and the serving of its files, for the control plan
 
 ## Tests
 
-`./mvnw test -pl asf-platform/asf-platform-portal -am` (`SignInLimitTest`; `SessionStoreTest`, with PostgreSQL in Testcontainers). `PortalTest` and `FirstSliceTest` (`asf-control-plane-runtime`) cover the serving, the headers, the cookie, restarts and the rights with a session, `PortalIT` (`asf-e2e-tests`) the browser.
+`./mvnw test -pl asf-platform/asf-platform-portal -am` (`SignInLimitTest`; `SessionStoreTest` and `SignatureTest`, with PostgreSQL in Testcontainers). `PortalTest` and `FirstSliceTest` (`asf-control-plane-runtime`) cover the serving, the headers, the cookie, restarts and the rights with a session, `PortalIT` (`asf-e2e-tests`) the browser.

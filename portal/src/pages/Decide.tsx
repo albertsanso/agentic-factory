@@ -4,6 +4,7 @@ import type { Gate } from '../api/types';
 import { Card } from '../components/Card';
 import { Problem } from '../components/Problem';
 import ui from '../components/ui.module.css';
+import { PasswordToSign, useSignature } from './signing';
 
 /** What a decision leads to, said before it is made. */
 const WORDS = {
@@ -28,9 +29,21 @@ export function Decide({ gate, shown }: { gate: Gate; shown: string | null }) {
   const [comment, setComment] = useState('');
   const [missing, setMissing] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
-  const decision = useSend<{ decision: string; role: string; change: string; comment?: string }, Gate>(
+  const [password, setPassword] = useState('');
+  const [unsigned, setUnsigned] = useState(false);
+  const passwordField = useRef<HTMLInputElement>(null);
+  const signature = useSignature();
+  const decision = useSend<
+    { decision: string; role: string; change: string; comment?: string; signature?: string },
+    Gate
+  >(
     (input) => `/gates/${gate.id}/${input.decision}`,
-    ({ role: as, change, comment: said }) => ({ role: as, change, comment: said }),
+    ({ role: as, change, comment: said, signature: signed }) => ({
+      role: as,
+      change,
+      comment: said,
+      signature: signed,
+    }),
   );
   const words = WORDS[gate.subject === 'SPECIFICATION' ? 'specification' : 'change'];
   const roles = gate.decidable.roles;
@@ -101,6 +114,19 @@ export function Decide({ gate, shown }: { gate: Gate; shown: string | null }) {
             Needed to request changes. An approval is sent without it.
           </span>
         </div>
+        {gate.needsSignature && (
+          <PasswordToSign
+            id="password"
+            signs={`I approve this ${words.name} as ${chosen}`}
+            value={password}
+            missing={unsigned}
+            field={passwordField}
+            onChange={(next) => {
+              setPassword(next);
+              setUnsigned(false);
+            }}
+          />
+        )}
         <p id="effect" className={ui.muted}>
           {others.length === 0
             ? words.last
@@ -112,13 +138,26 @@ export function Decide({ gate, shown }: { gate: Gate; shown: string | null }) {
             type="button"
             className={ui.primary}
             aria-describedby="effect"
-            disabled={decision.pending}
+            disabled={decision.pending || signature.pending}
             onClick={() => {
               setMissing(false);
-              decision.send({ decision: 'approve', role: chosen, change: shown });
+              decision.forget();
+              if (!gate.needsSignature) {
+                decision.send({ decision: 'approve', role: chosen, change: shown });
+                return;
+              }
+              if (password === '') {
+                setUnsigned(true);
+                passwordField.current?.focus();
+                return;
+              }
+              setPassword('');
+              signature.sign(`gate:${gate.id}`, shown, password, (signed) => {
+                decision.send({ decision: 'approve', role: chosen, change: shown, signature: signed });
+              });
             }}
           >
-            Approve as {chosen}
+            {gate.needsSignature ? `Sign and approve as ${chosen}` : `Approve as ${chosen}`}
           </button>
           <button
             type="button"
@@ -140,6 +179,7 @@ export function Decide({ gate, shown }: { gate: Gate; shown: string | null }) {
             Request changes as {chosen}
           </button>
         </div>
+        <Problem error={signature.problem} doing="Nothing was signed or decided." />
         <Problem error={decision.problem} doing="Your decision was not accepted." />
       </form>
     </Card>

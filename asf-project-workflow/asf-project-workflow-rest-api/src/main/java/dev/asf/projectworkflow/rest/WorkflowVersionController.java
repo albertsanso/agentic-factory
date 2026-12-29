@@ -161,7 +161,8 @@ public class WorkflowVersionController {
                             : new WorkflowDraftController.IterationsRequest(
                                     details.definition().iterations().required(),
                                     details.definition().iterations().scopeApprovers(),
-                                    details.definition().iterations().changeApprovers()));
+                                    details.definition().iterations().changeApprovers(),
+                                    details.definition().iterations().signature()));
         }
     }
 

@@ -52,7 +52,10 @@ public class DecideScopeCommandHandler extends DomainCommandHandler<DecideScopeC
                                 command.actor(),
                                 command.approved(),
                                 command.comment(),
-                                clock.instant()));
+                                clock.instant(),
+                                command.approved() && command.signed()
+                                        ? "I approve this scope as " + command.role()
+                                        : null));
                 iterations.save(iteration);
                 return iteration.number();
             });

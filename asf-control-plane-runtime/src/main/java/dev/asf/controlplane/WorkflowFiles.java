@@ -73,14 +73,23 @@ final class WorkflowFiles {
     private static IterationRules iterations(String file, Object value) {
         var where = file + ": 'iterations'";
         var declared = mapping(value, file, "'iterations'");
-        requireKeys(declared, where, Set.of(), Set.of("required", "scope-approvers", "change-approvers"));
-        var required = declared.containsKey("required") ? declared.get("required") : Boolean.FALSE;
-        if (!(required instanceof Boolean must)) {
-            throw new InvalidWorkflowException(where + ": 'required' must be true or false");
-        }
+        requireKeys(declared, where, Set.of(), Set.of("required", "scope-approvers", "change-approvers", "signature"));
+        var must = flag(declared, "required", where);
         var scope = roles(declared, "scope-approvers", where);
         return new IterationRules(
-                must, scope, declared.containsKey("change-approvers") ? roles(declared, "change-approvers", where) : scope);
+                must,
+                scope,
+                declared.containsKey("change-approvers") ? roles(declared, "change-approvers", where) : scope,
+                flag(declared, "signature", where));
+    }
+
+    /** False where the setting is left out. */
+    private static boolean flag(Map<?, ?> declared, String key, String where) {
+        var value = declared.containsKey(key) ? declared.get(key) : Boolean.FALSE;
+        if (!(value instanceof Boolean flag)) {
+            throw new InvalidWorkflowException("%s: '%s' must be true or false".formatted(where, key));
+        }
+        return flag;
     }
 
     private static List<String> roles(Map<?, ?> declared, String key, String where) {
@@ -159,7 +168,7 @@ final class WorkflowFiles {
 
     private static Gate gate(String where, Object value) {
         var declared = mapping(value, where, "'gate'");
-        requireKeys(declared, where + ": 'gate'", Set.of("return-to", "approvers"), Set.of());
+        requireKeys(declared, where + ": 'gate'", Set.of("return-to", "approvers"), Set.of("signature"));
         var approvers = new LinkedHashMap<String, RiskTier>();
         mapping(declared.get("approvers"), where, "'approvers'").forEach((role, tier) -> {
             if (!(role instanceof String name)) {
@@ -173,7 +182,8 @@ final class WorkflowFiles {
             }
             approvers.put(name, new RiskTier(level));
         });
-        return new Gate(text(declared, "return-to", where), approvers);
+        return new Gate(
+                text(declared, "return-to", where), approvers, flag(declared, "signature", where + ": 'gate'"));
     }
 
     private static Object load(String file, String text) {

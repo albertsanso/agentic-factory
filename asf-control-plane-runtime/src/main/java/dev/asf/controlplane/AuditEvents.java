@@ -255,7 +255,7 @@ final class AuditEvents {
                 e, e.workItemId(), null, null, null, "gateId", e.gateId(), "stage", e.stage()));
         map(GateDecided.class, e -> entry(
                 e, e.workItemId(), e.runId(), e.approver(), ActorSource.API,
-                "gateId", e.gateId(), "stage", e.stage(), "approved", e.approved()));
+                "gateId", e.gateId(), "stage", e.stage(), "approved", e.approved(), "signed", e.signed()));
         // The first activation is the system's own, so it names no person, as other entries of what the factory does.
         map(PolicyActivated.class, e -> entry(
                 e, null, null,

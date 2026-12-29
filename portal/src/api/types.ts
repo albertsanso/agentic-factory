@@ -324,6 +324,7 @@ export interface ScopeDecision {
   approved: boolean;
   comment: string | null;
   decidedAt: string;
+  meaning: string | null;
 }
 
 export interface ScopeApprovalState {
@@ -337,6 +338,7 @@ export interface ScopeApprovalState {
   decisions: ScopeDecision[];
   decidable: string[];
   reason: string | null;
+  needsSignature: boolean;
 }
 
 export interface OpenRequirement {
@@ -412,6 +414,7 @@ export interface ScopeChange {
   problem: string | null;
   decidable: string[];
   reason: string | null;
+  needsSignature: boolean;
 }
 
 export interface Proposal {
@@ -493,6 +496,8 @@ export interface GateDecision {
   comment: string | null;
   change: string;
   decidedAt: string;
+  /** What the signature says, or null for a decision that was not signed. */
+  meaning: string | null;
 }
 
 export interface Evidence {
@@ -524,6 +529,8 @@ export interface Gate {
   decisions: GateDecision[];
   authors: string[];
   decidable: { roles: string[]; reason: string | null };
+  /** An approval is a signature, given with the password. */
+  needsSignature: boolean;
 }
 
 export interface Criterion {
@@ -1274,7 +1281,7 @@ export interface DraftStage {
   id: string | null;
   agent: string | null;
   rework: { stage: string | null; maxRounds: number } | null;
-  gate: { returnTo: string | null; approvers: Record<string, number> } | null;
+  gate: { returnTo: string | null; approvers: Record<string, number>; signature: boolean } | null;
   exit: { checks: string[]; failOn: string | null; minCoverage: number | null } | null;
   maxParallel: number | null;
 }
@@ -1283,6 +1290,7 @@ export interface DraftIterations {
   required: boolean;
   scopeApprovers: string[];
   changeApprovers: string[];
+  signature: boolean;
 }
 
 export interface WorkflowVersion {

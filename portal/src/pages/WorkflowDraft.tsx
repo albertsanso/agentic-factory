@@ -364,7 +364,7 @@ function WorkflowFields({
             checked={rules !== null}
             onChange={(event) => {
               change({
-                iterations: event.target.checked ? { required: false, scopeApprovers: [], changeApprovers: [] } : null,
+                iterations: event.target.checked ? { required: false, scopeApprovers: [], changeApprovers: [], signature: false } : null,
               });
             }}
           />
@@ -381,6 +381,16 @@ function WorkflowFields({
                 }}
               />
               Projects must work in iterations
+            </label>
+            <label className={projects.choice}>
+              <input
+                type="checkbox"
+                checked={rules.signature}
+                onChange={(event) => {
+                  change({ iterations: { ...rules, signature: event.target.checked } });
+                }}
+              />
+              Approvals of a scope are signed with the password
             </label>
             {(['scopeApprovers', 'changeApprovers'] as const).map((setting) => (
               <fieldset key={setting} className={projects.group}>

@@ -61,6 +61,7 @@ The `Budget`, `Gate` and `PolicyActivation` aggregates, the policy, the risk ass
 - The handler of a decision asks `Approvers` for the work item of the gate; it never takes roles from the caller. Use `rolesOf(user)` without a work item only for what concerns every project.
 - The journal is appended in the transaction of what it records (`OutboxRecorder` of the control plane); `append` is `MANDATORY` and repeating an event ID writes nothing.
 - A new handler must be registered in `BusConfiguration` (`asf-control-plane-runtime`).
+- A gate needs signatures if the stage of the workflow version of its work item says so (`OpenGateCommandHandler`); it is stored with the gate. Then `Gate.approve` refuses an unsigned approval for every role (`SIGNATURE_REQUIRED`) and stores what the signature means with the decision. A request for changes needs none. A core never sees a password: whoever pushes `ApproveGateCommand` with `signed` has checked it.
 
 ## Dependencies
 

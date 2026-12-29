@@ -262,7 +262,7 @@ class ProjectChecksTest {
                                 + "role"),
                 messages(factory.checks().lacks(project)));
 
-        factory.people.people.add(new Person("dave", false, false, Set.of("security")));
+        factory.people.people.add(new Person("dave", false, false, Set.of("security"), true));
         factory.policy = new PolicyDemands(
                 "1.2.0", Map.of("code-owner", new RiskTier(2), "legal", new RiskTier(3)), factory.policy.classes(),
                 List.of("1.2.0"));
@@ -301,7 +301,7 @@ class ProjectChecksTest {
         assertEquals(SetupStep.PEOPLE, problem.step());
         assertTrue(problem.message().contains("Nobody approves as 'product-owner', which boxed@1.0.0 requires"));
 
-        factory.people.people.add(new Person("paula", false, false, Set.of("product-owner")));
+        factory.people.people.add(new Person("paula", false, false, Set.of("product-owner"), true));
         var complete = check(p -> {
             p.workflow = "boxed@1.0.0";
             p.iterations = timeboxed();
@@ -312,7 +312,7 @@ class ProjectChecksTest {
         assertEquals(List.of(), messages(complete));
         assertEquals(2, complete.settings().orElseThrow().iterations().weeks());
         // A change of the scope needs a product owner and security: the same person cannot be both.
-        factory.people.people.add(new Person("sam", false, false, Set.of("product-owner", "security")));
+        factory.people.people.add(new Person("sam", false, false, Set.of("product-owner", "security"), true));
         var alone = check(p -> {
             p.workflow = "boxed@1.0.0";
             p.iterations = timeboxed();
@@ -353,6 +353,57 @@ class ProjectChecksTest {
         assertEquals(null, factory.checks()
                 .checkChange(project, proposal().with(p -> p.iterations = continuous).build())
                 .settings().orElseThrow().iterations());
+    }
+
+    // -------------------------------------------------------------------------------------------- signatures
+
+    @Test
+    void aRoleThatMustSignNeedsAMemberWithAPassword() {
+        signing();
+        factory.people.people.removeIf(person -> person.name().equals("dave"));
+        factory.people.people.add(new Person("dave", false, false, Set.of("security"), false));
+
+        var problem = only(check(p -> p.workflow = "signed@1.0.0"));
+
+        assertEquals(SetupStep.PEOPLE, problem.step());
+        assertEquals("signed@1.0.0 asks for a signature as 'security', and 'dave' cannot sign: a member who has this "
+                + "role needs a password", problem.message());
+        // The same people are enough for a workflow that asks for none.
+        assertEquals(List.of(), messages(check(_ -> {})));
+        assertEquals(List.of(), check(_ -> {}).warnings());
+    }
+
+    @Test
+    void namesTheRequestersWhoCannotSignTheirSpecification() {
+        signing();
+        factory.people.people.removeIf(person -> person.name().equals("ann"));
+        factory.people.people.add(new Person("ann", false, false, Set.of(), false));
+
+        var findings = check(p -> p.workflow = "signed@1.0.0");
+
+        assertEquals(List.of(), messages(findings));
+        assertEquals(
+                List.of("'ann' has no password, and signed@1.0.0 asks for a signature of each specification: work of "
+                        + "this member would wait at its specification"),
+                findings.warnings().stream().map(ProjectProblem::message).toList());
+    }
+
+    /** simple@2.0.0 with signed gates, as signed@1.0.0 beside it. */
+    private void signing() {
+        var stages = factory.simple.stages().stream()
+                .map(stage -> stage.gate() == null
+                        ? stage
+                        : new dev.asf.projectworkflow.core.domain.model.Stage(
+                                stage.id(), stage.agentRole(), stage.rework(),
+                                new dev.asf.projectworkflow.core.domain.model.Gate(
+                                        stage.gate().returnTo(), stage.gate().approvers(), true),
+                                stage.exit(), stage.tasks()))
+                .toList();
+        var signed = new dev.asf.projectworkflow.core.domain.model.WorkflowDefinition(
+                new dev.asf.platform.kernel.WorkflowRef("signed", "1.0.0"), stages, factory.simple.result(),
+                factory.simple.feedbackTo());
+        factory.files = List.of(
+                ProjectFixtures.Factory.file(factory.simple), ProjectFixtures.Factory.file(signed));
     }
 
     private Project existing(String... repositories) {

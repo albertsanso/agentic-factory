@@ -1018,6 +1018,72 @@ class PortalIT {
         }
     }
 
+    @Test
+    void anApproverSignsAChangeWithTheirPasswordAndTheRecordSaysSo(@TempDir Path own) throws Exception {
+        var workflows = Files.createDirectory(own.resolve("signed-workflows"));
+        Files.writeString(workflows.resolve("signed-1.0.0.yaml"), """
+                workflow: signed
+                version: 1.0.0
+                stages:
+                  - id: implement
+                    agent: coder
+                  - id: test
+                    agent: tester
+                    gate:
+                      return-to: implement
+                      signature: true
+                      approvers: { code-owner: 0 }
+                """);
+        var settings = Map.of(Service.CONTROL_PLANE, Map.of(
+                "ASF_PORTAL_DIR", ROOT.resolve("portal/dist").toString(),
+                "ASF_WORKFLOWS_DIR", workflows.toString(),
+                "ASF_WORKFLOW", "signed"));
+        try (var model = new FakeClaude();
+                var signing = new Factory(model.url(), own, Factory::writeReadme, "test-key", settings)) {
+            signing.start();
+            var item = signing.api().post().uri("/intents")
+                    .body(Map.of("repository", "demo", "text", "CI intent: signed"))
+                    .retrieve()
+                    .body(JsonNode.class)
+                    .path("id")
+                    .asString();
+            awaitOpenGate(signing, item);
+            try (var context = browser.newContext(new Browser.NewContextOptions()
+                    .setBaseURL(signing.url(Service.CONTROL_PLANE))
+                    .setViewportSize(1280, 800))) {
+                var page = context.newPage();
+                var login = signing.loginOf(signing.approverToken("code-owner"));
+                page.navigate("/portal/approvals");
+                page.getByLabel("User name").fill(login.name());
+                page.getByLabel("Password").fill(login.password());
+                button(page, "Sign in").click();
+                link(page, "CI intent: signed").click();
+
+                button(page, "Sign and approve as code-owner").click();
+                assertThat(page.getByLabel("Your password")).isFocused();
+                accessible(page);
+                page.getByLabel("Your password").fill("not the password");
+                button(page, "Sign and approve as code-owner").click();
+                assertThat(page.getByText("The password is wrong")).isVisible();
+                page.getByLabel("Your password").fill(login.password());
+                button(page, "Sign and approve as code-owner").click();
+
+                assertThat(page.getByText("Signed: “I approve this change as code-owner”")).isVisible();
+                var decision = signing.api().get().uri("/work-items/{id}/gates", item)
+                        .retrieve()
+                        .body(JsonNode.class)
+                        .get(0)
+                        .path("decisions")
+                        .get(0);
+                org.assertj.core.api.Assertions.assertThat(decision.path("approver").asString())
+                        .isEqualTo(login.name());
+                org.assertj.core.api.Assertions.assertThat(decision.path("meaning").asString())
+                        .isEqualTo("I approve this change as code-owner");
+            }
+            await().atMost(Duration.ofSeconds(90)).until(() -> signing.sandboxes("--all").isEmpty());
+        }
+    }
+
     private static void awaitOpenGate(Factory factory, String item) {
         await().atMost(Duration.ofSeconds(180)).until(() -> {
             var gates = factory.api().get().uri("/work-items/{id}/gates", item).retrieve().body(JsonNode.class);

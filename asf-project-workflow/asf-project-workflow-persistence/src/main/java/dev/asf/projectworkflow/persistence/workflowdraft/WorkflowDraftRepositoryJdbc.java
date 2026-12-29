@@ -12,6 +12,7 @@ import java.util.Optional;
 import java.util.TreeSet;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.json.JsonMapper;
 
 /** {@code project_workflow.workflow_draft}, with the content as JSON. */
@@ -25,7 +26,10 @@ public class WorkflowDraftRepositoryJdbc implements WorkflowDraftRepository {
 
     WorkflowDraftRepositoryJdbc(JdbcClient jdbc, JsonMapper json) {
         this.jdbc = jdbc;
-        this.json = json;
+        // A draft that was saved before a flag existed has no value for it, which means no.
+        this.json = json.rebuild()
+                .disable(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
+                .build();
     }
 
     @Override

@@ -82,6 +82,14 @@ public class PlannedProjects {
                 .orElse(List.of());
     }
 
+    /** Whether the approval of a scope of an iteration that follows this version, and of its changes, is signed. */
+    public boolean scopesNeedSignature(WorkflowRef workflow) {
+        return workflows.find(workflow)
+                .map(CompiledWorkflow::iterations)
+                .map(CompiledWorkflow.Iterations::signature)
+                .orElse(false);
+    }
+
     /** Refuses whoever has not this approver role in the project at this moment. */
     public void requireRole(String user, String role, String project) {
         if (role == null || !projects.approverRolesOf(user, project).contains(role)) {

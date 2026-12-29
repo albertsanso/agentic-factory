@@ -134,6 +134,8 @@ public class ProjectChecks {
         workflow.ifPresent(definition -> {
             iterates(settings.iterations() != null, definition, problems);
             scopeApprovers(settings.iterations() != null, definition, approving, problems, warnings);
+            signers(demands, riskClass, definition, settings.approvals(), settings.iterations() != null,
+                    settings.members(), approving, problems, warnings);
         });
         return new ProjectFindings(
                 problems, warnings, problems.isEmpty() ? Optional.of(settings) : Optional.empty());
@@ -169,6 +171,8 @@ public class ProjectChecks {
         workflow.ifPresent(definition -> {
             iterates(timeboxed, definition, problems);
             scopeApprovers(timeboxed, definition, approving, problems, warnings);
+            signers(demands, riskClass, definition, approvals, timeboxed, proposed.members(), approving, problems,
+                    warnings);
         });
 
         return new ProjectFindings(
@@ -299,6 +303,75 @@ public class ProjectChecks {
                         "The scope of an iteration needs approvals as %s from different people, and too few are named"
                                 .formatted(named.stream().map("'%s'"::formatted).collect(Collectors.joining(" and ")))));
                 return;
+            }
+        }
+    }
+
+    /**
+     * Each role that must sign needs a member with a password. Those of a signed gate after the last stage include what
+     * the policy, the class and the project add to it. Members who submit work and cannot sign are only named.
+     */
+    private void signers(
+            PolicyDemands policy,
+            RiskClass riskClass,
+            WorkflowDefinition workflow,
+            Map<String, RiskTier> added,
+            boolean timeboxed,
+            Set<String> members,
+            Map<String, Set<String>> approving,
+            List<ProjectProblem> problems,
+            List<ProjectProblem> warnings) {
+        var roles = new TreeSet<String>();
+        var specification = false;
+        for (var stage : workflow.stages()) {
+            var gate = stage.gate();
+            if (gate == null || !gate.signature()) {
+                continue;
+            }
+            if (gate.asksRequester()) {
+                specification = true;
+                continue;
+            }
+            roles.addAll(gate.approvers().keySet());
+            if (stage.equals(workflow.stages().getLast())) {
+                roles.addAll(ProjectFloor.ofPolicy(policy, riskClass).keySet());
+                roles.addAll(added.keySet());
+            }
+        }
+        var iterations = workflow.iterations();
+        if (timeboxed && iterations != null && iterations.signature()) {
+            roles.addAll(iterations.scopeApprovers());
+            roles.addAll(iterations.changeApprovers());
+        }
+        if (roles.isEmpty() && !specification) {
+            return;
+        }
+        var known = people.all().stream().collect(Collectors.toMap(Person::name, person -> person));
+        for (var role : roles) {
+            var holders = approving.getOrDefault(role, Set.of());
+            // A role that nobody has is a problem of its own.
+            if (!holders.isEmpty() && holders.stream().noneMatch(name -> known.get(name).canSign())) {
+                problems.add(new ProjectProblem(
+                        PEOPLE,
+                        "%s asks for a signature as '%s', and %s cannot sign: a member who has this role needs a password"
+                                .formatted(workflow.ref(), role, holders.stream()
+                                        .sorted()
+                                        .map("'%s'"::formatted)
+                                        .collect(Collectors.joining(" and ")))));
+            }
+        }
+        if (!specification) {
+            return;
+        }
+        for (var member : new TreeSet<>(members)) {
+            var person = known.get(member);
+            // Auditors only read, so no work waits for their signature.
+            if (person != null && !person.canSign() && (person.operator() || !person.everyProject())) {
+                warnings.add(new ProjectProblem(
+                        PEOPLE,
+                        ("'%s' has no password, and %s asks for a signature of each specification: work of this member "
+                                        + "would wait at its specification")
+                                .formatted(member, workflow.ref())));
             }
         }
     }

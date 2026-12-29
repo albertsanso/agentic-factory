@@ -230,6 +230,17 @@ class AuditEventsTest {
     }
 
     @Test
+    void anApprovalSaysWhetherItWasSigned() {
+        for (var signed : new boolean[] {true, false}) {
+            var mapped = AuditEvents.of(new GateDecided(
+                            UUID.randomUUID(), WORK_ITEM, "test", RUN, true, "bob", null, Instant.EPOCH, signed))
+                    .orElseThrow();
+
+            assertThat(mapped.detail()).containsEntry("signed", signed);
+        }
+    }
+
+    @Test
     void anActivationOfAPolicyNamesBothVersionsAndThePersonAndTheFirstOneNoPerson() {
         var changed = AuditEvents.of(new PolicyActivated("1.1.0", "1.0.0", "guard")).orElseThrow();
         assertThat(changed.type()).isEqualTo("PolicyActivated");

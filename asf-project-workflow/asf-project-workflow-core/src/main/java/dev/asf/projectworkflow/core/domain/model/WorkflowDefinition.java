@@ -206,6 +206,10 @@ public record WorkflowDefinition(
         }
         validateScopeRoles("scope-approvers", iterations.scopeApprovers());
         validateScopeRoles("change-approvers", iterations.changeApprovers());
+        if (iterations.signature() && iterations.scopeApprovers().isEmpty()) {
+            throw new IllegalArgumentException(
+                    "'iterations': 'signature' needs 'scope-approvers', as nobody else would sign a scope");
+        }
         if (iterations.required() && !specifies(stages)) {
             throw new IllegalArgumentException("'iterations': 'required' needs a stage that writes a specification, as "
                     + "nothing else would link the requirements of an iteration to tests");

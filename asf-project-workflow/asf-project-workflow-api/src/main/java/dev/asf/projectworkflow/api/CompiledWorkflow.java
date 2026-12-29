@@ -162,12 +162,18 @@ public record CompiledWorkflow(
 
     /**
      * {@code approvers} holds each approver role with the lowest tier from which it is required; requested
-     * changes return to {@code returnTo}.
+     * changes return to {@code returnTo}. With {@code signature}, an approval counts only as a signature. It is never
+     * null; it is a {@code Boolean} so that a workflow that was stored before it existed can still be read.
      */
-    public record Gate(String returnTo, Map<String, RiskTier> approvers) {
+    public record Gate(String returnTo, Map<String, RiskTier> approvers, Boolean signature) {
 
         public Gate {
             approvers = Map.copyOf(approvers);
+            signature = Boolean.TRUE.equals(signature);
+        }
+
+        public Gate(String returnTo, Map<String, RiskTier> approvers) {
+            this(returnTo, approvers, false);
         }
 
         /** The roles that must approve a change of this tier, in alphabetical order; empty if none. */
@@ -182,13 +188,19 @@ public record CompiledWorkflow(
 
     /**
      * Whether projects that follow the workflow must work in iterations, and the approver roles that approve the scope of
-     * one and a change of that scope, each by another person.
+     * one and a change of that scope, each by another person. With {@code signature}, they sign; it is never null.
      */
-    public record Iterations(boolean required, List<String> scopeApprovers, List<String> changeApprovers) {
+    public record Iterations(
+            boolean required, List<String> scopeApprovers, List<String> changeApprovers, Boolean signature) {
 
         public Iterations {
             scopeApprovers = List.copyOf(scopeApprovers);
             changeApprovers = List.copyOf(changeApprovers);
+            signature = Boolean.TRUE.equals(signature);
+        }
+
+        public Iterations(boolean required, List<String> scopeApprovers, List<String> changeApprovers) {
+            this(required, scopeApprovers, changeApprovers, false);
         }
     }
 

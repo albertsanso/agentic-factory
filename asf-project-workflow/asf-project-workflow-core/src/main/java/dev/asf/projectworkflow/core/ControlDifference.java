@@ -43,6 +43,7 @@ public final class ControlDifference {
         checks(base, draft, keeping, less);
         judges(base, draft, keeping, less);
         iterations(base, draft, less);
+        signatures(base, draft, keeping, less);
         return less;
     }
 
@@ -173,6 +174,42 @@ public final class ControlDifference {
         gone(before.changeApprovers(), after == null ? List.of() : after.changeApprovers(), "change of a scope", less);
     }
 
+    /**
+     * A gate keeps its signature if the stage of the same ID, or without one a stage of the same agent, has a gate that
+     * still needs it.
+     */
+    private static void signatures(
+            WorkflowDefinition base, WorkflowDefinition draft, Set<String> keeping, List<String> less) {
+        var after = byId(draft);
+        for (var stage : base.stages()) {
+            if (!signs(stage)) {
+                continue;
+            }
+            var same = after.get(stage.id());
+            var kept = same != null
+                    ? signs(same)
+                    : draft.stages().stream()
+                            .anyMatch(other -> other.agentRole().equals(stage.agentRole()) && signs(other));
+            if (!kept) {
+                less.add("Stage '%s': the gate no longer needs a signature".formatted(stage.id()));
+            }
+        }
+        Predicate<Stage> signedChange = stage -> signs(stage) && !stage.gate().asksRequester();
+        if (covers(base, keeping, signedChange)
+                && draft.stages().stream().anyMatch(signedChange)
+                && !covers(draft, keeping, signedChange)) {
+            less.add("The signed approval comes before a stage that can change the code");
+        }
+        var before = base.iterations();
+        if (before != null && before.signature() && (draft.iterations() == null || !draft.iterations().signature())) {
+            less.add("The approval of a scope no longer needs a signature");
+        }
+    }
+
+    private static boolean signs(Stage stage) {
+        return stage.gate() != null && stage.gate().signature();
+    }
+
     private static void gone(List<String> before, List<String> after, String of, List<String> less) {
         before.stream()
                 .filter(role -> !after.contains(role))
@@ -206,6 +243,9 @@ public final class ControlDifference {
             settings.put("iterations.required", String.valueOf(iterations.required()));
             settings.put("iterations.scope-approvers", String.join(", ", iterations.scopeApprovers()));
             settings.put("iterations.change-approvers", String.join(", ", iterations.changeApprovers()));
+            if (iterations.signature()) {
+                settings.put("iterations.signature", "true");
+            }
         }
         for (var stage : definition.stages()) {
             var prefix = "stage " + stage.id() + ".";
@@ -235,6 +275,9 @@ public final class ControlDifference {
             return;
         }
         settings.put(prefix + "gate.return-to", gate.returnTo());
+        if (gate.signature()) {
+            settings.put(prefix + "gate.signature", "true");
+        }
         new TreeMap<>(gate.approvers())
                 .forEach((role, tier) -> settings.put(prefix + "gate.approvers." + role, "from " + tier));
     }

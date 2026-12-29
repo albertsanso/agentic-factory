@@ -158,7 +158,8 @@
     "outdated": false,
     "decisions": [],
     "decidable": [],
-    "reason": "It needs somebody who approves as product-owner in this project"
+    "reason": "It needs somebody who approves as product-owner in this project",
+    "needsSignature": false
   },
   "workflow": null,
   "startedAt": null,

@@ -4,19 +4,19 @@ Read the `java-ddd-toolkit` skill and the `AGENTS.md` of each module before chan
 
 ## 1. Signatures: settings and confirmation
 
-- [ ] 1.1 Add `signature` to gates and to `iterations` in `WorkflowDefinition`, `CompiledWorkflow`, `WorkflowFiles`, `WorkflowFileText`, drafts and storage, with a migration. Verify in `WorkflowFilesTest`, `WorkflowCatalogueTest` and `WorkflowPublicationTest` that no published version is seen as changed and each invalid form names file and setting, and in `WorkflowSerializationTest` that a stored workflow without the fields is still read
-- [ ] 1.2 Add `POST /signatures` to `asf-platform-portal` as in decision 6, with its table in the schema `portal`, the shared `SignInLimit` and its rule. Verify in tests with PostgreSQL and a fixed clock each scenario of the `service-authentication` delta, that two uses at once count once, that a bearer token is refused, and that no log line or answer holds the password
-- [ ] 1.3 Add `canSign` to `Person` and the two checks of decision 9 to `ProjectChecks`. Verify in `ProjectChecksTest` each scenario of "Signing roles have somebody who can sign", and that projects without signatures get the same answers as before
+- [x] 1.1 Add `signature` to gates and to `iterations` in `WorkflowDefinition`, `CompiledWorkflow`, `WorkflowFiles`, `WorkflowFileText`, drafts and storage, with a migration. Verify in `WorkflowFilesTest`, `WorkflowCatalogueTest` and `WorkflowPublicationTest` that no published version is seen as changed and each invalid form names file and setting, and in `WorkflowSerializationTest` that a stored workflow without the fields is still read
+- [x] 1.2 Add `POST /signatures` to `asf-platform-portal` as in decision 6, with its table in the schema `portal`, the shared `SignInLimit` and its rule. Verify in tests with PostgreSQL and a fixed clock each scenario of the `service-authentication` delta, that two uses at once count once, that a bearer token is refused, and that no log line or answer holds the password
+- [x] 1.3 Add `canSign` to `Person` and the two checks of decision 9 to `ProjectChecks`. Verify in `ProjectChecksTest` each scenario of "Signing roles have somebody who can sign", and that projects without signatures get the same answers as before
 
 ## 2. Signed gates and scopes
 
-- [ ] 2.1 Store with a gate whether it needs signatures, read from the workflow version of its work item when it opens, and with a decision whether it was signed and its meaning. Verify in `GateTest` and `FirstSliceTest` each scenario of the `human-gates` delta, with a role that only the policy adds, and that an approval with the token of an approver is refused; and that `dbos.application.version` needs no change
-- [ ] 2.2 Do the same for `Submission` of scopes and scope changes. Verify in `PlanningSliceTest` the scenarios of the `iteration-planning` delta
-- [ ] 2.3 Replace the approve button in Slack by a link for such gates, and refuse approvals from chat. Verify in `NoticeTextTest` and with `FakeSlack` both scenarios of "Signed approvals are not given in chat", and that requesting changes still works
-- [ ] 2.4 Ask for the password in `Decide.tsx` and `DecideScope.tsx`, and show signed decisions. Verify in `approvals.test.tsx` and `iterations.test.tsx` each scenario of "People sign in the portal", and in `PortalIT` one signed gate from the button to the record
-- [ ] 2.5 Edit signatures in the workflow editor and count a dropped one in `ControlDifference`. Verify in `ControlDifferenceTest` and `workflows.test.tsx` the scenarios of the `workflow-authoring` delta that concern signatures
-- [ ] 2.6 Record in `AuditEvents` and provenance whether an approval was signed. Verify in `AuditEventsTest` the scenario of "Signatures are recorded"
-- [ ] 2.7 Describe signatures in the README: what one means, who can sign, what it does not prove. Verify that `ReadmeChecksTest` passes
+- [x] 2.1 Store with a gate whether it needs signatures, read from the workflow version of its work item when it opens, and with a decision whether it was signed and its meaning. Verify in `GateTest` and `FirstSliceTest` each scenario of the `human-gates` delta, with a role that only the policy adds, and that an approval with the token of an approver is refused; and that `dbos.application.version` needs no change
+- [x] 2.2 Do the same for `Submission` of scopes and scope changes. Verify in `PlanningSliceTest` the scenarios of the `iteration-planning` delta
+- [x] 2.3 Replace the approve button in Slack by a link for such gates, and refuse approvals from chat. Verify in `NoticeTextTest` and with `FakeSlack` both scenarios of "Signed approvals are not given in chat", and that requesting changes still works
+- [x] 2.4 Ask for the password in `Decide.tsx` and `DecideScope.tsx`, and show signed decisions. Verify in `approvals.test.tsx` and `iterations.test.tsx` each scenario of "People sign in the portal", and in `PortalIT` one signed gate from the button to the record
+- [x] 2.5 Edit signatures in the workflow editor and count a dropped one in `ControlDifference`. Verify in `ControlDifferenceTest` and `workflows.test.tsx` the scenarios of the `workflow-authoring` delta that concern signatures
+- [x] 2.6 Record in `AuditEvents` and provenance whether an approval was signed. Verify in `AuditEventsTest` the scenario of "Signatures are recorded"
+- [x] 2.7 Describe signatures in the README: what one means, who can sign, what it does not prove. Verify that `ReadmeChecksTest` passes
 
 ## 3. What a release holds
 

@@ -305,6 +305,7 @@ stages:
 - `description` is optional and says to people what the version is for, where they [choose one for a project](#projects). It is not published: you can change it without a new version.
 - `rework` is optional. Its `stage` is an earlier stage, to which the defects that this stage finds return, at most `max-rounds` times. Without it, defects block the work item.
 - `gate` is optional and keeps the work item waiting for people after the stage has succeeded. Each entry of `approvers` names an approver role and the lowest [risk tier](#risk-tiers) at which its approval is needed; below every tier in the list the stage passes without a person. After the last stage the [policy](#risk-tiers) can ask for more roles, also where there is no gate, and a definition can never ask for fewer. If a person asks for changes instead, the work returns to `return-to`, which is this stage or an earlier one. See [gates and approvals](#gates-and-approvals).
+- `signature: true` in a `gate`, or in `iterations`, makes approvals there count only as [signatures](#signed-approvals). Left out, it is false, as in every shipped version so far. With it, `iterations` needs `scope-approvers`.
 - `requester` is a built-in approver, the person who submitted the intent. It can only be the single approver, from tier 0, of the first stage, whose agent writes a [specification](#specifications); and a stage with such an agent must be the first and have exactly this gate. No other gate can name it.
 - `feedback-to` is optional and names the stage to which [feedback from the pull request](#review-on-github) returns. Without it, that is the first stage.
 - `exit` is optional and holds the stage until its criteria are met, before its gate opens: see [checks of a change](#checks-of-a-change). It needs `rework`, as unmet criteria must lead somewhere. `fail-on` is `low`, `medium` or `high`; `checks` (`secrets`, `code`, `dependencies`, `tests`, `test-only`, `coverage-gain`) and `min-coverage` (a percentage) are optional.
@@ -1010,6 +1011,18 @@ A stage of a workflow can have a [gate](#change-the-workflow). The shipped `simp
 
 **The policy sets the least.** After the last stage, a change needs every role that the [active policy](#risk-tiers) requires at its tier, together with those that the gate of the definition names there. A definition can ask for more and never for less: one without a gate, such as `simple@1.0.0`, still waits for the roles of the policy, and one whose gate comes earlier asks again after its last stage. Changes that people request at a gate that only the policy asked for return to the stage of [`feedback-to`](#change-the-workflow), or else to the first one. Reviews of pull requests and specifications are no changes, and the policy asks nobody about them.
 
+### Signed approvals
+
+A gate or the iterations of a workflow can ask that approvals are *signed*. Then an approval counts only with the password of the approver, entered for this one decision in the [portal](#web-portal). That holds for every role of the gate, also those that the [policy](#risk-tiers) or the [project](#projects) adds, and for the approval of a scope and of a change of it.
+
+**What a signature means.** The factory records, with the decision, words that it sets itself, such as "I approve this change as code-owner", with the name, the role, the time and the digest of what was decided. `GET /work-items/{id}/provenance` and the [audit trail](#audit-trail) say whether each approval was signed.
+
+**Who can sign** is a user with a password. A [project](#projects) is complete only if each role that must sign has a member who has one, and its setup names the members who submit work and cannot sign where specifications must be signed: their work would wait at its specification.
+
+**How.** The portal sends the password to `POST /signatures` alone, with the subject (`gate:<id>`) and digest of the decision. It answers only to a session of the portal, never to an API token, so that a stolen token cannot sign. The confirmation that it returns counts once, for two minutes, for this person and this decision, and the decision names it in `signature`. Wrong passwords count towards the same limit as those of the sign-in. An approval of such a gate without one, from the API, from Slack or otherwise, is refused. Requesting changes and refusing a scope stop something, need no signature and stay possible everywhere.
+
+**What it does not prove.** A password entered again shows that somebody who knows it was there, not more. Whoever administers the database or the users file can forge a decision, as they can any other record of the factory. A signature of this kind is not a qualified electronic signature.
+
 **To work without gates** below tier 3, do not deploy `config/workflows/simple-1.1.0.yaml`, `simple-1.2.0.yaml` and `simple-2.0.0.yaml`, and [activate a policy version](#change-the-policy) with `approvals: { security: 3 }`. New work then follows `simple@1.0.0`, and only its changes of tier 3 wait for approval. At tier 3 somebody else than the requester always decides.
 
 The people who decide are API users with [approver roles](#approvers). These rules have no setting:
@@ -1082,7 +1095,8 @@ curl -H "Authorization: Bearer $ASF_APPROVER_TOKEN" localhost:8080/gates/<gate>
   ],
   "decisions": [],
   "authors": [],
-  "decidable": { "roles": ["code-owner"], "reason": null }
+  "decidable": { "roles": ["code-owner"], "reason": null },
+  "needsSignature": false
 }
 ```
 
