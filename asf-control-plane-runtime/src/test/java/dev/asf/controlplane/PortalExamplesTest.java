@@ -2,6 +2,7 @@ package dev.asf.controlplane;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.asf.changedelivery.rest.DiagnosisController;
 import dev.asf.agentexecution.rest.ReportController.ReportResponse;
 import dev.asf.agentexecution.rest.UsageController.UsageResponse;
 import dev.asf.changedelivery.rest.PullRequestController.PullRequestResponse;
@@ -64,6 +65,7 @@ class PortalExamplesTest {
             Map.entry("preview", dev.asf.preview.rest.PreviewController.PreviewResponse.class),
             Map.entry("preview-visit", dev.asf.preview.rest.PreviewController.VisitResponse.class),
             Map.entry("review", ReviewResponse.class),
+            Map.entry("diagnosis", DiagnosisController.DiagnosisResponse.class),
             Map.entry("projects", ProjectsResponse.class),
             Map.entry("project", ProjectResponse.class),
             Map.entry("requirements", dev.asf.workmanagement.rest.RequirementController.BacklogResponse.class),

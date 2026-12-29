@@ -254,4 +254,24 @@ class AuditEventsTest {
         assertThat(requested.detail()).containsEntry("repository", "demo").containsEntry("pullRequest", 7);
         assertThat(posted.detail()).containsEntry("commit", "abc123").containsOnlyKeys("number", "url", "commit");
     }
+
+    @Test
+    void aDiagnosisNamesWhoAskedForItAndNobodyForAWatchedBranch() {
+        var requested = AuditEvents.of(new dev.asf.workmanagement.api.DiagnosisRequested(
+                        WORK_ITEM, "ann", "demo", 7, "c1"))
+                .orElseThrow();
+        var automatic = AuditEvents.of(new dev.asf.workmanagement.api.DiagnosisRequested(
+                        WORK_ITEM, "factory", "demo", null, "c2"))
+                .orElseThrow();
+        var posted = AuditEvents.of(new dev.asf.changedelivery.api.DiagnosisPosted(
+                        WORK_ITEM, RUN, "demo", "c1", "url", 7, false, "someone"))
+                .orElseThrow();
+
+        assertThat(requested.actor()).isEqualTo("ann");
+        assertThat(requested.detail()).containsEntry("pullRequest", 7).containsEntry("commit", "c1");
+        assertThat(automatic.actor()).isNull();
+        assertThat(automatic.workItemId()).isEqualTo(WORK_ITEM);
+        assertThat(automatic.detail()).containsEntry("commit", "c2");
+        assertThat(posted.detail()).containsOnlyKeys("repository", "commit", "url", "flaky");
+    }
 }

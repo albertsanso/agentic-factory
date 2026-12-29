@@ -34,6 +34,11 @@ public final class ArtifactNames {
     /** How a planning agent split the work into tasks. No report either: a later run gets its task with its instructions. */
     public static final String PLAN = "plan";
 
+    /**
+     * What an agent says about a failed build. No report either: no later run reads it, and it goes to people only.
+     */
+    public static final String DIAGNOSIS = "diagnosis";
+
     /** What an agent proposes for the scope of an iteration. No work item has one. */
     public static final String SCOPE_PROPOSAL = "scope-proposal";
 

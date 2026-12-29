@@ -78,6 +78,9 @@ class WorkItemJPA {
     @Column(name = "review_url")
     String reviewUrl;
 
+    @Column(name = "diagnosis_commit")
+    String diagnosisCommit;
+
     /** What it implements of a requirement; all null for other work. */
     @Column(name = "requirement")
     Integer requirement;

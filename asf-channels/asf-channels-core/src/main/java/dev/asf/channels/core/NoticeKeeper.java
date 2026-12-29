@@ -40,6 +40,8 @@ public class NoticeKeeper {
     /** After this time a result is old news. */
     static final Duration RESULT_WITHIN = Duration.ofHours(24);
 
+    /** The requester of work that the factory started itself. */
+    private static final String OF_THE_FACTORY = "factory";
     private static final Duration FIRST_RETRY = Duration.ofSeconds(5);
     private static final Duration LONGEST_RETRY = Duration.ofMinutes(5);
     private static final Logger log = LoggerFactory.getLogger(NoticeKeeper.class);
@@ -142,6 +144,9 @@ public class NoticeKeeper {
             case BLOCKED -> {
                 if (work.status() != WorkItemStatus.BLOCKED) {
                     end(notice);
+                } else if (OF_THE_FACTORY.equals(work.requester())) {
+                    // Nobody asked for it: the operators are the ones to look.
+                    planForOperators(notice, now, MessageKind.FIRST, instant);
                 } else if (mayBeTold(work.requester(), now)) {
                     notice.plan(work.requester(), MessageKind.FIRST, instant);
                 }
@@ -165,6 +170,19 @@ public class NoticeKeeper {
                     notice.plan(work.requester(), MessageKind.FIRST, instant);
                 }
                 // There is one result, and it is told once.
+                notice.end();
+            }
+            case BROKEN_BRANCH -> {
+                var authors = now.contacts().values().stream()
+                        .filter(contact -> contact.github() != null && contact.github().equalsIgnoreCase(notice.author()))
+                        .map(Contact::user)
+                        .filter(user -> mayBeTold(user, now))
+                        .toList();
+                if (authors.isEmpty()) {
+                    planForOperators(notice, now, MessageKind.FIRST, instant);
+                } else {
+                    authors.forEach(user -> notice.plan(user, MessageKind.FIRST, instant));
+                }
                 notice.end();
             }
         }
@@ -230,6 +248,7 @@ public class NoticeKeeper {
             case BLOCKED -> notice.ended() ? (sent ? text.goesOn(work) : null) : text.blocked(work);
             case BUDGET -> notice.ended() ? (sent ? text.goesOn(work) : null) : text.budgetUsedUp(work, notice.budget());
             case RESULT -> text.result(work, notice.result(), notice.pullRequestUrl());
+            case BROKEN_BRANCH -> text.brokenBranch(work, notice.commit(), notice.pullRequestUrl());
         };
     }
 
@@ -253,7 +272,7 @@ public class NoticeKeeper {
     private void bringInLine(Notice notice, Message message, Now now) {
         var instant = clock.instant();
         if (message.state() == MessageState.FAILED
-                || message.state() == MessageState.SENT && notice.kind() == NoticeKind.RESULT) {
+                || message.state() == MessageState.SENT && notice.toldOnce()) {
             return;
         }
         var id = notice.id();
@@ -266,7 +285,7 @@ public class NoticeKeeper {
                 notices.update(id, changed -> changed.drop(user, kind));
                 return;
             }
-            if (notice.kind() == NoticeKind.RESULT && instant.isAfter(message.createdAt().plus(RESULT_WITHIN))) {
+            if (notice.toldOnce() && instant.isAfter(message.createdAt().plus(RESULT_WITHIN))) {
                 log.warn("Gave up telling {} the result of work item {}", user, notice.workItemId().value());
                 notices.update(id, changed -> changed.failed(user, kind));
                 meter.failed(notice.kind());
@@ -307,7 +326,7 @@ public class NoticeKeeper {
         return switch (message.state()) {
             case PENDING -> false;
             case FAILED -> true;
-            case SENT -> notice.kind() == NoticeKind.RESULT
+            case SENT -> notice.toldOnce()
                     || content(notice, message, now).fingerprint().equals(message.shown());
         };
     }

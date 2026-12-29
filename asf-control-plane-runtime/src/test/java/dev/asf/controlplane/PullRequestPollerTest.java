@@ -66,7 +66,11 @@ class PullRequestPollerTest {
     private CommandBus commands(WorkItemId failing) {
         var bus = org.mockito.Mockito.mock(CommandBus.class);
         org.mockito.Mockito.when(bus.push(org.mockito.ArgumentMatchers.any())).thenAnswer(call -> {
-            var id = call.<CheckPullRequestCommand>getArgument(0).workItemId();
+            // The poller also forgets old builds and prepares diagnoses again.
+            if (!(call.getArgument(0) instanceof CheckPullRequestCommand command)) {
+                return DomainCommandResponse.successResponse(null);
+            }
+            var id = command.workItemId();
             if (id.equals(failing)) {
                 throw new IllegalStateException("the database is down for this one");
             }
@@ -80,7 +84,10 @@ class PullRequestPollerTest {
     private static QueryBus followed(List<WorkItemId> ids) {
         var bus = org.mockito.Mockito.mock(QueryBus.class);
         org.mockito.Mockito.when(bus.push(org.mockito.ArgumentMatchers.any(DomainQuery.class)))
-                .thenReturn(DomainQueryResponse.sucessResponse(ids));
+                .thenAnswer(call -> DomainQueryResponse.sucessResponse(
+                        call.getArgument(0) instanceof dev.asf.changedelivery.core.application.findfollowed.FindFollowedQuery
+                                ? ids
+                                : List.of()));
         return bus;
     }
 

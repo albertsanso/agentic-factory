@@ -6,6 +6,7 @@ import { queries } from '../api/queries';
 import type {
   Budget,
   Clarification,
+  Diagnosis,
   ImplementedRequirement,
   PullRequest,
   Report,
@@ -28,7 +29,7 @@ import { firstLine, reveal } from '../components/text';
 import ui from '../components/ui.module.css';
 import { OutsideLink, Untrusted, Words } from '../components/Untrusted';
 import { Moment, Money, plural, usd } from '../components/values';
-import { Changes, DownloadChange, readChange } from '../diff/Changes';
+import { Changes, DownloadChange, onePath, readChange } from '../diff/Changes';
 import { PageHeader } from '../shell/Page';
 import { mayAct, readsRuns, useSession } from '../shell/session';
 import { RunId } from './RunId';
@@ -84,7 +85,11 @@ function Details({ workItem }: { workItem: WorkItem }) {
   const gates = useQuery(queries.gates(workItem.id));
   const risk = useQuery(queries.risk(workItem.id));
   const isReview = workItem.kind === 'REVIEW';
-  const pullRequest = useQuery({ ...queries.pullRequest(workItem.id), enabled: !isReview });
+  const isDiagnosis = workItem.kind === 'DIAGNOSIS';
+  // Neither changes anything.
+  const changes = !isReview && !isDiagnosis;
+  const pullRequest = useQuery({ ...queries.pullRequest(workItem.id), enabled: changes });
+  const diagnosis = useQuery({ ...queries.diagnosis(workItem.id), enabled: isDiagnosis });
   const review = useQuery({ ...queries.review(workItem.id), enabled: isReview });
   const title = firstLine(workItem.description);
   const blocked = workItem.status === 'BLOCKED';
@@ -159,13 +164,20 @@ function Details({ workItem }: { workItem: WorkItem }) {
               </Loaded>
             </Card>
           )}
+          {isDiagnosis && (
+            <Card title="Diagnosis">
+              <Loaded query={diagnosis}>
+                {(data) => (data === null ? <Missing why="No diagnosis yet." /> : <TheDiagnosis diagnosis={data} />)}
+              </Loaded>
+            </Card>
+          )}
           <Card title="Reports of the agents">
             <Loaded query={reports}>{(data) => <Reports reports={data} stages={workItem.stages} />}</Loaded>
           </Card>
           <Card title="Checks of the factory">
             <Loaded query={verifications}>{(data) => <Verifications verifications={data} stages={workItem.stages} />}</Loaded>
           </Card>
-          {!isReview && (
+          {changes && (
             <Card title="Change">
               {change === null ? (
                 <Missing why="There is no change yet." />
@@ -176,12 +188,14 @@ function Details({ workItem }: { workItem: WorkItem }) {
           )}
         </div>
         <div className={ui.side}>
-          {!isReview && <PreviewPanel workItemId={workItem.id} />}
+          {changes && <PreviewPanel workItemId={workItem.id} />}
           <Card title="Approvals">
             <Loaded query={gates}>{(data) => <Gates gates={data} />}</Loaded>
           </Card>
           <Card title="From the intent to the result">
-            {isReview ? (
+            {isDiagnosis ? (
+              <Loaded query={diagnosis}>{(data) => <DiagnosisChain workItem={workItem} diagnosis={data} />}</Loaded>
+            ) : isReview ? (
               <Loaded query={review}>{(data) => <ReviewChain workItem={workItem} review={data} />}</Loaded>
             ) : (
               <Loaded query={pullRequest}>
@@ -538,6 +552,100 @@ function PullRequestLinks({ pullRequest, ended }: { pullRequest: PullRequest; en
         <Step outstanding>Merge outstanding: people merge it, not the factory</Step>
       )}
     </>
+  );
+}
+
+const CAUSES: Record<string, string> = {
+  code: 'A defect in the code',
+  test: 'A defect in a test',
+  dependency: 'A dependency',
+  configuration: 'The configuration of the build',
+  infrastructure: 'The infrastructure',
+  unknown: 'Not found',
+};
+
+function TheDiagnosis({ diagnosis }: { diagnosis: Diagnosis }) {
+  const found = diagnosis.diagnosis;
+  return (
+    <div className={ui.stack}>
+      <p>
+        Commit <span className={ui.code}>{diagnosis.commit}</span>.{' '}
+        {diagnosis.repeated ? 'It failed again when it was run again.' : 'It was not run again.'}
+      </p>
+      <h3>Failed checks</h3>
+      <ul>
+        {diagnosis.checks.map((check) => (
+          <li key={check.name}>
+            {check.url === null ? <Untrusted text={check.name} /> : <OutsideLink url={check.url}>{check.name}</OutsideLink>}
+          </li>
+        ))}
+      </ul>
+      {found === null ? (
+        <Missing why="No agent has said why." />
+      ) : (
+        <>
+          <p>
+            <strong>Cause, as the agent claims:</strong> {CAUSES[found.cause] ?? found.cause}
+          </p>
+          <Words text={found.explanation} agent="build-analyst" />
+          {found.suspectedFlaky && <p>The agent suspects that the failure is flaky. That is only a suspicion.</p>}
+          {found.evidence.length > 0 && (
+            <>
+              <h3>Evidence</h3>
+              <ul>
+                {found.evidence.map((entry, index) => (
+                  <li key={index}>
+                    {entry.file !== '' && (
+                      <span className={ui.code}>
+                        {onePath(entry.file)}
+                        {entry.line > 0 && `:${String(entry.line)}`}{' '}
+                      </span>
+                    )}
+                    <Untrusted text={entry.text} />
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          {found.suggestedFix.trim() !== '' && (
+            <>
+              <h3>Suggested fix</h3>
+              <Words text={found.suggestedFix} agent="build-analyst" />
+            </>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+function DiagnosisChain({ workItem, diagnosis }: { workItem: WorkItem; diagnosis: Diagnosis | null }) {
+  return (
+    <ol className={styles.chain}>
+      <Step>
+        <strong>Request</strong> of {workItem.requester}
+      </Step>
+      {workItem.pullRequest !== null && (
+        <Step>
+          <OutsideLink url={workItem.pullRequest.url}>Pull request #{workItem.pullRequest.number}</OutsideLink>
+        </Step>
+      )}
+      {diagnosis !== null &&
+        (diagnosis.comment !== null ? (
+          <Step>
+            <OutsideLink url={diagnosis.comment}>Comment</OutsideLink> <Status kind="diagnosis" value={diagnosis.state} />
+          </Step>
+        ) : (
+          <Step outstanding={workItem.status !== 'CANCELLED'}>
+            Comment <Status kind="diagnosis" value={diagnosis.state} />
+            {diagnosis.reason !== null && (
+              <div>
+                <Untrusted text={diagnosis.reason} />
+              </div>
+            )}
+          </Step>
+        ))}
+    </ol>
   );
 }
 

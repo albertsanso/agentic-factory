@@ -54,7 +54,7 @@ class AgentFilesTest {
         var versions = read(Path.of("../config/agents"));
 
         assertThat(versions).extracting(AgentVersion::toString).containsExactly(
-                "analyst@1.0.0", "coder@1.0.0", "coder@1.1.0", "coder@1.2.0", "iteration-planner@1.0.0", "planner@1.0.0",
+                "analyst@1.0.0", "build-analyst@1.0.0", "coder@1.0.0", "coder@1.1.0", "coder@1.2.0", "iteration-planner@1.0.0", "planner@1.0.0",
                 "pull-request-reviewer@1.0.0", "pull-request-security@1.0.0", "reviewer@1.0.0", "reviewer@1.1.0", "security@1.0.0",
                 "security@1.1.0", "test-reviewer@1.0.0", "test-writer@1.0.0", "tester@1.0.0", "tester@1.1.0",
                 "tester@1.2.0", "tester@1.3.0");
@@ -66,7 +66,7 @@ class AgentFilesTest {
                     assertThat(version.prompt()).contains("<repository-context-");
                 })
                 .extracting(AgentVersion::toString)
-                .containsExactly("analyst@1.0.0", "coder@1.2.0", "planner@1.0.0", "pull-request-reviewer@1.0.0",
+                .containsExactly("analyst@1.0.0", "build-analyst@1.0.0", "coder@1.2.0", "planner@1.0.0", "pull-request-reviewer@1.0.0",
                         "pull-request-security@1.0.0",
                         "reviewer@1.1.0", "security@1.1.0", "test-reviewer@1.0.0", "test-writer@1.0.0", "tester@1.2.0",
                         "tester@1.3.0");
@@ -83,12 +83,14 @@ class AgentFilesTest {
                     || version.role().equals("iteration-planner")
                     || version.role().equals("reviewer")
                     || version.role().equals("security")
-                    || version.role().equals("test-reviewer");
+                    || version.role().equals("test-reviewer")
+                    || version.role().equals("build-analyst");
             assertThat(version.changes()).isEqualTo(reviews ? ChangePolicy.DISCARD : ChangePolicy.COLLECT);
             assertThat(version.produces().toString())
                     .isEqualTo(version.role().equals("analyst") ? "specification@1.0.0"
                             : version.role().equals("planner") ? "plan@1.0.0"
                             : version.role().equals("iteration-planner") ? "scope-proposal@1.0.0"
+                            : version.role().equals("build-analyst") ? "diagnosis@1.0.0"
                             : version.toString().equals("tester@1.3.0") ? "report@4.0.0"
                             : ofPullRequests ? "report@3.0.0"
                             : reviews || version.role().equals("test-writer") ? "report@2.0.0" : "report@1.0.0");

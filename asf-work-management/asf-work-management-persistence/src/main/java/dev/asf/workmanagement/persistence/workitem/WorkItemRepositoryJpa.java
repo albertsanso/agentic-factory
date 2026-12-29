@@ -3,6 +3,8 @@ package dev.asf.workmanagement.persistence.workitem;
 import dev.asf.platform.kernel.DomainEvent;
 import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.platform.messaging.Outbox;
+import dev.asf.workmanagement.api.DiagnosisRequested;
+import dev.asf.workmanagement.core.domain.event.DiagnosisRequestedEvent;
 import dev.asf.workmanagement.api.DeliveryRequested;
 import dev.asf.workmanagement.api.IntentReceived;
 import dev.asf.workmanagement.api.ReviewRequested;
@@ -132,6 +134,8 @@ public class WorkItemRepositoryJpa implements WorkItemRepository {
             case IntentReceivedEvent e -> new IntentReceived(e.workItemId(), e.requester());
             case ReviewRequestedEvent e -> new ReviewRequested(
                     e.workItemId(), e.requester(), e.repository(), e.pullRequest());
+            case DiagnosisRequestedEvent e -> new DiagnosisRequested(
+                    e.workItemId(), e.requester(), e.repository(), e.pullRequest(), e.commit());
             case WorkItemActionTakenEvent e -> new WorkItemActionTaken(e.workItemId(), e.action().name(), e.actor());
             case StageRequestedEvent e -> new StageRequested(e.workItemId(), e.stage(), e.runId());
             case DeliveryRequestedEvent e -> new DeliveryRequested(e.workItemId(), e.runId());

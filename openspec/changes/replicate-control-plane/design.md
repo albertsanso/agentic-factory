@@ -73,6 +73,7 @@ Tried with two DBOS instances on one PostgreSQL (task 1.1): the resumed workflow
 `Lease` in `asf-platform-messaging`, with the table `platform.lease (name, holder, held_until)`. `hold(name, duration)` is one upsert that succeeds if the lease is free, expired or already held by this process, by the time of the database. The holder is a random ID of the process.
 
 - **`pull-requests`:** `PullRequestPoller` asks before each round and again before each pull request, for twice the polling interval, at least a minute. The holder keeps it, so the ETags that it has cached stay useful. A replica that loses it stops its round.
+- **`watched-branches`:** the same for `BuildWatchPoller`, which came with `triage-builds` and asks GitHub about each watched branch.
 - **`abandoned-transitions`:** for one minute.
 
 An orderly stop releases the leases of the process, so that a restart does not leave the pull requests alone for up to twice the interval. After a crash they expire.

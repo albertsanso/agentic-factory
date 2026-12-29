@@ -3,6 +3,7 @@ package dev.asf.changedelivery.core.application.checkpullrequest;
 import dev.asf.agentexecution.api.CodeChange;
 import dev.asf.agentexecution.api.RunApi;
 import dev.asf.changedelivery.core.domain.model.FeedbackKind;
+import dev.asf.changedelivery.core.BuildJudge;
 import dev.asf.changedelivery.core.ConflictResolution;
 import dev.asf.changedelivery.core.DeliveryTarget;
 import dev.asf.changedelivery.core.FeedbackText;
@@ -13,7 +14,6 @@ import dev.asf.changedelivery.core.domain.port.ChangeSetRepository;
 import dev.asf.changedelivery.core.domain.port.Credential;
 import dev.asf.changedelivery.core.domain.port.DeliveryTargets;
 import dev.asf.changedelivery.core.domain.port.SourceHost;
-import dev.asf.changedelivery.core.domain.port.SourceHost.Check;
 import dev.asf.changedelivery.core.domain.port.SourceHost.Commit;
 import dev.asf.changedelivery.core.domain.port.SourceHost.PullRequestState;
 import dev.asf.changedelivery.core.domain.port.SourceHost.Review;
@@ -50,6 +50,7 @@ public class CheckPullRequestCommandHandler extends DomainCommandHandler<CheckPu
     private final Workspace workspace;
     private final Clock clock;
     private final int maxChars;
+    private final BuildJudge judge;
 
     public CheckPullRequestCommandHandler(
             ChangeSetRepository changeSets,
@@ -59,7 +60,8 @@ public class CheckPullRequestCommandHandler extends DomainCommandHandler<CheckPu
             SourceHost host,
             Workspace workspace,
             Clock clock,
-            int maxChars) {
+            int maxChars,
+            BuildJudge judge) {
         this.changeSets = changeSets;
         this.targets = targets;
         this.workItems = workItems;
@@ -68,6 +70,7 @@ public class CheckPullRequestCommandHandler extends DomainCommandHandler<CheckPu
         this.workspace = workspace;
         this.clock = clock;
         this.maxChars = maxChars;
+        this.judge = judge;
     }
 
     @Override
@@ -165,7 +168,8 @@ public class CheckPullRequestCommandHandler extends DomainCommandHandler<CheckPu
         var now = clock.instant();
 
         var reviews = reviews(credential, repository, number, follow.lastReviewId());
-        var failed = failedChecks(credential, target, pullRequest.head(), follow.lastChecksHead());
+        var build = failedBuild(credential, target, pullRequest.head(), follow.lastChecksHead());
+        var failed = build.failed();
         final boolean conflict = "dirty".equals(pullRequest.mergeableState());
         var baseHead = conflict ? host.branchHead(credential, repository, pullRequest.baseBranch()) : null;
         final boolean newConflict = conflict && !baseHead.equals(follow.lastConflictBase());
@@ -182,7 +186,8 @@ public class CheckPullRequestCommandHandler extends DomainCommandHandler<CheckPu
         var imported = workspace.importBranch(credential, repository, head, base, mergeBase, conflict);
 
         var text = FeedbackText.compose(
-                reviews, failed, conflict ? imported.conflictFiles() : null, pullRequest.baseBranch(), maxChars);
+                reviews, failed, build.repeated(), conflict ? imported.conflictFiles() : null,
+                pullRequest.baseBranch(), maxChars);
         var kinds = new ArrayList<FeedbackKind>();
         if (!reviews.isEmpty()) {
             kinds.add(FeedbackKind.REVIEW);
@@ -242,18 +247,18 @@ public class CheckPullRequestCommandHandler extends DomainCommandHandler<CheckPu
         return requested;
     }
 
-    /** All checks of the head have finished, at least one failed, and this head was not returned yet. */
-    private List<Check> failedChecks(Credential credential, DeliveryTarget target, String head, String lastChecksHead) {
+    /**
+     * The failed checks to return: all of the head have finished, the build is broken, which a repetition may have
+     * to show first, and this head was not returned yet. A flaky failure returns nothing.
+     */
+    private BuildJudge.Judgement failedBuild(
+            Credential credential, DeliveryTarget target, String head, String lastChecksHead) {
+        var nothing = new BuildJudge.Judgement(BuildJudge.Outcome.UNDECIDED, List.of(), false);
         if (head.equals(lastChecksHead)) {
-            return List.of();
+            return nothing;
         }
-        var counted = host.checks(credential, target.github(), head).stream()
-                .filter(check -> target.checks().isEmpty() || target.checks().contains(check.name()))
-                .toList();
-        if (counted.isEmpty() || !counted.stream().allMatch(Check::completed)) {
-            return List.of();
-        }
-        return counted.stream().filter(Check::failed).toList();
+        var judged = judge.judge(credential, target, head, SourceHost.LogSize.FEEDBACK, false);
+        return judged.outcome() == BuildJudge.Outcome.BROKEN ? judged : nothing;
     }
 
     /** Authors and committers of the commits that people pushed, by login or, without one, by name. */

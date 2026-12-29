@@ -58,6 +58,7 @@ const STATUSES = {
   kind: {
     CHANGE: ['Change', 'neutral'],
     REVIEW: ['Review of a pull request', 'neutral'],
+    DIAGNOSIS: ['Diagnosis of a failed build', 'neutral'],
     TESTS: ['Tests only', 'neutral'],
   },
   run: {
@@ -140,6 +141,14 @@ const STATUSES = {
   review: {
     REQUESTED: ['Reading the pull request', 'blue'],
     IMPORTED: ['Being reviewed', 'blue'],
+    POSTED: ['Posted', 'green'],
+    FAILED: ['Could not be posted', 'red'],
+    WITHDRAWN: ['Withdrawn', 'neutral'],
+  },
+  diagnosis: {
+    REQUESTED: ['Reading the build', 'blue'],
+    REPEATING: ['Running the failed jobs again', 'blue'],
+    PREPARED: ['Being diagnosed', 'blue'],
     POSTED: ['Posted', 'green'],
     FAILED: ['Could not be posted', 'red'],
     WITHDRAWN: ['Withdrawn', 'neutral'],

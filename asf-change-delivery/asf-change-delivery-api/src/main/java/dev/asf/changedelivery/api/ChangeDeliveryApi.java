@@ -42,6 +42,24 @@ public interface ChangeDeliveryApi {
     /** The review that a work item performs; empty for one that changes something. */
     Optional<ReviewView> review(WorkItemId workItemId);
 
+    /** Whether the failed build of the pull request {@code number} of {@code repository} can be diagnosed. */
+    default Diagnosability diagnosability(String repository, int number) {
+        throw new UnsupportedOperationException();
+    }
+
+    /**
+     * Records the diagnosis that a work item performs, in the transaction of the caller. Returns the work item of
+     * another diagnosis of the same that has not ended, in which case nothing is recorded.
+     */
+    default Optional<WorkItemId> openDiagnosis(DiagnosisOpening opening) {
+        throw new UnsupportedOperationException();
+    }
+
+    /** The failed build that a work item diagnoses, once it is read; empty for any other work item. */
+    default Optional<DiagnosisView> diagnosis(WorkItemId workItemId) {
+        return Optional.empty();
+    }
+
     /**
      * How the pull request of each of these work items ended, in one lookup. A work item whose delivery was never
      * requested is missing.

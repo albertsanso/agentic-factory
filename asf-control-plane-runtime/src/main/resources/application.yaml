@@ -29,7 +29,7 @@ dbos:
   application:
     # DBOS recovers a workflow only on the version that started it. Change this only when the steps of a
     # workflow change, not on every release.
-    version: "9"
+    version: "10"
   # A process that starts recovers at once what its own executor ID left open. In a container that is the host name,
   # which a restart keeps. Whatever nobody comes back for is taken over by any replica (asf.transitions).
   executor-id: ${ASF_EXECUTOR_ID:${HOSTNAME:local}}
@@ -48,6 +48,7 @@ asf:
   review-workflow: ${ASF_REVIEW_WORKFLOW:review}
   # The one that requests for tests follow. Without a file for it, they are refused.
   tests-workflow: ${ASF_TESTS_WORKFLOW:tests}
+  diagnosis-workflow: ${ASF_DIAGNOSIS_WORKFLOW:diagnosis}
   # One folder per artifact type with a JSON Schema file per version, such as report/1.0.0.json. Published before the agents.
   artifact-types-dir: ${ASF_ARTIFACT_TYPES_DIR:config/artifact-types}
   # One folder per role and version, with agent.yaml and prompt.md. A role uses the highest version.

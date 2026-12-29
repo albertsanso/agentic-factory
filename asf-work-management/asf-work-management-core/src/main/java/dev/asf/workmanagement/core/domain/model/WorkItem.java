@@ -6,6 +6,7 @@ import dev.asf.platform.kernel.WorkflowRef;
 import dev.asf.workmanagement.core.ActionNotAllowedException;
 import dev.asf.workmanagement.core.domain.event.DeliveryRequestedEvent;
 import dev.asf.workmanagement.core.domain.event.IntentReceivedEvent;
+import dev.asf.workmanagement.core.domain.event.DiagnosisRequestedEvent;
 import dev.asf.workmanagement.core.domain.event.ReviewRequestedEvent;
 import dev.asf.workmanagement.core.domain.event.ReworkRoundStartedEvent;
 import dev.asf.workmanagement.core.domain.event.StageRequestedEvent;
@@ -45,6 +46,8 @@ public class WorkItem extends Entity {
     /** The pull request that the work item reviews, or null. */
     private Integer reviewNumber;
     private String reviewUrl;
+    /** The commit whose failed build the work item diagnoses, or null. */
+    private String diagnosisCommit;
     /** The piece of a requirement that the work item implements, or null. */
     private RequirementLink requirement;
     /** Why its requester said that it cannot wait for an iteration, or null. */
@@ -106,6 +109,38 @@ public class WorkItem extends Entity {
         workItem.publishEvent(
                 ReviewRequestedEvent.of(workItem.id, intent.requester(), workItem.repository, number));
         return workItem;
+    }
+
+    /**
+     * The diagnosis of the failed build of {@code commit}: of the pull request {@code number} with its {@code url},
+     * or, without one, of the base branch. Its stage starts only when the build has been read.
+     */
+    public static WorkItem createDiagnosis(
+            WorkItemId id,
+            Intent intent,
+            String project,
+            WorkflowRef workflow,
+            String commit,
+            Integer number,
+            String url) {
+        var workItem = create(id, intent, project, workflow);
+        workItem.diagnosisCommit = Objects.requireNonNull(commit, "commit must not be null");
+        workItem.reviewNumber = number;
+        workItem.reviewUrl = url;
+        workItem.publishEvent(DiagnosisRequestedEvent.of(
+                workItem.id, intent.requester(), workItem.repository, number, commit));
+        return workItem;
+    }
+
+    /** Sets what a stored work item diagnoses. */
+    public WorkItem diagnosing(String commit) {
+        diagnosisCommit = commit;
+        return this;
+    }
+
+    /** The commit whose failed build the work item diagnoses, or null. */
+    public String diagnosisCommit() {
+        return diagnosisCommit;
     }
 
     /** The work of a piece of a requirement. It follows its workflow as any other. */
@@ -535,6 +570,13 @@ public class WorkItem extends Entity {
             status = WorkItemStatus.DELIVERING;
             blockedReason = null;
             publishEvent(DeliveryRequestedEvent.of(id, runId));
+            return;
+        }
+        if (stage == null && diagnosisCommit != null) {
+            // Blocked before the first stage: reading the build failed, so it is requested again.
+            status = WorkItemStatus.RECEIVED;
+            blockedReason = null;
+            publishEvent(DiagnosisRequestedEvent.of(id, null, repository, reviewNumber, diagnosisCommit));
             return;
         }
         if (stage == null && reviewNumber != null) {

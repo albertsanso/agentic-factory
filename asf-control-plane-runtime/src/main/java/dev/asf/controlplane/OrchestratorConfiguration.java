@@ -1,5 +1,8 @@
 package dev.asf.controlplane;
 
+import dev.asf.changedelivery.api.BaseBranchBroken;
+import dev.asf.workmanagement.core.application.requestdiagnosis.RequestDiagnosisCommand;
+import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.agentexecution.api.TaskMergeConflict;
 import dev.asf.agentexecution.api.TaskMergeFailed;
 import dev.asf.agentexecution.api.TaskMerged;
@@ -11,6 +14,10 @@ import dev.asf.changedelivery.api.ChangeDeliveryApi;
 import dev.asf.changedelivery.api.DeliveryFailed;
 import dev.asf.changedelivery.api.PullRequestClosed;
 import dev.asf.changedelivery.api.PullRequestFeedback;
+import dev.asf.changedelivery.api.DiagnosisPosted;
+import dev.asf.changedelivery.api.DiagnosisPrepared;
+import dev.asf.changedelivery.core.application.preparediagnosis.PrepareDiagnosisCommand;
+import dev.asf.workmanagement.api.DiagnosisRequested;
 import dev.asf.changedelivery.api.PullRequestImported;
 import dev.asf.changedelivery.api.PullRequestMerged;
 import dev.asf.changedelivery.api.PullRequestOpened;
@@ -116,6 +123,45 @@ class OrchestratorConfiguration {
                 }
             }
         });
+    }
+
+    /** A broken base branch becomes a work item, one for each event. */
+    @Bean
+    Subscription<BaseBranchBroken> onBaseBranchBroken(CommandBus commands) {
+        return new Subscription<>(BaseBranchBroken.class, (eventId, event) -> {
+            var id = new WorkItemId(java.util.UUID.nameUUIDFromBytes(
+                    ("broken:" + eventId).getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+            var response = commands.push(RequestDiagnosisCommand.ofBranch(
+                    id, event.repository(), event.branch(), event.commit(), event.lastPassed()));
+            if (!response.isSuccess()) {
+                throw new IllegalStateException(String.valueOf(response.getResponse()));
+            }
+        });
+    }
+
+    /** Reading a failed build and fetching its code is slow, so it runs outside any workflow, as an import does. */
+    @Bean
+    Subscription<DiagnosisRequested> onDiagnosisRequested(CommandBus commands, Spans spans) {
+        return new Subscription<>(DiagnosisRequested.class, (_, event) -> {
+            try (var span = spans.open(Telemetry.DELIVERY_SPAN)) {
+                span.set(Telemetry.WORK_ITEM_ID, event.workItemId().value().toString());
+                var response = commands.push(new PrepareDiagnosisCommand(event.workItemId()));
+                if (!response.isSuccess()) {
+                    span.fail();
+                    throw new IllegalStateException(String.valueOf(response.getResponse()));
+                }
+            }
+        });
+    }
+
+    @Bean
+    Subscription<DiagnosisPrepared> onDiagnosisPrepared(WorkflowStarter starter) {
+        return new Subscription<>(DiagnosisPrepared.class, starter::on);
+    }
+
+    @Bean
+    Subscription<DiagnosisPosted> onDiagnosisPosted(WorkflowStarter starter) {
+        return new Subscription<>(DiagnosisPosted.class, starter::on);
     }
 
     @Bean

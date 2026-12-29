@@ -309,7 +309,7 @@ stages:
 - `feedback-to` is optional and names the stage to which [feedback from the pull request](#review-on-github) returns. Without it, that is the first stage.
 - `exit` is optional and holds the stage until its criteria are met, before its gate opens: see [checks of a change](#checks-of-a-change). It needs `rework`, as unmet criteria must lead somewhere. `fail-on` is `low`, `medium` or `high`; `checks` (`secrets`, `code`, `dependencies`, `tests`, `test-only`, `coverage-gain`) and `min-coverage` (a percentage) are optional.
 - `tasks` is optional and makes a stage carry out the [tasks of a plan](#tasks-that-run-in-parallel), at most `max-parallel` of them (1 to 8) at the same time. The stage right before it must be the only one whose agent writes a plan, without `gate` or `exit`, and a stage after it must verify the result. Nothing after the plan may return to it or before it, so `feedback-to` must name the stage with `tasks` or a later one.
-- `result` is optional, `change` or `review`, and `change` if it is left out. `review` is for [reviews of pull requests that people wrote](#review-a-pull-request-of-a-person): its stages report findings and never send work back, so none of them may have `rework`, `exit` or `gate`, their agents must have `changes: discard`, and there is no `feedback-to`.
+- `result` is optional, `change`, `review` or `diagnosis`, and `change` if it is left out. `diagnosis` is for [failed builds](#diagnose-a-failed-build). `review` is for [reviews of pull requests that people wrote](#review-a-pull-request-of-a-person): its stages report findings and never send work back, so none of them may have `rework`, `exit` or `gate`, their agents must have `changes: discard`, and there is no `feedback-to`.
 - `iterations` is optional and says how [iterations](#iterations) work in projects that follow the version: `required` (false if left out; `true` leaves them no continuous flow), `scope-approvers`, the approver roles that decide about a scope, and `change-approvers`, those that decide about a change of it, the same if left out. Its first stage must write a specification.
 - No other settings are supported. A definition that uses one, also within `gate` or `exit`, is rejected and not run without it.
 
@@ -1128,6 +1128,7 @@ People get a direct message from the app:
 - when they **can decide a gate**: approvers about a change, the requester about a specification. Only those who have access to the project, and never the requester or a committer about their own change.
 - when their **work is blocked**, with the stage and a link. The question of an agent is answered in the portal.
 - when a **budget is used up** (operators).
+- when a watched [main branch is broken](#flaky-and-broken-builds) and its diagnosis is posted: the author of the commit, or the operators. A blocked diagnosis of such a branch goes to the operators.
 - when their work has a **result**: the pull request is open (once, whatever rounds follow), the work is done, or somebody else cancelled it or closed its pull request.
 
 A gate that stays open for `ASF_GATE_REMINDER` (24 hours) is followed up once by a reminder to those who can decide it, and after twice that time the operators are told too; those of them who cannot decide it get a link only. If nobody who can decide a gate has a Slack account, the operators are told at once. A message changes by itself once it needs nobody any more, such as when somebody else decided.
@@ -1748,6 +1749,13 @@ asf:
         checks: [build, test]
 ```
 
+`builds.rerun` is optional and `false`. With it, the factory tells [flaky builds from broken ones](#flaky-and-broken-builds):
+
+```yaml
+        builds:
+          rerun: true
+```
+
 **Create the GitHub App.** Only the control plane gets credentials, and they are short-lived:
 
 1. Create a GitHub App for your account or organisation, with exactly these repository permissions: *Contents: read and write*, *Pull requests: read and write*, *Checks: read-only*, *Commit statuses: read-only* and *Actions: read-only*. Nothing else, and no webhook. The last three let the factory read the checks of a pull request and the logs of failed ones. An App that lacks them still delivers and follows reviews, conflicts, merges and closings, but not checks, and the control plane logs once for each repository which permission is missing. **An App that exists already** needs the three permissions added, and an owner of each installation must accept them, before checks are followed.
@@ -1776,15 +1784,55 @@ curl -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/work-items/<id>/pull-r
   "reason": null,
   "mergeCommit": null,
   "checkedAt": "2026-01-02T03:04:05Z",
-  "feedback": []
+  "feedback": [],
+  "builds": []
 }
 ```
 
-The answer is 404 for work that was never delivered, such as work on a repository without `github`. `status` is `REQUESTED` while it is being made, `OPEN`, `REVISING` while agents work on feedback, `MERGED` or `CLOSED` once people did that, `FAILED` with a `reason`, `EMPTY` when the change had nothing to deliver (the work item is `DONE` without a pull request), or `WITHDRAWN` after a cancel. `commit` is the latest head of the branch that the factory saw, `mergeCommit` is set once the pull request is merged, `checkedAt` is when the factory last looked at it on GitHub, and `feedback` is what it returned to the agents, oldest first: the `kinds` (`REVIEW`, `CHECKS`, `CONFLICT`), the time, whether it counted as a rework round, and the first 500 characters of the text.
+The answer is 404 for work that was never delivered, such as work on a repository without `github`. `status` is `REQUESTED` while it is being made, `OPEN`, `REVISING` while agents work on feedback, `MERGED` or `CLOSED` once people did that, `FAILED` with a `reason`, `EMPTY` when the change had nothing to deliver (the work item is `DONE` without a pull request), or `WITHDRAWN` after a cancel. `commit` is the latest head of the branch that the factory saw, `mergeCommit` is set once the pull request is merged, `checkedAt` is when the factory last looked at it on GitHub, and `feedback` is what it returned to the agents, oldest first: the `kinds` (`REVIEW`, `CHECKS`, `CONFLICT`), the time, whether it counted as a rework round, and the first 500 characters of the text. `builds` are the [failed builds](#flaky-and-broken-builds) of its commits.
 
 **When it fails.** A failure that repeating can fix, such as GitHub being down or slow, is retried by itself with growing delays; the work item stays `DELIVERING`. One that repeating cannot fix, such as a key that GitHub refuses, a repository that the App is not installed on or a change that is not the one that was approved, makes the work item `BLOCKED` with the reason. Fix the cause and [retry](#blocked-paused-and-unwanted-work); it delivers again and finds the branch and the pull request that exist. It is safe to repeat at any point: there is one branch and one open pull request for a work item.
 
 **Cancel** a work item that is `DELIVERING` or `IN_REVIEW` to stop the delivery, and to close its pull request. The branch is removed too, unless people pushed commits to it: then it stays. A work item that is `DONE` cannot be cancelled, and the factory never merges.
+
+### Flaky and broken builds
+
+For a repository with `builds.rerun`, a failed check of a pull request of the factory is not returned at once. When the whole build of the commit has ended, the control plane asks GitHub to run the failed jobs again, once for a commit. If every failed check then passes, the build was **flaky**: nothing goes back to the agents and no rework round is counted. If one fails again, the build is **broken** and goes back as any failed check does, and the Coder is told that the failure repeated. A review or a conflict does not wait for the repetition.
+
+A failure is broken without being repeated if one of the failed checks cannot be run again: a commit status, a check of another application, or one that waits for a person. So is a build that a person has run again already, and one that the App may not run again; the log says so once for each repository. A repetition that GitHub has not started after 10 minutes counts as not done.
+
+**The main branch.** With `builds.watch` the factory looks at the builds of the base branch, at the interval of followed pull requests:
+
+```yaml
+        builds:
+          watch: true
+          rerun: true
+```
+
+It follows one commit until its checks have ended, and only then takes the head, so that a busy branch is still judged. A cancelled check is neither passed nor failed; a commit that still runs after six hours is left for the newer head. When a commit is broken, one [diagnosis](#diagnose-a-failed-build) starts by itself, and no other until a commit of the branch passes again. It is posted as a comment on the failed commit, its requester is `factory`, and it has the project and budgets of its repository. No user may be named `factory` while a branch is watched: the control plane does not start. It does not start either without a workflow for diagnoses. **Each time the branch breaks, one agent run is paid for without anybody asking.** Two repositories that watch the same branch of one GitHub repository are refused.
+
+**The permission.** Running jobs again needs *Actions: read and write* on the GitHub App, accepted in each installation. The App then can also start workflows and delete runs; the factory asks for that right only for the call that runs jobs again, in a token that can do nothing else. **Jobs that deploy or publish run again too** if they failed or depend on a failed one: leave `builds.rerun` off for a repository where that is not safe.
+
+`GET /build-failures?repository=<name>` lists the failed builds that the factory judged in the last 90 days, newest first, at most 100, to everybody with access to the [project](#projects) of the repository. A build that a person runs again and that then passes is listed as flaky if the factory still looks at it.
+
+```bash
+curl -H "Authorization: Bearer $ASF_TOKEN" 'localhost:8080/build-failures?repository=my-service'
+```
+
+```json
+[
+  {
+    "commit": "9f2c4a0d6a1f3e7b8c5d2e1f0a9b8c7d6e5f4a3b",
+    "state": "FLAKY",
+    "repeated": true,
+    "checks": [{"name": "test", "url": "https://github.com/acme/my-service/actions/runs/1/job/2"}],
+    "foundAt": "2026-01-02T03:04:05Z",
+    "judgedAt": "2026-01-02T03:14:05Z"
+  }
+]
+```
+
+`state` is `REPEATING`, `FLAKY` or `BROKEN`; `repeated` says whether the jobs ran a second time.
 
 ### Review on GitHub
 
@@ -1796,7 +1844,7 @@ The work item is `IN_REVIEW` and waits. Each of these sends it back to the stage
 
 | Feedback | What the Coder gets | Rework round |
 | --- | --- | --- |
-| Failed checks of the latest commit, once all checks of that commit have finished | The names of the failed checks, their summaries and the end of their logs, as output of a machine | Counts as one. When the [rounds](#change-the-workflow) are used up, the work item is `BLOCKED` with the failed checks at that stage; retry or answer runs it again |
+| Failed checks of the latest commit, once all checks of that commit have finished, [repetitions](#flaky-and-broken-builds) included | The names of the failed checks, their summaries and the end of their logs, as output of a machine | Counts as one. When the [rounds](#change-the-workflow) are used up, the work item is `BLOCKED` with the failed checks at that stage; retry or answer runs it again |
 | A review that requests changes, from someone with *write*, *maintain* or *admin* on the repository | The review and its comments with file and line, as the words of a person, naming the reviewer. Each review returns once | Counts as none, and allows the full number of rounds again, as a request for changes at a gate |
 | A conflict between the branch and the base branch | The files in conflict. The sandbox holds the change applied to the head of the base branch with conflict markers, and the commit that follows merges the base branch into the branch | Counts as none |
 
@@ -1856,6 +1904,28 @@ It gives the `status` (`REQUESTED`, `IMPORTED`, `POSTED`, `FAILED` with a `reaso
 ```bash
 podman exec asf-db psql -U asf -d asf -c "select count(*) from change_delivery.pull_request_review where state not in ('POSTED', 'WITHDRAWN')"
 ```
+
+## Diagnose a failed build
+
+The factory explains why the build of a pull request that a person wrote failed. Nothing starts this by itself: a requester or operator asks, for a repository that is configured for [pull requests](#pull-requests):
+
+```bash
+curl -i localhost:8080/build-diagnoses -H "Authorization: Bearer $ASF_TOKEN" -H 'Content-Type: application/json' -d '{"repository": "my-service", "pullRequest": 7}'
+```
+
+The answer is 202 with a work item of the kind `DIAGNOSIS`, for the latest commit of the pull request at that moment. It is 400 for a repository that is not configured for pull requests or a number that GitHub does not know; 409 for a pull request that is closed, comes from a fork, was opened by the factory, has a diagnosis in progress, has checks that still run or no failed check that counts, and where no workflow for diagnoses is configured; and 503 when GitHub does not answer.
+
+**What happens.** The control plane reads the failed checks and the end of their logs, at most the last 1,000 lines and 24 KB of each of five jobs. For a repository with [`builds.rerun`](#flaky-and-broken-builds) it first runs the failed jobs again; if they pass, the build is flaky, the factory says so in the comment and no agent runs. Otherwise the agent `build-analyst` looks at the changes of the pull request in a sandbox. Logs, check summaries, the title and the description are given to it as data. What it changes in the sandbox is thrown away. It costs one run, within the budget of the work item. A diagnosis of a one-line break in a repository of a few files cost $0.07 with `claude-opus-5-5`; a long log or a large repository costs more.
+
+**What is posted.** One comment review, which neither approves nor requests changes: the commit, whether the failure repeated, the kind of cause, the explanation, the evidence, a suggested fix, what was tried, and the failed checks. It says that an agent wrote it, and nothing in it notifies anybody. A suspicion that a failure is flaky is named as one and counts for nothing. If newer commits were pushed meanwhile the comment says so; if the pull request was merged or closed, nothing is posted and the work item is `CANCELLED`. To repair the build, apply the fix yourself or [submit it as an intent](#run): the factory changes nothing here.
+
+A broken [main branch](#flaky-and-broken-builds) that the factory watches is diagnosed without a request. The agent then gets the commits since the branch last passed and looks at the failed commit; the comment goes on that commit, also when a later one has passed meanwhile, which it says. With [Slack](#notifications-in-slack), the author of the commit is told if the users file links their `github` login, otherwise the operators.
+
+`GET /work-items/<id>/diagnosis` gives the commit, the failed checks, what the agent claims, the state and the address of the comment.
+
+**Workflow.** Diagnoses follow `config/workflows/diagnosis-1.0.0.yaml`, or the workflow that `ASF_DIAGNOSIS_WORKFLOW` names: `result: diagnosis`, exactly one stage, whose agent produces a diagnosis and has `changes: discard`. Without a file the control plane starts and refuses requests.
+
+**Upgrade and going back.** Let the old control plane [finish its open workflows](#open-workflows), as `dbos.application.version` changes, and deploy `config/workflows/diagnosis-1.0.0.yaml`, `config/agents/build-analyst` and `config/artifact-types/diagnosis` with the control plane; replace all five processes together. The first start adds the tables and columns and publishes the workflow, the agent and the type. An installation with its own `ASF_AGENTS_DIR` that uses the shipped workflows must add the role first. To go back, turn `builds` off, let every diagnosis end or cancel it, remove the workflow, the agent and the type, and deploy the old release. The old release does not know the result `diagnosis`. It starts, works, and lists and counts the finished diagnoses, but `GET /work-items/<id>` of one answers 500, so its page in the portal does not open, and `/work-items/<id>/diagnosis` does not exist there. Both come back with the next upgrade.
 
 ## Raise the test coverage of a path
 
@@ -2021,7 +2091,7 @@ lists the work items, newest first, filtered by `project`, `repository`, `stage`
 }
 ```
 
-- `kind` is `CHANGE`, `REVIEW` ([of a pull request](#review-a-pull-request-of-a-person)) or `TESTS` ([a request for tests](#raise-the-test-coverage-of-a-path)).
+- `kind` is `CHANGE`, `REVIEW` ([of a pull request](#review-a-pull-request-of-a-person)), `DIAGNOSIS` ([of a failed build](#diagnose-a-failed-build)) or `TESTS` ([a request for tests](#raise-the-test-coverage-of-a-path)).
 - `actions` are those that the [state allows](#blocked-paused-and-unwanted-work) now, whoever asks. An auditor cannot carry them out.
 - `stages` are those of the workflow version of this work item: `DONE`, `CURRENT` or `UPCOMING`, with the roles that approve after the stage and the tier from which each is needed. After a return to an earlier stage, the later ones are upcoming again. A cancelled work item keeps the stage that it had reached.
 - `clarifications` hold what people and the pull request said, oldest first. Its `kind` is `ANSWER`, `REQUESTED_CHANGE`, `REVIEW`, `CHECKS` or `CONFLICT`.
@@ -2719,7 +2789,7 @@ The control plane publishes these, counted as the changes happen. No label names
 | `asf.run.attempts` | histogram | `role` |
 | `asf.model.cost` | counter, USD | `role`, `model` |
 | `asf.gate.wait` | histogram, from opening to decision | `stage`, `decision` (`approved`, `changes_requested`) |
-| `asf.notification.sent`, `asf.notification.failed` | counter of [chat messages](#notifications-in-slack) | `kind` (`gate`, `blocked`, `budget`, `result`) |
+| `asf.notification.sent`, `asf.notification.failed` | counter of [chat messages](#notifications-in-slack) | `kind` (`gate`, `blocked`, `budget`, `result`, `broken_branch`) |
 | `asf.notification.connected` | gauge: 1 while the connection to Slack stands; only with Slack set up | |
 
 Your monitoring tool computes the two failure rates:
@@ -2767,6 +2837,7 @@ Every call is authenticated with [keys and API tokens](#keys-and-users), and the
 | `ASF_TRANSCRIPT_RETENTION` | Control plane | `90d` | How long after its work item ended a [transcript](#transcripts) is kept, above zero |
 | `ASF_WORKFLOWS_DIR` | Control plane | `config/workflows` | [Workflow definitions](#change-the-workflow), read at startup |
 | `ASF_WORKFLOW` | Control plane | `simple` | The workflow that intents follow |
+| `ASF_DIAGNOSIS_WORKFLOW` | Control plane | `diagnosis` | The workflow that [diagnoses of failed builds](#diagnose-a-failed-build) follow |
 | `ASF_REVIEW_WORKFLOW` | Control plane | `review` | The workflow that [reviews of pull requests](#review-a-pull-request-of-a-person) follow |
 | `ASF_TESTS_WORKFLOW` | Control plane | `tests` | The workflow that [requests for tests](#raise-the-test-coverage-of-a-path) follow |
 | `ASF_QUALITY_FILE` | Control plane | `config/quality.yaml` | The policy of the [checks of a change](#checks-of-a-change), read at startup |

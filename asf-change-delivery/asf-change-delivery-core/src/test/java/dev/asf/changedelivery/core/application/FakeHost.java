@@ -139,10 +139,68 @@ final class FakeHost implements SourceHost {
         return mergeBase;
     }
 
+    /** What a commit of its own reads; other commits read {@link #checks}. */
+    final Map<String, List<Check>> checksOf = new HashMap<>();
+    final Map<String, List<Build>> buildsOf = new HashMap<>();
+    final List<Long> reruns = new ArrayList<>();
+    final List<LogSize> logSizes = new ArrayList<>();
+    boolean rerunAllowed = true;
+    RuntimeException rerunFails;
+
     @Override
-    public List<Check> checks(Credential credential, String repository, String commit) {
+    public List<Check> checks(Credential credential, String repository, String commit, LogSize log) {
         fail();
-        return checks;
+        logSizes.add(log);
+        return checksOf.getOrDefault(commit, checks);
+    }
+
+    @Override
+    public List<Build> builds(Credential credential, String repository, String commit) {
+        fail();
+        return buildsOf.getOrDefault(commit, List.of());
+    }
+
+    @Override
+    public boolean rerun(String repository, long build) {
+        fail();
+        if (rerunFails != null) {
+            throw rerunFails;
+        }
+        if (!rerunAllowed) {
+            return false;
+        }
+        reruns.add(build);
+        return true;
+    }
+
+    List<CommitSummary> since = new ArrayList<>();
+    final Map<String, List<CommitComment>> commitComments = new HashMap<>();
+
+    @Override
+    public List<CommitSummary> commitsSince(
+            Credential credential, String repository, String sinceCommit, String head, int max) {
+        fail();
+        return since;
+    }
+
+    @Override
+    public List<CommitComment> commitComments(Credential credential, String repository, String commit) {
+        fail();
+        return commitComments.getOrDefault(commit, List.of());
+    }
+
+    @Override
+    public String commentOnCommit(Credential credential, String repository, String commit, String body) {
+        fail();
+        if (refusePosting != null) {
+            throw refusePosting;
+        }
+        var comments = new ArrayList<>(commitComments.getOrDefault(commit, List.of()));
+        var url = "https://example.test/commit/" + commit + "#comment-" + (comments.size() + 1);
+        comments.add(new CommitComment(ownLogin(), body, url));
+        commitComments.put(commit, comments);
+        afterPosting.run();
+        return url;
     }
 
     private void fail() {

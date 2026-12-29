@@ -24,12 +24,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class WorkflowCatalogueTest {
 
     private static final AgentRoles ROLES = new AgentRoles(
-            Set.of("coder", "tester", "reviewer", "analyst", "drafter", "planner", "sketcher"),
+            Set.of("coder", "tester", "reviewer", "analyst", "drafter", "planner", "sketcher", "examiner"),
             Set.of("coder", "tester"),
             Set.of("analyst"),
             Set.of("drafter"),
             Set.of("planner"),
-            Set.of("sketcher"));
+            Set.of("sketcher"),
+            Set.of("examiner"));
     private static final Stage IMPLEMENT = new Stage("implement", "coder");
 
     @Test
@@ -107,6 +108,23 @@ class WorkflowCatalogueTest {
                         new WorkflowRef("boxed", "1.0.0"), List.of(specify, IMPLEMENT), WorkflowResult.CHANGE, null,
                         new IterationRules(true, List.of(), List.of()))
                 .iterations().required());
+    }
+
+    @Test
+    void refusesWhatADiagnosisCannotHaveAndNamesTheStage() {
+        var diagnose = new Stage("diagnose", "examiner");
+
+        catalogue(diagnosing(diagnose));
+        assertRefused(diagnosing(diagnose, new Stage("again", "examiner")), "a.yaml", "Stage 'again'", "one stage only");
+        assertRefused(diagnosing(new Stage("diagnose", "examiner", null, gate("diagnose", Map.of("code-owner", RiskTier.LOWEST)))),
+                "a.yaml", "Stage 'diagnose'", "results in a diagnosis cannot have 'gate'");
+        assertRefused(diagnosing(new Stage("diagnose", "coder")), "a.yaml", "Stage 'diagnose'", "'coder' keeps its changes");
+        assertRefused(diagnosing(new Stage("diagnose", "reviewer")),
+                "a.yaml", "Stage 'diagnose'", "'reviewer' writes no diagnosis");
+    }
+
+    private static DeclaredWorkflow diagnosing(Stage... stages) {
+        return new DeclaredWorkflow("a.yaml", "simple-diagnosis", "1.0.0", List.of(stages), "diagnosis", null, null, null);
     }
 
     private static DeclaredWorkflow iterating(String result, IterationRules iterations, Stage... stages) {
@@ -483,8 +501,12 @@ class WorkflowCatalogueTest {
     }
 
     private static WorkflowCatalogue catalogue(DeclaredWorkflow... declared) {
+        var all = new java.util.ArrayList<>(List.of(declared));
+        if (declared.length > 0 && declared[0].name().equals("simple-diagnosis")) {
+            all.add(file("1.0.0", IMPLEMENT));
+        }
         return new WorkflowCatalogue(
-                List.of(declared), ROLES,
+                all, ROLES,
                 Map.of(WorkKind.INTENT, "simple", WorkKind.REVIEW, "review", WorkKind.TESTS, "tests"),
                 "the-directory");
     }

@@ -103,7 +103,7 @@ The portal SHALL show the reports, verifications, changes and cost of a work ite
 
 ### Requirement: Work items show what they deliver
 
-The portal SHALL show the chain from the intent to its change, the verifications of the change, the pull request and its merge, as far as it exists. For a review of a pull request it SHALL show that pull request and the review posted on it instead.
+The portal SHALL show the chain from the intent to its change, the verifications of the change, the pull request and its merge, as far as it exists. For a review of a pull request it SHALL show that pull request and the review posted on it instead, and for a diagnosis the failed commit with its checks, the diagnosis marked as written by an agent, and the comment.
 
 #### Scenario: Not merged yet
 
@@ -119,6 +119,11 @@ The portal SHALL show the chain from the intent to its change, the verifications
 
 - **WHEN** the portal is served and somebody follows the link to the factory in a pull request
 - **THEN** they reach the page of its work item
+
+#### Scenario: Diagnosis of a failed build
+
+- **WHEN** a person opens the work item of a diagnosis that was posted
+- **THEN** they see the commit, the failed checks, the cause with its evidence, and a link to the comment
 
 ### Requirement: Work can be started and continued
 

@@ -2,6 +2,9 @@ package dev.asf.controlplane;
 
 import dev.asf.changedelivery.core.application.checkpullrequest.CheckPullRequestCommand;
 import dev.asf.changedelivery.core.application.findfollowed.FindFollowedQuery;
+import dev.asf.changedelivery.core.application.findrepeatingdiagnoses.FindRepeatingDiagnosesQuery;
+import dev.asf.changedelivery.core.application.forgetbuilds.ForgetBuildsCommand;
+import dev.asf.changedelivery.core.application.preparediagnosis.PrepareDiagnosisCommand;
 import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.platform.messaging.Lease;
 import dev.asf.platform.observability.Spans;
@@ -62,8 +65,13 @@ class PullRequestPoller {
         this.commands = commands;
         this.queries = queries;
         this.lease = lease;
+        this.held = heldFor(interval);
+    }
+
+    /** How long the lease of work that is done at this interval is held: a round that is late does not lose it. */
+    static Duration heldFor(Duration interval) {
         var twice = interval.multipliedBy(2);
-        this.held = twice.compareTo(LEASE_MINIMUM) < 0 ? LEASE_MINIMUM : twice;
+        return twice.compareTo(LEASE_MINIMUM) < 0 ? LEASE_MINIMUM : twice;
     }
 
     /** The shortest interval for the platform at this address. The name is not resolved, so only a literal counts. */
@@ -71,6 +79,21 @@ class PullRequestPoller {
         var host = URI.create(apiUrl).getHost();
         var local = host != null && (host.equals("localhost") || host.equals("127.0.0.1") || host.equals("[::1]"));
         return local ? LOCAL_MINIMUM : MINIMUM;
+    }
+
+    /** Diagnoses whose failed jobs run again are looked at until the repetition ends. */
+    private void prepareRepeated() {
+        DomainQueryResponse<List<WorkItemId>> waiting = queries.push(new FindRepeatingDiagnosesQuery());
+        if (!waiting.isSuccess()) {
+            return;
+        }
+        for (var id : waiting.getResponse()) {
+            try {
+                commands.push(new PrepareDiagnosisCommand(id));
+            } catch (RuntimeException e) {
+                LOG.warn("Could not prepare the diagnosis of work item {}: {}", id, e.toString());
+            }
+        }
     }
 
     @Scheduled(fixedDelayString = "${asf.github.poll-interval}", initialDelayString = "${asf.github.poll-interval}")
@@ -82,6 +105,13 @@ class PullRequestPoller {
         if (!polls) {
             polls = true;
             LOG.info("This process looks at the open pull requests from now on");
+        }
+        try {
+            commands.push(new ForgetBuildsCommand());
+            prepareRepeated();
+        } catch (RuntimeException e) {
+            // Neither may keep the pull requests from being looked at.
+            LOG.warn("Could not look after the diagnoses of builds: {}", e.toString());
         }
         DomainQueryResponse<List<WorkItemId>> followed = queries.push(new FindFollowedQuery());
         if (!followed.isSuccess()) {

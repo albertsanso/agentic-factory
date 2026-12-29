@@ -46,6 +46,12 @@ class NoticeJPA {
     @Column(name = "pull_request_url", updatable = false)
     String pullRequestUrl;
 
+    @Column(name = "commit_id", updatable = false)
+    String commit;
+
+    @Column(name = "author", updatable = false)
+    String author;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "budget_scope")
     BudgetScope budgetScope;

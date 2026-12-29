@@ -89,7 +89,8 @@ class SecurityConfiguration {
                 .requestMatchers(HttpMethod.DELETE, "/session").permitAll()
                 .requestMatchers(HttpMethod.GET, "/session").hasAnyAuthority(requester, operator, auditor)
                 // The public API.
-                .requestMatchers(HttpMethod.POST, "/intents", "/pull-request-reviews", "/test-generations")
+                .requestMatchers(HttpMethod.POST, "/intents", "/pull-request-reviews", "/test-generations",
+                        "/build-diagnoses")
                 .hasAnyAuthority(requester, operator)
                 .requestMatchers(
                         HttpMethod.GET,
@@ -106,7 +107,9 @@ class SecurityConfiguration {
                         "/work-items/*/budget",
                         "/work-items/*/risk",
                         "/work-items/*/pull-request",
+                        "/build-failures",
                         "/work-items/*/review",
+                        "/work-items/*/diagnosis",
                         "/work-items/*/gates",
                         "/work-items/*/specifications",
                         "/work-items/*/verifications",

@@ -517,7 +517,8 @@ class GitHubSourceHostTest {
                         new SourceHost.Check("build", true, true, "Build failed\n2 tests failed", "step 1\nFAILED test X"),
                         new SourceHost.Check("lint", true, false, null, null),
                         new SourceHost.Check("deploy", false, false, null, null),
-                        new SourceHost.Check("ci/jenkins", true, true, "Boom\nhttps://ci/1", null),
+                        new SourceHost.Check(
+                                "ci/jenkins", true, true, "Boom\nhttps://ci/1", null, "failure", 0, "https://ci/1"),
                         new SourceHost.Check("ci/slow", false, false, "", null)),
                 checks);
         // The signed address of the log is read without the credential.
@@ -649,5 +650,106 @@ class GitHubSourceHostTest {
         assertEquals(5, asked.size());
         var fallback = JSON.readTree(calls.get(2).body()).path("permissions");
         assertEquals(2, fallback.size());
+    }
+
+    private static Answer failedJob(String conclusion, Call call) {
+        if (call.path().equals(RUNS)) {
+            return new Answer(200, "{\"check_runs\":[{\"id\":5,\"name\":\"build\",\"status\":\"completed\","
+                    + "\"conclusion\":\"" + conclusion + "\",\"app\":{\"slug\":\"github-actions\"},\"output\":{},"
+                    + "\"check_suite\":{\"id\":70},\"html_url\":\"https://github.test/job/5\"}]}");
+        }
+        return new Answer(200, "{\"statuses\":[]}");
+    }
+
+    @Test
+    void aCancelledCheckIsNeitherPassedNorFailedAndHasItsSuiteAndAddress() {
+        answers = call -> failedJob("cancelled", call);
+
+        var check = host.checks(credential(), "acme/demo", "h1").getFirst();
+
+        assertTrue(check.completed());
+        assertFalse(check.failed());
+        assertTrue(check.cancelled());
+        assertEquals(70, check.checkSuite());
+        assertEquals("https://github.test/job/5", check.url());
+        assertNull(check.log());
+    }
+
+    @Test
+    void theCallerSaysHowMuchOfALogIsKept() {
+        var log = "x\n".repeat(600);
+        answers = call -> call.path().equals("/repos/acme/demo/actions/jobs/5/logs")
+                ? new Answer(200, log)
+                : failedJob("failure", call);
+
+        var followed = host.checks(credential(), "acme/demo", "h1").getFirst();
+        var diagnosed = host.checks(credential(), "acme/demo", "h1", SourceHost.LogSize.DIAGNOSIS).getFirst();
+
+        assertEquals(200, followed.log().lines().count());
+        assertEquals(600, diagnosed.log().lines().count());
+    }
+
+    @Test
+    void readsTheBuildsOfACommitWithTheirAttempts() {
+        answers = call -> new Answer(200, """
+                {"workflow_runs":[
+                  {"id":1,"check_suite_id":70,"run_attempt":2,"status":"completed"},
+                  {"id":2,"check_suite_id":71,"run_attempt":1,"status":"queued"}]}""");
+
+        var builds = host.builds(credential(), "acme/demo", "h1");
+
+        assertEquals(
+                List.of(new SourceHost.Build(1, 70, 2, true), new SourceHost.Build(2, 71, 1, false)), builds);
+        assertEquals("/repos/acme/demo/actions/runs?head_sha=h1&per_page=100", calls.getFirst().path());
+    }
+
+    @Test
+    void withoutThePermissionThereAreNoBuilds() {
+        answers = call -> new Answer(403, "{\"message\":\"Resource not accessible by integration\"}");
+
+        assertEquals(List.of(), host.builds(credential(), "acme/demo", "h1"));
+        assertEquals(List.of(), host.builds(credential(), "acme/demo", "h1"));
+    }
+
+    @Test
+    void aRerunHasATokenOfItsOwnThatCanOnlyWriteActions() throws Exception {
+        answers = call -> call.path().endsWith("/rerun-failed-jobs") ? new Answer(201, "{}") : app(call);
+
+        assertTrue(host.rerun("acme/demo", 12));
+
+        var asked = JSON.readTree(calls.get(1).body()).path("permissions");
+        assertEquals("{\"actions\":\"write\"}", asked.toString());
+        var rerun = calls.get(2);
+        assertEquals("POST", rerun.method());
+        assertEquals("/repos/acme/demo/actions/runs/12/rerun-failed-jobs", rerun.path());
+        assertEquals("Bearer ghs_tok", rerun.authorization());
+    }
+
+    @Test
+    void aRerunThatIsNotAllowedIsNotRepeated() {
+        for (var status : List.of(403, 422)) {
+            answers = call -> call.path().endsWith("/rerun-failed-jobs")
+                    ? new Answer(status, "{\"message\":\"no\"}")
+                    : app(call);
+
+            assertFalse(host.rerun("acme/demo", 12), "HTTP " + status);
+        }
+        answers = call -> call.path().endsWith("/access_tokens")
+                ? new Answer(422, "{\"message\":\"The permissions requested are not granted.\"}")
+                : app(call);
+
+        assertFalse(host.rerun("acme/demo", 12));
+    }
+
+    @Test
+    void aRerunThatFailsForNowIsTransientAndNamesNoToken() {
+        answers = call -> call.path().endsWith("/rerun-failed-jobs")
+                ? new Answer(502, "{\"message\":\"ghs_tok\"}")
+                : app(call);
+
+        var failure = assertThrows(RuntimeException.class, () -> host.rerun("acme/demo", 12));
+
+        assertInstanceOf(TransientDeliveryException.class, failure);
+        assertFalse(failure.getMessage().contains("ghs_tok"), failure.getMessage());
     }
 }

@@ -1,6 +1,12 @@
 package dev.asf.controlplane;
 
 import java.util.ArrayList;
+import dev.asf.changedelivery.core.domain.port.DiagnosisRepository;
+import dev.asf.changedelivery.core.domain.model.DiagnosedBuild;
+import dev.asf.changedelivery.core.domain.model.BuildDiagnosis;
+import dev.asf.changedelivery.core.domain.port.BuildFailureRepository;
+import dev.asf.changedelivery.core.domain.model.FailedCheck;
+import dev.asf.changedelivery.core.domain.model.BuildFailure;
 import dev.asf.preview.core.domain.port.PreviewRepository;
 import dev.asf.preview.core.domain.model.PreviewVersion;
 import dev.asf.preview.core.domain.model.PreviewState;
@@ -619,8 +625,43 @@ class FirstSliceTest {
             }
         }
 
+        final Map<String, List<Build>> buildsOf = new ConcurrentHashMap<>();
+        final List<Long> reruns = new CopyOnWriteArrayList<>();
+
         @Override
-        public List<Check> checks(Credential credential, String repository, String commit) {
+        public List<Build> builds(Credential credential, String repository, String commit) {
+            return buildsOf.getOrDefault(commit, List.of());
+        }
+
+        @Override
+        public List<CommitSummary> commitsSince(
+                Credential credential, String repository, String since, String head, int max) {
+            return List.of(new CommitSummary(head, "a commit", "alice", "alice"));
+        }
+
+        final Map<String, List<CommitComment>> commitComments = new ConcurrentHashMap<>();
+
+        @Override
+        public List<CommitComment> commitComments(Credential credential, String repository, String commit) {
+            return commitComments.getOrDefault(commit, List.of());
+        }
+
+        @Override
+        public String commentOnCommit(Credential credential, String repository, String commit, String body) {
+            var url = "https://github.test/acme/pr/commit/" + commit;
+            commitComments.computeIfAbsent(commit, _ -> new CopyOnWriteArrayList<>())
+                    .add(new CommitComment("asf[bot]", body, url));
+            return url;
+        }
+
+        @Override
+        public boolean rerun(String repository, long build) {
+            reruns.add(build);
+            return true;
+        }
+
+        @Override
+        public List<Check> checks(Credential credential, String repository, String commit, LogSize log) {
             return scenes.values().stream()
                     .flatMap(scene -> scene.checks.getOrDefault(commit, List.of()).stream())
                     .toList();
@@ -666,6 +707,9 @@ class FirstSliceTest {
                         Path.of("../config/workflows/review-1.0.0.yaml"), workflows.resolve("review-1.0.0.yaml"),
                         java.nio.file.StandardCopyOption.REPLACE_EXISTING);
                 Files.writeString(workflows.resolve("tests-1.0.0.yaml"), TESTS_WORKFLOW);
+                Files.copy(
+                        Path.of("../config/workflows/diagnosis-1.0.0.yaml"), workflows.resolve("diagnosis-1.0.0.yaml"),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
             }
@@ -742,6 +786,12 @@ class FirstSliceTest {
 
     @LocalServerPort
     int port;
+
+    @Autowired
+    private BuildFailureRepository buildFailures;
+
+    @Autowired
+    private DiagnosisRepository buildDiagnoses;
 
     @Autowired
     PreviewRepository previews;
@@ -876,8 +926,10 @@ class FirstSliceTest {
                 Map.entry("POST /runs/{id}/budget-checks", model),
                 Map.entry("POST /intents", users),
                 Map.entry("POST /pull-request-reviews", users),
+                Map.entry("POST /build-diagnoses", users),
                 Map.entry("POST /test-generations", users),
                 Map.entry("GET /work-items/{id}/review", readers),
+                Map.entry("GET /work-items/{id}/diagnosis", readers),
                 Map.entry("GET /session", readers),
                 Map.entry("GET /repositories", readers),
                 Map.entry("GET /work-items", readers),
@@ -897,6 +949,7 @@ class FirstSliceTest {
                 Map.entry("POST /work-items/{id}/resume", users),
                 Map.entry("GET /work-items/{id}/risk", readers),
                 Map.entry("GET /work-items/{id}/pull-request", readers),
+                Map.entry("GET /build-failures", readers),
                 Map.entry("GET /work-items/{id}/gates", readers),
                 Map.entry("GET /work-items/{id}/specifications", readers),
                 Map.entry("GET /work-items/{id}/verifications", readers),
@@ -1209,6 +1262,110 @@ class FirstSliceTest {
                 .list();
     }
 
+    @Test
+    void theFailedBuildsOfARepositoryAreShownToThoseWithAccessToItsProject() {
+        var commit = UUID.randomUUID().toString();
+        assertThat(buildFailures.insert(BuildFailure.broken(
+                        "acme/pr", commit, List.of(new FailedCheck("test", "https://ci/1")), true, Instant.now())))
+                .isTrue();
+        for (var token : List.of(requesterToken, opsToken, auditorToken)) {
+            var listed = reply(asUser(token).get().uri("/build-failures?repository=pr"));
+            assertThat(listed.status()).isEqualTo(200);
+            assertThat(listed.body()).contains(commit, "\"state\":\"BROKEN\"", "\"repeated\":true", "https://ci/1");
+        }
+        var unknown = reply(http.get().uri("/build-failures?repository=nowhere"));
+        assertThat(unknown.status()).isEqualTo(404);
+        // A repository without pull requests is as unknown.
+        assertThat(reply(http.get().uri("/build-failures?repository=demo")).status()).isEqualTo(404);
+        assertThat(projects.add(Project.createNew(new ProjectKey("apart"), apart("pr"), "ops")))
+                .isEqualTo(ProjectRepository.Saved.SAVED);
+        try {
+            var hidden = reply(asUser(githubOwnerToken).get().uri("/build-failures?repository=pr"));
+            assertThat(hidden.status()).isEqualTo(404);
+            assertThat(hidden.body()).doesNotContain(commit);
+            // A member of the project sees them.
+            assertThat(reply(asUser(requesterToken).get().uri("/build-failures?repository=pr")).status())
+                    .isEqualTo(200);
+        } finally {
+            removeProjects();
+        }
+    }
+
+    @Test
+    void aDiagnosisIsRefusedForWhatCannotBeDiagnosed() {
+        assertThat(diagnose("demo", 7).status()).isEqualTo(400);
+        assertThat(diagnose("nowhere", 7).status()).isEqualTo(400);
+        assertThat(diagnose("pr", 0).status()).isEqualTo(400);
+        var head = "0000000000000000000000000000000000000000";
+        PLATFORM.ofPeople.put(905, new SourceHost.PullRequestState(
+                false, false, null, head, "main", "clean", null, "acme/pr", "alice", "t", "b", "https://x/905"));
+        var closed = diagnose("pr", 905);
+        assertThat(closed.status()).isEqualTo(409);
+        assertThat(closed.body()).contains("closed");
+        PLATFORM.ofPeople.put(906, new SourceHost.PullRequestState(
+                true, false, null, head, "main", "clean", null, "someone/pr", "alice", "t", "b", "https://x/906"));
+        assertThat(diagnose("pr", 906).body()).contains("forks");
+        // No check failed.
+        PLATFORM.ofPeople.put(907, new SourceHost.PullRequestState(
+                true, false, null, head, "main", "clean", null, "acme/pr", "alice", "t", "b", "https://x/907"));
+        var green = diagnose("pr", 907);
+        assertThat(green.status()).isEqualTo(409);
+        assertThat(green.body()).contains("No check");
+        assertThat(reply(http.get().uri("/work-items/{id}/diagnosis", UUID.randomUUID())).status()).isEqualTo(404);
+        PLATFORM.ofPeople.put(908, new SourceHost.PullRequestState(
+                true, false, null, "1".repeat(40), "main", "clean", null, "acme/pr", "alice", "t", "b",
+                "https://x/908"));
+        PLATFORM.scene(908).unavailable = new IllegalStateException("timeout");
+        assertThat(diagnose("pr", 908).status()).isEqualTo(503);
+        PLATFORM.scene(908).unavailable = null;
+        PLATFORM.scene(908).checks.put(
+                "1".repeat(40), List.of(new SourceHost.Check("build", true, true, null, "boom")));
+        var accepted = diagnose("pr", 908);
+        assertThat(accepted.status()).isEqualTo(202);
+        assertThat(accepted.body()).contains("\"kind\":\"DIAGNOSIS\"");
+        http.post()
+                .uri("/work-items/{id}/cancel", json.readTree(accepted.body()).path("id").asString())
+                .retrieve()
+                .toBodilessEntity();
+    }
+
+    @Test
+    void aPostedAFlakyAndAFailedDiagnosisAreShown() {
+        var posted = storedDiagnosis(31);
+        buildDiagnoses.update(posted, d -> d.prepared(new DiagnosedBuild(
+                true, List.of(new DiagnosedBuild.Check("test", "https://ci/1", null, "log")), List.of(), List.of(),
+                "t", "b", "alice")), () -> {});
+        buildDiagnoses.update(posted, d -> d.posted(null, "https://x/comment"), () -> {});
+        var flaky = storedDiagnosis(32);
+        buildDiagnoses.update(flaky, d -> d.flakyPosted("https://x/flaky", null), () -> {});
+        var failed = storedDiagnosis(33);
+        buildDiagnoses.update(failed, d -> d.preparationFailed("no access"), () -> {});
+
+        assertThat(shownDiagnosis(posted))
+                .contains("\"state\":\"POSTED\"", "\"repeated\":true", "\"name\":\"test\"", "https://x/comment");
+        assertThat(shownDiagnosis(flaky))
+                .contains("\"state\":\"POSTED\"", "https://x/flaky", "\"diagnosis\":null");
+        assertThat(shownDiagnosis(failed)).contains("\"state\":\"FAILED\"", "no access", "\"comment\":null");
+    }
+
+    private WorkItemId storedDiagnosis(int number) {
+        var id = new WorkItemId(UUID.randomUUID());
+        assertThat(buildDiagnoses.insertUnlessInProgress(BuildDiagnosis.ofPullRequest(
+                        id, "pr", "acme/pr", number, "https://x/" + number, "c" + number, Instant.now())))
+                .isEmpty();
+        return id;
+    }
+
+    private String shownDiagnosis(WorkItemId id) {
+        var shown = reply(http.get().uri("/work-items/{id}/diagnosis", id.value()));
+        assertThat(shown.status()).isEqualTo(200);
+        return shown.body();
+    }
+
+    private Reply diagnose(String repository, int number) {
+        return reply(http.post().uri("/build-diagnoses").body(Map.of("repository", repository, "pullRequest", number)));
+    }
+
     /** Colleague is a member and owner approves for the code; gh-owner has nothing to do with it. */
     private ProjectSettings apart(String... repositories) {
         return new ProjectSettings(
@@ -1262,7 +1419,8 @@ class FirstSliceTest {
                     assertThat(replies.getFirst().body()).as(operation).doesNotContain("Work of a project");
                 }
                 // Members and those who work for the whole factory see it.
-                if (method.equals(HttpMethod.GET) && !path.endsWith("/pull-request") && !path.endsWith("/review")) {
+                if (method.equals(HttpMethod.GET) && !path.endsWith("/pull-request") && !path.endsWith("/review")
+                        && !path.endsWith("/diagnosis")) {
                     for (var token : List.of(requesterToken, opsToken, auditorToken)) {
                         assertThat(reply(asUser(token).get().uri(path.replace("{id}", real))).status())
                                 .as(operation)

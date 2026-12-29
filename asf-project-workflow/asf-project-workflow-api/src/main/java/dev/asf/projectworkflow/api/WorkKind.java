@@ -4,5 +4,6 @@ package dev.asf.projectworkflow.api;
 public enum WorkKind {
     INTENT,
     REVIEW,
-    TESTS
+    TESTS,
+    DIAGNOSIS
 }

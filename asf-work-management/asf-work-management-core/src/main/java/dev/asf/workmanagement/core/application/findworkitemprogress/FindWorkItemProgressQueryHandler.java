@@ -51,6 +51,9 @@ public class FindWorkItemProgressQueryHandler
 
     /** Only a workflow for requests for tests checks that nothing but tests changed. */
     private static WorkItemKind kind(WorkItem workItem, List<Stage> stages) {
+        if (workItem.diagnosisCommit() != null) {
+            return WorkItemKind.DIAGNOSIS;
+        }
         if (workItem.reviewNumber() != null) {
             return WorkItemKind.REVIEW;
         }

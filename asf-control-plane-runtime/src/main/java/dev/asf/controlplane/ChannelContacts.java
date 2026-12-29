@@ -12,7 +12,7 @@ final class ChannelContacts implements Contacts {
 
     ChannelContacts(ApiUsers users) {
         this.contacts = users.withSlack().stream()
-                .map(user -> new Contact(user.name(), user.slack(), user.operator()))
+                .map(user -> new Contact(user.name(), user.slack(), user.operator(), users.loginOf(user.name())))
                 .toList();
     }
 

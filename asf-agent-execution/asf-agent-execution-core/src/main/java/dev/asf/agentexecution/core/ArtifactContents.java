@@ -1,5 +1,6 @@
 package dev.asf.agentexecution.core;
 
+import dev.asf.platform.kernel.RunId;
 import dev.asf.knowledge.api.StoredArtifact;
 import dev.asf.platform.kernel.Patch;
 import dev.asf.agentexecution.core.domain.model.RunChanges;
@@ -206,6 +207,28 @@ public final class ArtifactContents {
             // The store rejects it against its schema.
             return Optional.empty();
         }
+    }
+
+    static DiagnosisDetails diagnosis(RunId run, byte[] content) {
+        var diagnosis = JSON.readTree(new String(content, StandardCharsets.UTF_8));
+        var evidence = new ArrayList<DiagnosisDetails.Evidence>();
+        diagnosis.path("evidence").forEach(entry -> evidence.add(new DiagnosisDetails.Evidence(
+                entry.path("check").asString(""),
+                entry.path("file").asString(""),
+                entry.path("line").asInt(0),
+                entry.path("text").asString(""))));
+        var suspects = new ArrayList<DiagnosisDetails.Suspect>();
+        diagnosis.path("suspectCommits").forEach(entry -> suspects.add(new DiagnosisDetails.Suspect(
+                entry.path("commit").asString(""), entry.path("reason").asString(""))));
+        return new DiagnosisDetails(
+                run,
+                diagnosis.path("cause").asString("unknown"),
+                diagnosis.path("suspectedFlaky").asBoolean(false),
+                diagnosis.path("explanation").asString(""),
+                evidence,
+                suspects,
+                diagnosis.path("suggestedFix").asString(""),
+                diagnosis.path("tried").asString(""));
     }
 
     private static List<String> texts(JsonNode list) {

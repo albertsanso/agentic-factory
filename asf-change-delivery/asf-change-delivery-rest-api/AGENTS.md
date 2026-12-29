@@ -20,3 +20,7 @@ HTTP side of pull requests.
 ## Tests
 
 No tests of its own. Covered by `FirstSliceTest` (`asf-control-plane-runtime`).
+
+## Builds
+
+`BuildFailureController` (`GET /build-failures?repository=`, the same 404 for another project as for an unknown repository) and `DiagnosisController` (`GET /work-items/{id}/diagnosis`).

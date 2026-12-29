@@ -127,6 +127,19 @@ public class NoticeText {
         return of(headline, work, List.of("Repository: " + work.repository()), pullRequestUrl, null);
     }
 
+    /** Of the diagnosis it names only where to read it. */
+    public MessageContent brokenBranch(WorkItemView work, String commit, String commentUrl) {
+        var links = new ArrayList<MessageContent.Link>();
+        if (commentUrl != null) {
+            links.add(new MessageContent.Link("Read the comment", commentUrl));
+        }
+        links.add(new MessageContent.Link("Open in the factory", link(work.id())));
+        var shortened = commit == null ? "" : commit.substring(0, Math.min(12, commit.length()));
+        return new MessageContent(
+                "A base branch is broken", title(work),
+                List.of("Repository: " + work.repository(), "Commit: " + shortened), links, null);
+    }
+
     private MessageContent of(
             String headline,
             WorkItemView work,

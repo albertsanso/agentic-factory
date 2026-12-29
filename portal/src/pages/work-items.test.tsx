@@ -551,3 +551,21 @@ describe('the specification of a work item', () => {
     expect(card('Change').getByText('There is no change yet.')).toBeVisible();
   });
 });
+
+describe('a diagnosis of a failed build', () => {
+  it('shows the commit, the failed checks, the words of the agent and the comment', async () => {
+    const factory = new FakeFactory();
+    factory.workItem('review', { kind: 'DIAGNOSIS', pullRequest: null });
+    factory.on(`GET ${PAGE}/diagnosis`, () => answer(example('diagnosis')));
+    const { container } = await openWorkItem();
+
+    const diagnosis = card('Diagnosis');
+    expect(diagnosis.getByText('9f2c4a0d6a1f3e7b8c5d2e1f0a9b8c7d6e5f4a3b')).toBeVisible();
+    expect(diagnosis.getByRole('link', { name: 'build' })).toBeVisible();
+    expect(diagnosis.getAllByText(/In the words of the agent/)).not.toHaveLength(0);
+    expect(diagnosis.getByText('A defect in the code', { exact: false })).toBeVisible();
+    expect(card('From the intent to the result').getByRole('link', { name: 'Comment' })).toBeVisible();
+    expect(screen.queryByRole('region', { name: 'Change' })).toBeNull();
+    await expectAccessible(container);
+  });
+});

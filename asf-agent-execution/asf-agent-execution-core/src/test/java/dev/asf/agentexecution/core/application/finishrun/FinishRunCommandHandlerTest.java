@@ -194,6 +194,26 @@ class FinishRunCommandHandlerTest {
         assertEquals(RunStatus.SUCCEEDED, repository.run.status(), String.valueOf(repository.run.result()));
     }
 
+    @Test
+    void storesADiagnosisAndFailsOneThatReportsDefects() {
+        agents.produces = new dev.asf.agentexecution.core.domain.model.ProducedType("diagnosis", "1.0.0");
+        agents.changes = ChangePolicy.DISCARD;
+        var diagnosis = "{\"cause\":\"code\"}";
+
+        handler.handle(new FinishRunCommand(RUN, 1, new RunOutcome.Succeeded("s", diagnosis, null, diagnosis)));
+
+        assertEquals(RunStatus.SUCCEEDED, repository.run.status(), String.valueOf(repository.run.result()));
+        assertEquals(List.of("diagnosis"), artifacts.stored.values().stream().map(a -> a.type()).toList());
+
+        repository.run = Run.createExisting(
+                RUN, repository.run.task(), new AgentVersionNumber(1, 0, 0), RunStatus.RUNNING, 1, Instant.MAX, "hash",
+                false, null);
+        handler.handle(new FinishRunCommand(RUN, 1, new RunOutcome.DefectsFound("s", diagnosis, null, diagnosis)));
+
+        var failed = (RunOutcome.Failed) repository.run.result();
+        assertTrue(failed.reason().contains("cannot report defects"), failed.reason());
+    }
+
     /** The content of the change set that was stored, or null if none was. */
     private String storedPatch() {
         return artifacts.stored.values().stream()

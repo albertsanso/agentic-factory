@@ -28,3 +28,7 @@ After the pull request opens, a scheduler of the control plane pushes `CheckPull
 Each check, in every followed status, also stores the head that it saw on the branch (`Follow.seenHead`, columns `seen_head` and `delivered_head` of migration `V6`). `ChangeDeliveryApi.branchHead` gives it and says whether it is the commit that the factory made of the delivered change (not a merge of what people pushed); `ChangeDeliveryApi.branchChange` imports that head, without a conflict merge and storing nothing, for previews.
 
 The description of a pull request lists the open and accepted findings of the checks (`VerificationRecords` of quality).
+
+## Builds
+
+It also judges failed builds and diagnoses broken ones. `BuildJudge` is the only judgement of a failed build, for followed pull requests, watched branches and requests alike: a `BuildFailure` per GitHub repository and commit, repeated once and only where the repository has `builds.rerun`. `WatchedBranch` follows one commit of a base branch (`CheckBranchCommand`). `BuildDiagnosis`, one per work item, is prepared outside any workflow (`PrepareDiagnosisCommand`, again at each poll while the build is repeated) and posted as one comment (`DiagnosisPosting`): a comment review or a commit comment, never anything that changes. The credential to run jobs again (`actions: write`) is asked for only for that call.

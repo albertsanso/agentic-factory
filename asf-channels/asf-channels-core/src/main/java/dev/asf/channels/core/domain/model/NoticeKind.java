@@ -9,5 +9,7 @@ public enum NoticeKind {
     /** A budget is used up. */
     BUDGET,
     /** The work of a requester has a result. */
-    RESULT
+    RESULT,
+    /** A watched branch is broken, and its diagnosis is posted. */
+    BROKEN_BRANCH
 }

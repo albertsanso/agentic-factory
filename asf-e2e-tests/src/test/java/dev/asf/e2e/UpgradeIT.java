@@ -152,6 +152,10 @@ class UpgradeIT {
         deleteTree(install.resolve("config/artifact-types/scope-proposal"));
         deleteTree(install.resolve("config/policies/1.1.0"));
         deleteTree(install.resolve("config/agents/analyst"));
+        // Nor diagnoses of failed builds, with their agent and type.
+        Files.delete(install.resolve("config/workflows/diagnosis-1.0.0.yaml"));
+        deleteTree(install.resolve("config/agents/build-analyst"));
+        deleteTree(install.resolve("config/artifact-types/diagnosis"));
         deleteTree(install.resolve("config/agents/tester/1.3.0"));
         var quality = install.resolve("config/quality.yaml");
         var rules = Files.readString(quality);
@@ -621,7 +625,10 @@ class UpgradeIT {
         sql("delete from governance.flyway_schema_history where version = '8'");
         sql("alter table change_delivery.change_set drop column people_committed, drop column seen_head, "
                 + "drop column delivered_head");
-        sql("delete from change_delivery.flyway_schema_history where version in ('5', '6')");
+        // What builds added came after these.
+        sql("drop table change_delivery.build_failure_check, change_delivery.build_failure, "
+                + "change_delivery.build_diagnosis, change_delivery.watched_branch");
+        sql("delete from change_delivery.flyway_schema_history where version in ('5', '6', '7', '8', '9')");
         sql("insert into change_delivery.change_set (work_item_id, run_id, repository, branch, number, url, status, created_at) "
                 + "values ('" + merged + "', gen_random_uuid(), 'demo', 'asf/x', 1, 'https://github.test/pull/1', 'MERGED', now())");
         compose("start", "control-plane");

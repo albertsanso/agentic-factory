@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.asf.channels.core.domain.model.Contact;
 import dev.asf.channels.core.domain.model.BudgetSpent;
 import dev.asf.channels.core.domain.model.MessageContent;
 import dev.asf.channels.core.domain.model.Notice;
@@ -41,6 +42,48 @@ class NoticeKeeperTest {
     private void budget(BudgetScope scope, String budgetUsd) {
         world.record(Notice.budget(
                 WORK, new BudgetSpent(scope, new BigDecimal(budgetUsd), new BigDecimal("7.5")), world.now));
+    }
+
+    private void brokenBranch(String author) {
+        world.status = WorkItemStatus.DONE;
+        world.record(Notice.brokenBranch(
+                WORK, "0123456789abcdef", author, "https://example.test/commit/1", world.now));
+        world.sweep();
+        world.sweep();
+    }
+
+    @Test
+    void theAuthorOfTheBrokenCommitIsToldOnceAndTheOperatorsAreNot() {
+        world.contacts.put("cora", new Contact("cora", "U-cora", false, "cora-gh"));
+
+        brokenBranch("cora-gh");
+
+        assertEquals(List.of("A base branch is broken"), world.headlines("cora"));
+        assertTrue(world.to("olga").isEmpty());
+        var message = world.to("cora").getFirst();
+        assertTrue(message.facts().contains("Commit: 0123456789ab"), message.facts().toString());
+    }
+
+    @Test
+    void theOperatorsAreToldWhenTheAuthorIsUnknownOrCannotBeReached() {
+        world.contacts.put("cora", new Contact("cora", "U-cora", false, "cora-gh"));
+        world.withoutAccess.add("cora");
+
+        brokenBranch("cora-gh");
+
+        assertEquals(List.of("A base branch is broken"), world.headlines("olga"));
+        assertTrue(world.to("cora").isEmpty());
+    }
+
+    @Test
+    void blockedWorkOfTheFactoryGoesToTheOperators() {
+        world.requester = "factory";
+
+        blocked();
+        world.sweep();
+
+        assertEquals(List.of("Your work is blocked"), world.headlines("olga"));
+        assertTrue(world.to("ann").isEmpty());
     }
 
     @Test

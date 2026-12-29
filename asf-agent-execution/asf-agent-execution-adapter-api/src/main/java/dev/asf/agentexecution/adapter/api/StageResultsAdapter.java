@@ -7,6 +7,9 @@ import dev.asf.agentexecution.api.RiskClaim;
 import dev.asf.agentexecution.api.Specification;
 import dev.asf.agentexecution.api.StageOutput;
 import dev.asf.agentexecution.api.StageResults;
+import dev.asf.agentexecution.core.DiagnosisDetails;
+import dev.asf.agentexecution.core.application.finddiagnosis.FindDiagnosisQuery;
+import dev.asf.agentexecution.api.Diagnosis;
 import dev.asf.agentexecution.core.PlanDetails;
 import dev.asf.agentexecution.core.ReportDetails;
 import dev.asf.agentexecution.api.ScopeProposal;
@@ -77,6 +80,24 @@ public class StageResultsAdapter implements StageResults {
                 report.earlierFindings().stream()
                         .map(e -> new AgentReport.EarlierFinding(e.id(), e.fixed(), e.reason()))
                         .toList());
+    }
+
+    @Override
+    public Optional<Diagnosis> diagnosis(WorkItemId workItemId) {
+        DomainQueryResponse<DiagnosisDetails> response = queries.push(new FindDiagnosisQuery(workItemId));
+        if (!response.isSuccess()) {
+            throw new IllegalStateException("The diagnosis of work item " + workItemId.value() + " cannot be read");
+        }
+        return Optional.ofNullable(response.getResponse())
+                .map(d -> new Diagnosis(
+                        d.runId(), d.cause(), d.suspectedFlaky(), d.explanation(),
+                        d.evidence().stream()
+                                .map(e -> new Diagnosis.Evidence(e.check(), e.file(), e.line(), e.text()))
+                                .toList(),
+                        d.suspectCommits().stream()
+                                .map(c -> new Diagnosis.Suspect(c.commit(), c.reason()))
+                                .toList(),
+                        d.suggestedFix(), d.tried()));
     }
 
     @Override

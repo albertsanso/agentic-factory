@@ -26,9 +26,13 @@ public class WorkflowDefinitionCheck {
                     throw invalid(stage, "Stage '%s' names the unknown agent role '%s'"
                             .formatted(stage.id(), stage.agentRole()));
                 }
-                if (definition.result() == WorkflowResult.REVIEW && roles.keeping().contains(stage.agentRole())) {
+                if (definition.result() != WorkflowResult.CHANGE && roles.keeping().contains(stage.agentRole())) {
                     throw invalid(stage, ("Stage '%s': the agent '%s' keeps its changes, which no agent "
-                            + "of a review may").formatted(stage.id(), stage.agentRole()));
+                            + "of a %s may").formatted(stage.id(), stage.agentRole(), definition.result().text()));
+                }
+                if (definition.result() == WorkflowResult.DIAGNOSIS && !roles.diagnosing().contains(stage.agentRole())) {
+                    throw invalid(stage, "Stage '%s': the agent '%s' writes no diagnosis"
+                            .formatted(stage.id(), stage.agentRole()));
                 }
                 specification(definition, stage);
             }

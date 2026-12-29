@@ -1,5 +1,6 @@
 package dev.asf.controlplane;
 
+import dev.asf.changedelivery.api.DiagnosisPosted;
 import dev.asf.changedelivery.api.PullRequestClosed;
 import dev.asf.changedelivery.api.PullRequestOpened;
 import dev.asf.channels.adapter.slack.SlackApi;
@@ -136,6 +137,16 @@ class ChannelsConfiguration {
         return notice(PullRequestOpened.class, settings, commands, (id, event) -> event.number() == null
                 ? null
                 : RecordNoticeCommand.result(id, event.workItemId(), WorkResult.PULL_REQUEST_OPENED, event.url()));
+    }
+
+    /** A diagnosis without a pull request is one that the watch started. A flaky build is nobody's business. */
+    @Bean
+    Subscription<DiagnosisPosted> notifyOfBrokenBranches(ChannelsSettings settings, CommandBus commands) {
+        return notice(DiagnosisPosted.class, settings, commands, (id, event) ->
+                event.number() != null || event.flaky()
+                        ? null
+                        : RecordNoticeCommand.brokenBranch(
+                                id, event.workItemId(), event.commit(), event.author(), event.url()));
     }
 
     @Bean

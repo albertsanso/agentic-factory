@@ -17,6 +17,7 @@ import type {
   AgentVersionDetails,
   Backlog,
   Budget,
+  Diagnosis,
   CanaryComparison,
   DeliveryFigures,
   Evaluation,
@@ -154,6 +155,7 @@ export const queries = {
   risk: (workItem: string) => optionalPart<Risk>(workItem, 'risk'),
   pullRequest: (workItem: string) => optionalPart<PullRequest>(workItem, 'pull-request'),
   review: (workItem: string) => optionalPart<Review>(workItem, 'review'),
+  diagnosis: (workItem: string) => optionalPart<Diagnosis>(workItem, 'diagnosis'),
   agentVersions: queryOptions({
     queryKey: ['agent-versions'],
     queryFn: () => get<AgentInUse[]>('/agent-versions'),

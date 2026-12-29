@@ -67,3 +67,7 @@ Depends on the five `-runtime` modules and `asf-execution-egress-proxy` only to 
 - `PortalIT` (profile `portal`, which alone compiles it): people use the built portal in Chromium through Playwright: sign-in, answering, two approvals in two browsers, an intent that is specified, approved and tested, an agent version that is published, tried in a canary and released, one with a new tool that a second operator approves, a project that is set up after an interruption and gets an intent, keyboard, 360 pixels, axe. `scripts/verify.sh portal` builds the portal first. It also plans, approves, starts and closes an iteration, and goes from the dashboard to a decision and, after the merge, to the work behind the lead time.
 
 `ReviewIT` reviews pull requests of people on the fake GitHub, which opens them (also from forks) and records the reviews that are posted; `FakeClaude` plays the two agents of a review.
+
+## Builds
+
+`BuildTriageIT` covers requested diagnoses and the watched branch; the repository `pr` of `Factory` has `builds.rerun` and `builds.watch`.

@@ -135,7 +135,8 @@ public final class WorkflowInterpreter {
         if (next < stages.size()) {
             return new Action.StartStage(stages.get(next));
         }
-        return workflow.result() == CompiledWorkflow.Result.REVIEW ? new Action.PostReview() : new Action.Complete();
+        // A review and a diagnosis are posted: nothing is delivered.
+        return workflow.result() == CompiledWorkflow.Result.CHANGE ? new Action.Complete() : new Action.PostReview();
     }
 
     private int indexOf(String stageId) {

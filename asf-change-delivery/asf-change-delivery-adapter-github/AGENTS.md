@@ -31,3 +31,7 @@ Implements the ports with the REST API of GitHub, a GitHub App and the Git comma
 ## Tests
 
 `./mvnw test -pl asf-change-delivery/asf-change-delivery-adapter-github -am` (`GitWorkspaceTest`, `GitWorkspaceRoundsTest`, `GitWorkspaceRedoMergeTest`, `GitHubSourceHostTest`). End to end against a fake GitHub: `PullRequestIT` (`asf-e2e-tests`).
+
+## Builds
+
+Reads workflow runs, runs failed jobs again with a token of `actions: write` alone, reads the commits since a commit and comments on commits.
