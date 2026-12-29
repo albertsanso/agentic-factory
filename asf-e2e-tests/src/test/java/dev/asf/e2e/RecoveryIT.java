@@ -421,6 +421,58 @@ class RecoveryIT {
     }
 
     @Test
+    void aKillAroundTheRepetitionAndThePostingOfADiagnosisGivesOneRerunAndOneComment() throws Exception {
+        var before = sandboxes(Factory.containerCli());
+
+        try (var claude = new FakeClaude();
+                var factory = factory(claude, "10s")) {
+            try {
+                factory.start();
+                var http = factory.api();
+                var github = factory.github();
+                github.createBranch("acme/pr", "broken");
+                var head = github.commit("acme/pr", "broken", "Feature.java", "class Feature {\n}\n", "someone");
+                var number = github.openByPerson("acme/pr", "broken", "Add it", "Please", "someone", "acme/pr");
+                github.checkRun("acme/pr", head, "build", "failure", "1 failed", "expected hello\n");
+                github.holdRerunReached = new java.util.concurrent.CountDownLatch(1);
+                github.holdRerunRelease = new java.util.concurrent.CountDownLatch(1);
+                var id = http.post()
+                        .uri("/build-diagnoses")
+                        .body(Map.of("repository", "pr", "pullRequest", number))
+                        .retrieve()
+                        .body(JsonNode.class)
+                        .path("id")
+                        .asString();
+                assertThat(github.holdRerunReached.await(3, TimeUnit.MINUTES)).isTrue();
+                // GitHub runs the build again, and the control plane never got the answer.
+                github.holdReviewReached = new java.util.concurrent.CountDownLatch(1);
+                github.holdReviewRelease = new java.util.concurrent.CountDownLatch(1);
+                factory.kill(Service.CONTROL_PLANE);
+                var rerun = github.holdRerunRelease;
+                github.holdRerunRelease = null;
+                rerun.countDown();
+                factory.start(Service.CONTROL_PLANE);
+
+                assertThat(github.holdReviewReached.await(3, TimeUnit.MINUTES)).isTrue();
+                assertThat(github.posted).hasSize(1);
+                factory.kill(Service.CONTROL_PLANE);
+                var release = github.holdReviewRelease;
+                github.holdReviewRelease = null;
+                release.countDown();
+                factory.start(Service.CONTROL_PLANE);
+
+                var item = await().atMost(Duration.ofSeconds(90))
+                        .until(() -> workItems(http, Map.of(id, "")).get(id), RecoveryIT::ended);
+                assertThat(item.path("status").asString()).isEqualTo("DONE");
+                assertThat(github.posted).hasSize(1);
+                assertThat(github.reruns).hasSize(1);
+            } finally {
+                removeNewSandboxes(factory, before);
+            }
+        }
+    }
+
+    @Test
     void aKillBetweenThePostingOfAReviewAndItsEventStillGivesOneReview() throws Exception {
         var before = sandboxes(Factory.containerCli());
 

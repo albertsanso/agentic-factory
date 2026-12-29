@@ -43,15 +43,19 @@ public record WorkflowDefinition(
         var earlier = new HashSet<String>();
         for (var stage : stages) {
             // First, so that the message says what a review cannot have, not what the setting itself lacks.
-            if (result == WorkflowResult.REVIEW) {
-                validateReviewStage(stage);
+            if (result != WorkflowResult.CHANGE) {
+                validateReviewStage(stage, result);
             }
             validate(stage, earlier);
             earlier.add(stage.id());
         }
-        if (feedbackTo != null && result == WorkflowResult.REVIEW) {
-            throw new IllegalArgumentException(
-                    "'feedback-to': a workflow that results in a review gets no feedback to return");
+        if (result == WorkflowResult.DIAGNOSIS && stages.size() != 1) {
+            throw new IllegalArgumentException("Stage '%s': a workflow that results in a diagnosis has one stage only"
+                    .formatted(stages.get(1).id()));
+        }
+        if (feedbackTo != null && result != WorkflowResult.CHANGE) {
+            throw new IllegalArgumentException("'feedback-to': a workflow that results in a %s gets no feedback to return"
+                    .formatted(result.text()));
         }
         if (feedbackTo != null && !earlier.contains(feedbackTo)) {
             throw new IllegalArgumentException("'feedback-to' names the unknown stage '%s'".formatted(feedbackTo));
@@ -74,12 +78,12 @@ public record WorkflowDefinition(
     }
 
     /** Findings are the result of a review: nothing returns to an earlier stage, and nobody approves a change. */
-    private static void validateReviewStage(Stage stage) {
+    private static void validateReviewStage(Stage stage, WorkflowResult result) {
         var setting = stage.rework() != null ? "rework" : stage.exit() != null ? "exit"
                 : stage.gate() != null ? "gate" : stage.tasks() != null ? "tasks" : null;
         if (setting != null) {
-            throw new IllegalArgumentException("Stage '%s': a workflow that results in a review cannot have '%s'"
-                    .formatted(stage.id(), setting));
+            throw new IllegalArgumentException("Stage '%s': a workflow that results in a %s cannot have '%s'"
+                    .formatted(stage.id(), result.text(), setting));
         }
     }
 
@@ -196,8 +200,9 @@ public record WorkflowDefinition(
         if (iterations == null) {
             return;
         }
-        if (result == WorkflowResult.REVIEW) {
-            throw new IllegalArgumentException("'iterations': a workflow that results in a review cannot have them");
+        if (result != WorkflowResult.CHANGE) {
+            throw new IllegalArgumentException(
+                    "'iterations': a workflow that results in a %s cannot have them".formatted(result.text()));
         }
         validateScopeRoles("scope-approvers", iterations.scopeApprovers());
         validateScopeRoles("change-approvers", iterations.changeApprovers());

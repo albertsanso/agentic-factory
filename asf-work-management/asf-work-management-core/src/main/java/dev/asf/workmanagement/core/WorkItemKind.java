@@ -6,6 +6,7 @@ public enum WorkItemKind {
     CHANGE,
     /** The review of a pull request that a person wrote. */
     REVIEW,
+    DIAGNOSIS,
     /** Tests only. */
     TESTS
 }

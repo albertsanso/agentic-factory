@@ -108,7 +108,7 @@ The system SHALL change no branch other than the branch of the work item, and SH
 
 ### Requirement: Credentials are short-lived
 
-The system SHALL use credentials that are limited to one repository, to pushing and pull requests, and to reading checks, commit statuses and the logs of checks, and that expire within an hour. It SHALL keep them out of sandboxes, prompts, logs, error messages, URLs and files.
+The system SHALL use credentials that are limited to one repository, to pushing and pull requests, and to reading checks, commit statuses and the logs of checks, and that expire within an hour. To run failed jobs again it SHALL use a separate credential that can do nothing else, only for a repository that allows it. It SHALL keep them out of sandboxes, prompts, logs, error messages, URLs and files.
 
 #### Scenario: Push
 
@@ -134,3 +134,13 @@ The system SHALL use credentials that are limited to one repository, to pushing 
 
 - **WHEN** the App may not read the checks or logs of a repository
 - **THEN** the pull request is still followed for reviews, conflicts, merges and closings, and the control plane logs once which permission is missing
+
+#### Scenario: Jobs are run again
+
+- **WHEN** the system runs the failed jobs of a build again
+- **THEN** it uses a credential for that repository that can neither push nor comment, and no other call uses it
+
+#### Scenario: Repetition not allowed
+
+- **WHEN** no repository allows repetitions
+- **THEN** the system never asks for a credential that can run jobs

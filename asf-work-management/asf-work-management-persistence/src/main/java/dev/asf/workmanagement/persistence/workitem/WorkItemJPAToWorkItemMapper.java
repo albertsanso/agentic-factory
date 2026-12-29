@@ -39,6 +39,7 @@ class WorkItemJPAToWorkItemMapper implements Function<WorkItemJPA, WorkItem> {
                         jpa.receivedAt)
                         .urgent(jpa.urgentReason)
                         .reviewing(jpa.reviewNumber, jpa.reviewUrl)
+                        .diagnosing(jpa.diagnosisCommit)
                         .implementing(jpa.requirement == null
                                 ? null
                                 : new RequirementLink(

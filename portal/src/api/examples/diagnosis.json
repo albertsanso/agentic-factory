@@ -1,0 +1,38 @@
+{
+  "repository": "payments",
+  "commit": "9f2c4a0d6a1f3e7b8c5d2e1f0a9b8c7d6e5f4a3b",
+  "pullRequest": 12,
+  "url": "https://github.com/acme/payments/pull/12",
+  "branch": null,
+  "state": "POSTED",
+  "repeated": true,
+  "checks": [
+    {
+      "name": "build",
+      "url": "https://github.com/acme/payments/actions/runs/1/job/2"
+    }
+  ],
+  "diagnosis": {
+    "cause": "code",
+    "suspectedFlaky": false,
+    "explanation": "The total is rounded down.",
+    "evidence": [
+      {
+        "check": "build",
+        "file": "src/Total.java",
+        "line": 12,
+        "text": "expected 2 but was 1"
+      }
+    ],
+    "suspectCommits": [
+      {
+        "commit": "9f2c4a0d6a1f3e7b8c5d2e1f0a9b8c7d6e5f4a3b",
+        "reason": "It changed the rounding."
+      }
+    ],
+    "suggestedFix": "Round halves up.",
+    "tried": "Ran the failing test."
+  },
+  "comment": "https://github.com/acme/payments/pull/12#pullrequestreview-1",
+  "reason": null
+}

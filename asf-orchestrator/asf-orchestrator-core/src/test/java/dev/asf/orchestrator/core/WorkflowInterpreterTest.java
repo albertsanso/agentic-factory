@@ -296,6 +296,19 @@ class WorkflowInterpreterTest {
                 reviewing.next(new Trigger.StageFailed("review", "no model")));
     }
 
+    @Test
+    void aDiagnosisIsPostedAfterItsStageAndBlocksAfterAFailure() {
+        var diagnosing = new WorkflowInterpreter(new CompiledWorkflow(
+                "diagnosis", "1.0.0", List.of(new Stage("diagnose", "build-analyst")),
+                CompiledWorkflow.Result.DIAGNOSIS));
+
+        assertEquals(new Action.PostReview(), diagnosing.next(succeeded("diagnose", TIER)));
+        assertEquals(new Action.PostReview(), diagnosing.next(succeeded("diagnose", TIER, "code-owner")));
+        assertEquals(
+                new Action.Block("Stage 'diagnose' failed: no model"),
+                diagnosing.next(new Trigger.StageFailed("diagnose", "no model")));
+    }
+
     private static Trigger succeeded(String stage, RiskTier tier, String... policyRoles) {
         return new Trigger.StageSucceeded(stage, tier, List.of(policyRoles));
     }

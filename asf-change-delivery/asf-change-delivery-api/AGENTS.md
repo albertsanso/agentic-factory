@@ -26,3 +26,7 @@ Contracts of the delivery of a change as a pull request.
 ## Tests
 
 No tests of its own. Covered by `FirstSliceTest` (`asf-control-plane-runtime`) and `PullRequestIT` (`asf-e2e-tests`).
+
+## Builds
+
+`diagnosability`, `openDiagnosis` and `diagnosis`; the events `BuildRepeated`, `BuildJudged`, `BaseBranchBroken`, `DiagnosisPrepared` and `DiagnosisPosted`.

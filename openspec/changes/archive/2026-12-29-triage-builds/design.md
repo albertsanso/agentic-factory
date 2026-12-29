@@ -158,3 +158,9 @@ Channels gets the notice `BROKEN_BRANCH`, recorded from `DiagnosisPosted` of an 
 3. Where wanted, change the permission *Actions* of the GitHub App to read and write, accept it in the installation, and set `builds` for a repository.
 
 To go back, turn `builds` off, end or cancel every diagnosis, remove `diagnosis-1.0.0.yaml`, `build-analyst` and the type, and deploy the old release. It does not know the result `diagnosis`. A definition is read only for a work item that follows it, so the old release starts, but answers with an error for the finished diagnoses until the next upgrade. The README says so. The permission can be taken back at any time.
+
+## Seen on GitHub (2026-12-29)
+
+The reruns behave as assumed: `rerun-failed-jobs` raises the attempt of the run, and the checks of the latest attempt alone are listed.
+
+One thing differs from what a reader may expect. A `BuildFailure` keeps the names of the checks that failed when it was first seen. A build in which one check passed when repeated and another failed again is `BROKEN` with both names, although only the one that failed again returns to the agents. `GET /build-failures` therefore does not tell which of the listed checks were flaky in a broken build.

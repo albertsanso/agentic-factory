@@ -24,3 +24,7 @@ button or dialog in Slack --> adapter --> OpenDecisionQuery / DecideCommand --> 
 ```
 
 There is no `-api` module: no other context uses channels.
+
+## Builds
+
+`BROKEN_BRANCH` tells the author of a broken commit of a watched branch, or the operators; `BLOCKED` work of the requester `factory` goes to the operators.

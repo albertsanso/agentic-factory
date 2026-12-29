@@ -65,7 +65,7 @@ The system SHALL name each link of the chain that should exist and does not, wit
 
 ### Requirement: Actions of people are recorded with their name
 
-The system SHALL record who submitted an intent, requested a review, answered, retried, cancelled, paused or resumed a work item, changed a budget, decided a gate, replayed an event, activated a policy version, set up or changed a project, published, approved or declined an agent version, or merged a pull request, and when. It SHALL take the name from the authenticated identity, and for a merge from the platform. It SHALL record only actions that took effect.
+The system SHALL record who submitted an intent, requested a review or a diagnosis, answered, retried, cancelled, paused or resumed a work item, changed a budget, decided a gate, replayed an event, activated a policy version, set up or changed a project, published, approved or declined an agent version, or merged a pull request, and when. It SHALL take the name from the authenticated identity, and for a merge from the platform. It SHALL record only actions that took effect.
 
 #### Scenario: Work cancelled
 
@@ -102,9 +102,14 @@ The system SHALL record who submitted an intent, requested a review, answered, r
 - **WHEN** an operator publishes an agent version in the portal
 - **THEN** the journal holds the role, the version, the one it is based on, the names of the changed settings and their name, and neither the prompt nor the reason
 
+#### Scenario: Diagnosis requested
+
+- **WHEN** a requester asks for the diagnosis of a failed build
+- **THEN** the journal holds the request with their name, the repository, the number of the pull request and the commit
+
 ### Requirement: Milestones are recorded
 
-The system SHALL record when a stage was requested, when an attempt of a run started, with its agent version, when a run ended and how, when a gate opened and closed, when a pull request opened, returned feedback, was merged or closed, when a review was posted, and when a work item was blocked or ended.
+The system SHALL record when a stage was requested, when an attempt of a run started, with its agent version, when a run ended and how, when a gate opened and closed, when a pull request opened, returned feedback, was merged or closed, when a review or a diagnosis was posted, when a failed build was repeated and how it was judged, and when a work item was blocked or ended.
 
 #### Scenario: Run with two attempts
 
@@ -120,6 +125,16 @@ The system SHALL record when a stage was requested, when an attempt of a run sta
 
 - **WHEN** the review of a pull request is posted
 - **THEN** the journal holds that with the reviewed commit, and none of the findings
+
+#### Scenario: Diagnosis started by the factory
+
+- **WHEN** the watched base branch breaks and a diagnosis starts
+- **THEN** the journal holds the commit and the work item, and names no person
+
+#### Scenario: Diagnosis posted
+
+- **WHEN** a diagnosis is posted
+- **THEN** the journal holds that with the commit, and nothing of its text
 
 ### Requirement: Entries and what they record exist together
 

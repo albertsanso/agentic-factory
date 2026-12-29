@@ -32,7 +32,7 @@ The system SHALL read workflow definitions with stages, agent roles and limits f
 
 ### Requirement: New work uses the highest version
 
-The system SHALL start new work items with the highest version of the configured workflow among the definition files: one workflow is configured for intents, one for reviews of pull requests and one for requests for tests. An intent to a project that was set up SHALL start with the version that the project chose instead. It SHALL compare versions by number, not as text.
+The system SHALL start new work items with the highest version of the configured workflow among the definition files: one workflow is configured for intents, one for reviews of pull requests, one for requests for tests and one for diagnoses of failed builds. An intent to a project that was set up SHALL start with the version that the project chose instead. It SHALL compare versions by number, not as text.
 
 #### Scenario: Several versions
 
@@ -78,6 +78,11 @@ The system SHALL start new work items with the highest version of the configured
 
 - **WHEN** the files define `simple@2.0.0`, and an operator publishes `simple@2.0.1000` in the portal
 - **THEN** intents of the default project still start with 2.0.0
+
+#### Scenario: No workflow for diagnoses
+
+- **WHEN** no file defines the workflow that is configured for diagnoses, and no repository is watched
+- **THEN** the system starts, its log says that failed builds cannot be diagnosed, and a request is refused with that reason
 
 ### Requirement: Invalid definitions are rejected
 
@@ -218,7 +223,7 @@ The system SHALL reject a definition whose exit criteria name an unknown check o
 
 ### Requirement: Definitions say what they result in
 
-The system SHALL let a definition say whether its result is a change or a review of a pull request. A definition that says nothing SHALL result in a change. Intents SHALL use only workflows that result in a change, and requests for a review only those that result in a review.
+The system SHALL let a definition say whether its result is a change, a review of a pull request or a diagnosis of a failed build. A definition that says nothing SHALL result in a change. Intents SHALL use only workflows that result in a change, requests for a review only those that result in a review, and diagnoses only those that result in a diagnosis.
 
 #### Scenario: Definition from before
 
@@ -230,9 +235,14 @@ The system SHALL let a definition say whether its result is a change or a review
 - **WHEN** the workflow configured for reviews results in a change, or the one for intents in a review
 - **THEN** the system does not start, and names the workflow and the setting
 
+#### Scenario: Wrong kind for diagnoses
+
+- **WHEN** the workflow configured for diagnoses results in a review
+- **THEN** the system does not start, and names the workflow and the setting
+
 ### Requirement: Definitions of reviews are validated
 
-The system SHALL reject a definition that results in a review and has a stage with rework, exit criteria or a gate, or a stage whose agent keeps its changes. It SHALL treat it like any other invalid definition.
+The system SHALL reject a definition that results in a review or a diagnosis and has a stage with rework, exit criteria or a gate, or a stage whose agent keeps its changes. A definition that results in a diagnosis SHALL have exactly one stage, whose agent produces a diagnosis. The system SHALL treat a violation like any other invalid definition.
 
 #### Scenario: Review with rework
 
@@ -242,6 +252,11 @@ The system SHALL reject a definition that results in a review and has a stage wi
 #### Scenario: Agent that keeps its changes
 
 - **WHEN** a definition that results in a review has a stage whose agent keeps its changes, such as `coder`
+- **THEN** the system does not start, and names the file, the stage and the agent
+
+#### Scenario: Agent that writes no diagnosis
+
+- **WHEN** the stage of a definition that results in a diagnosis has an agent that produces a report
 - **THEN** the system does not start, and names the file, the stage and the agent
 
 ### Requirement: The workflow for tests holds work to test code

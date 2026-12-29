@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Diagnosis",
+  "description": "Why a build failed. People read it as a comment on the commit or the pull request; no agent does.",
+  "type": "object",
+  "properties": {
+    "cause": {
+      "type": "string",
+      "enum": ["code", "test", "dependency", "configuration", "infrastructure", "unknown"],
+      "description": "The kind of the cause; unknown if it was not found."
+    },
+    "suspectedFlaky": {
+      "type": "boolean",
+      "description": "True if the agent suspects that the same commit could pass. A suspicion only."
+    },
+    "explanation": {
+      "type": "string",
+      "description": "Why the build fails, in Markdown, for the person who has to repair it."
+    },
+    "evidence": {
+      "type": "array",
+      "description": "What shows it, one entry each. Empty if nothing does.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "check": {"type": "string", "description": "The failed check, or empty."},
+          "file": {"type": "string", "description": "The file, relative to the repository, or empty."},
+          "line": {"type": "integer", "description": "The line in the file, or 0."},
+          "text": {"type": "string", "description": "What it shows, such as the line of a log."}
+        },
+        "required": ["check", "file", "line", "text"],
+        "additionalProperties": false
+      }
+    },
+    "suspectCommits": {
+      "type": "array",
+      "description": "The commits that probably caused it, from those that the task names. Empty if none can be told.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "commit": {"type": "string", "description": "The full ID of the commit."},
+          "reason": {"type": "string"}
+        },
+        "required": ["commit", "reason"],
+        "additionalProperties": false
+      }
+    },
+    "suggestedFix": {
+      "type": "string",
+      "description": "What would repair it, in Markdown. Empty if the agent cannot tell."
+    },
+    "tried": {
+      "type": "string",
+      "description": "What the agent ran to check the cause, and what it could not check."
+    }
+  },
+  "required": ["cause", "suspectedFlaky", "explanation", "evidence", "suspectCommits", "suggestedFix", "tried"],
+  "additionalProperties": false
+}

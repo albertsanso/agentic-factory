@@ -63,14 +63,15 @@ public class NoticeRepositoryJpa implements NoticeRepository {
         jdbc.sql("""
                         insert into channels.notice
                             (id, kind, subject, work_item_id, gate_id, result, pull_request_url, budget_scope,
-                             budget_usd, cost_usd, created_at, seen_blocked, ended, settled, next_check_at)
-                        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, false, false, false, ?)""")
+                             budget_usd, cost_usd, created_at, seen_blocked, ended, settled, next_check_at, commit_id, author)
+                        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, false, false, false, ?, ?, ?)""")
                 .params(
                         notice.id(), notice.kind().name(), notice.subject(), notice.workItemId().value(),
                         notice.gateId(), notice.result() == null ? null : notice.result().name(),
                         notice.pullRequestUrl(), budget == null ? null : budget.scope().name(),
                         budget == null ? null : budget.budgetUsd(), budget == null ? null : budget.costUsd(),
-                        Timestamp.from(notice.createdAt()), Timestamp.from(notice.createdAt()))
+                        Timestamp.from(notice.createdAt()), Timestamp.from(notice.createdAt()), notice.commit(),
+                        notice.author())
                 .update();
     }
 
@@ -170,7 +171,8 @@ public class NoticeRepositoryJpa implements NoticeRepository {
                         .map(m -> new Message(
                                 m.user, m.kind, m.state, m.channel == null ? null : new ChatRef(m.channel, m.messageId),
                                 m.shown, m.createdAt, m.sentAt, m.attempts, m.notBefore))
-                        .toList());
+                        .toList())
+                .about(row.commit, row.author);
     }
 
     private static MessageJPA toRow(Message message) {

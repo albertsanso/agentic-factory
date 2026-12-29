@@ -201,6 +201,10 @@ public class FinishRunCommandHandler extends DomainCommandHandler<FinishRunComma
             case ArtifactNames.SPECIFICATION -> specificationProblem(run, report, outcome);
             case ArtifactNames.PLAN -> planProblem(run, report, outcome, baseCommit);
             case ArtifactNames.SCOPE_PROPOSAL -> proposalProblem(run, report, outcome);
+            // A diagnosis says what is wrong; there is no work that it could send back.
+            case ArtifactNames.DIAGNOSIS -> outcome instanceof RunOutcome.DefectsFound
+                    ? Optional.of("An agent that writes a diagnosis cannot report defects")
+                    : Optional.<String>empty();
             default -> ArtifactContents.findingsProblem(report);
         };
         if (problem.isPresent()) {

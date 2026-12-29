@@ -17,3 +17,7 @@ Decisions live in `core`, execution in `dbos`. A change of engine rewrites only 
 A stage with `tasks` requests the runs and merges of the tasks of a plan while there are open ones (`TaskApi` of work management decides which), and a single run afterwards.
 
 A stage with exit criteria is followed by a verification (`VerificationApi` of quality); the workflow ends and `StageVerified` starts the next.
+
+## Builds
+
+A diagnosis is posted like a review (`Action.PostReview`). `DiagnosisPrepared` starts its stage and `DiagnosisPosted` completes it, with or without a run.

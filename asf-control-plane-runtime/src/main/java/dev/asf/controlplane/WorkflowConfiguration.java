@@ -1,6 +1,7 @@
 package dev.asf.controlplane;
 
 import dev.asf.agentexecution.core.AgentCatalogue;
+import dev.asf.changedelivery.core.domain.port.DeliveryTargets;
 import dev.asf.agentexecution.core.application.publishagentversions.PublishAgentVersionsCommand;
 import dev.asf.controlplane.AgentConfiguration.AgentDeclarations;
 import dev.asf.controlplane.ArtifactTypeConfiguration.ArtifactTypeDeclarations;
@@ -38,6 +39,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Lazy;
+import org.springframework.core.env.Environment;
 
 /**
  * The workflow definitions of the files, and the publication of those and of the agents. With a wrong one the
@@ -58,7 +60,8 @@ class WorkflowConfiguration {
                 agents.rolesThatSpecify(),
                 agents.rolesThatSometimesSpecify(),
                 agents.rolesThatPlan(),
-                agents.rolesThatSometimesPlan());
+                agents.rolesThatSometimesPlan(),
+                agents.rolesThatDiagnose());
     }
 
     @Bean
@@ -91,11 +94,15 @@ class WorkflowConfiguration {
             @Value("${asf.workflow}") String workflow,
             @Value("${asf.review-workflow}") String reviewWorkflow,
             @Value("${asf.tests-workflow}") String testsWorkflow,
+            @Value("${asf.diagnosis-workflow}") String diagnosisWorkflow,
+            DeliveryTargets targets,
+            Environment environment,
             AgentRoles roles)
             throws IOException {
         var workflows = Path.of(workflowsDir);
         var names = Map.of(
-                WorkKind.INTENT, workflow, WorkKind.REVIEW, reviewWorkflow, WorkKind.TESTS, testsWorkflow);
+                WorkKind.INTENT, workflow, WorkKind.REVIEW, reviewWorkflow, WorkKind.TESTS, testsWorkflow,
+                WorkKind.DIAGNOSIS, diagnosisWorkflow);
         var catalogue = new WorkflowCatalogue(
                 WorkflowFiles.read(workflows),
                 roles,
@@ -103,8 +110,9 @@ class WorkflowConfiguration {
                 workflows.toAbsolutePath().toString());
         var unavailable = Map.of(
                 WorkKind.REVIEW, "Reviews of pull requests are not available",
-                WorkKind.TESTS, "Tests cannot be requested");
-        for (var kind : new WorkKind[] {WorkKind.REVIEW, WorkKind.TESTS}) {
+                WorkKind.TESTS, "Tests cannot be requested",
+                WorkKind.DIAGNOSIS, "Failed builds cannot be diagnosed");
+        for (var kind : new WorkKind[] {WorkKind.REVIEW, WorkKind.TESTS, WorkKind.DIAGNOSIS}) {
             if (catalogue.current(kind).isEmpty()) {
                 LoggerFactory.getLogger(WorkflowConfiguration.class)
                         .info(
@@ -113,6 +121,14 @@ class WorkflowConfiguration {
                                 workflows.toAbsolutePath(),
                                 names.get(kind));
             }
+        }
+        if (catalogue.current(WorkKind.DIAGNOSIS).isEmpty()) {
+            DeliveryConfiguration.watched(environment, targets).stream().findFirst().ifPresent(repository -> {
+                throw new IllegalStateException(("Repository '%s' has asf.sandbox.repositories.%s.builds.watch, but no "
+                                + "file in %s defines the workflow '%s' that %s names for diagnoses")
+                        .formatted(repository, repository, workflows.toAbsolutePath(), diagnosisWorkflow,
+                                WorkKind.DIAGNOSIS.setting()));
+            });
         }
         return catalogue;
     }

@@ -59,6 +59,27 @@ public class RecordNoticeCommand extends DomainCommand {
                 eventId, NoticeKind.RESULT, workItemId, null, result, pullRequestUrl, null, null);
     }
 
+    /** The diagnosis of a broken base branch is posted at {@code url}; {@code author} may be null. */
+    public static RecordNoticeCommand brokenBranch(
+            UUID eventId, WorkItemId workItemId, String commit, String author, String url) {
+        var command = new RecordNoticeCommand(
+                eventId, NoticeKind.BROKEN_BRANCH, workItemId, null, null, url, null, null);
+        command.commit = commit;
+        command.author = author;
+        return command;
+    }
+
+    private String commit;
+    private String author;
+
+    public String commit() {
+        return commit;
+    }
+
+    public String author() {
+        return author;
+    }
+
     /** {@code actor} cancelled the work; its requester is not told about what they did themselves. */
     public static RecordNoticeCommand cancelled(UUID eventId, WorkItemId workItemId, String actor) {
         return new RecordNoticeCommand(

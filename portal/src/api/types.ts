@@ -667,6 +667,7 @@ export interface PullRequest {
   mergeCommit: string | null;
   checkedAt: string | null;
   feedback: { kinds: string[]; at: string; summary: string; countsAsRound: boolean }[];
+  builds: Build[];
 }
 
 export interface Preview {
@@ -707,6 +708,45 @@ export interface Review {
     consequence: string | null;
     state: string;
   }[];
+}
+
+/** A failed build of a commit of a pull request. */
+export interface Build {
+  commit: string;
+  state: string;
+  repeated: boolean;
+  checks: BuildCheck[];
+  foundAt: string;
+  judgedAt: string | null;
+  workItemId: string | null;
+}
+
+export interface BuildCheck {
+  name: string;
+  url: string | null;
+}
+
+/** The diagnosis of a failed build. `diagnosis` is what an agent claims. */
+export interface Diagnosis {
+  repository: string;
+  commit: string;
+  pullRequest: number | null;
+  url: string | null;
+  branch: string | null;
+  state: string;
+  repeated: boolean;
+  checks: BuildCheck[];
+  diagnosis: {
+    cause: string;
+    suspectedFlaky: boolean;
+    explanation: string;
+    evidence: { check: string; file: string; line: number; text: string }[];
+    suspectCommits: { commit: string; reason: string }[];
+    suggestedFix: string;
+    tried: string;
+  } | null;
+  comment: string | null;
+  reason: string | null;
 }
 
 /** The change as raw bytes in any encoding, with the commit it applies to and the digest that names it. */

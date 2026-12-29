@@ -1,6 +1,8 @@
 package dev.asf.workmanagement.rest;
 
 import dev.asf.platform.kernel.WorkItemId;
+import dev.asf.workmanagement.core.DiagnosisRejection;
+import dev.asf.workmanagement.core.application.requestdiagnosis.RequestDiagnosisCommand;
 import dev.asf.workmanagement.core.IntentRejection;
 import dev.asf.workmanagement.core.IntentRejection.RepositoriesUnavailable;
 import dev.asf.workmanagement.core.IntentRejection.UnknownRepository;
@@ -86,6 +88,31 @@ public class WorkItemController {
                 case ReviewRejection.Refused(var reason) -> ProblemDetail.forStatusAndDetail(
                         HttpStatus.CONFLICT, reason);
                 case ReviewRejection.Unavailable() -> ProblemDetail.forStatusAndDetail(
+                        HttpStatus.SERVICE_UNAVAILABLE,
+                        "The pull request cannot be read at the moment. Try again later.");
+            };
+            return ResponseEntity.of(problem).build();
+        }
+        var id = (WorkItemId) response.getResponse();
+        return ResponseEntity.accepted().location(URI.create("/work-items/" + id)).body(get(id.value()));
+    }
+
+    /** The diagnosis of the failed build of a person's pull request. */
+    @PostMapping("/build-diagnoses")
+    public ResponseEntity<?> diagnose(@RequestBody ReviewRequest request, Principal requester) {
+        if (isBlank(request.repository()) || request.pullRequest() == null || request.pullRequest() < 1) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "repository and pullRequest, a number above 0, are required");
+        }
+        var response = commands.push(RequestDiagnosisCommand.ofPullRequest(
+                "api", requester.getName(), request.repository(), request.pullRequest()));
+        if (!response.isSuccess()) {
+            var problem = switch ((DiagnosisRejection) response.getResponse()) {
+                case DiagnosisRejection.Invalid(var reason) -> ProblemDetail.forStatusAndDetail(
+                        HttpStatus.BAD_REQUEST, reason);
+                case DiagnosisRejection.Refused(var reason) -> ProblemDetail.forStatusAndDetail(
+                        HttpStatus.CONFLICT, reason);
+                case DiagnosisRejection.Unavailable() -> ProblemDetail.forStatusAndDetail(
                         HttpStatus.SERVICE_UNAVAILABLE,
                         "The pull request cannot be read at the moment. Try again later.");
             };

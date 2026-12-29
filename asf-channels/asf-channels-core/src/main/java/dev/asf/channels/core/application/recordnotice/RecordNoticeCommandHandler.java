@@ -33,6 +33,8 @@ public class RecordNoticeCommandHandler extends DomainCommandHandler<RecordNotic
                 case BLOCKED -> Notice.blocked(workItem, now);
                 case BUDGET -> Notice.budget(workItem, command.budget(), now);
                 case RESULT -> Notice.result(workItem, command.result(), command.pullRequestUrl(), now);
+                case BROKEN_BRANCH -> Notice.brokenBranch(
+                        workItem, command.commit(), command.author(), command.pullRequestUrl(), now);
             };
             notices.record(notice, command.eventId());
         }

@@ -104,4 +104,75 @@ class DeliveryTargetsTest {
                 .hasMessageContaining("Repository 'api'")
                 .hasMessageContaining("asf.sandbox.repositories.api.checks must be a list of names of checks");
     }
+
+    @Test
+    void buildsAreNeitherWatchedNorRunAgainWithoutTheKey() {
+        var target = target(Map.of("asf.sandbox.repositories.api.github", "acme/api"));
+
+        assertThat(target.watchBuilds()).isFalse();
+        assertThat(target.rerunBuilds()).isFalse();
+    }
+
+    @Test
+    void readsWhetherBuildsAreWatchedAndRunAgain() throws Exception {
+        var target = fromYaml("""
+                asf:
+                  sandbox:
+                    repositories:
+                      api:
+                        github: acme/api
+                        builds:
+                          watch: true
+                          rerun: true
+                """);
+
+        assertThat(target.watchBuilds()).isTrue();
+        assertThat(target.rerunBuilds()).isTrue();
+    }
+
+    @Test
+    void refusesWhatBuildsDoesNotHaveAndNamesTheRepository() {
+        for (var setting : List.of(
+                Map.of("builds.retry", "true"), Map.of("builds.rerun", "yes"), Map.of("builds", "true"))) {
+            var properties = new LinkedHashMap<String, Object>();
+            properties.put("asf.sandbox.repositories.api.github", "acme/api");
+            setting.forEach((key, value) -> properties.put("asf.sandbox.repositories.api." + key, value));
+
+            assertThatThrownBy(() -> target(properties)).hasMessageContaining("Repository 'api'");
+        }
+        assertThatThrownBy(() -> target(Map.of("asf.sandbox.repositories.api.builds.watch", "true")))
+                .hasMessageContaining("Repository 'api'")
+                .hasMessageContaining("needs github");
+    }
+
+    @Test
+    void oneBranchIsWatchedForOneRepositoryOnly() {
+        assertThatThrownBy(() -> target(Map.of(
+                        "asf.sandbox.repositories.api.github", "acme/api",
+                        "asf.sandbox.repositories.api.builds.watch", "true",
+                        "asf.sandbox.repositories.web.github", "acme/api",
+                        "asf.sandbox.repositories.web.builds.watch", "true")))
+                .hasMessageContaining("'api'")
+                .hasMessageContaining("'web'");
+    }
+
+    @Test
+    void noUserMayBeNamedAsTheFactoryWhileABranchIsWatched(@org.junit.jupiter.api.io.TempDir java.nio.file.Path directory)
+            throws Exception {
+        var identities = Identities.in(directory);
+        identities.addUser("factory", "requester");
+        var users = ApiUsers.read(identities.users());
+        var environment = new StandardEnvironment();
+        environment.getPropertySources().addFirst(new MapPropertySource(
+                "test", Map.of("asf.sandbox.repositories.api.github", "acme/api")));
+        var configuration = new DeliveryConfiguration();
+        java.util.function.Function<Boolean, org.springframework.beans.factory.SmartInitializingSingleton> start =
+                watched -> configuration.factoryIsNoUser(
+                        users, environment,
+                        _ -> java.util.Optional.of(new DeliveryTarget("acme/api", null, List.of(), watched, false)));
+
+        start.apply(false).afterSingletonsInstantiated();
+        assertThatThrownBy(() -> start.apply(true).afterSingletonsInstantiated())
+                .hasMessageContaining("user 'factory'");
+    }
 }

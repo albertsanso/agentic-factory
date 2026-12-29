@@ -4,6 +4,8 @@ import dev.asf.platform.kernel.Patch;
 import dev.asf.agentexecution.api.AgentTask;
 import dev.asf.agentexecution.api.CodeChange;
 import dev.asf.agentexecution.api.RunApi;
+import dev.asf.changedelivery.core.BuildJudge;
+import dev.asf.changedelivery.core.domain.port.SourceHost.Build;
 import dev.asf.changedelivery.core.DeliveryTarget;
 import dev.asf.changedelivery.core.application.checkpullrequest.CheckPullRequestCommand;
 import dev.asf.changedelivery.core.application.checkpullrequest.CheckPullRequestCommandHandler;
@@ -55,6 +57,7 @@ class CheckPullRequestTest {
 
     private final InMemoryChangeSets changeSets = new InMemoryChangeSets(ID);
     private final FakeHost host = new FakeHost();
+    private final InMemoryBuildFailures failures = new InMemoryBuildFailures();
     private final FakeWorkspace workspace = new FakeWorkspace();
     private final List<String> imported = new ArrayList<>();
     private final List<CodeChange> importedChanges = new ArrayList<>();
@@ -70,7 +73,8 @@ class CheckPullRequestTest {
         host.writers.add("alice");
         changeSets.rows.put(ID, existing(ChangeSetStatus.OPEN, Follow.NONE));
         check = new CheckPullRequestCommandHandler(
-                changeSets, _ -> Optional.of(target), new WorkItems(), new Runs(), host, workspace, CLOCK, maxChars);
+                changeSets, _ -> Optional.of(target), new WorkItems(), new Runs(), host, workspace, CLOCK, maxChars,
+                new BuildJudge(host, failures, CLOCK));
     }
 
     private void checkNow() {
@@ -783,5 +787,73 @@ class CheckPullRequestTest {
         public Optional<CodeChange> changes(WorkItemId workItemId) {
             throw new UnsupportedOperationException();
         }
+    }
+
+    // ---------------------------------------------------------------- flaky and broken builds
+
+    private void repeatingRepository() {
+        target = new DeliveryTarget("acme/demo", "main", List.of(), false, true);
+    }
+
+    private void buildOfHead(String head, int attempt, Check... checks) {
+        host.checksOf.put(head, List.of(checks));
+        host.buildsOf.put(head, List.of(new Build(70, 7, attempt, List.of(checks).stream().allMatch(Check::completed))));
+    }
+
+    private static Check jobOf(String conclusion) {
+        return new Check("test", conclusion != null, "failure".equals(conclusion), null, "boom", conclusion, 7, null);
+    }
+
+    @Test
+    void aFlakyFailureReturnsNothingAndCountsNoRound() {
+        repeatingRepository();
+        buildOfHead("head-1", 1, jobOf("failure"));
+        checkNow();
+        buildOfHead("head-1", 2, jobOf("success"));
+        checkNow();
+
+        assertEquals(List.of(70L), host.reruns);
+        assertTrue(imported.isEmpty());
+        assertEquals(ChangeSetStatus.OPEN, changeSets.stored().status());
+        assertTrue(changeSets.stored().follow().feedback().isEmpty());
+    }
+
+    @Test
+    void aFailureThatRepeatsReturnsAndSaysSo() {
+        repeatingRepository();
+        buildOfHead("head-1", 1, jobOf("failure"));
+        checkNow();
+        assertTrue(imported.isEmpty());
+        buildOfHead("head-1", 2, jobOf("failure"));
+        checkNow();
+
+        var returned = changeSets.stored().follow().feedback().getFirst();
+        assertTrue(returned.countsAsRound());
+        assertTrue(returned.text().contains("It failed again when it was repeated."), returned.text());
+    }
+
+    @Test
+    void aReviewDoesNotWaitForARepetition() {
+        repeatingRepository();
+        buildOfHead("head-1", 1, jobOf("failure"));
+        host.reviews = List.of(new Review(5, "alice", "CHANGES_REQUESTED", "rename it", List.of()));
+        checkNow();
+
+        var returned = changeSets.stored().follow().feedback().getFirst();
+        assertEquals(List.of(FeedbackKind.REVIEW), returned.kinds());
+        assertNull(changeSets.stored().follow().lastChecksHead());
+    }
+
+    @Test
+    void afterAPushDuringTheRepetitionTheNewHeadCounts() {
+        repeatingRepository();
+        buildOfHead("head-1", 1, jobOf("failure"));
+        checkNow();
+        host.state = new PullRequestState(true, false, null, "head-2", "main", "clean", null);
+        buildOfHead("head-2", 1, jobOf("success"));
+        checkNow();
+
+        assertTrue(imported.isEmpty());
+        assertEquals(1, host.reruns.size());
     }
 }

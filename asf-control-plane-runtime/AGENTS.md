@@ -78,3 +78,7 @@ Spring Boot process, port 8080: all authoritative state and the orchestrator.
 `PortalTest`: starts with and without the portal and with other users. `PortalExamplesTest`: the examples of `portal/src/api/examples` have the fields of the answers.
 
 - Quality runs here: `QualityConfiguration` wires the checks, `VerificationSweep` runs verifications on threads of its own (`asf.verification.*`), `QualityFile` reads `config/quality.yaml` and `CoverageSettings` the `coverage` of the repositories.
+
+## Builds
+
+`BuildWatchPoller` looks at watched branches; `PullRequestPoller` also prepares repeated diagnoses again and forgets old failures. A user named `factory` stops the start while a branch is watched.

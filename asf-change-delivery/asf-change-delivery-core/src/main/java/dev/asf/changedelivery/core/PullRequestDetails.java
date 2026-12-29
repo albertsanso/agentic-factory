@@ -18,14 +18,16 @@ public record PullRequestDetails(
         String reason,
         String mergeCommit,
         Instant checkedAt,
-        List<Feedback> feedback) {
+        List<Feedback> feedback,
+        List<BuildDetails> builds) {
 
     /** {@code summary} is the start of the text that the agents got. */
     public record Feedback(List<FeedbackKind> kinds, Instant at, String summary, boolean countsAsRound) {}
 
     private static final int SUMMARY_CHARS = 500;
 
-    public static PullRequestDetails from(ChangeSet changeSet) {
+    /** {@code builds} are the failed builds of its commits. */
+    public static PullRequestDetails from(ChangeSet changeSet, List<BuildDetails> builds) {
         var follow = changeSet.follow();
         return new PullRequestDetails(
                 changeSet.workItemId(),
@@ -43,6 +45,7 @@ public record PullRequestDetails(
                                 f.at(),
                                 f.text().length() <= SUMMARY_CHARS ? f.text() : f.text().substring(0, SUMMARY_CHARS),
                                 f.countsAsRound()))
-                        .toList());
+                        .toList(),
+                builds);
     }
 }
