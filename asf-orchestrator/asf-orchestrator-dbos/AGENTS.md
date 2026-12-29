@@ -5,12 +5,16 @@ Durable workflows with DBOS, started by domain events.
 ## Contents
 
 - `WorkflowStarter`: one workflow per event; the event ID is the workflow ID
-- `FailedTransitions`: lists the workflows that ended in an error, whose transition nothing else repeats, and forks one again from its failed step, or from the start if no step failed
+- `AbandonedTransitions`: takes over, one pass at a time, the workflows of its own application version that have been open for longer than any transition takes: it counts the takeover in an attribute of the workflow and resumes it, which puts it in the queue that every replica polls. After the last allowed takeover it cancels the workflow. Those of other versions are only logged
+- `FailedTransitions`: lists the workflows that ended in an error or were given up, whose transition nothing else repeats, and forks one again from its failed step, or from the start if no step failed
 - `DeliveryWorkflow`: performs one transition (after reading the workflow of the work item in a step, for a success also the risk tier and the roles of the policy that `GateApi` assesses, and for defects the rework rounds), or cancels the runs and withdraws the gate and the change set of a cancelled work item, then ends. `gateDecided` moves on after an approval or returns with the comment. `delivered` puts the work item in review when a pull request is open (`inReview`), and completes it for an empty change. `feedbackReceived` revises or blocks it, `pullRequestMerged` finishes it and cancels its runs and gates, `pullRequestClosed` cancels it with the reason. After the last stage, `findDelivery` and then `awaitDelivery` or `complete`; `delivered` and `deliveryFailed` complete or block the work item once change delivery has answered. Delivery itself never runs here
 
 ## Rules
 
 - Asks the interpreter through the query bus, and other contexts through their `api`.
+- Only `AbandonedTransitions` cancels workflows, so `CANCELLED` means given up. The attribute names the workflow that it counts for, as a fork copies the attributes. DBOS sets its own count of recoveries to 0 at each resume.
+- A workflow can be taken over while its first execution still runs, by the same process too. DBOS refuses every later checkpoint of the first one, so its step may have run and is not recorded: another reason why steps must be idempotent.
+- A transition must end far within `asf.transitions.abandoned-after`, with all attempts of its steps.
 - Never wait inside a workflow; the next event starts the next one.
 - Each workflow runs in a short trace of its own that names the work item (`asf-platform-observability`). A span is not a step.
 - Side effects go inside steps, and steps can repeat: every call must be idempotent. The event ID is also the new run ID, except for `StageRequested`, which names it.
@@ -33,4 +37,4 @@ Durable workflows with DBOS, started by domain events.
 
 ## Tests
 
-`./mvnw test -pl asf-orchestrator/asf-orchestrator-dbos -am` (`DeliveryWorkflowTest`, with a mocked `DBOS` that runs each step at once; `WorkflowSerializationTest`; `TransitionTracesTest`). Also covered by `FirstSliceTest` (`asf-control-plane-runtime`) and `DeliveryIT` (`asf-e2e-tests`).
+`./mvnw test -pl asf-orchestrator/asf-orchestrator-dbos -am` (`DeliveryWorkflowTest`, with a mocked `DBOS` that runs each step at once; `AbandonedTransitionsTest` and `FailedTransitionsTest`; `WorkflowSerializationTest`; `TransitionTracesTest`). Also covered by `FirstSliceTest` and `ReplicationTest`, with the real DBOS (`asf-control-plane-runtime`) and `DeliveryIT` (`asf-e2e-tests`).

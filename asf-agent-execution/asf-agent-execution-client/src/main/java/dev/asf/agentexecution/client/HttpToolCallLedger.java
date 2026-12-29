@@ -4,6 +4,7 @@ import dev.asf.agentexecution.api.ToolCallAnswer;
 import dev.asf.agentexecution.api.ToolCallLedger;
 import dev.asf.agentexecution.api.ToolCallReport;
 import dev.asf.agentexecution.api.ToolCallRequest;
+import dev.asf.platform.security.RepeatedCall;
 import org.springframework.web.client.RestClient;
 
 public class HttpToolCallLedger implements ToolCallLedger {
@@ -16,15 +17,21 @@ public class HttpToolCallLedger implements ToolCallLedger {
 
     @Override
     public ToolCallAnswer admit(ToolCallRequest request) {
-        var answer = http.post()
-                .uri("/runs/{id}/attempts/{attempt}/tool-calls", request.runId().value(), request.attempt())
-                .body(request)
-                .retrieve()
-                .body(ToolCallAnswer.class);
+        // With the ID that the model gave the call, the ledger admits it once: a repeat of a call that was admitted says
+        // that its outcome is unknown. Without one it would be admitted again.
+        var answer = request.callId() == null ? ask(request) : RepeatedCall.of(() -> ask(request));
         if (answer == null || answer.decision() == null) {
             throw new IllegalStateException("The ledger gave no decision on a call of " + request.tool());
         }
         return answer;
+    }
+
+    private ToolCallAnswer ask(ToolCallRequest request) {
+        return http.post()
+                .uri("/runs/{id}/attempts/{attempt}/tool-calls", request.runId().value(), request.attempt())
+                .body(request)
+                .retrieve()
+                .body(ToolCallAnswer.class);
     }
 
     @Override

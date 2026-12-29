@@ -3,6 +3,7 @@ package dev.asf.orchestrator.dbos;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -16,6 +17,7 @@ import dev.dbos.transact.workflow.StepInfo;
 import dev.dbos.transact.workflow.WorkflowState;
 import dev.dbos.transact.workflow.WorkflowStatus;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
@@ -66,6 +68,23 @@ class FailedTransitionsTest {
     void startsOverWithTheStepsOfAnotherVersion() {
         workflow(WorkflowState.ERROR, "1", step(0, false), step(1, true));
 
+        assertEquals(0, retriedFrom());
+    }
+
+    @Test
+    void listsAndRetriesWhatWasGivenUp() {
+        workflow(WorkflowState.CANCELLED, "2", step(0, false));
+        var given = dbos.getWorkflowStatus("event").orElseThrow();
+        when(given.attributes())
+                .thenReturn(Map.of(AbandonedTransitions.TAKEOVERS, 5, AbandonedTransitions.TAKEOVERS_OF, "event"));
+        when(dbos.listWorkflows(argThat(input -> input.status().contains(WorkflowState.CANCELLED))))
+                .thenReturn(List.of(given));
+
+        assertEquals(
+                List.of("Given up: it was taken over 5 times and never ended"),
+                transitions.list().stream()
+                        .map(FailedTransitions.FailedTransition::error)
+                        .toList());
         assertEquals(0, retriedFrom());
     }
 

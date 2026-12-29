@@ -4,13 +4,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
 import java.time.Duration;
+import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 class OutboxCleanupTest {
 
     private final OutboxDatabase database = new OutboxDatabase();
-    private final OutboxCleanup cleanup = new OutboxCleanup(database.jdbc, database.tx, Duration.ofDays(30));
+    private final OutboxCleanup cleanup = new OutboxCleanup(
+            database.jdbc, database.tx, Duration.ofDays(30), new EventTypes(Set.of("Pending"), Set.of("Retired")));
 
     @BeforeEach
     void emptyOutbox() {
@@ -36,7 +39,21 @@ class OutboxCleanupTest {
     @Test
     void refusesARetentionThatIsNotAboveZero() {
         assertThatIllegalArgumentException()
-                .isThrownBy(() -> new OutboxCleanup(database.jdbc, database.tx, Duration.ZERO));
+                .isThrownBy(() -> new OutboxCleanup(
+                        database.jdbc, database.tx, Duration.ZERO, new EventTypes(Set.of(), Set.of())));
+    }
+
+    @Test
+    void countsWhatWaitsForAnotherReleaseByType() {
+        insert(3, "Newer", "1 day", "null", "null");
+        insert(1, "AlsoNewer", "1 day", "null", "null");
+        insert(1, "Newer", "1 day", "now()", "null");
+        insert(1, "Newer", "1 day", "null", "now()");
+        insert(1, "Pending", "1 day", "null", "null");
+        insert(1, "Retired", "1 day", "null", "null");
+
+        assertThat(cleanup.waitingUnknown()).isEqualTo(Map.of("Newer", 3L, "AlsoNewer", 1L));
+        cleanup.reportUnknown();
     }
 
     private void insert(int count, String type, String age, String publishedAt, String failedAt) {

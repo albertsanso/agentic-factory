@@ -1379,7 +1379,7 @@ Every tool call of an agent passes the tool gateway, which checks it, has the co
 
 A rule that names an unknown tool or argument, and a key that the file does not have, stop the control plane from starting. The tools and their arguments are those of `ToolCatalogue`; the tool gateway does not start if the tools that it implements differ from it.
 
-A repeated request does not run a tool twice: the worker sends the ID that the model gave the call, and a second request with the same ID in the same attempt gets the first result, or an error that says that the outcome is unknown. A call runs only after the control plane has admitted it. If the control plane cannot be reached, nothing runs and the request fails; a worker whose agent has already started then leaves the run for another attempt.
+A repeated request does not run a tool twice: the worker sends the ID that the model gave the call, and a second request with the same ID in the same attempt gets the first result, or an error that says that the outcome is unknown. A call runs only after the control plane has admitted it. If the connection to the control plane fails or nobody answers there, the tool gateway asks up to three times, as [another control plane](#scaling) may answer. If the first request was admitted and only its answer was lost, the outcome is unknown: the tool does not run, the agent is told so and goes on in the same attempt. If the control plane cannot be reached at all, nothing runs and the request fails; a worker whose agent has already started then leaves the run for another attempt.
 
 **What is recorded.** Each call leaves a record and an event `ToolInvoked`: run, attempt, call ID, tool, time, whether it was allowed and if not why, outcome (`ok`, `error`, `broke` or `unknown`), duration, and the size and SHA-256 of the arguments (as JSON with sorted keys) and of the result. **It holds no content**: no file, command or output. Results are kept apart, only to answer a repeated request, and deleted when the attempt ends. The arguments and results that reached the model are in the [transcript](#transcripts) of the attempt, under its access rules, joined to the record by the ID of the call.
 
@@ -2401,9 +2401,15 @@ curl -s -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/events/failed | gre
 
 Delivered events are removed 30 days after their delivery, or after `ASF_OUTBOX_RETENTION`. Events that are pending or set aside are never removed.
 
+A control plane delivers only events of the types that its release knows. It leaves others alone, without using up an attempt, for a control plane of the release that recorded them, and warns once an hour how many of each type wait: `outbox events of the type … wait: this release does not know it`. You see that after going back to an older release; the events are delivered after the next upgrade. The types that a release has removed or renamed are listed in `AuditEvents.RETIRED`, and pending events of these count as delivered.
+
+This does not make it safe to run two releases side by side. If a new release does something new with an event that the old one knows too, the old one can deliver it first, and the new part never happens. `deploy/upgrade.sh` stops every control plane before it starts a new one.
+
 ### Transitions that failed
 
-A delivered event starts a workflow that moves the work item on. If that workflow ends in an error, nothing repeats it by itself: the event counts as delivered, and the work item stays where it is. An operator can list these transitions, each with its work item and error, the oldest first and at most 500:
+A delivered event starts a workflow that moves the work item on. If the control plane that runs it is lost, another one takes the workflow over after two minutes, or the same one as soon as it starts again. A workflow that was taken over five times and is still open is given up, with an `ERROR` in the log.
+
+If a workflow ends in an error or is given up, nothing repeats it by itself: the event counts as delivered, and the work item stays where it is. An operator can list these transitions, each with its work item and error (`Given up: …` for the second kind), the oldest first and at most 500:
 
 ```bash
 curl -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/transitions/failed
@@ -2508,7 +2514,7 @@ Then open [localhost:8080/portal/](http://localhost:8080/portal/) and sign in wi
    deploy/compose.sh up -d
    ```
 
-The API is on `http://127.0.0.1:8080`; use it as in [Run](#run). `ASF_API_PORT` in `deploy/.env` changes the port. All processes restart after a crash, and the control plane recovers its workflows as it keeps its executor ID (`ASF_EXECUTOR_ID`, `asf-1`).
+The API is on `http://127.0.0.1:8080`; use it as in [Run](#run). `ASF_API_PORT` in `deploy/.env` changes the port. All processes restart after a crash, and the control plane recovers its open workflows.
 
 **Previews** are served on a second port, `http://*.preview.localhost:8085` on this machine (`ASF_PREVIEW_PORT` in `deploy/.env` changes it). To offer them to others:
 
@@ -2520,13 +2526,38 @@ A repository that `config/repositories.yaml` gives as a local path must be visib
 
 ### Scaling
 
-Only the agent workers scale. Their number and `ASF_WORKER_CONCURRENCY` set how many runs go on at once, and the memory of the host limits it: each sandbox may use `ASF_SANDBOX_MEMORY` (4 GB). Change the number without stopping the other processes:
+Agent workers and control planes scale. The number of agent workers and `ASF_WORKER_CONCURRENCY` set how many runs go on at once, and the memory of the host limits it: each sandbox may use `ASF_SANDBOX_MEMORY` (4 GB). Change the number without stopping the other processes:
 
 ```bash
-deploy/compose.sh up -d --scale agent-worker=3
+deploy/compose.sh up -d --no-deps --scale agent-worker=3 agent-worker
 ```
 
-Use one control plane, one LLM gateway, one tool gateway and one execution process. A second LLM gateway would not see the usage that waits in the first, and a run could exceed its budget.
+Name the service as shown: without it, `podman-compose` sets every other service to one container.
+
+Use one LLM gateway, one tool gateway and one execution process. A second LLM gateway would not see the usage that waits in the first, and a run could exceed its budget.
+
+**Several control planes** keep the factory going when one of them crashes or hangs. One is the default, without a proxy. To change their number, first stop the agent workers, which finish their runs, and remove the containers. The factory is down for a minute or so and loses no work; the database stays:
+
+```bash
+deploy/compose.sh stop agent-worker
+```
+
+```bash
+deploy/compose.sh down --remove-orphans
+```
+
+Then set `ASF_CONTROL_PLANES=2` in `deploy/.env` (at most 10; remove the line for one), and start everything. Scale the agent workers again afterwards if you had more than one:
+
+```bash
+deploy/compose.sh up -d
+```
+
+HAProxy (`control-plane-proxy`) then publishes the ports, at the same address as before, and passes each request to a control plane that is ready.
+
+- **What it covers.** The loss of a process, not that of the host or the database. New requests are answered by the others at once. A request that the lost one had received fails: agents go on, and a person tries again. A work item whose transition was interrupted goes on after about two minutes. A control plane that hangs without ending is left out after about six seconds.
+- **Several machines.** Compose does not do this. You need a load balancer that asks each control plane for its [readiness](#health), the same `config/`, users file, keys and settings for all of them, synchronised clocks, as some leases follow the clock of the process, and enough connections in PostgreSQL: each control plane uses up to 10.
+- **What counts per control plane.** `ASF_VERIFICATION_PARALLELISM` and `ASF_MERGE_PARALLELISM`: with two, twice as many sandboxes for checks and merges can run at once. The limit on wrong passwords: each control plane allows its own tries. The metric of work items by status: each reports all of them, so do not add them up.
+- **What does not grow.** One control plane at a time looks at the pull requests on GitHub. When it is lost, another one starts within twice `ASF_GITHUB_POLL_INTERVAL`.
 
 ### Stopping an agent worker
 
@@ -2538,7 +2569,7 @@ Each process mounts only its own private key, the public keys of its callers and
 
 ### Networks
 
-The processes reach each other only as far as they must. The database is on a network with the control plane only; the agent workers, both gateways and the control plane share another; the control plane, execution and the tool gateway share a third. None of these has a way out to the internet. The control plane (GitHub and Slack), the LLM gateway (Claude) and execution (cloning) each have a network of their own that does, and the tool gateway one only if you use [external tools](#external-tools). Only the API of the control plane is published, on `127.0.0.1`. Health ports are not.
+The processes reach each other only as far as they must. The database is on a network with the control plane only; the agent workers, both gateways and the control plane share another; the control plane, execution and the tool gateway share a third. None of these has a way out to the internet. The control plane (GitHub and Slack), the LLM gateway (Claude) and execution (cloning) each have a network of their own that does, and the tool gateway one only if you use [external tools](#external-tools). Only the API of the control plane and the pages of previews are published, on `127.0.0.1`. Health ports are not. With [several control planes](#scaling) their proxy publishes these ports instead; it shares the second network with them, has a network of its own for the ports, and reaches neither the database nor execution. It has no secret, but as the API is not encrypted there, tokens and passwords pass through it; its log holds neither headers nor addresses of pages.
 
 Processes that share a network reach each other in both directions; their [authenticated calls](#keys-and-users) decide there. The processes talk HTTP without TLS and warn about it at start; the networks never leave the host. A collector for traces and metrics (`ASF_OTLP_ENDPOINT`) must join the networks `agents` and `sandboxes`, as workers and the tool gateway have no way out.
 
@@ -2564,11 +2595,13 @@ With the [containers](#deploy-with-containers), upgrade every release in the sam
 deploy/upgrade.sh 1.2.0 --build
 ```
 
-It builds the images while the old release works. It then stops the agent workers, which finish their runs first (at most `ASF_WORKER_SHUTDOWN_LIMIT`), and waits until no workflow is open, up to `ASF_UPGRADE_WAIT` (120 seconds). It stops the control plane and counts again: if a decision of a person opened a workflow just before, it starts the old control plane again, lets it finish, and tries again, three times at most. Then it replaces the control plane, both gateways and execution, and starts the new agent workers. No stage starts while the factory drains, intents are accepted until the control plane stops and wait in the queue after that, and the API is down while the control plane is replaced.
+It builds the images while the old release works. It then stops the agent workers, which finish their runs first (at most `ASF_WORKER_SHUTDOWN_LIMIT`), and waits until no workflow is open, up to `ASF_UPGRADE_WAIT` (240 seconds, enough to take over the workflow of a control plane that was lost). It stops the control plane, or all of them, and counts again: if a decision of a person opened a workflow just before, it starts the old control plane again, lets it finish, and tries again, three times at most. Then it replaces the control plane, both gateways and execution, and starts the new agent workers. No stage starts while the factory drains, intents are accepted until the control plane stops and wait in the queue after that, and the API is down while the control plane is replaced.
 
 If a workflow stays open, the script ends with an error that names it, and the factory runs on with the old release. From the replacement of the control plane on it does not go back by itself, because the database may have been migrated: read the notes of the release, and go back as they say, by `deploy/upgrade.sh` with the old tag when they allow it.
 
 To a release that changes `config/`, change the files first; the control plane reads them at its start. The notes below say what else a release needs, and apply to the processes started by hand as well.
+
+To the release with [several control planes](#scaling), use `deploy/upgrade.sh`, or replace the control plane and both gateways. No workflow has to finish first, as `dbos.application.version` stays the same; the first start adds the table `platform.lease`. `ASF_EXECUTOR_ID` can go from `deploy/.env`, where it no longer does anything. Set `ASF_CONTROL_PLANES` only after the upgrade. The script that you scale the agent workers with needs the [new command](#scaling). Events that a release does not know are kept from this release on; the one before it still marks them as delivered. To go back, first [return to one](#scaling) and then deploy the old release, which ignores the table.
 
 To the release with [external tools](#external-tools), replace the control plane first, which adds three tables, then the LLM gateway and the tool gateway, as `deploy/upgrade.sh` does; agent workers need no change. The LLM gateway must be new before the first tool is approved, as the old one puts real values into every call. To go back, withdraw the approvals and release versions without external tools first, then remove the folders of versions that name one: the older control plane does not know these tools and does not start. The tables stay.
 
@@ -2797,7 +2830,7 @@ Every call is authenticated with [keys and API tokens](#keys-and-users), and the
 | Variable | Process | Default | Purpose |
 | --- | --- | --- | --- |
 | `ASF_DB_URL`, `ASF_DB_USER`, `ASF_DB_PASSWORD` | Control plane | local `asf` database | PostgreSQL connection |
-| `ASF_EXECUTOR_ID` | Control plane | `local` | Unique, stable ID per replica, used by DBOS to recover workflows |
+| `ASF_EXECUTOR_ID` | Control plane | `HOSTNAME`, or `local` | The name under which DBOS keeps the open workflows of this process, which it recovers when it starts again. Rarely needed: the workflows of a control plane that does not come back are [taken over](#transitions-that-failed) by any other |
 | `ASF_RUN_LEASE` | Control plane | `60s` | How long a run waits for a silent worker before another one takes it |
 | `ASF_WORK_ITEM_BUDGET_USD`, `ASF_RUN_BUDGET_USD` | Control plane | `40`, `6` | Default [budgets](#budgets) of a work item and of each of its runs, above zero |
 | `ASF_OUTBOX_RETENTION` | Control plane | `30d` | How long [delivered events](#events-that-could-not-be-delivered) are kept, above zero |

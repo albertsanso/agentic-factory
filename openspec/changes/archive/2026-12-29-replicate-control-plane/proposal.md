@@ -11,7 +11,11 @@ The factory runs one control plane. While it restarts or its machine is down, no
 
 - Run several control plane replicas side by side.
 - Let any replica finish the workflows that a lost one left open.
+- Give up a workflow that no replica can finish, and show it to operators with the failed transitions.
 - Never count an event as delivered by a release that does not know it.
+- Let the gateways ask again when a control plane is lost while it answers, so that a tool call does not cost a run its attempt.
+- Let one replica at a time poll GitHub, and let replicas start at the same moment.
+- Offer several control planes in the Compose deployment, behind a proxy. One stays the default.
 
 ## Capabilities
 
@@ -22,15 +26,12 @@ The factory runs one control plane. While it restarts or its machine is down, no
 ### Modified Capabilities
 
 - `event-delivery`: an event that a process does not know is left for one that does
+- `factory-deployment`: several control planes on the host, and their upgrade
 
 ## Impact
 
-- **Affected:** `OutboxRelay`, `asf-orchestrator-dbos`, `PlatformConfiguration`, `PullRequestPoller` (each replica polls by itself, which multiplies the requests to GitHub), the deployment.
+- **Affected:** `asf-platform-messaging` (`OutboxRelay`, a lease and a start lock in the schema `platform`), `asf-orchestrator-dbos` (takeover, `FailedTransitions`), `asf-control-plane-runtime` (`PlatformConfiguration`, `WorkflowConfiguration`, `PullRequestPoller`, the executor ID), both gateways, `deploy/`, `asf-e2e-tests`.
+- **New dependency:** the image of HAProxy, only in a deployment with several control planes.
+- **Not included:** two releases side by side as a way to upgrade, a replicated database, and more than one LLM gateway or execution process.
 - **Roadmap phase:** 2
 - **Depends on:** `package-deployment`. Most useful on several machines, so related to `run-sandboxes-on-kubernetes`.
-
-## Notes for the design
-
-- The public `DBOS.resumeWorkflow` puts an open workflow back on a queue that every replica of the same `dbos.application.version` takes from. A transition normally takes less than a second, so one that has been open for minutes is abandoned, and a periodic sweep may be enough, without the paid Conductor.
-- Many events have no subscription on purpose, such as `ToolInvoked`, so the relay must tell these from events that it does not know.
-- Workflows of an older `dbos.application.version` can be finished only by a replica of that release.

@@ -57,6 +57,9 @@ class AuditEventsTest {
             assertThat(AuditEvents.decided(type))
                     .as("%s is neither mapped nor excluded", type.getName())
                     .isTrue();
+            assertThat(AuditEvents.types().known())
+                    .as("the relay does not deliver %s", type.getName())
+                    .contains(type.getSimpleName());
         }
     }
 

@@ -23,4 +23,6 @@ Context pack: MCP prompt `context-pack` (argument `task`) → `McpEndpoint` → 
 
 External tools: `ExternalServersConfiguration` reads `config/tool-servers.yaml` and the credentials and looks at each server on a timer → `ExternalToolWatch` → `ExternalServers` (`McpExternalServers`) → the report goes to the control plane (`ExternalToolRegistry`). A call: grant → `ToolGateway` (offered, size, rules, the digest that the server shows, all before `admit`) → `McpExternalServers` → `finish`. `McpEndpoint` registers external tools from the grant of each request.
 
+**A control plane that is lost while it answers** costs no attempt if another one is there: the check of the run token and the admission of a call with an ID are asked again, up to three times. An admission whose answer was lost comes back as `UNKNOWN`: nobody knows what became of the call, so the gateway does not run the tool and tells the agent that the outcome is unknown, and the agent goes on. Without any answer the request fails as before.
+
 The gateway is stateless: the state of tool calls is in the control plane (`asf-agent-execution`), which also publishes `ToolInvoked`. So it has no `-persistence` module; its `-api` holds the names of the tools and the settings of the external servers. What it keeps about external servers is what the last look showed and the approved definitions.

@@ -11,31 +11,45 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.json.JsonMapper;
 
-/** Delivers due outbox events to the subscriptions of this process. */
+/**
+ * Delivers due outbox events to the subscriptions of this process. Events of a type that this release does not know
+ * are left alone, for a process of the release that recorded them.
+ */
 public class OutboxRelay {
 
     private static final Logger log = LoggerFactory.getLogger(OutboxRelay.class);
     private static final int BATCH = 100;
     private static final int MAX_ERROR_LENGTH = 2000;
-    private static final String DUE = "published_at is null and failed_at is null and next_attempt_at <= now()";
+    private static final String DUE =
+            "published_at is null and failed_at is null and next_attempt_at <= now() and type = any(?)";
 
     private final JdbcClient jdbc;
     private final TransactionTemplate tx;
     private final JsonMapper json;
     private final List<Subscription<?>> subscriptions;
     private final RetryPolicy retry;
+    private final String[] deliverable;
 
     public OutboxRelay(
             JdbcClient jdbc,
             TransactionTemplate tx,
             JsonMapper json,
             List<Subscription<?>> subscriptions,
-            RetryPolicy retry) {
+            RetryPolicy retry,
+            EventTypes types) {
+        for (var subscription : subscriptions) {
+            var type = subscription.eventType().getSimpleName();
+            if (!types.known().contains(type)) {
+                throw new IllegalStateException(
+                        "There is a subscription to " + type + ", which is not among the known event types");
+            }
+        }
         this.jdbc = jdbc;
         this.tx = tx;
         this.json = json;
         this.subscriptions = subscriptions;
         this.retry = retry;
+        this.deliverable = types.deliverable();
     }
 
     /**
@@ -45,6 +59,7 @@ public class OutboxRelay {
     public void deliverPending() {
         var ids = jdbc.sql("select id from platform.outbox where " + DUE + " order by next_attempt_at, id limit "
                         + BATCH)
+                .param(deliverable)
                 .query(Long.class)
                 .list();
         for (var id : ids) {
@@ -62,7 +77,7 @@ public class OutboxRelay {
         // Skips events that another process is delivering, or has delivered, delayed or set aside.
         jdbc.sql("select event_id, type, payload::text as payload, attempts from platform.outbox where id = ? and "
                         + DUE + " for update skip locked")
-                .param(id)
+                .params(id, deliverable)
                 .query(Pending.class)
                 .optional()
                 .ifPresent(event -> {

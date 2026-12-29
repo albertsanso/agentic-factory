@@ -50,6 +50,7 @@ class UpgradeIT {
     private static final String PASSWORD = "the password of the operator";
     private static final String OLD = "it-old";
     private static final String NEW = "it-new";
+    private static final String PROXY = "control-plane-proxy";
     private static final String[] SERVICES = {"control-plane", "llm-gateway", "tool-gateway", "execution", "agent-worker"};
     // Building the images of a release is the longest command.
     private static final Duration COMMAND_LIMIT = Duration.ofMinutes(30);
@@ -190,7 +191,8 @@ class UpgradeIT {
                 System.err.println("Sandboxes were not removed: " + e);
             }
             // Removed one by one, dependents first: podman-compose does not manage that in "down".
-            for (var service : List.of("agent-worker", "tool-gateway", "llm-gateway", "execution", "control-plane", "postgres")) {
+            for (var service : List.of(
+                    "agent-worker", "tool-gateway", "llm-gateway", "execution", "control-plane", PROXY, "postgres")) {
                 for (var name : run(ROOT, Map.of(), cli, "ps", "-a", "--filter", "label=com.docker.compose.project=" + project,
                                 "--filter", "label=com.docker.compose.service=" + service, "--format", "{{.Names}}")
                         .lines().filter(line -> !line.isBlank()).toList()) {
@@ -879,6 +881,147 @@ class UpgradeIT {
         awaitDone(item, Duration.ofMinutes(8));
         assertThat(api.get().uri("/work-items/{id}", item).retrieve().body(JsonNode.class).path("workflow").asString())
                 .isEqualTo(version);
+    }
+
+    /** What README says about scaling, on a deployment that runs with one. */
+    @Test
+    @Order(18)
+    void twoControlPlanesAnswerAtOneAddressAndWorkGoesOnWhenOneIsLost() throws Exception {
+        scaleControlPlanes();
+
+        // No secret, no way to the database, and the only container with published ports.
+        assertThat(run(ROOT, Map.of(), cli, "exec", container(PROXY), "env"))
+                .doesNotContain("PASSWORD", "ANTHROPIC", "TOKEN", "KEY");
+        assertThat(run(ROOT, Map.of(), cli, "inspect", container(PROXY), "--format", "{{range .Mounts}}{{.Source}} {{end}}")
+                        .strip())
+                .isEqualTo(install.resolve("deploy/haproxy.cfg").toRealPath().toString());
+        assertThat(reaches(container(PROXY), "control-plane", 8080)).isTrue();
+        assertThat(reaches(container(PROXY), "postgres", 5432)).isFalse();
+        assertThat(reaches(container(PROXY), "execution", 8083)).isFalse();
+        assertThat(publishedPorts(PROXY)).contains("127.0.0.1:" + apiPort + "->8080");
+        assertThat(publishedPorts("control-plane")).doesNotContain("->");
+
+        claude.delayMillis = 3000;
+        var items = IntStream.range(0, 4).mapToObj(number -> submit("Lose a control plane " + number)).toList();
+        await().atMost(Duration.ofSeconds(60)).until(() -> !callsFor("Lose a control plane").isEmpty());
+        var lost = container("control-plane");
+        run(ROOT, Map.of(), cli, "update", "--restart=no", lost);
+        crash(lost);
+
+        // At once, as the proxy sends a refused connection to the other one.
+        for (int i = 0; i < 20; i++) {
+            assertThat(api.get().uri("/work-items/{id}", items.getFirst()).retrieve().body(JsonNode.class)
+                            .path("id").asString())
+                    .isEqualTo(items.getFirst());
+        }
+        items.forEach(item -> awaitDone(item, Duration.ofMinutes(8)));
+        claude.delayMillis = 0;
+        assertThat(run(ROOT, Map.of(), cli, "inspect", lost, "--format", "{{.State.Status}}").strip())
+                .isEqualTo("exited");
+        assertThat(sqlValue("select count(*) from dbos.workflow_status where status in ('PENDING', 'ENQUEUED')"))
+                .isEqualTo("0");
+    }
+
+    @Test
+    @Order(19)
+    void anUpgradeStopsAllControlPlanesBeforeTheFirstNewOneStarts() throws Exception {
+        scaleControlPlanes();
+        var old = lastLine(run(install, Map.of(), "sed", "-n", "s/^ASF_TAG=//p", "deploy/.env"));
+        var next = old.equals(NEW) ? OLD : NEW;
+        var item = submit("Upgrade two control planes");
+        var before = Instant.now();
+        var proxy = proxyStarted();
+
+        run(install, Map.of("COMPOSE_PROJECT_NAME", project,
+                        "ASF_COMPOSE_FILES", install.resolve("deploy/compose.test.yaml").toString()),
+                "sh", "deploy/upgrade.sh", next);
+
+        assertThat(images("control-plane")).hasSize(2).allSatisfy(image -> assertThat(image).endsWith(":" + next));
+        assertThat(ready("control-plane")).isTrue();
+        assertThat(ready(PROXY)).isTrue();
+        assertThat(proxyStarted()).as("the proxy ran on").isEqualTo(proxy);
+        var events = run(ROOT, Map.of(), cli, "events", "--stream=false", "--since", before.toString(),
+                        "--filter", "label=com.docker.compose.project=" + project,
+                        "--format", "{{.TimeNano}} {{.Status}} {{.Image}}")
+                .lines().map(line -> line.split(" "))
+                // Podman takes several filters on labels as alternatives.
+                .filter(event -> event.length == 3 && event[2].contains("/control-plane:")).toList();
+        var stopped = events.stream()
+                .filter(event -> event[1].equals("died") && event[2].endsWith(":" + old))
+                .map(event -> Long.parseLong(event[0])).toList();
+        var startedNew = events.stream()
+                .filter(event -> event[1].equals("start") && event[2].endsWith(":" + next))
+                .map(event -> Long.parseLong(event[0])).toList();
+        assertThat(stopped).hasSize(2);
+        assertThat(startedNew).hasSize(2);
+        assertThat(stopped.stream().max(Long::compare).orElseThrow())
+                .isLessThan(startedNew.stream().min(Long::compare).orElseThrow());
+        awaitDone(item, Duration.ofMinutes(8));
+    }
+
+    /** The commands of README. */
+    @Test
+    @Order(20)
+    void workersScaleBesideTwoControlPlanesAndThereIsAWayBackToOne() throws Exception {
+        scaleControlPlanes();
+        var proxy = proxyStarted();
+        compose("up", "-d", "--no-deps", "--scale", "agent-worker=2", "agent-worker");
+        await().atMost(Duration.ofMinutes(3)).pollInterval(Duration.ofSeconds(2)).until(() -> ready("agent-worker"));
+        assertThat(images("agent-worker")).hasSize(2);
+        assertThat(images("control-plane")).hasSize(2);
+        assertThat(ready("control-plane")).isTrue();
+        assertThat(proxyStarted()).isEqualTo(proxy);
+
+        compose("stop", "agent-worker");
+        // Also the second worker, which no file names.
+        compose("down", "--remove-orphans");
+        assertThat(images("control-plane")).isEmpty();
+        assertThat(images(PROXY)).isEmpty();
+        var file = install.resolve("deploy/.env");
+        Files.write(file, Files.readAllLines(file).stream()
+                .filter(line -> !line.startsWith("ASF_CONTROL_PLANES=")).toList());
+        compose("up", "-d");
+
+        await().atMost(Duration.ofMinutes(5)).pollInterval(Duration.ofSeconds(2)).until(UpgradeIT::allReady);
+        assertThat(images("control-plane")).hasSize(1);
+        assertThat(images(PROXY)).isEmpty();
+        assertThat(publishedPorts("control-plane")).contains("127.0.0.1:" + apiPort + "->8080");
+        awaitDone(submit("One control plane again"), Duration.ofMinutes(8));
+    }
+
+    private static String proxyStarted() throws Exception {
+        return run(ROOT, Map.of(), cli, "inspect", container(PROXY), "--format", "{{.Id}} {{.State.StartedAt}}").strip();
+    }
+
+    /** Two of them, also after one was lost. */
+    private static void scaleControlPlanes() throws Exception {
+        var file = install.resolve("deploy/.env");
+        if (!Files.readString(file).contains("ASF_CONTROL_PLANES=2")) {
+            Files.writeString(file, "ASF_CONTROL_PLANES=2\n", java.nio.file.StandardOpenOption.APPEND);
+        }
+        compose("up", "-d");
+        await().atMost(Duration.ofMinutes(5)).pollInterval(Duration.ofSeconds(2)).until(() -> allReady() && ready(PROXY));
+        assertThat(images("control-plane")).hasSize(2);
+    }
+
+    /** From a container without bash. */
+    private static boolean reaches(String container, String host, int port) throws Exception {
+        return new ProcessBuilder(cli, "exec", container, "nc", "-z", "-w", "3", host, "" + port)
+                        .redirectErrorStream(true)
+                        .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                        .start()
+                        .waitFor()
+                == 0;
+    }
+
+    private static String publishedPorts(String service) throws Exception {
+        return run(ROOT, Map.of(), cli, "ps", "--filter", "label=com.docker.compose.project=" + project,
+                "--filter", "label=com.docker.compose.service=" + service, "--format", "{{.Ports}}");
+    }
+
+    private static String sqlValue(String query) throws Exception {
+        return run(ROOT, Map.of(), cli, "exec", container("postgres"), "psql", "-U", "asf", "-d", "asf", "-tA", "-c", query)
+                .strip();
     }
 
     private static JsonNode server(String name) {

@@ -14,12 +14,13 @@ HTTP implementation of `RunQueue`, `RunAccess`, `ToolCallLedger`, `ContextPackLe
 ## Rules
 
 - Transport only. Mirrors the controllers in `asf-agent-execution-rest-api`; 409 means `false`, and for `UsageLedger` 404 does.
+- What only reads (the grant of a token, the starting change and merge) and the admission of a tool call that has an ID are repeated (`RepeatedCall`) when the control plane was lost while it answered. The ledger admits an ID once: if the first request was admitted and its answer lost, the second gets `UNKNOWN`, and the tool does not run. An admission without an ID and `openWorkspace` are never repeated.
 
 ## Dependencies
 
-- Uses: `asf-agent-execution-api`
+- Uses: `asf-agent-execution-api`, `asf-platform-security`
 - Used by: `asf-agent-worker-runtime`, `asf-control-plane-runtime` (test), `asf-llm-gateway-runtime`, `asf-tool-gateway-runtime`
 
 ## Tests
 
-No tests of its own. Covered by `FirstSliceTest` (`asf-control-plane-runtime`) and `DeliveryIT` (`asf-e2e-tests`).
+No tests of its own. Covered by `LostReplicaTest` (`asf-tool-gateway-runtime`), `FirstSliceTest` (`asf-control-plane-runtime`) and `DeliveryIT` (`asf-e2e-tests`).

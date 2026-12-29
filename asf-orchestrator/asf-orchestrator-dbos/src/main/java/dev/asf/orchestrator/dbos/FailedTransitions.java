@@ -10,7 +10,8 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * Transitions whose workflow ended in an error. The event that started it counts as delivered, so nothing repeats
+ * Transitions whose workflow ended in an error, or was given up by {@link AbandonedTransitions}, which alone cancels
+ * workflows. The event that started it counts as delivered, so nothing repeats
  * the transition and the work item stays as it was until an operator retries it. DBOS keeps these workflows, so
  * those that failed before this class existed are among them.
  */
@@ -40,7 +41,10 @@ public class FailedTransitions {
     /** The oldest first, without those that were retried: a retry that fails is listed itself. */
     public List<FailedTransition> list() {
         var failed = new ListWorkflowsInput()
-                .withStatus(WorkflowState.ERROR, WorkflowState.MAX_RECOVERY_ATTEMPTS_EXCEEDED)
+                .withStatus(
+                        WorkflowState.ERROR,
+                        WorkflowState.MAX_RECOVERY_ATTEMPTS_EXCEEDED,
+                        WorkflowState.CANCELLED)
                 .withWasForkedFrom(false)
                 .withLoadInput(true)
                 .withLoadOutput(true)
@@ -83,7 +87,8 @@ public class FailedTransitions {
 
     private static boolean failed(WorkflowStatus workflow) {
         return workflow.status() == WorkflowState.ERROR
-                || workflow.status() == WorkflowState.MAX_RECOVERY_ATTEMPTS_EXCEEDED;
+                || workflow.status() == WorkflowState.MAX_RECOVERY_ATTEMPTS_EXCEEDED
+                || workflow.status() == WorkflowState.CANCELLED;
     }
 
     private static FailedTransition view(WorkflowStatus workflow) {
@@ -93,6 +98,14 @@ public class FailedTransitions {
                 workflow.workflowName(),
                 input != null && input.length > 1 ? String.valueOf(input[1]) : null,
                 workflow.updatedAt(),
-                workflow.error() == null ? null : workflow.error().message());
+                error(workflow));
+    }
+
+    private static String error(WorkflowStatus workflow) {
+        if (workflow.status() == WorkflowState.CANCELLED) {
+            return "Given up: it was taken over " + AbandonedTransitions.takeovers(workflow)
+                    + " times and never ended";
+        }
+        return workflow.error() == null ? null : workflow.error().message();
     }
 }

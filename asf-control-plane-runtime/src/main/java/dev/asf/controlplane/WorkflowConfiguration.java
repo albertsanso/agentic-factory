@@ -8,6 +8,7 @@ import dev.asf.controlplane.ArtifactTypeConfiguration.ArtifactTypeDeclarations;
 import dev.asf.controlplane.PolicyConfiguration.PolicyDeclarations;
 import dev.asf.governance.core.application.publishpolicies.PublishPoliciesCommand;
 import dev.asf.knowledge.core.application.publishartifacttypes.PublishArtifactTypesCommand;
+import dev.asf.platform.messaging.StartLock;
 import dev.asf.projectworkflow.api.CompiledWorkflow;
 import dev.asf.projectworkflow.api.Workflows;
 import dev.asf.projectworkflow.core.AgentRoles;
@@ -137,6 +138,7 @@ class WorkflowConfiguration {
      * Publishes once all beans exist and before anything that starts with them: the web server, the outbox
      * relay and DBOS. So no work item and no run can name a version that is not stored. Artifact types go first, as agents
      * name them, and agents before workflows, as these name their roles. The policies depend on nothing.
+     * One replica at a time: the next one finds everything published and only compares it.
      */
     @Bean
     SmartInitializingSingleton publishDefinitions(
@@ -145,14 +147,15 @@ class WorkflowConfiguration {
             ArtifactTypeDeclarations types,
             AgentDeclarations agents,
             SuiteCatalogue suites,
-            WorkflowCatalogue catalogue) {
-        return () -> {
+            WorkflowCatalogue catalogue,
+            StartLock lock) {
+        return () -> lock.run(() -> {
             publish(commands, new PublishArtifactTypesCommand(types.definitions()));
             publish(commands, new PublishPoliciesCommand(policies.policies(), policies.source()));
             publish(commands, new PublishAgentVersionsCommand(agents.definitions()));
             publish(commands, new PublishSuiteVersionsCommand(suites.all()));
             publish(commands, new PublishWorkflowsCommand(catalogue.definitions(), catalogue.files()));
-        };
+        });
     }
 
     private static void publish(CommandBus commands, DomainCommand command) {
