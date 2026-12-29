@@ -49,8 +49,6 @@ services:
       <<: *process-environment
       ASF_DB_URL: jdbc:postgresql://postgres:5432/asf
       ASF_EXECUTION_URL: http://execution:8083
-      # Stable, so that a restarted control plane recovers its own workflows.
-      ASF_EXECUTOR_ID: ${ASF_EXECUTOR_ID:-asf-1}
       ASF_SERVICE_KEY_FILE: /run/asf/control-plane.key
       ASF_SERVICE_PUBLIC_KEYS_DIR: /run/asf/public-keys
       ASF_USERS_FILE: /run/asf/users.yaml
@@ -87,11 +85,8 @@ services:
       - ../config/model-prices.yaml:/etc/asf/model-prices.yaml:ro
       - ${ASF_HOST_REPOSITORIES_FILE:-../config/repositories.yaml}:/etc/asf/repositories.yaml:ro
       - ${ASF_HOST_TOOL_SERVERS_FILE:-../config/tool-servers.yaml}:/etc/asf/tool-servers.yaml:ro
-    ports:
-      # The only ports that are published, on this machine only: the API with the portal, and the pages of previews,
-      # which are on another origin. To offer them to others, see README.md.
-      - "${ASF_API_BIND:-127.0.0.1}:${ASF_API_PORT:-8080}:8080"
-      - "${ASF_PREVIEW_BIND:-127.0.0.1}:${ASF_PREVIEW_PORT:-8085}:${ASF_PREVIEW_PORT:-8085}"
+    # Its ports are published by compose.single.yaml, or by the proxy of compose.replicas.yaml: compose.sh adds one of
+    # them, after ASF_CONTROL_PLANES of .env.
     networks: [data, agents, sandboxes, egress-control-plane]
     healthcheck:
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9080 && printf 'GET /actuator/health/readiness HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q ' 200 ' <&3"]
@@ -172,7 +167,8 @@ services:
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9082 && printf 'GET /actuator/health/readiness HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q ' 200 ' <&3"]
       <<: *health
 
-  # Scale with: deploy/compose.sh up -d --scale agent-worker=3
+  # Scale with: deploy/compose.sh up -d --no-deps --scale agent-worker=3 agent-worker
+  # Not without naming it: podman-compose would set every other service to one container.
   agent-worker:
     <<: *process
     image: asf/agent-worker:${ASF_TAG:-dev}

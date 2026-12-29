@@ -6,6 +6,7 @@ import dev.asf.platform.kernel.DomainEvent;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -37,7 +38,8 @@ class FailedEventsTest {
                 }
                 delivered.add(id);
             })),
-            new RetryPolicy(2, Duration.ofMillis(1), Duration.ofMillis(1)));
+            new RetryPolicy(2, Duration.ofMillis(1), Duration.ofMillis(1)),
+            EventTypes.of(List.of(Happened.class), Set.of()));
 
     @BeforeEach
     void emptyOutbox() {

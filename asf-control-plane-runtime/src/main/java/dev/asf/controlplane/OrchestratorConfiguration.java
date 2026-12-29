@@ -23,6 +23,7 @@ import dev.asf.agentexecution.api.RunCompleted;
 import dev.asf.agentexecution.api.RunFailed;
 import dev.asf.governance.api.GateApi;
 import dev.asf.governance.api.GateDecided;
+import dev.asf.orchestrator.dbos.AbandonedTransitions;
 import dev.asf.orchestrator.dbos.DeliveryWorkflow;
 import dev.asf.orchestrator.dbos.WorkflowStarter;
 import dev.asf.orchestrator.dbos.FailedTransitions;
@@ -42,6 +43,8 @@ import dev.asf.workmanagement.api.WorkItemCancelled;
 import dev.dbos.transact.DBOS;
 import org.albertsanso.commons.command.CommandBus;
 import org.albertsanso.commons.query.QueryBus;
+import java.time.Clock;
+import java.time.Duration;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -75,6 +78,16 @@ class OrchestratorConfiguration {
     @Bean
     FailedTransitions failedTransitions(DBOS dbos, @Value("${dbos.application.version}") String version) {
         return new FailedTransitions(dbos, version);
+    }
+
+    @Bean
+    AbandonedTransitions abandonedTransitions(
+            DBOS dbos,
+            @Value("${dbos.application.version}") String version,
+            @Value("${asf.transitions.abandoned-after}") Duration abandonedAfter,
+            @Value("${asf.transitions.max-takeovers}") int maxTakeovers,
+            Clock clock) {
+        return new AbandonedTransitions(dbos, version, abandonedAfter, maxTakeovers, clock);
     }
 
     @Bean

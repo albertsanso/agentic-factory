@@ -30,8 +30,9 @@ dbos:
     # DBOS recovers a workflow only on the version that started it. Change this only when the steps of a
     # workflow change, not on every release.
     version: "9"
-  # Must be unique and stable per replica: a process recovers only the workflows of its own executor ID.
-  executor-id: ${ASF_EXECUTOR_ID:local}
+  # A process that starts recovers at once what its own executor ID left open. In a container that is the host name,
+  # which a restart keeps. Whatever nobody comes back for is taken over by any replica (asf.transitions).
+  executor-id: ${ASF_EXECUTOR_ID:${HOSTNAME:local}}
 
 asf:
   # The public keys of the processes that call this one, as <service>.pub, and the users of the public API.
@@ -72,6 +73,12 @@ asf:
     # Delivered events are removed this long after their delivery. Others are never removed.
     retention: ${ASF_OUTBOX_RETENTION:30d}
     cleanup-interval: 1h
+  # A transition takes less than a second. One that is open for longer than this is taken from its replica, which is
+  # gone or hangs, by any other; after so many times it is given up and listed with the failed transitions.
+  transitions:
+    abandoned-after: 2m
+    max-takeovers: 5
+    sweep-interval: 15s
   # How often active iterations whose time is over are looked for.
   iterations:
     sweep-interval: ${ASF_ITERATION_SWEEP_INTERVAL:1m}

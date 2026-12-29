@@ -1,0 +1,9 @@
+# One control plane, the default: it publishes its ports itself. compose.sh adds this file when ASF_CONTROL_PLANES of .env
+# is 1 or not set.
+services:
+  control-plane:
+    ports:
+      # The only ports that are published, on this machine only: the API with the portal, and the pages of previews,
+      # which are on another origin. To offer them to others, see README.md.
+      - "${ASF_API_BIND:-127.0.0.1}:${ASF_API_PORT:-8080}:8080"
+      - "${ASF_PREVIEW_BIND:-127.0.0.1}:${ASF_PREVIEW_PORT:-8085}:${ASF_PREVIEW_PORT:-8085}"

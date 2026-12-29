@@ -21,6 +21,7 @@ import java.util.Optional;
 import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.regex.Pattern;
+import dev.asf.platform.messaging.Lease;
 import dev.asf.platform.observability.Spans;
 import org.albertsanso.commons.command.CommandBus;
 import org.albertsanso.commons.query.QueryBus;
@@ -142,8 +143,8 @@ class DeliveryConfiguration {
     @Bean
     PullRequestPoller pullRequestPoller(
             CommandBus commands, QueryBus queries, @Value("${asf.github.poll-interval}") Duration interval,
-            @Value("${asf.github.api-url}") String apiUrl, Spans spans) {
-        return new PullRequestPoller(commands, queries, interval, PullRequestPoller.minimum(apiUrl), spans);
+            @Value("${asf.github.api-url}") String apiUrl, Spans spans, Lease lease) {
+        return new PullRequestPoller(commands, queries, lease, interval, PullRequestPoller.minimum(apiUrl), spans);
     }
 
     @Bean

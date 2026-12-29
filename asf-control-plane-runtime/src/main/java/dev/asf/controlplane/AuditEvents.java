@@ -57,6 +57,7 @@ import dev.asf.quality.api.EvaluationRequested;
 import dev.asf.quality.api.FindingAccepted;
 import dev.asf.quality.api.StageVerified;
 import dev.asf.platform.kernel.WorkItemId;
+import dev.asf.platform.messaging.EventTypes;
 import dev.asf.workmanagement.api.DeliveryRequested;
 import dev.asf.workmanagement.api.IntentReceived;
 import dev.asf.workmanagement.api.IterationClosed;
@@ -77,6 +78,7 @@ import dev.asf.workmanagement.api.WorkItemBlocked;
 import dev.asf.workmanagement.api.WorkItemCancelled;
 import dev.asf.workmanagement.api.WorkItemDone;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -99,6 +101,13 @@ final class AuditEvents {
     static final Map<Class<? extends DomainEvent>, String> EXCLUDED = Map.of(
             ToolInvoked.class,
             "Up to two events for each of up to 500 calls per attempt, and tool_call keeps the same facts");
+
+    /**
+     * The simple names of events that an earlier release recorded and this one has removed or renamed. Without its
+     * name here, an event that is still pending at the upgrade waits for ever, and the cleanup warns about it. A name
+     * can go once no release is in use that could have recorded it.
+     */
+    static final Set<String> RETIRED = Set.of();
 
     private static final Map<Class<? extends DomainEvent>, Function<DomainEvent, Mapped>> MAPPINGS = new LinkedHashMap<>();
 
@@ -351,6 +360,13 @@ final class AuditEvents {
     }
 
     @SuppressWarnings("unchecked")
+    /** What this release knows, for the relay: every event needs a decision here, so none can be missing. */
+    static EventTypes types() {
+        var known = new HashSet<Class<? extends DomainEvent>>(MAPPINGS.keySet());
+        known.addAll(EXCLUDED.keySet());
+        return EventTypes.of(known, RETIRED);
+    }
+
     private static <E extends DomainEvent> void map(Class<E> type, Function<E, Mapped> mapping) {
         MAPPINGS.put(type, event -> mapping.apply((E) event));
     }

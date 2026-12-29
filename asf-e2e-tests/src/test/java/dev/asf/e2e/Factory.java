@@ -8,7 +8,6 @@ import static org.awaitility.Awaitility.await;
 import dev.asf.platform.security.BearerTokenInterceptor;
 import dev.asf.platform.security.ServiceName;
 import dev.asf.platform.security.TokenIssuer;
-import java.io.File;
 import java.io.IOException;
 import java.net.BindException;
 import java.net.ServerSocket;
@@ -60,7 +59,7 @@ final class Factory implements AutoCloseable {
         }
     }
 
-    /** One process: all services have one, the worker can have more, numbered from 0. */
+    /** One process: all services have one, the worker and the control plane can have more, numbered from 0. */
     private record Instance(Service service, int number) {}
 
     private static final String APP_ID = "4242";
@@ -86,6 +85,11 @@ final class Factory implements AutoCloseable {
     /** Environment variables that a restart added for one test. */
     private final Map<Service, Map<String, String>> overrides = new EnumMap<>(Service.class);
     private int workers = 1;
+    private int controlPlanes = 1;
+    /** What each control plane after the first listens on: the API and the pages of previews. */
+    private final Map<Integer, List<Integer>> replicaPorts = new HashMap<>();
+    /** In front of the control planes, if there are several; everybody reaches them through it. */
+    private IdleProxy controlPlaneProxy;
     private String collectorUrl;
     /** Where each process answers health; a port for each, so that several workers can run. */
     private final Map<Instance, Integer> managementPorts = new HashMap<>();
@@ -152,6 +156,30 @@ final class Factory implements AutoCloseable {
         return this;
     }
 
+    /** Runs this many control planes behind one address; to be set before {@link #start()}. */
+    Factory controlPlanes(int count) {
+        controlPlanes = count;
+        return this;
+    }
+
+    /** The executor ID of a control plane, which follows from the name of its host as in a container. */
+    static String executor(int number) {
+        return "control-plane-" + number;
+    }
+
+    /** What a control plane logs, also in earlier tests of the same build. */
+    static Path controlPlaneLog(int number) {
+        return logOf(new Instance(Service.CONTROL_PLANE, number));
+    }
+
+    private int count(Service service) {
+        return switch (service) {
+            case WORKER -> workers;
+            case CONTROL_PLANE -> controlPlanes;
+            default -> 1;
+        };
+    }
+
     /** Lets every process send its traces and metrics to this collector; to be set before {@link #start()}. */
     Factory observed(String url) {
         collectorUrl = url;
@@ -184,7 +212,7 @@ final class Factory implements AutoCloseable {
         buildScannerStub();
         configure();
         for (var service : Service.values()) {
-            for (int number = 0; number < (service == Service.WORKER ? workers : 1); number++) {
+            for (int number = 0; number < count(service); number++) {
                 launch(new Instance(service, number));
             }
         }
@@ -286,6 +314,9 @@ final class Factory implements AutoCloseable {
     }
 
     String url(Service service) {
+        if (service == Service.CONTROL_PLANE && controlPlaneProxy != null) {
+            return controlPlaneProxy.url();
+        }
         return "http://localhost:" + ports.get(service);
     }
 
@@ -507,11 +538,13 @@ final class Factory implements AutoCloseable {
         if (github != null) {
             github.close();
         }
-        if (proxy != null) {
-            try {
-                proxy.close();
-            } catch (IOException e) {
-                System.err.println("Could not close the proxy: " + e);
+        for (var open : new IdleProxy[] {proxy, controlPlaneProxy}) {
+            if (open != null) {
+                try {
+                    open.close();
+                } catch (IOException e) {
+                    System.err.println("Could not close the proxy: " + e);
+                }
             }
         }
     }
@@ -787,17 +820,21 @@ final class Factory implements AutoCloseable {
         }
     }
 
+    private static Path logOf(Instance instance) {
+        var name = Path.of(instance.service().module).getFileName().toString();
+        var suffix = instance.number() == 0 ? "" : "-" + (instance.number() + 1);
+        return Path.of("target/%s%s.log".formatted(name, suffix));
+    }
+
     private void launch(Instance instance) throws IOException {
         var service = instance.service();
         var name = Path.of(service.module).getFileName().toString();
         var jar = ROOT.resolve(service.module)
                 .resolve("target/%s-%s.jar".formatted(name, System.getProperty("asf.version")));
-        var suffix = instance.number() == 0 ? "" : "-" + (instance.number() + 1);
-        var log = new File("target/%s%s.log".formatted(name, suffix));
         var builder = new ProcessBuilder(
                         Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-jar", jar.toString())
                 .redirectErrorStream(true)
-                .redirectOutput(ProcessBuilder.Redirect.appendTo(log));
+                .redirectOutput(ProcessBuilder.Redirect.appendTo(logOf(instance).toFile()));
         builder.environment().put("ASF_MANAGEMENT_PORT", "" + managementPorts.get(instance));
         // Set or removed here, so that no variable of the machine counts.
         if (collectorUrl == null) {
@@ -808,14 +845,38 @@ final class Factory implements AutoCloseable {
             builder.environment().put("MANAGEMENT_OTLP_METRICS_EXPORT_STEP", "2s");
         }
         builder.environment().putAll(environments.get(service));
+        if (service == Service.CONTROL_PLANE) {
+            // As in a container: the executor ID follows from it.
+            builder.environment().remove("ASF_EXECUTOR_ID");
+            builder.environment().put("HOSTNAME", executor(instance.number()));
+            if (instance.number() > 0) {
+                var own = replicaPorts.get(instance.number());
+                builder.environment().put("SERVER_PORT", "" + own.get(0));
+                builder.environment().put("ASF_PREVIEW_PORT", "" + own.get(1));
+            }
+        }
         builder.environment().putAll(overrides.getOrDefault(service, Map.of()));
         processes.put(instance, builder.start());
     }
 
     private void awaitReady(Service service) {
+        awaitReady(service, url(service));
+        if (service == Service.CONTROL_PLANE && controlPlaneProxy != null) {
+            // The proxy answers for any of them.
+            processes.forEach((instance, process) -> {
+                if (instance.service() == service && process.isAlive()) {
+                    int port = instance.number() == 0 ? ports.get(service) : replicaPorts.get(instance.number()).get(0);
+                    awaitReady(service, "http://localhost:" + port);
+                }
+            });
+        }
+    }
+
+    private void awaitReady(Service service, String url) {
         await().atMost(Duration.ofSeconds(60))
                 .ignoreExceptionsInstanceOf(ResourceAccessException.class)
                 .until(() -> client(service)
+                        .baseUrl(url)
                         .build()
                         .get()
                         .uri("/")
@@ -861,7 +922,7 @@ final class Factory implements AutoCloseable {
                     sockets.add(socket);
                     ports.put(service, socket.getLocalPort());
                 }
-                for (int number = 0; number < (service == Service.WORKER ? workers : 1); number++) {
+                for (int number = 0; number < count(service); number++) {
                     var socket = freePort();
                     sockets.add(socket);
                     managementPorts.put(new Instance(service, number), socket.getLocalPort());
@@ -870,6 +931,19 @@ final class Factory implements AutoCloseable {
             var preview = freePort();
             sockets.add(preview);
             previewPort = preview.getLocalPort();
+            if (controlPlanes > 1) {
+                var apis = new ArrayList<>(List.of(ports.get(Service.CONTROL_PLANE)));
+                for (int number = 1; number < controlPlanes; number++) {
+                    var api = freePort();
+                    sockets.add(api);
+                    var previews = freePort();
+                    sockets.add(previews);
+                    replicaPorts.put(number, List.of(api.getLocalPort(), previews.getLocalPort()));
+                    apis.add(api.getLocalPort());
+                }
+                // Longer than any call: it stands for what finds a living replica, not for one that cuts calls.
+                controlPlaneProxy = new IdleProxy(apis, Duration.ofMinutes(30));
+            }
             // While the ports are held, or the proxy could get one of them before its process has bound it.
             // Its idle timeout is far shorter than a long answer, so that only heartbeats keep a call open.
             proxy = new IdleProxy(ports.get(Service.LLM_GATEWAY), Duration.ofSeconds(2));

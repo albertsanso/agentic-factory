@@ -63,12 +63,19 @@ As a resume resets the counter of DBOS, the sweep counts by itself, in an attrib
 
 The recovery at startup stays as it is, with the limit of DBOS.
 
+Tried with two DBOS instances on one PostgreSQL (task 1.1): the resumed workflow finishes, the first execution cannot record its step (`DBOSWorkflowExecutionConflictException`, which DBOS turns into waiting for the outcome), the attributes survive the resume, and a cancelled workflow can be forked. Two things follow that were not expected:
+
+- **A fork copies the attributes.** A retry of a workflow that was given up would begin with all its takeovers used up. The attribute therefore names the workflow that it counts for, and a count for another workflow is none.
+- **The slow replica may claim the workflow itself**, as it polls the queue like every other one. The token protects this case in the same way.
+
 ### 3. A lease for work that one replica should do
 
 `Lease` in `asf-platform-messaging`, with the table `platform.lease (name, holder, held_until)`. `hold(name, duration)` is one upsert that succeeds if the lease is free, expired or already held by this process, by the time of the database. The holder is a random ID of the process.
 
 - **`pull-requests`:** `PullRequestPoller` asks before each round and again before each pull request, for twice the polling interval, at least a minute. The holder keeps it, so the ETags that it has cached stay useful. A replica that loses it stops its round.
 - **`abandoned-transitions`:** for one minute.
+
+An orderly stop releases the leases of the process, so that a restart does not leave the pull requests alone for up to twice the interval. After a crash they expire.
 
 A lease only saves work. If two replicas both act for a moment, the lock on each change set and the token of DBOS keep the result right.
 
@@ -105,6 +112,13 @@ HAProxy finds the replicas through the DNS of Podman, checks the readiness of ea
 
 On one host this covers a crash or a hang of a process, not the loss of the host. For several machines, README lists what operators have to provide: a load balancer with a readiness check, the same configuration and keys everywhere, synchronised clocks (some leases use the time of the process) and enough database connections.
 
+Tried with podman-compose 1.5.0, Podman 5.7.0 and HAProxy 3.2 (task 1.2):
+
+- The DNS of Podman gives the addresses of all replicas, and to the proxy only those of the network that they share. `server-template` with a resolver finds a new one within seconds, and one that was killed is left out by the first refused connection, so no request fails. With none left, the answer is 503 after about 3 seconds, and at once from then on.
+- A frozen replica still accepts connections. Requests that reach it before its second failed check (about 6 seconds) hang until the caller gives up.
+- The number is set with `scale:` in `compose.replicas.yaml`. podman-compose ignores `deploy.replicas` without `mode: replicated`. Its `--scale` takes one service, and sets **every other service** to one container. So workers are scaled with `up -d --no-deps --scale agent-worker=3 agent-worker`, which leaves the control planes alone.
+- `depends_on` with a health check waits for all replicas. Podman then does not remove one replica while the containers that depend on it exist; `upgrade.sh` removes these first already, and killing one is not affected.
+
 *Alternative:* several addresses in `ASF_CONTROL_PLANE_URL`. Each of the clients would need its own failover, and people with a browser would still have one address.
 
 *Alternative:* a proxy in every deployment. One more process for all, for the benefit of few.
@@ -117,7 +131,9 @@ On one host this covers a crash or a hang of a process, not the loss of the host
 
 A worker already repeats its report and tolerates a failed renewal, and the LLM gateway repeats usage. The tool gateway does not repeat its questions: if the check of the run token or the admission of a call fails, the worker loses its tools and the run an attempt, even with another replica at hand.
 
-So the tool gateway asks up to three times, with short pauses, when the connection fails or the answer is 502, 503 or 504. The check only reads. The admission is safe with the ID that the model gave the call: if the first request was admitted and only its answer was lost, the ledger does not admit it again but says that the outcome is unknown, which the agent is told. A call without an ID is not repeated. The budget check of the LLM gateway only reads and is repeated in the same way.
+So the tool gateway asks up to three times, with short pauses, when the connection fails or the answer is 502, 503 or 504. The check only reads. The admission is safe with the ID that the model gave the call: if the first request was admitted and only its answer was lost, the ledger does not admit it again but says that the outcome is unknown, which the agent is told. A call without an ID is not repeated. The budget check of the LLM gateway only reads and is repeated in the same way. So are the two other reads of the first tool call of a run, its starting change and the merge that it has to resolve.
+
+A read timeout is not repeated: the caller has waited as long as it can, and three times 10 seconds would hold up a call for longer than its worker expects. The note that the sandbox of a run is open (`openWorkspace`) is not repeated either, as the second answer would say that it was open already, which means that another worker has the run. A replica that is lost in the few milliseconds of that request still costs the run an attempt.
 
 *Alternative:* let HAProxy repeat requests. It cannot tell which ones are safe.
 
@@ -141,8 +157,8 @@ So the tool gateway asks up to three times, with short pauses, when the connecti
 
 1. Upgrade with `upgrade.sh` as usual. The migration adds the table `platform.lease`. `dbos.application.version` stays, as no step changes.
 2. `ASF_EXECUTOR_ID` can go from `deploy/.env`. No workflow is open after an upgrade, so none depends on the old ID.
-3. Set `ASF_CONTROL_PLANES=2` and run `deploy/compose.sh up -d`, if wanted.
+3. If wanted, change the number of control planes as README ("Scaling") says: stop the workers, `deploy/compose.sh down --remove-orphans`, set `ASF_CONTROL_PLANES=2`, `up -d`. Without `--remove-orphans`, workers that were scaled stay and keep Podman from removing the rest.
 
 The protection of unknown events begins with this release: the release before it still marks them as delivered.
 
-To go back, set `ASF_CONTROL_PLANES` to 1 and return to the old images. The old release ignores the table.
+To go back, set `ASF_CONTROL_PLANES` to 1 in the same way and return to the old images. The old release ignores the table.

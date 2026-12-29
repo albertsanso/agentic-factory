@@ -1,11 +1,14 @@
 package dev.asf.platform.messaging;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
+import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 
 import dev.asf.platform.kernel.DomainEvent;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.BeforeEach;
@@ -18,6 +21,13 @@ import tools.jackson.databind.json.JsonMapper;
 class OutboxRelayTest {
 
     record Happened(String what) implements DomainEvent {}
+
+    record Unheard(String what) implements DomainEvent {}
+
+    record Newer(String what) implements DomainEvent {}
+
+    private static final EventTypes TYPES =
+            EventTypes.of(List.of(Happened.class, Unheard.class), Set.of("Removed"));
 
     private final OutboxDatabase database = new OutboxDatabase();
     private final JsonMapper json = JsonMapper.builder().build();
@@ -167,6 +177,66 @@ class OutboxRelayTest {
         assertThat(column("last_error is null", Boolean.class)).containsExactly(true);
     }
 
+    @Test
+    void leavesEventsOfAnotherReleaseAloneAndTheyDoNotHoldUpTheOthers() {
+        for (var i = 0; i < 150; i++) {
+            database.tx.executeWithoutResult(_ -> outbox.append(new Newer("newer")));
+        }
+        record("good");
+
+        relay(database.tx).deliverPending();
+
+        assertThat(delivered).containsExactly("good");
+        assertThat(published()).isOne();
+        assertThat(column("attempts", Integer.class)).containsOnly(0);
+        assertThat(column("failed_at is null", Boolean.class)).containsOnly(true);
+
+        // A process of the release that knows them.
+        var received = new ArrayList<String>();
+        var newer = new OutboxRelay(
+                database.jdbc,
+                database.tx,
+                json,
+                List.of(new Subscription<>(Newer.class, (_, event) -> received.add(event.what()))),
+                retry,
+                EventTypes.of(List.of(Happened.class, Newer.class), Set.of()));
+        newer.deliverPending();
+        newer.deliverPending();
+
+        assertThat(received).hasSize(150);
+        assertThat(published()).isEqualTo(151);
+    }
+
+    @Test
+    void aKnownEventWithoutASubscriptionAndARetiredOneCountAsDelivered() {
+        database.tx.executeWithoutResult(_ -> outbox.append(new Unheard("nobody listens")));
+        database.jdbc
+                .sql("insert into platform.outbox (event_id, type, payload) values (?, 'Removed', '{}')")
+                .param(UUID.randomUUID())
+                .update();
+
+        relay(database.tx).deliverPending();
+
+        assertThat(published()).isEqualTo(2);
+        assertThat(delivered).isEmpty();
+    }
+
+    @Test
+    void refusesASubscriptionToATypeThatIsNotKnownAndARetiredTypeThatIsInUse() {
+        assertThatIllegalStateException()
+                .isThrownBy(() -> new OutboxRelay(
+                        database.jdbc,
+                        database.tx,
+                        json,
+                        List.of(new Subscription<>(Newer.class, (_, _) -> {})),
+                        retry,
+                        TYPES))
+                .withMessageContaining("Newer");
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> EventTypes.of(List.of(Happened.class), Set.of("Happened")))
+                .withMessageContaining("Happened");
+    }
+
     private OutboxRelay relay(TransactionTemplate tx) {
         var subscription = new Subscription<>(Happened.class, (_, event) -> {
             if (fault != null && event.what().startsWith("bad")) {
@@ -174,7 +244,7 @@ class OutboxRelayTest {
             }
             delivered.add(event.what());
         });
-        return new OutboxRelay(database.jdbc, tx, json, List.of(subscription), retry);
+        return new OutboxRelay(database.jdbc, tx, json, List.of(subscription), retry, TYPES);
     }
 
     private void record(String what) {

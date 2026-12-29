@@ -1,13 +1,16 @@
 package dev.asf.controlplane;
 
 import dev.asf.agentexecution.api.RunCosts;
+import dev.asf.platform.messaging.EventTypes;
 import dev.asf.platform.messaging.FailedEvents;
+import dev.asf.platform.messaging.Lease;
 import dev.asf.platform.messaging.Outbox;
 import dev.asf.platform.messaging.OutboxCleanup;
 import dev.asf.platform.messaging.OutboxListener;
 import dev.asf.platform.messaging.OutboxRecorder;
 import dev.asf.platform.messaging.OutboxRelay;
 import dev.asf.platform.messaging.RetryPolicy;
+import dev.asf.platform.messaging.StartLock;
 import dev.asf.platform.messaging.Subscription;
 import dev.asf.platform.observability.FactoryMetrics;
 import dev.asf.workmanagement.core.application.countworkitems.CountWorkItemsQuery;
@@ -20,6 +23,7 @@ import java.util.Map;
 import java.util.concurrent.Executors;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import javax.sql.DataSource;
 import org.albertsanso.commons.command.CommandBus;
 import org.albertsanso.commons.query.DomainQueryResponse;
 import org.albertsanso.commons.query.QueryBus;
@@ -79,17 +83,35 @@ class PlatformConfiguration {
         return new FactoryMetrics(meters, costs, statuses, costLookups, clock);
     }
 
+    /** Released with the context, so that after an orderly stop the next process need not wait for it to expire. */
+    @Bean(destroyMethod = "releaseAll")
+    Lease lease(JdbcClient jdbc) {
+        return new Lease(jdbc);
+    }
+
+    @Bean
+    StartLock startLock(DataSource dataSource) {
+        return new StartLock(dataSource);
+    }
+
+    /** An event of any other type belongs to a newer release and is left for it. */
+    @Bean
+    EventTypes eventTypes() {
+        return AuditEvents.types();
+    }
+
     @Bean
     OutboxRelay outboxRelay(
             JdbcClient jdbc,
             TransactionTemplate tx,
             JsonMapper json,
             List<Subscription<?>> subscriptions,
+            EventTypes types,
             @Value("${asf.outbox.max-attempts}") int maxAttempts,
             @Value("${asf.outbox.retry-delay}") Duration retryDelay,
             @Value("${asf.outbox.max-retry-delay}") Duration maxRetryDelay) {
         return new OutboxRelay(
-                jdbc, tx, json, subscriptions, new RetryPolicy(maxAttempts, retryDelay, maxRetryDelay));
+                jdbc, tx, json, subscriptions, new RetryPolicy(maxAttempts, retryDelay, maxRetryDelay), types);
     }
 
     @Bean
@@ -99,8 +121,11 @@ class PlatformConfiguration {
 
     @Bean
     OutboxCleanup outboxCleanup(
-            JdbcClient jdbc, TransactionTemplate tx, @Value("${asf.outbox.retention}") Duration retention) {
-        return new OutboxCleanup(jdbc, tx, retention);
+            JdbcClient jdbc,
+            TransactionTemplate tx,
+            @Value("${asf.outbox.retention}") Duration retention,
+            EventTypes types) {
+        return new OutboxCleanup(jdbc, tx, retention, types);
     }
 
     /** Each project owns a schema and its own migration history, so versions never collide. */
@@ -149,6 +174,7 @@ class PlatformConfiguration {
         @Scheduled(fixedRateString = "${asf.outbox.cleanup-interval}")
         void remove() {
             cleanup.removeExpired();
+            cleanup.reportUnknown();
         }
     }
 }

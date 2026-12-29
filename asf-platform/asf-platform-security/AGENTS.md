@@ -9,6 +9,7 @@ Identities of the processes: keys, short-lived tokens, and sending one with ever
 - `TokenIssuer`, `TokenVerifier`: JWTs signed with `ES256`, valid for 5 minutes, for one receiver (`iss`, `aud`, `iat`, `exp`); 60 seconds of tolerance for clocks
 - `PasswordHash`: what is stored of the password of a person, as the script writes it, and its slow check
 - `BearerTokenInterceptor`: adds the token for one receiver to a `RestClient`
+- `RepeatedCall`: up to three tries of a call to another process whose connection failed or that answered 502, 503 or 504, as another replica may answer. Not after a read timeout, and only for what the receiver can safely get twice
 - `Exposure`: the warning for a process that listens beyond this machine without TLS
 - `KeyFileException`, `InvalidTokenException`
 
@@ -24,7 +25,7 @@ Identities of the processes: keys, short-lived tokens, and sending one with ever
 ## Dependencies
 
 - Uses: nothing in this project
-- Used by: `asf-platform-web`, the runtimes of the control plane, LLM gateway, tool gateway, execution and agent worker
+- Used by: `asf-platform-web`, `asf-agent-execution-client`, `asf-governance-client`, the runtimes of the control plane, LLM gateway, tool gateway, execution and agent worker
 
 ## Tests
 

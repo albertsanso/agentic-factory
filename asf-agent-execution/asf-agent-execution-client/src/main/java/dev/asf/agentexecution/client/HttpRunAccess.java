@@ -10,6 +10,7 @@ import dev.asf.agentexecution.api.RunAccess;
 import dev.asf.agentexecution.api.RunNotHeldException;
 import dev.asf.agentexecution.api.RunGrant;
 import dev.asf.platform.kernel.RunId;
+import dev.asf.platform.security.RepeatedCall;
 import java.util.Arrays;
 import java.util.Map;
 import java.util.Optional;
@@ -26,11 +27,11 @@ public class HttpRunAccess implements RunAccess {
 
     @Override
     public Optional<RunGrant> find(String token) {
-        return Optional.ofNullable(http.post()
+        return Optional.ofNullable(RepeatedCall.of(() -> http.post()
                         .uri("/run-grants")
                         .body(Map.of("token", token))
                         .retrieve()
-                        .body(RunGrant.class))
+                        .body(RunGrant.class)))
                 .map(grant -> grant.withToken(token));
     }
 
@@ -64,7 +65,7 @@ public class HttpRunAccess implements RunAccess {
     }
 
     private ResponseEntity<byte[]> fetch(String path, String token, RunId runId, int attempt) {
-        return http.post()
+        return RepeatedCall.of(() -> http.post()
                 .uri(path, runId, attempt)
                 .body(Map.of("token", token))
                 .accept(MediaType.APPLICATION_OCTET_STREAM, MediaType.APPLICATION_PROBLEM_JSON)
@@ -72,7 +73,7 @@ public class HttpRunAccess implements RunAccess {
                 .onStatus(HttpStatus.CONFLICT::equals, (_, _) -> {
                     throw new RunNotHeldException("The token does not belong to attempt %d of run %s".formatted(attempt, runId));
                 })
-                .toEntity(byte[].class);
+                .toEntity(byte[].class));
     }
 
     @Override
