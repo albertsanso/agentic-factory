@@ -420,6 +420,133 @@ class RecoveryIT {
         }
     }
 
+    /**
+     * A signed release of two repositories, with the control plane killed after it recorded the tag of one and before
+     * it recorded that of the other, which the platform has already made.
+     */
+    @Test
+    void aKillBetweenTwoTagsLeavesEachRepositoryWithOneTagOnTheSignedCommit() throws Exception {
+        var before = sandboxes(Factory.containerCli());
+        try (var claude = new FakeClaude();
+                var factory = factory(claude, "10s")) {
+            try {
+                factory.start();
+                var github = factory.github();
+                var http = factory.api();
+                releasingTwoRepositories(factory);
+                var starts = Map.of(
+                        "pr", github.branch("acme/pr", "main"), "lib", github.branch("acme/lib", "main"));
+                var heads = Map.of(
+                        "acme/pr", github.commit("acme/pr", "main", "a.txt", "a", "ann-gh"),
+                        "acme/lib", github.commit("acme/lib", "main", "b.txt", "b", "ann-gh"));
+                var release = "/projects/released/releases/1";
+                http.post().uri("/projects/released/releases")
+                        .body(Map.of("version", "1.0", "from", starts))
+                        .retrieve()
+                        .toBodilessEntity();
+                var read = await().atMost(Duration.ofSeconds(60))
+                        .until(
+                                () -> http.get().uri(release).retrieve().body(JsonNode.class),
+                                found -> !found.path("reading").asBoolean());
+                var stated = http.post().uri(release + "/statements")
+                        .body(Map.of(
+                                "revision", read.path("revision").asInt(),
+                                "text", "Written by hand",
+                                "covers", read.path("openPoints").valueStream()
+                                        .map(point -> point.path("key").asString())
+                                        .toList()))
+                        .retrieve()
+                        .body(JsonNode.class);
+                var submitted = http.post().uri(release + "/submit")
+                        .body(Map.of("revision", stated.path("revision").asInt()))
+                        .retrieve()
+                        .body(JsonNode.class);
+
+                github.holdTagReached = new java.util.concurrent.CountDownLatch(1);
+                github.holdTagRelease = new java.util.concurrent.CountDownLatch(1);
+                factory.client(Service.CONTROL_PLANE)
+                        .build()
+                        .post()
+                        .uri(release + "/approve")
+                        .header("Authorization", "Bearer " + factory.approverToken("product-owner"))
+                        .body(Map.of(
+                                "role", "product-owner",
+                                "digest", submitted.path("signOff").path("digest").asString()))
+                        .retrieve()
+                        .toBodilessEntity();
+                assertThat(github.holdTagReached.await(90, TimeUnit.SECONDS)).isTrue();
+                // Both tags exist on the platform, and the factory knows of one.
+                assertThat(http.get().uri(release).retrieve().body(JsonNode.class).path("repositories").valueStream()
+                                .filter(repository -> !repository.path("tag").isNull()))
+                        .hasSize(1);
+
+                factory.kill(Service.CONTROL_PLANE);
+                var held = github.holdTagRelease;
+                github.holdTagRelease = null;
+                held.countDown();
+                factory.start(Service.CONTROL_PLANE);
+
+                var released = await().atMost(Duration.ofSeconds(120))
+                        .until(
+                                () -> http.get().uri(release).retrieve().body(JsonNode.class),
+                                found -> found.path("status").asString().equals("RELEASED"));
+                assertThat(released.path("repositories").valueStream().map(one -> one.path("tag").asString()))
+                        .containsExactly("v1.0", "v1.0");
+                for (var repository : heads.entrySet()) {
+                    assertThat(github.tags(repository.getKey())).containsExactly("v1.0");
+                    assertThat(github.taggedCommit(repository.getKey(), "v1.0")).isEqualTo(repository.getValue());
+                }
+            } finally {
+                removeNewSandboxes(factory, before);
+            }
+        }
+    }
+
+    /**
+     * Adds a second repository on GitHub, {@code lib}, and a project {@code released} of both, whose workflow asks the
+     * product owner to sign off releases. The processes that read them start again.
+     */
+    private void releasingTwoRepositories(Factory factory) throws Exception {
+        var library = Files.createDirectory(repositories.resolve("lib"));
+        DemoRepository.createIn(library);
+        factory.github().create("acme/lib", library);
+        var configured = Files.writeString(
+                repositories.resolve("with-lib.yaml"),
+                Files.readString(repositories.resolve("repositories.yaml")) + """
+
+                        asf.sandbox.repositories.lib.url: %s/acme/lib.git
+                        asf.sandbox.repositories.lib.github: acme/lib
+                        asf.sandbox.repositories.lib.base: main
+                        """.formatted(factory.github().url()));
+        var workflows = Files.createDirectory(repositories.resolve("releasing-workflows"));
+        var shipped = Factory.shippedWorkflows();
+        try (var files = Files.list(shipped)) {
+            for (var file : files.toList()) {
+                Files.copy(file, workflows.resolve(file.getFileName()));
+            }
+        }
+        Files.writeString(
+                workflows.resolve("releasing-1.0.0.yaml"),
+                Files.readString(shipped.resolve("simple-2.0.0.yaml"))
+                                .replace("workflow: simple", "workflow: releasing")
+                                .replace("version: 2.0.0", "version: 1.0.0")
+                        + """
+                        release:
+                          approvers: [product-owner]
+                        """);
+        // The execution runtime says which repositories there are.
+        factory.restart(Service.EXECUTION, Map.of("ASF_REPOSITORIES_FILE", configured.toString()));
+        factory.restart(Service.CONTROL_PLANE, Map.of(
+                "ASF_REPOSITORIES_FILE", configured.toString(), "ASF_WORKFLOWS_DIR", workflows.toString()));
+        var project = Planned.project("released", "releasing@1.0.0", List.of("pr", "lib"));
+        project.put("members", List.of("e2e-code-owner", "e2e-security", "e2e-product-owner"));
+        project.put("approvers", Map.of(
+                "code-owner", List.of("e2e-code-owner"),
+                "security", List.of("e2e-security"),
+                "product-owner", List.of("e2e-product-owner")));
+        factory.api().post().uri("/projects").body(project).retrieve().toBodilessEntity();
+    }
+
     @Test
     void aKillAroundTheRepetitionAndThePostingOfADiagnosisGivesOneRerunAndOneComment() throws Exception {
         var before = sandboxes(Factory.containerCli());

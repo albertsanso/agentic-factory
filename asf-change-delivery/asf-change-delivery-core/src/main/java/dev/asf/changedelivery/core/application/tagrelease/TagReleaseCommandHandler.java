@@ -35,7 +35,7 @@ public class TagReleaseCommandHandler extends DomainCommandHandler<TagReleaseCom
             if (range == null) {
                 continue;
             }
-            if (tag(release, range) && !releases.update(release)) {
+            if (tag(release, range) && !releases.commit(release)) {
                 throw new IllegalStateException("The release changed while it was tagged");
             }
         }

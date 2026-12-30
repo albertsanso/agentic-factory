@@ -109,6 +109,12 @@ public class ReleaseRepositoryJdbc implements ReleaseRepository {
         return store(release, alongside);
     }
 
+    @Override
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public boolean commit(Release release) {
+        return store(release, () -> {});
+    }
+
     private boolean store(Release release, Runnable alongside) {
         var updated = jdbc.sql("""
                         update change_delivery.release
