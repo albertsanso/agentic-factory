@@ -69,8 +69,9 @@ public class IterationRepositoryJdbc implements IterationRepository {
                         insert into work_management.iteration
                             (project, number, goal, weeks, review_hours, agent_budget_usd, review_minutes,
                              cost_per_work_item_usd, status, revision, submitted_digest, submitted_roles, submitted_by,
-                             submitted_at, workflow_name, workflow_version, started_at, ends_at, ended_at, closed_at)
-                        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                             submitted_at, workflow_name, workflow_version, started_at, ends_at, ended_at, closed_at,
+                             submitted_signature)
+                        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         on conflict (project, number) do update
                         set goal = excluded.goal, weeks = excluded.weeks, review_hours = excluded.review_hours,
                             agent_budget_usd = excluded.agent_budget_usd, review_minutes = excluded.review_minutes,
@@ -79,7 +80,8 @@ public class IterationRepositoryJdbc implements IterationRepository {
                             submitted_roles = excluded.submitted_roles, submitted_by = excluded.submitted_by,
                             submitted_at = excluded.submitted_at, workflow_name = excluded.workflow_name,
                             workflow_version = excluded.workflow_version, started_at = excluded.started_at,
-                            ends_at = excluded.ends_at, ended_at = excluded.ended_at, closed_at = excluded.closed_at""")
+                            ends_at = excluded.ends_at, ended_at = excluded.ended_at, closed_at = excluded.closed_at,
+                            submitted_signature = excluded.submitted_signature""")
                 .params(
                         state.project(),
                         state.number(),
@@ -100,7 +102,8 @@ public class IterationRepositoryJdbc implements IterationRepository {
                         at(state.startedAt()),
                         at(state.endsAt()),
                         at(state.endedAt()),
-                        at(state.closedAt()))
+                        at(state.closedAt()),
+                        submission != null && submission.needsSignature())
                 .update();
         for (var table : List.of(
                 "iteration_commitment", "iteration_removal", "iteration_decision", "iteration_carried_work")) {
@@ -138,8 +141,9 @@ public class IterationRepositoryJdbc implements IterationRepository {
         for (var decision : state.submission() == null ? List.<ScopeDecision>of() : state.submission().decisions()) {
             jdbc.sql("""
                             insert into work_management.iteration_decision
-                                (project, number, position, role, person, approved, comment, decided_at)
-                            values (?, ?, ?, ?, ?, ?, ?, ?)""")
+                                (project, number, position, role, person, approved, comment, decided_at,
+                                 meaning)
+                            values (?, ?, ?, ?, ?, ?, ?, ?, ?)""")
                     .params(
                             state.project(),
                             state.number(),
@@ -148,7 +152,8 @@ public class IterationRepositoryJdbc implements IterationRepository {
                             decision.person(),
                             decision.approved(),
                             decision.comment(),
-                            at(decision.decidedAt()))
+                            at(decision.decidedAt()),
+                            decision.meaning())
                     .update();
         }
         state.carriedWork().forEach(work -> jdbc.sql("""
@@ -166,8 +171,8 @@ public class IterationRepositoryJdbc implements IterationRepository {
         var isNew = jdbc.sql("""
                         insert into work_management.scope_change
                             (project, iteration, id, requirement, from_version, to_version, status, submitted_digest,
-                             submitted_roles, submitted_by, submitted_at)
-                        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                             submitted_roles, submitted_by, submitted_at, submitted_signature)
+                        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         on conflict (project, iteration, id) do update set status = excluded.status
                         returning (xmax = 0)""")
                 .params(
@@ -181,7 +186,8 @@ public class IterationRepositoryJdbc implements IterationRepository {
                         submission.digest(),
                         submission.requiredRoles().toArray(String[]::new),
                         submission.submittedBy(),
-                        at(submission.submittedAt()))
+                        at(submission.submittedAt()),
+                        submission.needsSignature())
                 .query(Boolean.class)
                 .single();
         if (isNew) {
@@ -195,8 +201,9 @@ public class IterationRepositoryJdbc implements IterationRepository {
         for (var decision : submission.decisions()) {
             jdbc.sql("""
                             insert into work_management.scope_change_decision
-                                (project, iteration, change, position, role, person, approved, comment, decided_at)
-                            values (?, ?, ?, ?, ?, ?, ?, ?, ?) on conflict do nothing""")
+                                (project, iteration, change, position, role, person, approved, comment, decided_at,
+                                 meaning)
+                            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) on conflict do nothing""")
                     .params(
                             change.project(),
                             change.iteration(),
@@ -206,7 +213,8 @@ public class IterationRepositoryJdbc implements IterationRepository {
                             decision.person(),
                             decision.approved(),
                             decision.comment(),
-                            at(decision.decidedAt()))
+                            at(decision.decidedAt()),
+                            decision.meaning())
                     .update();
         }
         change.getEvents().stream().map(WorkItemRepositoryJpa::published).forEach(outbox::append);
@@ -256,7 +264,8 @@ public class IterationRepositoryJdbc implements IterationRepository {
                         instant(row, "submitted_at"),
                         partsOfChange(
                                 "scope_change_decision", "position", project, iteration, id,
-                                (part, _) -> decision(part))),
+                                (part, _) -> decision(part)),
+                        row.getBoolean("submitted_signature")),
                 ScopeChange.Status.valueOf(row.getString("status")));
     }
 
@@ -276,7 +285,8 @@ public class IterationRepositoryJdbc implements IterationRepository {
                 part.getString("person"),
                 part.getBoolean("approved"),
                 part.getString("comment"),
-                instant(part, "decided_at"));
+                instant(part, "decided_at"),
+                part.getString("meaning"));
     }
 
     @Override
@@ -447,7 +457,8 @@ public class IterationRepositoryJdbc implements IterationRepository {
                                 List.of((String[]) row.getArray("submitted_roles").getArray()),
                                 row.getString("submitted_by"),
                                 instant(row, "submitted_at"),
-                                parts("iteration_decision", "position", project, number, (part, _) -> decision(part))),
+                                parts("iteration_decision", "position", project, number, (part, _) -> decision(part)),
+                                row.getBoolean("submitted_signature")),
                 workflow == null ? null : new WorkflowRef(workflow, row.getString("workflow_version")),
                 instant(row, "started_at"),
                 instant(row, "ends_at"),

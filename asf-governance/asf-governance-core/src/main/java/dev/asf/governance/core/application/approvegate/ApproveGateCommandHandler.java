@@ -43,7 +43,8 @@ public class ApproveGateCommandHandler extends DomainCommandHandler<ApproveGateC
             return gates.update(
                             command.gateId(),
                             changed -> changed.approve(
-                                    command.approver(), roles, command.role(), command.change(), clock.instant(), login, authors))
+                                    command.approver(), roles, command.role(), command.change(), clock.instant(), login, authors,
+                                    command.signed()))
                     ? DomainCommandResponse.successResponse(command.gateId())
                     : DomainCommandResponse.failResponse(GateRejection.NOT_FOUND);
         } catch (GateRejectedException e) {

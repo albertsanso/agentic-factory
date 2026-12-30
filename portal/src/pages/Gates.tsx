@@ -22,6 +22,7 @@ export function Decisions({ gate }: { gate: Gate }) {
           <div className={ui.muted}>
             <Moment at={decision.decidedAt} />
           </div>
+          {decision.meaning !== null && <p className={ui.muted}>Signed: “{decision.meaning}”</p>}
           {decision.comment !== null && <Words text={decision.comment} />}
         </li>
       ))}

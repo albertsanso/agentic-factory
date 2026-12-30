@@ -13,6 +13,9 @@ import dev.asf.workmanagement.core.application.closeiteration.CloseIterationComm
 import dev.asf.workmanagement.core.IterationsView;
 import dev.asf.workmanagement.core.PlanningRefusedException;
 import dev.asf.workmanagement.core.Scope;
+import dev.asf.platform.kernel.Signatures;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 import dev.asf.workmanagement.core.ScopeApproval;
 import dev.asf.workmanagement.core.application.changeiteration.ChangeIterationCommand;
 import dev.asf.workmanagement.core.application.decidescope.DecideScopeCommand;
@@ -58,9 +61,12 @@ public class IterationController {
     private final CommandBus commands;
     private final QueryBus queries;
 
-    public IterationController(CommandBus commands, QueryBus queries) {
+    private final Signatures signatures;
+
+    public IterationController(CommandBus commands, QueryBus queries, Signatures signatures) {
         this.commands = commands;
         this.queries = queries;
+        this.signatures = signatures;
     }
 
     @GetMapping("/projects/{key}/iterations")
@@ -150,6 +156,7 @@ public class IterationController {
     private ResponseEntity<?> decide(String key, int number, DecisionBody request, boolean approved, Principal caller) {
         return PlanningAnswers.checked(() -> {
             request.check();
+            var signed = signed(request, caller, Signatures.scope(key, number));
             return changed(
                     key,
                     number,
@@ -161,8 +168,22 @@ public class IterationController {
                             request.role(),
                             approved,
                             request.comment(),
-                            caller.getName()));
+                            caller.getName(),
+                            signed));
         });
+    }
+
+    /** Takes the confirmation that the decision names, if it names one, which counts once. */
+    private boolean signed(DecisionBody request, Principal caller, String subject) {
+        if (request.signature() == null) {
+            return false;
+        }
+        if (!signatures.redeem(request.signature(), caller.getName(), subject, request.digest())) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "The signature does not count: it was used, is too old or was made for another decision");
+        }
+        return true;
     }
 
     @PostMapping("/projects/{key}/iterations/{number}/start")
@@ -249,6 +270,7 @@ public class IterationController {
             String key, int number, int id, DecisionBody request, boolean approved, Principal caller) {
         return PlanningAnswers.checked(() -> {
             request.check();
+            var signed = signed(request, caller, Signatures.scopeChange(key, number, id));
             return changed(
                     key,
                     number,
@@ -261,7 +283,8 @@ public class IterationController {
                             request.role(),
                             approved,
                             request.comment(),
-                            caller.getName()));
+                            caller.getName(),
+                            signed));
         });
     }
 
@@ -295,7 +318,18 @@ public class IterationController {
     public record RevisionRequest(Integer revision) {}
 
     /** {@code comment} is needed only to refuse. */
-    public record DecisionBody(String role, String digest, String comment) {
+    public record DecisionBody(String role, String digest, String comment, String signature) {
+
+        /** A decision without a signature. */
+        public DecisionBody(String role, String digest, String comment) {
+            this(role, digest, comment, null);
+        }
+
+        /** The confirmation counts as much as the password until it was used. */
+        @Override
+        public String toString() {
+            return "DecisionBody[role=" + role + ", digest=" + digest + "]";
+        }
 
         void check() {
             if (role == null || role.isBlank()) {
@@ -415,7 +449,8 @@ public class IterationController {
             ImpactResponse impact,
             String problem,
             List<String> decidable,
-            String reason) {
+            String reason,
+            boolean needsSignature) {
 
         static ScopeChangeResponse of(IterationDetails.Change change) {
             return new ScopeChangeResponse(
@@ -432,7 +467,8 @@ public class IterationController {
                     ImpactResponse.of(change.impact()),
                     change.problem(),
                     change.decidable(),
-                    change.reason());
+                    change.reason(),
+                    change.submission().needsSignature());
         }
     }
 
@@ -836,7 +872,8 @@ public class IterationController {
             boolean outdated,
             List<ScopeDecisionResponse> decisions,
             List<String> decidable,
-            String reason) {
+            String reason,
+            boolean needsSignature) {
 
         static ApprovalResponse of(IterationDetails.Approval approval) {
             return new ApprovalResponse(
@@ -848,16 +885,18 @@ public class IterationController {
                     approval.outdated(),
                     approval.decisions().stream().map(ScopeDecisionResponse::of).toList(),
                     approval.decidable(),
-                    approval.reason());
+                    approval.reason(),
+                    approval.needsSignature());
         }
     }
 
     public record ScopeDecisionResponse(
-            String role, String person, boolean approved, String comment, Instant decidedAt) {
+            String role, String person, boolean approved, String comment, Instant decidedAt, String meaning) {
 
         static ScopeDecisionResponse of(ScopeDecision decision) {
             return new ScopeDecisionResponse(
-                    decision.role(), decision.person(), decision.approved(), decision.comment(), decision.decidedAt());
+                    decision.role(), decision.person(), decision.approved(), decision.comment(), decision.decidedAt(),
+                    decision.meaning());
         }
     }
 

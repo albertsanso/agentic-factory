@@ -1,5 +1,6 @@
 package dev.asf.changedelivery.github;
 
+import dev.asf.changedelivery.core.DeliveryRefused;
 import dev.asf.changedelivery.core.FeedbackText;
 import dev.asf.changedelivery.core.LinesRefused;
 import dev.asf.changedelivery.core.domain.port.Credential;
@@ -11,6 +12,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.Map;
+import java.util.Locale;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -191,6 +194,79 @@ public class GitHubSourceHost implements SourceHost {
         var commits = new ArrayList<CommitSummary>();
         response.body().path("commits").forEach(node -> commits.add(summary(node)));
         return List.copyOf(commits.subList(Math.max(0, commits.size() - max), commits.size()));
+    }
+
+    @Override
+    public String commit(Credential credential, String repository, String ref) {
+        var token = token(credential);
+        return get("/repos/" + repository + "/commits/" + ref, token, "read the commit " + ref + " of " + repository)
+                .body()
+                .path("sha")
+                .asString();
+    }
+
+    /** Page by page until the platform has given as many as it counts: a comparison is never cut. */
+    @Override
+    public Comparison compare(Credential credential, String repository, String base, String head) {
+        var token = token(credential);
+        var what = "compare " + base + " with " + head + " in " + repository;
+        var path = "/repos/" + repository + "/compare/" + base + "..." + head + "?per_page=100&page=";
+        var commits = new LinkedHashMap<String, ComparedCommit>();
+        Comparison.Relation relation = null;
+        var total = 0;
+        for (var page = 1; relation == null || commits.size() < total; page++) {
+            var body = get(path + page, token, what).body();
+            if (relation == null) {
+                relation = Comparison.Relation.valueOf(body.path("status").asString("").toUpperCase(Locale.ROOT));
+                total = body.path("total_commits").asInt(0);
+            }
+            var before = commits.size();
+            for (var node : body.path("commits")) {
+                var summary = summary(node);
+                commits.put(summary.sha(), new ComparedCommit(
+                        summary.sha(),
+                        node.path("parents").valueStream()
+                                .map(parent -> parent.path("sha").asString())
+                                .toList(),
+                        summary.subject(),
+                        summary.author()));
+            }
+            if (commits.size() == before && commits.size() < total) {
+                throw new TransientDeliveryException("GitHub gave %d of %d commits when asked to %s"
+                        .formatted(commits.size(), total, what));
+            }
+        }
+        refuseLongRange(commits, head, what);
+        return new Comparison(relation, List.copyOf(commits.values()));
+    }
+
+    private static void refuseLongRange(Map<String, ComparedCommit> commits, String head, String what) {
+        var length = 0;
+        for (var commit = commits.get(head); commit != null; ) {
+            if (++length > MAX_FIRST_PARENTS) {
+                throw new DeliveryRefused("More than %d commits follow each other when asked to %s: that is too much for one release"
+                        .formatted(MAX_FIRST_PARENTS, what));
+            }
+            commit = commit.parents().isEmpty() ? null : commits.get(commit.parents().getFirst());
+        }
+    }
+
+    @Override
+    public List<LinkedPullRequest> pullRequestsOf(Credential credential, String repository, String commit) {
+        var token = token(credential);
+        return pages("/repos/" + repository + "/commits/" + commit + "/pulls", token,
+                        "read the pull requests of commit " + commit + " of " + repository).stream()
+                .map(node -> {
+                    var merged = node.path("merged_at").isString();
+                    return new LinkedPullRequest(
+                            node.path("number").asInt(),
+                            node.path("html_url").asString(null),
+                            node.path("title").asString(""),
+                            merged,
+                            node.path("base").path("ref").asString(null),
+                            merged ? node.path("merge_commit_sha").asString(null) : null);
+                })
+                .toList();
     }
 
     private static CommitSummary summary(JsonNode node) {

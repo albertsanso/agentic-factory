@@ -5,6 +5,7 @@ import { Problem } from '../components/Problem';
 import ui from '../components/ui.module.css';
 import { Untrusted } from '../components/Untrusted';
 import { Moment } from '../components/values';
+import { PasswordToSign, useSignature } from './signing';
 
 /**
  * The decision about a scope, or about a change of one. A decision is only sent for the digest that was shown when the
@@ -18,6 +19,7 @@ export function DecideScope({
   decidable,
   missing,
   problem = null,
+  needsSignature,
 }: {
   project: string;
   iteration: number;
@@ -28,6 +30,7 @@ export function DecideScope({
   missing: string[];
   /** Why it can only be refused, or null. */
   problem?: string | null;
+  needsSignature: boolean;
 }) {
   const id = useId();
   const [seen, setSeen] = useState<string | null>(decidable.length > 0 ? digest : null);
@@ -35,10 +38,22 @@ export function DecideScope({
   const [comment, setComment] = useState('');
   const [silent, setSilent] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
-  const decision = useSend<{ decision: string; role: string; digest: string; comment?: string }, Iteration>(
+  const [password, setPassword] = useState('');
+  const [unsigned, setUnsigned] = useState(false);
+  const passwordField = useRef<HTMLInputElement>(null);
+  const signature = useSignature();
+  const decision = useSend<
+    { decision: string; role: string; digest: string; comment?: string; signature?: string },
+    Iteration
+  >(
     (input) =>
       `${iterationsOf(project)}/${String(iteration)}${change === null ? '' : `/changes/${String(change)}`}/${input.decision}`,
-    ({ role: as, digest: shown, comment: said }) => ({ role: as, digest: shown, comment: said }),
+    ({ role: as, digest: shown, comment: said, signature: signed }) => ({
+      role: as,
+      digest: shown,
+      comment: said,
+      signature: signed,
+    }),
   );
   const chosen = role !== null && decidable.includes(role) ? role : decidable[0];
   const what = change === null ? 'scope' : 'change';
@@ -114,6 +129,19 @@ export function DecideScope({
           Needed to refuse. An approval is sent without it.
         </span>
       </div>
+      {needsSignature && problem === null && (
+        <PasswordToSign
+          id={`${id}-password`}
+          signs={`I approve this ${change === null ? 'scope' : 'change of the scope'} as ${chosen}`}
+          value={password}
+          missing={unsigned}
+          field={passwordField}
+          onChange={(next) => {
+            setPassword(next);
+            setUnsigned(false);
+          }}
+        />
+      )}
       <p id={`${id}-effect`} className={ui.muted}>
         {others.length > 0
           ? `${others.join(' and ')} must approve too, each role another person.`
@@ -121,6 +149,7 @@ export function DecideScope({
             ? 'This is the last approval that is missing: after it a person can start the iteration.'
             : 'This is the last approval that is missing: with it the change is applied at once.'}
       </p>
+      <Problem error={signature.problem} doing="Nothing was signed or decided." />
       <Problem error={decision.problem} doing="Your decision was not accepted." />
       <div className={ui.actions}>
         {problem === null && (
@@ -128,13 +157,27 @@ export function DecideScope({
             type="button"
             className={ui.primary}
             aria-describedby={`${id}-effect`}
-            disabled={decision.pending}
+            disabled={decision.pending || signature.pending}
             onClick={() => {
               setSilent(false);
-              decision.send({ decision: 'approve', role: chosen, digest: seen });
+              decision.forget();
+              if (!needsSignature) {
+                decision.send({ decision: 'approve', role: chosen, digest: seen });
+                return;
+              }
+              if (password === '') {
+                setUnsigned(true);
+                passwordField.current?.focus();
+                return;
+              }
+              setPassword('');
+              const subject = `scope:${project}/${String(iteration)}${change === null ? '' : `/${String(change)}`}`;
+              signature.sign(subject, seen, password, (signed) => {
+                decision.send({ decision: 'approve', role: chosen, digest: seen, signature: signed });
+              });
             }}
           >
-            Approve the {what} as {chosen}
+            {needsSignature ? `Sign and approve the ${what} as ${chosen}` : `Approve the ${what} as ${chosen}`}
           </button>
         )}
         <button
@@ -165,6 +208,7 @@ export function ScopeDecisions({ decisions }: { decisions: ScopeDecision[] }) {
         <li key={decision.role}>
           {decision.approved ? 'Approved' : 'Refused'} by {decision.person} as {decision.role},{' '}
           <Moment at={decision.decidedAt} />
+          {decision.meaning !== null && `, signed: “${decision.meaning}”`}
           {decision.comment !== null && (
             <>
               : <Untrusted text={decision.comment} />

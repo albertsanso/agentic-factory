@@ -26,6 +26,8 @@ import dev.asf.governance.core.application.findworkitemgates.FindWorkItemGatesQu
 import dev.asf.governance.core.application.findworkitemgates.FindWorkItemGatesQueryHandler;
 import dev.asf.governance.core.application.opengate.OpenGateCommand;
 import dev.asf.governance.core.application.opengate.OpenGateCommandHandler;
+import dev.asf.projectworkflow.api.CompiledWorkflow;
+import dev.asf.projectworkflow.api.Workflows;
 import dev.asf.governance.core.application.requestgatechanges.RequestGateChangesCommand;
 import dev.asf.governance.core.application.requestgatechanges.RequestGateChangesCommandHandler;
 import dev.asf.governance.core.application.withdrawgates.WithdrawGatesCommand;
@@ -85,6 +87,8 @@ class GateTest {
     private static final CodeChange CHANGE = new CodeChange("0123abc", Patch.of("diff".getBytes()));
 
     private final Gates gates = new Gates();
+    /** Whether the workflow of the work item asks for signatures at the gate of the stage. */
+    private boolean signed;
     private final Map<String, Set<String>> roles = new LinkedHashMap<>(Map.of(
             "alice", Set.of("code-owner"),
             "bob", Set.of("security"),
@@ -118,6 +122,48 @@ class GateTest {
         assertEquals("code-owner", decision.role());
         assertEquals(CHANGE.digest(), decision.changeDigest());
         assertEquals(clock.instant(), decision.decidedAt());
+    }
+
+    @Test
+    void aGateThatNeedsSignaturesTakesNoOtherApprovalForAnyRole() {
+        signed = true;
+        // The role security is one that only the policy adds.
+        var id = open("code-owner", "security");
+
+        assertEquals(Optional.of(GateRejection.SIGNATURE_REQUIRED), approve(id, "alice", "code-owner"));
+        assertEquals(Optional.of(GateRejection.SIGNATURE_REQUIRED), approve(id, "bob", "security"));
+        assertTrue(gates.gate(id).decisions().isEmpty());
+        assertEquals(Optional.empty(), sign(id, "alice", "code-owner", CHANGE.digest()));
+        assertEquals(Optional.empty(), sign(id, "bob", "security", CHANGE.digest()));
+
+        assertEquals(GateStatus.APPROVED, gates.gate(id).status());
+        assertEquals(true, gates.decided.getFirst().signed());
+        var decision = find(id).decisions().getFirst();
+        assertEquals("alice", decision.approver());
+        assertEquals("I approve this change as code-owner", decision.meaning());
+        assertEquals(CHANGE.digest(), decision.changeDigest());
+        assertEquals(clock.instant(), decision.decidedAt());
+    }
+
+    @Test
+    void changesAreRequestedWithoutASignature() {
+        signed = true;
+        var id = open("code-owner");
+
+        assertEquals(Optional.empty(), requestChanges(id, "alice", "code-owner", "not yet"));
+
+        assertEquals(GateStatus.CHANGES_REQUESTED, gates.gate(id).status());
+        assertEquals(null, gates.decided.getFirst().signed());
+    }
+
+    @Test
+    void aGateWithoutSignaturesRecordsNoneEvenIfOneWasGiven() {
+        var id = open("code-owner");
+
+        assertEquals(Optional.empty(), sign(id, "alice", "code-owner", CHANGE.digest()));
+
+        assertEquals(null, find(id).decisions().getFirst().meaning());
+        assertEquals(false, gates.decided.getFirst().signed());
     }
 
     @Test
@@ -526,8 +572,27 @@ class GateTest {
                 return specifications;
             }
         };
-        new OpenGateCommandHandler(gates, assessments, results, workItems(), _ -> verifications, clock)
+        new OpenGateCommandHandler(gates, assessments, results, workItems(), _ -> verifications, workflows(), clock)
                 .handle(new OpenGateCommand(id, WORK_ITEM, "test", RUN, List.of(required)));
+    }
+
+    private Workflows workflows() {
+        var stage = new CompiledWorkflow.Stage(
+                "test", "tester", null,
+                new CompiledWorkflow.Gate("test", Map.of("code-owner", new RiskTier(0)), signed));
+        var workflow = new CompiledWorkflow("simple", "2.0.0", List.of(stage));
+        return (Workflows) java.lang.reflect.Proxy.newProxyInstance(
+                Workflows.class.getClassLoader(), new Class<?>[] {Workflows.class}, (_, method, _) -> {
+                    if (method.getName().equals("find")) {
+                        return Optional.of(workflow);
+                    }
+                    throw new AssertionError(method.getName());
+                });
+    }
+
+    private Optional<GateRejection> sign(UUID id, String user, String role, String change) {
+        return rejection(new ApproveGateCommandHandler(gates, approvers(), delivery(), clock)
+                .handle(new ApproveGateCommand(id, user, role, change, true)));
     }
 
     private Optional<GateRejection> approve(UUID id, String user, String role) {
@@ -777,6 +842,23 @@ class GateTest {
         assertEquals(Optional.of(GateRejection.ROLE_NOT_MISSING), approve(id, "requester", "code-owner", "sha-2"));
         assertEquals(GateStatus.OPEN, gates.gate(id).status());
         assertTrue(gates.gate(id).decisions().isEmpty());
+    }
+
+    @Test
+    void onlyTheRequesterSignsASpecification() {
+        signed = true;
+        specifications = List.of(specification(1, RUN, null));
+        var id = open("requester");
+
+        assertEquals(
+                Optional.of(GateRejection.ONLY_REQUESTER),
+                sign(id, "alice", "requester", gates.gate(id).changeDigest()));
+        assertEquals(
+                Optional.of(GateRejection.SIGNATURE_REQUIRED),
+                approve(id, "requester", "requester", gates.gate(id).changeDigest()));
+        assertEquals(Optional.empty(), sign(id, "requester", "requester", gates.gate(id).changeDigest()));
+
+        assertEquals("I approve this specification as requester", find(id).decisions().getFirst().meaning());
     }
 
     @Test

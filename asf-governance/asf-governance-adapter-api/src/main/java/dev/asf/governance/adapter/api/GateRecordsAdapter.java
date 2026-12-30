@@ -68,7 +68,8 @@ public class GateRecordsAdapter implements GateRecords {
                                                 d.approved(),
                                                 d.comment(),
                                                 d.changeDigest(),
-                                                d.decidedAt()))
+                                                d.decidedAt(),
+                                                d.meaning()))
                                         .toList()))
                         .toList());
     }

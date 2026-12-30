@@ -50,8 +50,20 @@ public record GateRecord(Assessment assessment, List<DecidedGate> gates) {
 
     /**
      * {@code change} is the digest of the change or specification that was decided; {@code comment} is null for an
-     * approval.
+     * approval. {@code meaning} is what the signature of a signed approval says, and null without one.
      */
     public record Decision(
-            String role, String approver, boolean approved, String comment, String change, Instant decidedAt) {}
+            String role,
+            String approver,
+            boolean approved,
+            String comment,
+            String change,
+            Instant decidedAt,
+            String meaning) {
+
+        public Decision(
+                String role, String approver, boolean approved, String comment, String change, Instant decidedAt) {
+            this(role, approver, approved, comment, change, decidedAt, null);
+        }
+    }
 }

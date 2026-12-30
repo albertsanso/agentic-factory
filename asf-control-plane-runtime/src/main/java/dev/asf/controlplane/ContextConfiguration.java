@@ -50,8 +50,16 @@ import dev.asf.workmanagement.adapter.api.TaskApiAdapter;
 import dev.asf.workmanagement.adapter.api.WorkItemApiAdapter;
 import dev.asf.workmanagement.api.IterationApi;
 import dev.asf.workmanagement.adapter.api.IterationApiAdapter;
+import dev.asf.workmanagement.adapter.api.ReleaseTracesAdapter;
 import dev.asf.workmanagement.adapter.api.WorkOutcomesAdapter;
 import dev.asf.workmanagement.api.TaskApi;
+import dev.asf.workmanagement.api.ReleaseTraces;
+import dev.asf.changedelivery.adapter.api.ReleaseSignOffsAdapter;
+import dev.asf.changedelivery.api.ReleaseSignOffs;
+import dev.asf.changedelivery.adapter.api.ReleaseRecordsAdapter;
+import dev.asf.changedelivery.api.ReleaseRecords;
+import dev.asf.governance.adapter.api.ProvenanceRecordsAdapter;
+import dev.asf.governance.api.ProvenanceRecords;
 import dev.asf.workmanagement.api.WorkOutcomes;
 import dev.asf.workmanagement.api.WorkItemApi;
 import io.micrometer.observation.ObservationRegistry;
@@ -177,6 +185,26 @@ class ContextConfiguration {
     @Bean
     WorkHistory workHistory(QueryBus queries) {
         return new WorkHistoryAdapter(queries);
+    }
+
+    @Bean
+    ProvenanceRecords provenanceRecords(QueryBus queries) {
+        return new ProvenanceRecordsAdapter(queries);
+    }
+
+    @Bean
+    ReleaseRecords releaseRecords(QueryBus queries) {
+        return new ReleaseRecordsAdapter(queries);
+    }
+
+    @Bean
+    ReleaseSignOffs releaseSignOffs(QueryBus queries) {
+        return new ReleaseSignOffsAdapter(queries);
+    }
+
+    @Bean
+    ReleaseTraces releaseTraces(QueryBus queries) {
+        return new ReleaseTracesAdapter(queries);
     }
 
     @Bean

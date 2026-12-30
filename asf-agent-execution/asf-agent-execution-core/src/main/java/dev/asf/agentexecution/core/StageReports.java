@@ -91,6 +91,12 @@ public class StageReports {
         return artifacts.records(workItemId, List.of(ArtifactNames.CHANGE_SET));
     }
 
+    /** What was written as the notes of a release under this ID. */
+    public Optional<ReleaseNotesDetails> releaseNotes(WorkItemId draftId) {
+        return artifacts.latest(draftId, ArtifactNames.RELEASE_NOTES)
+                .map(artifact -> ArtifactContents.releaseNotes(artifact.content()));
+    }
+
     /** What was proposed for the scope of an iteration under this ID. */
     public Optional<ScopeProposalDetails> scopeProposal(WorkItemId proposalId) {
         return artifacts.latest(proposalId, ArtifactNames.SCOPE_PROPOSAL)

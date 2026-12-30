@@ -22,6 +22,7 @@ The `Notice` aggregate with its `Message`s, what is sent, and the use cases.
 - Only `NoticeText` writes messages. Of the free text of a work item it takes the first line of the intent, and for work from a requirement not even that. Never add a parameter for other text.
 - A message is `PENDING` until the chat system answered, so one that was being sent when the process stopped is sent again.
 - A new handler must be registered in `BusConfiguration` (`asf-control-plane-runtime`).
+- A message about a gate that needs signatures offers no approval in chat, only the link to the portal and requests for changes (`MessageContent.Decide.needsSignature`).
 
 ## Dependencies
 

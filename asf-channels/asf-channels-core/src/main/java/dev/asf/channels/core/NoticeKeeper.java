@@ -1,5 +1,6 @@
 package dev.asf.channels.core;
 
+import dev.asf.changedelivery.api.ReleaseSignOffs;
 import dev.asf.channels.core.domain.model.Contact;
 import dev.asf.channels.core.domain.model.Message;
 import dev.asf.channels.core.domain.model.MessageContent;
@@ -51,6 +52,7 @@ public class NoticeKeeper {
     private final ChatMeter meter;
     private final Contacts contacts;
     private final GateDecisions gates;
+    private final ReleaseSignOffs releases;
     private final WorkItemApi workItems;
     private final Projects projects;
     private final NoticeText text;
@@ -63,6 +65,7 @@ public class NoticeKeeper {
             ChatMeter meter,
             Contacts contacts,
             GateDecisions gates,
+            ReleaseSignOffs releases,
             WorkItemApi workItems,
             Projects projects,
             NoticeText text,
@@ -73,6 +76,7 @@ public class NoticeKeeper {
         this.meter = meter;
         this.contacts = contacts;
         this.gates = gates;
+        this.releases = releases;
         this.workItems = workItems;
         this.projects = projects;
         this.text = text;
@@ -80,11 +84,16 @@ public class NoticeKeeper {
         this.clock = clock;
     }
 
-    /** What is true now about a notice. {@code gate} and {@code deciders} are those of a gate. */
+    /**
+     * What is true now about a notice. {@code work} is null for a release, {@code project} is that of either,
+     * {@code gate} is that of a gate, {@code release} that of a release, and {@code deciders} are those of both.
+     */
     private record Now(
             WorkItemView work,
+            String project,
             Map<String, Contact> contacts,
             GateDecisions.Gate gate,
+            ReleaseSignOffs.SignOff release,
             Set<String> deciders) {}
 
     public void advance(UUID noticeId) {
@@ -92,8 +101,9 @@ public class NoticeKeeper {
         if (notice == null || notice.settled()) {
             return;
         }
-        var work = workItems.find(notice.workItemId()).orElse(null);
-        if (work == null) {
+        var release = notice.kind() == NoticeKind.RELEASE;
+        var work = release ? null : workItems.find(notice.workItemId()).orElse(null);
+        if (work == null && !release) {
             // A trial or a replay: the business of whoever started it.
             notices.update(noticeId, changed -> {
                 changed.messages().forEach(message -> changed.drop(message.user(), message.kind()));
@@ -118,6 +128,7 @@ public class NoticeKeeper {
     private Now read(Notice notice, WorkItemView work) {
         var byUser = contacts.all().stream().collect(Collectors.toMap(Contact::user, Function.identity()));
         GateDecisions.Gate gate = null;
+        ReleaseSignOffs.SignOff release = null;
         Set<String> deciders = Set.of();
         if (notice.kind() == NoticeKind.GATE) {
             gate = gates.find(notice.gateId()).orElse(null);
@@ -125,7 +136,14 @@ public class NoticeKeeper {
                 deciders = gates.deciders(notice.gateId(), byUser.keySet()).keySet();
             }
         }
-        return new Now(work, byUser, gate, deciders);
+        if (notice.kind() == NoticeKind.RELEASE) {
+            release = releases.find(notice.project(), notice.release(), byUser.keySet()).orElse(null);
+            if (release != null) {
+                deciders = release.deciders();
+            }
+        }
+        var project = work == null ? notice.project() : work.project();
+        return new Now(work, project, byUser, gate, release, deciders);
     }
 
     private void plan(Notice notice, Now now, Instant instant) {
@@ -138,7 +156,14 @@ public class NoticeKeeper {
                 if (now.gate() == null || now.gate().status() != GateDecisions.Status.OPEN) {
                     end(notice);
                 } else {
-                    planGate(notice, now, instant);
+                    planApproval(notice, now, now.gate().openedAt(), instant);
+                }
+            }
+            case RELEASE -> {
+                if (now.release() == null || !now.release().waiting()) {
+                    end(notice);
+                } else {
+                    planApproval(notice, now, now.release().submittedAt(), instant);
                 }
             }
             case BLOCKED -> {
@@ -194,7 +219,7 @@ public class NoticeKeeper {
         notice.end();
     }
 
-    private void planGate(Notice notice, Now now, Instant instant) {
+    private void planApproval(Notice notice, Now now, Instant opened, Instant instant) {
         now.deciders().forEach(user -> notice.plan(user, MessageKind.FIRST, instant));
         var reachable = now.deciders().stream().anyMatch(user -> notice.message(user, MessageKind.FIRST)
                 .map(message -> message.state() != MessageState.FAILED)
@@ -202,7 +227,6 @@ public class NoticeKeeper {
         if (!reachable) {
             planForOperators(notice, now, MessageKind.OPERATORS, instant);
         }
-        var opened = now.gate().openedAt();
         if (notice.remindedAt() == null && !instant.isBefore(opened.plus(reminder))) {
             // Whoever got the first message only after the time was up needs no reminder of it.
             now.deciders().stream()
@@ -233,7 +257,7 @@ public class NoticeKeeper {
     }
 
     private boolean hasAccess(String user, Now now) {
-        return projects.accessOf(user).allows(now.work().project());
+        return projects.accessOf(user).allows(now.project());
     }
 
     /** What the message of this person should say now; null if it is not to be sent. */
@@ -249,6 +273,7 @@ public class NoticeKeeper {
             case BUDGET -> notice.ended() ? (sent ? text.goesOn(work) : null) : text.budgetUsedUp(work, notice.budget());
             case RESULT -> text.result(work, notice.result(), notice.pullRequestUrl());
             case BROKEN_BRANCH -> text.brokenBranch(work, notice.commit(), notice.pullRequestUrl());
+            case RELEASE -> releaseContent(notice, message, now, sent);
         };
     }
 
@@ -267,6 +292,23 @@ public class NoticeKeeper {
             return text.waiting(now.work(), gate);
         }
         return sent ? text.noLongerNeedsYou(now.work()) : null;
+    }
+
+    private MessageContent releaseContent(Notice notice, Message message, Now now, boolean sent) {
+        var release = now.release();
+        if (release == null) {
+            return sent ? NoticeText.nothing() : null;
+        }
+        if (notice.ended() || !release.waiting()) {
+            return sent ? text.releaseSettled(notice.project(), notice.release(), release) : null;
+        }
+        if (now.deciders().contains(message.user())) {
+            return text.askingForRelease(notice.project(), notice.release(), release, message.kind());
+        }
+        if (message.kind() == MessageKind.OPERATORS) {
+            return text.releaseWaiting(notice.project(), notice.release(), release);
+        }
+        return sent ? text.releaseNoLongerNeedsYou(notice.project(), notice.release(), release) : null;
     }
 
     private void bringInLine(Notice notice, Message message, Now now) {

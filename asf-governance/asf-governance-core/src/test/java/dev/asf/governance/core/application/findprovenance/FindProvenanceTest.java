@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.asf.agentexecution.api.RunHistory;
+import dev.asf.changedelivery.api.ReleaseRecords;
 import dev.asf.changedelivery.api.ChangeDeliveryApi;
 import dev.asf.changedelivery.api.DeliveryStatus;
 import dev.asf.changedelivery.api.PullRequestView;
@@ -254,13 +255,59 @@ class FindProvenanceTest {
     @Test
     void anUnknownWorkItemFails() {
         var response = new FindProvenanceQueryHandler(new ProvenanceComposer(
-                        workItems(false), tasks, history(), delivery(), assessments(), gateRepository(), journal()))
+                        workItems(false), tasks, history(), delivery(), releaseRecords(), assessments(), gateRepository(), journal()))
                 .handle(new FindProvenanceQuery(ID));
 
         assertFalse(response.isSuccess());
     }
 
+    @Test
+    void theChainGoesOnToTheReleaseWithItsApprovals() {
+        complete();
+        release = new ReleaseRecords.WorkItemRelease(
+                3, "1.2.0", "SIGNED", "release-digest",
+                List.of(new ReleaseRecords.Decision("qa-lead", "cal", true, T, true)));
+
+        var found = ask().release();
+
+        assertEquals("SIGNED", found.state());
+        assertEquals("1.2.0", found.version());
+        assertEquals("release-digest", found.digest());
+        assertEquals("cal", found.approvals().getFirst().approver());
+        assertTrue(found.approvals().getFirst().signed());
+    }
+
+    @Test
+    void mergedWorkThatIsInNoReleaseYetSaysSoAndNothingIsMissing() {
+        complete();
+        var without = ask();
+        projectReleases = true;
+
+        var found = ask();
+
+        assertEquals(null, without.release());
+        assertEquals("NOT_RELEASED", found.release().state());
+        assertEquals(without.missing(), found.missing());
+    }
+
     // ------------------------------------------------------------------------------------------------ scene
+
+    private ReleaseRecords.WorkItemRelease release;
+    private boolean projectReleases;
+
+    private ReleaseRecords releaseRecords() {
+        return new ReleaseRecords() {
+            @Override
+            public Optional<WorkItemRelease> of(String project, WorkItemId workItemId) {
+                return Optional.ofNullable(release);
+            }
+
+            @Override
+            public boolean releases(String project) {
+                return projectReleases;
+            }
+        };
+    }
 
     private void complete() {
         status = WorkItemStatus.DONE;
@@ -325,7 +372,7 @@ class FindProvenanceTest {
 
     private Provenance ask() {
         return (Provenance) new FindProvenanceQueryHandler(new ProvenanceComposer(
-                        workItems(true), tasks, history(), delivery(), assessments(), gateRepository(), journal()))
+                        workItems(true), tasks, history(), delivery(), releaseRecords(), assessments(), gateRepository(), journal()))
                 .handle(new FindProvenanceQuery(ID))
                 .getResponse();
     }

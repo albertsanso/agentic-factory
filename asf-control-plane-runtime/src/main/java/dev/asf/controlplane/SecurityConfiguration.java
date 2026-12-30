@@ -88,6 +88,8 @@ class SecurityConfiguration {
                 .requestMatchers(HttpMethod.POST, "/session").permitAll()
                 .requestMatchers(HttpMethod.DELETE, "/session").permitAll()
                 .requestMatchers(HttpMethod.GET, "/session").hasAnyAuthority(requester, operator, auditor)
+                // Only with a session, which the endpoint checks: a token does not sign.
+                .requestMatchers(HttpMethod.POST, "/signatures").hasAnyAuthority(requester, operator, auditor)
                 // The public API.
                 .requestMatchers(HttpMethod.POST, "/intents", "/pull-request-reviews", "/test-generations",
                         "/build-diagnoses")
@@ -109,6 +111,7 @@ class SecurityConfiguration {
                         "/work-items/*/pull-request",
                         "/build-failures",
                         "/work-items/*/review",
+                        "/work-items/*/release",
                         "/work-items/*/diagnosis",
                         "/work-items/*/gates",
                         "/work-items/*/specifications",
@@ -184,6 +187,27 @@ class SecurityConfiguration {
                         "/projects/*/iterations/*/changes/*/refuse")
                 .hasAnyAuthority(requester, operator)
                 .requestMatchers(HttpMethod.PUT, "/projects/*/iterations/*").hasAnyAuthority(requester, operator)
+                // Releases: as requirements. Who may sign them off is up to the approver roles of the project.
+                .requestMatchers(
+                        HttpMethod.GET, "/projects/*/releases", "/projects/*/releases/*", "/release-approvals",
+                        "/projects/*/releases/*/audit-pack", "/projects/*/releases/*/traceability")
+                .hasAnyAuthority(requester, operator, auditor)
+                .requestMatchers(
+                        HttpMethod.POST,
+                        "/projects/*/releases",
+                        "/projects/*/releases/*/read",
+                        "/projects/*/releases/*/cancel",
+                        "/projects/*/releases/*/statements",
+                        "/projects/*/releases/*/submit",
+                        "/projects/*/releases/*/take-back",
+                        "/projects/*/releases/*/approve",
+                        "/projects/*/releases/*/refuse",
+                        "/projects/*/releases/*/drafts",
+                        "/projects/*/releases/*/drafts/*/take")
+                .hasAnyAuthority(requester, operator)
+                .requestMatchers(HttpMethod.PATCH, "/projects/*/releases/*").hasAnyAuthority(requester, operator)
+                .requestMatchers(HttpMethod.DELETE, "/projects/*/releases/*/statements/*")
+                .hasAnyAuthority(requester, operator)
                 .requestMatchers(HttpMethod.GET, "/people").hasAuthority(operator)
                 .requestMatchers("/project-drafts/*").hasAuthority(operator)
                 // Drafts of workflows: operators edit them, and auditors read them and their checks.

@@ -12,6 +12,11 @@ public interface Projects {
     /** Also finds the default project. */
     Optional<ProjectView> find(String key);
 
+    /** The configured names of the repositories of a project; none for the default one, which has the others. */
+    default Set<String> repositoriesOf(String project) {
+        throw new UnsupportedOperationException();
+    }
+
     /** What this user may see. */
     ProjectAccess accessOf(String user);
 

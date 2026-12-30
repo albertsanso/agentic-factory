@@ -1018,6 +1018,145 @@ class PortalIT {
         }
     }
 
+    @Test
+    void anApproverSignsAChangeWithTheirPasswordAndTheRecordSaysSo(@TempDir Path own) throws Exception {
+        var workflows = Files.createDirectory(own.resolve("signed-workflows"));
+        Files.writeString(workflows.resolve("signed-1.0.0.yaml"), """
+                workflow: signed
+                version: 1.0.0
+                stages:
+                  - id: implement
+                    agent: coder
+                  - id: test
+                    agent: tester
+                    gate:
+                      return-to: implement
+                      signature: true
+                      approvers: { code-owner: 0 }
+                """);
+        var settings = Map.of(Service.CONTROL_PLANE, Map.of(
+                "ASF_PORTAL_DIR", ROOT.resolve("portal/dist").toString(),
+                "ASF_WORKFLOWS_DIR", workflows.toString(),
+                "ASF_WORKFLOW", "signed"));
+        try (var model = new FakeClaude();
+                var signing = new Factory(model.url(), own, Factory::writeReadme, "test-key", settings)) {
+            signing.start();
+            var item = signing.api().post().uri("/intents")
+                    .body(Map.of("repository", "demo", "text", "CI intent: signed"))
+                    .retrieve()
+                    .body(JsonNode.class)
+                    .path("id")
+                    .asString();
+            awaitOpenGate(signing, item);
+            try (var context = browser.newContext(new Browser.NewContextOptions()
+                    .setBaseURL(signing.url(Service.CONTROL_PLANE))
+                    .setViewportSize(1280, 800))) {
+                var page = context.newPage();
+                var login = signing.loginOf(signing.approverToken("code-owner"));
+                page.navigate("/portal/approvals");
+                page.getByLabel("User name").fill(login.name());
+                page.getByLabel("Password").fill(login.password());
+                button(page, "Sign in").click();
+                link(page, "CI intent: signed").click();
+
+                button(page, "Sign and approve as code-owner").click();
+                assertThat(page.getByLabel("Your password")).isFocused();
+                accessible(page);
+                page.getByLabel("Your password").fill("not the password");
+                button(page, "Sign and approve as code-owner").click();
+                assertThat(page.getByText("The password is wrong")).isVisible();
+                page.getByLabel("Your password").fill(login.password());
+                button(page, "Sign and approve as code-owner").click();
+
+                assertThat(page.getByText("Signed: “I approve this change as code-owner”")).isVisible();
+                var decision = signing.api().get().uri("/work-items/{id}/gates", item)
+                        .retrieve()
+                        .body(JsonNode.class)
+                        .get(0)
+                        .path("decisions")
+                        .get(0);
+                org.assertj.core.api.Assertions.assertThat(decision.path("approver").asString())
+                        .isEqualTo(login.name());
+                org.assertj.core.api.Assertions.assertThat(decision.path("meaning").asString())
+                        .isEqualTo("I approve this change as code-owner");
+            }
+            await().atMost(Duration.ofSeconds(90)).until(() -> signing.sandboxes("--all").isEmpty());
+        }
+    }
+
+    @Test
+    void aReleaseIsPreparedExplainedSubmittedAndSignedInTheBrowser(@TempDir Path own) throws Exception {
+        var workflows = Files.createDirectory(own.resolve("releasing-workflows"));
+        var shipped = Files.readString(Factory.shippedWorkflows().resolve("simple-2.0.0.yaml"));
+        Files.writeString(
+                workflows.resolve("releasing-1.0.0.yaml"),
+                shipped.replace("workflow: simple", "workflow: releasing").replace("version: 2.0.0", "version: 1.0.0")
+                        + """
+                        release:
+                          approvers: [product-owner]
+                          signature: true
+                          audit-pack: true
+                        """);
+        var settings = Map.of(Service.CONTROL_PLANE, Map.of(
+                "ASF_PORTAL_DIR", ROOT.resolve("portal/dist").toString(),
+                "ASF_WORKFLOWS_DIR", workflows.toString(),
+                "ASF_WORKFLOW", "releasing"));
+        try (var model = new FakeClaude();
+                var releasing = new Factory(model.url(), own, Factory::writeReadme, "test-key", settings)) {
+            releasing.start();
+            var project = Planned.project("released", "releasing@1.0.0", List.of("pr"));
+            project.put("members", List.of("e2e-requester", "e2e-code-owner", "e2e-security", "e2e-product-owner"));
+            project.put("approvers", Map.of(
+                    "code-owner", List.of("e2e-code-owner"),
+                    "security", List.of("e2e-security"),
+                    "product-owner", List.of("e2e-product-owner")));
+            releasing.api().post().uri("/projects").body(project).retrieve().toBodilessEntity();
+            var from = releasing.github().commit("acme/pr", "main", "first.txt", "first", "ann-gh");
+            releasing.github().commit("acme/pr", "main", "second.txt", "second", "ann-gh");
+
+            var requester = releasing.loginOf(releasing.requesterToken());
+            var manager = releasing.loginOf(releasing.approverToken("product-owner"));
+            try (var context = browser.newContext(new Browser.NewContextOptions()
+                    .setBaseURL(releasing.url(Service.CONTROL_PLANE))
+                    .setViewportSize(1280, 800))) {
+                var page = context.newPage();
+                page.navigate("/portal/projects/released/releases");
+                page.getByLabel("User name").fill(requester.name());
+                page.getByLabel("Password").fill(requester.password());
+                button(page, "Sign in").click();
+                page.getByLabel("Version", new Page.GetByLabelOptions().setExact(true)).fill("1.0");
+                page.getByLabel("Start after, in pr").fill(from);
+                button(page, "Prepare").click();
+
+                var statement = page.getByLabel("Statement", new Page.GetByLabelOptions().setExact(true));
+                assertThat(statement).isVisible(new LocatorAssertions.IsVisibleOptions().setTimeout(SLOW));
+                assertThat(button(page, "Submit for sign-off")).isDisabled();
+                accessible(page);
+                page.getByRole(AriaRole.CHECKBOX).check();
+                statement.fill("A fix that could not wait for the factory.");
+                button(page, "State it").click();
+                assertThat(page.getByText("Nothing holds it.")).isVisible();
+                button(page, "Submit for sign-off").click();
+                assertThat(page.getByText("Waiting for sign-off")).isVisible();
+                button(page, "Sign out").click();
+
+                page.getByLabel("User name").fill(manager.name());
+                page.getByLabel("Password").fill(manager.password());
+                button(page, "Sign in").click();
+                assertThat(button(page, "Sign out")).isVisible();
+                page.navigate("/portal/approvals");
+                link(page, "Release 1.0").click();
+                page.getByLabel("Your password").fill(manager.password());
+                accessible(page);
+                button(page, "Sign and approve 1.0 as product-owner").click();
+
+                assertThat(page.getByText("signed: “I approve this release as product-owner”")).isVisible();
+                assertThat(page.getByText("Signed", new Page.GetByTextOptions().setExact(true))).isVisible();
+                assertThat(button(page, "Download the audit pack")).isVisible();
+            }
+        }
+    }
+
     private static void awaitOpenGate(Factory factory, String item) {
         await().atMost(Duration.ofSeconds(180)).until(() -> {
             var gates = factory.api().get().uri("/work-items/{id}/gates", item).retrieve().body(JsonNode.class);

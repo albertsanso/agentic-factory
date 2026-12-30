@@ -51,7 +51,7 @@ The agent registry, and the `Run`, `ModelCall` and `ToolCall` aggregates with th
 - `RunSummary`, `RunPage`, port `RunListing`, `FindRunsQuery`: runs over all work, in pages keyed by request time and ID
 - `PlanDetails`, `PlanRules` (what the schema of a plan cannot say) and `FindPlanQuery`; `ConflictMarkers` finds markers in the lines that a patch adds
 - `Specifications`, `SpecificationDetails`, `CriteriaCoverage` and `FindSpecificationsQuery`: the versions of a specification, and which tests cover each criterion according to the Tester
-- `RunPurpose` (`WORK`, `TRIAL`, `PROPOSAL`, `REPLAY`), `RequestProposalCommand` and `ProposalEndedEvent`; `ScopeProposalDetails`, `ScopeProposalRules` (what the schema of a proposal cannot say) and `FindScopeProposalQuery`
+- `RunPurpose` (`WORK`, `TRIAL`, `PROPOSAL`, `REPLAY`), `RequestProposalCommand` and `ProposalEndedEvent`; `ScopeProposalDetails`, `ScopeProposalRules` (what the schema of a proposal cannot say) and `FindScopeProposalQuery`; `ReleaseNotesDetails` and `FindReleaseNotesQuery`, the draft of release notes that the run of another kind of proposal wrote
 
 ## Rules
 
@@ -91,7 +91,7 @@ The agent registry, and the `Run`, `ModelCall` and `ToolCall` aggregates with th
 - A new version whose `changes` differs from that of the released version of its role is not published: which roles keep their changes belongs to the role.
 - A replay is a run without a work item: its own ID stands for one, it has no pin, and it ends with `ReplayEndedEvent` alone (stopped by a person, with `ReplayStoppedEvent`). Claiming gives it the reports of the run that it repeats from before that run was requested, and finishing holds its specification or plan against that run's work item and time. So nothing that reads runs by work item or pin sees it.
 - A trial is a run without a work item: its task names the trial instead. It starts from an imported change with the commit and an empty patch, and ends with `TrialEndedEvent` alone, so that no workflow reacts. Cancelling it ends it without an event.
-- A proposal is a run without a work item too: its task names the proposal and no repository, it pins no version, and it ends with `ProposalEnded` in place of the events that start workflows. Its agent has no tools, so no sandbox ever opens. Its budgets are the default ones, by the ID of the proposal.
+- A proposal (of a scope, or of release notes) is a run without a work item too: its task names the proposal and no repository, it pins no version, and it ends with `ProposalEnded` in place of the events that start workflows. Its agent has no tools, so no sandbox ever opens. Its budgets are the default ones, by the ID of the proposal.
 - A specification of a work item with a requirement must keep the IDs of the criteria that it implements, or its run fails.
 - A failed run says whose failure it is (`FailureCause`): `AGENT` for a report that breaks its schema or a change that is refused, and what the worker reports; `FACTORY` for exhausted leases.
 - State changes go through `Run` methods. What a claim asks for is guarded by `Run.isHeldBy` (attempt and status `RUNNING`): keep that guard.

@@ -106,7 +106,7 @@ class ProjectQueriesTest {
     @Test
     void anAssignmentWithoutTheRoleCountsForNothing() {
         people.people.removeIf(person -> person.name().equals("bob"));
-        people.people.add(new dev.asf.projectworkflow.core.domain.model.Person("bob", false, false, Set.of("security")));
+        people.people.add(new dev.asf.projectworkflow.core.domain.model.Person("bob", false, false, Set.of("security"), true));
 
         assertEquals(Set.of(), rolesOf("bob", PAYMENTS));
     }

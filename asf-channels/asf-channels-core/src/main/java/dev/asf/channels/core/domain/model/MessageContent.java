@@ -20,8 +20,26 @@ public record MessageContent(String headline, String title, List<String> facts, 
 
     public record Link(String label, String url) {}
 
-    /** The decision that a message offers: about this gate, and the change with this digest. */
-    public record Decide(UUID gateId, String digest) {}
+    /**
+     * The decision that a message offers: about this gate, and the change with this digest. With
+     * {@code needsSignature} the chat offers to request changes only, as people approve in the portal.
+     */
+    public record Decide(UUID gateId, String digest, boolean needsSignature) {
+
+        public Decide(UUID gateId, String digest) {
+            this(gateId, digest, false);
+        }
+
+        /**
+         * As before there were signatures for a gate without them, so that the fingerprint of a message that was sent
+         * before an upgrade stays.
+         */
+        @Override
+        public String toString() {
+            return "Decide[gateId=" + gateId + ", digest=" + digest
+                    + (needsSignature ? ", needsSignature=true" : "") + "]";
+        }
+    }
 
     /** Tells whether a message still says what it should. */
     public String fingerprint() {

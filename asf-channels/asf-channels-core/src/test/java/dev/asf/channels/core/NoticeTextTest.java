@@ -54,6 +54,28 @@ class NoticeTextTest {
     }
 
     @Test
+    void aGateThatNeedsSignaturesOffersNoApprovalAndLinksToThePortal() {
+        world.needsSignature = true;
+        var gate = world.gates.find(GATE).orElseThrow();
+
+        var content = world.text.asking(world.work(), gate, MessageKind.FIRST);
+
+        assertTrue(content.decide().needsSignature());
+        assertTrue(content.facts().stream().anyMatch(fact -> fact.contains("signature")));
+        assertEquals("Sign in the portal", content.links().getFirst().label());
+        assertEquals(
+                "https://factory.example/portal/work-items/" + World.WORK.value(),
+                content.links().getFirst().url());
+    }
+
+    @Test
+    void aMessageAboutAGateWithoutSignaturesKeepsTheFingerprintOfAnEarlierRelease() {
+        var decide = new MessageContent.Decide(GATE, "digest");
+
+        assertEquals("Decide[gateId=" + GATE + ", digest=digest]", decide.toString());
+    }
+
+    @Test
     void shortensALongTitleWithoutCuttingACharacterInHalf() {
         world.description = "x".repeat(148) + "😀".repeat(20);
 
@@ -107,5 +129,26 @@ class NoticeTextTest {
         assertEquals(java.util.List.of("Repository: shop", "Commit: 0123456789ab"), content.facts());
         assertEquals("https://example.test/c/1", content.links().getFirst().url());
         assertFalse(content.toString().contains("details that stay here"));
+    }
+
+    @Test
+    void aMessageAboutAReleaseNamesProjectAndVersionWithALinkAndOffersNoDecision() {
+        var release = world.releases.find("payments", 3, List.of()).orElseThrow();
+        var all = new ArrayList<MessageContent>();
+        for (var kind : MessageKind.values()) {
+            all.add(world.text.askingForRelease("payments", 3, release, kind));
+        }
+        all.add(world.text.releaseWaiting("payments", 3, release));
+        all.add(world.text.releaseSettled("payments", 3, release));
+        all.add(world.text.releaseNoLongerNeedsYou("payments", 3, release));
+
+        for (var message : all) {
+            assertEquals("payments 1.2.0", message.title());
+            assertEquals(
+                    List.of("https://factory.example/portal/projects/payments/releases/3"),
+                    message.links().stream().map(MessageContent.Link::url).toList());
+            assertTrue(message.decide() == null, message.toString());
+        }
+        assertTrue(all.getFirst().facts().getFirst().contains("signature"));
     }
 }

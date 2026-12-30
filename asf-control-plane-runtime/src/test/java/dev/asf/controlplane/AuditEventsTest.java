@@ -94,6 +94,27 @@ class AuditEventsTest {
     }
 
     @Test
+    void aReleaseIsRecordedWithItsVersionAndDigestAndWhoActed() {
+        var signed = AuditEvents.of(new dev.asf.changedelivery.api.ReleaseDecided(
+                        "shop", 2, "1.2.0", "digest", "cal", "qa-lead", true, true))
+                .orElseThrow();
+        assertThat(signed.actor()).isEqualTo("cal");
+        assertThat(signed.detail())
+                .containsEntry("project", "shop")
+                .containsEntry("version", "1.2.0")
+                .containsEntry("role", "qa-lead")
+                .containsEntry("digest", "digest");
+
+        var stated = AuditEvents.of(new dev.asf.changedelivery.api.ReleaseStatementMade(
+                        "shop", 2, "1.2.0", "eve", List.of("outside:api:#7")))
+                .orElseThrow();
+        assertThat(stated.actor()).isEqualTo("eve");
+        // Which change, and no word of the explanation: the event has none to give.
+        assertThat(stated.detail()).containsEntry("covers", "outside:api:#7");
+        assertThat(stated.detail().keySet()).containsOnly("project", "release", "version", "covers");
+    }
+
+    @Test
     void anEventThatIsNeitherMappedNorExcludedIsRefused() {
         record Unknown() implements DomainEvent {}
 
@@ -227,6 +248,17 @@ class AuditEventsTest {
 
         assertThat(mapped.actor()).isEqualTo("bob");
         assertThat(mapped.detail()).containsEntry("approved", false);
+    }
+
+    @Test
+    void anApprovalSaysWhetherItWasSigned() {
+        for (var signed : new boolean[] {true, false}) {
+            var mapped = AuditEvents.of(new GateDecided(
+                            UUID.randomUUID(), WORK_ITEM, "test", RUN, true, "bob", null, Instant.EPOCH, signed))
+                    .orElseThrow();
+
+            assertThat(mapped.detail()).containsEntry("signed", signed);
+        }
     }
 
     @Test

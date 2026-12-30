@@ -42,6 +42,9 @@ public final class ArtifactNames {
     /** What an agent proposes for the scope of an iteration. No work item has one. */
     public static final String SCOPE_PROPOSAL = "scope-proposal";
 
+    /** A draft of the notes of a release. No work item has one either. */
+    public static final String RELEASE_NOTES = "release-notes";
+
     /**
      * The change of a run that worked on one task. It becomes part of a {@code change-set}, which is what everybody else
      * reads, only when it is merged.

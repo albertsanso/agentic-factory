@@ -11,6 +11,7 @@ import dev.asf.projectworkflow.core.application.findprojectofrepository.FindProj
 import dev.asf.projectworkflow.core.application.findprojectoutline.FindProjectOutlineQuery;
 import dev.asf.projectworkflow.core.application.findriskclassesinuse.FindRiskClassesInUseQuery;
 import dev.asf.projectworkflow.core.application.settleworkflow.SettleWorkflowCommand;
+import dev.asf.projectworkflow.core.application.findprojectrepositories.FindProjectRepositoriesQuery;
 import dev.asf.projectworkflow.core.domain.model.ProjectKey;
 import java.util.Optional;
 import java.util.Set;
@@ -46,8 +47,14 @@ public class ProjectsAdapter implements Projects {
 
     @Override
     public Optional<ProjectView> find(String key) {
-        DomainQueryResponse<ProjectOutline> response =
-                queries.push(new FindProjectOutlineQuery(new ProjectKey(key)));
+        ProjectKey valid;
+        try {
+            valid = new ProjectKey(key);
+        } catch (IllegalArgumentException _) {
+            // No project has a key that is none, such as the one that stands in for a project that somebody may not see.
+            return Optional.empty();
+        }
+        DomainQueryResponse<ProjectOutline> response = queries.push(new FindProjectOutlineQuery(valid));
         return response.isSuccess() ? Optional.of(view(response.getResponse())) : Optional.empty();
     }
 
@@ -63,6 +70,13 @@ public class ProjectsAdapter implements Projects {
     @Override
     public boolean maySubmit(String user, String project) {
         DomainQueryResponse<Boolean> response = queries.push(new FindMaySubmitQuery(user, new ProjectKey(project)));
+        return response.getResponse();
+    }
+
+    @Override
+    public Set<String> repositoriesOf(String project) {
+        DomainQueryResponse<Set<String>> response =
+                queries.push(new FindProjectRepositoriesQuery(new ProjectKey(project)));
         return response.getResponse();
     }
 

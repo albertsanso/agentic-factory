@@ -3,6 +3,7 @@ package dev.asf.governance.core;
 import dev.asf.agentexecution.api.RunHistory;
 import dev.asf.changedelivery.api.ChangeDeliveryApi;
 import dev.asf.changedelivery.api.DeliveryStatus;
+import dev.asf.changedelivery.api.ReleaseRecords;
 import dev.asf.governance.core.domain.model.Gate;
 import dev.asf.governance.core.domain.model.GateSubject;
 import dev.asf.governance.core.domain.model.RiskAssessment;
@@ -41,6 +42,7 @@ public class ProvenanceComposer {
     private final TaskApi tasks;
     private final RunHistory history;
     private final ChangeDeliveryApi delivery;
+    private final ReleaseRecords releases;
     private final RiskAssessmentRepository assessments;
     private final GateRepository gates;
     private final AuditEntryRepository journal;
@@ -50,6 +52,7 @@ public class ProvenanceComposer {
             TaskApi tasks,
             RunHistory history,
             ChangeDeliveryApi delivery,
+            ReleaseRecords releases,
             RiskAssessmentRepository assessments,
             GateRepository gates,
             AuditEntryRepository journal) {
@@ -57,6 +60,7 @@ public class ProvenanceComposer {
         this.tasks = tasks;
         this.history = history;
         this.delivery = delivery;
+        this.releases = releases;
         this.assessments = assessments;
         this.gates = gates;
         this.journal = journal;
@@ -196,7 +200,28 @@ public class ProvenanceComposer {
                                         .map(Enum::name)
                                         .orElse(null)))
                         .orElse(null),
+                release(id, workItem.project(), isMerged),
                 missing);
+    }
+
+    /**
+     * Null for a project without releases, and for work that was not merged and is in none. Merged work that waits for
+     * its release says so: nothing is missing.
+     */
+    private Provenance.Release release(WorkItemId id, String project, boolean merged) {
+        var found = releases.of(project, id).orElse(null);
+        if (found != null) {
+            return new Provenance.Release(
+                    found.state(), found.number(), found.version(), found.digest(),
+                    found.decisions().stream()
+                            .map(decision -> new Provenance.Decision(
+                                    decision.role(), decision.person(), decision.approved(), decision.decidedAt(),
+                                    decision.signed()))
+                            .toList());
+        }
+        return merged && releases.releases(project)
+                ? new Provenance.Release("NOT_RELEASED", null, null, null, List.of())
+                : null;
     }
 
     private static Provenance.Requirement requirement(WorkItemView.Requirement requirement) {
@@ -279,7 +304,8 @@ public class ProvenanceComposer {
                 gate.openedAt(),
                 gate.decisions().stream()
                         .map(decision -> new Provenance.Decision(
-                                decision.role(), decision.approver(), decision.approved(), decision.decidedAt()))
+                                decision.role(), decision.approver(), decision.approved(), decision.decidedAt(),
+                                decision.signed()))
                         .toList());
     }
 

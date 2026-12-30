@@ -154,6 +154,9 @@ export function ProjectPage() {
           <Link to={`/projects/${data.key}/iterations`} className={ui.button}>
             Iterations
           </Link>
+          <Link to={`/projects/${data.key}/releases`} className={ui.button}>
+            Releases
+          </Link>
           {operator && (
             <Link to={`/projects/${data.key}/change`} className={ui.button}>
               Change the project

@@ -55,7 +55,8 @@
       "decision": "APPROVED",
       "comment": null,
       "change": "9f2c4a0d6a1f3e7b8c5d2e1f0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b",
-      "decidedAt": "2026-12-15T10:00:00Z"
+      "decidedAt": "2026-12-15T10:00:00Z",
+      "meaning": "I approve this change as code-owner"
     }
   ],
   "authors": [
@@ -64,5 +65,6 @@
   "decidable": {
     "roles": [],
     "reason": "You have already approved this gate"
-  }
+  },
+  "needsSignature": true
 }

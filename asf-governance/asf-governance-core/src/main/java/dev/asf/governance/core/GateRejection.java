@@ -13,7 +13,8 @@ public enum GateRejection {
     OTHER_CHANGE("The gate is about another change than the one you name"),
     ROLE_NOT_MISSING("The gate does not wait for an approval of this role"),
     ALREADY_APPROVED("You have already approved this gate"),
-    NO_COMMENT("A request for changes needs a comment");
+    NO_COMMENT("A request for changes needs a comment"),
+    SIGNATURE_REQUIRED("This gate needs a signed approval: approve it in the portal, with your password");
 
     private final String message;
 

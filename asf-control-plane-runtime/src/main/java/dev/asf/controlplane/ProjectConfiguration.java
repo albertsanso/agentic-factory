@@ -1,5 +1,6 @@
 package dev.asf.controlplane;
 
+import dev.asf.changedelivery.api.ChangeDeliveryApi;
 import dev.asf.execution.api.SandboxApi;
 import dev.asf.governance.api.ActivePolicy;
 import dev.asf.projectworkflow.api.CompiledWorkflow;
@@ -54,8 +55,10 @@ class ProjectConfiguration {
             @Lazy ActivePolicy policy,
             SandboxApi sandboxes,
             @Lazy CoverageSupport coverage,
-            @Lazy EndToEndSupport endToEnd) {
-        return new ProjectChecks(projects, versions, definitions, people, policy, sandboxes, coverage, endToEnd);
+            @Lazy EndToEndSupport endToEnd,
+            @Lazy ChangeDeliveryApi delivery) {
+        return new ProjectChecks(
+                projects, versions, definitions, people, policy, sandboxes, coverage, endToEnd, delivery);
     }
 
     @Bean

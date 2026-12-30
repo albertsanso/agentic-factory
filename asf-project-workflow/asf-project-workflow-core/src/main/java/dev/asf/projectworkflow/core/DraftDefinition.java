@@ -24,7 +24,8 @@ public record DraftDefinition(WorkflowRef ref, WorkflowDefinition definition, Wo
             var content = draft.content();
             // A draft results in a change, as what it is based on.
             var definition = new WorkflowDefinition(
-                    ref, content.stages(), WorkflowResult.CHANGE, content.feedbackTo(), content.iterations());
+                    ref, content.stages(), WorkflowResult.CHANGE, content.feedbackTo(), content.iterations(),
+                    content.release());
             return new DraftDefinition(ref, definition, null);
         } catch (IllegalArgumentException e) {
             var stage = STAGE.matcher(e.getMessage());

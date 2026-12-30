@@ -39,6 +39,19 @@ class WorkflowDefinitionJPA implements Persistable<WorkflowDefinitionKey> {
     @Column(name = "change_approvers")
     String[] changeApprovers;
 
+    @Column(name = "scope_signature")
+    Boolean scopeSignature;
+
+    /** Null if the definition says nothing about releases, and so are the two that follow. */
+    @Column(name = "release_approvers")
+    String[] releaseApprovers;
+
+    @Column(name = "release_signature")
+    Boolean releaseSignature;
+
+    @Column(name = "release_audit_pack")
+    Boolean releaseAuditPack;
+
     /** Eager: the row is mapped after the persistence context is gone. */
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(

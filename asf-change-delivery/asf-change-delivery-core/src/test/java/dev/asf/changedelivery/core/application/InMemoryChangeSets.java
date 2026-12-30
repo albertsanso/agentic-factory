@@ -114,4 +114,16 @@ final class InMemoryChangeSets implements ChangeSetRepository {
                 c.workItemId(), c.runId(), c.repository(), c.baseCommit(), c.digest(), c.branch(), c.commit(),
                 c.number(), c.url(), c.status(), c.reason(), c.createdAt(), c.follow());
     }
+
+    @Override
+    public java.util.List<dev.asf.changedelivery.core.domain.model.ChangeSet> findOf(
+            String repository, java.util.Collection<String> commits, java.util.Collection<Integer> numbers) {
+        return rows.values().stream()
+                .filter(row -> row.repository().equals(repository))
+                .filter(row -> row.follow().mergeCommit() != null && commits.contains(row.follow().mergeCommit())
+                        || row.number() != null && numbers.contains(row.number())
+                        || row.follow().factoryCommits().stream().anyMatch(commits::contains))
+                .map(InMemoryChangeSets::copy)
+                .toList();
+    }
 }

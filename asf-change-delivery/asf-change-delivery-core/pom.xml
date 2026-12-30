@@ -35,6 +35,10 @@
       <artifactId>asf-project-workflow-api</artifactId>
     </dependency>
     <dependency>
+      <groupId>tools.jackson.core</groupId>
+      <artifactId>jackson-databind</artifactId>
+    </dependency>
+    <dependency>
       <groupId>org.albertsanso</groupId>
       <artifactId>commons-core</artifactId>
     </dependency>

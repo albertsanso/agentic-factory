@@ -7,7 +7,14 @@ import dev.asf.changedelivery.core.domain.model.BuildDiagnosis;
 import dev.asf.changedelivery.core.domain.model.BuildFailure;
 import dev.asf.changedelivery.core.domain.model.DiagnosedBuild;
 import dev.asf.changedelivery.core.domain.model.FailedCheck;
+import dev.asf.changedelivery.core.domain.model.Release;
+import dev.asf.changedelivery.core.domain.model.ReleaseContents;
+import dev.asf.changedelivery.core.domain.model.ReleaseRange;
+import dev.asf.changedelivery.core.domain.model.ReleaseSubmission;
+import dev.asf.changedelivery.core.domain.model.SignOff;
+import dev.asf.changedelivery.core.domain.model.Statement;
 import dev.asf.changedelivery.core.domain.port.BuildFailureRepository;
+import dev.asf.changedelivery.core.domain.port.ReleaseRepository;
 import dev.asf.changedelivery.core.domain.port.DiagnosisRepository;
 import dev.asf.governance.core.domain.model.ActorSource;
 import dev.asf.governance.core.domain.model.AuditEntry;
@@ -224,6 +231,56 @@ class AuditJournalTest {
                     .containsExactlyInAnyOrder("BuildRepeated", "BuildJudged", "DiagnosisPrepared", "DiagnosisPosted");
             assertThat(jdbc.sql("select detail from governance.audit_entry").query(String.class).list())
                     .noneMatch(detail -> detail.contains("SECRET"));
+        }
+    }
+
+    @Test
+    void aSignedReleaseLeavesItsStepsAndNoTextOfAnybody() {
+        try (var context = new SpringApplicationBuilder(ControlPlaneApplication.class)
+                .run(Identities.in(identities).and(
+                        "--server.port=0",
+                        "--spring.datasource.url=" + POSTGRES.getJdbcUrl(),
+                        "--spring.datasource.username=" + POSTGRES.getUsername(),
+                        "--spring.datasource.password=" + POSTGRES.getPassword(),
+                        "--asf.workflows-dir=../config/workflows",
+                        "--asf.agents-dir=../config/agents",
+                        "--asf.artifact-types-dir=../config/artifact-types",
+                        "--asf.policies-dir=../config/policies",
+                        "--asf.quality-file=../config/quality.yaml"))) {
+            var releases = context.getBean(ReleaseRepository.class);
+            var project = "p" + UUID.randomUUID().toString().substring(0, 8);
+            var at = Instant.now();
+            releases.insert(Release.prepare(
+                    project, 1, "1.0", List.of(ReleaseRange.unread("api", "acme/api", "aaa", null)), "ann", at));
+            var release = releases.find(project, 1).orElseThrow();
+            release.read(List.of(release.ranges().getFirst()
+                    .read("aaa", "bbb", new ReleaseContents(List.of(), List.of(), List.of()))));
+            release.state(new Statement(UUID.randomUUID(), "eve", at, "SECRET statement", List.of("outside:api:bbb")));
+            release.note("SECRET notes", "ann");
+            release.submit(new ReleaseSubmission(
+                    "the-digest", new WorkflowRef("signed", "1.0.0"), List.of("qa-lead"), false, false, "ann", at,
+                    List.of()));
+            release.decide(new SignOff("qa-lead", "cal", true, "SECRET comment", at, null));
+            releases.update(release);
+
+            var jdbc = context.getBean(JdbcClient.class);
+            var deadline = Instant.now().plusSeconds(30);
+            var types = List.<String>of();
+            while (types.size() < 7 && Instant.now().isBefore(deadline)) {
+                types = jdbc.sql("select type from governance.audit_entry where detail like ? and type like 'Release%'")
+                        .param("%" + project + "%")
+                        .query(String.class)
+                        .list();
+            }
+            assertThat(types).contains(
+                    "ReleasePrepared", "ReleaseStatementMade", "ReleaseChanged", "ReleaseSubmitted",
+                    "ReleaseDecided", "ReleaseSigned");
+            var details = jdbc.sql("select detail from governance.audit_entry where detail like ?")
+                    .param("%" + project + "%")
+                    .query(String.class)
+                    .list();
+            assertThat(details).noneMatch(detail -> detail.contains("SECRET"));
+            assertThat(details).anyMatch(detail -> detail.contains("the-digest") && detail.contains("qa-lead"));
         }
     }
 

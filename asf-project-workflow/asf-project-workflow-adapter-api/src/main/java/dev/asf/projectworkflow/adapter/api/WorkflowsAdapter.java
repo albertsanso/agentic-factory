@@ -60,7 +60,8 @@ public class WorkflowsAdapter implements Workflows {
                                         ? null
                                         : new CompiledWorkflow.Gate(
                                                 stage.gate().returnTo(),
-                                                stage.gate().approvers()),
+                                                stage.gate().approvers(),
+                                                stage.gate().signature()),
                                 stage.exit() == null
                                         ? null
                                         : new CompiledWorkflow.Exit(
@@ -80,6 +81,13 @@ public class WorkflowsAdapter implements Workflows {
                         : new CompiledWorkflow.Iterations(
                                 definition.iterations().required(),
                                 definition.iterations().scopeApprovers(),
-                                definition.iterations().changeApprovers()));
+                                definition.iterations().changeApprovers(),
+                                definition.iterations().signature()),
+                definition.release() == null
+                        ? null
+                        : new CompiledWorkflow.Release(
+                                definition.release().approvers(),
+                                definition.release().signature(),
+                                definition.release().auditPack()));
     }
 }

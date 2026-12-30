@@ -27,6 +27,7 @@ public record Provenance(
         List<Gate> gates,
         List<Action> actions,
         Delivery delivery,
+        Release release,
         List<Missing> missing) {
 
     /**
@@ -139,8 +140,8 @@ public record Provenance(
         }
     }
 
-    /** Without the comment. */
-    public record Decision(String role, String approver, boolean approved, Instant decidedAt) {}
+    /** Without the comment. {@code signed} says whether an approval was a signature. */
+    public record Decision(String role, String approver, boolean approved, Instant decidedAt, boolean signed) {}
 
     /** What a person did, from the journal. {@code actorSource} is {@code API} or {@code GITHUB}. */
     public record Action(
@@ -166,6 +167,17 @@ public record Provenance(
             String mergeCommit,
             String mergedBy,
             String mergedBySource) {}
+
+    /**
+     * The release that holds the change. {@code state} is {@code NOT_RELEASED} for merged work of a project with releases
+     * that is in none yet, and then only that is known.
+     */
+    public record Release(String state, Integer number, String version, String digest, List<Decision> approvals) {
+
+        public Release {
+            approvals = List.copyOf(approvals);
+        }
+    }
 
     /** {@code link} is one of JOURNAL, MODEL_CALLS, CONTENT_HASH, ARTIFACT and MERGED_BY. */
     public record Missing(String link, String reason, RunId runId) {}

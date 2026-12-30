@@ -7,6 +7,7 @@ import dev.asf.projectworkflow.core.WorkflowDescription;
 import dev.asf.projectworkflow.core.domain.model.Exit;
 import dev.asf.projectworkflow.core.domain.model.Gate;
 import dev.asf.projectworkflow.core.domain.model.IterationRules;
+import dev.asf.projectworkflow.core.domain.model.ReleaseRules;
 import dev.asf.projectworkflow.core.domain.model.Rework;
 import dev.asf.projectworkflow.core.domain.model.Stage;
 import dev.asf.projectworkflow.core.domain.model.Tasks;
@@ -52,7 +53,7 @@ final class WorkflowFiles {
 
     private static DeclaredWorkflow workflow(String file, String text) {
         var content = mapping(load(file, text), file, "the file");
-        requireKeys(content, file, Set.of("workflow", "version", "stages"), Set.of("result", "feedback-to", "description", "iterations"));
+        requireKeys(content, file, Set.of("workflow", "version", "stages"), Set.of("result", "feedback-to", "description", "iterations", "release"));
         var stages = list(content.get("stages"), file, "'stages'");
         var declared = new ArrayList<Stage>();
         for (int i = 0; i < stages.size(); i++) {
@@ -66,21 +67,41 @@ final class WorkflowFiles {
                 content.containsKey("result") ? text(content, "result", file) : null,
                 content.containsKey("feedback-to") ? text(content, "feedback-to", file) : null,
                 content.containsKey("description") ? description(file, content.get("description")) : null,
-                content.containsKey("iterations") ? iterations(file, content.get("iterations")) : null);
+                content.containsKey("iterations") ? iterations(file, content.get("iterations")) : null,
+                content.containsKey("release") ? release(file, content.get("release")) : null);
     }
 
     /** Those who approve a scope also approve its changes, unless the file names others. */
     private static IterationRules iterations(String file, Object value) {
         var where = file + ": 'iterations'";
         var declared = mapping(value, file, "'iterations'");
-        requireKeys(declared, where, Set.of(), Set.of("required", "scope-approvers", "change-approvers"));
-        var required = declared.containsKey("required") ? declared.get("required") : Boolean.FALSE;
-        if (!(required instanceof Boolean must)) {
-            throw new InvalidWorkflowException(where + ": 'required' must be true or false");
-        }
+        requireKeys(declared, where, Set.of(), Set.of("required", "scope-approvers", "change-approvers", "signature"));
+        var must = flag(declared, "required", where);
         var scope = roles(declared, "scope-approvers", where);
         return new IterationRules(
-                must, scope, declared.containsKey("change-approvers") ? roles(declared, "change-approvers", where) : scope);
+                must,
+                scope,
+                declared.containsKey("change-approvers") ? roles(declared, "change-approvers", where) : scope,
+                flag(declared, "signature", where));
+    }
+
+    private static ReleaseRules release(String file, Object value) {
+        var where = file + ": 'release'";
+        var declared = mapping(value, file, "'release'");
+        requireKeys(declared, where, Set.of("approvers"), Set.of("signature", "audit-pack"));
+        return new ReleaseRules(
+                roles(declared, "approvers", where),
+                flag(declared, "signature", where),
+                flag(declared, "audit-pack", where));
+    }
+
+    /** False where the setting is left out. */
+    private static boolean flag(Map<?, ?> declared, String key, String where) {
+        var value = declared.containsKey(key) ? declared.get(key) : Boolean.FALSE;
+        if (!(value instanceof Boolean flag)) {
+            throw new InvalidWorkflowException("%s: '%s' must be true or false".formatted(where, key));
+        }
+        return flag;
     }
 
     private static List<String> roles(Map<?, ?> declared, String key, String where) {
@@ -159,7 +180,7 @@ final class WorkflowFiles {
 
     private static Gate gate(String where, Object value) {
         var declared = mapping(value, where, "'gate'");
-        requireKeys(declared, where + ": 'gate'", Set.of("return-to", "approvers"), Set.of());
+        requireKeys(declared, where + ": 'gate'", Set.of("return-to", "approvers"), Set.of("signature"));
         var approvers = new LinkedHashMap<String, RiskTier>();
         mapping(declared.get("approvers"), where, "'approvers'").forEach((role, tier) -> {
             if (!(role instanceof String name)) {
@@ -173,7 +194,8 @@ final class WorkflowFiles {
             }
             approvers.put(name, new RiskTier(level));
         });
-        return new Gate(text(declared, "return-to", where), approvers);
+        return new Gate(
+                text(declared, "return-to", where), approvers, flag(declared, "signature", where + ": 'gate'"));
     }
 
     private static Object load(String file, String text) {

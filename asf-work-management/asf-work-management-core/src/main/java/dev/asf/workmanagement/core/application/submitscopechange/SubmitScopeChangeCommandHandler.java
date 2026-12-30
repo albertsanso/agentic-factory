@@ -74,7 +74,8 @@ public class SubmitScopeChangeCommandHandler extends DomainCommandHandler<Submit
                         impact.digest(),
                         projects.changeApprovers(iteration.workflow()),
                         command.actor(),
-                        clock.instant());
+                        clock.instant(),
+                        projects.scopesNeedSignature(iteration.workflow()));
                 iterations.save(change);
                 if (change.approved()) {
                     changes.apply(project, iteration, backlog, change, command.actor());

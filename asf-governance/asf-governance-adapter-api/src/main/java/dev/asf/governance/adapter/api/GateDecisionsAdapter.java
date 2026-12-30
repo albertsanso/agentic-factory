@@ -51,7 +51,8 @@ public class GateDecisionsAdapter implements GateDecisions {
                         .map(decision -> new Decision(
                                 decision.role(), decision.approver(), decision.approved(), decision.decidedAt()))
                         .toList(),
-                gate.attention()));
+                gate.attention(),
+                gate.needsSignature()));
     }
 
     @Override

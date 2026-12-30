@@ -13,8 +13,8 @@ interface GateDecisionRepositoryHelper extends JpaRepository<GateDecisionJPA, Ga
     @Modifying
     @Query(nativeQuery = true, value = """
             insert into governance.gate_decision
-                (gate_id, role, approver, approved, comment, change_digest, decided_at)
-            values (:gateId, :role, :approver, :approved, :comment, :changeDigest, :decidedAt)
+                (gate_id, role, approver, approved, comment, change_digest, decided_at, meaning)
+            values (:gateId, :role, :approver, :approved, :comment, :changeDigest, :decidedAt, :meaning)
             on conflict (gate_id, role) do nothing""")
     void insert(
             UUID gateId,
@@ -23,7 +23,8 @@ interface GateDecisionRepositoryHelper extends JpaRepository<GateDecisionJPA, Ga
             boolean approved,
             String comment,
             String changeDigest,
-            Instant decidedAt);
+            Instant decidedAt,
+            String meaning);
 
     List<GateDecisionJPA> findByGateIdOrderByDecidedAtAscRoleAsc(UUID gateId);
 }

@@ -192,12 +192,18 @@ public class Iteration extends Entity {
 
     /** Asks for approval of the scope with this {@code digest}, for each of {@code roles} by another person. */
     public void submit(int read, String digest, List<String> roles, String person, Instant now) {
+        submit(read, digest, roles, person, now, false);
+    }
+
+    /** With {@code needsSignature}, which the workflow of the iteration says, approvals must be signed. */
+    public void submit(
+            int read, String digest, List<String> roles, String person, Instant now, boolean needsSignature) {
         requireRevision(read);
         requirePlannable();
         if (status == IterationStatus.SUBMITTED && submission.digest().equals(digest)) {
             return;
         }
-        submission = new Submission(digest, roles, person, now, List.of());
+        submission = new Submission(digest, roles, person, now, List.of(), needsSignature);
         status = IterationStatus.SUBMITTED;
         revision++;
         publishEvent(ScopeSubmittedEvent.of(project, number, null, digest, person));

@@ -56,7 +56,8 @@ public class GateRepositoryJpa implements GateRepository {
                 gate.subject().name(),
                 gate.changeDigest(),
                 json.writeValueAsString(gate.evidence()),
-                gate.openedAt());
+                gate.openedAt(),
+                gate.needsSignature());
         if (inserted == 1) {
             publish(gate);
         }
@@ -110,7 +111,8 @@ public class GateRepositoryJpa implements GateRepository {
                         decision.approved(),
                         decision.comment(),
                         decision.changeDigest(),
-                        decision.decidedAt());
+                        decision.decidedAt(),
+                        decision.meaning());
             }
             publish(gate);
         });
@@ -133,8 +135,10 @@ public class GateRepositoryJpa implements GateRepository {
                 jpa.status,
                 decisions.findByGateIdOrderByDecidedAtAscRoleAsc(jpa.id).stream()
                         .map(d -> new Decision(
-                                d.role, d.approver, d.approved, d.comment, d.changeDigest, d.decidedAt))
-                        .toList());
+                                d.role, d.approver, d.approved, d.comment, d.changeDigest, d.decidedAt,
+                                d.meaning))
+                        .toList(),
+                jpa.needsSignature);
     }
 
     private void publish(Gate gate) {
@@ -153,7 +157,8 @@ public class GateRepositoryJpa implements GateRepository {
                     e.approved(),
                     e.approver(),
                     e.comment(),
-                    e.openedAt());
+                    e.openedAt(),
+                    e.signed());
             default -> throw new IllegalStateException("No published form of " + event.getClass());
         };
     }

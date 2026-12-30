@@ -99,6 +99,7 @@ class WorkflowPublicationTest {
         for (var changed : List.of(
                 gated.replace("security: 3", "security: 2"),
                 gated.replace("return-to: implement", "return-to: test"),
+                gated.replace("return-to: implement", "return-to: implement\n      signature: true"),
                 shipped)) {
             Files.writeString(file, changed);
             assertThatThrownBy(this::start)
@@ -126,6 +127,7 @@ class WorkflowPublicationTest {
         for (var changed : List.of(
                 planned.replace("change-approvers: [product-owner]", "change-approvers: [sponsor]"),
                 planned.replace("[product-owner, sponsor]", "[product-owner]"),
+                planned + "  signature: true\n",
                 planned.substring(0, planned.indexOf("iterations:")))) {
             Files.writeString(file, changed);
             assertThatThrownBy(this::start).hasStackTraceContaining("boxed@1.0.0 is published with other content");

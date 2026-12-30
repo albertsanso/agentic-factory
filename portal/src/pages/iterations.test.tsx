@@ -219,6 +219,32 @@ describe('approving a scope', () => {
     expect(factory.sent(`POST ${PAGE}/approve`)[0]?.body).toEqual({ role: 'product-owner', digest: DIGEST });
   });
 
+  it('asks for the password where the scope must be signed', async () => {
+    const submitted = example<Iteration>('iteration.submitted');
+    const factory = factoryOf('submitted');
+    factory.on(`GET ${PAGE}`, () =>
+      answer({ ...submitted, approval: { ...submitted.approval, needsSignature: true } }),
+    );
+    factory.on('POST /signatures', () => answer({ signature: 'asfc_once' }));
+    factory.on(`POST ${PAGE}/approve`, () => answer(submitted));
+    const user = userEvent.setup();
+    const { container } = open(PAGE);
+    const button = await screen.findByRole('button', { name: 'Sign and approve the scope as product-owner' });
+    expect(screen.getByText(/You sign: “I approve this scope as product-owner”/)).toBeVisible();
+    await expectAccessible(container);
+
+    await user.type(screen.getByLabelText('Your password'), 'correct horse');
+    await user.click(button);
+
+    await waitFor(() => expect(factory.count(`POST ${PAGE}/approve`)).toBe(1));
+    expect(factory.sent('POST /signatures')[0]?.body).toMatchObject({ digest: DIGEST });
+    expect(factory.sent(`POST ${PAGE}/approve`)[0]?.body).toEqual({
+      role: 'product-owner',
+      digest: DIGEST,
+      signature: 'asfc_once',
+    });
+  });
+
   it('refuses only with a comment', async () => {
     const factory = factoryOf('submitted');
     factory.on(`POST ${PAGE}/refuse`, () => answer(example('iteration.planned')));

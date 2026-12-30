@@ -152,13 +152,15 @@
         "person": "bob",
         "approved": true,
         "comment": "Go on",
-        "decidedAt": "2026-12-23T09:00:00Z"
+        "decidedAt": "2026-12-23T09:00:00Z",
+        "meaning": null
       }
     ],
     "decidable": [
       "product-owner"
     ],
-    "reason": null
+    "reason": null,
+    "needsSignature": false
   },
   "workflow": null,
   "startedAt": null,

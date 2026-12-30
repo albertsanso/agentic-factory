@@ -27,6 +27,7 @@ import dev.asf.workmanagement.core.domain.model.Requirement;
 import dev.asf.workmanagement.core.domain.model.RequirementContent;
 import dev.asf.workmanagement.core.domain.model.RequirementLevel;
 import dev.asf.workmanagement.core.domain.model.Slice;
+import dev.asf.platform.kernel.WorkItemId;
 import java.lang.reflect.Proxy;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -35,6 +36,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.stream.IntStream;
 import org.albertsanso.commons.command.DomainCommandResponse;
 import org.junit.jupiter.api.BeforeEach;
@@ -229,6 +231,20 @@ class ProposalsTest {
         assertEquals("The agent left no proposal", last().reason());
         ok(request());
         assertEquals(3, asked.size());
+    }
+
+    @Test
+    void theEndOfAProposalForSomethingElseIsLeftAlone() {
+        requirement(1, 1, List.of());
+        ok(request());
+        var before = iteration().state();
+
+        // Such as the run that drafts the notes of a release.
+        ok(new ApplyProposalCommandHandler(shop, shop, shop.backlogs(), proposals())
+                .handle(new ApplyProposalCommand(new WorkItemId(UUID.randomUUID()), null)));
+
+        assertTrue(last().running());
+        assertEquals(before, iteration().state());
     }
 
     @Test

@@ -289,6 +289,7 @@ function Approval({ project, iteration }: { project: string; iteration: Iteratio
           digest={approval.digest}
           decidable={approval.decidable}
           missing={approval.missingRoles}
+          needsSignature={approval.needsSignature}
         />
       </div>
     </Card>

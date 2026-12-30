@@ -52,6 +52,7 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
+import dev.asf.workmanagement.api.ReleaseTraces;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -167,6 +168,10 @@ class PlanningSliceTest {
                 workflows.resolve("simple-2.1.0.yaml"),
                 WORKFLOW.replace("version: 2.0.0", "version: 2.1.0")
                         + "iterations: { scope-approvers: [product-owner] }\n");
+        Files.writeString(
+                workflows.resolve("signed-1.0.0.yaml"),
+                WORKFLOW.replace("workflow: simple", "workflow: signed").replace("version: 2.0.0", "version: 1.0.0")
+                        + "iterations: { scope-approvers: [product-owner], signature: true }\n");
         registry.add("asf.workflows-dir", workflows::toString);
         registry.add("asf.service-key-file", () -> identities().keyFile(ServiceName.CONTROL_PLANE).toString());
         registry.add("asf.service-public-keys-dir", () -> identities().publicKeys().toString());
@@ -176,6 +181,9 @@ class PlanningSliceTest {
 
     @LocalServerPort
     int port;
+
+    @Autowired
+    private ReleaseTraces releaseTraces;
 
     @Autowired
     JdbcClient jdbc;
@@ -560,6 +568,53 @@ class PlanningSliceTest {
         cancelAll(2);
     }
 
+    @Test
+    void aScopeThatNeedsASignatureIsApprovedOnlyWithOne() throws Exception {
+        iterates();
+        jdbc.sql("update project_workflow.project set workflow_name = 'signed', workflow_version = '1.0.0'").update();
+        write(story("One", "AC-1"));
+        var number = planIteration(1);
+        var digest = submitted(number).path("approval").path("digest").asString();
+        assertThat(iteration(colleague, number).path("approval").path("needsSignature").asBoolean()).isTrue();
+
+        var unsigned = approveScope(colleague, number, digest);
+        assertThat(unsigned.status()).as(unsigned.body()).isEqualTo(403);
+        assertThat(unsigned.body()).contains("signed approval");
+        assertThat(act(requester, number, "start", Map.of()).status()).isEqualTo(409);
+
+        // As POST /signatures would have recorded it, for another subject first: it counts for nothing else.
+        var confirmation = confirm("colleague", "scope:" + key + "/" + (number + 1), digest);
+        assertThat(act(colleague, number, "approve",
+                        Map.of("role", "product-owner", "digest", digest, "signature", confirmation)).status())
+                .isEqualTo(403);
+        confirmation = confirm("colleague", "scope:" + key + "/" + number, digest);
+        var signed = ok(act(colleague, number, "approve",
+                Map.of("role", "product-owner", "digest", digest, "signature", confirmation)));
+
+        var decision = signed.path("approval").path("decisions").get(0);
+        assertThat(decision.path("person").asString()).isEqualTo("colleague");
+        assertThat(decision.path("role").asString()).isEqualTo("product-owner");
+        assertThat(decision.path("meaning").asString()).isEqualTo("I approve this scope as product-owner");
+        assertThat(decision.path("decidedAt").asString()).isNotBlank();
+        ok(act(requester, number, "start", Map.of()));
+        assertThat(iteration(requester, number).path("approval").path("decisions").get(0).path("meaning").asString())
+                .isEqualTo("I approve this scope as product-owner");
+        cancelAll(1);
+    }
+
+    private String confirm(String user, String subject, String digest) throws Exception {
+        var value = "asfc_" + UUID.randomUUID();
+        jdbc.sql("""
+                        insert into portal.signature_confirmation (value_sha256, user_name, subject, digest, ends_at)
+                        values (?, ?, ?, ?, now() + interval '2 minutes')""")
+                .params(
+                        java.security.MessageDigest.getInstance("SHA-256")
+                                .digest(value.getBytes(java.nio.charset.StandardCharsets.UTF_8)),
+                        user, subject, digest)
+                .update();
+        return value;
+    }
+
     private List<JsonNode> scopeApprovals(String token) {
         return ok(get(token, "/scope-approvals")).valueStream()
                 .filter(one -> one.path("project").asString().equals(key)).toList();
@@ -608,6 +663,44 @@ class PlanningSliceTest {
         ok(act(requester, number, "start", Map.of()));
         assertThat(count("work_item")).isEqualTo(before + 3);
         List.of(1, 2, 3).forEach(this::cancelAll);
+    }
+
+    @Test
+    void releaseTracesSayWhyEachWorkItemWasDone() {
+        iterates();
+        write(story("Traced", "AC-1"));
+        var number = planIteration(1);
+        start(number);
+        var planned = UUID.fromString(requirement(requester, 1).path("work").get(0).path("id").asString());
+        var urgent = UUID.fromString(JSON.readTree(post(requester, "/intents", Map.of(
+                "repository", "demo", "text", "Hotfix", "urgentReason", "The shop is down")).body())
+                .path("id").asString());
+        var plain = UUID.fromString(JSON.readTree(
+                post(requester, "/intents", Map.of("repository", "demo", "text", "Tidy up")).body())
+                .path("id").asString());
+
+        var traces = releaseTraces.of(List.of(
+                        new WorkItemId(planned), new WorkItemId(urgent), new WorkItemId(plain),
+                        new WorkItemId(UUID.randomUUID())))
+                .stream()
+                .collect(Collectors.toMap(trace -> trace.workItemId().value(), trace -> trace));
+
+        assertThat(traces).containsOnlyKeys(planned, urgent, plain);
+        var traced = traces.get(planned);
+        assertThat(traced.requirement().number()).isEqualTo(1);
+        assertThat(traced.requirement().version()).isEqualTo(1);
+        assertThat(traced.requirement().title()).isEqualTo("Traced");
+        assertThat(traced.requirement().criteria()).extracting(ReleaseTraces.Criterion::id).containsExactly("AC-1");
+        assertThat(traced.iteration().number()).isEqualTo(number);
+        assertThat(traced.iteration().scopeDecisions()).isNotEmpty().allMatch(ReleaseTraces.Decision::approved);
+        assertThat(traces.get(urgent).urgentReason()).isEqualTo("The shop is down");
+        assertThat(traces.get(urgent).requirement()).isNull();
+        assertThat(traces.get(plain).urgentReason()).isNull();
+        assertThat(traces.get(plain).iteration()).isNull();
+        assertThat(traces.get(plain).requester()).isNotBlank();
+        cancelAll(number);
+        cancel(urgent);
+        cancel(plain);
     }
 
     @Test

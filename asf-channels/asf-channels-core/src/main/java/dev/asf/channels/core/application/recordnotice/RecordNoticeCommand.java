@@ -86,6 +86,24 @@ public class RecordNoticeCommand extends DomainCommand {
                 eventId, NoticeKind.RESULT, workItemId, null, WorkResult.CANCELLED, null, null, actor);
     }
 
+    public static RecordNoticeCommand release(UUID eventId, String project, int number) {
+        var command = new RecordNoticeCommand(eventId, NoticeKind.RELEASE, null, null, null, null, null, null);
+        command.project = project;
+        command.number = number;
+        return command;
+    }
+
+    private String project;
+    private int number;
+
+    public String project() {
+        return project;
+    }
+
+    public int number() {
+        return number;
+    }
+
     public UUID eventId() {
         return eventId;
     }

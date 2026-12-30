@@ -289,10 +289,12 @@ export function People({ entries, change, own = [] }: { entries: Entries; change
   const required = templates.data?.templates.find((template) => template.workflow === entries.workflow)?.approvals;
   const template = templates.data?.templates.find((candidate) => candidate.workflow === entries.workflow);
   const ofScope = [...(template?.iterations.scopeApprovers ?? []), ...(template?.iterations.changeApprovers ?? [])];
+  const ofRelease = template?.release?.approvers ?? [];
   const roles = [
     ...new Set([
       ...Object.keys(required ?? {}),
       ...ofScope,
+      ...ofRelease,
       ...Object.keys(entries.approvals),
       ...Object.keys(entries.approvers),
     ]),
@@ -374,6 +376,7 @@ export function People({ entries, change, own = [] }: { entries: Entries; change
                       Approve as {role}
                       {needed(role, required, entries.approvals)}
                       {ofScope.includes(role) && ', needed for the scope of iterations'}
+                      {ofRelease.includes(role) && ', needed for the sign-off of releases'}
                     </legend>
                     {able.length === 0 && (
                       <p className={ui.muted}>No member has this role. The users file of the factory gives it.</p>

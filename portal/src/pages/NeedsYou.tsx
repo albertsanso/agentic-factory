@@ -1,7 +1,7 @@
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { queries } from '../api/queries';
-import type { AgentDecision, BlockedWork, OpenGate, Overview, ScopeApproval } from '../api/types';
+import type { AgentDecision, BlockedWork, OpenGate, Overview, ReleaseApproval, ScopeApproval } from '../api/types';
 import { Card } from '../components/Card';
 import { Problem } from '../components/Problem';
 import { projectName } from '../components/project';
@@ -27,18 +27,20 @@ interface Todo {
 
 /**
  * What the reader can act on, the longest waiting first, in all their projects: a choice of projects hides none of it.
- * What is about agents is asked for only where the role decides about it. The first two answers are those behind the number in the navigation, so that the two cannot differ.
+ * What is about agents is asked for only where the role decides about it. The first three answers are those behind the number in the navigation, so that the two cannot differ.
  */
 export function NeedsYou({ overview }: { overview: UseQueryResult<Overview> }) {
   const gates = useQuery(queries.openGates);
   const scopes = useQuery(queries.scopeApprovals);
+  const releases = useQuery(queries.releaseApprovals);
   const operator = decidesAgents(useSession());
   const agents = useQuery({ ...queries.agentDecisions, enabled: operator });
-  const sources = [gates, scopes, overview, ...(operator ? [agents] : [])];
+  const sources = [gates, scopes, releases, overview, ...(operator ? [agents] : [])];
   const blocked = overview.data?.blocked;
   const todos = [
     ...(gates.data ?? []).map(ofGate),
     ...(scopes.data ?? []).map(ofScope),
+    ...(releases.data?.approvals ?? []).map(ofRelease),
     ...(blocked?.items ?? []).map(ofBlocked),
     ...(operator ? (agents.data ?? []).map(ofAgent) : []),
   ].sort((one, other) => Date.parse(one.since) - Date.parse(other.since));
@@ -108,6 +110,19 @@ function ofScope(scope: ScopeApproval): Todo {
     where: projectName(scope.project),
     reason: null,
     since: scope.waitingSince,
+    exact: true,
+  };
+}
+
+function ofRelease(release: ReleaseApproval): Todo {
+  return {
+    key: `release ${release.project}/${String(release.number)}`,
+    to: `/projects/${release.project}/releases/${String(release.number)}`,
+    doing: 'Sign off a release',
+    about: release.version,
+    where: projectName(release.project),
+    reason: null,
+    since: release.submittedAt,
     exact: true,
   };
 }

@@ -33,8 +33,14 @@ class NoticeJPA {
     @Column(name = "kind", nullable = false, updatable = false)
     NoticeKind kind;
 
-    @Column(name = "work_item_id", nullable = false, updatable = false)
+    @Column(name = "work_item_id", updatable = false)
     UUID workItemId;
+
+    @Column(name = "release_project", updatable = false)
+    String releaseProject;
+
+    @Column(name = "release_number", updatable = false)
+    Integer releaseNumber;
 
     @Column(name = "gate_id", updatable = false)
     UUID gateId;

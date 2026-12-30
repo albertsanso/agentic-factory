@@ -61,6 +61,24 @@ public class ChangeSetRepositoryJpa implements ChangeSetRepository {
         this.transaction = new TransactionTemplate(transactionManager);
     }
 
+    @Override
+    @Transactional(propagation = Propagation.REQUIRES_NEW, readOnly = true)
+    public List<ChangeSet> findOf(String repository, Collection<String> commits, Collection<Integer> numbers) {
+        var shas = commits.toArray(String[]::new);
+        return jdbc.sql("""
+                        select s.work_item_id from change_delivery.change_set s
+                        where s.repository = ?
+                          and (s.merge_commit = any(?) or s.number = any(?) or exists (
+                              select 1 from change_delivery.change_set_factory_commit f
+                              where f.work_item_id = s.work_item_id and f.commit_id = any(?)))""")
+                .params(repository, shas, numbers.toArray(Integer[]::new), shas)
+                .query((rs, _) -> rs.getObject("work_item_id", java.util.UUID.class))
+                .list()
+                .stream()
+                .map(id -> changeSets.findById(id).map(ChangeSetRepositoryJpa::toDomain).orElseThrow())
+                .toList();
+    }
+
     /**
      * An advisory lock of the database, held by a transaction that does nothing else. The platform releases it
      * if the process dies.

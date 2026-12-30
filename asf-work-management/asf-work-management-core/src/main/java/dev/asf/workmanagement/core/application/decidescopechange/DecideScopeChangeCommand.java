@@ -15,6 +15,7 @@ public class DecideScopeChangeCommand extends DomainCommand {
     private final boolean approved;
     private final String comment;
     private final String actor;
+    private final boolean signed;
 
     public DecideScopeChangeCommand(
             String project,
@@ -25,6 +26,19 @@ public class DecideScopeChangeCommand extends DomainCommand {
             boolean approved,
             String comment,
             String actor) {
+        this(project, number, id, digest, role, approved, comment, actor, false);
+    }
+
+    public DecideScopeChangeCommand(
+            String project,
+            int number,
+            int id,
+            String digest,
+            String role,
+            boolean approved,
+            String comment,
+            String actor,
+            boolean signed) {
         super(ZonedDateTime.now(), UUID.randomUUID().toString());
         this.project = project;
         this.number = number;
@@ -34,6 +48,12 @@ public class DecideScopeChangeCommand extends DomainCommand {
         this.approved = approved;
         this.comment = comment;
         this.actor = actor;
+        this.signed = signed;
+    }
+
+    /** Whether the person confirmed this with their password, which whoever pushes the command has checked. */
+    public boolean signed() {
+        return signed;
     }
 
     public String project() {

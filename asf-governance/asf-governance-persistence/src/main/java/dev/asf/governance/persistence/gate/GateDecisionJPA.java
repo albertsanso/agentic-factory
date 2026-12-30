@@ -39,4 +39,8 @@ class GateDecisionJPA {
 
     @Column(name = "decided_at", nullable = false)
     Instant decidedAt;
+
+    /** What the signature says; null for a decision that was not signed. */
+    @Column(name = "meaning")
+    String meaning;
 }

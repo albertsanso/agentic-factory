@@ -76,6 +76,7 @@ Reporting:
 - A decision names a digest. Whatever changes the scope or the effect of a change must change its digest.
 - What people and agents wrote goes into the task of an agent between fences (`IntentText.fenced`).
 - A work item blocked before its first stage (only a review, when the import failed) records `ReviewRequested` again on a retry, and refuses an answer.
+- A submitted scope, or change of one, needs signatures if the iteration rules of its workflow version say so; `Submission` stores it and refuses an unsigned approval.
 
 ## Dependencies
 

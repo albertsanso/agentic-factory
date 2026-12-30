@@ -4,35 +4,35 @@ Read the `java-ddd-toolkit` skill and the `AGENTS.md` of each module before chan
 
 ## 1. Signatures: settings and confirmation
 
-- [ ] 1.1 Add `signature` to gates and to `iterations` in `WorkflowDefinition`, `CompiledWorkflow`, `WorkflowFiles`, `WorkflowFileText`, drafts and storage, with a migration. Verify in `WorkflowFilesTest`, `WorkflowCatalogueTest` and `WorkflowPublicationTest` that no published version is seen as changed and each invalid form names file and setting, and in `WorkflowSerializationTest` that a stored workflow without the fields is still read
-- [ ] 1.2 Add `POST /signatures` to `asf-platform-portal` as in decision 6, with its table in the schema `portal`, the shared `SignInLimit` and its rule. Verify in tests with PostgreSQL and a fixed clock each scenario of the `service-authentication` delta, that two uses at once count once, that a bearer token is refused, and that no log line or answer holds the password
-- [ ] 1.3 Add `canSign` to `Person` and the two checks of decision 9 to `ProjectChecks`. Verify in `ProjectChecksTest` each scenario of "Signing roles have somebody who can sign", and that projects without signatures get the same answers as before
+- [x] 1.1 Add `signature` to gates and to `iterations` in `WorkflowDefinition`, `CompiledWorkflow`, `WorkflowFiles`, `WorkflowFileText`, drafts and storage, with a migration. Verify in `WorkflowFilesTest`, `WorkflowCatalogueTest` and `WorkflowPublicationTest` that no published version is seen as changed and each invalid form names file and setting, and in `WorkflowSerializationTest` that a stored workflow without the fields is still read
+- [x] 1.2 Add `POST /signatures` to `asf-platform-portal` as in decision 6, with its table in the schema `portal`, the shared `SignInLimit` and its rule. Verify in tests with PostgreSQL and a fixed clock each scenario of the `service-authentication` delta, that two uses at once count once, that a bearer token is refused, and that no log line or answer holds the password
+- [x] 1.3 Add `canSign` to `Person` and the two checks of decision 9 to `ProjectChecks`. Verify in `ProjectChecksTest` each scenario of "Signing roles have somebody who can sign", and that projects without signatures get the same answers as before
 
 ## 2. Signed gates and scopes
 
-- [ ] 2.1 Store with a gate whether it needs signatures, read from the workflow version of its work item when it opens, and with a decision whether it was signed and its meaning. Verify in `GateTest` and `FirstSliceTest` each scenario of the `human-gates` delta, with a role that only the policy adds, and that an approval with the token of an approver is refused; and that `dbos.application.version` needs no change
-- [ ] 2.2 Do the same for `Submission` of scopes and scope changes. Verify in `PlanningSliceTest` the scenarios of the `iteration-planning` delta
-- [ ] 2.3 Replace the approve button in Slack by a link for such gates, and refuse approvals from chat. Verify in `NoticeTextTest` and with `FakeSlack` both scenarios of "Signed approvals are not given in chat", and that requesting changes still works
-- [ ] 2.4 Ask for the password in `Decide.tsx` and `DecideScope.tsx`, and show signed decisions. Verify in `approvals.test.tsx` and `iterations.test.tsx` each scenario of "People sign in the portal", and in `PortalIT` one signed gate from the button to the record
-- [ ] 2.5 Edit signatures in the workflow editor and count a dropped one in `ControlDifference`. Verify in `ControlDifferenceTest` and `workflows.test.tsx` the scenarios of the `workflow-authoring` delta that concern signatures
-- [ ] 2.6 Record in `AuditEvents` and provenance whether an approval was signed. Verify in `AuditEventsTest` the scenario of "Signatures are recorded"
-- [ ] 2.7 Describe signatures in the README: what one means, who can sign, what it does not prove. Verify that `ReadmeChecksTest` passes
+- [x] 2.1 Store with a gate whether it needs signatures, read from the workflow version of its work item when it opens, and with a decision whether it was signed and its meaning. Verify in `GateTest` and `FirstSliceTest` each scenario of the `human-gates` delta, with a role that only the policy adds, and that an approval with the token of an approver is refused; and that `dbos.application.version` needs no change
+- [x] 2.2 Do the same for `Submission` of scopes and scope changes. Verify in `PlanningSliceTest` the scenarios of the `iteration-planning` delta
+- [x] 2.3 Replace the approve button in Slack by a link for such gates, and refuse approvals from chat. Verify in `NoticeTextTest` and with `FakeSlack` both scenarios of "Signed approvals are not given in chat", and that requesting changes still works
+- [x] 2.4 Ask for the password in `Decide.tsx` and `DecideScope.tsx`, and show signed decisions. Verify in `approvals.test.tsx` and `iterations.test.tsx` each scenario of "People sign in the portal", and in `PortalIT` one signed gate from the button to the record
+- [x] 2.5 Edit signatures in the workflow editor and count a dropped one in `ControlDifference`. Verify in `ControlDifferenceTest` and `workflows.test.tsx` the scenarios of the `workflow-authoring` delta that concern signatures
+- [x] 2.6 Record in `AuditEvents` and provenance whether an approval was signed. Verify in `AuditEventsTest` the scenario of "Signatures are recorded"
+- [x] 2.7 Describe signatures in the README: what one means, who can sign, what it does not prove. Verify that `ReadmeChecksTest` passes
 
 ## 3. What a release holds
 
-- [ ] 3.1 Add the `release` block to definitions with the checks of decision 7, its roles to `ProjectChecks`, and its part of `ControlDifference` and the editor. Verify in `WorkflowFilesTest`, `ProjectChecksTest`, `ControlDifferenceTest` and `workflows.test.tsx` the scenarios of "Definitions can govern releases" and "Releases have approvers", and that the default project raises no warning about these roles
-- [ ] 3.2 Extend `SourceHost` with the comparison of two commits and the pull requests of a commit. Verify in `GitHubSourceHostTest` against the local HTTP stub: pages, a range that diverged, a commit without a pull request, the limit of decision 2, and a rate limit as transient
-- [ ] 3.3 Write `ReleaseContents` (pure): from first parents and known merges to work items and outside changes. Verify with unit tests merge commits, squash, rebase, direct pushes, people's commits on a branch of the factory, a merge that is not recorded yet and an empty range; and with `git` repositories made in the test that every commit of the range is accounted for
-- [ ] 3.4 Write the aggregate `Release` with states, statements and repository, and its migration in `change_delivery`. Verify with unit tests each transition of decision 3 and that repeats record nothing, and in a persistence test that two releases prepared at once store one
-- [ ] 3.5 Add `ReleaseTraces` to `asf-work-management-api`, one lookup for many work items. Verify in `PlanningSliceTest` with requirements, iterations, urgent work and work without either
-- [ ] 3.6 Write the use cases to prepare, read, change and cancel a release, with `ReadReleaseCommand` outside any workflow, and their endpoints and rules. Verify in handler tests each scenario of "Releases collect merged work" and "Everything between two releases is accounted for", in `FirstSliceTest` each role, and in `SeparationTest` that every operation is covered
+- [x] 3.1 Add the `release` block to definitions with the checks of decision 7, its roles to `ProjectChecks`, and its part of `ControlDifference` and the editor. Verify in `WorkflowFilesTest`, `ProjectChecksTest`, `ControlDifferenceTest` and `workflows.test.tsx` the scenarios of "Definitions can govern releases" and "Releases have approvers", and that the default project raises no warning about these roles
+- [x] 3.2 Extend `SourceHost` with the comparison of two commits and the pull requests of a commit. Verify in `GitHubSourceHostTest` against the local HTTP stub: pages, a range that diverged, a commit without a pull request, the limit of decision 2, and a rate limit as transient
+- [x] 3.3 Write `ReleaseContents` (pure): from first parents and known merges to work items and outside changes. Verify with unit tests merge commits, squash, rebase, direct pushes, people's commits on a branch of the factory, a merge that is not recorded yet and an empty range; and with `git` repositories made in the test that every commit of the range is accounted for
+- [x] 3.4 Write the aggregate `Release` with states, statements and repository, and its migration in `change_delivery`. Verify with unit tests each transition of decision 3 and that repeats record nothing, and in a persistence test that two releases prepared at once store one
+- [x] 3.5 Add `ReleaseTraces` to `asf-work-management-api`, one lookup for many work items. Verify in `PlanningSliceTest` with requirements, iterations, urgent work and work without either
+- [x] 3.6 Write the use cases to prepare, read, change and cancel a release, with `ReadReleaseCommand` outside any workflow, and their endpoints and rules. Verify in handler tests each scenario of "Releases collect merged work" and "Everything between two releases is accounted for", in `FirstSliceTest` each role, and in `SeparationTest` that every operation is covered
 
 ## 4. Holding and signing off
 
-- [ ] 4.1 Write `ReleaseReadiness` (pure) with the points of decision 4, and statements. Verify with unit tests each scenario of "Incomplete releases are held", a flaky build, and a statement that covers several changes
-- [ ] 4.2 Write submitting, approving, refusing and taking back, with the digest and with signatures where the definition asks for them, and `GET /release-approvals`. Verify in handler tests each scenario of "Releases need their sign-off", another person per role, an outdated digest, two last signatures at once, and that each part of decision 5 changes the digest
+- [x] 4.1 Write `ReleaseReadiness` (pure) with the points of decision 4, and statements. Verify with unit tests each scenario of "Incomplete releases are held", a flaky build, and a statement that covers several changes
+- [x] 4.2 Write submitting, approving, refusing and taking back, with the digest and with signatures where the definition asks for them, and `GET /release-approvals`. Verify in handler tests each scenario of "Releases need their sign-off", another person per role, an outdated digest, two last signatures at once, and that each part of decision 5 changes the digest
 - [ ] 4.3 Record the events in `AuditEvents`, and add release and deployment to provenance. Verify in `AuditEventsTest` and `AuditJournalTest` the scenarios of "Releases are recorded", and that no text of a person or agent is in the journal
-- [ ] 4.4 Add the notice for releases to channels, with reminders. Verify in `NoticeKeeperTest` and `NoticeTextTest` the scenarios of "Approvers are told about releases"
+- [x] 4.4 Add the notice for releases to channels, with reminders. Verify in `NoticeKeeperTest` and `NoticeTextTest` the scenarios of "Approvers are told about releases"
 
 ## 5. Tags
 
@@ -51,18 +51,18 @@ Read the `java-ddd-toolkit` skill and the `AGENTS.md` of each module before chan
 
 ## 7. Release notes and portal
 
-- [ ] 7.1 Ship `config/artifact-types/release-notes/1.0.0.json` and `config/agents/release-writer/1.0.0`, and take the result in `FinishRunCommandHandler`. Verify in `ArtifactTypeFilesTest`, `AgentFilesTest`, `AgentTest` and the tests of that handler that a malformed result fails the run, and in handler tests of both contexts that `ProposalEnded` of one kind leaves the other alone
-- [ ] 7.2 Write the list of changes, requesting a draft and taking it. Verify in handler tests each scenario of "Release notes are drafted and edited", an unknown work item in a draft included, and with a title that holds fences and addresses the agent
+- [x] 7.1 Ship `config/artifact-types/release-notes/1.0.0.json` and `config/agents/release-writer/1.0.0`, and take the result in `FinishRunCommandHandler`. Verify in `ArtifactTypeFilesTest`, `AgentFilesTest`, `AgentTest` and the tests of that handler that a malformed result fails the run, and in handler tests of both contexts that `ProposalEnded` of one kind leaves the other alone
+- [x] 7.2 Write the list of changes, requesting a draft and taking it. Verify in handler tests each scenario of "Release notes are drafted and edited", an unknown work item in a draft included, and with a title that holds fences and addresses the agent
 - [ ] 7.3 Build the pages of releases, their part in approvals, dashboard and work items. Verify in `releases.test.tsx`, with examples that `PortalExamplesTest` compares, each scenario of the `web-portal` delta about releases, and in `PortalIT` a release from its preparation to its signature
 - [ ] 7.4 Describe releases in the README: preparing, what holds one, statements, tags, how to deploy on tags only, deployments with their permission, and reporting one from a pipeline. Verify that `ReadmeChecksTest` passes
 
 ## 8. Audit packs
 
-- [ ] 8.1 Add `ProvenanceRecords` to `asf-governance-api`. Verify in `FirstSliceTest` that it gives what `GET /work-items/{id}/provenance` gives
-- [ ] 8.2 Write `AuditPackComposer` and store its files in a table that refuses changes, with the hash of the manifest in the digest and the sign-off added by the last signature. Verify with unit tests the files of decision 14 and that no conversation, argument or prompt is in them, and in a persistence test that `UPDATE`, `DELETE` and `TRUNCATE` fail
+- [x] 8.1 Add `ProvenanceRecords` to `asf-governance-api`. Verify in `FirstSliceTest` that it gives what `GET /work-items/{id}/provenance` gives
+- [x] 8.2 Write `AuditPackComposer` and store its files in a table that refuses changes, with the hash of the manifest in the digest and the sign-off added by the last signature. Verify with unit tests the files of decision 14 and that no conversation, argument or prompt is in them, and in a persistence test that `UPDATE`, `DELETE` and `TRUNCATE` fail
 - [ ] 8.3 Serve the pack as a ZIP. Verify in `FirstSliceTest` that two downloads are the same bytes, that each hash of the manifest is right, and each role; and in `ReleaseIT` that an untraced change holds the sign-off
-- [ ] 8.4 Measure a pack of 100 work items with 10 runs each. Verify that submitting it takes less than a minute and downloading it does not load it into memory as a whole, and note its size in the README
-- [ ] 8.5 Describe the pack in the README: files, how to check the hashes with standard tools, backups. Verify that `ReadmeChecksTest` passes
+- [x] 8.4 Measure a pack of 100 work items with 10 runs each. Verify that submitting it takes less than a minute and downloading it does not load it into memory as a whole, and note its size in the README
+- [x] 8.5 Describe the pack in the README: files, how to check the hashes with standard tools, backups. Verify that `ReadmeChecksTest` passes
 
 ## 9. The templates
 

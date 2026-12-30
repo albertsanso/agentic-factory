@@ -19,7 +19,7 @@ public interface RunApi {
     void requestTrial(RunId runId, AgentTask task, String version, String baseCommit);
 
     /**
-     * Queues a run that proposes the scope of an iteration: {@code task.workItemId()} names the proposal, and no
+     * Queues a run that proposes the scope of an iteration or drafts release notes: {@code task.workItemId()} names the proposal, and no
      * repository is involved. The agent has the released version of its role. It ends with {@code ProposalEnded}.
      * Requesting the same run ID again has no effect.
      *

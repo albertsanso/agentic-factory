@@ -5,7 +5,7 @@ Implements the ports with the REST API of GitHub, a GitHub App and the Git comma
 ## Contents
 
 - `GitHubApp`: signs the JWT of the App (RS256, 9 minutes) and trades it for an installation token
-- `GitHubSourceHost`: implements `SourceHost`; the repository, the pull request, closing and removing a branch, and what following it reads: the state (with `merged_by`), commits with their parents, reviews and their comments, permissions, branch heads, merge bases, checks, statuses and the logs of Actions jobs
+- `GitHubSourceHost`: implements `SourceHost`; the repository, the pull request, closing and removing a branch, and what following it reads: the state (with `merged_by`), commits with their parents, reviews and their comments, comparisons of two commits and the pull requests of a commit, permissions, branch heads, merge bases, checks, statuses and the logs of Actions jobs
 - `GitHubHttp`: the calls, an in-memory cache of ETags for GET, and the mapping of statuses to transient or permanent failures
 - `GitWorkspace`: implements `Workspace`; clones shallowly, applies the patch, commits and force-pushes one branch for the first delivery; imports a branch as a change; and adds a round on top of it, merging what people pushed meanwhile and never forcing; and redoes the merge of a merge commit, to compare the two
 - `MergedFile`: reads the conflicts of a file that Git merged

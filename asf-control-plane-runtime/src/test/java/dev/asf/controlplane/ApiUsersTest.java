@@ -198,6 +198,16 @@ class ApiUsersTest {
     }
 
     @Test
+    void saysNothingAboutARoleOfReleasesAsTheDefaultProjectHasNone() {
+        var workflow = new CompiledWorkflow(
+                "standard", "1.2.0", List.of(new CompiledWorkflow.Stage("implement", "coder", null, null)),
+                CompiledWorkflow.Result.CHANGE, null, null,
+                new CompiledWorkflow.Release(List.of("release-manager"), false, false));
+
+        assertThat(WorkflowConfiguration.rolesNobodyHas(workflow, Set.of())).isEmpty();
+    }
+
+    @Test
     void refusesTheReservedApproverRoleRequester() throws IOException {
         var content = "users:\n" + user("heidi", "operator", HASH) + "    approves: [code-owner, requester]\n";
 

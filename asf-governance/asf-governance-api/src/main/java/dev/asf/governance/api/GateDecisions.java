@@ -29,7 +29,10 @@ public interface GateDecisions {
 
     Outcome requestChanges(UUID gateId, String approver, String role, String change, String comment);
 
-    /** {@code attention} counts the points of the evidence that need attention. */
+    /**
+     * {@code attention} counts the points of the evidence that need attention. With {@code needsSignature},
+     * {@link #approve} is refused: people sign in the portal.
+     */
     record Gate(
             UUID id,
             WorkItemId workItemId,
@@ -40,7 +43,8 @@ public interface GateDecisions {
             Instant openedAt,
             Status status,
             List<Decision> decisions,
-            int attention) {
+            int attention,
+            boolean needsSignature) {
 
         public Gate {
             decisions = List.copyOf(decisions);

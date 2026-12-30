@@ -102,6 +102,8 @@ class WorkflowCatalogueTest {
                 "a.yaml", "'Product Owner'");
         assertRefused(iterating("review", new IterationRules(false, List.of(), List.of()), new Stage("look", "tester")),
                 "a.yaml", "'iterations'", "results in a review");
+        assertRefused(iterating("change", new IterationRules(false, List.of(), List.of(), true), IMPLEMENT),
+                "a.yaml", "'iterations'", "'signature' needs 'scope-approvers'");
         assertRefused(iterating("change", new IterationRules(true, List.of(), List.of()), IMPLEMENT),
                 "a.yaml", "'required' needs a stage that writes a specification");
         assertEquals(true, new WorkflowDefinition(

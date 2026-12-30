@@ -13,10 +13,17 @@ import java.util.Set;
 /**
  * A workflow definition after inheritance and validation, ready for the orchestrator to interpret.
  * {@code feedbackTo} is the stage to which feedback from the pull request returns, or null for the first one.
- * {@code iterations} is null if the definition says nothing about them; the orchestrator does not read it.
+ * {@code iterations} and {@code release} are null if the definition says nothing about them; the orchestrator does not
+ * read them.
  */
 public record CompiledWorkflow(
-        String name, String version, List<Stage> stages, Result result, String feedbackTo, Iterations iterations) {
+        String name,
+        String version,
+        List<Stage> stages,
+        Result result,
+        String feedbackTo,
+        Iterations iterations,
+        Release release) {
 
     /** The approver of a specification: the person who requested the work. */
     private static final String REQUESTER = "requester";
@@ -26,6 +33,11 @@ public record CompiledWorkflow(
         CHANGE,
         REVIEW,
         DIAGNOSIS
+    }
+
+    public CompiledWorkflow(
+            String name, String version, List<Stage> stages, Result result, String feedbackTo, Iterations iterations) {
+        this(name, version, stages, result, feedbackTo, iterations, null);
     }
 
     public CompiledWorkflow {
@@ -162,12 +174,18 @@ public record CompiledWorkflow(
 
     /**
      * {@code approvers} holds each approver role with the lowest tier from which it is required; requested
-     * changes return to {@code returnTo}.
+     * changes return to {@code returnTo}. With {@code signature}, an approval counts only as a signature. It is never
+     * null; it is a {@code Boolean} so that a workflow that was stored before it existed can still be read.
      */
-    public record Gate(String returnTo, Map<String, RiskTier> approvers) {
+    public record Gate(String returnTo, Map<String, RiskTier> approvers, Boolean signature) {
 
         public Gate {
             approvers = Map.copyOf(approvers);
+            signature = Boolean.TRUE.equals(signature);
+        }
+
+        public Gate(String returnTo, Map<String, RiskTier> approvers) {
+            this(returnTo, approvers, false);
         }
 
         /** The roles that must approve a change of this tier, in alphabetical order; empty if none. */
@@ -182,13 +200,30 @@ public record CompiledWorkflow(
 
     /**
      * Whether projects that follow the workflow must work in iterations, and the approver roles that approve the scope of
-     * one and a change of that scope, each by another person.
+     * one and a change of that scope, each by another person. With {@code signature}, they sign; it is never null.
      */
-    public record Iterations(boolean required, List<String> scopeApprovers, List<String> changeApprovers) {
+    public record Iterations(
+            boolean required, List<String> scopeApprovers, List<String> changeApprovers, Boolean signature) {
 
         public Iterations {
             scopeApprovers = List.copyOf(scopeApprovers);
             changeApprovers = List.copyOf(changeApprovers);
+            signature = Boolean.TRUE.equals(signature);
+        }
+
+        public Iterations(boolean required, List<String> scopeApprovers, List<String> changeApprovers) {
+            this(required, scopeApprovers, changeApprovers, false);
+        }
+    }
+
+    /**
+     * The approver roles that sign off a release, each by another person, whether they sign, and whether an audit pack is
+     * made.
+     */
+    public record Release(List<String> approvers, boolean signature, boolean auditPack) {
+
+        public Release {
+            approvers = List.copyOf(approvers);
         }
     }
 

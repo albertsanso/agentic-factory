@@ -150,11 +150,13 @@
         "person": "bob",
         "approved": true,
         "comment": "Go on",
-        "decidedAt": "2026-12-23T09:00:00Z"
+        "decidedAt": "2026-12-23T09:00:00Z",
+        "meaning": null
       }
     ],
     "decidable": [],
-    "reason": null
+    "reason": null,
+    "needsSignature": false
   },
   "workflow": "standard@1.1.0",
   "startedAt": "2026-12-23T10:00:00Z",

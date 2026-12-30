@@ -5,6 +5,7 @@ import dev.asf.platform.kernel.WorkflowRef;
 import dev.asf.projectworkflow.core.domain.model.Exit;
 import dev.asf.projectworkflow.core.domain.model.Gate;
 import dev.asf.projectworkflow.core.domain.model.IterationRules;
+import dev.asf.projectworkflow.core.domain.model.ReleaseRules;
 import dev.asf.projectworkflow.core.domain.model.Rework;
 import dev.asf.projectworkflow.core.domain.model.Stage;
 import dev.asf.projectworkflow.core.domain.model.Tasks;
@@ -32,7 +33,16 @@ class WorkflowDefinitionJPAToWorkflowDefinitionMapper
                 row.iterationsRequired == null
                         ? null
                         : new IterationRules(
-                                row.iterationsRequired, List.of(row.scopeApprovers), List.of(row.changeApprovers)));
+                                row.iterationsRequired,
+                                List.of(row.scopeApprovers),
+                                List.of(row.changeApprovers),
+                                Boolean.TRUE.equals(row.scopeSignature)),
+                row.releaseApprovers == null
+                        ? null
+                        : new ReleaseRules(
+                                List.of(row.releaseApprovers),
+                                Boolean.TRUE.equals(row.releaseSignature),
+                                Boolean.TRUE.equals(row.releaseAuditPack)));
     }
 
     private static Stage stage(WorkflowDefinitionJPA row, int position) {
@@ -49,7 +59,8 @@ class WorkflowDefinitionJPAToWorkflowDefinitionMapper
                                         .filter(approver -> approver.position == position)
                                         .collect(Collectors.toMap(
                                                 approver -> approver.role,
-                                                approver -> new RiskTier(approver.tier)))),
+                                                approver -> new RiskTier(approver.tier))),
+                                Boolean.TRUE.equals(stage.gateSignature)),
                 stage.exitFailOn == null
                         ? null
                         : new Exit(

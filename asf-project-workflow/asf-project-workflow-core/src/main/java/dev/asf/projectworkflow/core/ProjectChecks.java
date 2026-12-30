@@ -5,6 +5,7 @@ import static dev.asf.projectworkflow.core.SetupStep.ITERATIONS;
 import static dev.asf.projectworkflow.core.SetupStep.PEOPLE;
 import static dev.asf.projectworkflow.core.SetupStep.TEMPLATE;
 
+import dev.asf.changedelivery.api.ChangeDeliveryApi;
 import dev.asf.execution.api.SandboxApi;
 import dev.asf.governance.api.ActivePolicy;
 import dev.asf.governance.api.PolicyDemands;
@@ -52,6 +53,7 @@ public class ProjectChecks {
     private final SandboxApi sandboxes;
     private final CoverageSupport coverage;
     private final EndToEndSupport endToEnd;
+    private final ChangeDeliveryApi delivery;
 
     public ProjectChecks(
             ProjectRepository projects,
@@ -61,7 +63,8 @@ public class ProjectChecks {
             ActivePolicy policy,
             SandboxApi sandboxes,
             CoverageSupport coverage,
-            EndToEndSupport endToEnd) {
+            EndToEndSupport endToEnd,
+            ChangeDeliveryApi delivery) {
         this.projects = projects;
         this.versions = versions;
         this.published = published;
@@ -70,6 +73,7 @@ public class ProjectChecks {
         this.sandboxes = sandboxes;
         this.coverage = coverage;
         this.endToEnd = endToEnd;
+        this.delivery = delivery;
     }
 
     /**
@@ -134,6 +138,9 @@ public class ProjectChecks {
         workflow.ifPresent(definition -> {
             iterates(settings.iterations() != null, definition, problems);
             scopeApprovers(settings.iterations() != null, definition, approving, problems, warnings);
+            releaseApprovers(definition, settings.repositories(), approving, problems, warnings);
+            signers(demands, riskClass, definition, settings.approvals(), settings.iterations() != null,
+                    settings.members(), approving, problems, warnings);
         });
         return new ProjectFindings(
                 problems, warnings, problems.isEmpty() ? Optional.of(settings) : Optional.empty());
@@ -169,6 +176,9 @@ public class ProjectChecks {
         workflow.ifPresent(definition -> {
             iterates(timeboxed, definition, problems);
             scopeApprovers(timeboxed, definition, approving, problems, warnings);
+            releaseApprovers(definition, proposed.repositories(), approving, problems, warnings);
+            signers(demands, riskClass, definition, approvals, timeboxed, proposed.members(), approving, problems,
+                    warnings);
         });
 
         return new ProjectFindings(
@@ -299,6 +309,114 @@ public class ProjectChecks {
                         "The scope of an iteration needs approvals as %s from different people, and too few are named"
                                 .formatted(named.stream().map("'%s'"::formatted).collect(Collectors.joining(" and ")))));
                 return;
+            }
+        }
+    }
+
+    /** Who signs off a release, and whether anything of the project can be released at all. */
+    private void releaseApprovers(
+            WorkflowDefinition workflow,
+            Set<String> repositories,
+            Map<String, Set<String>> approving,
+            List<ProjectProblem> problems,
+            List<ProjectProblem> warnings) {
+        var release = workflow.release();
+        if (release == null) {
+            return;
+        }
+        for (var role : release.approvers()) {
+            if (approving.getOrDefault(role, Set.of()).isEmpty()) {
+                problems.add(new ProjectProblem(
+                        PEOPLE,
+                        "Nobody approves as '%s', which %s requires for the sign-off of a release: name a member who has this role"
+                                .formatted(role, workflow.ref())));
+            }
+        }
+        var named = release.approvers().stream()
+                .filter(role -> !approving.getOrDefault(role, Set.of()).isEmpty())
+                .toList();
+        if (!eachHasTheirOwn(named, approving)) {
+            warnings.add(new ProjectProblem(
+                    PEOPLE,
+                    "A release needs approvals as %s from different people, and too few are named"
+                            .formatted(named.stream().map("'%s'"::formatted).collect(Collectors.joining(" and ")))));
+        }
+        if (repositories.stream().noneMatch(delivery::delivers)) {
+            warnings.add(new ProjectProblem(
+                    PEOPLE,
+                    "%s signs off releases, and no repository of the project delivers pull requests: nothing can be released"
+                            .formatted(workflow.ref())));
+        }
+    }
+
+    /**
+     * Each role that must sign needs a member with a password. Those of a signed gate after the last stage include what
+     * the policy, the class and the project add to it. Members who submit work and cannot sign are only named.
+     */
+    private void signers(
+            PolicyDemands policy,
+            RiskClass riskClass,
+            WorkflowDefinition workflow,
+            Map<String, RiskTier> added,
+            boolean timeboxed,
+            Set<String> members,
+            Map<String, Set<String>> approving,
+            List<ProjectProblem> problems,
+            List<ProjectProblem> warnings) {
+        var roles = new TreeSet<String>();
+        var specification = false;
+        for (var stage : workflow.stages()) {
+            var gate = stage.gate();
+            if (gate == null || !gate.signature()) {
+                continue;
+            }
+            if (gate.asksRequester()) {
+                specification = true;
+                continue;
+            }
+            roles.addAll(gate.approvers().keySet());
+            if (stage.equals(workflow.stages().getLast())) {
+                roles.addAll(ProjectFloor.ofPolicy(policy, riskClass).keySet());
+                roles.addAll(added.keySet());
+            }
+        }
+        var iterations = workflow.iterations();
+        if (timeboxed && iterations != null && iterations.signature()) {
+            roles.addAll(iterations.scopeApprovers());
+            roles.addAll(iterations.changeApprovers());
+        }
+        if (workflow.release() != null && workflow.release().signature()) {
+            roles.addAll(workflow.release().approvers());
+        }
+        if (roles.isEmpty() && !specification) {
+            return;
+        }
+        var known = people.all().stream().collect(Collectors.toMap(Person::name, person -> person));
+        for (var role : roles) {
+            var holders = approving.getOrDefault(role, Set.of());
+            // A role that nobody has is a problem of its own.
+            if (!holders.isEmpty() && holders.stream().noneMatch(name -> known.get(name).canSign())) {
+                problems.add(new ProjectProblem(
+                        PEOPLE,
+                        "%s asks for a signature as '%s', and %s cannot sign: a member who has this role needs a password"
+                                .formatted(workflow.ref(), role, holders.stream()
+                                        .sorted()
+                                        .map("'%s'"::formatted)
+                                        .collect(Collectors.joining(" and ")))));
+            }
+        }
+        if (!specification) {
+            return;
+        }
+        for (var member : new TreeSet<>(members)) {
+            var person = known.get(member);
+            // Auditors only read, so no work waits for their signature.
+            if (person != null && !person.canSign() && (person.operator() || !person.everyProject())) {
+                warnings.add(new ProjectProblem(
+                        PEOPLE,
+                        ("'%s' has no password, and %s asks for a signature of each specification: work of this member "
+                                        + "would wait at its specification")
+                                .formatted(member, workflow.ref())));
             }
         }
     }

@@ -13,7 +13,8 @@ import org.albertsanso.commons.model.Entity;
 /**
  * Aggregate root: one thing that people should know, with the messages about it. {@code gateId} is that of a
  * {@link NoticeKind#GATE} notice, {@code result} and {@code pullRequestUrl} (which may be null) those of a
- * {@link NoticeKind#RESULT}, {@code budget} that of a {@link NoticeKind#BUDGET}. A {@link NoticeKind#BROKEN_BRANCH}
+ * {@link NoticeKind#RESULT}, {@code project} and {@code release} those of a {@link NoticeKind#RELEASE}, which has no work
+ * item, {@code budget} that of a {@link NoticeKind#BUDGET}. A {@link NoticeKind#BROKEN_BRANCH}
  * has the {@code commit}, the login of its {@code author} (which may be null) and, as {@code pullRequestUrl}, the
  * address of the comment about it.
  *
@@ -38,6 +39,8 @@ public class Notice extends Entity {
     private boolean settled;
     private String commit;
     private String author;
+    private String project;
+    private Integer release;
 
     private Notice(
             UUID id,
@@ -56,7 +59,7 @@ public class Notice extends Entity {
             List<Message> messages) {
         this.id = Objects.requireNonNull(id, "id must not be null");
         this.kind = Objects.requireNonNull(kind, "kind must not be null");
-        this.workItemId = Objects.requireNonNull(workItemId, "workItemId must not be null");
+        this.workItemId = workItemId;
         this.gateId = gateId;
         this.result = result;
         this.pullRequestUrl = pullRequestUrl;
@@ -70,7 +73,8 @@ public class Notice extends Entity {
         this.messages = new ArrayList<>(messages);
         if ((kind == NoticeKind.GATE) != (gateId != null)
                 || (kind == NoticeKind.RESULT) != (result != null)
-                || (kind == NoticeKind.BUDGET) != (budget != null)) {
+                || (kind == NoticeKind.BUDGET) != (budget != null)
+                || (kind == NoticeKind.RELEASE) != (workItemId == null)) {
             throw new IllegalArgumentException("What a notice is about does not fit its kind " + kind);
         }
     }
@@ -107,6 +111,25 @@ public class Notice extends Entity {
     public static Notice brokenBranch(
             WorkItemId workItemId, String commit, String author, String commentUrl, Instant now) {
         return open(NoticeKind.BROKEN_BRANCH, workItemId, null, null, commentUrl, null, now).about(commit, author);
+    }
+
+    public static Notice release(String project, int number, Instant now) {
+        return open(NoticeKind.RELEASE, null, null, null, null, null, now).of(project, number);
+    }
+
+    /** Sets which release a stored notice is about. */
+    public Notice of(String releaseProject, Integer number) {
+        project = releaseProject;
+        release = number;
+        return this;
+    }
+
+    public String project() {
+        return project;
+    }
+
+    public Integer release() {
+        return release;
     }
 
     /** Sets what a stored notice about a broken branch names. */
@@ -156,6 +179,7 @@ public class Notice extends Entity {
             case BLOCKED -> "blocked:" + workItemId.value();
             case BUDGET -> "budget:" + workItemId.value();
             case BROKEN_BRANCH -> "broken:" + workItemId.value();
+            case RELEASE -> "release:" + project + "/" + release;
         };
     }
 

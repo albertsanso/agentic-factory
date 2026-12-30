@@ -215,7 +215,10 @@ export function StageSettings({
             checked={gate !== null}
             disabled={gate !== null && specification !== null}
             onChange={(event) => {
-              onChange({ ...stage, gate: event.target.checked ? { returnTo: stage.id, approvers: {} } : null });
+              onChange({
+                ...stage,
+                gate: event.target.checked ? { returnTo: stage.id, approvers: {}, signature: false } : null,
+              });
             }}
           />
           People decide after this stage
@@ -274,6 +277,16 @@ export function StageSettings({
                 </select>
               </label>
             ))}
+            <label className={projects.choice}>
+              <input
+                type="checkbox"
+                checked={gate.signature}
+                onChange={(event) => {
+                  onChange({ ...stage, gate: { ...gate, signature: event.target.checked } });
+                }}
+              />
+              Approvals are signed with the password
+            </label>
           </>
         )}
       </fieldset>

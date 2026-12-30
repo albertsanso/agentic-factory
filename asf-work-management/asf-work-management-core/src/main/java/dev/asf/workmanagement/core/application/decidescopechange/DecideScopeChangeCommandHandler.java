@@ -54,7 +54,14 @@ public class DecideScopeChangeCommandHandler extends DomainCommandHandler<Decide
                 projects.requireRole(command.actor(), command.role(), command.project());
                 var backlog = backlogs.of(command.project());
                 var decision = new ScopeDecision(
-                        command.role(), command.actor(), command.approved(), command.comment(), clock.instant());
+                        command.role(),
+                        command.actor(),
+                        command.approved(),
+                        command.comment(),
+                        clock.instant(),
+                        command.approved() && command.signed()
+                                ? "I approve this change of the scope as " + command.role()
+                                : null);
                 if (!command.approved()) {
                     change.decide(command.digest(), command.digest(), decision);
                     iterations.save(change);

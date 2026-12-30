@@ -173,7 +173,10 @@ public class IterationReader {
                 outdated,
                 submission == null ? List.of() : submission.decisions(),
                 decidable,
-                waiting && decidable.isEmpty() ? undecidable(submission, user) : null);
+                waiting && decidable.isEmpty() ? undecidable(submission, user) : null,
+                submission == null || outdated
+                        ? projects.scopesNeedSignature(workflow)
+                        : submission.needsSignature());
     }
 
     private IterationDetails.LastProposal proposal(Iteration iteration, Backlog backlog, Proposal last) {

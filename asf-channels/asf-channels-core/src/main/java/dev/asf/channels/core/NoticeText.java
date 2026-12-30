@@ -1,5 +1,6 @@
 package dev.asf.channels.core;
 
+import dev.asf.changedelivery.api.ReleaseSignOffs;
 import dev.asf.channels.core.domain.model.BudgetSpent;
 import dev.asf.channels.core.domain.model.MessageContent;
 import dev.asf.channels.core.domain.model.MessageKind;
@@ -61,9 +62,15 @@ public class NoticeText {
             case REMINDER -> "Reminder: " + lower(what) + " still waits for your approval";
             case OPERATORS -> what + " is waiting for an approval";
         };
-        return of(
-                headline, work, gateFacts(work, gate), null,
-                new MessageContent.Decide(gate.id(), gate.changeDigest()));
+        var decide = new MessageContent.Decide(gate.id(), gate.changeDigest(), gate.needsSignature());
+        if (!gate.needsSignature()) {
+            return of(headline, work, gateFacts(work, gate), null, decide);
+        }
+        var facts = new ArrayList<>(gateFacts(work, gate));
+        facts.add("Approving needs your signature, which you give in the portal with your password");
+        return new MessageContent(
+                headline, title(work), facts,
+                List.of(new MessageContent.Link("Sign in the portal", link(work.id()))), decide);
     }
 
     /** A gate that waits, for an operator who cannot decide it. */
@@ -125,6 +132,42 @@ public class NoticeText {
             case CANCELLED -> "Your work was cancelled";
         };
         return of(headline, work, List.of("Repository: " + work.repository()), pullRequestUrl, null);
+    }
+
+    /** A release that its reader can sign. It offers no decision: people sign it in the portal. */
+    public MessageContent askingForRelease(
+            String project, int number, ReleaseSignOffs.SignOff release, MessageKind kind) {
+        var headline = switch (kind) {
+            case FIRST -> "A release waits for your approval";
+            case REMINDER -> "Reminder: a release still waits for your approval";
+            case OPERATORS -> "A release is waiting for an approval";
+        };
+        var facts = release.needsSignature()
+                ? List.of("Approving needs your signature, which you give in the portal with your password")
+                : List.<String>of();
+        return release(headline, project, number, release.version(), facts);
+    }
+
+    /** A release that waits, for an operator who cannot decide it. */
+    public MessageContent releaseWaiting(String project, int number, ReleaseSignOffs.SignOff release) {
+        return release(
+                "A release is waiting for somebody else to approve it", project, number, release.version(), List.of());
+    }
+
+    public MessageContent releaseSettled(String project, int number, ReleaseSignOffs.SignOff release) {
+        return release("This release no longer waits for approval", project, number, release.version(), List.of());
+    }
+
+    public MessageContent releaseNoLongerNeedsYou(String project, int number, ReleaseSignOffs.SignOff release) {
+        return release("This no longer needs you", project, number, release.version(), List.of());
+    }
+
+    /** Names the project and the version, and nothing else of the release. */
+    private MessageContent release(String headline, String project, int number, String version, List<String> facts) {
+        var link = publicUrl + "/portal/projects/" + project + "/releases/" + number;
+        return new MessageContent(
+                headline, project + " " + version, facts,
+                List.of(new MessageContent.Link("Open the release", link)), null);
     }
 
     /** Of the diagnosis it names only where to read it. */

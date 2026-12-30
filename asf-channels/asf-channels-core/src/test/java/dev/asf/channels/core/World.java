@@ -1,5 +1,6 @@
 package dev.asf.channels.core;
 
+import dev.asf.changedelivery.api.ReleaseSignOffs;
 import dev.asf.channels.core.domain.model.ChatRef;
 import dev.asf.channels.core.domain.model.Contact;
 import dev.asf.channels.core.domain.model.MessageContent;
@@ -116,6 +117,7 @@ class World {
     GateDecisions.Subject subject = GateDecisions.Subject.CHANGE;
     final Set<String> deciders = new LinkedHashSet<>(List.of("cora", "sam"));
     final List<GateDecisions.Decision> decisions = new ArrayList<>();
+    boolean needsSignature;
     final Instant openedAt = now;
     final List<String> recorded = new ArrayList<>();
 
@@ -123,7 +125,7 @@ class World {
         @Override
         public Optional<Gate> find(UUID gateId) {
             return Optional.of(new Gate(
-                    gateId, WORK, "implement", subject, new RiskTier(2), "digest", openedAt, gateStatus, decisions, 2));
+                    gateId, WORK, "implement", subject, new RiskTier(2), "digest", openedAt, gateStatus, decisions, 2, needsSignature));
         }
 
         @Override
@@ -145,6 +147,18 @@ class World {
             return Outcome.RECORDED;
         }
     };
+
+    // ------------------------------------------------------------------------------------------ the release
+
+    boolean releaseWaits = true;
+    boolean releaseNeedsSignature = true;
+    final Set<String> releaseDeciders = new LinkedHashSet<>(List.of("cora", "sam"));
+
+    final ReleaseSignOffs releases = (project, number, users) -> Optional.of(new ReleaseSignOffs.SignOff(
+            "1.2.0", releaseWaits, releaseNeedsSignature, releaseWaits ? openedAt : null,
+            users.stream()
+                    .filter(user -> releaseWaits && releaseDeciders.contains(user))
+                    .collect(Collectors.toSet())));
 
     // ------------------------------------------------------------------------------------------ the chat
 
@@ -264,7 +278,7 @@ class World {
     final NoticeText text = new NoticeText("https://factory.example/");
 
     final NoticeKeeper keeper = new NoticeKeeper(
-            repository, chat, meter, directory, gates, workItems, projects, text, REMINDER, clock);
+            repository, chat, meter, directory, gates, releases, workItems, projects, text, REMINDER, clock);
 
     /** One round of the sweep. */
     void sweep() {

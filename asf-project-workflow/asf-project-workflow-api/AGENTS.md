@@ -12,6 +12,7 @@ Contracts of the workflow definitions and of projects.
 - `ProjectSetUp`, `ProjectChanged` (with a `ProjectSettingChange` for each setting): events for the audit journal
 - `CompiledWorkflow.Result`; `Workflows.current(WorkKind)`, empty if that kind of work has no workflow
 - `CompiledWorkflow.iterations`: whether projects must work in iterations and who approves their scope, null for versions without it; `specifies()`: whether the first stage writes a specification
+- `CompiledWorkflow.release`: who signs off releases, whether they sign, and whether an audit pack is made; null for versions whose projects have no releases
 - `ProjectView.iterations`: the length and capacity of iterations, null for continuous flow; `Projects.maySubmit`: whether a user may submit intents to a project
 
 ## Rules
@@ -19,6 +20,7 @@ Contracts of the workflow definitions and of projects.
 - A stage with `Exit` criteria (checks, `fail-on`, minimum coverage) needs `Rework`.
 - A workflow needs at least one stage, each with its own ID; the stage list is immutable.
 - `Rework` must name an earlier stage and allow at least one round.
+- `signature` of a `Gate` or of `Iterations` is never null and is a `Boolean`: DBOS cannot read a stored record whose new `boolean` is missing. Do the same for a new flag.
 - `Gate` names its own stage or an earlier one and at least one approver role.
 
 - `Projects` answers with the state of now: do not keep an answer. `ProjectView.DEFAULT` is the key of the default project, whose `riskClass` is null; a null budget is the default of the factory.

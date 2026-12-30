@@ -8,6 +8,8 @@ import dev.asf.channels.adapter.slack.SlackChat;
 import dev.asf.channels.core.ChatFailure;
 import dev.asf.channels.core.NoticeKeeper;
 import dev.asf.channels.core.NoticeText;
+import dev.asf.changedelivery.api.ReleaseSignOffs;
+import dev.asf.changedelivery.api.ReleaseSubmitted;
 import dev.asf.channels.core.application.recordnotice.RecordNoticeCommand;
 import dev.asf.channels.core.domain.model.BudgetSpent;
 import dev.asf.channels.core.domain.model.ChatRef;
@@ -101,13 +103,15 @@ class ChannelsConfiguration {
             ChatMeter meter,
             Contacts contacts,
             @Lazy GateDecisions gates,
+            @Lazy ReleaseSignOffs releases,
             @Lazy WorkItemApi workItems,
             @Lazy Projects projects,
             NoticeText text,
             ChannelsSettings settings,
             Clock clock) {
         return new NoticeKeeper(
-                notices, chat, meter, contacts, gates, workItems, projects, text, settings.reminder(), clock);
+                notices, chat, meter, contacts, gates, releases, workItems, projects, text, settings.reminder(),
+                clock);
     }
 
     // Each only notes that there is something to tell; NotificationSweep does the rest, so that a slow Slack holds up
@@ -117,6 +121,12 @@ class ChannelsConfiguration {
     Subscription<GateRequested> notifyOfGates(ChannelsSettings settings, CommandBus commands) {
         return notice(GateRequested.class, settings, commands, (id, event) ->
                 RecordNoticeCommand.gate(id, event.workItemId(), event.gateId()));
+    }
+
+    @Bean
+    Subscription<ReleaseSubmitted> notifyOfReleases(ChannelsSettings settings, CommandBus commands) {
+        return notice(ReleaseSubmitted.class, settings, commands, (id, event) ->
+                RecordNoticeCommand.release(id, event.project(), event.number()));
     }
 
     @Bean

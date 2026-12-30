@@ -468,8 +468,11 @@ final class FakeGitHub implements AutoCloseable {
                         .toList()) {
                     commits.add(commitView(repository, sha));
                 }
+                var from = run(repository(repository), "git", "rev-parse", range[0]).strip();
+                var status = !base.equals(from) ? "diverged" : commits.isEmpty() ? "identical" : "ahead";
                 send(exchange, 200, Map.of(
-                        "merge_base_commit", Map.of("sha", base), "status", "diverged", "commits", commits));
+                        "merge_base_commit", Map.of("sha", base), "status", status,
+                        "total_commits", commits.size(), "commits", commits));
             } catch (Exception e) {
                 message(exchange, 404, "Not Found");
             }
@@ -479,6 +482,9 @@ final class FakeGitHub implements AutoCloseable {
             } catch (Exception e) {
                 message(exchange, 404, "Not Found");
             }
+        } else if (rest.matches("/commits/[0-9a-f]+/pulls") && method.equals("GET")) {
+            // Only commits that were pushed directly are asked for so far.
+            send(exchange, 200, List.of());
         } else if (rest.matches("/commits/[0-9a-f]+/comments") && method.equals("GET")) {
             var sha = rest.split("/")[2];
             send(exchange, 200, commitComments.stream()
@@ -763,11 +769,15 @@ final class FakeGitHub implements AutoCloseable {
     }
 
     private Map<String, Object> commitView(String repository, String sha) throws Exception {
-        var fields = run(repository(repository), "git", "log", "-1", "--format=%H%x09%an%x09%ae%x09%s", sha)
+        var fields = run(repository(repository), "git", "log", "-1", "--format=%H%x09%an%x09%ae%x09%P%x09%s", sha)
                 .strip()
-                .split("\t", 4);
+                .split("\t", 5);
         var view = new HashMap<String, Object>(Map.of(
-                "sha", fields[0], "commit", Map.of("message", fields[3], "author", Map.of("name", fields[1]))));
+                "sha", fields[0], "commit", Map.of("message", fields[4], "author", Map.of("name", fields[1]))));
+        view.put("parents", java.util.Arrays.stream(fields[3].split(" "))
+                .filter(parent -> !parent.isEmpty())
+                .map(parent -> Map.of("sha", parent))
+                .toList());
         // The account that GitHub links an address to.
         var suffix = "@users.noreply.github.com";
         if (fields[2].endsWith(suffix)) {

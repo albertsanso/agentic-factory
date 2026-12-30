@@ -18,7 +18,7 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 /** A process that serves the portal imports this, defines {@link PortalUsers} and opens the paths in its rules. */
 @Configuration(proxyBeanMethods = false)
-@Import(SessionController.class)
+@Import({SessionController.class, SignatureController.class})
 public class PortalConfiguration {
 
     private static final Logger log = LoggerFactory.getLogger(PortalConfiguration.class);
@@ -53,6 +53,12 @@ public class PortalConfiguration {
     @Bean
     SignInLimit signInLimit(Clock clock) {
         return new SignInLimit(clock);
+    }
+
+    /** Also the {@code Signatures} that the controllers of decisions redeem. */
+    @Bean
+    SignatureStore signatureStore(JdbcClient jdbc, Clock clock) {
+        return new SignatureStore(jdbc, clock);
     }
 
     @Bean

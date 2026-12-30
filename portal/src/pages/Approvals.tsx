@@ -13,9 +13,10 @@ import { PageHeader } from '../shell/Page';
 export function Approvals() {
   const gates = useQuery(queries.openGates);
   const scopes = useQuery(queries.scopeApprovals);
+  const releases = useQuery(queries.releaseApprovals);
   return (
     <>
-      <PageHeader title="Approvals" above="Specifications, changes and the scopes of iterations that wait for your decision, the oldest first" />
+      <PageHeader title="Approvals" above="Specifications, changes, the scopes of iterations and releases that wait for your decision, the oldest first" />
       <Card title="Waiting for you">
         <Loaded query={gates}>
           {(open) =>
@@ -72,6 +73,34 @@ export function Approvals() {
                     </span>
                     <span className={ui.muted}>
                       waiting for <Elapsed since={scope.waitingSince} />
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Loaded>
+        </Card>
+      )}
+      {(releases.data === undefined || releases.data.approvals.length > 0) && (
+        <Card title="Releases">
+          <Loaded query={releases}>
+            {({ approvals }) => (
+              <ul className={ui.list}>
+                {approvals.map((release) => (
+                  <li key={`${release.project}/${String(release.number)}`} className={ui.row}>
+                    <span>
+                      <Link to={`/projects/${release.project}/releases/${String(release.number)}`}>
+                        <strong>
+                          Release <Untrusted text={release.version} />
+                        </strong>
+                      </Link>
+                      <br />
+                      <span className={ui.muted}>
+                        {projectName(release.project)} · by {release.submittedBy} · needs {release.roles.join(' or ')}
+                      </span>
+                    </span>
+                    <span className={ui.muted}>
+                      waiting for <Elapsed since={release.submittedAt} />
                     </span>
                   </li>
                 ))}

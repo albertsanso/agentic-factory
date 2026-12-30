@@ -305,6 +305,7 @@ stages:
 - `description` is optional and says to people what the version is for, where they [choose one for a project](#projects). It is not published: you can change it without a new version.
 - `rework` is optional. Its `stage` is an earlier stage, to which the defects that this stage finds return, at most `max-rounds` times. Without it, defects block the work item.
 - `gate` is optional and keeps the work item waiting for people after the stage has succeeded. Each entry of `approvers` names an approver role and the lowest [risk tier](#risk-tiers) at which its approval is needed; below every tier in the list the stage passes without a person. After the last stage the [policy](#risk-tiers) can ask for more roles, also where there is no gate, and a definition can never ask for fewer. If a person asks for changes instead, the work returns to `return-to`, which is this stage or an earlier one. See [gates and approvals](#gates-and-approvals).
+- `signature: true` in a `gate`, or in `iterations`, makes approvals there count only as [signatures](#signed-approvals). Left out, it is false, as in every shipped version so far. With it, `iterations` needs `scope-approvers`.
 - `requester` is a built-in approver, the person who submitted the intent. It can only be the single approver, from tier 0, of the first stage, whose agent writes a [specification](#specifications); and a stage with such an agent must be the first and have exactly this gate. No other gate can name it.
 - `feedback-to` is optional and names the stage to which [feedback from the pull request](#review-on-github) returns. Without it, that is the first stage.
 - `exit` is optional and holds the stage until its criteria are met, before its gate opens: see [checks of a change](#checks-of-a-change). It needs `rework`, as unmet criteria must lead somewhere. `fail-on` is `low`, `medium` or `high`; `checks` (`secrets`, `code`, `dependencies`, `tests`, `test-only`, `coverage-gain`) and `min-coverage` (a percentage) are optional.
@@ -1010,6 +1011,18 @@ A stage of a workflow can have a [gate](#change-the-workflow). The shipped `simp
 
 **The policy sets the least.** After the last stage, a change needs every role that the [active policy](#risk-tiers) requires at its tier, together with those that the gate of the definition names there. A definition can ask for more and never for less: one without a gate, such as `simple@1.0.0`, still waits for the roles of the policy, and one whose gate comes earlier asks again after its last stage. Changes that people request at a gate that only the policy asked for return to the stage of [`feedback-to`](#change-the-workflow), or else to the first one. Reviews of pull requests and specifications are no changes, and the policy asks nobody about them.
 
+### Signed approvals
+
+A gate or the iterations of a workflow can ask that approvals are *signed*. Then an approval counts only with the password of the approver, entered for this one decision in the [portal](#web-portal). That holds for every role of the gate, also those that the [policy](#risk-tiers) or the [project](#projects) adds, and for the approval of a scope and of a change of it.
+
+**What a signature means.** The factory records, with the decision, words that it sets itself, such as "I approve this change as code-owner", with the name, the role, the time and the digest of what was decided. `GET /work-items/{id}/provenance` and the [audit trail](#audit-trail) say whether each approval was signed.
+
+**Who can sign** is a user with a password. A [project](#projects) is complete only if each role that must sign has a member who has one, and its setup names the members who submit work and cannot sign where specifications must be signed: their work would wait at its specification.
+
+**How.** The portal sends the password to `POST /signatures` alone, with the subject (`gate:<id>`) and digest of the decision. It answers only to a session of the portal, never to an API token, so that a stolen token cannot sign. The confirmation that it returns counts once, for two minutes, for this person and this decision, and the decision names it in `signature`. Wrong passwords count towards the same limit as those of the sign-in. An approval of such a gate without one, from the API, from Slack or otherwise, is refused. Requesting changes and refusing a scope stop something, need no signature and stay possible everywhere.
+
+**What it does not prove.** A password entered again shows that somebody who knows it was there, not more. Whoever administers the database or the users file can forge a decision, as they can any other record of the factory. A signature of this kind is not a qualified electronic signature.
+
 **To work without gates** below tier 3, do not deploy `config/workflows/simple-1.1.0.yaml`, `simple-1.2.0.yaml` and `simple-2.0.0.yaml`, and [activate a policy version](#change-the-policy) with `approvals: { security: 3 }`. New work then follows `simple@1.0.0`, and only its changes of tier 3 wait for approval. At tier 3 somebody else than the requester always decides.
 
 The people who decide are API users with [approver roles](#approvers). These rules have no setting:
@@ -1082,7 +1095,8 @@ curl -H "Authorization: Bearer $ASF_APPROVER_TOKEN" localhost:8080/gates/<gate>
   ],
   "decisions": [],
   "authors": [],
-  "decidable": { "roles": ["code-owner"], "reason": null }
+  "decidable": { "roles": ["code-owner"], "reason": null },
+  "needsSignature": false
 }
 ```
 
@@ -1581,6 +1595,38 @@ podman exec asf-db psql -U asf -d asf -At -c "select convert_from(content, 'UTF8
 **What it protects against.** Stray statements and mistakes: triggers refuse `update`, `delete` and `truncate` on `governance.audit_entry`, and no code deletes entries. It does not protect against somebody who controls the control plane or administers the database: the owner of the table can drop the triggers, and the control plane uses one database user. A separate owner of the table, or a chain of hashes that is anchored elsewhere, would be a change of its own. A model call that the gateway had not yet reported when it was killed has no entry, and `seq` shows the order of writing, not of the events: a gap proves nothing. Entries hold names of people, and nothing removes them, so set a retention in your own backups if your rules ask for one.
 
 **Upgrade.** Replace the control plane only. The first start adds `governance.audit_entry` and two indexes of `change_delivery`; events that wait in the outbox are read with the new fields empty, and no workflow has to finish first, as `dbos.application.version` stays the same. Earlier work has no entries, and its provenance says so. To go back, replace the control plane with its release: it ignores the table, the new fields and the new events, so what happens meanwhile has no entries. Note the time of the rollback, because the journal does not show that gap for work that began before.
+
+### Audit packs
+
+A release whose workflow says `release.audit-pack: true` gets a pack when it is submitted, before anybody signs, so that approvers sign what is in it: the digest that each signature names covers the SHA-256 of the manifest.
+
+| File | Holds |
+| --- | --- |
+| `manifest.json` | Format `asf-audit-pack/1`, the release, its commits, the workflow and policy versions, the links that provenance names as missing, and the SHA-256 of each file above the sign-off |
+| `traceability.csv` | A row for each acceptance criterion, work item without one and change from outside: requirement, version, criterion, work item, pull request, merge commit, tests or statement |
+| `work-items/<id>.json` | The [provenance](#audit-trail) of the work item as it was at the submission |
+| `reports/<id>.json` | The verifications of its stages, and the reports of Tester, Reviewer and Security |
+| `scope.json`, `statements.json`, `notes.txt`, `outside-changes.json` | The decisions about the scope of the iterations, the statements of people, the notes, and the changes from outside the factory |
+| `sign-off.json` | The digest, the hash of the manifest and who signed what; added by the last signature |
+
+A pack holds no conversation, argument of a tool call or prompt, only their hashes. The findings and reports are **words of agents** and are not checked. A missing link does not hold the release, as what was not recorded cannot be recorded later; a change that has no requirement, urgent reason or statement does.
+
+Operators, auditors and those with an approver role of the release in the project download it; everybody with access to the project gets the matrix alone:
+
+```bash
+curl -H "Authorization: Bearer $ASF_TOKEN" -o pack.zip localhost:8080/projects/<key>/releases/<number>/audit-pack
+curl -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/projects/<key>/releases/<number>/traceability
+```
+
+The ZIP is not compressed and every entry has the same time, so two downloads are the same byte for byte. To check the files against the manifest, and the manifest against the sign-off:
+
+```bash
+unzip pack.zip -d pack && cd pack
+jq -r '.files[] | "\(.sha256)  \(.name)"' manifest.json | sha256sum -c
+test "$(sha256sum manifest.json | cut -d' ' -f1)" = "$(jq -r .manifestSha256 sign-off.json)" && echo "manifest as signed"
+```
+
+**Kept for good.** The files are rows of `change_delivery.audit_pack_file`, whose triggers refuse `update`, `delete` and `truncate`; nothing removes them, so back up this table with the database. A submission that was refused or taken back keeps its files, marked with `not-signed.json`. As for the journal, this protects against mistakes and not against whoever administers the database. A pack of 100 work items with 10 runs each, with reports of 4 KB, is about 14 MB.
 
 ## What the sandbox protects against
 

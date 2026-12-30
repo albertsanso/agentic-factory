@@ -1,5 +1,34 @@
 package dev.asf.controlplane;
 
+import dev.asf.changedelivery.core.ReleaseReader;
+import dev.asf.changedelivery.core.AuditPackComposer;
+import dev.asf.changedelivery.core.domain.port.AuditPackRepository;
+import dev.asf.changedelivery.core.application.findauditpack.FindAuditPackQueryHandler;
+import dev.asf.changedelivery.core.application.findauditpackfile.FindAuditPackFileQueryHandler;
+import dev.asf.governance.api.ProvenanceRecords;
+import dev.asf.changedelivery.core.domain.port.ReleaseDraftRepository;
+import dev.asf.changedelivery.core.application.requestreleasedraft.RequestReleaseDraftCommandHandler;
+import dev.asf.changedelivery.core.application.finishreleasedraft.FinishReleaseDraftCommandHandler;
+import dev.asf.changedelivery.core.application.takereleasedraft.TakeReleaseDraftCommandHandler;
+import dev.asf.agentexecution.core.application.findreleasenotes.FindReleaseNotesQueryHandler;
+import dev.asf.changedelivery.core.application.findreleaserecord.FindReleaseRecordQueryHandler;
+import dev.asf.changedelivery.core.application.findreleasesignoff.FindReleaseSignOffQueryHandler;
+import dev.asf.changedelivery.core.ReleaseBuilds;
+import dev.asf.changedelivery.core.ReleaseEvidence;
+import dev.asf.changedelivery.core.application.statestatement.StateStatementCommandHandler;
+import dev.asf.changedelivery.core.application.withdrawstatement.WithdrawStatementCommandHandler;
+import dev.asf.changedelivery.core.application.submitrelease.SubmitReleaseCommandHandler;
+import dev.asf.changedelivery.core.application.takebackrelease.TakeBackReleaseCommandHandler;
+import dev.asf.changedelivery.core.application.deciderelease.DecideReleaseCommandHandler;
+import dev.asf.changedelivery.core.application.findreleaseapprovals.FindReleaseApprovalsQueryHandler;
+import dev.asf.changedelivery.core.domain.port.ReleaseRepository;
+import dev.asf.changedelivery.core.application.preparerelease.PrepareReleaseCommandHandler;
+import dev.asf.changedelivery.core.application.readrelease.ReadReleaseCommandHandler;
+import dev.asf.changedelivery.core.application.changerelease.ChangeReleaseCommandHandler;
+import dev.asf.changedelivery.core.application.cancelrelease.CancelReleaseCommandHandler;
+import dev.asf.changedelivery.core.application.findreleases.FindReleasesQueryHandler;
+import dev.asf.changedelivery.core.application.findrelease.FindReleaseQueryHandler;
+import dev.asf.projectworkflow.core.application.findprojectrepositories.FindProjectRepositoriesQueryHandler;
 import dev.asf.changedelivery.core.application.checkbranch.CheckBranchCommandHandler;
 import dev.asf.changedelivery.core.domain.port.WatchedBranchRepository;
 import dev.asf.changedelivery.core.DiagnosisPosting;
@@ -89,6 +118,8 @@ import dev.asf.agentexecution.api.RunApi;
 import dev.asf.agentexecution.api.RunCosts;
 import dev.asf.agentexecution.api.RunHistory;
 import dev.asf.agentexecution.api.StageResults;
+import dev.asf.workmanagement.api.ReleaseTraces;
+import dev.asf.changedelivery.api.ReleaseRecords;
 import dev.asf.agentexecution.core.RunArtifacts;
 import dev.asf.agentexecution.core.SandboxCleaner;
 import dev.asf.agentexecution.core.Diagnoses;
@@ -260,6 +291,7 @@ import dev.asf.governance.core.application.findprovenance.FindProvenanceQueryHan
 import dev.asf.governance.core.application.findprovenancebycommit.FindProvenanceByCommitQueryHandler;
 import dev.asf.governance.core.application.findreworkrounds.FindReworkRoundsQueryHandler;
 import dev.asf.governance.core.application.findworkends.FindWorkEndsQueryHandler;
+import dev.asf.workmanagement.core.application.findreleasetraces.FindReleaseTracesQueryHandler;
 import dev.asf.workmanagement.core.application.findworkoutcomes.FindWorkOutcomesQueryHandler;
 import dev.asf.governance.core.application.findreturnedwork.FindReturnedWorkQueryHandler;
 import dev.asf.governance.core.application.findrisk.FindRiskQueryHandler;
@@ -533,6 +565,11 @@ class BusConfiguration {
             BuildFailureRepository buildFailures,
             DiagnosisRepository diagnoses,
             WatchedBranchRepository watchedBranches,
+            @Lazy ProvenanceRecords provenanceRecords,
+            ReleaseRepository releaseRepository,
+            AuditPackRepository auditPacks,
+            ReleaseDraftRepository releaseDrafts,
+            @Lazy ReleaseTraces releaseTraces,
             ReviewRepository reviews,
             DeliveryTargets deliveryTargets,
             SourceHost sourceHost,
@@ -716,7 +753,7 @@ class BusConfiguration {
                 new PublishPoliciesCommandHandler(policies, policyEngine, clock),
                 new ActivatePolicyCommandHandler(policies, approvers, projectApi, clock),
                 new OpenGateCommandHandler(
-                        gates, assessments, stageResults, workItemApi, verificationRecords, clock),
+                        gates, assessments, stageResults, workItemApi, verificationRecords, workflows, clock),
                 new WithdrawGatesCommandHandler(gates),
                 new RequestVerificationCommandHandler(verifications, clock),
                 new ClaimVerificationCommandHandler(verifications, sandboxCleanup, verificationLease, clock),
@@ -755,6 +792,28 @@ class BusConfiguration {
                 new EndEvaluationsCommandHandler(evaluations, costs, clock),
                 new WithdrawChangeSetCommandHandler(changeSets, deliveryTargets, sourceHost, reviews)
                         .diagnoses(diagnoses),
+                new PrepareReleaseCommandHandler(releaseRepository, deliveryTargets, projectApi, workflows, clock),
+                new ReadReleaseCommandHandler(releaseRepository, changeSets, deliveryTargets, sourceHost,
+                        new ReleaseBuilds(sourceHost, new BuildJudge(sourceHost, buildFailures, clock))),
+                new RequestReleaseDraftCommandHandler(releaseRepository, releaseDrafts,
+                        new ReleaseEvidence(stageResults, releaseTraces), stageResults, runApi, clock),
+                new FinishReleaseDraftCommandHandler(releaseRepository, releaseDrafts, stageResults),
+                new TakeReleaseDraftCommandHandler(releaseRepository, releaseDrafts),
+                new StateStatementCommandHandler(releaseRepository,
+                        new ReleaseReader(projectApi, workflows, new ReleaseEvidence(stageResults, releaseTraces), releaseDrafts),
+                        clock),
+                new WithdrawStatementCommandHandler(releaseRepository),
+                new SubmitReleaseCommandHandler(releaseRepository, deliveryTargets, sourceHost,
+                        new ReleaseBuilds(sourceHost, new BuildJudge(sourceHost, buildFailures, clock)),
+                        new ReleaseEvidence(stageResults, releaseTraces), projectApi, workflows,
+                        new AuditPackComposer(
+                                provenanceRecords, verificationRecords, stageResults, releaseTraces, workItemApi),
+                        auditPacks, clock),
+                new TakeBackReleaseCommandHandler(releaseRepository, auditPacks, clock),
+                new DecideReleaseCommandHandler(releaseRepository,
+                        new ReleaseEvidence(stageResults, releaseTraces), projectApi, auditPacks, clock),
+                new ChangeReleaseCommandHandler(releaseRepository),
+                new CancelReleaseCommandHandler(releaseRepository, auditPacks, clock),
                 new OpenReviewCommandHandler(reviews, deliveryTargets, clock),
                 new ImportPullRequestCommandHandler(
                         reviews, changeSets, deliveryTargets, workItemApi, runApi, sourceHost, workspace),
@@ -855,6 +914,11 @@ class BusConfiguration {
             ChangeSetRepository changeSets,
             BuildFailureRepository buildFailures,
             DiagnosisRepository diagnoses,
+            ReleaseRepository releaseRepository,
+            AuditPackRepository auditPacks,
+            ReleaseDraftRepository releaseDrafts,
+            @Lazy ReleaseTraces releaseTraces,
+            @Lazy ReleaseRecords releaseRecords,
             ReviewRepository reviews,
             SourceHost sourceHost,
             DeliveryTargets deliveryTargets,
@@ -879,13 +943,15 @@ class BusConfiguration {
             Backlogs backlogs,
             RequirementReader requirementReader,
             IterationRepository iterations,
+            RequirementRepository requirementRepository,
             IterationPlans iterationPlans,
             IterationReader iterationReader,
             ScopeChanges scopeChanges,
             @Lazy EvaluationReports evaluationReports) {
         var stageReports = new StageReports(artifactStore);
         var provenance = new ProvenanceComposer(
-                workItemApi, taskApi, runHistoryApi, changeDelivery, assessments, gates, auditEntries);
+                workItemApi, taskApi, runHistoryApi, changeDelivery, releaseRecords, assessments, gates,
+                auditEntries);
         var projectAccess = new ProjectAccessPolicy(projects, people);
         var gateReader = new GateReader(approvers, workItemApi, changeDelivery, assessments);
         return new SynchronousQueryBus(List.of(
@@ -907,6 +973,7 @@ class BusConfiguration {
                 new FindDeliveryFiguresQueryHandler(endedChanges),
                 new FindFigureWorkQueryHandler(endedChanges),
                 new FindWorkOutcomesQueryHandler(endedChanges, workHistory),
+                new FindReleaseTracesQueryHandler(workItems, requirementRepository, iterations),
                 new FindArtifactQueryHandler(artifacts, artifactContents),
                 new FindLatestArtifactQueryHandler(artifacts, artifactContents),
                 new FindStageArtifactsQueryHandler(artifacts, artifactContents),
@@ -929,6 +996,7 @@ class BusConfiguration {
                 new FindRunModelQueryHandler(runs, agentVersions),
                 new FindChangesQueryHandler(stageReports),
                 new FindStageResultsQueryHandler(runs, stageReports),
+                new FindReleaseNotesQueryHandler(stageReports),
                 new FindSpecificationsQueryHandler(new Specifications(artifactStore, agentVersions)),
                 new FindDiagnosisQueryHandler(new Diagnoses(artifactStore)),
                 new FindImportedChangesQueryHandler(stageReports),
@@ -1030,6 +1098,16 @@ class BusConfiguration {
                 new FindLatestVerificationsQueryHandler(verificationHistory),
                 new FindDeliversQueryHandler(deliveryTargets),
                 new FindReviewabilityQueryHandler(deliveryTargets, changeSets, reviews, sourceHost),
+                new FindReleasesQueryHandler(releaseRepository, new ReleaseReader(projectApi, workflows,
+                        new ReleaseEvidence(stageResults, releaseTraces), releaseDrafts), projectApi, workflows),
+                new FindReleaseApprovalsQueryHandler(releaseRepository, projectApi),
+                new FindAuditPackQueryHandler(releaseRepository, auditPacks, projectApi),
+                new FindAuditPackFileQueryHandler(auditPacks),
+                new FindReleaseSignOffQueryHandler(releaseRepository, projectApi),
+                new FindReleaseRecordQueryHandler(releaseRepository, projectApi, workflows),
+                new FindReleaseQueryHandler(releaseRepository, new ReleaseReader(projectApi, workflows,
+                        new ReleaseEvidence(stageResults, releaseTraces), releaseDrafts)),
+                new FindProjectRepositoriesQueryHandler(projects),
                 new FindReviewQueryHandler(reviews),
                 new FindPullRequestQueryHandler(changeSets, deliveryTargets, buildFailures),
                 new FindBuildFailuresQueryHandler(deliveryTargets, projectApi, buildFailures, diagnoses),

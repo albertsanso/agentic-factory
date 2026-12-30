@@ -31,10 +31,25 @@ class WorkflowFileText implements WorkflowText {
         }
         var iterations = definition.iterations();
         if (iterations != null) {
-            file.put("iterations", ordered(
+            var rules = ordered(
                     "required", iterations.required(),
                     "scope-approvers", iterations.scopeApprovers(),
-                    "change-approvers", iterations.changeApprovers()));
+                    "change-approvers", iterations.changeApprovers());
+            if (iterations.signature()) {
+                rules.put("signature", true);
+            }
+            file.put("iterations", rules);
+        }
+        var release = definition.release();
+        if (release != null) {
+            var rules = ordered("approvers", release.approvers());
+            if (release.signature()) {
+                rules.put("signature", true);
+            }
+            if (release.auditPack()) {
+                rules.put("audit-pack", true);
+            }
+            file.put("release", rules);
         }
         file.put("stages", definition.stages().stream().map(WorkflowFileText::stage).toList());
 
@@ -69,7 +84,12 @@ class WorkflowFileText implements WorkflowText {
         if (stage.gate() != null) {
             var approvers = new TreeMap<String, Integer>();
             stage.gate().approvers().forEach((role, tier) -> approvers.put(role, level(tier)));
-            written.put("gate", ordered("return-to", stage.gate().returnTo(), "approvers", approvers));
+            var gate = ordered("return-to", stage.gate().returnTo());
+            if (stage.gate().signature()) {
+                gate.put("signature", true);
+            }
+            gate.put("approvers", approvers);
+            written.put("gate", gate);
         }
         return written;
     }

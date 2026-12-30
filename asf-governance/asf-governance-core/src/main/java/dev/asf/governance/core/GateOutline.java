@@ -22,7 +22,8 @@ public record GateOutline(
         Instant openedAt,
         GateStatus status,
         List<Decision> decisions,
-        int attention) {
+        int attention,
+        boolean needsSignature) {
 
     public static GateOutline of(Gate gate) {
         var attention = (int) gate.evidence().items().stream()
@@ -38,6 +39,7 @@ public record GateOutline(
                 gate.openedAt(),
                 gate.status(),
                 gate.decisions(),
-                attention);
+                attention,
+                gate.needsSignature());
     }
 }

@@ -11,5 +11,7 @@ public enum NoticeKind {
     /** The work of a requester has a result. */
     RESULT,
     /** A watched branch is broken, and its diagnosis is posted. */
-    BROKEN_BRANCH
+    BROKEN_BRANCH,
+    /** A release waits for its sign-off. It is about no work item. */
+    RELEASE
 }

@@ -18,9 +18,9 @@ interface GateRepositoryHelper extends JpaRepository<GateJPA, UUID> {
     @Query(nativeQuery = true, value = """
             insert into governance.gate
                 (id, work_item_id, stage, run_id, requester, tier, required_roles, subject, change_digest, evidence,
-                 opened_at, status)
+                 opened_at, status, needs_signature)
             values (:id, :workItemId, :stage, :runId, :requester, :tier, :requiredRoles, :subject, :changeDigest, :evidence,
-                    :openedAt, 'OPEN')
+                    :openedAt, 'OPEN', :needsSignature)
             on conflict (id) do nothing""")
     int insertIfAbsent(
             UUID id,
@@ -33,7 +33,8 @@ interface GateRepositoryHelper extends JpaRepository<GateJPA, UUID> {
             String subject,
             String changeDigest,
             String evidence,
-            Instant openedAt);
+            Instant openedAt,
+            boolean needsSignature);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select g from GateJPA g where g.id = :id")

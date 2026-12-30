@@ -132,7 +132,7 @@ class ProjectSetupTest {
 
     @Test
     void onlyAnOperatorWhoIsASecurityApproverWeakensAProject() {
-        factory.people.people.add(new dev.asf.projectworkflow.core.domain.model.Person("otto", true, true, Set.of()));
+        factory.people.people.add(new dev.asf.projectworkflow.core.domain.model.Person("otto", true, true, Set.of(), true));
         setUp("payments", p -> p.repositories = Set.of("api", "app"));
 
         for (Consumer<Proposal> weaker : List.<Consumer<Proposal>>of(
