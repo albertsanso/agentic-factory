@@ -23,4 +23,7 @@ public interface ReleaseRepository {
 
     /** Stores a change. False if the stored release is not of the revision that this one was read with. */
     boolean update(Release release);
+
+    /** As {@link #update(Release)}, and runs {@code alongside} in the same transaction if the change is stored. */
+    boolean update(Release release, Runnable alongside);
 }

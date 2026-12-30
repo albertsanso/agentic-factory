@@ -19,7 +19,11 @@ public final class Releases {
     }
 
     public static void store(ReleaseRepository releases, Release release) {
-        if (!releases.update(release)) {
+        store(releases, release, () -> {});
+    }
+
+    public static void store(ReleaseRepository releases, Release release, Runnable alongside) {
+        if (!releases.update(release, alongside)) {
             throw changed();
         }
     }

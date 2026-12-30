@@ -56,6 +56,7 @@ The `Budget`, `Gate` and `PolicyActivation` aggregates, the policy, the risk ass
 - Decisions belong to a version of a specification by its run and not by its digest: two versions can have the same text.
 - The provenance names the plan of a work item with its tasks and their runs, and each run its task and whether it resolved a conflict. What the work item waits for while tasks run has the ID of a run and is none: it can have an assessment and a gate, and the provenance never shows it as a run.
 - The provenance names the requirement, its version and criteria of a work item that implements one.
+- `ProvenanceRecords` (adapter in `-adapter-api`) gives other contexts the same JSON as the API, for audit packs.
 - It names the release that holds the change with its approvals (`ReleaseRecords`); merged work of a project with releases that is in none says `NOT_RELEASED`, and no link is missing.
 - The approval in the provenance is that of the change; gates about a specification are listed with their subject.
 - The evidence is copied when the gate opens. Later runs do not change it.

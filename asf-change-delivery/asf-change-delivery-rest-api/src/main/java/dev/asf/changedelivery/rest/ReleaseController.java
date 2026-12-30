@@ -1,15 +1,21 @@
 package dev.asf.changedelivery.rest;
 
+import dev.asf.changedelivery.core.AuditPackComposer;
+import dev.asf.changedelivery.core.AuditPackDetails;
 import dev.asf.changedelivery.core.ReleaseApproval;
 import dev.asf.changedelivery.core.ReleaseChanges;
 import dev.asf.changedelivery.core.ReleaseDetails;
 import dev.asf.changedelivery.core.ReleaseDraftDetails;
+import dev.asf.changedelivery.core.ReleaseList;
+import dev.asf.changedelivery.core.ReleaseRecord;
 import dev.asf.changedelivery.core.ReleaseRefusedException;
 import dev.asf.changedelivery.core.application.cancelrelease.CancelReleaseCommand;
+import dev.asf.changedelivery.core.application.findauditpack.FindAuditPackQuery;
+import dev.asf.changedelivery.core.application.findauditpackfile.FindAuditPackFileQuery;
 import dev.asf.changedelivery.core.application.changerelease.ChangeReleaseCommand;
 import dev.asf.changedelivery.core.application.findrelease.FindReleaseQuery;
 import dev.asf.changedelivery.core.application.findreleases.FindReleasesQuery;
-import dev.asf.changedelivery.core.application.findworkitemrelease.FindWorkItemReleaseQuery;
+import dev.asf.changedelivery.core.application.findreleaserecord.FindReleaseRecordQuery;
 import dev.asf.changedelivery.core.application.preparerelease.PrepareReleaseCommand;
 import dev.asf.changedelivery.core.application.deciderelease.DecideReleaseCommand;
 import dev.asf.changedelivery.core.application.findreleaseapprovals.FindReleaseApprovalsQuery;
@@ -29,15 +35,22 @@ import dev.asf.changedelivery.core.domain.model.ReleaseRange;
 import dev.asf.platform.kernel.Signatures;
 import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.workmanagement.api.WorkItemApi;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
 import java.security.Principal;
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.zip.CRC32;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 import org.albertsanso.commons.command.CommandBus;
 import org.albertsanso.commons.command.DomainCommandResponse;
 import org.albertsanso.commons.query.DomainQueryResponse;
 import org.albertsanso.commons.query.QueryBus;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -58,6 +71,8 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 public class ReleaseController {
 
+    private static final LocalDateTime ENTRY_TIME = LocalDateTime.of(1980, 1, 2, 0, 0);
+
     private final CommandBus commands;
     private final QueryBus queries;
     private final WorkItemApi workItems;
@@ -72,11 +87,13 @@ public class ReleaseController {
 
     @GetMapping("/projects/{key}/releases")
     public ReleasesResponse all(@PathVariable String key) {
-        DomainQueryResponse<List<ReleaseDetails>> response = queries.push(new FindReleasesQuery(key));
+        DomainQueryResponse<ReleaseList> response = queries.push(new FindReleasesQuery(key));
         if (!response.isSuccess()) {
             throw notFound("There is no such project");
         }
-        return new ReleasesResponse(response.getResponse().stream().map(ReleaseResponse::of).toList());
+        return new ReleasesResponse(
+                response.getResponse().releasing(),
+                response.getResponse().releases().stream().map(ReleaseResponse::of).toList());
     }
 
     @GetMapping("/projects/{key}/releases/{number}")
@@ -228,6 +245,63 @@ public class ReleaseController {
         return read(key, number);
     }
 
+    /**
+     * The files of the pack as a ZIP, one at a time. Nothing is compressed and every time is the same, so that two
+     * downloads are the same byte for byte, also after an upgrade.
+     */
+    @GetMapping("/projects/{key}/releases/{number}/audit-pack")
+    public void auditPack(
+            @PathVariable String key, @PathVariable int number, Principal user, HttpServletResponse response)
+            throws IOException {
+        var pack = pack(key, number, user, true);
+        response.setContentType("application/zip");
+        response.setHeader(
+                HttpHeaders.CONTENT_DISPOSITION,
+                "attachment; filename=\"audit-pack-%s-%d.zip\"".formatted(key, number));
+        try (var zip = new ZipOutputStream(response.getOutputStream())) {
+            for (var name : pack.files()) {
+                var content = file(pack, name);
+                var checksum = new CRC32();
+                checksum.update(content);
+                var entry = new ZipEntry(name);
+                entry.setTimeLocal(ENTRY_TIME);
+                entry.setMethod(ZipEntry.STORED);
+                entry.setSize(content.length);
+                entry.setCrc(checksum.getValue());
+                zip.putNextEntry(entry);
+                zip.write(content);
+                zip.closeEntry();
+            }
+        }
+    }
+
+    /** The traceability matrix alone, which everybody with access to the project sees. */
+    @GetMapping("/projects/{key}/releases/{number}/traceability")
+    public void traceability(
+            @PathVariable String key, @PathVariable int number, Principal user, HttpServletResponse response)
+            throws IOException {
+        var content = file(pack(key, number, user, false), AuditPackComposer.MATRIX);
+        response.setContentType("text/csv;charset=UTF-8");
+        response.getOutputStream().write(content);
+    }
+
+    private AuditPackDetails pack(String key, int number, Principal user, boolean whole) {
+        DomainQueryResponse<AuditPackDetails> found =
+                queries.push(new FindAuditPackQuery(key, number, user.getName(), whole));
+        if (!found.isSuccess()) {
+            throw notFound("There is no audit pack of the release " + number);
+        }
+        return found.getResponse();
+    }
+
+    private byte[] file(AuditPackDetails pack, String name) {
+        DomainQueryResponse<byte[]> found = queries.push(new FindAuditPackFileQuery(pack.id(), name));
+        if (!found.isSuccess()) {
+            throw new IllegalStateException("The audit pack %s lost %s".formatted(pack.id(), name));
+        }
+        return found.getResponse();
+    }
+
     @GetMapping("/release-approvals")
     public ReleaseApprovalsResponse approvals(Principal user) {
         DomainQueryResponse<List<ReleaseApproval>> response =
@@ -236,16 +310,16 @@ public class ReleaseController {
     }
 
     @GetMapping("/work-items/{id}/release")
-    public ReleaseResponse ofWorkItem(@PathVariable UUID id) {
+    public WorkItemReleaseResponse ofWorkItem(@PathVariable UUID id) {
         var workItemId = new WorkItemId(id);
-        var none = notFound("No release holds this work item");
-        var project = workItems.find(workItemId).orElseThrow(() -> none).project();
-        DomainQueryResponse<ReleaseDetails> response =
-                queries.push(new FindWorkItemReleaseQuery(project, workItemId));
-        if (!response.isSuccess()) {
-            throw none;
-        }
-        return ReleaseResponse.of(response.getResponse());
+        var project = workItems.find(workItemId)
+                .orElseThrow(() -> notFound("There is no such work item"))
+                .project();
+        DomainQueryResponse<ReleaseRecord> response = queries.push(new FindReleaseRecordQuery(project, workItemId));
+        var record = response.getResponse();
+        return new WorkItemReleaseResponse(
+                record.releases(), project, record.number(), record.version(),
+                record.state() == null ? null : record.state().name());
     }
 
     private ReleaseResponse read(String key, int number) {
@@ -308,7 +382,11 @@ public class ReleaseController {
 
     public record ReleaseApprovalsResponse(List<ReleaseApproval> approvals) {}
 
-    public record ReleasesResponse(List<ReleaseResponse> releases) {}
+    public record ReleasesResponse(boolean releasing, List<ReleaseResponse> releases) {}
+
+    /** {@code releasing} says that the project releases; the rest is null as long as no release holds the work. */
+    public record WorkItemReleaseResponse(
+            boolean releasing, String project, Integer number, String version, String status) {}
 
     public record ReleaseResponse(
             int number,
@@ -322,24 +400,24 @@ public class ReleaseController {
             List<RangeResponse> repositories,
             List<String> leftOut,
             List<Statement> statements,
-            List<ReleaseItem> workItems,
+            List<ItemResponse> workItems,
             List<OpenPoint> openPoints,
             ReleaseSubmission signOff,
             List<String> missingRoles,
             List<ReleaseSubmission> submissions,
-            ReleaseChanges changes,
+            ChangesResponse changes,
             String changesText,
-            ReleaseDraftDetails draft) {
+            DraftResponse draft) {
 
         static ReleaseResponse of(ReleaseDetails release) {
             return new ReleaseResponse(
                     release.number(), release.version(), release.state().name(), release.revision(),
                     release.createdBy(), release.createdAt(), release.reading(), release.notes(),
                     release.ranges().stream().map(RangeResponse::of).toList(), release.leftOut(), release.statements(),
-                    release.items(), release.openPoints(), release.signOff(),
+                    release.items().stream().map(ItemResponse::of).toList(), release.openPoints(), release.signOff(),
                     release.signOff() == null ? List.of() : release.signOff().missingRoles(),
-                    release.submissions(), release.changes(),
-                    release.changes() == null ? null : release.changes().text(), release.draft());
+                    release.submissions(), ChangesResponse.of(release.changes()),
+                    release.changes() == null ? null : release.changes().text(), DraftResponse.of(release.draft()));
         }
     }
 
@@ -379,4 +457,63 @@ public class ReleaseController {
     /** Named by its pull request or, without one, by its commit. */
     public record OutsideResponse(
             Integer pullRequest, String url, String title, String commit, String author, List<String> commits) {}
+
+    public record ItemResponse(
+            UUID workItemId,
+            String title,
+            ReleaseItem.Requirement requirement,
+            String urgentReason,
+            List<ReleaseItem.Criterion> criteria) {
+
+        static ItemResponse of(ReleaseItem item) {
+            return new ItemResponse(
+                    item.workItemId().value(), item.title(), item.requirement(), item.urgentReason(), item.criteria());
+        }
+    }
+
+    public record ChangesResponse(
+            List<RequirementChanges> requirements, List<ChangeResponse> other, List<ReleaseChanges.Outside> outside) {
+
+        static ChangesResponse of(ReleaseChanges changes) {
+            if (changes == null) {
+                return null;
+            }
+            return new ChangesResponse(
+                    changes.requirements().stream()
+                            .map(requirement -> new RequirementChanges(
+                                    requirement.number(), requirement.title(),
+                                    requirement.changes().stream().map(ChangeResponse::of).toList()))
+                            .toList(),
+                    changes.other().stream().map(ChangeResponse::of).toList(),
+                    changes.outside());
+        }
+    }
+
+    public record RequirementChanges(int number, String title, List<ChangeResponse> changes) {}
+
+    public record ChangeResponse(UUID workItemId, String title, Integer pullRequest) {
+
+        static ChangeResponse of(ReleaseChanges.Change change) {
+            return new ChangeResponse(change.workItemId().value(), change.title(), change.pullRequest());
+        }
+    }
+
+    public record DraftResponse(
+            UUID id,
+            String status,
+            String requestedBy,
+            Instant requestedAt,
+            String text,
+            List<UUID> notMentioned,
+            String failure) {
+
+        static DraftResponse of(ReleaseDraftDetails draft) {
+            if (draft == null) {
+                return null;
+            }
+            return new DraftResponse(
+                    draft.id(), draft.status(), draft.requestedBy(), draft.requestedAt(), draft.text(),
+                    draft.notMentioned().stream().map(WorkItemId::value).toList(), draft.failure());
+        }
+    }
 }

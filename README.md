@@ -1596,6 +1596,38 @@ podman exec asf-db psql -U asf -d asf -At -c "select convert_from(content, 'UTF8
 
 **Upgrade.** Replace the control plane only. The first start adds `governance.audit_entry` and two indexes of `change_delivery`; events that wait in the outbox are read with the new fields empty, and no workflow has to finish first, as `dbos.application.version` stays the same. Earlier work has no entries, and its provenance says so. To go back, replace the control plane with its release: it ignores the table, the new fields and the new events, so what happens meanwhile has no entries. Note the time of the rollback, because the journal does not show that gap for work that began before.
 
+### Audit packs
+
+A release whose workflow says `release.audit-pack: true` gets a pack when it is submitted, before anybody signs, so that approvers sign what is in it: the digest that each signature names covers the SHA-256 of the manifest.
+
+| File | Holds |
+| --- | --- |
+| `manifest.json` | Format `asf-audit-pack/1`, the release, its commits, the workflow and policy versions, the links that provenance names as missing, and the SHA-256 of each file above the sign-off |
+| `traceability.csv` | A row for each acceptance criterion, work item without one and change from outside: requirement, version, criterion, work item, pull request, merge commit, tests or statement |
+| `work-items/<id>.json` | The [provenance](#audit-trail) of the work item as it was at the submission |
+| `reports/<id>.json` | The verifications of its stages, and the reports of Tester, Reviewer and Security |
+| `scope.json`, `statements.json`, `notes.txt`, `outside-changes.json` | The decisions about the scope of the iterations, the statements of people, the notes, and the changes from outside the factory |
+| `sign-off.json` | The digest, the hash of the manifest and who signed what; added by the last signature |
+
+A pack holds no conversation, argument of a tool call or prompt, only their hashes. The findings and reports are **words of agents** and are not checked. A missing link does not hold the release, as what was not recorded cannot be recorded later; a change that has no requirement, urgent reason or statement does.
+
+Operators, auditors and those with an approver role of the release in the project download it; everybody with access to the project gets the matrix alone:
+
+```bash
+curl -H "Authorization: Bearer $ASF_TOKEN" -o pack.zip localhost:8080/projects/<key>/releases/<number>/audit-pack
+curl -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/projects/<key>/releases/<number>/traceability
+```
+
+The ZIP is not compressed and every entry has the same time, so two downloads are the same byte for byte. To check the files against the manifest, and the manifest against the sign-off:
+
+```bash
+unzip pack.zip -d pack && cd pack
+jq -r '.files[] | "\(.sha256)  \(.name)"' manifest.json | sha256sum -c
+test "$(sha256sum manifest.json | cut -d' ' -f1)" = "$(jq -r .manifestSha256 sign-off.json)" && echo "manifest as signed"
+```
+
+**Kept for good.** The files are rows of `change_delivery.audit_pack_file`, whose triggers refuse `update`, `delete` and `truncate`; nothing removes them, so back up this table with the database. A submission that was refused or taken back keeps its files, marked with `not-signed.json`. As for the journal, this protects against mistakes and not against whoever administers the database. A pack of 100 work items with 10 runs each, with reports of 4 KB, is about 14 MB.
+
 ## What the sandbox protects against
 
 Agents run code that nobody has reviewed, and a file in a repository can tell them what to do. The factory assumes that they obey, so these limits are set on the sandbox and not left to the model. Each has a test that runs on every build, with Docker or Podman; CI runs them with [isolated sandboxes](#isolate-sandboxes) too.

@@ -58,6 +58,8 @@ import dev.asf.changedelivery.adapter.api.ReleaseSignOffsAdapter;
 import dev.asf.changedelivery.api.ReleaseSignOffs;
 import dev.asf.changedelivery.adapter.api.ReleaseRecordsAdapter;
 import dev.asf.changedelivery.api.ReleaseRecords;
+import dev.asf.governance.adapter.api.ProvenanceRecordsAdapter;
+import dev.asf.governance.api.ProvenanceRecords;
 import dev.asf.workmanagement.api.WorkOutcomes;
 import dev.asf.workmanagement.api.WorkItemApi;
 import io.micrometer.observation.ObservationRegistry;
@@ -183,6 +185,11 @@ class ContextConfiguration {
     @Bean
     WorkHistory workHistory(QueryBus queries) {
         return new WorkHistoryAdapter(queries);
+    }
+
+    @Bean
+    ProvenanceRecords provenanceRecords(QueryBus queries) {
+        return new ProvenanceRecordsAdapter(queries);
     }
 
     @Bean

@@ -13,6 +13,8 @@ import { NotFound } from './pages/NotFound';
 import { ProjectPage, Projects } from './pages/Projects';
 import { ProjectChange } from './pages/ProjectChange';
 import { ProjectSetup } from './pages/ProjectSetup';
+import { ReleasePage } from './pages/Release';
+import { Releases } from './pages/Releases';
 import { RunDetail } from './pages/Run';
 import { Runs } from './pages/Runs';
 import { Backlog } from './pages/Backlog';
@@ -58,6 +60,8 @@ export const routes: RouteObject[] = [
       { path: '/projects/:key/requirements/:number', element: <RequirementPage /> },
       { path: '/projects/:key/requirements/:number/change', element: <NewVersion /> },
       { path: '/projects/:key/requirements/:number/split', element: <SplitRequirement /> },
+      { path: '/projects/:key/releases', element: <Releases /> },
+      { path: '/projects/:key/releases/:number', element: <ReleasePage /> },
       { path: '/project-setup', element: <ProjectSetup /> },
       { path: '/new', element: <NewIntent /> },
       { path: '*', element: <NotFound /> },

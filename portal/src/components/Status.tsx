@@ -55,6 +55,24 @@ const STATUSES = {
     feature: ['Feature', 'neutral'],
     story: ['Story', 'neutral'],
   },
+  release: {
+    DRAFT: ['Draft', 'purple'],
+    IN_SIGN_OFF: ['Waiting for sign-off', 'amber'],
+    SIGNED: ['Signed', 'blue'],
+    RELEASED: ['Released', 'green'],
+    CANCELLED: ['Cancelled', 'neutral'],
+  },
+  releaseBuild: {
+    PASSED: ['Build passed', 'green'],
+    NONE: ['No checks ran', 'neutral'],
+    RUNNING: ['Build running', 'blue'],
+    BROKEN: ['Build broken', 'red'],
+  },
+  releaseDraft: {
+    RUNNING: ['An agent writes', 'blue'],
+    READY: ['Written by an agent', 'purple'],
+    FAILED: ['Failed', 'red'],
+  },
   kind: {
     CHANGE: ['Change', 'neutral'],
     REVIEW: ['Review of a pull request', 'neutral'],

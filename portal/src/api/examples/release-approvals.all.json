@@ -1,0 +1,16 @@
+{
+  "approvals": [
+    {
+      "project": "shop",
+      "number": 4,
+      "version": "1.4.0",
+      "roles": [
+        "qa-lead"
+      ],
+      "digest": "9f2c4a0d6a1f3e7b8c5d2e1f0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b",
+      "needsSignature": true,
+      "submittedBy": "ann",
+      "submittedAt": "2026-12-15T11:00:00Z"
+    }
+  ]
+}

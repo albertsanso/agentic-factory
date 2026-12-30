@@ -18,6 +18,7 @@ import type {
   Usage,
   Verification,
   WorkItem,
+  WorkItemRelease,
 } from '../api/types';
 import { Card, Loaded } from '../components/Card';
 import { PreviewPanel } from '../components/Preview';
@@ -84,6 +85,7 @@ function Details({ workItem }: { workItem: WorkItem }) {
   const verifications = useQuery(queries.verifications(workItem.id));
   const gates = useQuery(queries.gates(workItem.id));
   const risk = useQuery(queries.risk(workItem.id));
+  const release = useQuery(queries.workItemRelease(workItem.id));
   const isReview = workItem.kind === 'REVIEW';
   const isDiagnosis = workItem.kind === 'DIAGNOSIS';
   // Neither changes anything.
@@ -210,6 +212,7 @@ function Details({ workItem }: { workItem: WorkItem }) {
               </Loaded>
             )}
           </Card>
+          <TheRelease release={release.data} status={workItem.status} />
           <Card title="Budget">
             <Loaded query={budget}>{(data) => <BudgetBar budget={data} />}</Loaded>
           </Card>
@@ -232,6 +235,32 @@ function Details({ workItem }: { workItem: WorkItem }) {
         </div>
       </div>
     </>
+  );
+}
+
+/** Nothing for a project without releases, and for work that is neither merged nor in one. */
+function TheRelease({ release, status }: { release: WorkItemRelease | undefined; status: string }) {
+  if (release === undefined || !release.releasing || (release.number === null && status !== 'DONE')) {
+    return null;
+  }
+  return (
+    <Card title="Release">
+      {release.number === null ? (
+        <p>This work is merged and in no release yet.</p>
+      ) : (
+        <div className={ui.stack}>
+          <p>
+            In release{' '}
+            <Link to={`/projects/${release.project}/releases/${String(release.number)}`}>
+              <Untrusted text={release.version ?? ''} />
+            </Link>
+          </p>
+          <div>
+            <Status kind="release" value={release.status ?? ''} />
+          </div>
+        </div>
+      )}
+    </Card>
   );
 }
 

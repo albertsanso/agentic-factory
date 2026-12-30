@@ -99,6 +99,16 @@ public class ReleaseRepositoryJdbc implements ReleaseRepository {
     @Override
     @Transactional
     public boolean update(Release release) {
+        return store(release, () -> {});
+    }
+
+    @Override
+    @Transactional
+    public boolean update(Release release, Runnable alongside) {
+        return store(release, alongside);
+    }
+
+    private boolean store(Release release, Runnable alongside) {
         var updated = jdbc.sql("""
                         update change_delivery.release
                         set state = ?, revision = revision + 1, reading = ?, ranges = cast(? as jsonb),
@@ -112,6 +122,7 @@ public class ReleaseRepositoryJdbc implements ReleaseRepository {
                 .update();
         if (updated > 0) {
             publish(release);
+            alongside.run();
         }
         return updated > 0;
     }

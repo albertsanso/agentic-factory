@@ -1,15 +1,19 @@
 package dev.asf.controlplane;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import dev.asf.changedelivery.core.domain.model.PackFile;
 import dev.asf.changedelivery.core.domain.model.Release;
 import dev.asf.changedelivery.core.domain.model.ReleaseContents;
 import dev.asf.changedelivery.core.domain.model.ReleaseDraft;
 import dev.asf.changedelivery.core.domain.model.ReleaseRange;
 import dev.asf.changedelivery.core.domain.model.Statement;
+import dev.asf.changedelivery.core.domain.port.AuditPackRepository;
 import dev.asf.changedelivery.core.domain.port.ReleaseDraftRepository;
 import dev.asf.changedelivery.core.domain.port.ReleaseRepository;
 import dev.asf.platform.kernel.WorkItemId;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
@@ -164,5 +168,28 @@ class ReleasePersistenceTest {
         var second = ReleaseDraft.requested(UUID.randomUUID(), "drafts", 1, "bob", AT.plusSeconds(1));
         assertThat(drafts.insert(second)).isTrue();
         assertThat(drafts.latest("drafts", 1)).contains(second);
+    }
+
+    @Autowired
+    private AuditPackRepository packs;
+
+    @Test
+    void refusesToChangeOrRemoveAFileOfAnAuditPack() {
+        var pack = UUID.randomUUID();
+        packs.add(pack, "packs", 1, List.of(
+                new PackFile("manifest.json", "{}".getBytes(StandardCharsets.UTF_8)),
+                new PackFile("notes.txt", "Notes".getBytes(StandardCharsets.UTF_8))));
+
+        for (var statement : List.of(
+                "update change_delivery.audit_pack_file set content = ''::bytea",
+                "delete from change_delivery.audit_pack_file",
+                "truncate change_delivery.audit_pack_file")) {
+            assertThatThrownBy(() -> jdbc.sql(statement).update())
+                    .as(statement)
+                    .hasStackTraceContaining("cannot be changed or deleted");
+        }
+        assertThat(packs.names(pack)).containsExactly("manifest.json", "notes.txt");
+        assertThat(packs.read(pack, "notes.txt")).hasValueSatisfying(
+                content -> assertThat(content).asString(StandardCharsets.UTF_8).isEqualTo("Notes"));
     }
 }

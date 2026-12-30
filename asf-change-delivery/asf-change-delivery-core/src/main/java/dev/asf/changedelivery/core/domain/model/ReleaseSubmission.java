@@ -5,10 +5,12 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.UUID;
 
 /**
  * A release as a person submitted it for its sign-off: {@code digest} names its content, and {@code workflow} the
- * version whose rules it follows, which are kept here. It stays on record after it was refused or taken back.
+ * version whose rules it follows, which are kept here. {@code auditPackId} names the pack that was written for it, and
+ * {@code auditPackSha256} is the hash of its manifest; both are null without one. It stays on record after it was refused or taken back.
  */
 public record ReleaseSubmission(
         String digest,
@@ -18,7 +20,23 @@ public record ReleaseSubmission(
         boolean auditPack,
         String submittedBy,
         Instant submittedAt,
-        List<SignOff> decisions) {
+        List<SignOff> decisions,
+        UUID auditPackId,
+        String auditPackSha256) {
+
+    /** One without an audit pack. */
+    public ReleaseSubmission(
+            String digest,
+            WorkflowRef workflow,
+            List<String> requiredRoles,
+            boolean needsSignature,
+            boolean auditPack,
+            String submittedBy,
+            Instant submittedAt,
+            List<SignOff> decisions) {
+        this(digest, workflow, requiredRoles, needsSignature, auditPack, submittedBy, submittedAt, decisions, null,
+                null);
+    }
 
     public ReleaseSubmission {
         Objects.requireNonNull(digest, "digest must not be null");
@@ -41,6 +59,7 @@ public record ReleaseSubmission(
         var all = new ArrayList<>(decisions);
         all.add(decision);
         return new ReleaseSubmission(
-                digest, workflow, requiredRoles, needsSignature, auditPack, submittedBy, submittedAt, all);
+                digest, workflow, requiredRoles, needsSignature, auditPack, submittedBy, submittedAt, all, auditPackId,
+                auditPackSha256);
     }
 }

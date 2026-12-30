@@ -4,7 +4,7 @@ import java.time.ZonedDateTime;
 import java.util.UUID;
 import org.albertsanso.commons.query.DomainQuery;
 
-/** Answers with the releases of a project, the newest first. */
+/** Answers with a {@code ReleaseList}. */
 public class FindReleasesQuery extends DomainQuery {
 
     private final String project;

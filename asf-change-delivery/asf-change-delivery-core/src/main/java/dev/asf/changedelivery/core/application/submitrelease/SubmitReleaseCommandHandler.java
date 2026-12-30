@@ -1,5 +1,6 @@
 package dev.asf.changedelivery.core.application.submitrelease;
 
+import dev.asf.changedelivery.core.AuditPackComposer;
 import dev.asf.changedelivery.core.DeliveryRefused;
 import dev.asf.changedelivery.core.ReleaseBuilds;
 import dev.asf.changedelivery.core.ReleaseDigest;
@@ -11,6 +12,7 @@ import dev.asf.changedelivery.core.domain.model.OpenPoint;
 import dev.asf.changedelivery.core.domain.model.ReleaseRange;
 import dev.asf.changedelivery.core.domain.model.ReleaseState;
 import dev.asf.changedelivery.core.domain.model.ReleaseSubmission;
+import dev.asf.changedelivery.core.domain.port.AuditPackRepository;
 import dev.asf.changedelivery.core.domain.port.DeliveryTargets;
 import dev.asf.changedelivery.core.domain.port.ReleaseRepository;
 import dev.asf.changedelivery.core.domain.port.SourceHost;
@@ -36,6 +38,8 @@ public class SubmitReleaseCommandHandler extends DomainCommandHandler<SubmitRele
     private final Projects projects;
     private final Workflows workflows;
     private final Clock clock;
+    private final AuditPackComposer composer;
+    private final AuditPackRepository packs;
 
     public SubmitReleaseCommandHandler(
             ReleaseRepository releases,
@@ -45,7 +49,11 @@ public class SubmitReleaseCommandHandler extends DomainCommandHandler<SubmitRele
             ReleaseEvidence evidence,
             Projects projects,
             Workflows workflows,
+            AuditPackComposer composer,
+            AuditPackRepository packs,
             Clock clock) {
+        this.composer = composer;
+        this.packs = packs;
         this.releases = releases;
         this.targets = targets;
         this.host = host;
@@ -83,16 +91,24 @@ public class SubmitReleaseCommandHandler extends DomainCommandHandler<SubmitRele
             throw ReleaseRefusedException.conflict("The sign-off cannot open: "
                     + open.stream().map(OpenPoint::description).collect(Collectors.joining("; ")));
         }
+        var pack = rules.auditPack() ? composer.compose(release, items, workflow.ref()) : null;
+        var manifest = pack == null ? null : pack.manifestSha256();
         release.submit(new ReleaseSubmission(
-                ReleaseDigest.of(release, items, null),
+                ReleaseDigest.of(release, items, manifest),
                 workflow.ref(),
                 rules.approvers(),
                 rules.signature(),
                 rules.auditPack(),
                 command.person(),
                 clock.instant(),
-                List.of()));
-        Releases.store(releases, release);
+                List.of(),
+                pack == null ? null : pack.id(),
+                manifest));
+        Releases.store(releases, release, () -> {
+            if (pack != null) {
+                packs.add(pack.id(), release.project(), release.number(), pack.files());
+            }
+        });
         return DomainCommandResponse.successResponse(release.number());
     }
 

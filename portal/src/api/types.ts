@@ -1410,3 +1410,145 @@ export interface Published {
   version: string;
   projects: { project: string; waits: boolean }[];
 }
+
+export interface Releases {
+  /** Whether the workflow of the project has releases, so that one can be prepared. */
+  releasing: boolean;
+  /** Newest first. */
+  releases: Release[];
+}
+
+export interface Release {
+  number: number;
+  version: string;
+  status: string;
+  revision: number;
+  createdBy: string;
+  createdAt: string;
+  /** Whether the commits are still being read from the platform. */
+  reading: boolean;
+  /** Null until somebody writes them: then they are the list of changes. */
+  notes: string | null;
+  repositories: ReleaseRepository[];
+  leftOut: string[];
+  statements: Statement[];
+  workItems: ReleaseItem[];
+  /** What holds the sign-off of a draft. */
+  openPoints: OpenPoint[];
+  /** The submission that decides while the release waits or is signed. */
+  signOff: ReleaseSubmission | null;
+  missingRoles: string[];
+  submissions: ReleaseSubmission[];
+  changes: ReleaseChanges | null;
+  changesText: string | null;
+  draft: ReleaseDraft | null;
+}
+
+export interface ReleaseRepository {
+  repository: string;
+  from: string;
+  requested: string | null;
+  commit: string | null;
+  problem: string | null;
+  work: { workItemId: string; pullRequest: number; pullRequestUrl: string; commits: string[] }[];
+  outside: {
+    pullRequest: number | null;
+    url: string | null;
+    title: string;
+    commit: string;
+    /** Null for a commit whose platform names no author. */
+    author: string | null;
+    commits: string[];
+  }[];
+  unrecorded: string[];
+  build: { state: string; failed: string[] } | null;
+}
+
+export interface Statement {
+  id: string;
+  author: string;
+  at: string;
+  text: string;
+  covers: string[];
+}
+
+export interface ReleaseItem {
+  workItemId: string;
+  title: string;
+  requirement: { number: number; version: number; title: string } | null;
+  urgentReason: string | null;
+  criteria: { id: string; text: string; covered: boolean; tests: string[] }[];
+}
+
+export interface OpenPoint {
+  key: string;
+  kind: string;
+  description: string;
+}
+
+export interface ReleaseSubmission {
+  digest: string;
+  workflow: { name: string; version: string };
+  requiredRoles: string[];
+  needsSignature: boolean;
+  auditPack: boolean;
+  submittedBy: string;
+  submittedAt: string;
+  decisions: ReleaseDecision[];
+  auditPackId: string | null;
+  auditPackSha256: string | null;
+}
+
+export interface ReleaseDecision {
+  role: string;
+  person: string;
+  approved: boolean;
+  comment: string | null;
+  decidedAt: string;
+  meaning: string | null;
+}
+
+export interface ReleaseChanges {
+  requirements: { number: number; title: string; changes: ReleaseChange[] }[];
+  other: ReleaseChange[];
+  outside: { repository: string; title: string; pullRequest: number | null; commit: string }[];
+}
+
+export interface ReleaseChange {
+  workItemId: string;
+  title: string;
+  pullRequest: number | null;
+}
+
+export interface ReleaseDraft {
+  id: string;
+  status: string;
+  requestedBy: string;
+  requestedAt: string;
+  text: string | null;
+  notMentioned: string[];
+  failure: string | null;
+}
+
+export interface ReleaseApproval {
+  project: string;
+  number: number;
+  version: string;
+  roles: string[];
+  digest: string;
+  needsSignature: boolean;
+  submittedBy: string;
+  submittedAt: string;
+}
+
+export interface ReleaseApprovals {
+  approvals: ReleaseApproval[];
+}
+
+export interface WorkItemRelease {
+  releasing: boolean;
+  project: string;
+  number: number | null;
+  version: string | null;
+  status: string | null;
+}

@@ -1,10 +1,13 @@
 package dev.asf.changedelivery.core.application.deciderelease;
 
+import dev.asf.changedelivery.core.AuditPackComposer;
+import dev.asf.changedelivery.core.AuditPacks;
 import dev.asf.changedelivery.core.ReleaseDigest;
 import dev.asf.changedelivery.core.ReleaseEvidence;
 import dev.asf.changedelivery.core.ReleaseRefusedException;
 import dev.asf.changedelivery.core.domain.model.ReleaseState;
 import dev.asf.changedelivery.core.domain.model.SignOff;
+import dev.asf.changedelivery.core.domain.port.AuditPackRepository;
 import dev.asf.changedelivery.core.domain.port.ReleaseRepository;
 import dev.asf.projectworkflow.api.Projects;
 import java.time.Clock;
@@ -23,9 +26,15 @@ public class DecideReleaseCommandHandler extends DomainCommandHandler<DecideRele
     private final ReleaseEvidence evidence;
     private final Projects projects;
     private final Clock clock;
+    private final AuditPackRepository packs;
 
     public DecideReleaseCommandHandler(
-            ReleaseRepository releases, ReleaseEvidence evidence, Projects projects, Clock clock) {
+            ReleaseRepository releases,
+            ReleaseEvidence evidence,
+            Projects projects,
+            AuditPackRepository packs,
+            Clock clock) {
+        this.packs = packs;
         this.releases = releases;
         this.evidence = evidence;
         this.projects = projects;
@@ -49,9 +58,10 @@ public class DecideReleaseCommandHandler extends DomainCommandHandler<DecideRele
             if (release.state() != ReleaseState.IN_SIGN_OFF) {
                 throw ReleaseRefusedException.conflict("This release does not wait for its sign-off");
             }
-            var submitted = release.submission().orElseThrow().digest();
+            var submission = release.submission().orElseThrow();
+            var submitted = submission.digest();
             if (!submitted.equals(command.digest())
-                    || !submitted.equals(ReleaseDigest.of(release, evidence.of(release), null))) {
+                    || !submitted.equals(ReleaseDigest.of(release, evidence.of(release), submission.auditPackSha256()))) {
                 throw ReleaseRefusedException.conflict("The release is not what you saw: read it again");
             }
             release.decide(new SignOff(
@@ -61,7 +71,14 @@ public class DecideReleaseCommandHandler extends DomainCommandHandler<DecideRele
                     command.comment(),
                     clock.instant(),
                     command.approved() && command.signed() ? "I approve this release as " + command.role() : null));
-            if (releases.update(release)) {
+            var now = clock.instant();
+            var mark = release.state() == ReleaseState.SIGNED
+                    ? AuditPacks.adding(packs, release, AuditPackComposer.signOff(release.submission().orElseThrow()))
+                    : release.state() == ReleaseState.DRAFT
+                            ? AuditPacks.adding(
+                                    packs, release, AuditPackComposer.notSigned("REFUSED", command.person(), now))
+                            : (Runnable) () -> {};
+            if (releases.update(release, mark)) {
                 return DomainCommandResponse.successResponse(release.number());
             }
         }

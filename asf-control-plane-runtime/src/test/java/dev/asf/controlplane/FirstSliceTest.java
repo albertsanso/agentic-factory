@@ -3,6 +3,11 @@ package dev.asf.controlplane;
 import java.util.ArrayList;
 import dev.asf.changedelivery.core.domain.port.ReleaseRepository;
 import dev.asf.changedelivery.core.domain.model.ReleaseRange;
+import dev.asf.changedelivery.core.AuditPackComposer;
+import dev.asf.changedelivery.core.domain.model.ReleaseContents;
+import dev.asf.changedelivery.core.domain.model.ReleaseItem;
+import dev.asf.changedelivery.core.domain.model.ReleaseState;
+import dev.asf.changedelivery.core.domain.model.ReleaseSubmission;
 import dev.asf.changedelivery.core.domain.model.Release;
 import dev.asf.changedelivery.core.domain.port.DiagnosisRepository;
 import dev.asf.changedelivery.core.domain.model.DiagnosedBuild;
@@ -823,6 +828,18 @@ class FirstSliceTest {
     private ReleaseRepository releaseRepository;
 
     @Autowired
+    private dev.asf.changedelivery.core.domain.port.AuditPackRepository auditPacks;
+
+    @Autowired
+    private dev.asf.governance.api.ProvenanceRecords provenanceRecords;
+
+    @Autowired
+    private dev.asf.quality.api.VerificationRecords verificationRecords;
+
+    @Autowired
+    private dev.asf.workmanagement.api.ReleaseTraces releaseTraces;
+
+    @Autowired
     private BuildFailureRepository buildFailures;
 
     @Autowired
@@ -1032,6 +1049,8 @@ class FirstSliceTest {
                 Map.entry("GET /release-approvals", readers),
                 Map.entry("GET /projects/{key}/releases", readers),
                 Map.entry("GET /projects/{key}/releases/{number}", readers),
+                Map.entry("GET /projects/{key}/releases/{number}/audit-pack", readers),
+                Map.entry("GET /projects/{key}/releases/{number}/traceability", readers),
                 Map.entry("GET /work-items/{id}/release", readers),
                 Map.entry("POST /projects/{key}/releases", users),
                 Map.entry("PATCH /projects/{key}/releases/{number}", users),
@@ -1431,6 +1450,82 @@ class FirstSliceTest {
     }
 
     @Test
+    void anAuditPackDownloadsTheSameEachTimeForThoseWhoMayHaveIt() throws Exception {
+        try {
+            assertThat(setUp(opsToken, project("shop", Map.of())).status()).isEqualTo(201);
+            var id = submit("Add a health check");
+            // Cancelled at once, so that no run of it waits for the worker of another test.
+            http.post().uri("/work-items/{id}/cancel", id).retrieve().toBodilessEntity();
+            awaitStatus(id, "CANCELLED");
+
+            // What the pack takes is what the API answers. The journal is written after the events, so both move.
+            await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> assertThat(json.readTree(
+                            provenanceRecords.of(new WorkItemId(id)).orElseThrow().document()))
+                    .isEqualTo(json.readTree(provenance(id))));
+
+            var contents = new ReleaseContents(
+                    List.of(new ReleaseContents.Work(new WorkItemId(id), 1, "https://pr/1", List.of("bbb"))),
+                    List.of(), List.of());
+            var range = ReleaseRange.unread("demo", "acme/demo", "aaa", null).read("aaa", "bbb", contents);
+            var draft = Release.createExisting(
+                    "shop", 1, "1.0", ReleaseState.DRAFT, 1, "colleague", Instant.now(), List.of(range), List.of(),
+                    false, null, List.of());
+            var item = new ReleaseItem(new WorkItemId(id), "Add a health check", null, null, List.of());
+            var pack = new AuditPackComposer(
+                            provenanceRecords, verificationRecords, stageResults, releaseTraces, workItems)
+                    .compose(draft, List.of(item), new WorkflowRef("simple", "2.0.0"));
+            var submission = new ReleaseSubmission(
+                    "digest", new WorkflowRef("simple", "2.0.0"), List.of("code-owner"), false, true, "colleague",
+                    Instant.now(), List.of(), pack.id(), pack.manifestSha256());
+            assertThat(releaseRepository.insert(Release.createExisting(
+                            "shop", 1, "1.0", ReleaseState.IN_SIGN_OFF, 1, "colleague", Instant.now(), List.of(range),
+                            List.of(), false, null, List.of(submission))))
+                    .isTrue();
+            auditPacks.add(pack.id(), "shop", 1, pack.files());
+
+            var first = download(auditorToken);
+            assertThat(download(opsToken)).isEqualTo(first);
+            assertThat(download(ownerToken)).isEqualTo(first);
+            var files = unzip(first);
+            var manifest = json.readTree(files.get("manifest.json"));
+            assertThat(manifest.path("files").size()).isEqualTo(files.size() - 1);
+            for (var file : manifest.path("files")) {
+                var name = file.path("name").asString();
+                assertThat(java.util.HexFormat.of().formatHex(
+                                java.security.MessageDigest.getInstance("SHA-256").digest(files.get(name))))
+                        .as(name)
+                        .isEqualTo(file.path("sha256").asString());
+            }
+            assertThat(files).containsKeys("work-items/" + id + ".json", "traceability.csv");
+
+            assertThat(reply(asUser(requesterToken).get().uri("/projects/shop/releases/1/audit-pack")).status())
+                    .isEqualTo(403);
+            var matrix = reply(asUser(requesterToken).get().uri("/projects/shop/releases/1/traceability"));
+            assertThat(matrix.status()).isEqualTo(200);
+            assertThat(matrix.body()).startsWith("requirement,version,criterion").contains(id.toString());
+            assertThat(reply(asUser(githubOwnerToken).get().uri("/projects/shop/releases/1/audit-pack")).status())
+                    .isEqualTo(404);
+        } finally {
+            jdbc.sql("delete from change_delivery.release").update();
+            removeProjects();
+        }
+    }
+
+    private byte[] download(String token) {
+        return asUser(token).get().uri("/projects/shop/releases/1/audit-pack").retrieve().body(byte[].class);
+    }
+
+    private static Map<String, byte[]> unzip(byte[] zip) throws java.io.IOException {
+        var files = new java.util.LinkedHashMap<String, byte[]>();
+        try (var in = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(zip))) {
+            for (var entry = in.getNextEntry(); entry != null; entry = in.getNextEntry()) {
+                files.put(entry.getName(), in.readAllBytes());
+            }
+        }
+        return files;
+    }
+
+    @Test
     void aDraftOfAReleaseIsReadFromThePlatformAndShownChangedAndCancelled() {
         try {
             assertThat(setUp(opsToken, project("shop", Map.of("repositories", List.of("pr")))).status())
@@ -1727,7 +1822,8 @@ class FirstSliceTest {
                     assertThat(replies.getFirst().status()).as(operation + " " + body).isIn(400, 404);
                     assertThat(replies.getFirst().body()).as(operation).doesNotContain("SECRET");
                 }
-                if (method.equals(HttpMethod.GET)) {
+                // The seeded release was not submitted, so it has no audit pack.
+                if (method.equals(HttpMethod.GET) && !path.endsWith("/audit-pack") && !path.endsWith("/traceability")) {
                     for (var token : List.of(requesterToken, opsToken, auditorToken)) {
                         assertThat(reply(asUser(token).get().uri(
                                         path.replace("{key}", "shop").replaceAll("\\{[a-zA-Z]+}", "1"))).status())

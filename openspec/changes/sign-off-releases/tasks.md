@@ -58,11 +58,11 @@ Read the `java-ddd-toolkit` skill and the `AGENTS.md` of each module before chan
 
 ## 8. Audit packs
 
-- [ ] 8.1 Add `ProvenanceRecords` to `asf-governance-api`. Verify in `FirstSliceTest` that it gives what `GET /work-items/{id}/provenance` gives
-- [ ] 8.2 Write `AuditPackComposer` and store its files in a table that refuses changes, with the hash of the manifest in the digest and the sign-off added by the last signature. Verify with unit tests the files of decision 14 and that no conversation, argument or prompt is in them, and in a persistence test that `UPDATE`, `DELETE` and `TRUNCATE` fail
+- [x] 8.1 Add `ProvenanceRecords` to `asf-governance-api`. Verify in `FirstSliceTest` that it gives what `GET /work-items/{id}/provenance` gives
+- [x] 8.2 Write `AuditPackComposer` and store its files in a table that refuses changes, with the hash of the manifest in the digest and the sign-off added by the last signature. Verify with unit tests the files of decision 14 and that no conversation, argument or prompt is in them, and in a persistence test that `UPDATE`, `DELETE` and `TRUNCATE` fail
 - [ ] 8.3 Serve the pack as a ZIP. Verify in `FirstSliceTest` that two downloads are the same bytes, that each hash of the manifest is right, and each role; and in `ReleaseIT` that an untraced change holds the sign-off
-- [ ] 8.4 Measure a pack of 100 work items with 10 runs each. Verify that submitting it takes less than a minute and downloading it does not load it into memory as a whole, and note its size in the README
-- [ ] 8.5 Describe the pack in the README: files, how to check the hashes with standard tools, backups. Verify that `ReadmeChecksTest` passes
+- [x] 8.4 Measure a pack of 100 work items with 10 runs each. Verify that submitting it takes less than a minute and downloading it does not load it into memory as a whole, and note its size in the README
+- [x] 8.5 Describe the pack in the README: files, how to check the hashes with standard tools, backups. Verify that `ReadmeChecksTest` passes
 
 ## 9. The templates
 

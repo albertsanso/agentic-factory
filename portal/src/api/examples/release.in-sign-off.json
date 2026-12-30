@@ -1,0 +1,187 @@
+{
+  "number": 4,
+  "version": "1.4.0",
+  "status": "IN_SIGN_OFF",
+  "revision": 6,
+  "createdBy": "ann",
+  "createdAt": "2026-12-15T08:00:00Z",
+  "reading": false,
+  "notes": null,
+  "repositories": [
+    {
+      "repository": "payments",
+      "from": "1111111111111111",
+      "requested": null,
+      "commit": "2222222222222222",
+      "problem": null,
+      "work": [
+        {
+          "workItemId": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+          "pullRequest": 12,
+          "pullRequestUrl": "https://github.com/acme/payments/pull/12",
+          "commits": [
+            "aaaaaaaaaaaaaaaa"
+          ]
+        }
+      ],
+      "outside": [
+        {
+          "pullRequest": 14,
+          "url": "https://github.com/acme/payments/pull/14",
+          "title": "Raise the timeout",
+          "commit": "2222222222222222",
+          "author": null,
+          "commits": [
+            "2222222222222222"
+          ]
+        }
+      ],
+      "unrecorded": [],
+      "build": {
+        "state": "PASSED",
+        "failed": []
+      }
+    }
+  ],
+  "leftOut": [
+    "docs"
+  ],
+  "statements": [
+    {
+      "id": "5d6c1f2a-3b4c-4d5e-8f90-a1b2c3d4e5f6",
+      "author": "ola",
+      "at": "2026-12-15T10:00:00Z",
+      "text": "Checked by hand on staging.",
+      "covers": [
+        "criterion:W1:AC-2"
+      ]
+    }
+  ],
+  "workItems": [
+    {
+      "workItemId": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+      "title": "Validate the IBAN checksum",
+      "requirement": {
+        "number": 3,
+        "version": 2,
+        "title": "Payments are checked"
+      },
+      "urgentReason": null,
+      "criteria": [
+        {
+          "id": "AC-1",
+          "text": "A wrong checksum is refused",
+          "covered": true,
+          "tests": [
+            "IbanTest.refusesAWrongChecksum"
+          ]
+        },
+        {
+          "id": "AC-2",
+          "text": "Lower case letters are accepted",
+          "covered": false,
+          "tests": []
+        }
+      ]
+    },
+    {
+      "workItemId": "2b1f0c3a-8d55-4a0e-9a11-0c7b7b2d9e11",
+      "title": "Fix the rounding of fees",
+      "requirement": null,
+      "urgentReason": "Customers are overcharged",
+      "criteria": []
+    }
+  ],
+  "openPoints": [],
+  "signOff": {
+    "digest": "9f2c4a0d6a1f3e7b8c5d2e1f0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b",
+    "workflow": {
+      "name": "regulated",
+      "version": "1.0.0"
+    },
+    "requiredRoles": [
+      "release-manager",
+      "qa-lead"
+    ],
+    "needsSignature": true,
+    "auditPack": true,
+    "submittedBy": "ann",
+    "submittedAt": "2026-12-15T11:00:00Z",
+    "decisions": [
+      {
+        "role": "release-manager",
+        "person": "raj",
+        "approved": true,
+        "comment": "Go",
+        "decidedAt": "2026-12-15T11:30:00Z",
+        "meaning": "I approve this release as release-manager"
+      }
+    ],
+    "auditPackId": "1f2e3d4c-5b6a-4978-8899-aabbccddeeff",
+    "auditPackSha256": "9f2c4a0d6a1f3e7b8c5d2e1f0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b"
+  },
+  "missingRoles": [
+    "qa-lead"
+  ],
+  "submissions": [
+    {
+      "digest": "9f2c4a0d6a1f3e7b8c5d2e1f0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b",
+      "workflow": {
+        "name": "regulated",
+        "version": "1.0.0"
+      },
+      "requiredRoles": [
+        "release-manager",
+        "qa-lead"
+      ],
+      "needsSignature": true,
+      "auditPack": true,
+      "submittedBy": "ann",
+      "submittedAt": "2026-12-15T11:00:00Z",
+      "decisions": [
+        {
+          "role": "release-manager",
+          "person": "raj",
+          "approved": true,
+          "comment": "Go",
+          "decidedAt": "2026-12-15T11:30:00Z",
+          "meaning": "I approve this release as release-manager"
+        }
+      ],
+      "auditPackId": "1f2e3d4c-5b6a-4978-8899-aabbccddeeff",
+      "auditPackSha256": "9f2c4a0d6a1f3e7b8c5d2e1f0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b"
+    }
+  ],
+  "changes": {
+    "requirements": [
+      {
+        "number": 3,
+        "title": "Payments are checked",
+        "changes": [
+          {
+            "workItemId": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+            "title": "Validate the IBAN checksum",
+            "pullRequest": 12
+          }
+        ]
+      }
+    ],
+    "other": [
+      {
+        "workItemId": "2b1f0c3a-8d55-4a0e-9a11-0c7b7b2d9e11",
+        "title": "Fix the rounding of fees",
+        "pullRequest": 13
+      }
+    ],
+    "outside": [
+      {
+        "repository": "payments",
+        "title": "Raise the timeout",
+        "pullRequest": 14,
+        "commit": "2222222222222222"
+      }
+    ]
+  },
+  "changesText": "Requirement 3: Payments are checked\n- Validate the IBAN checksum (#12)",
+  "draft": null
+}

@@ -33,6 +33,10 @@ import type {
   ProjectChecks,
   ProjectDraft,
   Projects,
+  Release,
+  ReleaseApprovals,
+  Releases,
+  WorkItemRelease,
   Preview,
   PullRequest,
   Report,
@@ -152,6 +156,7 @@ export const queries = {
   verifications: (workItem: string) => part<Verification[]>(workItem, 'verifications'),
   gates: (workItem: string) => part<Gate[]>(workItem, 'gates'),
   specifications: (workItem: string) => part<Specification[]>(workItem, 'specifications'),
+  workItemRelease: (workItem: string) => part<WorkItemRelease>(workItem, 'release'),
   risk: (workItem: string) => optionalPart<Risk>(workItem, 'risk'),
   pullRequest: (workItem: string) => optionalPart<PullRequest>(workItem, 'pull-request'),
   review: (workItem: string) => optionalPart<Review>(workItem, 'review'),
@@ -250,6 +255,20 @@ export const queries = {
   scopeApprovals: queryOptions({
     queryKey: ['scope-approvals'],
     queryFn: () => get<ScopeApproval[]>('/scope-approvals'),
+  }),
+  releases: (key: string) =>
+    queryOptions({
+      queryKey: ['project', key, 'releases'],
+      queryFn: () => get<Releases>(releasesOf(key)),
+    }),
+  release: (key: string, number: string) =>
+    queryOptions({
+      queryKey: ['project', key, 'releases', number],
+      queryFn: () => get<Release>(`${releasesOf(key)}/${id(number)}`),
+    }),
+  releaseApprovals: queryOptions({
+    queryKey: ['release-approvals'],
+    queryFn: () => get<ReleaseApprovals>('/release-approvals'),
   }),
   /** Not polled: a form takes its first entries from it. */
   workflowVersions: queryOptions({
@@ -367,6 +386,10 @@ export function agentOf(role: string): string {
 
 export function iterationsOf(project: string): string {
   return `/projects/${id(project)}/iterations`;
+}
+
+export function releasesOf(project: string): string {
+  return `/projects/${id(project)}/releases`;
 }
 
 export function requirementsOf(project: string): string {

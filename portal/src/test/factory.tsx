@@ -80,6 +80,7 @@ export class FakeFactory {
     this.on('GET /projects', () => answer({ projects: [], setup: null }));
     this.on('GET /gates', () => answer(example('gates')));
     this.on('GET /scope-approvals', () => answer([]));
+    this.on('GET /release-approvals', () => answer({ approvals: [] }));
     this.on('GET /agent-decisions', () => answer([]));
     vi.stubGlobal('fetch', (path: string, options: RequestInit) => this.fetch(path, options));
   }
@@ -109,6 +110,9 @@ export class FakeFactory {
     this.on(`GET ${path}/gates`, () => answer([example('gate.changes-requested')]));
     this.on(`GET ${path}/pull-request`, () => refusal(404, 'Delivery was not requested for this work item'));
     this.on(`GET ${path}/preview`, () => answer(NO_PREVIEW));
+    this.on(`GET ${path}/release`, () =>
+      answer({ releasing: false, project: 'default', number: null, version: null, status: null }),
+    );
     return this;
   }
 

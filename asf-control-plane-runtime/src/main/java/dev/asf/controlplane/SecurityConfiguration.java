@@ -189,7 +189,8 @@ class SecurityConfiguration {
                 .requestMatchers(HttpMethod.PUT, "/projects/*/iterations/*").hasAnyAuthority(requester, operator)
                 // Releases: as requirements. Who may sign them off is up to the approver roles of the project.
                 .requestMatchers(
-                        HttpMethod.GET, "/projects/*/releases", "/projects/*/releases/*", "/release-approvals")
+                        HttpMethod.GET, "/projects/*/releases", "/projects/*/releases/*", "/release-approvals",
+                        "/projects/*/releases/*/audit-pack", "/projects/*/releases/*/traceability")
                 .hasAnyAuthority(requester, operator, auditor)
                 .requestMatchers(
                         HttpMethod.POST,

@@ -67,7 +67,9 @@ export function Shell() {
 function Navigation({ session }: { session: Session }) {
   const gates = useQuery(queries.openGates);
   const scopes = useQuery(queries.scopeApprovals);
-  const waiting = (gates.data?.length ?? 0) + (scopes.data?.length ?? 0);
+  const releases = useQuery(queries.releaseApprovals);
+  const waiting =
+    (gates.data?.length ?? 0) + (scopes.data?.length ?? 0) + (releases.data?.approvals.length ?? 0);
   return (
     <nav aria-label="Main" className={styles.nav}>
       <NavLink to="/" end>
