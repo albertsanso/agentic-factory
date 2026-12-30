@@ -222,6 +222,11 @@ class ReleaseHandlersTest {
         }
 
         @Override
+        public boolean commit(Release release) {
+            return update(release);
+        }
+
+        @Override
         public boolean update(Release release) {
             var other = meanwhile;
             meanwhile = null;

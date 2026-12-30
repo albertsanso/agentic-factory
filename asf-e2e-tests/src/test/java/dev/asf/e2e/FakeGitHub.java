@@ -79,6 +79,15 @@ final class FakeGitHub implements AutoCloseable {
     /** Counted down when the answer of a repetition is held. */
     volatile java.util.concurrent.CountDownLatch holdRerunReached;
 
+    /**
+     * While set, the second tag that is created from now on is created, and its answer waits for this, and is then
+     * dropped: the caller does not know that the tag exists.
+     */
+    volatile java.util.concurrent.CountDownLatch holdTagRelease;
+    /** Counted down when the answer of a tag is held. */
+    volatile java.util.concurrent.CountDownLatch holdTagReached;
+    private final AtomicInteger tagsCreated = new AtomicInteger();
+
     /** A comment on a commit. */
     record CommitComment(String repository, String commit, String body) {}
 
@@ -867,10 +876,21 @@ final class FakeGitHub implements AutoCloseable {
             // The empty old value makes Git refuse a reference that exists.
             run(repository(repository), "git", "update-ref", request.path("ref").asString(),
                     request.path("sha").asString(), "");
-            send(exchange, 201, Map.of("ref", request.path("ref").asString()));
         } catch (Exception e) {
             message(exchange, 422, "Reference already exists");
+            return;
         }
+        var held = holdTagRelease;
+        if (held != null && tagsCreated.incrementAndGet() == 2) {
+            holdTagReached.countDown();
+            try {
+                held.await(60, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            throw new IOException("Dropped on purpose");
+        }
+        send(exchange, 201, Map.of("ref", request.path("ref").asString()));
     }
 
     private record Deployment(long id, String commit, String environment, String state, Instant at) {}

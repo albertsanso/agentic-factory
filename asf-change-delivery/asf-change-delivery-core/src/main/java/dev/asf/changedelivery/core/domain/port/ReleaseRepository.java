@@ -24,6 +24,13 @@ public interface ReleaseRepository {
     /** Stores a change. False if the stored release is not of the revision that this one was read with. */
     boolean update(Release release);
 
+    /**
+     * As {@link #update(Release)}, committed at once also inside a transaction of the caller. For what has happened
+     * outside the factory and stays so whatever becomes of that transaction, and for a caller that reads the release
+     * again in it.
+     */
+    boolean commit(Release release);
+
     /** As {@link #update(Release)}, and runs {@code alongside} in the same transaction if the change is stored. */
     boolean update(Release release, Runnable alongside);
 }

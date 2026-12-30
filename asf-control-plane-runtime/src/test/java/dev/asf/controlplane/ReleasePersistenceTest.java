@@ -12,6 +12,15 @@ import dev.asf.changedelivery.core.domain.model.Statement;
 import dev.asf.changedelivery.core.domain.port.AuditPackRepository;
 import dev.asf.changedelivery.core.domain.port.ReleaseDraftRepository;
 import dev.asf.changedelivery.core.domain.port.ReleaseRepository;
+import dev.asf.changedelivery.core.ReleaseTags;
+import dev.asf.changedelivery.core.application.tagrelease.TagReleaseCommand;
+import dev.asf.changedelivery.core.application.tagrelease.TagReleaseCommandHandler;
+import dev.asf.changedelivery.core.domain.model.ReleaseState;
+import dev.asf.changedelivery.core.domain.model.ReleaseSubmission;
+import dev.asf.changedelivery.core.domain.model.SignOff;
+import dev.asf.platform.kernel.WorkflowRef;
+import java.util.Optional;
+import org.springframework.transaction.support.TransactionTemplate;
 import dev.asf.platform.kernel.WorkItemId;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -149,6 +158,44 @@ class ReleasePersistenceTest {
         assertThat(stored.statements()).containsExactly(statement);
         // The refused change publishes nothing.
         assertThat(published("revisions")).isEqualTo(1);
+    }
+
+    @Autowired
+    private TransactionTemplate transactions;
+
+    /** The relay handles each event in a transaction, and tags of several repositories are stored one by one in it. */
+    @Test
+    void storesTheTagOfEachRepositoryAlsoInsideTheTransactionOfAnEvent() {
+        var ranges = List.of(
+                ReleaseRange.unread("api", "acme/api", "aaa", null),
+                ReleaseRange.unread("web", "acme/web", "aaa", null));
+        var release = Release.prepare("tags", 1, "1.0", ranges, "ann", AT);
+        release.read(ranges.stream()
+                .map(range -> range.read("aaa", "bbb", new ReleaseContents(List.of(), List.of(), List.of())))
+                .toList());
+        release.submit(new ReleaseSubmission(
+                "digest", new WorkflowRef("signed", "1.0.0"), List.of("release-manager"), false, false, "ann", AT,
+                List.of()));
+        release.decide(new SignOff("release-manager", "bea", true, null, AT, null));
+        releases.insert(release);
+        var platform = new ReleaseTags(null, null) {
+            @Override
+            public String name(String repository, String version) {
+                return "v" + version;
+            }
+
+            @Override
+            public Optional<String> create(ReleaseRange range, String name, String message) {
+                return Optional.empty();
+            }
+        };
+
+        transactions.executeWithoutResult(_ ->
+                new TagReleaseCommandHandler(releases, platform).handle(new TagReleaseCommand("tags", 1)));
+
+        var stored = releases.find("tags", 1).orElseThrow();
+        assertThat(stored.state()).isEqualTo(ReleaseState.RELEASED);
+        assertThat(stored.ranges()).extracting(ReleaseRange::tag).containsExactly("v1.0", "v1.0");
     }
 
     @Autowired
