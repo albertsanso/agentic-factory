@@ -4,8 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.asf.changedelivery.core.domain.model.Release;
 import dev.asf.changedelivery.core.domain.model.ReleaseContents;
+import dev.asf.changedelivery.core.domain.model.ReleaseDraft;
 import dev.asf.changedelivery.core.domain.model.ReleaseRange;
 import dev.asf.changedelivery.core.domain.model.Statement;
+import dev.asf.changedelivery.core.domain.port.ReleaseDraftRepository;
 import dev.asf.changedelivery.core.domain.port.ReleaseRepository;
 import dev.asf.platform.kernel.WorkItemId;
 import java.nio.file.Path;
@@ -143,5 +145,24 @@ class ReleasePersistenceTest {
         assertThat(stored.statements()).containsExactly(statement);
         // The refused change publishes nothing.
         assertThat(published("revisions")).isEqualTo(1);
+    }
+
+    @Autowired
+    private ReleaseDraftRepository drafts;
+
+    @Test
+    void keepsOneRunningDraftOfAReleaseAndEndsItOnce() {
+        var first = ReleaseDraft.requested(UUID.randomUUID(), "drafts", 1, "ann", AT);
+        assertThat(drafts.insert(first)).isTrue();
+        assertThat(drafts.insert(ReleaseDraft.requested(UUID.randomUUID(), "drafts", 1, "bob", AT))).isFalse();
+        var named = new WorkItemId(UUID.randomUUID());
+
+        assertThat(drafts.end(first.ready("Notes", List.of(named)))).isTrue();
+        assertThat(drafts.end(first.failed("Too late"))).isFalse();
+
+        assertThat(drafts.find(first.id())).contains(first.ready("Notes", List.of(named)));
+        var second = ReleaseDraft.requested(UUID.randomUUID(), "drafts", 1, "bob", AT.plusSeconds(1));
+        assertThat(drafts.insert(second)).isTrue();
+        assertThat(drafts.latest("drafts", 1)).contains(second);
     }
 }

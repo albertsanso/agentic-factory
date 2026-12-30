@@ -1,7 +1,9 @@
 package dev.asf.changedelivery.rest;
 
 import dev.asf.changedelivery.core.ReleaseApproval;
+import dev.asf.changedelivery.core.ReleaseChanges;
 import dev.asf.changedelivery.core.ReleaseDetails;
+import dev.asf.changedelivery.core.ReleaseDraftDetails;
 import dev.asf.changedelivery.core.ReleaseRefusedException;
 import dev.asf.changedelivery.core.application.cancelrelease.CancelReleaseCommand;
 import dev.asf.changedelivery.core.application.changerelease.ChangeReleaseCommand;
@@ -11,7 +13,9 @@ import dev.asf.changedelivery.core.application.findworkitemrelease.FindWorkItemR
 import dev.asf.changedelivery.core.application.preparerelease.PrepareReleaseCommand;
 import dev.asf.changedelivery.core.application.deciderelease.DecideReleaseCommand;
 import dev.asf.changedelivery.core.application.findreleaseapprovals.FindReleaseApprovalsQuery;
+import dev.asf.changedelivery.core.application.requestreleasedraft.RequestReleaseDraftCommand;
 import dev.asf.changedelivery.core.application.statestatement.StateStatementCommand;
+import dev.asf.changedelivery.core.application.takereleasedraft.TakeReleaseDraftCommand;
 import dev.asf.changedelivery.core.application.submitrelease.SubmitReleaseCommand;
 import dev.asf.changedelivery.core.application.takebackrelease.TakeBackReleaseCommand;
 import dev.asf.changedelivery.core.application.withdrawstatement.WithdrawStatementCommand;
@@ -206,6 +210,24 @@ public class ReleaseController {
         return read(key, number);
     }
 
+    @PostMapping("/projects/{key}/releases/{number}/drafts")
+    public ReleaseResponse draft(@PathVariable String key, @PathVariable int number, Principal user) {
+        commands.push(new RequestReleaseDraftCommand(key, number, user.getName()));
+        return read(key, number);
+    }
+
+    @PostMapping("/projects/{key}/releases/{number}/drafts/{id}/take")
+    public ReleaseResponse take(
+            @PathVariable String key,
+            @PathVariable int number,
+            @PathVariable String id,
+            @RequestBody RevisionRequest request,
+            Principal user) {
+        commands.push(new TakeReleaseDraftCommand(
+                key, number, read(request.revision()), draftId(id), user.getName()));
+        return read(key, number);
+    }
+
     @GetMapping("/release-approvals")
     public ReleaseApprovalsResponse approvals(Principal user) {
         DomainQueryResponse<List<ReleaseApproval>> response =
@@ -240,6 +262,14 @@ public class ReleaseController {
             return UUID.fromString(id);
         } catch (IllegalArgumentException e) {
             throw notFound("There is no such statement");
+        }
+    }
+
+    private static UUID draftId(String id) {
+        try {
+            return UUID.fromString(id);
+        } catch (IllegalArgumentException e) {
+            throw notFound("There is no such draft");
         }
     }
 
@@ -296,7 +326,10 @@ public class ReleaseController {
             List<OpenPoint> openPoints,
             ReleaseSubmission signOff,
             List<String> missingRoles,
-            List<ReleaseSubmission> submissions) {
+            List<ReleaseSubmission> submissions,
+            ReleaseChanges changes,
+            String changesText,
+            ReleaseDraftDetails draft) {
 
         static ReleaseResponse of(ReleaseDetails release) {
             return new ReleaseResponse(
@@ -305,7 +338,8 @@ public class ReleaseController {
                     release.ranges().stream().map(RangeResponse::of).toList(), release.leftOut(), release.statements(),
                     release.items(), release.openPoints(), release.signOff(),
                     release.signOff() == null ? List.of() : release.signOff().missingRoles(),
-                    release.submissions());
+                    release.submissions(), release.changes(),
+                    release.changes() == null ? null : release.changes().text(), release.draft());
         }
     }
 

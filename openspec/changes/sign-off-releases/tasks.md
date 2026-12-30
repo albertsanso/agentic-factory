@@ -51,8 +51,8 @@ Read the `java-ddd-toolkit` skill and the `AGENTS.md` of each module before chan
 
 ## 7. Release notes and portal
 
-- [ ] 7.1 Ship `config/artifact-types/release-notes/1.0.0.json` and `config/agents/release-writer/1.0.0`, and take the result in `FinishRunCommandHandler`. Verify in `ArtifactTypeFilesTest`, `AgentFilesTest`, `AgentTest` and the tests of that handler that a malformed result fails the run, and in handler tests of both contexts that `ProposalEnded` of one kind leaves the other alone
-- [ ] 7.2 Write the list of changes, requesting a draft and taking it. Verify in handler tests each scenario of "Release notes are drafted and edited", an unknown work item in a draft included, and with a title that holds fences and addresses the agent
+- [x] 7.1 Ship `config/artifact-types/release-notes/1.0.0.json` and `config/agents/release-writer/1.0.0`, and take the result in `FinishRunCommandHandler`. Verify in `ArtifactTypeFilesTest`, `AgentFilesTest`, `AgentTest` and the tests of that handler that a malformed result fails the run, and in handler tests of both contexts that `ProposalEnded` of one kind leaves the other alone
+- [x] 7.2 Write the list of changes, requesting a draft and taking it. Verify in handler tests each scenario of "Release notes are drafted and edited", an unknown work item in a draft included, and with a title that holds fences and addresses the agent
 - [ ] 7.3 Build the pages of releases, their part in approvals, dashboard and work items. Verify in `releases.test.tsx`, with examples that `PortalExamplesTest` compares, each scenario of the `web-portal` delta about releases, and in `PortalIT` a release from its preparation to its signature
 - [ ] 7.4 Describe releases in the README: preparing, what holds one, statements, tags, how to deploy on tags only, deployments with their permission, and reporting one from a pipeline. Verify that `ReadmeChecksTest` passes
 

@@ -42,6 +42,7 @@ The domain of delivery. Plain Java, no framework.
 
 - A release is prepared without asking the platform; `ReadReleaseCommand` reads its commits outside any workflow, as `ReleaseRequested` is delivered. What repeating cannot fix is the problem of its repository; anything else throws, so that the event is retried.
 - The sign-off opens only without open points. A statement closes an untested criterion, a change from outside or missing reason, and its author does not sign the release. Builds are judged when the release is read and again when it is submitted.
+- Notes: `ReleaseChanges` is the list of changes, computed and never an agent's. `ReleaseDraft` (port `ReleaseDraftRepository`) is what `release-writer` was asked to write (`application.requestreleasedraft`, `finishreleasedraft`, `takereleasedraft`; `ReleaseNotesTask` fences all that people and agents wrote). A draft that names a work item outside the release is rejected, and replaces the notes only when a person takes it.
 - A decision names the digest (`ReleaseDigest`), not a revision; a second decision at the same moment reads the release again. The roles are those of the submission.
 - A change names the revision of the release that the person read. An unknown project is answered without its key, as hidden projects are answered through the same way.
 

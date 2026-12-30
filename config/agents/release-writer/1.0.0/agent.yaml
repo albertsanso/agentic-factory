@@ -1,0 +1,11 @@
+# A published version never changes: to change the agent, copy this folder to a higher version.
+model: claude-opus-5-5
+effort: high
+# None: it words what the factory tells it about a release. So no sandbox opens.
+tools: []
+# There is no sandbox that could hold a change.
+changes: discard
+# What it writes is no report but a draft of release notes, which a person takes or leaves.
+produces:
+  type: release-notes
+  version: 1.0.0

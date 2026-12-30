@@ -151,6 +151,18 @@ public final class ArtifactContents {
         return new PlanDetails.Content(plan.path("summary").asString(""), tasks);
     }
 
+    static ReleaseNotesDetails releaseNotes(byte[] content) {
+        var notes = JSON.readTree(new String(content, StandardCharsets.UTF_8));
+        var sections = new ArrayList<ReleaseNotesDetails.Section>();
+        notes.path("sections").forEach(section -> {
+            var entries = new ArrayList<ReleaseNotesDetails.Entry>();
+            section.path("entries").forEach(entry -> entries.add(new ReleaseNotesDetails.Entry(
+                    entry.path("text").asString(""), texts(entry.path("workItems")))));
+            sections.add(new ReleaseNotesDetails.Section(section.path("title").asString(""), entries));
+        });
+        return new ReleaseNotesDetails(notes.path("summary").asString(""), sections);
+    }
+
     static ScopeProposalDetails scopeProposal(byte[] content) {
         return scopeProposal(JSON.readTree(new String(content, StandardCharsets.UTF_8)));
     }

@@ -12,7 +12,10 @@ import dev.asf.agentexecution.core.application.finddiagnosis.FindDiagnosisQuery;
 import dev.asf.agentexecution.api.Diagnosis;
 import dev.asf.agentexecution.core.PlanDetails;
 import dev.asf.agentexecution.core.ReportDetails;
+import dev.asf.agentexecution.api.ReleaseNotes;
 import dev.asf.agentexecution.api.ScopeProposal;
+import dev.asf.agentexecution.core.ReleaseNotesDetails;
+import dev.asf.agentexecution.core.application.findreleasenotes.FindReleaseNotesQuery;
 import dev.asf.agentexecution.core.ScopeProposalDetails;
 import dev.asf.agentexecution.core.application.findplan.FindPlanQuery;
 import dev.asf.agentexecution.core.application.findscopeproposal.FindScopeProposalQuery;
@@ -138,6 +141,21 @@ public class StageResultsAdapter implements StageResults {
                                                 c.tests(),
                                                 c.reason()))
                                         .toList()));
+    }
+
+    @Override
+    public Optional<ReleaseNotes> releaseNotes(WorkItemId draftId) {
+        DomainQueryResponse<Optional<ReleaseNotesDetails>> response =
+                queries.push(new FindReleaseNotesQuery(draftId));
+        return response.getResponse().map(notes -> new ReleaseNotes(
+                notes.summary(),
+                notes.sections().stream()
+                        .map(section -> new ReleaseNotes.Section(
+                                section.title(),
+                                section.entries().stream()
+                                        .map(entry -> new ReleaseNotes.Entry(entry.text(), entry.workItems()))
+                                        .toList()))
+                        .toList()));
     }
 
     @Override

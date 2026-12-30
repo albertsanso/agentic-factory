@@ -200,7 +200,9 @@ class SecurityConfiguration {
                         "/projects/*/releases/*/submit",
                         "/projects/*/releases/*/take-back",
                         "/projects/*/releases/*/approve",
-                        "/projects/*/releases/*/refuse")
+                        "/projects/*/releases/*/refuse",
+                        "/projects/*/releases/*/drafts",
+                        "/projects/*/releases/*/drafts/*/take")
                 .hasAnyAuthority(requester, operator)
                 .requestMatchers(HttpMethod.PATCH, "/projects/*/releases/*").hasAnyAuthority(requester, operator)
                 .requestMatchers(HttpMethod.DELETE, "/projects/*/releases/*/statements/*")

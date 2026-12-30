@@ -1,6 +1,11 @@
 package dev.asf.controlplane;
 
 import dev.asf.changedelivery.core.ReleaseReader;
+import dev.asf.changedelivery.core.domain.port.ReleaseDraftRepository;
+import dev.asf.changedelivery.core.application.requestreleasedraft.RequestReleaseDraftCommandHandler;
+import dev.asf.changedelivery.core.application.finishreleasedraft.FinishReleaseDraftCommandHandler;
+import dev.asf.changedelivery.core.application.takereleasedraft.TakeReleaseDraftCommandHandler;
+import dev.asf.agentexecution.core.application.findreleasenotes.FindReleaseNotesQueryHandler;
 import dev.asf.changedelivery.core.application.findreleaserecord.FindReleaseRecordQueryHandler;
 import dev.asf.changedelivery.core.application.findreleasesignoff.FindReleaseSignOffQueryHandler;
 import dev.asf.changedelivery.core.ReleaseBuilds;
@@ -557,6 +562,7 @@ class BusConfiguration {
             DiagnosisRepository diagnoses,
             WatchedBranchRepository watchedBranches,
             ReleaseRepository releaseRepository,
+            ReleaseDraftRepository releaseDrafts,
             @Lazy ReleaseTraces releaseTraces,
             ReviewRepository reviews,
             DeliveryTargets deliveryTargets,
@@ -783,8 +789,12 @@ class BusConfiguration {
                 new PrepareReleaseCommandHandler(releaseRepository, deliveryTargets, projectApi, workflows, clock),
                 new ReadReleaseCommandHandler(releaseRepository, changeSets, deliveryTargets, sourceHost,
                         new ReleaseBuilds(sourceHost, new BuildJudge(sourceHost, buildFailures, clock))),
+                new RequestReleaseDraftCommandHandler(releaseRepository, releaseDrafts,
+                        new ReleaseEvidence(stageResults, releaseTraces), stageResults, runApi, clock),
+                new FinishReleaseDraftCommandHandler(releaseRepository, releaseDrafts, stageResults),
+                new TakeReleaseDraftCommandHandler(releaseRepository, releaseDrafts),
                 new StateStatementCommandHandler(releaseRepository,
-                        new ReleaseReader(projectApi, workflows, new ReleaseEvidence(stageResults, releaseTraces)),
+                        new ReleaseReader(projectApi, workflows, new ReleaseEvidence(stageResults, releaseTraces), releaseDrafts),
                         clock),
                 new WithdrawStatementCommandHandler(releaseRepository),
                 new SubmitReleaseCommandHandler(releaseRepository, deliveryTargets, sourceHost,
@@ -896,6 +906,7 @@ class BusConfiguration {
             BuildFailureRepository buildFailures,
             DiagnosisRepository diagnoses,
             ReleaseRepository releaseRepository,
+            ReleaseDraftRepository releaseDrafts,
             @Lazy ReleaseTraces releaseTraces,
             @Lazy ReleaseRecords releaseRecords,
             ReviewRepository reviews,
@@ -975,6 +986,7 @@ class BusConfiguration {
                 new FindRunModelQueryHandler(runs, agentVersions),
                 new FindChangesQueryHandler(stageReports),
                 new FindStageResultsQueryHandler(runs, stageReports),
+                new FindReleaseNotesQueryHandler(stageReports),
                 new FindSpecificationsQueryHandler(new Specifications(artifactStore, agentVersions)),
                 new FindDiagnosisQueryHandler(new Diagnoses(artifactStore)),
                 new FindImportedChangesQueryHandler(stageReports),
@@ -1077,14 +1089,14 @@ class BusConfiguration {
                 new FindDeliversQueryHandler(deliveryTargets),
                 new FindReviewabilityQueryHandler(deliveryTargets, changeSets, reviews, sourceHost),
                 new FindReleasesQueryHandler(releaseRepository, new ReleaseReader(projectApi, workflows,
-                        new ReleaseEvidence(stageResults, releaseTraces)), projectApi),
+                        new ReleaseEvidence(stageResults, releaseTraces), releaseDrafts), projectApi),
                 new FindReleaseApprovalsQueryHandler(releaseRepository, projectApi),
                 new FindReleaseSignOffQueryHandler(releaseRepository, projectApi),
                 new FindReleaseRecordQueryHandler(releaseRepository, projectApi, workflows),
                 new FindReleaseQueryHandler(releaseRepository, new ReleaseReader(projectApi, workflows,
-                        new ReleaseEvidence(stageResults, releaseTraces))),
+                        new ReleaseEvidence(stageResults, releaseTraces), releaseDrafts)),
                 new FindWorkItemReleaseQueryHandler(releaseRepository, new ReleaseReader(projectApi, workflows,
-                        new ReleaseEvidence(stageResults, releaseTraces))),
+                        new ReleaseEvidence(stageResults, releaseTraces), releaseDrafts)),
                 new FindProjectRepositoriesQueryHandler(projects),
                 new FindReviewQueryHandler(reviews),
                 new FindPullRequestQueryHandler(changeSets, deliveryTargets, buildFailures),

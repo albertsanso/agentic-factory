@@ -55,7 +55,7 @@ class AgentFilesTest {
 
         assertThat(versions).extracting(AgentVersion::toString).containsExactly(
                 "analyst@1.0.0", "build-analyst@1.0.0", "coder@1.0.0", "coder@1.1.0", "coder@1.2.0", "iteration-planner@1.0.0", "planner@1.0.0",
-                "pull-request-reviewer@1.0.0", "pull-request-security@1.0.0", "reviewer@1.0.0", "reviewer@1.1.0", "security@1.0.0",
+                "pull-request-reviewer@1.0.0", "pull-request-security@1.0.0", "release-writer@1.0.0", "reviewer@1.0.0", "reviewer@1.1.0", "security@1.0.0",
                 "security@1.1.0", "test-reviewer@1.0.0", "test-writer@1.0.0", "tester@1.0.0", "tester@1.1.0",
                 "tester@1.2.0", "tester@1.3.0");
         // The versions that ask for a context pack; those before them stay as they were published.
@@ -81,6 +81,7 @@ class AgentFilesTest {
                     || version.role().equals("analyst")
                     || version.role().equals("planner")
                     || version.role().equals("iteration-planner")
+                    || version.role().equals("release-writer")
                     || version.role().equals("reviewer")
                     || version.role().equals("security")
                     || version.role().equals("test-reviewer")
@@ -90,12 +91,14 @@ class AgentFilesTest {
                     .isEqualTo(version.role().equals("analyst") ? "specification@1.0.0"
                             : version.role().equals("planner") ? "plan@1.0.0"
                             : version.role().equals("iteration-planner") ? "scope-proposal@1.0.0"
+                            : version.role().equals("release-writer") ? "release-notes@1.0.0"
                             : version.role().equals("build-analyst") ? "diagnosis@1.0.0"
                             : version.toString().equals("tester@1.3.0") ? "report@4.0.0"
                             : ofPullRequests ? "report@3.0.0"
                             : reviews || version.role().equals("test-writer") ? "report@2.0.0" : "report@1.0.0");
             // It judges requirements and no repository, so it has no tools and opens no sandbox.
-            assertThat(version.tools()).isEqualTo(version.role().equals("iteration-planner") ? List.of() : reviews
+            assertThat(version.tools()).isEqualTo(
+                    version.role().equals("iteration-planner") || version.role().equals("release-writer") ? List.of() : reviews
                     ? List.of("read_file", "run_command")
                     : List.of("read_file", "write_file", "edit_file", "run_command"));
         });

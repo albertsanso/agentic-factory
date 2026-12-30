@@ -384,6 +384,47 @@ class FinishRunCommandHandlerTest {
         assertTrue(artifacts.stored.isEmpty());
     }
 
+    private RunOutcome draftNotes(RunOutcome written) {
+        agents.produces = new dev.asf.agentexecution.core.domain.model.ProducedType("release-notes", "1.0.0");
+        agents.changes = ChangePolicy.DISCARD;
+        repository.run = Run.createExisting(
+                RUN, repository.run.task(), new AgentVersionNumber(1, 0, 0), RunStatus.RUNNING, 1, Instant.MAX, "hash",
+                false, null);
+        handler.handle(new FinishRunCommand(RUN, 1, written));
+        return repository.run.result();
+    }
+
+    private static final String NOTES = """
+            {"summary":"S","sections":[{"title":"New","entries":[{"text":"Limits","workItems":["w"]}]}]}""";
+
+    @Test
+    void releaseNotesAreStoredWithoutASandbox() {
+        var outcome = draftNotes(new RunOutcome.Succeeded("s", NOTES, null, NOTES));
+
+        assertTrue(outcome instanceof RunOutcome.Succeeded, outcome.toString());
+        assertEquals(List.of("release-notes"),
+                artifacts.stored.values().stream().map(NewArtifact::type).toList());
+        assertFalse(sandboxes.destroyed);
+    }
+
+    @Test
+    void releaseNotesThatReportDefectsFailTheRun() {
+        var failed = (RunOutcome.Failed) draftNotes(new RunOutcome.DefectsFound("s", NOTES, null, NOTES));
+
+        assertEquals("An agent that writes release notes cannot report defects", failed.reason());
+        assertTrue(artifacts.stored.isEmpty());
+    }
+
+    @Test
+    void releaseNotesThatBreakTheirSchemaFailTheRun() {
+        artifacts.rejections.put("release-notes", "The artifact of type release-notes@1.0.0 breaks its schema");
+
+        var failed = (RunOutcome.Failed) draftNotes(new RunOutcome.Succeeded("s", "{}", null, "{}"));
+
+        assertEquals("The artifact of type release-notes@1.0.0 breaks its schema", failed.reason());
+        assertEquals(FailureCause.AGENT, failed.cause());
+    }
+
     @Test
     void aValidProposalIsStoredWithoutASandbox() {
         // The covered criterion may be left out, and nobody asks how one is split that was split or does not serve.

@@ -19,7 +19,9 @@ import dev.asf.changedelivery.api.DiagnosisPrepared;
 import dev.asf.changedelivery.core.application.preparediagnosis.PrepareDiagnosisCommand;
 import dev.asf.workmanagement.api.DiagnosisRequested;
 import dev.asf.changedelivery.api.PullRequestImported;
+import dev.asf.agentexecution.api.ProposalEnded;
 import dev.asf.changedelivery.api.ReleaseRequested;
+import dev.asf.changedelivery.core.application.finishreleasedraft.FinishReleaseDraftCommand;
 import dev.asf.changedelivery.core.application.readrelease.ReadReleaseCommand;
 import dev.asf.changedelivery.api.PullRequestMerged;
 import dev.asf.changedelivery.api.PullRequestOpened;
@@ -128,6 +130,20 @@ class OrchestratorConfiguration {
     }
 
     /** The commits of a release are read outside any workflow, as it takes many calls. */
+    @Bean
+    Subscription<ProposalEnded> onReleaseDraftEnded(CommandBus commands) {
+        // Proposals of iterations end here too; the release knows its own drafts and leaves those alone.
+        return new Subscription<>(ProposalEnded.class, (_, event) -> {
+            var failure = event.outcome().equals("SUCCEEDED")
+                    ? null
+                    : event.reason() == null ? "The agent wrote nothing" : event.reason();
+            var response = commands.push(new FinishReleaseDraftCommand(event.proposalId().value(), failure));
+            if (!response.isSuccess()) {
+                throw new IllegalStateException(String.valueOf(response.getResponse()));
+            }
+        });
+    }
+
     @Bean
     Subscription<ReleaseRequested> onReleaseRequested(CommandBus commands) {
         return new Subscription<>(ReleaseRequested.class, (_, event) -> {

@@ -69,8 +69,9 @@ public class FindVersionsInUseQueryHandler extends DomainQueryHandler<FindVersio
 
     private WorkCost cost(PublishedVersion published) {
         var version = published.version();
-        // The Iteration Planner: its proposals have no work item, and so no pin.
-        if (version.produces().type().equals(ArtifactNames.SCOPE_PROPOSAL)) {
+        // The Iteration Planner and the Release Writer: what they work on is no work item, and so has no pin.
+        if (version.produces().type().equals(ArtifactNames.SCOPE_PROPOSAL)
+                || version.produces().type().equals(ArtifactNames.RELEASE_NOTES)) {
             return new WorkCost(DAYS, 0, null, true, "NO_WORK_ITEMS");
         }
         var cost = canaries.cost(version.role(), version.number(), clock.instant().minus(Duration.ofDays(DAYS)));

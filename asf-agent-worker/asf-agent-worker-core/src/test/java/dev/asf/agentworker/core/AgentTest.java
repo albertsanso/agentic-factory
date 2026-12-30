@@ -380,6 +380,25 @@ class AgentTest {
     }
 
     @Test
+    void failsARunWhoseReleaseNotesStayMalformed() throws java.io.IOException {
+        var schema = java.nio.file.Files.readString(
+                java.nio.file.Path.of("../../config/artifact-types/release-notes/1.0.0.json"));
+        var claim = run("tester");
+        var run = new ClaimedRun(
+                claim.runId(), 1, "token", claim.task(), claim.previous(), claim.lease(),
+                new dev.asf.agentexecution.api.ReportType("release-notes", "1.0.0", schema));
+        var unnamed = """
+                {"outcome": "done", "summary": "s", "report":
+                 {"summary": "S", "sections": [{"title": "New", "entries": [{"text": "Limits", "workItems": []}]}]}}""";
+        answers.add(completed(unnamed));
+        answers.add(completed(unnamed));
+
+        var failed = assertInstanceOf(RunResult.Failed.class, perform(run));
+
+        assertTrue(failed.reason().contains("release-notes@1.0.0 breaks its schema"), failed.reason());
+    }
+
+    @Test
     void asksAgainForAnUnknownStateOfAnEarlierFinding() throws java.io.IOException {
         var schema = java.nio.file.Files.readString(
                 java.nio.file.Path.of("../../config/artifact-types/report/3.0.0.json"));

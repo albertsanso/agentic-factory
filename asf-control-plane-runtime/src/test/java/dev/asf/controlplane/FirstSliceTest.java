@@ -1043,6 +1043,8 @@ class FirstSliceTest {
                 Map.entry("POST /projects/{key}/releases/{number}/take-back", users),
                 Map.entry("POST /projects/{key}/releases/{number}/approve", users),
                 Map.entry("POST /projects/{key}/releases/{number}/refuse", users),
+                Map.entry("POST /projects/{key}/releases/{number}/drafts", users),
+                Map.entry("POST /projects/{key}/releases/{number}/drafts/{id}/take", users),
                 Map.entry("GET /workflow-templates", readers),
                 Map.entry("GET /people", operators),
                 Map.entry("GET /project-drafts/{key}", operators),
