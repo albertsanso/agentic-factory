@@ -43,6 +43,7 @@ import dev.asf.changedelivery.api.ReleaseChanged;
 import dev.asf.changedelivery.api.ReleaseDecided;
 import dev.asf.changedelivery.api.ReleasePrepared;
 import dev.asf.changedelivery.api.ReleaseSigned;
+import dev.asf.changedelivery.api.ReleaseTagged;
 import dev.asf.changedelivery.api.ReleaseStatementMade;
 import dev.asf.changedelivery.api.ReleaseStatementWithdrawn;
 import dev.asf.changedelivery.api.ReleaseSubmitted;
@@ -173,6 +174,8 @@ final class AuditEvents {
                 "approved", e.approved(), "role", e.role(), "signed", e.signed(), "digest", e.digest()));
         map(ReleaseSigned.class, e -> release(
                 e, null, e.project(), e.number(), e.version(), "digest", e.digest()));
+        map(ReleaseTagged.class, e -> release(
+                e, null, e.project(), e.number(), e.version(), "digest", e.digest(), "repository", e.repository()));
         map(ReleaseCancelled.class, e -> release(e, e.actor(), e.project(), e.number(), e.version()));
         map(ReviewPosted.class, e -> entry(
                 e, e.workItemId(), e.runId(), null, null,

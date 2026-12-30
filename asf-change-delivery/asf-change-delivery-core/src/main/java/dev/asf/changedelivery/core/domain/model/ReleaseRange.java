@@ -6,7 +6,8 @@ import java.util.Objects;
  * What a release holds of one repository: the commits after {@code from} up to {@code head}. {@code repository} is the
  * configured name and {@code github} the {@code owner/name}. {@code requested} is the commit that a person chose, or null
  * for the latest of the base branch. {@code head} and {@code contents} are null until the range was read, and
- * {@code problem} says why it could not be. {@code build} is that of {@code head}, as it was judged last.
+ * {@code problem} says why it could not be. {@code build} is that of {@code head}, as it was judged last. Once the
+ * release is signed, {@code tag} is the tag on {@code head}, or {@code tagProblem} says why there is none yet.
  */
 public record ReleaseRange(
         String repository,
@@ -16,12 +17,35 @@ public record ReleaseRange(
         String head,
         ReleaseContents contents,
         String problem,
-        ReleaseBuild build) {
+        ReleaseBuild build,
+        String tag,
+        String tagProblem) {
 
     public ReleaseRange {
         Objects.requireNonNull(repository, "repository must not be null");
         Objects.requireNonNull(github, "github must not be null");
         Objects.requireNonNull(from, "from must not be null");
+    }
+
+    /** One of a release that is not signed, which has no tag. */
+    public ReleaseRange(
+            String repository,
+            String github,
+            String requested,
+            String from,
+            String head,
+            ReleaseContents contents,
+            String problem,
+            ReleaseBuild build) {
+        this(repository, github, requested, from, head, contents, problem, build, null, null);
+    }
+
+    public ReleaseRange tagged(String name) {
+        return new ReleaseRange(repository, github, requested, from, head, contents, problem, build, name, null);
+    }
+
+    public ReleaseRange tagFailed(String why) {
+        return new ReleaseRange(repository, github, requested, from, head, contents, problem, build, tag, why);
     }
 
     /** A range that is still to be read. */

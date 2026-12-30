@@ -17,6 +17,7 @@ import java.util.Locale;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Optional;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import tools.jackson.databind.JsonNode;
@@ -203,6 +204,49 @@ public class GitHubSourceHost implements SourceHost {
                 .body()
                 .path("sha")
                 .asString();
+    }
+
+    @Override
+    public Optional<String> taggedCommit(Credential credential, String repository, String tag) {
+        var token = token(credential);
+        var what = "read the tag " + tag + " of " + repository;
+        var reference = http.send("GET", "/repos/" + repository + "/git/ref/tags/" + tag, token, null);
+        if (reference.status() == 404) {
+            return Optional.empty();
+        }
+        if (!reference.ok()) {
+            throw http.failure(reference, what, token);
+        }
+        var object = reference.body().path("object");
+        if (!"tag".equals(object.path("type").asString(""))) {
+            return Optional.of(object.path("sha").asString());
+        }
+        var annotated = get("/repos/" + repository + "/git/tags/" + object.path("sha").asString(), token, what);
+        return Optional.of(annotated.body().path("object").path("sha").asString());
+    }
+
+    /** The tag object first and then its reference, which alone makes it a tag. */
+    @Override
+    public boolean createTag(
+            Credential credential, String repository, String tag, String commit, String message) {
+        var token = token(credential);
+        var what = "create the tag " + tag + " in " + repository;
+        var object = http.send(
+                "POST", "/repos/" + repository + "/git/tags", token,
+                Map.of("tag", tag, "message", message, "object", commit, "type", "commit"));
+        if (!object.ok()) {
+            throw http.failure(object, what, token);
+        }
+        var reference = http.send(
+                "POST", "/repos/" + repository + "/git/refs", token,
+                Map.of("ref", "refs/tags/" + tag, "sha", object.body().path("sha").asString()));
+        if (reference.ok()) {
+            return true;
+        }
+        if (reference.status() == 422 && taggedCommit(credential, repository, tag).isPresent()) {
+            return false;
+        }
+        throw http.failure(reference, what, token);
     }
 
     /** Page by page until the platform has given as many as it counts: a comparison is never cut. */

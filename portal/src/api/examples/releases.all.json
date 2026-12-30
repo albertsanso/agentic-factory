@@ -43,7 +43,9 @@
           "build": {
             "state": "PASSED",
             "failed": []
-          }
+          },
+          "tag": null,
+          "tagProblem": null
         }
       ],
       "leftOut": [
@@ -234,7 +236,9 @@
             "failed": [
               "ci / test"
             ]
-          }
+          },
+          "tag": "v1.3.0",
+          "tagProblem": "GitHub does not allow to create the tag"
         }
       ],
       "leftOut": [
@@ -393,7 +397,9 @@
             "failed": [
               "ci / test"
             ]
-          }
+          },
+          "tag": null,
+          "tagProblem": null
         }
       ],
       "leftOut": [

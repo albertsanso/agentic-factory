@@ -44,6 +44,8 @@ import org.springframework.core.env.Environment;
 class DeliveryConfiguration {
 
     private static final Pattern GITHUB = Pattern.compile("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+");
+    /** Empty, or what a tag name can start with. */
+    private static final Pattern TAG_PREFIX = Pattern.compile("([A-Za-z0-9_][A-Za-z0-9_./-]{0,63})?");
     private static final Pattern BRANCH = Pattern.compile("[A-Za-z0-9_][A-Za-z0-9_./-]*");
 
     @Bean
@@ -66,7 +68,12 @@ class DeliveryConfiguration {
         repositories.forEach((name, settings) -> {
             var github = settings.get("github");
             var builds = builds(name, settings);
+            var releases = releases(name, settings);
             if (github == null) {
+                if (!releases.isEmpty()) {
+                    throw new IllegalStateException("Repository '" + name + "': asf.sandbox.repositories." + name
+                            + ".releases needs github, as only repositories on GitHub are released.");
+                }
                 if (!builds.isEmpty()) {
                     throw new IllegalStateException("Repository '" + name + "': asf.sandbox.repositories." + name
                             + ".builds needs github, as only builds of GitHub are read.");
@@ -93,7 +100,8 @@ class DeliveryConfiguration {
                 }
             }
             targets.put(name, new DeliveryTarget(
-                    github, base, checks(name, checks.apply(name)), watch, builds.getOrDefault("rerun", false)));
+                    github, base, checks(name, checks.apply(name)), watch, builds.getOrDefault("rerun", false),
+                    releases.getOrDefault("tag-prefix", DeliveryTarget.TAG_PREFIX), releases.get("production")));
         });
         return repository -> Optional.ofNullable(targets.get(repository));
     }
@@ -118,6 +126,35 @@ class DeliveryConfiguration {
             builds.put(name, Boolean.valueOf(value));
         });
         return builds;
+    }
+
+    /** The settings {@code releases.tag-prefix} and {@code releases.production}, those that are there. */
+    private static Map<String, String> releases(String repository, Map<String, String> settings) {
+        var releases = new TreeMap<String, String>();
+        settings.forEach((key, value) -> {
+            if (!key.equals("releases") && !key.startsWith("releases.")) {
+                return;
+            }
+            var setting = "Repository '" + repository + "': asf.sandbox.repositories." + repository + "." + key;
+            var name = key.substring(Math.min(key.length(), "releases.".length()));
+            switch (name) {
+                case "tag-prefix" -> {
+                    if (!TAG_PREFIX.matcher(value).matches() || value.contains("..") || value.contains("//")) {
+                        throw new IllegalStateException(setting + " is not the start of a tag name: '" + value + "'.");
+                    }
+                }
+                case "production" -> {
+                    if (value.isBlank() || value.length() > 100
+                            || value.chars().anyMatch(Character::isISOControl)) {
+                        throw new IllegalStateException(setting + " must be the name of an environment.");
+                    }
+                }
+                default -> throw new IllegalStateException(setting
+                        + " is not known: releases has the keys tag-prefix and production.");
+            }
+            releases.put(name, value);
+        });
+        return releases;
     }
 
     /**
@@ -349,6 +386,17 @@ class DeliveryConfiguration {
 
         @Override
         public List<LinkedPullRequest> pullRequestsOf(Credential credential, String repository, String commit) {
+            throw none();
+        }
+
+        @Override
+        public java.util.Optional<String> taggedCommit(Credential credential, String repository, String tag) {
+            throw none();
+        }
+
+        @Override
+        public boolean createTag(
+                Credential credential, String repository, String tag, String commit, String message) {
             throw none();
         }
 

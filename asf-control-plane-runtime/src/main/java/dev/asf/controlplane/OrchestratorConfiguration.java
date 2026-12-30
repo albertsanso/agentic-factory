@@ -21,6 +21,8 @@ import dev.asf.workmanagement.api.DiagnosisRequested;
 import dev.asf.changedelivery.api.PullRequestImported;
 import dev.asf.agentexecution.api.ProposalEnded;
 import dev.asf.changedelivery.api.ReleaseRequested;
+import dev.asf.changedelivery.api.ReleaseSigned;
+import dev.asf.changedelivery.core.application.tagrelease.TagReleaseCommand;
 import dev.asf.changedelivery.core.application.finishreleasedraft.FinishReleaseDraftCommand;
 import dev.asf.changedelivery.core.application.readrelease.ReadReleaseCommand;
 import dev.asf.changedelivery.api.PullRequestMerged;
@@ -148,6 +150,17 @@ class OrchestratorConfiguration {
     Subscription<ReleaseRequested> onReleaseRequested(CommandBus commands) {
         return new Subscription<>(ReleaseRequested.class, (_, event) -> {
             var response = commands.push(new ReadReleaseCommand(event.project(), event.number()));
+            if (!response.isSuccess()) {
+                throw new IllegalStateException(String.valueOf(response.getResponse()));
+            }
+        });
+    }
+
+    /** The last signature tags the signed commits, outside any workflow as it calls the platform. */
+    @Bean
+    Subscription<ReleaseSigned> onReleaseSigned(CommandBus commands) {
+        return new Subscription<>(ReleaseSigned.class, (_, event) -> {
+            var response = commands.push(new TagReleaseCommand(event.project(), event.number()));
             if (!response.isSuccess()) {
                 throw new IllegalStateException(String.valueOf(response.getResponse()));
             }

@@ -1,6 +1,8 @@
 package dev.asf.controlplane;
 
 import dev.asf.changedelivery.core.ReleaseReader;
+import dev.asf.changedelivery.core.ReleaseTags;
+import dev.asf.changedelivery.core.application.tagrelease.TagReleaseCommandHandler;
 import dev.asf.changedelivery.core.AuditPackComposer;
 import dev.asf.changedelivery.core.domain.port.AuditPackRepository;
 import dev.asf.changedelivery.core.application.findauditpack.FindAuditPackQueryHandler;
@@ -813,7 +815,9 @@ class BusConfiguration {
                 new DecideReleaseCommandHandler(releaseRepository,
                         new ReleaseEvidence(stageResults, releaseTraces), projectApi, auditPacks, clock),
                 new ChangeReleaseCommandHandler(releaseRepository),
-                new CancelReleaseCommandHandler(releaseRepository, auditPacks, clock),
+                new CancelReleaseCommandHandler(
+                        releaseRepository, auditPacks, new ReleaseTags(deliveryTargets, sourceHost), clock),
+                new TagReleaseCommandHandler(releaseRepository, new ReleaseTags(deliveryTargets, sourceHost)),
                 new OpenReviewCommandHandler(reviews, deliveryTargets, clock),
                 new ImportPullRequestCommandHandler(
                         reviews, changeSets, deliveryTargets, workItemApi, runApi, sourceHost, workspace),

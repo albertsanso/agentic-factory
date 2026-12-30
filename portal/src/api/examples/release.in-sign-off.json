@@ -40,7 +40,9 @@
       "build": {
         "state": "PASSED",
         "failed": []
-      }
+      },
+      "tag": null,
+      "tagProblem": null
     }
   ],
   "leftOut": [

@@ -679,6 +679,17 @@ class FirstSliceTest {
         final Map<String, List<CommitComment>> commitComments = new ConcurrentHashMap<>();
 
         @Override
+        public java.util.Optional<String> taggedCommit(Credential credential, String repository, String tag) {
+            return java.util.Optional.empty();
+        }
+
+        @Override
+        public boolean createTag(
+                Credential credential, String repository, String tag, String commit, String message) {
+            return true;
+        }
+
+        @Override
         public List<CommitComment> commitComments(Credential credential, String repository, String commit) {
             return commitComments.getOrDefault(commit, List.of());
         }
@@ -1059,6 +1070,7 @@ class FirstSliceTest {
                 Map.entry("POST /projects/{key}/releases/{number}/statements", users),
                 Map.entry("DELETE /projects/{key}/releases/{number}/statements/{id}", users),
                 Map.entry("POST /projects/{key}/releases/{number}/submit", users),
+                Map.entry("POST /projects/{key}/releases/{number}/tags", operators),
                 Map.entry("POST /projects/{key}/releases/{number}/take-back", users),
                 Map.entry("POST /projects/{key}/releases/{number}/approve", users),
                 Map.entry("POST /projects/{key}/releases/{number}/refuse", users),

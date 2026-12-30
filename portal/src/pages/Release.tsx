@@ -11,7 +11,7 @@ import ui from '../components/ui.module.css';
 import { OutsideLink, Untrusted, Words } from '../components/Untrusted';
 import { Moment } from '../components/values';
 import { PageHeader } from '../shell/Page';
-import { mayAct, useSession } from '../shell/session';
+import { mayAct, setsUpProjects, useSession } from '../shell/session';
 import { ProjectPath } from './Backlog';
 import { DecideRelease } from './DecideRelease';
 
@@ -104,7 +104,9 @@ function Details({ project, release }: { project: string; release: Release }) {
                 Take back
               </button>
             )}
-            {(draft || release.status === 'IN_SIGN_OFF') && (
+            {(draft ||
+              release.status === 'IN_SIGN_OFF' ||
+              (release.status === 'SIGNED' && release.repositories.every(({ tag }) => tag === null))) && (
               <button
                 type="button"
                 className={ui.button}
@@ -141,6 +143,9 @@ function Details({ project, release }: { project: string; release: Release }) {
             </div>
           )}
         </Card>
+      )}
+      {release.status === 'SIGNED' && release.repositories.some(({ tagProblem }) => tagProblem !== null) && (
+        <TagAgain path={path} />
       )}
       <Card title="Commits">
         <Repositories release={release} path={path} editable={editable} />
@@ -191,6 +196,35 @@ function Details({ project, release }: { project: string; release: Release }) {
       )}
       <Earlier release={release} />
     </>
+  );
+}
+
+/** For operators, once what stood in the way of a tag is removed. */
+function TagAgain({ path }: { path: string }) {
+  const operator = setsUpProjects(useSession());
+  const retry = useSend<null, Release>(
+    () => `${path}/tags`,
+    () => undefined,
+  );
+  if (!operator) {
+    return null;
+  }
+  return (
+    <div className={ui.stack}>
+      <Problem error={retry.problem} doing="No tag was made." />
+      <div className={ui.actions}>
+        <button
+          type="button"
+          className={ui.button}
+          disabled={retry.pending}
+          onClick={() => {
+            retry.send(null);
+          }}
+        >
+          Try the tags again
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -317,6 +351,16 @@ function Repositories({ release, path, editable }: { release: Release; path: str
                 <Status kind="releaseBuild" value={repository.build.state} />
                 {repository.build.failed.length > 0 && <Untrusted text={repository.build.failed.join(', ')} />}
               </div>
+            )}
+            {repository.tag !== null && (
+              <p>
+                Tagged <span className={ui.code}>{repository.tag}</span>
+              </p>
+            )}
+            {repository.tagProblem !== null && (
+              <p className={ui.wrong}>
+                No tag yet: <Untrusted text={repository.tagProblem} />
+              </p>
             )}
             {repository.problem !== null && (
               <p className={ui.wrong}>

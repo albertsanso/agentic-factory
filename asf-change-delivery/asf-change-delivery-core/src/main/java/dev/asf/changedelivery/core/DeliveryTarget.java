@@ -7,13 +7,28 @@ import java.util.List;
  * for the pull request, or null for the default branch of the repository. {@code checks} names the checks that
  * count when the pull request is followed; none means that all of them count. With {@code watchBuilds} the factory
  * diagnoses the base branch when it breaks, and with {@code rerunBuilds} it runs failed jobs once again to tell a
- * flaky build from a broken one.
+ * flaky build from a broken one. A signed release is tagged with {@code tagPrefix} and its version, and
+ * {@code production} names the environment whose deployments count, or is null.
  */
 public record DeliveryTarget(
-        String github, String base, List<String> checks, boolean watchBuilds, boolean rerunBuilds) {
+        String github,
+        String base,
+        List<String> checks,
+        boolean watchBuilds,
+        boolean rerunBuilds,
+        String tagPrefix,
+        String production) {
 
     public DeliveryTarget {
         checks = List.copyOf(checks);
+    }
+
+    /** The prefix of tags where a repository names none. */
+    public static final String TAG_PREFIX = "v";
+
+    public DeliveryTarget(
+            String github, String base, List<String> checks, boolean watchBuilds, boolean rerunBuilds) {
+        this(github, base, checks, watchBuilds, rerunBuilds, TAG_PREFIX, null);
     }
 
     public DeliveryTarget(String github, String base, List<String> checks) {

@@ -243,9 +243,47 @@ public class Release extends Entity {
         return true;
     }
 
-    /** All tags exist. */
-    public boolean released() {
-        return move(state == ReleaseState.SIGNED, ReleaseState.RELEASED);
+    /** The ranges of a signed release that still need their tag. */
+    public List<ReleaseRange> untagged() {
+        return state != ReleaseState.SIGNED
+                ? List.of()
+                : ranges.stream()
+                        .filter(range -> range.head() != null && !range.nothingNew() && range.tag() == null)
+                        .toList();
+    }
+
+    /** Whether a tag of it exists, as far as was recorded. */
+    public boolean tagged() {
+        return ranges.stream().anyMatch(range -> range.tag() != null);
+    }
+
+    /** The tag of one repository exists. With the last of them the release is released. */
+    public boolean tagged(String repository, String tag) {
+        if (untagged().stream().noneMatch(range -> range.repository().equals(repository))) {
+            return false;
+        }
+        ranges = ranges.stream()
+                .map(range -> range.repository().equals(repository) ? range.tagged(tag) : range)
+                .toList();
+        record(Action.TAGGED, null, null, false, false, List.of(repository));
+        if (untagged().isEmpty()) {
+            state = ReleaseState.RELEASED;
+        }
+        return true;
+    }
+
+    /** Why one repository has no tag. False for no change. */
+    public boolean tagFailed(String repository, String why) {
+        var next = ranges.stream()
+                .map(range -> range.repository().equals(repository) && range.tag() == null
+                        ? range.tagFailed(why)
+                        : range)
+                .toList();
+        if (state != ReleaseState.SIGNED || next.equals(ranges)) {
+            return false;
+        }
+        ranges = next;
+        return true;
     }
 
     /** {@code tagged} says whether a tag of it exists already: then it cannot be cancelled. */
