@@ -1,5 +1,6 @@
 package dev.asf.changedelivery.core.domain.port;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
@@ -149,6 +150,23 @@ public interface SourceHost {
      * never moved or removed.
      */
     boolean createTag(Credential credential, String repository, String tag, String commit, String message);
+
+    /**
+     * A credential that can only read deployments, or empty if the installation did not accept that right, which the
+     * host reports once. It is asked for by itself, so that an installation without it keeps everything else.
+     */
+    Optional<Credential> deploymentCredential(String repository);
+
+    /** The newest 100 deployments of the repository, the newest first; empty if they may not be read. */
+    List<Deployment> deployments(Credential credential, String repository);
+
+    /** What the platform said of one deployment, the newest first; empty if it may not be read. */
+    List<DeploymentStatus> deploymentStatuses(Credential credential, String repository, long deployment);
+
+    record Deployment(long id, String commit, String environment, Instant createdAt) {}
+
+    /** {@code state} is the platform's own word, such as {@code success}, and {@code url} may be null. */
+    record DeploymentStatus(String state, Instant at, String url) {}
 
     record Comparison(Relation relation, List<ComparedCommit> commits) {
 

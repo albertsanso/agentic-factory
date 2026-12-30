@@ -563,6 +563,98 @@ class GitHubSourceHostTest {
         assertEquals(List.of(new SourceHost.Check("build", true, true, "red", null)), checks);
     }
 
+    private static final String DEPLOYMENTS = "/repos/acme/demo/deployments?per_page=100";
+
+    @Test
+    void readsDeploymentsWithATokenThatCanDoNothingElse() throws Exception {
+        answers = call -> call.path().equals(DEPLOYMENTS)
+                ? new Answer(200, "[{\"id\":7,\"sha\":\"c1\",\"environment\":\"production\","
+                        + "\"created_at\":\"2026-01-01T10:00:00Z\"}]")
+                : call.path().equals("/repos/acme/demo/deployments/7/statuses?per_page=100")
+                        ? new Answer(200, "[{\"state\":\"inactive\",\"created_at\":\"2026-01-01T12:00:00Z\","
+                                + "\"environment_url\":\"\"},{\"state\":\"success\","
+                                + "\"created_at\":\"2026-01-01T10:05:00Z\",\"environment_url\":\"https://shop.test\"}]")
+                        : app(call);
+
+        var credential = host.deploymentCredential("acme/demo").orElseThrow();
+        var found = host.deployments(credential, "acme/demo");
+        var statuses = host.deploymentStatuses(credential, "acme/demo", 7);
+
+        var asked = JSON.readTree(calls.get(1).body()).path("permissions");
+        assertEquals("{\"deployments\":\"read\"}", asked.toString());
+        assertEquals("Bearer ghs_tok", calls.get(2).authorization());
+        assertEquals(
+                List.of(new SourceHost.Deployment(7, "c1", "production", Instant.parse("2026-01-01T10:00:00Z"))),
+                found);
+        assertEquals(
+                List.of(
+                        new SourceHost.DeploymentStatus("inactive", Instant.parse("2026-01-01T12:00:00Z"), null),
+                        new SourceHost.DeploymentStatus(
+                                "success", Instant.parse("2026-01-01T10:05:00Z"), "https://shop.test")),
+                statuses);
+    }
+
+    @Test
+    void aMissingPermissionOnDeploymentsIsReportedOnceAndLeavesTheOtherTokensAlone() throws Exception {
+        var warnings = new ArrayList<String>();
+        var logger = java.util.logging.Logger.getLogger(GitHubSourceHost.class.getName());
+        var handler = new java.util.logging.Handler() {
+            @Override
+            public void publish(java.util.logging.LogRecord record) {
+                warnings.add(record.getMessage());
+            }
+
+            @Override
+            public void flush() {}
+
+            @Override
+            public void close() {}
+        };
+        logger.addHandler(handler);
+        try {
+            answers = call -> call.path().endsWith("/access_tokens") && call.body().contains("deployments")
+                    ? new Answer(422, "{\"message\":\"The permissions requested are not granted.\"}")
+                    : app(call);
+
+            assertEquals(Optional.empty(), host.deploymentCredential("acme/demo"));
+            assertEquals(Optional.empty(), host.deploymentCredential("acme/demo"));
+            host.credential("acme/demo");
+
+            var last = JSON.readTree(calls.get(calls.size() - 1).body()).path("permissions");
+            assertEquals("read", last.path("checks").asString());
+            assertTrue(last.path("deployments").isMissingNode());
+
+            // Taken away after the token was made: reading says the same, once.
+            answers = _ -> new Answer(403, "{\"message\":\"Resource not accessible by integration\"}");
+            assertEquals(List.of(), host.deployments(credential(), "acme/demo"));
+            assertEquals(1, warnings.stream().filter(warning -> warning.contains("deployments")).count());
+        } finally {
+            logger.removeHandler(handler);
+        }
+    }
+
+    @Test
+    void unchangedDeploymentsAreAnsweredFromWhatWasReadBefore() {
+        var body = "[{\"id\":7,\"sha\":\"c1\",\"environment\":\"production\",\"created_at\":\"2026-01-01T10:00:00Z\"}]";
+        var unchanged = new boolean[1];
+        answers = call -> {
+            if (!call.path().equals(DEPLOYMENTS)) {
+                return new Answer(404, "{}");
+            }
+            if (unchanged[0]) {
+                return new Answer(304, "");
+            }
+            unchanged[0] = true;
+            return new Answer(200, body, "ETag", "\"abc\"");
+        };
+
+        var first = host.deployments(credential(), "acme/demo");
+        var second = host.deployments(credential(), "acme/demo");
+
+        assertEquals(1, first.size());
+        assertEquals(first, second);
+    }
+
     @Test
     void serverErrorsConnectionFailuresAndBothKindsOfRateLimitAreTransient() {
         for (var answer : List.of(

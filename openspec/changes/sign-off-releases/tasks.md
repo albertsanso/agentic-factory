@@ -43,7 +43,7 @@ Read the `java-ddd-toolkit` skill and the `AGENTS.md` of each module before chan
 
 ## 6. Deployments
 
-- [ ] 6.1 Add a credential that can only read deployments, and read them. Verify in `GitHubSourceHostTest` the permissions of each token that is asked for, that a missing one is logged once and leaves the reading of checks alone, and that unchanged answers use the ETag
+- [x] 6.1 Add a credential that can only read deployments, and read them. Verify in `GitHubSourceHostTest` the permissions of each token that is asked for, that a missing one is logged once and leaves the reading of checks alone, and that unchanged answers use the ETag
 - [ ] 6.2 Write `Deployment`, its table, `DeploymentPoller` under a `Lease` and the endpoint that reports one. Verify in handler tests on a fixed clock each scenario of "Deployments are recorded", and that a failing repository does not hold up the others
 - [ ] 6.3 Store deployments for work items on `ReleaseDeployed`, with `RequirementStatus.DEPLOYED`. Verify in `BacklogTest` each scenario of the `requirements-management` delta, and that a repeated event changes nothing
 - [ ] 6.4 Add the figure for time to production, and releases to the pending decisions. Verify in `DeliveryFiguresTest` and `FindOverviewQueryHandlerTest` the scenarios of the `factory-reporting` delta

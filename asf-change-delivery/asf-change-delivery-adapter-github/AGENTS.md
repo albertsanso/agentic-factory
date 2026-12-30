@@ -15,6 +15,7 @@ Implements the ports with the REST API of GitHub, a GitHub App and the Git comma
 
 - A patch stays bytes (`Patch`): the output of `git diff` is never decoded. Importing a branch keeps at most `asf.max-change-size` of it, reads the rest so that Git does not block, and refuses the branch.
 - The installation token is limited to one repository with `contents` and `pull_requests` write and `checks`, `statuses` and `actions` read. An installation that did not accept the read permissions gets a token without them (422 is answered by a second request), and the reads that need them are left out, with one warning per repository.
+- Deployments are read with a token of `deployments: read` alone (`deploymentCredential`), so that an installation without that right keeps everything else; the lists are one page of 100, the newest first, with their ETags, and a missing right is warned about once per repository.
 - The log of a check is read from a signed address of another host without the credential. It reaches Git only through `GIT_CONFIG_*` environment variables, never in arguments, URLs or files, and `Redaction` removes it from every message.
 - 5xx, 429 and rate-limit 403 are transient; 401, 403, 404 and 422 are `DeliveryRefused`.
 - Force-push only `HEAD:refs/heads/asf/<id>`, and only for the first delivery; a round pushes without force, and a branch that moved makes the push transient, so that the round starts again from the branch. The temporary directory is always deleted.

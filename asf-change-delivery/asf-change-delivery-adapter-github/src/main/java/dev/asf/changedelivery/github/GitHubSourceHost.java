@@ -12,6 +12,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Map;
 import java.util.Locale;
 import java.util.ArrayList;
@@ -551,6 +552,73 @@ public class GitHubSourceHost implements SourceHost {
                     "The GitHub App may not run builds of {0} again, so a flaky failure there is taken for a broken "
                             + "build. Give the App the permission Actions read and write and accept it in the "
                             + "installation.",
+                    repository);
+        }
+    }
+
+    @Override
+    public Optional<Credential> deploymentCredential(String repository) {
+        var credential = app.deploymentToken(repository);
+        if (credential.isEmpty()) {
+            notAllowedToReadDeployments(repository);
+        }
+        return credential.map(Credential.class::cast);
+    }
+
+    @Override
+    public List<Deployment> deployments(Credential credential, String repository) {
+        return deploymentList(
+                        "/repos/" + repository + "/deployments?per_page=100", credential, repository,
+                        "read the deployments of " + repository)
+                .stream()
+                .map(node -> new Deployment(
+                        node.path("id").asLong(),
+                        node.path("sha").asString(),
+                        node.path("environment").asString(""),
+                        Instant.parse(node.path("created_at").asString())))
+                .toList();
+    }
+
+    @Override
+    public List<DeploymentStatus> deploymentStatuses(Credential credential, String repository, long deployment) {
+        return deploymentList(
+                        "/repos/" + repository + "/deployments/" + deployment + "/statuses?per_page=100", credential,
+                        repository, "read the status of a deployment of " + repository)
+                .stream()
+                .map(node -> new DeploymentStatus(
+                        node.path("state").asString(""),
+                        Instant.parse(node.path("created_at").asString()),
+                        text(node.path("environment_url"))))
+                .toList();
+    }
+
+    /** One page, the newest first, which is all that is looked at; none where the right is missing. */
+    private List<JsonNode> deploymentList(String path, Credential credential, String repository, String what) {
+        var token = token(credential);
+        var response = http.send("GET", path, token, null);
+        if (response.status() == 403 && !GitHubHttp.rateLimited(response)) {
+            notAllowedToReadDeployments(repository);
+            return List.of();
+        }
+        if (!response.ok()) {
+            throw http.failure(response, what, token);
+        }
+        var items = new ArrayList<JsonNode>();
+        response.body().forEach(items::add);
+        return items;
+    }
+
+    private static String text(JsonNode node) {
+        var value = node.asString("");
+        return value.isEmpty() ? null : value;
+    }
+
+    private void notAllowedToReadDeployments(String repository) {
+        if (reported.add(repository + ":deployments")) {
+            LOG.log(
+                    System.Logger.Level.WARNING,
+                    "The GitHub App has no permission to read the deployments of {0}: none are recorded from there. "
+                            + "Give the App the permission Deployments read-only and accept it in the installation.",
                     repository);
         }
     }
