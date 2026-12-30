@@ -41,6 +41,12 @@ public interface ChangeSetRepository {
      */
     Optional<WorkItemId> findByCommit(String commit);
 
+    /**
+     * The change sets of the repository, by its configured name, that were merged with one of these commits, for which
+     * the factory pushed one, or whose pull request has one of these numbers.
+     */
+    List<ChangeSet> findOf(String repository, Collection<String> commits, Collection<Integer> numbers);
+
     /** The repositories, by their configured names, for which the factory opened a pull request with this number. */
     List<String> repositoriesWithPullRequest(int number);
 

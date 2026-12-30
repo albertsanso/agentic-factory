@@ -80,7 +80,13 @@
           "product-owner"
         ]
       },
-      "release": null,
+      "release": {
+        "approvers": [
+          "release-manager"
+        ],
+        "signature": false,
+        "auditPack": false
+      },
       "origin": "file"
     },
     {

@@ -62,6 +62,9 @@ public interface SourceHost {
     /** The commit that the branch points to. */
     String branchHead(Credential credential, String repository, String branch);
 
+    /** The full SHA of the commit that {@code ref}, a SHA, a short one, a tag or a branch, names. */
+    String commit(Credential credential, String repository, String ref);
+
     /** The newest commit that {@code base} and {@code head} have in common. */
     String mergeBase(Credential credential, String repository, String base, String head);
 
@@ -121,6 +124,52 @@ public interface SourceHost {
     record CommitSummary(String sha, String subject, String author, String login) {}
 
     record CommitComment(String login, String body, String url) {}
+
+    /** The most commits that a range between two releases can have along its first parents. */
+    int MAX_FIRST_PARENTS = 2_000;
+
+    /**
+     * How the commit {@code head} stands to the commit {@code base}, and all commits that {@code head} has and
+     * {@code base} has not, oldest first. The list is never cut.
+     *
+     * @throws dev.asf.changedelivery.core.DeliveryRefused also if more than {@link #MAX_FIRST_PARENTS} of them follow
+     *     each other from {@code head} along the first parents
+     */
+    Comparison compare(Credential credential, String repository, String base, String head);
+
+    /** The pull requests that hold {@code commit}, merged or not; none for a commit that was pushed directly. */
+    List<LinkedPullRequest> pullRequestsOf(Credential credential, String repository, String commit);
+
+    record Comparison(Relation relation, List<ComparedCommit> commits) {
+
+        public Comparison {
+            commits = List.copyOf(commits);
+        }
+
+        /** Of the head to the base. Only {@code AHEAD} and {@code IDENTICAL} say that the head descends from it. */
+        public enum Relation {
+            AHEAD,
+            IDENTICAL,
+            BEHIND,
+            DIVERGED
+        }
+
+        public boolean descends() {
+            return relation == Relation.AHEAD || relation == Relation.IDENTICAL;
+        }
+    }
+
+    /** {@code author} is the login, or the name where the platform linked no account. */
+    record ComparedCommit(String sha, List<String> parents, String subject, String author) {
+
+        public ComparedCommit {
+            parents = List.copyOf(parents);
+        }
+    }
+
+    /** {@code mergeCommit} is null for one that was not merged. */
+    record LinkedPullRequest(
+            int number, String url, String title, boolean merged, String baseBranch, String mergeCommit) {}
 
     record PullRequest(int number, String url) {}
 

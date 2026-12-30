@@ -19,6 +19,8 @@ import dev.asf.changedelivery.api.DiagnosisPrepared;
 import dev.asf.changedelivery.core.application.preparediagnosis.PrepareDiagnosisCommand;
 import dev.asf.workmanagement.api.DiagnosisRequested;
 import dev.asf.changedelivery.api.PullRequestImported;
+import dev.asf.changedelivery.api.ReleaseRequested;
+import dev.asf.changedelivery.core.application.readrelease.ReadReleaseCommand;
 import dev.asf.changedelivery.api.PullRequestMerged;
 import dev.asf.changedelivery.api.PullRequestOpened;
 import dev.asf.changedelivery.api.ReviewPosted;
@@ -121,6 +123,17 @@ class OrchestratorConfiguration {
                     span.fail();
                     throw new IllegalStateException(String.valueOf(response.getResponse()));
                 }
+            }
+        });
+    }
+
+    /** The commits of a release are read outside any workflow, as it takes many calls. */
+    @Bean
+    Subscription<ReleaseRequested> onReleaseRequested(CommandBus commands) {
+        return new Subscription<>(ReleaseRequested.class, (_, event) -> {
+            var response = commands.push(new ReadReleaseCommand(event.project(), event.number()));
+            if (!response.isSuccess()) {
+                throw new IllegalStateException(String.valueOf(response.getResponse()));
             }
         });
     }

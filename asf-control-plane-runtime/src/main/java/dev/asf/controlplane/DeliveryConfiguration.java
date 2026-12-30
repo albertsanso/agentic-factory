@@ -338,6 +338,21 @@ class DeliveryConfiguration {
         }
 
         @Override
+        public String commit(Credential credential, String repository, String ref) {
+            throw none();
+        }
+
+        @Override
+        public Comparison compare(Credential credential, String repository, String base, String head) {
+            throw none();
+        }
+
+        @Override
+        public List<LinkedPullRequest> pullRequestsOf(Credential credential, String repository, String commit) {
+            throw none();
+        }
+
+        @Override
         public List<CommitComment> commitComments(Credential credential, String repository, String commit) {
             throw none();
         }

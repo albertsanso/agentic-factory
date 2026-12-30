@@ -50,8 +50,10 @@ import dev.asf.workmanagement.adapter.api.TaskApiAdapter;
 import dev.asf.workmanagement.adapter.api.WorkItemApiAdapter;
 import dev.asf.workmanagement.api.IterationApi;
 import dev.asf.workmanagement.adapter.api.IterationApiAdapter;
+import dev.asf.workmanagement.adapter.api.ReleaseTracesAdapter;
 import dev.asf.workmanagement.adapter.api.WorkOutcomesAdapter;
 import dev.asf.workmanagement.api.TaskApi;
+import dev.asf.workmanagement.api.ReleaseTraces;
 import dev.asf.workmanagement.api.WorkOutcomes;
 import dev.asf.workmanagement.api.WorkItemApi;
 import io.micrometer.observation.ObservationRegistry;
@@ -177,6 +179,11 @@ class ContextConfiguration {
     @Bean
     WorkHistory workHistory(QueryBus queries) {
         return new WorkHistoryAdapter(queries);
+    }
+
+    @Bean
+    ReleaseTraces releaseTraces(QueryBus queries) {
+        return new ReleaseTracesAdapter(queries);
     }
 
     @Bean

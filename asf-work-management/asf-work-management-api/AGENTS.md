@@ -10,6 +10,7 @@ What other projects may call and consume.
 - `ReviewRequested` (with the requester, null when a retry asks for the import again, the repository and the pull request)
 - `RecentWork`: the work items of a workflow that ended last, for the comparison of a draft with recent work. It leaves out no project
 - `WorkOutcomes`: how given work items ended, whether people accepted the change, and their rework rounds, by the definitions of the figures of delivery; for the figures of agent execution. It leaves out no project, so only those who see all may get what rests on it
+- `ReleaseTraces`: why each of many work items was done (requirement, slice, criteria, iteration and the decisions about its scope, urgent reason, requester), for releases; it checks no access
 - `TaskApi` with `TaskWork` and `TaskView`: the tasks of a plan, for the orchestrator: start a pass, report the outcome of a run or a merge, and get back what must be requested
 - `PlanCreated` (the number of tasks), `TasksFinished`, `TasksBlocked` (with the reasons): their `runId` is the pass that the work item waits for, which is no run; that of `PlanCreated` is the run of the Planner
 - `IterationApi`: the iteration of a project that runs or is in review, for project workflow, and the requirements that a proposal is about, for agent execution

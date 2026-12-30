@@ -1,5 +1,15 @@
 package dev.asf.controlplane;
 
+import dev.asf.changedelivery.core.ReleaseReader;
+import dev.asf.changedelivery.core.domain.port.ReleaseRepository;
+import dev.asf.changedelivery.core.application.preparerelease.PrepareReleaseCommandHandler;
+import dev.asf.changedelivery.core.application.readrelease.ReadReleaseCommandHandler;
+import dev.asf.changedelivery.core.application.changerelease.ChangeReleaseCommandHandler;
+import dev.asf.changedelivery.core.application.cancelrelease.CancelReleaseCommandHandler;
+import dev.asf.changedelivery.core.application.findreleases.FindReleasesQueryHandler;
+import dev.asf.changedelivery.core.application.findrelease.FindReleaseQueryHandler;
+import dev.asf.changedelivery.core.application.findworkitemrelease.FindWorkItemReleaseQueryHandler;
+import dev.asf.projectworkflow.core.application.findprojectrepositories.FindProjectRepositoriesQueryHandler;
 import dev.asf.changedelivery.core.application.checkbranch.CheckBranchCommandHandler;
 import dev.asf.changedelivery.core.domain.port.WatchedBranchRepository;
 import dev.asf.changedelivery.core.DiagnosisPosting;
@@ -260,6 +270,7 @@ import dev.asf.governance.core.application.findprovenance.FindProvenanceQueryHan
 import dev.asf.governance.core.application.findprovenancebycommit.FindProvenanceByCommitQueryHandler;
 import dev.asf.governance.core.application.findreworkrounds.FindReworkRoundsQueryHandler;
 import dev.asf.governance.core.application.findworkends.FindWorkEndsQueryHandler;
+import dev.asf.workmanagement.core.application.findreleasetraces.FindReleaseTracesQueryHandler;
 import dev.asf.workmanagement.core.application.findworkoutcomes.FindWorkOutcomesQueryHandler;
 import dev.asf.governance.core.application.findreturnedwork.FindReturnedWorkQueryHandler;
 import dev.asf.governance.core.application.findrisk.FindRiskQueryHandler;
@@ -533,6 +544,7 @@ class BusConfiguration {
             BuildFailureRepository buildFailures,
             DiagnosisRepository diagnoses,
             WatchedBranchRepository watchedBranches,
+            ReleaseRepository releaseRepository,
             ReviewRepository reviews,
             DeliveryTargets deliveryTargets,
             SourceHost sourceHost,
@@ -755,6 +767,10 @@ class BusConfiguration {
                 new EndEvaluationsCommandHandler(evaluations, costs, clock),
                 new WithdrawChangeSetCommandHandler(changeSets, deliveryTargets, sourceHost, reviews)
                         .diagnoses(diagnoses),
+                new PrepareReleaseCommandHandler(releaseRepository, deliveryTargets, projectApi, workflows, clock),
+                new ReadReleaseCommandHandler(releaseRepository, changeSets, deliveryTargets, sourceHost),
+                new ChangeReleaseCommandHandler(releaseRepository),
+                new CancelReleaseCommandHandler(releaseRepository),
                 new OpenReviewCommandHandler(reviews, deliveryTargets, clock),
                 new ImportPullRequestCommandHandler(
                         reviews, changeSets, deliveryTargets, workItemApi, runApi, sourceHost, workspace),
@@ -855,6 +871,7 @@ class BusConfiguration {
             ChangeSetRepository changeSets,
             BuildFailureRepository buildFailures,
             DiagnosisRepository diagnoses,
+            ReleaseRepository releaseRepository,
             ReviewRepository reviews,
             SourceHost sourceHost,
             DeliveryTargets deliveryTargets,
@@ -879,6 +896,7 @@ class BusConfiguration {
             Backlogs backlogs,
             RequirementReader requirementReader,
             IterationRepository iterations,
+            RequirementRepository requirementRepository,
             IterationPlans iterationPlans,
             IterationReader iterationReader,
             ScopeChanges scopeChanges,
@@ -907,6 +925,7 @@ class BusConfiguration {
                 new FindDeliveryFiguresQueryHandler(endedChanges),
                 new FindFigureWorkQueryHandler(endedChanges),
                 new FindWorkOutcomesQueryHandler(endedChanges, workHistory),
+                new FindReleaseTracesQueryHandler(workItems, requirementRepository, iterations),
                 new FindArtifactQueryHandler(artifacts, artifactContents),
                 new FindLatestArtifactQueryHandler(artifacts, artifactContents),
                 new FindStageArtifactsQueryHandler(artifacts, artifactContents),
@@ -1030,6 +1049,10 @@ class BusConfiguration {
                 new FindLatestVerificationsQueryHandler(verificationHistory),
                 new FindDeliversQueryHandler(deliveryTargets),
                 new FindReviewabilityQueryHandler(deliveryTargets, changeSets, reviews, sourceHost),
+                new FindReleasesQueryHandler(releaseRepository, new ReleaseReader(projectApi), projectApi),
+                new FindReleaseQueryHandler(releaseRepository, new ReleaseReader(projectApi)),
+                new FindWorkItemReleaseQueryHandler(releaseRepository, new ReleaseReader(projectApi)),
+                new FindProjectRepositoriesQueryHandler(projects),
                 new FindReviewQueryHandler(reviews),
                 new FindPullRequestQueryHandler(changeSets, deliveryTargets, buildFailures),
                 new FindBuildFailuresQueryHandler(deliveryTargets, projectApi, buildFailures, diagnoses),

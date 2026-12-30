@@ -73,7 +73,13 @@
     ],
     "signature": false
   },
-  "release": null,
+  "release": {
+    "approvers": [
+      "release-manager"
+    ],
+    "signature": false,
+    "auditPack": false
+  },
   "projects": [
     "payments"
   ],

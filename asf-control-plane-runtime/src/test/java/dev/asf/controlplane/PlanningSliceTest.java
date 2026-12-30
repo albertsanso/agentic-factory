@@ -52,6 +52,7 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
+import dev.asf.workmanagement.api.ReleaseTraces;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -180,6 +181,9 @@ class PlanningSliceTest {
 
     @LocalServerPort
     int port;
+
+    @Autowired
+    private ReleaseTraces releaseTraces;
 
     @Autowired
     JdbcClient jdbc;
@@ -659,6 +663,44 @@ class PlanningSliceTest {
         ok(act(requester, number, "start", Map.of()));
         assertThat(count("work_item")).isEqualTo(before + 3);
         List.of(1, 2, 3).forEach(this::cancelAll);
+    }
+
+    @Test
+    void releaseTracesSayWhyEachWorkItemWasDone() {
+        iterates();
+        write(story("Traced", "AC-1"));
+        var number = planIteration(1);
+        start(number);
+        var planned = UUID.fromString(requirement(requester, 1).path("work").get(0).path("id").asString());
+        var urgent = UUID.fromString(JSON.readTree(post(requester, "/intents", Map.of(
+                "repository", "demo", "text", "Hotfix", "urgentReason", "The shop is down")).body())
+                .path("id").asString());
+        var plain = UUID.fromString(JSON.readTree(
+                post(requester, "/intents", Map.of("repository", "demo", "text", "Tidy up")).body())
+                .path("id").asString());
+
+        var traces = releaseTraces.of(List.of(
+                        new WorkItemId(planned), new WorkItemId(urgent), new WorkItemId(plain),
+                        new WorkItemId(UUID.randomUUID())))
+                .stream()
+                .collect(Collectors.toMap(trace -> trace.workItemId().value(), trace -> trace));
+
+        assertThat(traces).containsOnlyKeys(planned, urgent, plain);
+        var traced = traces.get(planned);
+        assertThat(traced.requirement().number()).isEqualTo(1);
+        assertThat(traced.requirement().version()).isEqualTo(1);
+        assertThat(traced.requirement().title()).isEqualTo("Traced");
+        assertThat(traced.requirement().criteria()).extracting(ReleaseTraces.Criterion::id).containsExactly("AC-1");
+        assertThat(traced.iteration().number()).isEqualTo(number);
+        assertThat(traced.iteration().scopeDecisions()).isNotEmpty().allMatch(ReleaseTraces.Decision::approved);
+        assertThat(traces.get(urgent).urgentReason()).isEqualTo("The shop is down");
+        assertThat(traces.get(urgent).requirement()).isNull();
+        assertThat(traces.get(plain).urgentReason()).isNull();
+        assertThat(traces.get(plain).iteration()).isNull();
+        assertThat(traces.get(plain).requester()).isNotBlank();
+        cancelAll(number);
+        cancel(urgent);
+        cancel(plain);
     }
 
     @Test

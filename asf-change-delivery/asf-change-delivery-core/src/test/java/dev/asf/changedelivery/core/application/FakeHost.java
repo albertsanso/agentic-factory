@@ -208,4 +208,32 @@ final class FakeHost implements SourceHost {
             throw unavailable;
         }
     }
+
+    /** By tag or short SHA; anything else names itself. */
+    public final java.util.Map<String, String> refs = new java.util.HashMap<>();
+
+    /** By {@code base...head}. */
+    public final java.util.Map<String, Comparison> comparisons = new java.util.HashMap<>();
+
+    /** By commit; a commit that is not here has none. */
+    public final java.util.Map<String, List<LinkedPullRequest>> pullRequestsOfCommits = new java.util.HashMap<>();
+
+    @Override
+    public Comparison compare(Credential credential, String repository, String base, String head) {
+        var found = comparisons.get(base + "..." + head);
+        if (found == null) {
+            throw new dev.asf.changedelivery.core.DeliveryRefused("No comparison of " + base + " with " + head);
+        }
+        return found;
+    }
+
+    @Override
+    public List<LinkedPullRequest> pullRequestsOf(Credential credential, String repository, String commit) {
+        return pullRequestsOfCommits.getOrDefault(commit, List.of());
+    }
+
+    @Override
+    public String commit(Credential credential, String repository, String ref) {
+        return refs.getOrDefault(ref, ref);
+    }
 }

@@ -37,6 +37,7 @@ import dev.asf.changedelivery.api.PullRequestClosed;
 import dev.asf.changedelivery.api.PullRequestFeedback;
 import dev.asf.changedelivery.api.PullRequestMerged;
 import dev.asf.changedelivery.api.PullRequestImported;
+import dev.asf.changedelivery.api.ReleaseRequested;
 import dev.asf.changedelivery.api.PullRequestOpened;
 import dev.asf.changedelivery.api.ReviewPosted;
 import dev.asf.governance.api.BudgetChanged;
@@ -147,6 +148,7 @@ final class AuditEvents {
                 e, e.workItemId(), e.runId(), null, null,
                 "repository", e.repository(), "commit", e.commit(), "url", e.url(), "flaky", e.flaky()));
         map(PullRequestImported.class, e -> entry(e, e.workItemId(), null, null, null));
+        map(ReleaseRequested.class, e -> entry(e, null, null, null, null, "project", e.project(), "release", e.number()));
         map(ReviewPosted.class, e -> entry(
                 e, e.workItemId(), e.runId(), null, null,
                 "number", e.number(), "url", e.url(), "commit", e.commit()));

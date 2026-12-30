@@ -752,4 +752,101 @@ class GitHubSourceHostTest {
         assertInstanceOf(TransientDeliveryException.class, failure);
         assertFalse(failure.getMessage().contains("ghs_tok"), failure.getMessage());
     }
+
+    private static String sha(int number) {
+        return "%040d".formatted(number);
+    }
+
+    /** The commits {@code from} to {@code to}, each the child of the one before it. */
+    private static String comparison(String status, int total, int from, int to) {
+        var commits = new ArrayList<String>();
+        for (var number = from; number <= to; number++) {
+            commits.add("{\"sha\":\"%s\",\"parents\":[{\"sha\":\"%s\"}],\"author\":{\"login\":\"ann\"},"
+                    .formatted(sha(number), sha(number - 1))
+                    + "\"commit\":{\"message\":\"Change %d\\n\\nMore\",\"author\":{\"name\":\"Ann\"}}}".formatted(number));
+        }
+        return "{\"status\":\"%s\",\"total_commits\":%d,\"commits\":[%s]}"
+                .formatted(status, total, String.join(",", commits));
+    }
+
+    private Answer comparing(Call call, String status, int total) {
+        if (!call.path().startsWith("/repos/acme/demo/compare/")) {
+            return app(call);
+        }
+        var page = Integer.parseInt(call.path().substring(call.path().lastIndexOf('=') + 1));
+        return new Answer(200, comparison(status, total, (page - 1) * 100 + 1, Math.min(page * 100, total)));
+    }
+
+    @Test
+    void readsAComparisonPageByPage() {
+        answers = call -> comparing(call, "ahead", 230);
+
+        var found = host.compare(host.credential("acme/demo"), "acme/demo", sha(0), sha(230));
+
+        assertEquals(SourceHost.Comparison.Relation.AHEAD, found.relation());
+        assertEquals(230, found.commits().size());
+        assertEquals(
+                new SourceHost.ComparedCommit(sha(1), List.of(sha(0)), "Change 1", "ann"), found.commits().getFirst());
+        assertTrue(calls.stream().anyMatch(call -> call.path().endsWith("per_page=100&page=3")));
+    }
+
+    @Test
+    void saysThatARangeDiverged() {
+        answers = call -> comparing(call, "diverged", 2);
+
+        var found = host.compare(host.credential("acme/demo"), "acme/demo", sha(9), sha(2));
+
+        assertEquals(SourceHost.Comparison.Relation.DIVERGED, found.relation());
+        assertFalse(found.descends());
+    }
+
+    @Test
+    void refusesMoreCommitsThanOneReleaseCanHoldAndCutsNone() {
+        answers = call -> comparing(call, "ahead", 2_000);
+        var credential = host.credential("acme/demo");
+        assertEquals(2_000, host.compare(credential, "acme/demo", sha(0), sha(2_000)).commits().size());
+
+        answers = call -> comparing(call, "ahead", 2_001);
+        var refused = assertThrows(
+                DeliveryRefused.class, () -> host.compare(credential, "acme/demo", sha(0), sha(2_001)));
+
+        assertTrue(refused.getMessage().contains("More than 2000 commits"), refused.getMessage());
+    }
+
+    @Test
+    void readsThePullRequestsOfACommit() {
+        answers = call -> call.path().equals("/repos/acme/demo/commits/" + sha(1) + "/pulls?per_page=100&page=1")
+                ? new Answer(200, "[{\"number\":7,\"html_url\":\"https://github.test/7\",\"title\":\"Faster\","
+                        + "\"merged_at\":\"2026-01-01T00:00:00Z\",\"merge_commit_sha\":\"abc\",\"base\":{\"ref\":\"main\"}},"
+                        + "{\"number\":8,\"title\":\"Open\",\"merged_at\":null,\"merge_commit_sha\":\"def\",\"base\":{\"ref\":\"main\"}}]")
+                : call.path().startsWith("/repos/acme/demo/commits/") ? new Answer(200, "[]") : app(call);
+        var credential = host.credential("acme/demo");
+
+        assertEquals(
+                List.of(
+                        new SourceHost.LinkedPullRequest(7, "https://github.test/7", "Faster", true, "main", "abc"),
+                        new SourceHost.LinkedPullRequest(8, null, "Open", false, "main", null)),
+                host.pullRequestsOf(credential, "acme/demo", sha(1)));
+        assertEquals(List.of(), host.pullRequestsOf(credential, "acme/demo", sha(2)));
+    }
+
+    @Test
+    void aRateLimitOnAComparisonIsTransient() {
+        answers = call -> call.path().contains("/compare/")
+                ? new Answer(403, "{\"message\":\"API rate limit exceeded\"}", "x-ratelimit-remaining", "0")
+                : app(call);
+        var credential = host.credential("acme/demo");
+
+        assertThrows(
+                TransientDeliveryException.class, () -> host.compare(credential, "acme/demo", sha(0), sha(1)));
+    }
+
+    @Test
+    void resolvesATagToItsCommit() {
+        answers = call -> call.path().equals("/repos/acme/demo/commits/v1.0")
+                ? new Answer(200, "{\"sha\":\"%s\"}".formatted(sha(5)))
+                : app(call);
+
+        assertEquals(sha(5), host.commit(host.credential("acme/demo"), "acme/demo", "v1.0"));
+    }
 }

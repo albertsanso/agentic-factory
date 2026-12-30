@@ -1,6 +1,9 @@
 package dev.asf.controlplane;
 
 import java.util.ArrayList;
+import dev.asf.changedelivery.core.domain.port.ReleaseRepository;
+import dev.asf.changedelivery.core.domain.model.ReleaseRange;
+import dev.asf.changedelivery.core.domain.model.Release;
 import dev.asf.changedelivery.core.domain.port.DiagnosisRepository;
 import dev.asf.changedelivery.core.domain.model.DiagnosedBuild;
 import dev.asf.changedelivery.core.domain.model.BuildDiagnosis;
@@ -432,6 +435,32 @@ class FirstSliceTest {
      */
     static final class Platform implements SourceHost {
 
+        /** By {@code base...head}, and the pull requests by commit. */
+        final Map<String, Comparison> comparisons = new ConcurrentHashMap<>();
+        final Map<String, List<LinkedPullRequest>> pullRequestsOfCommits = new ConcurrentHashMap<>();
+
+        /** By tag or short SHA; anything else names itself. */
+        final Map<String, String> refs = new ConcurrentHashMap<>();
+
+        @Override
+        public String commit(Credential credential, String repository, String ref) {
+            return refs.getOrDefault(ref, ref);
+        }
+
+        @Override
+        public Comparison compare(Credential credential, String repository, String base, String head) {
+            var found = comparisons.get(base + "..." + head);
+            if (found == null) {
+                throw new DeliveryRefused("No comparison of " + base + " with " + head);
+            }
+            return found;
+        }
+
+        @Override
+        public List<LinkedPullRequest> pullRequestsOf(Credential credential, String repository, String commit) {
+            return pullRequestsOfCommits.getOrDefault(commit, List.of());
+        }
+
         final AtomicInteger credentials = new AtomicInteger();
         final AtomicInteger opened = new AtomicInteger();
         final Map<String, PullRequest> pullRequests = new ConcurrentHashMap<>();
@@ -458,6 +487,9 @@ class FirstSliceTest {
             posted.clear();
             postedComments.clear();
             ofPeople.clear();
+            comparisons.clear();
+            refs.clear();
+            pullRequestsOfCommits.clear();
         }
 
         PullRequestScene scene(int number) {
@@ -788,6 +820,9 @@ class FirstSliceTest {
     int port;
 
     @Autowired
+    private ReleaseRepository releaseRepository;
+
+    @Autowired
     private BuildFailureRepository buildFailures;
 
     @Autowired
@@ -994,6 +1029,13 @@ class FirstSliceTest {
                 Map.entry("POST /projects/{key}/iterations/{number}/changes/{id}/refuse", users),
                 Map.entry("POST /projects/{key}/iterations/{number}/proposals", users),
                 Map.entry("GET /scope-approvals", readers),
+                Map.entry("GET /projects/{key}/releases", readers),
+                Map.entry("GET /projects/{key}/releases/{number}", readers),
+                Map.entry("GET /work-items/{id}/release", readers),
+                Map.entry("POST /projects/{key}/releases", users),
+                Map.entry("PATCH /projects/{key}/releases/{number}", users),
+                Map.entry("POST /projects/{key}/releases/{number}/read", users),
+                Map.entry("POST /projects/{key}/releases/{number}/cancel", users),
                 Map.entry("GET /workflow-templates", readers),
                 Map.entry("GET /people", operators),
                 Map.entry("GET /project-drafts/{key}", operators),
@@ -1380,6 +1422,56 @@ class FirstSliceTest {
     }
 
     @Test
+    void aDraftOfAReleaseIsReadFromThePlatformAndShownChangedAndCancelled() {
+        try {
+            assertThat(setUp(opsToken, project("shop", Map.of("repositories", List.of("pr")))).status())
+                    .isEqualTo(201);
+            refused(
+                    reply(asUser(requesterToken).post().uri("/projects/shop/releases").body(Map.of("version", "1.0"))),
+                    409, "says nothing about releases");
+
+            var from = "0".repeat(40);
+            var head = PLATFORM.branchHead(null, "acme/pr", "main");
+            PLATFORM.comparisons.put(from + "..." + head, new SourceHost.Comparison(
+                    SourceHost.Comparison.Relation.AHEAD,
+                    List.of(new SourceHost.ComparedCommit(head, List.of(from), "Pushed directly", "ann"))));
+            // No workflow of this test has releases, so the draft is stored as preparing one would.
+            assertThat(releaseRepository.insert(Release.prepare(
+                            "shop", 1, "1.0", List.of(ReleaseRange.unread("pr", "acme/pr", from, null)), "colleague",
+                            Instant.now())))
+                    .isTrue();
+
+            await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> assertThat(json.readTree(
+                            reply(asUser(auditorToken).get().uri("/projects/shop/releases/1")).body())
+                    .path("reading").asBoolean())
+                    .isFalse());
+            var release = json.readTree(reply(asUser(auditorToken).get().uri("/projects/shop/releases/1")).body());
+            var repository = release.path("repositories").get(0);
+            assertThat(repository.path("commit").asString()).isEqualTo(head);
+            assertThat(repository.path("outside").get(0).path("title").asString()).isEqualTo("Pushed directly");
+            assertThat(json.readTree(reply(asUser(requesterToken).get().uri("/projects/shop/releases")).body())
+                    .path("releases").size())
+                    .isEqualTo(1);
+
+            var noted = reply(asUser(requesterToken).patch().uri("/projects/shop/releases/1")
+                    .body(Map.of("revision", release.path("revision").asInt(), "notes", "First")));
+            assertThat(noted.status()).as(noted.body()).isEqualTo(200);
+            refused(
+                    reply(asUser(requesterToken).post().uri("/projects/shop/releases/1/cancel")
+                            .body(Map.of("revision", release.path("revision").asInt()))),
+                    409, "changed after you had read it");
+            var cancelled = reply(asUser(requesterToken).post().uri("/projects/shop/releases/1/cancel")
+                    .body(Map.of("revision", json.readTree(noted.body()).path("revision").asInt())));
+            assertThat(json.readTree(cancelled.body()).path("status").asString()).isEqualTo("CANCELLED");
+            assertThat(reply(asUser(githubOwnerToken).get().uri("/projects/shop/releases/1")).status())
+                    .isEqualTo(404);
+        } finally {
+            jdbc.sql("delete from change_delivery.release").update();
+            removeProjects();
+        }
+    }
+
+    @Test
     void thoseOutsideAProjectGetTheSameAnswersAsForWorkThatDoesNotExist() {
         assertThat(projects.add(Project.createNew(new ProjectKey("apart"), apart("demo"), "ops")))
                 .isEqualTo(ProjectRepository.Saved.SAVED);
@@ -1422,6 +1514,7 @@ class FirstSliceTest {
                 }
                 // Members and those who work for the whole factory see it.
                 if (method.equals(HttpMethod.GET) && !path.endsWith("/pull-request") && !path.endsWith("/review")
+                        && !path.endsWith("/release")
                         && !path.endsWith("/diagnosis")) {
                     for (var token : List.of(requesterToken, opsToken, auditorToken)) {
                         assertThat(reply(asUser(token).get().uri(path.replace("{id}", real))).status())
@@ -1591,6 +1684,12 @@ class FirstSliceTest {
                                 (project, number, goal, weeks, review_hours, agent_budget_usd, review_minutes,
                                  cost_per_work_item_usd, status, revision)
                             values ('shop', 1, 'SECRET goal', 2, 60, 800, 180, 40, 'PLANNED', 1)""").update();
+            jdbc.sql("""
+                            insert into change_delivery.release
+                                (project, number, version, state, revision, created_by, created_at, reading, ranges,
+                                 statements, notes)
+                            values ('shop', 1, 'SECRET-1', 'DRAFT', 1, 'colleague', now(), false, '[]', '[]',
+                                    'SECRET notes')""").update();
             var outsider = asUser(githubOwnerToken);
             var bodies = List.of("{}", """
                     {"level":"story","title":"T","criteria":[],"revision":1,"basedOn":1,"version":1,"priority":1,
@@ -1630,6 +1729,7 @@ class FirstSliceTest {
             });
             assertThat(checked).hasSizeGreaterThan(5);
         } finally {
+            jdbc.sql("delete from change_delivery.release").update();
             removeProjects();
         }
     }

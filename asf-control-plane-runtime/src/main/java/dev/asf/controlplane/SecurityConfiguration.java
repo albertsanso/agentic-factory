@@ -111,6 +111,7 @@ class SecurityConfiguration {
                         "/work-items/*/pull-request",
                         "/build-failures",
                         "/work-items/*/review",
+                        "/work-items/*/release",
                         "/work-items/*/diagnosis",
                         "/work-items/*/gates",
                         "/work-items/*/specifications",
@@ -186,6 +187,16 @@ class SecurityConfiguration {
                         "/projects/*/iterations/*/changes/*/refuse")
                 .hasAnyAuthority(requester, operator)
                 .requestMatchers(HttpMethod.PUT, "/projects/*/iterations/*").hasAnyAuthority(requester, operator)
+                // Releases: as requirements. Who may sign them off is up to the approver roles of the project.
+                .requestMatchers(HttpMethod.GET, "/projects/*/releases", "/projects/*/releases/*")
+                .hasAnyAuthority(requester, operator, auditor)
+                .requestMatchers(
+                        HttpMethod.POST,
+                        "/projects/*/releases",
+                        "/projects/*/releases/*/read",
+                        "/projects/*/releases/*/cancel")
+                .hasAnyAuthority(requester, operator)
+                .requestMatchers(HttpMethod.PATCH, "/projects/*/releases/*").hasAnyAuthority(requester, operator)
                 .requestMatchers(HttpMethod.GET, "/people").hasAuthority(operator)
                 .requestMatchers("/project-drafts/*").hasAuthority(operator)
                 // Drafts of workflows: operators edit them, and auditors read them and their checks.
