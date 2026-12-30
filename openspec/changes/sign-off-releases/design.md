@@ -185,7 +185,7 @@ An installation with `ASF_WORKFLOW=standard` gets 1.2.0 for new work of the defa
 - A tag that exists at the same commit counts as created, so a repeat is harmless.
 - A tag at another commit is never moved. The release shows it, and since a signed version cannot change, it is cancelled and prepared again under another. Submitting checks this beforehand.
 - A refusal by GitHub, such as a rule that protects tags, is shown with its reason, and an operator retries.
-- *Contents: write*, which the App has, covers tags. Unlike the token of a workflow, that of an App starts workflows that listen for tags. Both are to be seen on GitHub before the rest is built on it (task 5.1), also for a commit that changes files below `.github/workflows`.
+- *Contents: write*, which the App has, covers tags. Unlike the token of a workflow, that of an App starts workflows that listen for tags. Both were seen on GitHub (task 5.1, 2026-12-30): an installation token asked for with `contents: write` alone created an annotated tag (tag object, then reference) on the head of `main` and on an earlier commit of it that adds a file below `.github/workflows`, and a workflow with `on: push: tags` ran for both. The App has no `workflows` permission. Nothing differs from this decision. Not seen: a commit whose workflow files differ from those at the head of the default branch, and a rule that protects tags.
 
 *Alternative:* a GitHub Release with the notes. It publishes text that agents wrote, to everybody if the repository is public.
 

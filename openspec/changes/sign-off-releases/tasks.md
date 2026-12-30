@@ -36,7 +36,7 @@ Read the `java-ddd-toolkit` skill and the `AGENTS.md` of each module before chan
 
 ## 5. Tags
 
-- [ ] 5.1 **(owner)** On a test repository, create an annotated tag with the token of the App on a commit of the base branch, once also on one that changes a file below `.github/workflows`. Verify that a workflow that listens for tags starts, and write what differs from decision 10 into design.md before 5.2
+- [x] 5.1 **(owner)** On a test repository, create an annotated tag with the token of the App on a commit of the base branch, once also on one that changes a file below `.github/workflows`. Verify that a workflow that listens for tags starts, and write what differs from decision 10 into design.md before 5.2
 - [ ] 5.2 Read `releases.tag-prefix` and `releases.production` into `DeliveryTarget`, and create tags on `ReleaseSigned`. Verify in `DeliveryTargetsTest` unknown keys and invalid prefixes, in `GitHubSourceHostTest` a tag that exists at the same and at another commit and a refusal, and in handler tests each scenario of "Signed releases are tagged"
 - [ ] 5.3 Teach `FakeGitHub` comparisons, tags and deployments, and add `ReleaseIT` with a definition of the test: two merged work items and a pull request of a person become a release that waits for its statement, is approved by two people and tagged. Verify that work merged meanwhile is in the next release
 - [ ] 5.4 Add to `RecoveryIT` a kill of the control plane between two tags. Verify that each repository has one tag on the signed commit
