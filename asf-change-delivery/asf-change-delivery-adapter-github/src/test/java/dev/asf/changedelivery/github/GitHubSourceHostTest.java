@@ -18,6 +18,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.Optional;
 import java.util.function.Function;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -839,6 +840,56 @@ class GitHubSourceHostTest {
 
         assertThrows(
                 TransientDeliveryException.class, () -> host.compare(credential, "acme/demo", sha(0), sha(1)));
+    }
+
+    @Test
+    void createsAnAnnotatedTagAndReadsItsCommit() {
+        answers = call -> switch (call.method() + " " + call.path()) {
+            case "POST /repos/acme/demo/git/tags" -> new Answer(201, "{\"sha\":\"tagobject\"}");
+            case "POST /repos/acme/demo/git/refs" -> new Answer(201, "{}");
+            case "GET /repos/acme/demo/git/ref/tags/v1.0" ->
+                new Answer(200, "{\"object\":{\"type\":\"tag\",\"sha\":\"tagobject\"}}");
+            case "GET /repos/acme/demo/git/tags/tagobject" ->
+                new Answer(200, "{\"object\":{\"type\":\"commit\",\"sha\":\"" + sha(1) + "\"}}");
+            default -> app(call);
+        };
+        var credential = host.credential("acme/demo");
+
+        assertTrue(host.createTag(credential, "acme/demo", "v1.0", sha(1), "Release 1.0"));
+
+        assertEquals(Optional.of(sha(1)), host.taggedCommit(credential, "acme/demo", "v1.0"));
+        var reference = calls.stream()
+                .filter(call -> call.path().equals("/repos/acme/demo/git/refs"))
+                .findFirst()
+                .orElseThrow();
+        assertEquals(
+                JSON.readTree("{\"ref\":\"refs/tags/v1.0\",\"sha\":\"tagobject\"}"),
+                JSON.readTree(reference.body()));
+    }
+
+    @Test
+    void aTagThatExistsIsNotCreatedAndARefusalIsPermanent() {
+        var exists = new boolean[] {true};
+        answers = call -> switch (call.method() + " " + call.path()) {
+            case "POST /repos/acme/demo/git/tags" -> new Answer(201, "{\"sha\":\"tagobject\"}");
+            case "POST /repos/acme/demo/git/refs" ->
+                new Answer(422, "{\"message\":\"Repository rule violations found\"}");
+            case "GET /repos/acme/demo/git/ref/tags/v1.0" -> exists[0]
+                    ? new Answer(200, "{\"object\":{\"type\":\"commit\",\"sha\":\"" + sha(2) + "\"}}")
+                    : new Answer(404, "{}");
+            default -> app(call);
+        };
+        var credential = host.credential("acme/demo");
+
+        assertFalse(host.createTag(credential, "acme/demo", "v1.0", sha(1), "Release 1.0"));
+        assertEquals(Optional.of(sha(2)), host.taggedCommit(credential, "acme/demo", "v1.0"));
+
+        exists[0] = false;
+        assertEquals(Optional.empty(), host.taggedCommit(credential, "acme/demo", "v1.0"));
+        var refused = assertThrows(
+                DeliveryRefused.class,
+                () -> host.createTag(credential, "acme/demo", "v1.0", sha(1), "Release 1.0"));
+        assertTrue(refused.getMessage().contains("Repository rule violations"), refused.getMessage());
     }
 
     @Test

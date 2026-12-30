@@ -24,6 +24,7 @@ import dev.asf.changedelivery.core.application.statestatement.StateStatementComm
 import dev.asf.changedelivery.core.application.takereleasedraft.TakeReleaseDraftCommand;
 import dev.asf.changedelivery.core.application.submitrelease.SubmitReleaseCommand;
 import dev.asf.changedelivery.core.application.takebackrelease.TakeBackReleaseCommand;
+import dev.asf.changedelivery.core.application.tagrelease.TagReleaseCommand;
 import dev.asf.changedelivery.core.application.withdrawstatement.WithdrawStatementCommand;
 import dev.asf.changedelivery.core.domain.model.OpenPoint;
 import dev.asf.changedelivery.core.domain.model.ReleaseBuild;
@@ -187,6 +188,13 @@ public class ReleaseController {
             @RequestBody RevisionRequest request,
             Principal user) {
         commands.push(new TakeBackReleaseCommand(key, number, read(request.revision()), user.getName()));
+        return read(key, number);
+    }
+
+    /** Tries the tags that are missing once more, such as after a rule of the repository was changed. */
+    @PostMapping("/projects/{key}/releases/{number}/tags")
+    public ReleaseResponse tag(@PathVariable String key, @PathVariable int number) {
+        commands.push(new TagReleaseCommand(key, number));
         return read(key, number);
     }
 
@@ -431,7 +439,9 @@ public class ReleaseController {
             List<WorkResponse> work,
             List<OutsideResponse> outside,
             List<UUID> unrecorded,
-            ReleaseBuild build) {
+            ReleaseBuild build,
+            String tag,
+            String tagProblem) {
 
         static RangeResponse of(ReleaseRange range) {
             var contents = range.contents() == null
@@ -448,7 +458,8 @@ public class ReleaseController {
                                     other.pullRequest(), other.url(), other.title(), other.commit(), other.author(),
                                     other.commits()))
                             .toList(),
-                    contents.unrecorded().stream().map(WorkItemId::value).toList(), range.build());
+                    contents.unrecorded().stream().map(WorkItemId::value).toList(), range.build(), range.tag(),
+                    range.tagProblem());
         }
     }
 

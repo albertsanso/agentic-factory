@@ -77,6 +77,10 @@ import dev.asf.changedelivery.core.domain.port.ReleaseRepository;
 import dev.asf.changedelivery.core.domain.port.SourceHost.ComparedCommit;
 import dev.asf.changedelivery.core.domain.port.SourceHost.Comparison;
 import dev.asf.changedelivery.core.domain.port.SourceHost.LinkedPullRequest;
+import dev.asf.changedelivery.core.ReleaseTags;
+import dev.asf.changedelivery.core.application.tagrelease.TagReleaseCommand;
+import dev.asf.changedelivery.core.application.tagrelease.TagReleaseCommandHandler;
+import dev.asf.changedelivery.core.domain.model.ReleaseRange;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.platform.kernel.WorkflowRef;
@@ -412,12 +416,12 @@ class ReleaseHandlersTest {
     @Test
     void aCancelledReleaseFreesItsVersion() {
         var one = prepare("1.0", Map.of("api", "v0"), Map.of());
-        new CancelReleaseCommandHandler(releases, packs, CLOCK)
+        new CancelReleaseCommandHandler(releases, packs, new ReleaseTags(targets, host), CLOCK)
                 .handle(new CancelReleaseCommand("shop", one, 1, "ann"));
 
         assertEquals(ReleaseState.CANCELLED, releases.find("shop", one).orElseThrow().state());
         assertEquals(2, prepare("1.0", Map.of("api", "v0"), Map.of()));
-        assertTrue(refused(() -> new CancelReleaseCommandHandler(releases, packs, CLOCK)
+        assertTrue(refused(() -> new CancelReleaseCommandHandler(releases, packs, new ReleaseTags(targets, host), CLOCK)
                         .handle(new CancelReleaseCommand("shop", 2, 7, "ann")))
                 .contains("changed after you had read it"));
     }
@@ -562,6 +566,138 @@ class ReleaseHandlersTest {
 
     private void approve(int number, String person, String role) {
         decide(number, person, role, true, digest(number), false);
+    }
+
+    private void tag(int number) {
+        new TagReleaseCommandHandler(releases, new ReleaseTags(targets, host))
+                .handle(new TagReleaseCommand("shop", number));
+    }
+
+    private void cancel(int number) {
+        new CancelReleaseCommandHandler(releases, packs, new ReleaseTags(targets, host), CLOCK)
+                .handle(new CancelReleaseCommand("shop", number, revision(number), "ann"));
+    }
+
+    /** A signed release 1.0 of the repositories {@code api} and {@code web}, each at the commit c1. */
+    private int signedOfTwo() {
+        repositories = Set.of("api", "web");
+        merged("v0", "c1");
+        var number = prepare("1.0", Map.of("api", "v0", "web", "v0"), Map.of());
+        read(number);
+        sign(number);
+        return number;
+    }
+
+    private ReleaseRange range(int number, String repository) {
+        return releases.find("shop", number).orElseThrow().ranges().stream()
+                .filter(range -> range.repository().equals(repository))
+                .findFirst()
+                .orElseThrow();
+    }
+
+    @Test
+    void theLastSignatureTagsExactlyTheSignedCommitOfEachRepository() {
+        var number = signedOfTwo();
+        assertEquals(Map.of(), host.tags);
+
+        tag(number);
+        tag(number);
+
+        assertEquals(Map.of("acme/api v1.0", "c1", "acme/web v1.0", "c1"), host.tags);
+        assertEquals(ReleaseState.RELEASED, state(number));
+        var message = host.tagMessages.get("acme/api v1.0");
+        assertTrue(message.startsWith("Release 1.0 of project shop\n\nDigest digest"), message);
+    }
+
+    @Test
+    void nothingIsTaggedBeforeTheLastSignature() {
+        merged("v0", "c1");
+        var number = prepare("1.0", Map.of("api", "v0"), Map.of());
+        read(number);
+
+        tag(number);
+
+        assertEquals(Map.of(), host.tags);
+        assertEquals(ReleaseState.DRAFT, state(number));
+    }
+
+    @Test
+    void aTagOnAnotherCommitStaysAndTheReleaseCanStillBeCancelled() {
+        merged("v0", "c1");
+        var number = prepare("1.0", Map.of("api", "v0"), Map.of());
+        read(number);
+        sign(number);
+        host.tags.put("acme/api v1.0", "elsewhere");
+
+        tag(number);
+
+        assertEquals("elsewhere", host.tags.get("acme/api v1.0"));
+        assertEquals(ReleaseState.SIGNED, state(number));
+        var problem = range(number, "api").tagProblem();
+        assertTrue(problem.contains("elsewhere"), problem);
+        cancel(number);
+        assertEquals(ReleaseState.CANCELLED, state(number));
+    }
+
+    @Test
+    void theSignOffDoesNotOpenWhereTheTagExistsOnAnotherCommit() {
+        delivered("c1", 1, ChangeSetStatus.MERGED);
+        merged("v0", "c1");
+        var number = prepare("1.0", Map.of("api", "v0"), Map.of());
+        read(number);
+        host.tags.put("acme/api v1.0", "elsewhere");
+
+        var message = refused(() -> submit(number));
+
+        assertTrue(message.contains("The tag v1.0 exists on commit elsewhere"), message);
+        assertEquals(ReleaseState.DRAFT, state(number));
+    }
+
+    @Test
+    void aRefusalIsShownAndTheTagIsMadeWhenItIsTriedAgain() {
+        var number = signedOfTwo();
+        host.tagsRefused.put("acme/api", "A rule of the repository forbids it");
+
+        tag(number);
+
+        assertEquals(ReleaseState.SIGNED, state(number));
+        assertEquals("A rule of the repository forbids it", range(number, "api").tagProblem());
+        assertEquals("v1.0", range(number, "web").tag());
+        // One tag exists, so the release stays.
+        assertTrue(refused(() -> cancel(number)).contains("no longer be cancelled"));
+
+        host.tagsRefused.clear();
+        tag(number);
+
+        assertEquals(ReleaseState.RELEASED, state(number));
+        assertNull(range(number, "api").tagProblem());
+    }
+
+    @Test
+    void afterAStopTheOtherRepositoryIsTaggedAndNothingTwice() {
+        var number = signedOfTwo();
+        host.stopsAt = "acme/web";
+        assertThrows(IllegalStateException.class, () -> tag(number));
+        assertEquals("v1.0", range(number, "api").tag());
+
+        tag(number);
+
+        assertEquals(Map.of("acme/api v1.0", "c1", "acme/web v1.0", "c1"), host.tags);
+        assertEquals(ReleaseState.RELEASED, state(number));
+    }
+
+    @Test
+    void aTagThatWasMadeAndNotRecordedCountsAndKeepsTheRelease() {
+        merged("v0", "c1");
+        var number = prepare("1.0", Map.of("api", "v0"), Map.of());
+        read(number);
+        sign(number);
+        host.tags.put("acme/api v1.0", "c1");
+
+        assertTrue(refused(() -> cancel(number)).contains("no longer be cancelled"));
+        tag(number);
+
+        assertEquals(ReleaseState.RELEASED, state(number));
     }
 
     private void takeBack(int number) {

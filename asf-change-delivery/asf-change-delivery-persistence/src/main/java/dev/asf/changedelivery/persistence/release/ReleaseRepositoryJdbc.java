@@ -9,6 +9,7 @@ import dev.asf.changedelivery.api.ReleaseSigned;
 import dev.asf.changedelivery.api.ReleaseStatementMade;
 import dev.asf.changedelivery.api.ReleaseStatementWithdrawn;
 import dev.asf.changedelivery.api.ReleaseSubmitted;
+import dev.asf.changedelivery.api.ReleaseTagged;
 import dev.asf.changedelivery.api.ReleaseTakenBack;
 import dev.asf.changedelivery.core.domain.event.ReleaseActionEvent;
 import dev.asf.changedelivery.core.domain.event.ReleaseRequestedEvent;
@@ -169,6 +170,8 @@ public class ReleaseRepositoryJdbc implements ReleaseRepository {
             case DECIDED -> new ReleaseDecided(
                     e.project(), e.number(), e.version(), e.digest(), e.actor(), e.role(), e.approved(), e.signed());
             case SIGNED -> new ReleaseSigned(e.project(), e.number(), e.version(), e.digest());
+            case TAGGED -> new ReleaseTagged(
+                    e.project(), e.number(), e.version(), e.digest(), e.covers().getFirst());
             case CANCELLED -> new ReleaseCancelled(e.project(), e.number(), e.version(), e.actor());
         };
     }

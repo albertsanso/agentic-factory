@@ -7,6 +7,7 @@ import dev.asf.changedelivery.core.ReleaseDigest;
 import dev.asf.changedelivery.core.ReleaseEvidence;
 import dev.asf.changedelivery.core.ReleaseReadiness;
 import dev.asf.changedelivery.core.ReleaseRefusedException;
+import dev.asf.changedelivery.core.ReleaseTags;
 import dev.asf.changedelivery.core.Releases;
 import dev.asf.changedelivery.core.domain.model.OpenPoint;
 import dev.asf.changedelivery.core.domain.model.ReleaseRange;
@@ -91,6 +92,7 @@ public class SubmitReleaseCommandHandler extends DomainCommandHandler<SubmitRele
             throw ReleaseRefusedException.conflict("The sign-off cannot open: "
                     + open.stream().map(OpenPoint::description).collect(Collectors.joining("; ")));
         }
+        release.ranges().forEach(range -> tagIsFree(release.version(), range));
         var pack = rules.auditPack() ? composer.compose(release, items, workflow.ref()) : null;
         var manifest = pack == null ? null : pack.manifestSha256();
         release.submit(new ReleaseSubmission(
@@ -110,6 +112,23 @@ public class SubmitReleaseCommandHandler extends DomainCommandHandler<SubmitRele
             }
         });
         return DomainCommandResponse.successResponse(release.number());
+    }
+
+    /** A signed version cannot change, so a tag of another commit has to be seen before people sign. */
+    private void tagIsFree(String version, ReleaseRange range) {
+        if (range.head() == null || range.nothingNew()) {
+            return;
+        }
+        var tags = new ReleaseTags(targets, host);
+        try {
+            var tagged = tags.taggedCommit(range, version).filter(commit -> !commit.equals(range.head()));
+            if (tagged.isPresent()) {
+                throw ReleaseRefusedException.conflict("The sign-off cannot open: "
+                        + ReleaseTags.exists(tags.name(range.repository(), version), tagged.get()));
+            }
+        } catch (DeliveryRefused e) {
+            throw ReleaseRefusedException.conflict(e.getMessage());
+        }
     }
 
     private ReleaseRange built(ReleaseRange range) {

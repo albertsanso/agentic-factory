@@ -59,7 +59,7 @@ class ReleaseTest {
         }
         release.decide(approval("bea"));
         if (state == ReleaseState.RELEASED) {
-            release.released();
+            release.tagged("api", "v1.0.0");
         }
         if (state == ReleaseState.CANCELLED) {
             release.cancel(false, "ann");
@@ -101,7 +101,7 @@ class ReleaseTest {
         for (var state : ReleaseState.values()) {
             assertEquals(state == ReleaseState.DRAFT, in(state).submit(submission()), "submit " + state);
             assertEquals(state == ReleaseState.IN_SIGN_OFF, in(state).takeBack("ann"), "back " + state);
-            assertEquals(state == ReleaseState.SIGNED, in(state).released(), "release " + state);
+            assertEquals(state == ReleaseState.SIGNED, in(state).tagged("api", "v1.0.0"), "tag " + state);
             var cancels = state.open() || state == ReleaseState.SIGNED;
             assertEquals(cancels, in(state).cancel(false, "ann"), "cancel " + state);
             assertEquals(state == ReleaseState.DRAFT, in(state).readAgain(Map.of(), "ann"), "read " + state);

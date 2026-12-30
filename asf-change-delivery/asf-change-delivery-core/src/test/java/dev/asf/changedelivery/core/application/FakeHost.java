@@ -232,6 +232,36 @@ final class FakeHost implements SourceHost {
         return pullRequestsOfCommits.getOrDefault(commit, List.of());
     }
 
+    /** By {@code owner/name} and tag, the commit that it names. */
+    public final java.util.Map<String, String> tags = new java.util.TreeMap<>();
+    public final java.util.Map<String, String> tagMessages = new java.util.TreeMap<>();
+    /** Why the platform refuses to tag a repository. */
+    public final java.util.Map<String, String> tagsRefused = new java.util.HashMap<>();
+    /** A repository whose tagging fails this once, as when the process stops. */
+    public String stopsAt;
+
+    @Override
+    public java.util.Optional<String> taggedCommit(Credential credential, String repository, String tag) {
+        return java.util.Optional.ofNullable(tags.get(repository + " " + tag));
+    }
+
+    @Override
+    public boolean createTag(
+            Credential credential, String repository, String tag, String commit, String message) {
+        if (repository.equals(stopsAt)) {
+            stopsAt = null;
+            throw new IllegalStateException("stopped");
+        }
+        if (tagsRefused.containsKey(repository)) {
+            throw new dev.asf.changedelivery.core.DeliveryRefused(tagsRefused.get(repository));
+        }
+        if (tags.putIfAbsent(repository + " " + tag, commit) != null) {
+            return false;
+        }
+        tagMessages.put(repository + " " + tag, message);
+        return true;
+    }
+
     @Override
     public String commit(Credential credential, String repository, String ref) {
         return refs.getOrDefault(ref, ref);

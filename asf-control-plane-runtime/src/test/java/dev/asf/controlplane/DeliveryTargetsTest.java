@@ -131,6 +131,45 @@ class DeliveryTargetsTest {
     }
 
     @Test
+    void readsTheTagPrefixAndTheProductionEnvironment() {
+        var plain = target(Map.of("asf.sandbox.repositories.api.github", "acme/api"));
+        assertThat(plain.tagPrefix()).isEqualTo("v");
+        assertThat(plain.production()).isNull();
+
+        var set = target(Map.of(
+                "asf.sandbox.repositories.api.github", "acme/api",
+                "asf.sandbox.repositories.api.releases.tag-prefix", "api/",
+                "asf.sandbox.repositories.api.releases.production", "production"));
+        assertThat(set.tagPrefix()).isEqualTo("api/");
+        assertThat(set.production()).isEqualTo("production");
+
+        assertThat(target(Map.of(
+                                "asf.sandbox.repositories.api.github", "acme/api",
+                                "asf.sandbox.repositories.api.releases.tag-prefix", ""))
+                        .tagPrefix())
+                .isEmpty();
+    }
+
+    @Test
+    void refusesWhatReleasesDoesNotHaveAndPrefixesThatNoTagCanHave() {
+        for (var setting : List.of(
+                Map.of("releases.tags", "v"),
+                Map.of("releases", "v"),
+                Map.of("releases.tag-prefix", "-v"),
+                Map.of("releases.tag-prefix", "v.."),
+                Map.of("releases.tag-prefix", "my tag"),
+                Map.of("releases.production", " "))) {
+            var properties = new LinkedHashMap<String, Object>();
+            properties.put("asf.sandbox.repositories.api.github", "acme/api");
+            setting.forEach((key, value) -> properties.put("asf.sandbox.repositories.api." + key, value));
+
+            assertThatThrownBy(() -> target(properties)).as(setting.toString()).hasMessageContaining("Repository 'api'");
+        }
+        assertThatThrownBy(() -> target(Map.of("asf.sandbox.repositories.api.releases.tag-prefix", "v")))
+                .hasMessageContaining("needs github");
+    }
+
+    @Test
     void refusesWhatBuildsDoesNotHaveAndNamesTheRepository() {
         for (var setting : List.of(
                 Map.of("builds.retry", "true"), Map.of("builds.rerun", "yes"), Map.of("builds", "true"))) {

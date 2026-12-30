@@ -7,7 +7,8 @@ import org.albertsanso.commons.event.DomainEvent;
 /**
  * What a person did to a release, or that its last signature was given. It holds no text of notes, statements or
  * comments. {@code digest} is null for a release that was not submitted; {@code role}, {@code approved} and
- * {@code signed} are those of a decision, and {@code covers} the open points of a statement.
+ * {@code signed} are those of a decision, and {@code covers} the open points of a statement, or the repository that was
+ * tagged.
  */
 public class ReleaseActionEvent extends DomainEvent {
 
@@ -20,6 +21,7 @@ public class ReleaseActionEvent extends DomainEvent {
         TAKEN_BACK,
         DECIDED,
         SIGNED,
+        TAGGED,
         CANCELLED
     }
 

@@ -1,6 +1,7 @@
 package dev.asf.changedelivery.core.domain.port;
 
 import java.util.List;
+import java.util.Optional;
 
 /**
  * The platform that holds the repository and its pull requests. {@code repository} is {@code owner/name}. A
@@ -139,6 +140,15 @@ public interface SourceHost {
 
     /** The pull requests that hold {@code commit}, merged or not; none for a commit that was pushed directly. */
     List<LinkedPullRequest> pullRequestsOf(Credential credential, String repository, String commit);
+
+    /** The commit that the tag names, through its tag object if it is annotated; empty if there is no such tag. */
+    Optional<String> taggedCommit(Credential credential, String repository, String tag);
+
+    /**
+     * Creates an annotated tag of {@code commit}. False, and nothing changes, if a tag of that name exists. A tag is
+     * never moved or removed.
+     */
+    boolean createTag(Credential credential, String repository, String tag, String commit, String message);
 
     record Comparison(Relation relation, List<ComparedCommit> commits) {
 

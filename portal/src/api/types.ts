@@ -1462,6 +1462,9 @@ export interface ReleaseRepository {
   }[];
   unrecorded: string[];
   build: { state: string; failed: string[] } | null;
+  /** The tag on the signed commit, once there is one. */
+  tag: string | null;
+  tagProblem: string | null;
 }
 
 export interface Statement {

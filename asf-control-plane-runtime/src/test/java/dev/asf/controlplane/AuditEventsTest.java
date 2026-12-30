@@ -112,6 +112,9 @@ class AuditEventsTest {
         // Which change, and no word of the explanation: the event has none to give.
         assertThat(stated.detail()).containsEntry("covers", "outside:api:#7");
         assertThat(stated.detail().keySet()).containsOnly("project", "release", "version", "covers");
+        var tagged = AuditEvents.of(new dev.asf.changedelivery.api.ReleaseTagged("shop", 1, "1.0", "digest", "api"))
+                .orElseThrow();
+        assertThat(tagged.detail().keySet()).containsOnly("project", "release", "version", "digest", "repository");
     }
 
     @Test
