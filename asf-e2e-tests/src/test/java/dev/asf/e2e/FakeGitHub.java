@@ -483,8 +483,29 @@ final class FakeGitHub implements AutoCloseable {
                 message(exchange, 404, "Not Found");
             }
         } else if (rest.matches("/commits/[0-9a-f]+/pulls") && method.equals("GET")) {
-            // Only commits that were pushed directly are asked for so far.
-            send(exchange, 200, List.of());
+            pullsOfCommit(exchange, repository, rest.split("/")[2]);
+        } else if (rest.startsWith("/git/ref/tags/") && method.equals("GET")) {
+            tagReference(exchange, repository, rest.substring("/git/ref/tags/".length()));
+        } else if (rest.matches("/git/tags/[0-9a-f]+") && method.equals("GET")) {
+            tagObject(exchange, repository, rest.substring("/git/tags/".length()));
+        } else if (rest.equals("/git/tags") && method.equals("POST")) {
+            createTagObject(exchange, repository, json.readTree(body));
+        } else if (rest.equals("/git/refs") && method.equals("POST")) {
+            createReference(exchange, repository, json.readTree(body));
+        } else if (rest.equals("/deployments") && method.equals("GET")) {
+            send(exchange, 200, deployments.getOrDefault(repository, List.of()).reversed().stream()
+                    .map(one -> Map.of(
+                            "id", one.id(), "sha", one.commit(), "environment", one.environment(),
+                            "created_at", one.at().toString()))
+                    .toList());
+        } else if (rest.matches("/deployments/\\d+/statuses") && method.equals("GET")) {
+            var id = Long.parseLong(rest.split("/")[2]);
+            send(exchange, 200, deployments.getOrDefault(repository, List.of()).stream()
+                    .filter(one -> one.id() == id)
+                    .map(one -> Map.of(
+                            "state", one.state(), "created_at", one.at().toString(),
+                            "environment_url", url() + "/" + repository + "/environments/" + one.environment()))
+                    .toList());
         } else if (rest.matches("/commits/[0-9a-f]+/comments") && method.equals("GET")) {
             var sha = rest.split("/")[2];
             send(exchange, 200, commitComments.stream()
@@ -588,7 +609,7 @@ final class FakeGitHub implements AutoCloseable {
         message(exchange, 404, "Not Found");
     }
 
-    private static Map<String, Object> view(PullRequest pr) {
+    private static HashMap<String, Object> view(PullRequest pr) {
         var view = new HashMap<String, Object>();
         view.put("number", pr.number());
         view.put("html_url", pr.url());
@@ -784,6 +805,101 @@ final class FakeGitHub implements AutoCloseable {
             view.put("author", Map.of("login", fields[2].substring(0, fields[2].length() - suffix.length())));
         }
         return view;
+    }
+
+    /** The merged pull request that {@code commit} merged, if it is one; none for a commit that was pushed directly. */
+    private void pullsOfCommit(HttpExchange exchange, String repository, String commit) throws IOException {
+        var found = pullRequests.getOrDefault(repository, List.of()).stream()
+                .filter(pr -> commit.equals(merges.get(repository + "#" + pr.number())))
+                .map(pr -> {
+                    var view = view(pr);
+                    view.put("merged_at", Instant.now().toString());
+                    view.put("merge_commit_sha", commit);
+                    view.put("base", Map.of("ref", pr.base()));
+                    return view;
+                })
+                .toList();
+        send(exchange, 200, found);
+    }
+
+    private void tagReference(HttpExchange exchange, String repository, String tag) throws IOException {
+        try {
+            var bare = repository(repository);
+            var sha = run(bare, "git", "rev-parse", "--verify", "refs/tags/" + tag).strip();
+            var type = run(bare, "git", "cat-file", "-t", sha).strip();
+            send(exchange, 200, Map.of("ref", "refs/tags/" + tag, "object", Map.of("sha", sha, "type", type)));
+        } catch (Exception e) {
+            message(exchange, 404, "Not Found");
+        }
+    }
+
+    private void tagObject(HttpExchange exchange, String repository, String sha) throws IOException {
+        try {
+            var lines = run(repository(repository), "git", "cat-file", "tag", sha).lines().toList();
+            send(exchange, 200, Map.of("sha", sha, "object", Map.of(
+                    "sha", lines.get(0).substring("object ".length()), "type", "commit")));
+        } catch (Exception e) {
+            message(exchange, 404, "Not Found");
+        }
+    }
+
+    /** An annotated tag as Git stores it, which is no tag until a reference names it. */
+    private void createTagObject(HttpExchange exchange, String repository, JsonNode request) throws IOException {
+        try {
+            var file = Files.createTempFile("asf-tag-", ".txt");
+            try {
+                Files.writeString(file, "object %s\ntype commit\ntag %s\ntagger asf[bot] <asf@users.noreply.github.com> %d +0000\n\n%s\n"
+                        .formatted(
+                                request.path("object").asString(), request.path("tag").asString(),
+                                Instant.now().getEpochSecond(), request.path("message").asString().strip()));
+                var sha = run(repository(repository), "git", "hash-object", "-t", "tag", "-w", file.toString()).strip();
+                send(exchange, 201, Map.of("sha", sha));
+            } finally {
+                Files.delete(file);
+            }
+        } catch (Exception e) {
+            message(exchange, 422, "Validation Failed");
+        }
+    }
+
+    private void createReference(HttpExchange exchange, String repository, JsonNode request) throws IOException {
+        try {
+            // The empty old value makes Git refuse a reference that exists.
+            run(repository(repository), "git", "update-ref", request.path("ref").asString(),
+                    request.path("sha").asString(), "");
+            send(exchange, 201, Map.of("ref", request.path("ref").asString()));
+        } catch (Exception e) {
+            message(exchange, 422, "Reference already exists");
+        }
+    }
+
+    private record Deployment(long id, String commit, String environment, String state, Instant at) {}
+
+    private final Map<String, List<Deployment>> deployments = new ConcurrentHashMap<>();
+
+    /** A deployment of a commit that ended in {@code state}, as a pipeline records it on the platform. */
+    void deployment(String repository, String commit, String environment, String state) {
+        deployments.computeIfAbsent(repository, _ -> new CopyOnWriteArrayList<>())
+                .add(new Deployment(ids.incrementAndGet(), commit, environment, state, Instant.now()));
+    }
+
+    /** The names of the tags of a repository. */
+    List<String> tags(String repository) throws Exception {
+        return run(repository(repository), "git", "tag", "--list").lines().toList();
+    }
+
+    /** The commit that a tag names, and the message of its tag object. */
+    String taggedCommit(String repository, String tag) throws Exception {
+        return run(repository(repository), "git", "rev-list", "-n", "1", tag).strip();
+    }
+
+    String tagMessage(String repository, String tag) throws Exception {
+        return run(repository(repository), "git", "tag", "--list", "--format=%(contents)", tag);
+    }
+
+    /** A new branch at the head of {@code from}, as a person starts their work. */
+    void createBranch(String repository, String branch, String from) throws Exception {
+        run(repository(repository), "git", "branch", branch, from);
     }
 
     private void builds(HttpExchange exchange, String repository, String commit, String bearer) throws IOException {

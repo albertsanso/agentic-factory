@@ -31,11 +31,14 @@ public class FindIterationQueryHandler extends DomainQueryHandler<FindIterationQ
     public DomainQueryResponse<Object> handle(FindIterationQuery query) {
         try {
             var project = projects.find(query.project());
+            // Before the iteration, see IterationReader.read.
+            var proposals = reader.proposals(project.key(), query.number());
             return DomainQueryResponse.sucessResponse(reader.read(
                     project,
                     plans.required(project.key(), query.number()),
                     backlogs.of(project.key()),
-                    query.user()));
+                    query.user(),
+                    proposals));
         } catch (PlanningRefusedException e) {
             return DomainQueryResponse.failResponse(e.refusal());
         }

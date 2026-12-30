@@ -85,9 +85,18 @@ public class IterationReader {
         return known.isEmpty() ? null : known.get(known.size() / 2);
     }
 
-    public IterationDetails read(ProjectView project, Iteration iteration, Backlog backlog, String user) {
+    /** The proposals of an iteration, newest first: what {@link #read} is given. */
+    public List<Proposal> proposals(String project, int iteration) {
+        return iterations.proposals(project, iteration);
+    }
+
+    /**
+     * {@code proposals} must have been read before {@code iteration}: a proposal is applied together with the scope
+     * that it changes, so one that is read as applied is then also in the iteration.
+     */
+    public IterationDetails read(
+            ProjectView project, Iteration iteration, Backlog backlog, String user, List<Proposal> proposals) {
         var scope = Scope.of(iteration, backlog);
-        var proposals = iterations.proposals(project.key(), iteration.number());
         // What has started follows its own version, whatever the project follows by now.
         var workflow = iteration.workflow() == null ? project.workflow() : iteration.workflow();
         var approval = approval(project, iteration, scope, workflow, user);
