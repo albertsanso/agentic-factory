@@ -38,7 +38,7 @@ Read the `java-ddd-toolkit` skill and the `AGENTS.md` of each module before chan
 
 - [x] 5.1 **(owner)** On a test repository, create an annotated tag with the token of the App on a commit of the base branch, once also on one that changes a file below `.github/workflows`. Verify that a workflow that listens for tags starts, and write what differs from decision 10 into design.md before 5.2
 - [x] 5.2 Read `releases.tag-prefix` and `releases.production` into `DeliveryTarget`, and create tags on `ReleaseSigned`. Verify in `DeliveryTargetsTest` unknown keys and invalid prefixes, in `GitHubSourceHostTest` a tag that exists at the same and at another commit and a refusal, and in handler tests each scenario of "Signed releases are tagged"
-- [ ] 5.3 Teach `FakeGitHub` comparisons, tags and deployments, and add `ReleaseIT` with a definition of the test: two merged work items and a pull request of a person become a release that waits for its statement, is approved by two people and tagged. Verify that work merged meanwhile is in the next release
+- [x] 5.3 Teach `FakeGitHub` comparisons, tags and deployments, and add `ReleaseIT` with a definition of the test: two merged work items and a pull request of a person become a release that waits for its statement, is approved by two people and tagged. Verify that work merged meanwhile is in the next release
 - [ ] 5.4 Add to `RecoveryIT` a kill of the control plane between two tags. Verify that each repository has one tag on the signed commit
 
 ## 6. Deployments
@@ -60,7 +60,7 @@ Read the `java-ddd-toolkit` skill and the `AGENTS.md` of each module before chan
 
 - [x] 8.1 Add `ProvenanceRecords` to `asf-governance-api`. Verify in `FirstSliceTest` that it gives what `GET /work-items/{id}/provenance` gives
 - [x] 8.2 Write `AuditPackComposer` and store its files in a table that refuses changes, with the hash of the manifest in the digest and the sign-off added by the last signature. Verify with unit tests the files of decision 14 and that no conversation, argument or prompt is in them, and in a persistence test that `UPDATE`, `DELETE` and `TRUNCATE` fail
-- [ ] 8.3 Serve the pack as a ZIP. Verify in `FirstSliceTest` that two downloads are the same bytes, that each hash of the manifest is right, and each role; and in `ReleaseIT` that an untraced change holds the sign-off
+- [x] 8.3 Serve the pack as a ZIP. Verify in `FirstSliceTest` that two downloads are the same bytes, that each hash of the manifest is right, and each role; and in `ReleaseIT` that an untraced change holds the sign-off
 - [x] 8.4 Measure a pack of 100 work items with 10 runs each. Verify that submitting it takes less than a minute and downloading it does not load it into memory as a whole, and note its size in the README
 - [x] 8.5 Describe the pack in the README: files, how to check the hashes with standard tools, backups. Verify that `ReadmeChecksTest` passes
 
