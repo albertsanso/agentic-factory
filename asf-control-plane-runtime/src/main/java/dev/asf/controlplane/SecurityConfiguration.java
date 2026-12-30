@@ -188,15 +188,23 @@ class SecurityConfiguration {
                 .hasAnyAuthority(requester, operator)
                 .requestMatchers(HttpMethod.PUT, "/projects/*/iterations/*").hasAnyAuthority(requester, operator)
                 // Releases: as requirements. Who may sign them off is up to the approver roles of the project.
-                .requestMatchers(HttpMethod.GET, "/projects/*/releases", "/projects/*/releases/*")
+                .requestMatchers(
+                        HttpMethod.GET, "/projects/*/releases", "/projects/*/releases/*", "/release-approvals")
                 .hasAnyAuthority(requester, operator, auditor)
                 .requestMatchers(
                         HttpMethod.POST,
                         "/projects/*/releases",
                         "/projects/*/releases/*/read",
-                        "/projects/*/releases/*/cancel")
+                        "/projects/*/releases/*/cancel",
+                        "/projects/*/releases/*/statements",
+                        "/projects/*/releases/*/submit",
+                        "/projects/*/releases/*/take-back",
+                        "/projects/*/releases/*/approve",
+                        "/projects/*/releases/*/refuse")
                 .hasAnyAuthority(requester, operator)
                 .requestMatchers(HttpMethod.PATCH, "/projects/*/releases/*").hasAnyAuthority(requester, operator)
+                .requestMatchers(HttpMethod.DELETE, "/projects/*/releases/*/statements/*")
+                .hasAnyAuthority(requester, operator)
                 .requestMatchers(HttpMethod.GET, "/people").hasAuthority(operator)
                 .requestMatchers("/project-drafts/*").hasAuthority(operator)
                 // Drafts of workflows: operators edit them, and auditors read them and their checks.

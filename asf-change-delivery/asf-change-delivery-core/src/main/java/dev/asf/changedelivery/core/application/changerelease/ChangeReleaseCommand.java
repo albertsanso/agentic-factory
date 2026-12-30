@@ -14,8 +14,9 @@ public class ChangeReleaseCommand extends DomainCommand {
     private final Map<String, String> commits;
     private final String notes;
     private final boolean read;
+    private final String person;
 
-    public ChangeReleaseCommand(String project, int number, int revision, Map<String, String> commits, String notes, boolean read) {
+    public ChangeReleaseCommand(String project, int number, int revision, Map<String, String> commits, String notes, boolean read, String person) {
         super(ZonedDateTime.now(), UUID.randomUUID().toString());
         this.project = project;
         this.number = number;
@@ -23,6 +24,7 @@ public class ChangeReleaseCommand extends DomainCommand {
         this.commits = commits;
         this.notes = notes;
         this.read = read;
+        this.person = person;
     }
 
     public String project() {
@@ -47,5 +49,9 @@ public class ChangeReleaseCommand extends DomainCommand {
 
     public boolean read() {
         return read;
+    }
+
+    public String person() {
+        return person;
     }
 }

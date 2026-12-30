@@ -38,6 +38,15 @@ import dev.asf.changedelivery.api.PullRequestFeedback;
 import dev.asf.changedelivery.api.PullRequestMerged;
 import dev.asf.changedelivery.api.PullRequestImported;
 import dev.asf.changedelivery.api.ReleaseRequested;
+import dev.asf.changedelivery.api.ReleaseCancelled;
+import dev.asf.changedelivery.api.ReleaseChanged;
+import dev.asf.changedelivery.api.ReleaseDecided;
+import dev.asf.changedelivery.api.ReleasePrepared;
+import dev.asf.changedelivery.api.ReleaseSigned;
+import dev.asf.changedelivery.api.ReleaseStatementMade;
+import dev.asf.changedelivery.api.ReleaseStatementWithdrawn;
+import dev.asf.changedelivery.api.ReleaseSubmitted;
+import dev.asf.changedelivery.api.ReleaseTakenBack;
 import dev.asf.changedelivery.api.PullRequestOpened;
 import dev.asf.changedelivery.api.ReviewPosted;
 import dev.asf.governance.api.BudgetChanged;
@@ -149,6 +158,22 @@ final class AuditEvents {
                 "repository", e.repository(), "commit", e.commit(), "url", e.url(), "flaky", e.flaky()));
         map(PullRequestImported.class, e -> entry(e, e.workItemId(), null, null, null));
         map(ReleaseRequested.class, e -> entry(e, null, null, null, null, "project", e.project(), "release", e.number()));
+        // Releases: the version, the digest and which open points, and nothing of notes, statements or comments.
+        map(ReleasePrepared.class, e -> release(e, e.actor(), e.project(), e.number(), e.version()));
+        map(ReleaseChanged.class, e -> release(e, e.actor(), e.project(), e.number(), e.version()));
+        map(ReleaseStatementMade.class, e -> release(
+                e, e.actor(), e.project(), e.number(), e.version(), "covers", String.join(", ", e.covers())));
+        map(ReleaseStatementWithdrawn.class, e -> release(
+                e, e.actor(), e.project(), e.number(), e.version(), "covers", String.join(", ", e.covers())));
+        map(ReleaseSubmitted.class, e -> release(
+                e, e.actor(), e.project(), e.number(), e.version(), "digest", e.digest()));
+        map(ReleaseTakenBack.class, e -> release(e, e.actor(), e.project(), e.number(), e.version()));
+        map(ReleaseDecided.class, e -> release(
+                e, e.actor(), e.project(), e.number(), e.version(),
+                "approved", e.approved(), "role", e.role(), "signed", e.signed(), "digest", e.digest()));
+        map(ReleaseSigned.class, e -> release(
+                e, null, e.project(), e.number(), e.version(), "digest", e.digest()));
+        map(ReleaseCancelled.class, e -> release(e, e.actor(), e.project(), e.number(), e.version()));
         map(ReviewPosted.class, e -> entry(
                 e, e.workItemId(), e.runId(), null, null,
                 "number", e.number(), "url", e.url(), "commit", e.commit()));
@@ -346,6 +371,13 @@ final class AuditEvents {
     }
 
     private AuditEvents() {}
+
+    private static Mapped release(
+            DomainEvent event, String actor, String project, int number, String version, Object... more) {
+        var fields = new ArrayList<>(List.<Object>of("project", project, "release", number, "version", version));
+        fields.addAll(List.of(more));
+        return entry(event, null, null, actor, actor == null ? null : ActorSource.API, fields.toArray());
+    }
 
     /** Each changed setting with its old and new value, such as {@code riskClass.from} and {@code riskClass.to}. */
     private static Object[] published(WorkflowVersionPublished event) {

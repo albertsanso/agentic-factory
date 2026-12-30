@@ -1,5 +1,6 @@
 package dev.asf.changedelivery.rest;
 
+import dev.asf.changedelivery.core.ReleaseApproval;
 import dev.asf.changedelivery.core.ReleaseDetails;
 import dev.asf.changedelivery.core.ReleaseRefusedException;
 import dev.asf.changedelivery.core.application.cancelrelease.CancelReleaseCommand;
@@ -8,8 +9,20 @@ import dev.asf.changedelivery.core.application.findrelease.FindReleaseQuery;
 import dev.asf.changedelivery.core.application.findreleases.FindReleasesQuery;
 import dev.asf.changedelivery.core.application.findworkitemrelease.FindWorkItemReleaseQuery;
 import dev.asf.changedelivery.core.application.preparerelease.PrepareReleaseCommand;
+import dev.asf.changedelivery.core.application.deciderelease.DecideReleaseCommand;
+import dev.asf.changedelivery.core.application.findreleaseapprovals.FindReleaseApprovalsQuery;
+import dev.asf.changedelivery.core.application.statestatement.StateStatementCommand;
+import dev.asf.changedelivery.core.application.submitrelease.SubmitReleaseCommand;
+import dev.asf.changedelivery.core.application.takebackrelease.TakeBackReleaseCommand;
+import dev.asf.changedelivery.core.application.withdrawstatement.WithdrawStatementCommand;
+import dev.asf.changedelivery.core.domain.model.OpenPoint;
+import dev.asf.changedelivery.core.domain.model.ReleaseBuild;
 import dev.asf.changedelivery.core.domain.model.ReleaseContents;
+import dev.asf.changedelivery.core.domain.model.ReleaseItem;
+import dev.asf.changedelivery.core.domain.model.ReleaseSubmission;
+import dev.asf.changedelivery.core.domain.model.Statement;
 import dev.asf.changedelivery.core.domain.model.ReleaseRange;
+import dev.asf.platform.kernel.Signatures;
 import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.workmanagement.api.WorkItemApi;
 import java.security.Principal;
@@ -23,6 +36,8 @@ import org.albertsanso.commons.query.DomainQueryResponse;
 import org.albertsanso.commons.query.QueryBus;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -42,8 +57,10 @@ public class ReleaseController {
     private final CommandBus commands;
     private final QueryBus queries;
     private final WorkItemApi workItems;
+    private final Signatures signatures;
 
-    public ReleaseController(CommandBus commands, QueryBus queries, WorkItemApi workItems) {
+    public ReleaseController(CommandBus commands, QueryBus queries, WorkItemApi workItems, Signatures signatures) {
+        this.signatures = signatures;
         this.commands = commands;
         this.queries = queries;
         this.workItems = workItems;
@@ -78,27 +95,122 @@ public class ReleaseController {
 
     @PatchMapping("/projects/{key}/releases/{number}")
     public ReleaseResponse change(
-            @PathVariable String key, @PathVariable int number, @RequestBody ChangeRequest request) {
+            @PathVariable String key,
+            @PathVariable int number,
+            @RequestBody ChangeRequest request,
+            Principal user) {
         commands.push(new ChangeReleaseCommand(
                 key, number, read(request.revision()), request.commits() == null ? Map.of() : request.commits(),
-                request.notes(), false));
+                request.notes(), false, user.getName()));
         return read(key, number);
     }
 
     @PostMapping("/projects/{key}/releases/{number}/read")
     public ReleaseResponse readAgain(
-            @PathVariable String key, @PathVariable int number, @RequestBody ChangeRequest request) {
+            @PathVariable String key,
+            @PathVariable int number,
+            @RequestBody ChangeRequest request,
+            Principal user) {
         commands.push(new ChangeReleaseCommand(
                 key, number, read(request.revision()), request.commits() == null ? Map.of() : request.commits(), null,
-                true));
+                true, user.getName()));
         return read(key, number);
     }
 
     @PostMapping("/projects/{key}/releases/{number}/cancel")
     public ReleaseResponse cancel(
-            @PathVariable String key, @PathVariable int number, @RequestBody RevisionRequest request) {
-        commands.push(new CancelReleaseCommand(key, number, read(request.revision())));
+            @PathVariable String key,
+            @PathVariable int number,
+            @RequestBody RevisionRequest request,
+            Principal user) {
+        commands.push(new CancelReleaseCommand(key, number, read(request.revision()), user.getName()));
         return read(key, number);
+    }
+
+    @PostMapping("/projects/{key}/releases/{number}/statements")
+    public ReleaseResponse state(
+            @PathVariable String key,
+            @PathVariable int number,
+            @RequestBody StatementRequest request,
+            Principal user) {
+        commands.push(new StateStatementCommand(
+                key, number, read(request.revision()), request.text(), request.covers(), user.getName()));
+        return read(key, number);
+    }
+
+    @DeleteMapping("/projects/{key}/releases/{number}/statements/{id}")
+    public ReleaseResponse withdraw(
+            @PathVariable String key,
+            @PathVariable int number,
+            @PathVariable String id,
+            @RequestParam(required = false) Integer revision,
+            Principal user) {
+        commands.push(new WithdrawStatementCommand(key, number, read(revision), statementId(id), user.getName()));
+        return read(key, number);
+    }
+
+    @PostMapping("/projects/{key}/releases/{number}/submit")
+    public ReleaseResponse submit(
+            @PathVariable String key,
+            @PathVariable int number,
+            @RequestBody RevisionRequest request,
+            Principal user) {
+        commands.push(new SubmitReleaseCommand(key, number, read(request.revision()), user.getName()));
+        return read(key, number);
+    }
+
+    @PostMapping("/projects/{key}/releases/{number}/take-back")
+    public ReleaseResponse takeBack(
+            @PathVariable String key,
+            @PathVariable int number,
+            @RequestBody RevisionRequest request,
+            Principal user) {
+        commands.push(new TakeBackReleaseCommand(key, number, read(request.revision()), user.getName()));
+        return read(key, number);
+    }
+
+    @PostMapping("/projects/{key}/releases/{number}/approve")
+    public ReleaseResponse approve(
+            @PathVariable String key,
+            @PathVariable int number,
+            @RequestBody DecisionRequest request,
+            Principal user) {
+        return decide(key, number, request, true, user);
+    }
+
+    @PostMapping("/projects/{key}/releases/{number}/refuse")
+    public ReleaseResponse refuse(
+            @PathVariable String key,
+            @PathVariable int number,
+            @RequestBody DecisionRequest request,
+            Principal user) {
+        return decide(key, number, request, false, user);
+    }
+
+    private ReleaseResponse decide(
+            String key, int number, DecisionRequest request, boolean approved, Principal user) {
+        if (request.role() == null || request.digest() == null) {
+            throw ReleaseRefusedException.invalid("A decision names the role and the digest of what was read");
+        }
+        var signed = false;
+        if (request.signature() != null) {
+            signed = signatures.redeem(
+                    request.signature(), user.getName(), Signatures.release(key, number), request.digest());
+            if (!signed) {
+                throw ReleaseRefusedException.forbidden(
+                        "The signature does not count: it was used, is too old or was made for another decision");
+            }
+        }
+        commands.push(new DecideReleaseCommand(
+                key, number, request.digest(), request.role(), approved, request.comment(), user.getName(), signed));
+        return read(key, number);
+    }
+
+    @GetMapping("/release-approvals")
+    public ReleaseApprovalsResponse approvals(Principal user) {
+        DomainQueryResponse<List<ReleaseApproval>> response =
+                queries.push(new FindReleaseApprovalsQuery(user.getName()));
+        return new ReleaseApprovalsResponse(response.getResponse());
     }
 
     @GetMapping("/work-items/{id}/release")
@@ -122,6 +234,15 @@ public class ReleaseController {
         return ReleaseResponse.of(response.getResponse());
     }
 
+    /** Answered here, as everything about a release is, so that a hidden project answers as an unknown one. */
+    private static UUID statementId(String id) {
+        try {
+            return UUID.fromString(id);
+        } catch (IllegalArgumentException e) {
+            throw notFound("There is no such statement");
+        }
+    }
+
     /** A change that names no revision names none that there is. */
     private static int read(Integer revision) {
         return revision == null ? 0 : revision;
@@ -137,6 +258,7 @@ public class ReleaseController {
             case NOT_FOUND -> HttpStatus.NOT_FOUND;
             case INVALID -> HttpStatus.BAD_REQUEST;
             case CONFLICT -> HttpStatus.CONFLICT;
+            case FORBIDDEN -> HttpStatus.FORBIDDEN;
         };
         return ProblemDetail.forStatusAndDetail(status, refused.getMessage());
     }
@@ -148,6 +270,13 @@ public class ReleaseController {
     public record ChangeRequest(Integer revision, Map<String, String> commits, String notes) {}
 
     public record RevisionRequest(Integer revision) {}
+
+    public record StatementRequest(Integer revision, String text, List<String> covers) {}
+
+    /** {@code signature} is the confirmation of a signed approval, and null without one. */
+    public record DecisionRequest(String digest, String role, String comment, String signature) {}
+
+    public record ReleaseApprovalsResponse(List<ReleaseApproval> approvals) {}
 
     public record ReleasesResponse(List<ReleaseResponse> releases) {}
 
@@ -161,13 +290,22 @@ public class ReleaseController {
             boolean reading,
             String notes,
             List<RangeResponse> repositories,
-            List<String> leftOut) {
+            List<String> leftOut,
+            List<Statement> statements,
+            List<ReleaseItem> workItems,
+            List<OpenPoint> openPoints,
+            ReleaseSubmission signOff,
+            List<String> missingRoles,
+            List<ReleaseSubmission> submissions) {
 
         static ReleaseResponse of(ReleaseDetails release) {
             return new ReleaseResponse(
                     release.number(), release.version(), release.state().name(), release.revision(),
                     release.createdBy(), release.createdAt(), release.reading(), release.notes(),
-                    release.ranges().stream().map(RangeResponse::of).toList(), release.leftOut());
+                    release.ranges().stream().map(RangeResponse::of).toList(), release.leftOut(), release.statements(),
+                    release.items(), release.openPoints(), release.signOff(),
+                    release.signOff() == null ? List.of() : release.signOff().missingRoles(),
+                    release.submissions());
         }
     }
 
@@ -180,7 +318,8 @@ public class ReleaseController {
             String problem,
             List<WorkResponse> work,
             List<OutsideResponse> outside,
-            List<UUID> unrecorded) {
+            List<UUID> unrecorded,
+            ReleaseBuild build) {
 
         static RangeResponse of(ReleaseRange range) {
             var contents = range.contents() == null
@@ -197,7 +336,7 @@ public class ReleaseController {
                                     other.pullRequest(), other.url(), other.title(), other.commit(), other.author(),
                                     other.commits()))
                             .toList(),
-                    contents.unrecorded().stream().map(WorkItemId::value).toList());
+                    contents.unrecorded().stream().map(WorkItemId::value).toList(), range.build());
         }
     }
 

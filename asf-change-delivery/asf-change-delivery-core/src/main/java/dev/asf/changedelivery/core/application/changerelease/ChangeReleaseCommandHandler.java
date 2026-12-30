@@ -26,7 +26,7 @@ public class ChangeReleaseCommandHandler extends DomainCommandHandler<ChangeRele
         var changed = false;
         if (command.notes() != null) {
             try {
-                changed = release.note(command.notes());
+                changed = release.note(command.notes(), command.person());
             } catch (IllegalArgumentException e) {
                 throw ReleaseRefusedException.invalid(e.getMessage());
             }
@@ -41,7 +41,7 @@ public class ChangeReleaseCommandHandler extends DomainCommandHandler<ChangeRele
                 }
                 commits.put(repository, commit == null || commit.isBlank() ? null : ReleaseRefs.check(commit));
             });
-            changed |= release.readAgain(commits);
+            changed |= release.readAgain(commits, command.person());
         }
         if (changed) {
             Releases.store(releases, release);

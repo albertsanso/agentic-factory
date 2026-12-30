@@ -10,12 +10,14 @@ public class CancelReleaseCommand extends DomainCommand {
     private final String project;
     private final int number;
     private final int revision;
+    private final String person;
 
-    public CancelReleaseCommand(String project, int number, int revision) {
+    public CancelReleaseCommand(String project, int number, int revision, String person) {
         super(ZonedDateTime.now(), UUID.randomUUID().toString());
         this.project = project;
         this.number = number;
         this.revision = revision;
+        this.person = person;
     }
 
     public String project() {
@@ -28,5 +30,9 @@ public class CancelReleaseCommand extends DomainCommand {
 
     public int revision() {
         return revision;
+    }
+
+    public String person() {
+        return person;
     }
 }

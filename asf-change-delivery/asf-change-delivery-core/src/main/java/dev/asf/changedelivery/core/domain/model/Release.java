@@ -1,5 +1,8 @@
 package dev.asf.changedelivery.core.domain.model;
 
+import dev.asf.changedelivery.core.ReleaseRefusedException;
+import dev.asf.changedelivery.core.domain.event.ReleaseActionEvent;
+import dev.asf.changedelivery.core.domain.event.ReleaseActionEvent.Action;
 import dev.asf.changedelivery.core.domain.event.ReleaseRequestedEvent;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -32,6 +35,7 @@ public class Release extends Entity {
     private final List<Statement> statements;
     private boolean reading;
     private String notes;
+    private final List<ReleaseSubmission> submissions;
 
     /** The most characters that notes have. */
     public static final int MAX_NOTES = 100_000;
@@ -47,8 +51,10 @@ public class Release extends Entity {
             List<ReleaseRange> ranges,
             List<Statement> statements,
             boolean reading,
-            String notes) {
+            String notes,
+            List<ReleaseSubmission> submissions) {
         this.notes = notes;
+        this.submissions = new ArrayList<>(submissions);
         this.project = Objects.requireNonNull(project, "project must not be null");
         this.number = number;
         this.version = Objects.requireNonNull(version, "version must not be null");
@@ -72,7 +78,8 @@ public class Release extends Entity {
             throw new IllegalArgumentException("A release needs a repository");
         }
         var release = new Release(
-                project, number, version, ReleaseState.DRAFT, 1, person, at, ranges, List.of(), true, null);
+                project, number, version, ReleaseState.DRAFT, 1, person, at, ranges, List.of(), true, null, List.of());
+        release.record(Action.PREPARED, person);
         release.publishEvent(ReleaseRequestedEvent.of(project, number));
         return release;
     }
@@ -89,16 +96,17 @@ public class Release extends Entity {
             List<ReleaseRange> ranges,
             List<Statement> statements,
             boolean reading,
-            String notes) {
-        return new Release(
-                project, number, version, state, revision, createdBy, createdAt, ranges, statements, reading, notes);
+            String notes,
+            List<ReleaseSubmission> submissions) {
+        return new Release(project, number, version, state, revision, createdBy, createdAt, ranges, statements,
+                reading, notes, submissions);
     }
 
     /**
      * Reads the draft again, each repository up to the commit that {@code commits} names for it, or the latest one.
      * False for a release that is no draft, or that waits to be read at these commits already.
      */
-    public boolean readAgain(java.util.Map<String, String> commits) {
+    public boolean readAgain(java.util.Map<String, String> commits, String person) {
         if (state != ReleaseState.DRAFT) {
             return false;
         }
@@ -110,6 +118,7 @@ public class Release extends Entity {
         }
         ranges = next;
         reading = true;
+        record(Action.CHANGED, person);
         publishEvent(ReleaseRequestedEvent.of(project, number));
         return true;
     }
@@ -126,6 +135,15 @@ public class Release extends Entity {
         return true;
     }
 
+    /** The same ranges with their builds as they are now. False for a release that is no draft, or for no change. */
+    public boolean built(List<ReleaseRange> judged) {
+        if (state != ReleaseState.DRAFT || reading || judged.equals(ranges)) {
+            return false;
+        }
+        ranges = List.copyOf(judged);
+        return true;
+    }
+
     private static List<String> requests(List<ReleaseRange> ranges) {
         return ranges.stream()
                 .map(range -> range.repository() + " " + range.requested())
@@ -133,7 +151,7 @@ public class Release extends Entity {
     }
 
     /** What people wrote about the release; blank is none. False for a release that is no draft, or for no change. */
-    public boolean note(String text) {
+    public boolean note(String text, String person) {
         var next = text == null || text.isBlank() ? null : text;
         if (next != null && next.length() > MAX_NOTES) {
             throw new IllegalArgumentException("Notes have at most %d characters".formatted(MAX_NOTES));
@@ -142,6 +160,7 @@ public class Release extends Entity {
             return false;
         }
         notes = next;
+        record(Action.CHANGED, person);
         return true;
     }
 
@@ -151,24 +170,77 @@ public class Release extends Entity {
             return false;
         }
         statements.add(statement);
+        record(Action.STATEMENT_MADE, statement.author(), null, false, false, statement.covers());
         return true;
     }
 
-    public boolean withdrawStatement(UUID id) {
-        return state == ReleaseState.DRAFT && statements.removeIf(statement -> statement.id().equals(id));
+    public boolean withdrawStatement(UUID id, String person) {
+        var found = statements.stream().filter(statement -> statement.id().equals(id)).findFirst();
+        if (state != ReleaseState.DRAFT || found.isEmpty()) {
+            return false;
+        }
+        statements.remove(found.get());
+        record(Action.STATEMENT_WITHDRAWN, person, null, false, false, found.get().covers());
+        return true;
     }
 
-    public boolean submit() {
-        return move(state == ReleaseState.DRAFT && !reading, ReleaseState.IN_SIGN_OFF);
+    public boolean submit(ReleaseSubmission submission) {
+        if (!move(state == ReleaseState.DRAFT && !reading, ReleaseState.IN_SIGN_OFF)) {
+            return false;
+        }
+        submissions.add(submission);
+        record(Action.SUBMITTED, submission.submittedBy());
+        return true;
     }
 
-    /** Refused by an approver, or taken back by those who prepare it. */
-    public boolean backToDraft() {
-        return move(state == ReleaseState.IN_SIGN_OFF, ReleaseState.DRAFT);
+    /**
+     * One decision about what was submitted. A refusal returns the release to a draft, and the last missing approval
+     * signs it. Whether the person has the role is for the caller to ask.
+     */
+    public void decide(SignOff decision) {
+        if (state != ReleaseState.IN_SIGN_OFF) {
+            throw ReleaseRefusedException.conflict("This release does not wait for its sign-off");
+        }
+        var submission = submission().orElseThrow();
+        if (!submission.missingRoles().contains(decision.role())) {
+            throw ReleaseRefusedException.conflict(
+                    "Nobody has to decide as '%s' any more".formatted(decision.role()));
+        }
+        if (submission.decidedBy(decision.person())) {
+            throw ReleaseRefusedException.conflict("You have decided already: each role needs another person");
+        }
+        if (statements.stream().anyMatch(statement -> statement.author().equals(decision.person()))) {
+            throw ReleaseRefusedException.forbidden(
+                    "You made a statement for this release, so somebody else has to decide about it");
+        }
+        if (decision.approved() && submission.needsSignature() && !decision.signed()) {
+            throw ReleaseRefusedException.forbidden(
+                    "This needs a signed approval: approve it in the portal, with your password");
+        }
+        // Nothing was asked to be signed, so nothing says that it was.
+        var recorded = submission.needsSignature() && decision.approved()
+                ? decision
+                : new SignOff(decision.role(), decision.person(), decision.approved(), decision.comment(),
+                        decision.decidedAt(), null);
+        var next = submission.with(recorded);
+        submissions.set(submissions.size() - 1, next);
+        record(Action.DECIDED, recorded.person(), recorded.role(), recorded.approved(), recorded.signed(), List.of());
+        if (!recorded.approved()) {
+            state = ReleaseState.DRAFT;
+        } else if (next.missingRoles().isEmpty()) {
+            state = ReleaseState.SIGNED;
+            record(Action.SIGNED, null);
+        }
     }
 
-    public boolean signed() {
-        return move(state == ReleaseState.IN_SIGN_OFF, ReleaseState.SIGNED);
+    /** By those who prepare it, to change it. Earlier decisions no longer count. */
+    public boolean takeBack(String person) {
+        if (state != ReleaseState.IN_SIGN_OFF) {
+            return false;
+        }
+        record(Action.TAKEN_BACK, person);
+        state = ReleaseState.DRAFT;
+        return true;
     }
 
     /** All tags exist. */
@@ -177,8 +249,13 @@ public class Release extends Entity {
     }
 
     /** {@code tagged} says whether a tag of it exists already: then it cannot be cancelled. */
-    public boolean cancel(boolean tagged) {
-        return move(state.open() || state == ReleaseState.SIGNED && !tagged, ReleaseState.CANCELLED);
+    public boolean cancel(boolean tagged, String person) {
+        if (!(state.open() || state == ReleaseState.SIGNED && !tagged)) {
+            return false;
+        }
+        record(Action.CANCELLED, person);
+        state = ReleaseState.CANCELLED;
+        return true;
     }
 
     private boolean move(boolean applies, ReleaseState next) {
@@ -186,6 +263,27 @@ public class Release extends Entity {
             state = next;
         }
         return applies;
+    }
+
+    private void record(Action action, String person) {
+        record(action, person, null, false, false, List.of());
+    }
+
+    private void record(
+            Action action, String person, String role, boolean approved, boolean signed, List<String> covers) {
+        var digest = state == ReleaseState.DRAFT ? null : submission().map(ReleaseSubmission::digest).orElse(null);
+        publishEvent(new ReleaseActionEvent(
+                action, project, number, version, digest, person, role, approved, signed, covers));
+    }
+
+    /** What was submitted last, if anything was. It decides about the release only while that waits or is signed. */
+    public java.util.Optional<ReleaseSubmission> submission() {
+        return submissions.isEmpty() ? java.util.Optional.empty() : java.util.Optional.of(submissions.getLast());
+    }
+
+    /** Every submission, the oldest first, with its decisions. */
+    public List<ReleaseSubmission> submissions() {
+        return List.copyOf(submissions);
     }
 
     public String project() {

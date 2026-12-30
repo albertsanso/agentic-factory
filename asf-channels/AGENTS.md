@@ -27,4 +27,4 @@ There is no `-api` module: no other context uses channels.
 
 ## Builds
 
-`BROKEN_BRANCH` tells the author of a broken commit of a watched branch, or the operators; `BLOCKED` work of the requester `factory` goes to the operators.
+`BROKEN_BRANCH` tells the author of a broken commit of a watched branch, or the operators; `BLOCKED` work of the requester `factory` goes to the operators. A `RELEASE` notice has no work item: it asks those who can sign a submitted release (`ReleaseSignOffs`), with a link and no decision, and is reminded and escalated as a gate is.

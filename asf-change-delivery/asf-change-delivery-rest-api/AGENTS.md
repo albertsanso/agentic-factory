@@ -1,5 +1,7 @@
 # asf-change-delivery-rest-api
 
+`ReleaseController` also takes statements, submits, takes back, approves and refuses releases, and answers `GET /release-approvals`. It redeems the signature of an approval; a core never sees a password.
+
 HTTP side of pull requests and releases.
 
 ## Contents

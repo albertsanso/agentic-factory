@@ -15,6 +15,8 @@ The domain of delivery. Plain Java, no framework.
 - `FeedbackText`: the text of the feedback, with its fences and limits; `Withdrawal`: closes the pull request and keeps a branch that holds commits of people; `PullRequestDescription`: title, commit message and body; `ConflictResolution`: whether a merge commit of a person keeps the change; `DeliveryRefused`: a failure that repeating cannot fix
 - `PullRequestReview` (states `REQUESTED`, `IMPORTED`, `POSTED`, `FAILED`, `WITHDRAWN`) with `ReviewFinding`, and the port `ReviewRepository`
 - `Release` (states `DRAFT`, `IN_SIGN_OFF`, `SIGNED`, `RELEASED`, `CANCELLED`) with `ReleaseRange` per repository and `Statement`, and the port `ReleaseRepository`; `ReleaseContents` tells, from the first parents of a comparison, which commits are work of the factory and which are not
+- Sign-off: `ReleaseSubmission` with its `SignOff`s, `ReleaseBuild`, `ReleaseItem`, `OpenPoint`; the services `ReleaseReadiness` (pure), `ReleaseEvidence`, `ReleaseBuilds`, `ReleaseDigest`, `ReleaseDeciders`
+- `application.statestatement`, `withdrawstatement`, `submitrelease`, `takebackrelease`, `deciderelease`, `findreleaseapprovals`, `findreleasesignoff` (for channels), `findreleaserecord` (for provenance)
 - `application.preparerelease`, `readrelease`, `changerelease`, `cancelrelease`, `findreleases`, `findrelease`, `findworkitemrelease`; `ReleaseReader`, and `ReleaseRefusedException` with its reasons
 - `application.findreviewability`, `openreview`, `importpullrequest`, `findreview`; the services `ReviewPosting` and `ReviewText`, and `DiffLines` (the lines that accept a comment)
 
@@ -39,6 +41,8 @@ The domain of delivery. Plain Java, no framework.
 - Text of agents in a review goes through `ReviewText.safe`: no mentions, references, closing keywords or HTML comments.
 
 - A release is prepared without asking the platform; `ReadReleaseCommand` reads its commits outside any workflow, as `ReleaseRequested` is delivered. What repeating cannot fix is the problem of its repository; anything else throws, so that the event is retried.
+- The sign-off opens only without open points. A statement closes an untested criterion, a change from outside or missing reason, and its author does not sign the release. Builds are judged when the release is read and again when it is submitted.
+- A decision names the digest (`ReleaseDigest`), not a revision; a second decision at the same moment reads the release again. The roles are those of the submission.
 - A change names the revision of the release that the person read. An unknown project is answered without its key, as hidden projects are answered through the same way.
 
 ## Dependencies

@@ -12,6 +12,9 @@ public interface ReleaseRepository {
     /** The releases of the project, the newest first. */
     List<Release> all(String project);
 
+    /** The releases of every project that wait for their sign-off, the oldest first. */
+    List<Release> inSignOff();
+
     /**
      * Stores a new release. False if the project has an open one, one that was not cancelled with its version, or one
      * with its number.

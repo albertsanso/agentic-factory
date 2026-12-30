@@ -114,7 +114,7 @@ class ReleasePersistenceTest {
     void keepsAVersionForOneReleaseThatWasNotCancelled() {
         assertThat(releases.insert(release("versions", 1, "1.0.0"))).isTrue();
         var first = releases.find("versions", 1).orElseThrow();
-        first.cancel(false);
+        first.cancel(false, "ann");
         assertThat(releases.update(first)).isTrue();
 
         assertThat(releases.insert(release("versions", 2, "1.0.0"))).isTrue();
@@ -133,7 +133,7 @@ class ReleasePersistenceTest {
                 .isTrue();
         assertThat(one.state(statement)).isTrue();
         assertThat(releases.update(one)).isTrue();
-        assertThat(other.readAgain(Map.of("api", "ddd"))).isTrue();
+        assertThat(other.readAgain(Map.of("api", "ddd"), "ann")).isTrue();
 
         assertThat(releases.update(other)).isFalse();
         var stored = releases.find("revisions", 1).orElseThrow();

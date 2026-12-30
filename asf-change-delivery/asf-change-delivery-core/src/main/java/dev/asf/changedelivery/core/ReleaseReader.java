@@ -1,8 +1,12 @@
 package dev.asf.changedelivery.core;
 
+import dev.asf.changedelivery.core.domain.model.OpenPoint;
 import dev.asf.changedelivery.core.domain.model.Release;
+import dev.asf.changedelivery.core.domain.model.ReleaseItem;
 import dev.asf.changedelivery.core.domain.model.ReleaseRange;
+import dev.asf.changedelivery.core.domain.model.ReleaseState;
 import dev.asf.projectworkflow.api.Projects;
+import dev.asf.projectworkflow.api.Workflows;
 import java.util.List;
 import java.util.TreeSet;
 
@@ -10,18 +14,48 @@ import java.util.TreeSet;
 public class ReleaseReader {
 
     private final Projects projects;
+    private final Workflows workflows;
+    private final ReleaseEvidence evidence;
 
-    public ReleaseReader(Projects projects) {
+    public ReleaseReader(Projects projects, Workflows workflows, ReleaseEvidence evidence) {
         this.projects = projects;
+        this.workflows = workflows;
+        this.evidence = evidence;
     }
 
+    /** With what is known of its work items and what holds its sign-off. */
     public ReleaseDetails of(Release release) {
+        var items = evidence.of(release);
+        var open = release.state() == ReleaseState.DRAFT
+                ? ReleaseReadiness.open(
+                        release.reading(), release.ranges(), items, release.statements(), auditPack(release))
+                : List.<OpenPoint>of();
+        return details(release, items, open);
+    }
+
+    /** For a list: without what has to be asked of other contexts. */
+    public ReleaseDetails summary(Release release) {
+        return details(release, List.of(), List.of());
+    }
+
+    /** By the rules that the project has now: submitting asks the same ones. */
+    private boolean auditPack(Release release) {
+        return projects.find(release.project())
+                .flatMap(project -> workflows.find(project.workflow()))
+                .map(workflow -> workflow.release() != null && workflow.release().auditPack())
+                .orElse(false);
+    }
+
+    private ReleaseDetails details(Release release, List<ReleaseItem> items, List<OpenPoint> open) {
         var leftOut = new TreeSet<>(projects.repositoriesOf(release.project()));
         var ranges = release.ranges().stream().filter(range -> !range.nothingNew()).toList();
         ranges.stream().map(ReleaseRange::repository).forEach(leftOut::remove);
+        var signOff = release.state() == ReleaseState.DRAFT || release.state() == ReleaseState.CANCELLED
+                ? null
+                : release.submission().orElse(null);
         return new ReleaseDetails(
                 release.project(), release.number(), release.version(), release.state(), release.revision(),
                 release.createdBy(), release.createdAt(), release.reading(), release.notes(), ranges,
-                List.copyOf(leftOut), release.statements());
+                List.copyOf(leftOut), release.statements(), items, open, signOff, release.submissions());
     }
 }

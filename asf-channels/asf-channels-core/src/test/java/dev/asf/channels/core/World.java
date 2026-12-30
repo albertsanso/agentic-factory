@@ -1,5 +1,6 @@
 package dev.asf.channels.core;
 
+import dev.asf.changedelivery.api.ReleaseSignOffs;
 import dev.asf.channels.core.domain.model.ChatRef;
 import dev.asf.channels.core.domain.model.Contact;
 import dev.asf.channels.core.domain.model.MessageContent;
@@ -147,6 +148,18 @@ class World {
         }
     };
 
+    // ------------------------------------------------------------------------------------------ the release
+
+    boolean releaseWaits = true;
+    boolean releaseNeedsSignature = true;
+    final Set<String> releaseDeciders = new LinkedHashSet<>(List.of("cora", "sam"));
+
+    final ReleaseSignOffs releases = (project, number, users) -> Optional.of(new ReleaseSignOffs.SignOff(
+            "1.2.0", releaseWaits, releaseNeedsSignature, releaseWaits ? openedAt : null,
+            users.stream()
+                    .filter(user -> releaseWaits && releaseDeciders.contains(user))
+                    .collect(Collectors.toSet())));
+
     // ------------------------------------------------------------------------------------------ the chat
 
     /** What each account got, and what its message says now: keyed by the ID of the message. */
@@ -265,7 +278,7 @@ class World {
     final NoticeText text = new NoticeText("https://factory.example/");
 
     final NoticeKeeper keeper = new NoticeKeeper(
-            repository, chat, meter, directory, gates, workItems, projects, text, REMINDER, clock);
+            repository, chat, meter, directory, gates, releases, workItems, projects, text, REMINDER, clock);
 
     /** One round of the sweep. */
     void sweep() {

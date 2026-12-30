@@ -29,10 +29,10 @@ Read the `java-ddd-toolkit` skill and the `AGENTS.md` of each module before chan
 
 ## 4. Holding and signing off
 
-- [ ] 4.1 Write `ReleaseReadiness` (pure) with the points of decision 4, and statements. Verify with unit tests each scenario of "Incomplete releases are held", a flaky build, and a statement that covers several changes
-- [ ] 4.2 Write submitting, approving, refusing and taking back, with the digest and with signatures where the definition asks for them, and `GET /release-approvals`. Verify in handler tests each scenario of "Releases need their sign-off", another person per role, an outdated digest, two last signatures at once, and that each part of decision 5 changes the digest
+- [x] 4.1 Write `ReleaseReadiness` (pure) with the points of decision 4, and statements. Verify with unit tests each scenario of "Incomplete releases are held", a flaky build, and a statement that covers several changes
+- [x] 4.2 Write submitting, approving, refusing and taking back, with the digest and with signatures where the definition asks for them, and `GET /release-approvals`. Verify in handler tests each scenario of "Releases need their sign-off", another person per role, an outdated digest, two last signatures at once, and that each part of decision 5 changes the digest
 - [ ] 4.3 Record the events in `AuditEvents`, and add release and deployment to provenance. Verify in `AuditEventsTest` and `AuditJournalTest` the scenarios of "Releases are recorded", and that no text of a person or agent is in the journal
-- [ ] 4.4 Add the notice for releases to channels, with reminders. Verify in `NoticeKeeperTest` and `NoticeTextTest` the scenarios of "Approvers are told about releases"
+- [x] 4.4 Add the notice for releases to channels, with reminders. Verify in `NoticeKeeperTest` and `NoticeTextTest` the scenarios of "Approvers are told about releases"
 
 ## 5. Tags
 

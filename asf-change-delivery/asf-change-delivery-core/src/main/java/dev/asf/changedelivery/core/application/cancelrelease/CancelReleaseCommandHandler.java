@@ -18,7 +18,7 @@ public class CancelReleaseCommandHandler extends DomainCommandHandler<CancelRele
     public DomainCommandResponse handle(CancelReleaseCommand command) {
         var release = Releases.read(releases, command.project(), command.number(), command.revision());
         // No tag is made yet, so none can stand in the way.
-        if (!release.cancel(false)) {
+        if (!release.cancel(false, command.person())) {
             throw ReleaseRefusedException.conflict("This release can no longer be cancelled");
         }
         Releases.store(releases, release);

@@ -427,4 +427,56 @@ class NoticeKeeperTest {
 
         assertEquals(Instant.parse("2026-03-02T10:00:00Z"), world.only().messages().getFirst().sentAt());
     }
+
+    private void submittedRelease() {
+        world.record(Notice.release("default", 3, world.now));
+        world.sweep();
+    }
+
+    @Test
+    void eachPersonWhoCanSignAReleaseGetsOneMessage() {
+        submittedRelease();
+        world.sweep();
+
+        assertEquals(List.of("A release waits for your approval"), world.headlines("cora"));
+        assertEquals(List.of("A release waits for your approval"), world.headlines("sam"));
+        // Somebody who made a statement is no decider.
+        assertTrue(world.to("ann").isEmpty());
+        assertTrue(world.to("olga").isEmpty());
+    }
+
+    @Test
+    void aReleaseThatWaitsNoLongerSaysSoInItsMessages() {
+        submittedRelease();
+
+        world.releaseWaits = false;
+        world.sweep();
+
+        assertEquals(List.of("This release no longer waits for approval"), world.headlines("cora"));
+        assertTrue(world.only().settled());
+    }
+
+    @Test
+    void aReleaseThatWaitsIsRemindedOfAndThenEscalated() {
+        submittedRelease();
+
+        world.later(World.REMINDER);
+        world.sweep();
+        assertEquals(2, world.to("cora").size());
+        assertEquals("Reminder: a release still waits for your approval", world.headlines("cora").getLast());
+        assertTrue(world.to("olga").isEmpty());
+
+        world.later(World.REMINDER);
+        world.sweep();
+        assertEquals(List.of("A release is waiting for somebody else to approve it"), world.headlines("olga"));
+    }
+
+    @Test
+    void operatorsHearOfAReleaseThatNobodyCanBeAskedAbout() {
+        world.releaseDeciders.clear();
+
+        submittedRelease();
+
+        assertEquals(List.of("A release is waiting for somebody else to approve it"), world.headlines("olga"));
+    }
 }

@@ -1,6 +1,7 @@
 package dev.asf.changedelivery.core.application.readrelease;
 
 import dev.asf.changedelivery.core.DeliveryRefused;
+import dev.asf.changedelivery.core.ReleaseBuilds;
 import dev.asf.changedelivery.core.domain.model.ChangeSet;
 import dev.asf.changedelivery.core.domain.model.ChangeSetStatus;
 import dev.asf.changedelivery.core.domain.model.Release;
@@ -32,8 +33,15 @@ public class ReadReleaseCommandHandler extends DomainCommandHandler<ReadReleaseC
     private final DeliveryTargets targets;
     private final SourceHost host;
 
+    private final ReleaseBuilds builds;
+
     public ReadReleaseCommandHandler(
-            ReleaseRepository releases, ChangeSetRepository changeSets, DeliveryTargets targets, SourceHost host) {
+            ReleaseRepository releases,
+            ChangeSetRepository changeSets,
+            DeliveryTargets targets,
+            SourceHost host,
+            ReleaseBuilds builds) {
+        this.builds = builds;
         this.releases = releases;
         this.changeSets = changeSets;
         this.targets = targets;
@@ -78,7 +86,8 @@ public class ReadReleaseCommandHandler extends DomainCommandHandler<ReadReleaseC
                 return range.failed(
                         "The commit %s does not descend from %s, where the release starts".formatted(head, from));
             }
-            return range.read(from, head, contents(range, target.github(), credential, base, head, comparison));
+            var read = range.read(from, head, contents(range, target.github(), credential, base, head, comparison));
+            return read.nothingNew() ? read : read.built(builds.of(credential, target, head));
         } catch (DeliveryRefused e) {
             return range.failed(e.getMessage());
         }

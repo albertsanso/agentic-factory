@@ -8,6 +8,7 @@ Contracts of the delivery of a change as a pull request.
 - `ChangeDeliveryApi.branchHead` (`BranchHead`) and `branchChange` (`BranchChange`): what the branch of an open pull request holds, commits of people included; the second reads from the platform
 - `PullRequestView`, `DeliveryStatus`: what the HTTP answer and the callers see (`REQUESTED`, `OPEN`, `REVISING`, `FAILED`, `WITHDRAWN`, `EMPTY`, `MERGED`, `CLOSED`), with the head, the merge commit, the time of the last check and the feedback returned
 - `PullRequestOpened`, `DeliveryFailed`, `PullRequestFeedback` (with `FeedbackKind`), `PullRequestMerged` (with `mergedBy`, the login of the account that merged it, null when the platform names none), `PullRequestClosed`: the events that the orchestrator subscribes to
+- `ReleaseSignOffs` (whether a release waits and who can sign it, for channels) and `ReleaseRecords` (the release of a work item, for provenance); the events of releases, which carry no text
 - `ChangeDeliveryApi.outcomes` (`PullRequestOutcome`): how the pull requests of many work items ended, for figures; `peopleCommitted` is null if it is not known
 - `ChangeDeliveryApi.reviewability` (`Reviewability`), `openReview` and `review` (`ReviewView`): for the reviews of pull requests of people
 - `PullRequestImported`, `ReviewPosted`: events of a review

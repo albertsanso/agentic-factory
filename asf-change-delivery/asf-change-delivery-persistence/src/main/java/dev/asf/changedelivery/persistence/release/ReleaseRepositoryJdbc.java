@@ -1,10 +1,21 @@
 package dev.asf.changedelivery.persistence.release;
 
 import dev.asf.changedelivery.api.ReleaseRequested;
+import dev.asf.changedelivery.api.ReleaseCancelled;
+import dev.asf.changedelivery.api.ReleaseChanged;
+import dev.asf.changedelivery.api.ReleaseDecided;
+import dev.asf.changedelivery.api.ReleasePrepared;
+import dev.asf.changedelivery.api.ReleaseSigned;
+import dev.asf.changedelivery.api.ReleaseStatementMade;
+import dev.asf.changedelivery.api.ReleaseStatementWithdrawn;
+import dev.asf.changedelivery.api.ReleaseSubmitted;
+import dev.asf.changedelivery.api.ReleaseTakenBack;
+import dev.asf.changedelivery.core.domain.event.ReleaseActionEvent;
 import dev.asf.changedelivery.core.domain.event.ReleaseRequestedEvent;
 import dev.asf.changedelivery.core.domain.model.Release;
 import dev.asf.changedelivery.core.domain.model.ReleaseRange;
 import dev.asf.changedelivery.core.domain.model.ReleaseState;
+import dev.asf.changedelivery.core.domain.model.ReleaseSubmission;
 import dev.asf.changedelivery.core.domain.model.Statement;
 import dev.asf.changedelivery.core.domain.port.ReleaseRepository;
 import dev.asf.platform.kernel.DomainEvent;
@@ -22,7 +33,7 @@ import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
-/** Plain JDBC: what a release holds is written and read as a whole, as JSON. */
+/** Plain JDBC: what a release holds and how it was signed is written and read as a whole, as JSON. */
 @Repository
 public class ReleaseRepositoryJdbc implements ReleaseRepository {
 
@@ -56,19 +67,28 @@ public class ReleaseRepositoryJdbc implements ReleaseRepository {
     }
 
     @Override
+    @Transactional(propagation = Propagation.REQUIRES_NEW, readOnly = true)
+    public List<Release> inSignOff() {
+        return jdbc.sql(SELECT + "where state = 'IN_SIGN_OFF' order by created_at, project, number")
+                .query((row, _) -> release(row))
+                .list();
+    }
+
+    @Override
     @Transactional
     public boolean insert(Release release) {
         var inserted = jdbc.sql("""
                         insert into change_delivery.release
                             (project, number, version, state, revision, created_by, created_at, reading, ranges,
-                             statements, notes)
-                        values (?, ?, ?, ?, ?, ?, ?, ?, cast(? as jsonb), cast(? as jsonb), ?)
+                             statements, notes, submissions)
+                        values (?, ?, ?, ?, ?, ?, ?, ?, cast(? as jsonb), cast(? as jsonb), ?, cast(? as jsonb))
                         on conflict do nothing""")
                 .params(
                         release.project(), release.number(), release.version(), release.state().name(),
                         release.revision(), release.createdBy(), Timestamp.from(release.createdAt()),
                         release.reading(), JSON.writeValueAsString(release.ranges()),
-                        JSON.writeValueAsString(release.statements()), release.notes())
+                        JSON.writeValueAsString(release.statements()), release.notes(),
+                        JSON.writeValueAsString(release.submissions()))
                 .update();
         if (inserted > 0) {
             publish(release);
@@ -82,12 +102,13 @@ public class ReleaseRepositoryJdbc implements ReleaseRepository {
         var updated = jdbc.sql("""
                         update change_delivery.release
                         set state = ?, revision = revision + 1, reading = ?, ranges = cast(? as jsonb),
-                            statements = cast(? as jsonb), notes = ?
+                            statements = cast(? as jsonb), notes = ?, submissions = cast(? as jsonb)
                         where project = ? and number = ? and revision = ?""")
                 .params(
                         release.state().name(), release.reading(), JSON.writeValueAsString(release.ranges()),
-                        JSON.writeValueAsString(release.statements()), release.notes(), release.project(),
-                        release.number(), release.revision())
+                        JSON.writeValueAsString(release.statements()), release.notes(),
+                        JSON.writeValueAsString(release.submissions()), release.project(), release.number(),
+                        release.revision())
                 .update();
         if (updated > 0) {
             publish(release);
@@ -111,14 +132,33 @@ public class ReleaseRepositoryJdbc implements ReleaseRepository {
                 JSON.readValue(row.getString("ranges"), new TypeReference<List<ReleaseRange>>() {}),
                 JSON.readValue(row.getString("statements"), new TypeReference<List<Statement>>() {}),
                 row.getBoolean("reading"),
-                row.getString("notes"));
+                row.getString("notes"),
+                JSON.readValue(row.getString("submissions"), new TypeReference<List<ReleaseSubmission>>() {}));
     }
 
     /** What other contexts see. The outbox stores these records, so their shape and name must stay stable. */
     private static DomainEvent published(Event event) {
         return switch (event) {
             case ReleaseRequestedEvent e -> new ReleaseRequested(e.project(), e.number());
+            case ReleaseActionEvent e -> action(e);
             default -> throw new IllegalStateException("No published form of " + event.getClass());
+        };
+    }
+
+    private static DomainEvent action(ReleaseActionEvent e) {
+        return switch (e.action()) {
+            case PREPARED -> new ReleasePrepared(e.project(), e.number(), e.version(), e.actor());
+            case CHANGED -> new ReleaseChanged(e.project(), e.number(), e.version(), e.actor());
+            case STATEMENT_MADE ->
+                new ReleaseStatementMade(e.project(), e.number(), e.version(), e.actor(), e.covers());
+            case STATEMENT_WITHDRAWN ->
+                new ReleaseStatementWithdrawn(e.project(), e.number(), e.version(), e.actor(), e.covers());
+            case SUBMITTED -> new ReleaseSubmitted(e.project(), e.number(), e.version(), e.digest(), e.actor());
+            case TAKEN_BACK -> new ReleaseTakenBack(e.project(), e.number(), e.version(), e.actor());
+            case DECIDED -> new ReleaseDecided(
+                    e.project(), e.number(), e.version(), e.digest(), e.actor(), e.role(), e.approved(), e.signed());
+            case SIGNED -> new ReleaseSigned(e.project(), e.number(), e.version(), e.digest());
+            case CANCELLED -> new ReleaseCancelled(e.project(), e.number(), e.version(), e.actor());
         };
     }
 }

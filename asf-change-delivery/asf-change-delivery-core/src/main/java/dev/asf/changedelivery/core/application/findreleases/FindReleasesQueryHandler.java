@@ -27,6 +27,6 @@ public class FindReleasesQueryHandler extends DomainQueryHandler<FindReleasesQue
             return DomainQueryResponse.failResponse(null);
         }
         return DomainQueryResponse.sucessResponse(
-                releases.all(query.project()).stream().map(reader::of).toList());
+                releases.all(query.project()).stream().map(reader::summary).toList());
     }
 }

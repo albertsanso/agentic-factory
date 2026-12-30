@@ -130,4 +130,25 @@ class NoticeTextTest {
         assertEquals("https://example.test/c/1", content.links().getFirst().url());
         assertFalse(content.toString().contains("details that stay here"));
     }
+
+    @Test
+    void aMessageAboutAReleaseNamesProjectAndVersionWithALinkAndOffersNoDecision() {
+        var release = world.releases.find("payments", 3, List.of()).orElseThrow();
+        var all = new ArrayList<MessageContent>();
+        for (var kind : MessageKind.values()) {
+            all.add(world.text.askingForRelease("payments", 3, release, kind));
+        }
+        all.add(world.text.releaseWaiting("payments", 3, release));
+        all.add(world.text.releaseSettled("payments", 3, release));
+        all.add(world.text.releaseNoLongerNeedsYou("payments", 3, release));
+
+        for (var message : all) {
+            assertEquals("payments 1.2.0", message.title());
+            assertEquals(
+                    List.of("https://factory.example/portal/projects/payments/releases/3"),
+                    message.links().stream().map(MessageContent.Link::url).toList());
+            assertTrue(message.decide() == null, message.toString());
+        }
+        assertTrue(all.getFirst().facts().getFirst().contains("signature"));
+    }
 }
