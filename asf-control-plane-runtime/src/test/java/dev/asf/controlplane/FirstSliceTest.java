@@ -703,6 +703,22 @@ class FirstSliceTest {
         }
 
         @Override
+        public java.util.Optional<Credential> deploymentCredential(String repository) {
+            return java.util.Optional.empty();
+        }
+
+        @Override
+        public java.util.List<Deployment> deployments(Credential credential, String repository) {
+            return java.util.List.of();
+        }
+
+        @Override
+        public java.util.List<DeploymentStatus> deploymentStatuses(
+                Credential credential, String repository, long deployment) {
+            return java.util.List.of();
+        }
+
+        @Override
         public boolean rerun(String repository, long build) {
             reruns.add(build);
             return true;

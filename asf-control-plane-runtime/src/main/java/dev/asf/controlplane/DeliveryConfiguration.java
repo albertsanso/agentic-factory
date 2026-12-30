@@ -364,6 +364,22 @@ class DeliveryConfiguration {
         }
 
         @Override
+        public java.util.Optional<Credential> deploymentCredential(String repository) {
+            throw none();
+        }
+
+        @Override
+        public java.util.List<Deployment> deployments(Credential credential, String repository) {
+            throw none();
+        }
+
+        @Override
+        public java.util.List<DeploymentStatus> deploymentStatuses(
+                Credential credential, String repository, long deployment) {
+            throw none();
+        }
+
+        @Override
         public boolean rerun(String repository, long build) {
             throw none();
         }

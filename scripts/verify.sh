@@ -31,7 +31,7 @@ parts=(other-e2e "${long_tests[@]}" modules portal isolation cluster)
 shards=(modules:1 other-e2e:5 DeliveryIT:5 ContainmentIT:2 portal:1 isolation:1 cluster:1)
 # The jobs of CI, written the same way. A runner takes one shard, so there are fewer: each starts the factory again
 # for every class. Add one when a job comes near the time limit in build.yml.
-ci_shards=(other-e2e:3 DeliveryIT:1 ContainmentIT:1 modules:1 portal:1 isolation:1 cluster:1)
+ci_shards=(other-e2e:4 DeliveryIT:1 ContainmentIT:1 modules:1 portal:1 isolation:1 cluster:1)
 tests=asf-e2e-tests/src/test/java/dev/asf/e2e
 
 root=$(cd "$(dirname "$0")/.." && pwd)

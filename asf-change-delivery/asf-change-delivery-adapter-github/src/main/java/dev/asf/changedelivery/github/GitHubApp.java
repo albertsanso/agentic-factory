@@ -35,6 +35,9 @@ public class GitHubApp {
     /** The one right of the token that runs a build again. It is asked for alone, and used for nothing else. */
     static final Map<String, String> RERUN_PERMISSIONS = Map.of("actions", "write");
 
+    /** The one right of the token that reads deployments, asked for alone for the same reason. */
+    static final Map<String, String> DEPLOYMENT_PERMISSIONS = Map.of("deployments", "read");
+
     private final String appId;
     private final PrivateKey key;
     private final GitHubHttp http;
@@ -103,8 +106,17 @@ public class GitHubApp {
 
     /** A credential that can only run builds again, or empty if the installation did not accept that right. */
     java.util.Optional<GitHubCredential> rerunToken(String repository) {
+        return tokenOf(repository, RERUN_PERMISSIONS);
+    }
+
+    /** A credential that can only read deployments, or empty if the installation did not accept that right. */
+    java.util.Optional<GitHubCredential> deploymentToken(String repository) {
+        return tokenOf(repository, DEPLOYMENT_PERMISSIONS);
+    }
+
+    private java.util.Optional<GitHubCredential> tokenOf(String repository, Map<String, String> permissions) {
         var jwt = jwt();
-        var created = create(repository, tokens(repository, jwt), jwt, RERUN_PERMISSIONS);
+        var created = create(repository, tokens(repository, jwt), jwt, permissions);
         return created.status() == 422
                 ? java.util.Optional.empty()
                 : java.util.Optional.of(credential(repository, created, jwt));

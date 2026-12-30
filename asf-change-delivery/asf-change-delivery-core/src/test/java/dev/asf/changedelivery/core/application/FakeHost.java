@@ -161,6 +161,21 @@ final class FakeHost implements SourceHost {
     }
 
     @Override
+    public java.util.Optional<Credential> deploymentCredential(String repository) {
+        return java.util.Optional.of(new Token());
+    }
+
+    @Override
+    public List<Deployment> deployments(Credential credential, String repository) {
+        return List.of();
+    }
+
+    @Override
+    public List<DeploymentStatus> deploymentStatuses(Credential credential, String repository, long deployment) {
+        return List.of();
+    }
+
+    @Override
     public boolean rerun(String repository, long build) {
         fail();
         if (rerunFails != null) {
