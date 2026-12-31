@@ -6,7 +6,7 @@ The agent loop and the handling of one claimed run.
 
 - Package `domain.model`: `AgentLimits` (entities and value objects)
 - `Agent`: model calls, tool calls, structured answer (`done`, `blocked` or `defects`)
-- `ReportSchema`: the JSON Schema of the report that the claim names, as the shape of the `report` field of the answer and as the check of it
+- `ReportSchema`: the JSON Schema of the report that the claim names, as the shape of the `report` field of the answer and as the check of it. The shape goes without the bounds that Claude's structured outputs refuse (`maxItems`, numeric bounds); the check holds the report to them
 - `WorkOnceCommand` and its handler: the way in; in the `application.<use case>` package
 - `RunWorker`: claims, renews the lease while the agent works and, from a task of its own, until the result is reported (the control plane collects the changes meanwhile, which can take longer than the lease); a refused renewal ends the renewing but not the report; the pause between tries to report is a constructor parameter, for tests
 - `Toolbox`: outbound port, in package `domain.port`
