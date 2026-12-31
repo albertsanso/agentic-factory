@@ -25,6 +25,6 @@ None.
 
 ## Impact
 
-- **Affected:** `asf-work-management` (intake), the form for intents in `portal`.
+- **Affected:** `asf-work-management` (intake; one new endpoint, `POST /intents/similar`), `asf-control-plane-runtime` (access rule and wiring), the form for intents in `portal`.
 - **Roadmap phase:** 3
 - **Depends on:** nothing
