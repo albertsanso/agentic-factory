@@ -396,6 +396,9 @@ class AgentTest {
         var failed = assertInstanceOf(RunResult.Failed.class, perform(run));
 
         assertTrue(failed.reason().contains("release-notes@1.0.0 breaks its schema"), failed.reason());
+        // Claude refuses a request whose output schema has such a bound, though the report is held to it.
+        var sent = requests.getFirst().outputSchema().toString();
+        assertTrue(sent.contains("sections") && !sent.contains("maxItems"), sent);
     }
 
     @Test

@@ -76,6 +76,7 @@ Read the `java-ddd-toolkit` skill and the `AGENTS.md` of each module before chan
 - [x] 10.1 Try the way back of the design once by hand on a Compose installation: a project with a finished release, then the release from before this change. Verify that it starts and finishes an intent, and that the README names what it cannot show
 - [x] 10.2 Run `scripts/verify.sh all RecoveryIT UpgradeIT` and `openspec validate --all --strict`, and verify that both pass
 - [ ] 10.3 **(owner)** Make one release of a real repository with real Claude, which is billed, whose pipeline deploys on the tag. Verify that the notes are usable, that the deployment is recorded, and that somebody who did not build this finds the answer to "who approved this change, and which tests cover it" in the pack
+  - Run on 2026-12-31 on `albertsanso/demo-app-1-repository` with real Claude: release `v1.0` was signed, tagged and deployed, the deployment was read from GitHub, the drafted notes were used unedited, and the pack named the approvers and the tests of each criterion. Drafting notes failed first (`maxItems` in the output schema), which is fixed. Still open: somebody who did not build this has to find those answers in the pack.
 
 ## Workflow follow-up
 
