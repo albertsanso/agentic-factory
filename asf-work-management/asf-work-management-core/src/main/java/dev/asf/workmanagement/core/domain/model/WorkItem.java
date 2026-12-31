@@ -50,6 +50,8 @@ public class WorkItem extends Entity {
     private String diagnosisCommit;
     /** The piece of a requirement that the work item implements, or null. */
     private RequirementLink requirement;
+    /** The campaign that the work item belongs to, or null. */
+    private CampaignLink campaign;
     /** Why its requester said that it cannot wait for an iteration, or null. */
     private String urgentReason;
 
@@ -150,6 +152,26 @@ public class WorkItem extends Entity {
         workItem.requirement = Objects.requireNonNull(requirement, "requirement must not be null");
         workItem.publishEvent(IntentReceivedEvent.of(workItem.id, intent.requester()));
         return workItem;
+    }
+
+    /** The work of a campaign in one of its repositories. It follows its workflow as any other. */
+    public static WorkItem createForCampaign(
+            WorkItemId id, Intent intent, String project, WorkflowRef workflow, CampaignLink campaign) {
+        var workItem = create(id, intent, project, workflow);
+        workItem.campaign = Objects.requireNonNull(campaign, "campaign must not be null");
+        workItem.publishEvent(IntentReceivedEvent.of(workItem.id, intent.requester()));
+        return workItem;
+    }
+
+    /** Sets the campaign of a stored work item. */
+    public WorkItem inCampaign(CampaignLink link) {
+        campaign = link;
+        return this;
+    }
+
+    /** Null for work that belongs to no campaign. It never changes. */
+    public CampaignLink campaign() {
+        return campaign;
     }
 
     /** Sets what a stored work item implements. */

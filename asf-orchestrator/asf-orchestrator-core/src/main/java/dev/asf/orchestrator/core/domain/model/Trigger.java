@@ -6,7 +6,15 @@ import java.util.List;
 /** What happened to a work item since the orchestrator last acted on it. */
 public sealed interface Trigger {
 
-    record Started() implements Trigger {}
+    /**
+     * The work item was received. With {@code fromBrief} the brief of its campaign is its approved specification, so
+     * that a stage which would write one is passed over.
+     */
+    record Started(boolean fromBrief) implements Trigger {
+        public Started() {
+            this(false);
+        }
+    }
 
     /** A person asked for this stage to run: by a retry, an answer or a resume. */
     record StageRequested(String stage) implements Trigger {}

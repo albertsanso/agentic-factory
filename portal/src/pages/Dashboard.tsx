@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useId } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { queries } from '../api/queries';
-import type { ActiveIteration, Overview, StageCount } from '../api/types';
+import type { ActiveIteration, CampaignSummary, Overview, StageCount } from '../api/types';
 import { Card, Loaded } from '../components/Card';
 import { DEFAULT_PROJECT, projectName } from '../components/project';
 import { Missing, describe, OPEN_STATUSES } from '../components/Status';
@@ -10,8 +10,9 @@ import ui from '../components/ui.module.css';
 import { Untrusted } from '../components/Untrusted';
 import { Moment, plural } from '../components/values';
 import { PageHeader } from '../shell/Page';
-import { decidesAgents, useSession } from '../shell/session';
+import { decidesAgents, readsCampaigns, useSession } from '../shell/session';
 import styles from './Dashboard.module.css';
+import { CampaignRow } from './Campaigns';
 import { FigureTiles } from './FigureTiles';
 import { NeedsYou } from './NeedsYou';
 import { type Scope, PERIODS, scopeOf, search } from './reporting';
@@ -26,6 +27,7 @@ export function Dashboard() {
   const scope = scopeOf(address);
   const everything = useQuery(queries.overview(''));
   const overview = useQuery(queries.overview(search([], scope.projects)));
+  const campaigns = readsCampaigns(useSession());
   // Only a factory without open work can be a new one.
   const any = useQuery({ ...queries.workItems('?limit=1'), enabled: everything.data?.open === 0 });
   // Agents can wait for a decision before there is any work.
@@ -67,6 +69,11 @@ export function Dashboard() {
           <Card title="Active iterations">
             <Loaded query={overview}>{(found) => <ActiveIterations iterations={found.iterations} />}</Loaded>
           </Card>
+          {campaigns && (
+            <Card title="Campaigns">
+              <Loaded query={everything}>{(found) => <Campaigns campaigns={found.campaigns} />}</Loaded>
+            </Card>
+          )}
         </div>
         <div className={styles.figures}>
           <Card title="Delivery">
@@ -241,6 +248,22 @@ function NewestWork({ projects }: { projects: string[] }) {
         <Link to={`/work-items${search(open, projects)}`}>All open work items</Link>
       </p>
     </Card>
+  );
+}
+
+/** Those that run or are stopped; they reach across projects, so a choice of projects hides none. */
+function Campaigns({ campaigns }: { campaigns: CampaignSummary[] }) {
+  if (campaigns.length === 0) {
+    return <p>No campaign is running.</p>;
+  }
+  return (
+    <ul className={ui.list}>
+      {campaigns.map((campaign) => (
+        <li key={campaign.id}>
+          <CampaignRow campaign={campaign} />
+        </li>
+      ))}
+    </ul>
   );
 }
 

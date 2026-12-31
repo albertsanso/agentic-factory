@@ -15,6 +15,8 @@ Bounded context that decides whether a change meets the exit criteria of a stage
 
 ## How it fits together
 
+Work management searches repositories through `RepositorySearch`, for campaigns.
+
 After a stage with `exit` criteria succeeded, the orchestrator asks `VerificationApi` and ends its workflow. `VerificationSweep` of the control plane claims the verification and runs it outside any transaction; the result, its `check-report` artifact and `StageVerified` are stored in one. Later runs read the check report as a report of `factory-checks`.
 
 An evaluation runs each task of the suites of a role against one version: a trial is a run without a work item, which quality requests through `RunApi.requestTrial` and hears about with `TrialEnded`. `EvaluationSweep` of the control plane starts trials, grades them outside any transaction and ends evaluations. Agent execution asks `AgentEvaluations` of `asf-quality-api` before it releases a version.

@@ -128,6 +128,17 @@ final class Factory implements AutoCloseable {
 
     private boolean watching;
 
+    /**
+     * Has further repositories on GitHub, each with its name and, beside the usual content, the files of its entry;
+     * to be set before {@link #start()}.
+     */
+    Factory campaignRepositories(Map<String, Map<String, String>> repositories) {
+        campaigned = repositories;
+        return this;
+    }
+
+    private Map<String, Map<String, String>> campaigned = Map.of();
+
     Factory slack(FakeSlack fake) {
         slack = fake;
         return this;
@@ -571,6 +582,15 @@ final class Factory implements AutoCloseable {
         var context = Files.createDirectory(directory.resolve("scanner-stub"));
         Files.writeString(context.resolve("asf-scan"), """
                 #!/bin/sh
+                if [ "$1" = find ]; then
+                    # Only a search for a text: the files that hold it.
+                    text=$(printf '%%s' "$2" | sed -n 's/.*"text":"\\([^"]*\\)".*/\\1/p')
+                    matches=$(git grep --cached -l -F -e "$text" | awk \\
+                        '{printf "%%s{\\"path\\":\\"%%s\\",\\"name\\":\\"\\",\\"version\\":\\"\\"}", sep, $0; sep=","}')
+                    printf '{"format":"asf-find/1","vulnerabilityData":null,"matches":[%%s],"more":false,' "$matches"
+                    printf '"unread":[],"failed":[]}\\n'
+                    exit 0
+                fi
                 if git grep --cached -q SLOW-SCAN; then sleep 20; fi
                 secrets=$(git grep --cached -n '%s' | awk -F: \\
                     '{printf "%%s{\\"rule\\":\\"planted\\",\\"path\\":\\"%%s\\",\\"line\\":%%s}", sep, $1, $2; sep=","}')
@@ -751,6 +771,26 @@ final class Factory implements AutoCloseable {
                 + "\n-----END PRIVATE KEY-----\n");
         github = new FakeGitHub(directory.resolve("github"), APP_ID, keys.getPublic());
         github.create("acme/pr", work);
+        var further = new StringBuilder();
+        for (var repositoryOfCampaigns : new java.util.TreeMap<>(campaigned).entrySet()) {
+            var name = repositoryOfCampaigns.getKey();
+            var copy = Files.createDirectory(directory.resolve(name));
+            content.createIn(copy);
+            for (var file : repositoryOfCampaigns.getValue().entrySet()) {
+                Files.writeString(copy.resolve(file.getKey()), file.getValue());
+            }
+            for (var command : List.of(
+                    List.of("git", "add", "."),
+                    List.of("git", "-c", "user.name=t", "-c", "user.email=t@localhost", "commit", "-qm", "files"))) {
+                assertThat(new ProcessBuilder(command).directory(copy.toFile()).start().waitFor()).isZero();
+            }
+            github.create("acme/" + name, copy);
+            further.append("""
+                    asf.sandbox.repositories.%1$s.url: %2$s/acme/%1$s.git
+                    asf.sandbox.repositories.%1$s.github: acme/%1$s
+                    asf.sandbox.repositories.%1$s.base: main
+                    """.formatted(name, github.url()));
+        }
         Files.writeString(directory.resolve("repositories.yaml"), """
                 asf.sandbox.repositories.demo.url: %s
                 asf.sandbox.repositories.notes.url: %s
@@ -758,9 +798,9 @@ final class Factory implements AutoCloseable {
                 asf.sandbox.repositories.pr.github: acme/pr
                 asf.sandbox.repositories.pr.base: main
                 asf.sandbox.repositories.pr.builds.rerun: true
-                %s""".formatted(
+                %s%s""".formatted(
                         repository, directory.resolve("notes"), github.url(),
-                        watching ? "asf.sandbox.repositories.pr.builds.watch: true\n" : ""));
+                        watching ? "asf.sandbox.repositories.pr.builds.watch: true\n" : "", further));
     }
 
     /** Keys, one user of each role and an approver for each role of the gates, as an installation creates them. */

@@ -35,6 +35,7 @@ The `Budget`, `Gate` and `PolicyActivation` aggregates, the policy, the risk ass
 
 ## Rules
 
+- The brief of a campaign is a specification without a run: no gate is about it, and its approver and time are those of the start of the campaign.
 - Stores no cost: it asks `RunCosts` of agent execution each time.
 - The budget of a work item is stored at its first check, with those of its project or the defaults of that moment, or earlier when a person sets it. A later change of either does not reach it.
 - A used up budget of the work item is named before that of the run.

@@ -65,7 +65,7 @@ class FinishRunCommandHandlerTest {
             new SandboxCleaner(sandboxes, dev.asf.agentexecution.core.domain.port.SandboxRemovalRepository.NONE, egressRequests),
             agents,
             new RunArtifacts(artifacts),
-            new Specifications(artifacts, agents),
+            new Specifications(artifacts, agents, workItems()),
             merges,
             workItems(),
             iterations());
@@ -90,12 +90,17 @@ class FinishRunCommandHandlerTest {
     /** What the work item implements of a requirement, or null. */
     private dev.asf.workmanagement.api.WorkItemView.Requirement requirement;
 
-    /** Only {@code find} is asked, and only for its requirement. */
+    /** The brief of the campaign of the work item, or null. */
+    private dev.asf.workmanagement.api.BriefView brief;
+
+    /** Only {@code find} is asked, for its requirement, and {@code brief}. */
     private dev.asf.workmanagement.api.WorkItemApi workItems() {
         return (dev.asf.workmanagement.api.WorkItemApi) java.lang.reflect.Proxy.newProxyInstance(
                 getClass().getClassLoader(),
                 new Class<?>[] {dev.asf.workmanagement.api.WorkItemApi.class},
-                (_, _, arguments) -> requirement == null
+                (_, method, arguments) -> method.getName().equals("brief")
+                        ? Optional.ofNullable(brief)
+                        : requirement == null
                         ? Optional.empty()
                         : Optional.of(new dev.asf.workmanagement.api.WorkItemView(
                                 (WorkItemId) arguments[0], "demo", "shop", "Do it",
@@ -155,7 +160,7 @@ class FinishRunCommandHandlerTest {
                         egressRequests),
                 agents,
                 new RunArtifacts(artifacts),
-                new Specifications(artifacts, agents),
+                new Specifications(artifacts, agents, workItems()),
                 merges,
                 workItems(),
                 iterations(),
@@ -461,6 +466,32 @@ class FinishRunCommandHandlerTest {
     }
 
     @Test
+    void aSpecificationOfWorkOfACampaignKeepsTheCriteriaOfItsBrief() {
+        specifying();
+        brief = brief(false, "AC-1", "C9");
+        handler.handle(new FinishRunCommand(RUN, 1, new RunOutcome.Succeeded("s", SPECIFICATION, null, SPECIFICATION)));
+        assertEquals(
+                new RunOutcome.Failed("The specification leaves out criteria of the brief: C9", FailureCause.AGENT),
+                repository.run.result());
+        assertTrue(artifacts.stored.isEmpty());
+        repository.reopen();
+
+        // With a further one of its own it is kept.
+        brief = brief(false, "AC-1");
+        handler.handle(new FinishRunCommand(RUN, 1, new RunOutcome.Succeeded("s", SPECIFICATION, null, SPECIFICATION)));
+        assertEquals(1, artifacts.stored.size());
+    }
+
+    private static dev.asf.workmanagement.api.BriefView brief(boolean fromBrief, String... ids) {
+        return new dev.asf.workmanagement.api.BriefView(
+                UUID.randomUUID(), fromBrief, "Title", "Do it",
+                java.util.Arrays.stream(ids)
+                        .map(id -> new dev.asf.workmanagement.api.BriefView.Criterion(id, "It works"))
+                        .toList(),
+                "digest", "ops", Instant.EPOCH);
+    }
+
+    @Test
     void storesASpecificationOnceWhenTheWorkerReportsAgain() {
         specifying();
         var outcome = new RunOutcome.Succeeded("s", SPECIFICATION, null, SPECIFICATION);
@@ -540,6 +571,17 @@ class FinishRunCommandHandlerTest {
 
     private List<String> storedTypes() {
         return artifacts.stored.values().stream().map(NewArtifact::type).toList();
+    }
+
+    @Test
+    void holdsThePlanOfWorkFromABriefAgainstItsCriteria() {
+        planning();
+        artifacts.stored.clear();
+        brief = brief(true, "AC-1", "AC-2", "C9");
+
+        var outcome = finish(plan(task("T1", "", "\"AC-1\",\"AC-2\"")));
+
+        assertTrue(outcome instanceof RunOutcome.Failed failed && failed.reason().contains("C9"), outcome.toString());
     }
 
     @Test

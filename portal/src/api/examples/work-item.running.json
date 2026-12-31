@@ -55,5 +55,6 @@
     }
   ],
   "requirement": null,
-  "urgentReason": "The export for the auditors is due today"
+  "urgentReason": "The export for the auditors is due today",
+  "campaign": null
 }

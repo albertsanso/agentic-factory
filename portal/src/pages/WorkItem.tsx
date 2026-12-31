@@ -32,7 +32,7 @@ import { OutsideLink, Untrusted, Words } from '../components/Untrusted';
 import { Moment, Money, plural, usd } from '../components/values';
 import { Changes, DownloadChange, onePath, readChange } from '../diff/Changes';
 import { PageHeader } from '../shell/Page';
-import { mayAct, readsRuns, useSession } from '../shell/session';
+import { mayAct, readsCampaigns, readsRuns, useSession } from '../shell/session';
 import { RunId } from './RunId';
 import { Actions, Blocked, useAction } from './Actions';
 import { Gates, RiskReasons } from './Gates';
@@ -61,6 +61,24 @@ export function WorkItemPage() {
         <Problem error={workItem.error} />
       )}
     </>
+  );
+}
+
+/** The campaign that the work is part of: its title, and a way to it only for who may read campaigns. */
+function PartOfCampaign({ campaign }: { campaign: { id: string; title: string } }) {
+  const links = readsCampaigns(useSession());
+  return (
+    <p>
+      Part of the campaign{' '}
+      {links ? (
+        <Link to={`/campaigns/${campaign.id}`}>
+          <Untrusted text={campaign.title} />
+        </Link>
+      ) : (
+        <Untrusted text={campaign.title} />
+      )}
+      .
+    </p>
   );
 }
 
@@ -152,6 +170,7 @@ function Details({ workItem }: { workItem: WorkItem }) {
               </p>
             )}
             {workItem.requirement !== null && <Implements project={workItem.project} of={workItem.requirement} />}
+            {workItem.campaign !== null && <PartOfCampaign campaign={workItem.campaign} />}
           </Card>
           <TheSpecification query={specifications} stages={workItem.stages} reports={reports.data ?? []} />
           {planned && <Tasks query={tasks} blocked={blocked} usage={usage.data} />}
@@ -452,6 +471,7 @@ function TheSpecification({
       <div className={ui.stack}>
         <div className={ui.chips}>
           <Chip>Version {latest.version}</Chip>
+          {latest.runId === null && <Chip>The brief of its campaign</Chip>}
           {approvedBy !== null && approvedAt !== null ? (
             <>
               <Status kind="gate" value="APPROVED" />

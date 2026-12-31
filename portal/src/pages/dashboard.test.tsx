@@ -106,7 +106,7 @@ describe('the dashboard', () => {
     new FakeFactory()
       .dashboard()
       .on('GET /overview', () =>
-        answer({ open: 0, awaitingDecision: 0, stages: [], blocked: { count: 0, items: [] }, iterations: [] }),
+        answer({ open: 0, awaitingDecision: 0, stages: [], blocked: { count: 0, items: [] }, iterations: [], campaigns: [] }),
       )
       .on('GET /work-items?limit=1', () => answer({ items: [], next: null }));
     const page = open('/');

@@ -154,3 +154,16 @@ A work item shows `campaign` with ID and title. The link in the portal is only f
 ## Migration Plan
 
 The migrations only add tables and nullable columns, so the previous release runs on the new schema. Build the scanner image again (`deploy/build.sh`); until then, searches end as not known and repositories can be chosen by hand. The new `dbos.application.version` follows the usual upgrade, which lets open transitions finish first. Going back is possible while no campaign has started: the previous release would send work with `fromBrief` whose start is still pending to the Analyst, which is safe but asks for a specification.
+
+## Run on GitHub (task 6.5, 2026-12-31)
+
+One campaign for `org.apache.commons:commons-text`, to 1.10.0, over two test repositories on GitHub that named 1.9 in their `pom.xml`, one of them private. The five processes ran by hand with real Claude, the scanner image of this change and a database of their own.
+
+- The search found the file and version in both repositories.
+- The second repository had no work item while the pull request of the pilot was open. It started seconds after the factory saw the merge, which took up to the poll interval of 2 minutes.
+- Both pull requests changed the version line and nothing else. No specification was written, each had one gate (tier 2) for an approver other than the starter, the provenance named the campaign with nothing missing, and the campaign ended as done.
+- In the second repository, which has shell tests, the Tester added one, the Reviewer refused it as against "change nothing else", and the Coder removed it: one rework round that instructions of this kind can cause.
+- Model cost: 0.87 USD, 0.22 for the pilot and 0.65 with the rework round.
+- The private repository was cloned with the Git credentials of the machine. This is not specific to campaigns, and a deployment in containers has none.
+
+Nothing differed from the decisions above. Not tried here: a search by advisory or text, a blocked or stopped campaign (covered by `CampaignIT`), and the Compose deployment.

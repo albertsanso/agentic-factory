@@ -2,6 +2,7 @@ package dev.asf.orchestrator.dbos;
 
 import dev.asf.agentexecution.api.Plan;
 import dev.asf.orchestrator.core.domain.model.TaskAssignment;
+import dev.asf.workmanagement.api.BriefView;
 import dev.asf.workmanagement.api.TaskApi;
 import dev.asf.workmanagement.api.TaskView;
 import dev.asf.workmanagement.api.TaskWork;
@@ -105,7 +106,10 @@ public class DeliveryWorkflow {
     @Workflow(name = "started")
     public void started(String eventId, String workItemId) {
         transition("started", workItemId, () -> {
-            perform(new Trigger.Started(), runId(eventId), null, workItemId);
+            var id = WorkItemId.parse(workItemId);
+            boolean fromBrief = dbos.runStep(
+                    () -> workItems.brief(id).map(BriefView::fromBrief).orElse(false), options("readBrief"));
+            perform(new Trigger.Started(fromBrief), runId(eventId), null, workItemId);
         });
     }
 
@@ -487,7 +491,7 @@ public class DeliveryWorkflow {
         }
         var latest = versions.getLast();
         return new IntentSpecification(
-                !latest.stage().equals(stage.id()),
+                !stage.id().equals(latest.stage()),
                 latest.summary(),
                 latest.criteria().stream()
                         .map(criterion -> new IntentSpecification.Criterion(criterion.id(), criterion.text()))

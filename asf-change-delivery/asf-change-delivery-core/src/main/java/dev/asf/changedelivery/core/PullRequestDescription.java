@@ -1,5 +1,6 @@
 package dev.asf.changedelivery.core;
 
+import dev.asf.workmanagement.api.BriefView;
 import dev.asf.agentexecution.api.Specification;
 import dev.asf.agentexecution.api.StageOutput;
 import dev.asf.governance.api.GateRecord;
@@ -62,10 +63,23 @@ public final class PullRequestDescription {
             List<VerificationRecord> verifications,
             WorkItemId workItemId,
             FactoryAddress factory) {
+        return body(intent, specification, gates, reports, verifications, workItemId, factory, null);
+    }
+
+    /** As above; {@code brief} is that of the campaign of the work item, or null. */
+    public static String body(
+            String intent,
+            Specification specification,
+            GateRecord gates,
+            List<StageOutput> reports,
+            List<VerificationRecord> verifications,
+            WorkItemId workItemId,
+            FactoryAddress factory,
+            BriefView brief) {
         var body = new StringBuilder();
         body.append("## Intent\n\n").append(intent == null ? "" : intent.strip()).append("\n\n");
         if (specification != null) {
-            specification(body, specification, gates);
+            specification(body, specification, gates, brief);
         }
         body.append("## Risk\n\n");
         if (gates == null || gates.assessment() == null) {
@@ -125,11 +139,20 @@ public final class PullRequestDescription {
     }
 
     /** What the requester approved, and which tests cover it. An agent wrote all of it, so nothing in it acts. */
-    private static void specification(StringBuilder body, Specification specification, GateRecord gates) {
-        body.append("## Specification\n\n_Version ").append(specification.number()).append(", written by the agent `")
-                .append(specification.agentRole()).append('`');
-        approval(specification, gates).ifPresent(decision -> body.append(" and approved by `")
-                .append(decision.approver()).append("` at ").append(decision.decidedAt()));
+    private static void specification(
+            StringBuilder body, Specification specification, GateRecord gates, BriefView brief) {
+        body.append("## Specification\n\n_Version ").append(specification.number());
+        if (specification.runId() == null) {
+            // No agent wrote it, and no gate is about it.
+            body.append(", the brief of its campaign");
+            if (brief != null) {
+                body.append(", approved by `").append(brief.approvedBy()).append("` at ").append(brief.approvedAt());
+            }
+        } else {
+            body.append(", written by the agent `").append(specification.agentRole()).append('`');
+            approval(specification, gates).ifPresent(decision -> body.append(" and approved by `")
+                    .append(decision.approver()).append("` at ").append(decision.decidedAt()));
+        }
         body.append("._\n\n").append(disarm(specification.summary().strip())).append("\n\n### Acceptance criteria\n\n");
         var coverage = specification.coverage();
         for (var criterion : specification.criteria()) {

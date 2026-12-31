@@ -19,6 +19,7 @@ public record Provenance(
         String intent,
         String requester,
         Requirement requirement,
+        Campaign campaign,
         String status,
         List<Run> runs,
         Plan plan,
@@ -35,6 +36,13 @@ public record Provenance(
      * iteration that started it, or null. Null for work that people asked for by itself.
      */
     public record Requirement(int number, int version, String slice, List<String> criteria, Integer iteration) {}
+
+    /**
+     * The campaign that the work belongs to: the digest of its brief, and who approved it by starting the campaign and
+     * when. With {@code fromBrief} the brief stood for the specification.
+     */
+    public record Campaign(
+            UUID id, String briefSha256, String approvedBy, Instant approvedAt, boolean fromBrief) {}
 
 
     public Provenance {

@@ -35,6 +35,26 @@ class WorkflowInterpreterTest {
     }
 
     @Test
+    void workFromABriefStartsAfterTheSpecificationStageIfThereIsOne() {
+        var specify = new Stage(
+                "specify",
+                "analyst",
+                null,
+                new CompiledWorkflow.Gate("specify", Map.of("requester", new RiskTier(0))),
+                null);
+        var plan = new Stage("plan", "planner");
+        var specifying = new WorkflowInterpreter(new CompiledWorkflow("simple", "2.0.0", List.of(specify, IMPLEMENT)));
+        var planned = new WorkflowInterpreter(
+                new CompiledWorkflow("planned", "1.0.0", List.of(specify, plan, IMPLEMENT)));
+
+        assertEquals(new Action.StartStage(IMPLEMENT), specifying.next(new Trigger.Started(true)));
+        assertEquals(new Action.StartStage(specify), specifying.next(new Trigger.Started(false)));
+        assertEquals(new Action.StartStage(plan), planned.next(new Trigger.Started(true)));
+        // Without a specification stage, as simple@1.2.0, the first stage starts.
+        assertEquals(new Action.StartStage(IMPLEMENT), interpreter.next(new Trigger.Started(true)));
+    }
+
+    @Test
     void startsARequestedStageWithItsAgentRole() {
         assertEquals(new Action.StartStage(TEST), interpreter.next(new Trigger.StageRequested("test")));
     }

@@ -256,7 +256,8 @@ public class DeliverChangeCommandHandler extends DomainCommandHandler<DeliverCha
                         reports,
                         verifications.latest(id),
                         id,
-                        factory));
+                        factory,
+                        workItems.brief(id).orElse(null)));
         var recorded = new AtomicBoolean();
         changeSets.update(id, current -> recorded.set(current.opened(pullRequest.number(), pullRequest.url())));
         if (!recorded.get()) {

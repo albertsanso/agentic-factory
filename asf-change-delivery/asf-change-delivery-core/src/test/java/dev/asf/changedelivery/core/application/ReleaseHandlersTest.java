@@ -136,6 +136,8 @@ class ReleaseHandlersTest {
             "dee", Set.of("release-manager", "qa-lead")));
     /** The criteria of work items and whether a test covers each. */
     private final Map<WorkItemId, Map<String, Boolean>> criteria = new HashMap<>();
+    /** The work items whose criteria are those of the brief of a campaign. */
+    private final java.util.Set<WorkItemId> briefs = new java.util.HashSet<>();
 
     private boolean everyProject = true;
     private final Map<UUID, Map<String, byte[]>> packFiles = new HashMap<>();
@@ -547,8 +549,10 @@ class ReleaseHandlersTest {
                         entry.getValue() ? List.of("ApiTest#" + entry.getKey()) : List.of(),
                         ""))
                 .toList());
+        var brief = briefs.contains(id);
         return List.of(new Specification(
-                1, "specify", "analyst", new RunId(UUID.randomUUID()), AT, "sha", "Summary",
+                1, brief ? null : "specify", brief ? "" : "analyst", brief ? null : new RunId(UUID.randomUUID()), AT,
+                "sha", "Summary",
                 tested.keySet().stream().map(key -> new Specification.Criterion(key, "Criterion " + key)).toList(),
                 List.of(), List.of(), null, coverage));
     }
@@ -920,6 +924,20 @@ class ReleaseHandlersTest {
 
         assertTrue(message.contains("criterion AC-1 of the work item " + item.value()), message);
         assertEquals(ReleaseState.DRAFT, state(number));
+    }
+
+    @Test
+    void aReleaseListsTheCriteriaOfWorkFromABrief() {
+        var item = delivered("c1", 1, ChangeSetStatus.MERGED);
+        criteria.put(item, Map.of("C1", true));
+        briefs.add(item);
+        merged("v0", "c1");
+        var number = prepare("1.0", Map.of("api", "v0"), Map.of());
+
+        read(number);
+
+        assertEquals("C1", details(number).items().getFirst().criteria().getFirst().id());
+        assertTrue(details(number).items().getFirst().criteria().getFirst().covered());
     }
 
     @Test

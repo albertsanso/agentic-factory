@@ -180,7 +180,7 @@ final class Scan {
     }
 
     /** The report of OSV-Scanner about the build files, or null if the change has none. */
-    private byte[] osv(Path copy, List<String> manifests) {
+    byte[] osv(Path copy, List<String> manifests) {
         if (manifests.isEmpty()) {
             return null;
         }
@@ -238,11 +238,11 @@ final class Scan {
         return new Document.Dependencies(base, licensed);
     }
 
-    private static List<Document.Dependency> read(String path, byte[] content) {
+    static List<Document.Dependency> read(String path, byte[] content) {
         return BuildFiles.isPom(path) ? BuildFiles.pom(path, content) : BuildFiles.lock(path, content);
     }
 
-    private byte[] git(String... arguments) {
+    byte[] git(String... arguments) {
         var command = new ArrayList<>(List.of("git", "-C", repository.toString()));
         command.addAll(List.of(arguments));
         try {

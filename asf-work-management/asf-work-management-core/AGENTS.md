@@ -30,6 +30,12 @@ Requirements, in the same packages:
 - `PlannedProjects`: what planning needs of `Projects` and `Workflows`; `PlanningRefusal`: every reason for a refusal, with its `subject`
 - `PlanningTransactions.inProject`: outbound port, the lock and the transaction of everything that plans
 
+Campaigns:
+
+- `Campaign` (aggregate root: `Brief`, `SearchCriterion`, `CampaignLimits`, `CampaignMember`s with their `RepositorySearchState`; `PREPARING`, `RUNNING`, `STOPPED`, `DONE`, `ENDED`; a `revision` that every action of a person names), `CampaignLink` (what a work item belongs to), port `CampaignBriefs`
+- `CampaignProgress` (pure): pilot, failure rate, what may start, whether to stop or end. `CampaignStates` reads the state of each target from its work item and pull request; `CampaignReader` puts together what people read; `BriefRule` alone decides `fromBrief`
+- Use cases: create, change, choose targets, search again, start, stop, resume, end, leave out, find one and all, advance, claim and store a search, and `FindWorkItemBriefQuery`
+
 Iterations:
 
 - `Iteration` (aggregate root: `Capacity`, `Commitment`s, what people removed, `Submission` with `ScopeDecision`s), `ScopeChange`, `Proposal`
@@ -46,6 +52,10 @@ Reporting:
 
 ## Rules
 
+- A campaign never keeps the state of work: it is read from the work item each time.
+- The ID of a work item of a campaign follows from campaign and repository, so that a repeated start finds it.
+- The limit of a project counts the open work of all campaigns, ended ones too; work counts from its start until it ends, except while blocked without an open pull request.
+- A failed target (blocked or cancelled) stops a campaign only once the pilot is over. Resuming excuses the failures of that moment; they stay in the denominator.
 - A figure and the list behind it come from the same filter in `DeliveryFigures`. Never decide elsewhere what counts.
 - Production: `RecordDeploymentCommand` keeps the first deployment of each work item with its release (port `ProductionRepository`); from it follow `RequirementStatus.DEPLOYED`, which counts as delivered wherever that is asked (`delivered()`), and the time to production, which is measured as the lead time, ending at that deployment.
 - What is not known is left out and counted (`unknown`), or a lower bound (`complete`); without data a value is null. Never report zero for any of them, nor a verdict.

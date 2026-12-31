@@ -17,6 +17,8 @@ import type {
   AgentVersionDetails,
   Backlog,
   Budget,
+  Campaign,
+  CampaignSummary,
   Diagnosis,
   CanaryComparison,
   DeliveryFigures,
@@ -111,6 +113,15 @@ export const queries = {
     refetchInterval: false,
     staleTime: Infinity,
   }),
+  campaigns: queryOptions({
+    queryKey: ['campaigns'],
+    queryFn: () => get<CampaignSummary[]>('/campaigns'),
+  }),
+  campaign: (campaignId: string) =>
+    queryOptions({
+      queryKey: ['campaign', campaignId],
+      queryFn: () => get<Campaign>(`/campaigns/${id(campaignId)}`),
+    }),
   repositories: queryOptions({
     queryKey: ['repositories'],
     queryFn: () => get<string[]>('/repositories'),

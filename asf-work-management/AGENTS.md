@@ -24,6 +24,10 @@ This context also reports on the work of all projects that a person may see: the
 
 Planned but not present yet: classifier and Jira adapters.
 
+## Campaigns
+
+`Campaign` (with its `CampaignMember`s, one per configured repository) is in `domain.model`, `CampaignProgress` (pure), `CampaignStates`, `CampaignReader`, `BriefRule` and `ConfiguredRepositories` in the core root, the port `CampaignRepository` in `domain.port`, and `persistence.campaign` stores them (`V24`, `V25`). Every write runs in `CampaignRepository.locked`. The HTTP side is `CampaignController`; the control plane has `CampaignSweep` and `CampaignSearchSweep`. See [the root](../AGENTS.md#campaigns).
+
 ## Builds
 
 A work item of the kind `DIAGNOSIS` diagnoses a failed build (`requestdiagnosis`: `POST /build-diagnoses`, or the watched branch with the requester `factory`). Blocked before its stage, a retry records `DiagnosisRequested` again.

@@ -3,6 +3,16 @@ package dev.asf.workmanagement.persistence.workitem;
 import dev.asf.platform.kernel.DomainEvent;
 import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.platform.messaging.Outbox;
+import dev.asf.workmanagement.api.CampaignStarted;
+import dev.asf.workmanagement.core.domain.event.CampaignStartedEvent;
+import dev.asf.workmanagement.api.CampaignStopped;
+import dev.asf.workmanagement.core.domain.event.CampaignStoppedEvent;
+import dev.asf.workmanagement.api.CampaignResumed;
+import dev.asf.workmanagement.core.domain.event.CampaignResumedEvent;
+import dev.asf.workmanagement.api.CampaignEnded;
+import dev.asf.workmanagement.core.domain.event.CampaignEndedEvent;
+import dev.asf.workmanagement.api.CampaignRepositoryLeftOut;
+import dev.asf.workmanagement.core.domain.event.CampaignRepositoryLeftOutEvent;
 import dev.asf.workmanagement.api.DiagnosisRequested;
 import dev.asf.workmanagement.core.domain.event.DiagnosisRequestedEvent;
 import dev.asf.workmanagement.api.DeliveryRequested;
@@ -150,6 +160,14 @@ public class WorkItemRepositoryJpa implements WorkItemRepository {
             case TasksBlockedEvent e -> new TasksBlocked(e.workItemId(), e.stage(), e.pass(), e.reason());
             case ReworkRoundStartedEvent e -> new ReworkRoundStarted(
                     e.workItemId(), e.repository(), e.workflow(), name(e.cause()));
+            case CampaignStartedEvent e -> new CampaignStarted(
+                    e.campaign(), e.actor(), e.repositories(), e.briefSha256());
+            case CampaignStoppedEvent e -> new CampaignStopped(
+                    e.campaign(), e.cause(), e.failed(), e.ended(), e.costUsd(), e.budgetUsd(), e.actor());
+            case CampaignResumedEvent e -> new CampaignResumed(e.campaign(), e.actor(), e.excused());
+            case CampaignEndedEvent e -> new CampaignEnded(e.campaign(), e.actor(), e.cancelledWork());
+            case CampaignRepositoryLeftOutEvent e -> new CampaignRepositoryLeftOut(
+                    e.campaign(), e.repository(), e.actor());
             case RequirementWrittenEvent e -> new RequirementWritten(
                     e.project(), e.number(), e.version(), e.actor());
             case RequirementArrangedEvent e -> new RequirementArranged(

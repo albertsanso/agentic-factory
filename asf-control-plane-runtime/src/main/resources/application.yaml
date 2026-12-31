@@ -29,7 +29,7 @@ dbos:
   application:
     # DBOS recovers a workflow only on the version that started it. Change this only when the steps of a
     # workflow change, not on every release.
-    version: "10"
+    version: "11"
   # A process that starts recovers at once what its own executor ID left open. In a container that is the host name,
   # which a restart keeps. Whatever nobody comes back for is taken over by any replica (asf.transitions).
   executor-id: ${ASF_EXECUTOR_ID:${HOSTNAME:local}}
@@ -120,6 +120,17 @@ asf:
     parallelism: ${ASF_VERIFICATION_PARALLELISM:2}
     lease: 60s
     retry-delay: 30s
+  # Maintenance campaigns: how often they are moved on and searches are claimed, how many searches run at a time, and
+  # the limits of a campaign for which nobody named one.
+  campaigns:
+    interval: ${ASF_CAMPAIGN_INTERVAL:15s}
+    search-interval: 2s
+    search-parallelism: ${ASF_CAMPAIGN_SEARCH_PARALLELISM:2}
+    search-lease: 15m
+    search-retry-delay: 1m
+    default-max-open-per-project: 3
+    default-max-open: 10
+    default-max-failed-percent: 30
   # Agent evaluations: how many of their trials run at a time, leaving the other workers to real work, and how
   # often they are moved on.
   evaluation:

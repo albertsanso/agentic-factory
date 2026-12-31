@@ -49,6 +49,18 @@ public class Intent extends Entity {
         return new Intent(id, channel, requester, repository, text, receivedAt, null);
     }
 
+    /** The intent of the work of a campaign in one repository, whose {@code id} follows from both. */
+    public static Intent ofCampaign(
+            UUID id,
+            String channel,
+            String requester,
+            String repository,
+            String text,
+            Instant receivedAt,
+            String urgentReason) {
+        return new Intent(id, channel, requester, repository, text, receivedAt, urgentReason);
+    }
+
     public UUID id() {
         return id;
     }

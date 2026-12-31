@@ -36,6 +36,8 @@ Spring Boot process, port 8080: all authoritative state and the orchestrator.
 - `CanarySweep`: pushes `JudgeCanariesCommand` every `asf.canary.sweep-interval` (`ASF_CANARY_SWEEP_INTERVAL`, 1m), makes the `CanaryRules` of new canaries from `asf.canary.*`, and marks the roles that `WorkItemBlocked.roundsUsedBy` names; a value out of range stops the start
 - `PlatformConfiguration`: clock, outbox relay, failed events and cleanup with their schedules, the `Lease` (released at an orderly stop) and the `StartLock`, JPA scanning, one Flyway history per schema
 
+Campaigns: `CampaignConfiguration`, `CampaignSettings` (`asf.campaigns.*`), `CampaignSweep` and `CampaignSearchSweep`.
+
 ## Rules
 
 - `ExternalToolConfiguration` reads `asf.tool-servers-file` (`config/tool-servers.yaml`; without the file there are no servers) and stops the start on a mistake, also a repository that `asf.sandbox.repositories` does not have.

@@ -1218,4 +1218,16 @@ class WorkItemTest {
                 delivering,
                 inReview);
     }
+
+    @Test
+    void workOfACampaignNamesItAndIsReceivedAsAnyOther() {
+        var link = new dev.asf.workmanagement.core.domain.model.CampaignLink(UUID.randomUUID(), true);
+        var workItem = WorkItem.createForCampaign(
+                new dev.asf.platform.kernel.WorkItemId(UUID.randomUUID()), intent, "default", WORKFLOW, link);
+
+        assertEquals(link, workItem.campaign());
+        assertEquals(1, workItem.getEvents().size());
+        assertNull(WorkItem.createNew(intent, "default", WORKFLOW).campaign());
+    }
+
 }

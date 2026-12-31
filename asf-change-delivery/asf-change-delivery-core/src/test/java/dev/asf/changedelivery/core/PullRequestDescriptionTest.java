@@ -86,6 +86,23 @@ class PullRequestDescriptionTest {
             new Specification.CriterionCoverage("AC-3", Specification.State.NOT_REPORTED, List.of(), "")));
 
     @Test
+    void theBriefOfACampaignStandsAsTheSpecificationWithWhoApprovedIt() {
+        var specification = new Specification(
+                1, null, "", null, Instant.EPOCH, "digest", "Update log4j",
+                List.of(new Specification.Criterion("C1", "It is updated")), List.of(), List.of(), "", null);
+        var brief = new dev.asf.workmanagement.api.BriefView(
+                java.util.UUID.randomUUID(), true, "Update log4j", "Move", List.of(), "digest", "ops",
+                Instant.parse("2026-01-01T00:00:00Z"));
+
+        var body = PullRequestDescription.body(
+                "Update", specification, null, List.of(), List.of(), ID, NOWHERE, brief);
+
+        assertTrue(
+                body.contains("_Version 1, the brief of its campaign, approved by `ops` at 2026-01-01T00:00:00Z._"), body);
+        assertTrue(body.contains("- `C1` It is updated"), body);
+    }
+
+    @Test
     void theSpecificationSaysWhichTestsCoverEachCriterionAndWhoApprovedIt() {
         var gates = new GateRecord(
                 new GateRecord.Assessment(new RiskTier(0), List.of()),

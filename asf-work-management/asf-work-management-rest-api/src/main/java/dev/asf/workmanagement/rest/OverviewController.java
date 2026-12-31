@@ -36,7 +36,8 @@ public class OverviewController {
             int awaitingDecision,
             List<StageResponse> stages,
             BlockedResponse blocked,
-            List<IterationResponse> iterations) {
+            List<IterationResponse> iterations,
+            List<CampaignController.SummaryResponse> campaigns) {
 
         static OverviewResponse of(Overview overview) {
             return new OverviewResponse(
@@ -52,7 +53,8 @@ public class OverviewController {
                             .map(one -> new IterationResponse(
                                     one.project(), one.number(), one.goal(), one.endsAt(), one.committed(),
                                     one.finished()))
-                            .toList());
+                            .toList(),
+                    overview.campaigns().stream().map(CampaignController.SummaryResponse::of).toList());
         }
     }
 

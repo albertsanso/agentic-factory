@@ -33,6 +33,16 @@ class SeparationTest {
             Map.entry("GET /build-failures", "answers for a repository of another project as for an unknown one"),
             Map.entry("GET /agents", "agents serve all projects and name none"));
 
+    /** Campaigns reach across projects: only operators and auditors, who see every project, may call these. */
+    private static final Set<String> CAMPAIGNS = Set.of(
+            "GET /campaigns", "GET /campaigns/{id}", "POST /campaigns", "PUT /campaigns/{id}", "PUT /campaigns/{id}/targets", "POST /campaigns/{id}/search", "POST /campaigns/{id}/start", "POST /campaigns/{id}/stop", "POST /campaigns/{id}/resume", "POST /campaigns/{id}/end", "POST /campaigns/{id}/leave-out");
+
+    @Test
+    void noCampaignOperationIsOpenToRequesters() {
+        CAMPAIGNS.forEach(operation ->
+                assertThat(FirstSliceTest.ALLOWED.get(operation)).as(operation).doesNotContain("requester"));
+    }
+
     /** What the caller sees of projects themselves, and what every project can choose from. */
     private static final Map<String, String> PROJECTS = Map.of(
             "GET /projects", "leaves out other projects",

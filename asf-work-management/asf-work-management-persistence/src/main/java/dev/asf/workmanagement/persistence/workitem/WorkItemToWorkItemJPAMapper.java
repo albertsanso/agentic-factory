@@ -43,6 +43,11 @@ class WorkItemToWorkItemJPAMapper implements Function<WorkItem, WorkItemJPA> {
             jpa.requirementCriteria = requirement.criteria().toArray(String[]::new);
             jpa.requirementIteration = requirement.iteration();
         }
+        var campaign = workItem.campaign();
+        if (campaign != null) {
+            jpa.campaign = campaign.campaign();
+            jpa.fromBrief = campaign.fromBrief();
+        }
         // A mutable list: merging it into the loaded row changes its content.
         jpa.clarifications = workItem.clarifications().stream()
                 .map(WorkItemToWorkItemJPAMapper::row)

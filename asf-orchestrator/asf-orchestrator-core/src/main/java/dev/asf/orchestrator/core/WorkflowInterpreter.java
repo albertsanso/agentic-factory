@@ -21,7 +21,8 @@ public final class WorkflowInterpreter {
 
     public Action next(Trigger trigger) {
         return switch (trigger) {
-            case Trigger.Started _ -> new Action.StartStage(workflow.stages().getFirst());
+            case Trigger.Started(var fromBrief) -> new Action.StartStage(workflow.stages()
+                    .get(fromBrief && workflow.specifies() && workflow.stages().size() > 1 ? 1 : 0));
             case Trigger.StageRequested(var stage) -> new Action.StartStage(workflow.stages().get(indexOf(stage)));
             case Trigger.StageSucceeded(var stage, var tier, var policyRoles) -> succeeded(stage, tier, policyRoles);
             case Trigger.GateDecided(var stage, var approved) -> approved ? after(stage) : returned(stage);

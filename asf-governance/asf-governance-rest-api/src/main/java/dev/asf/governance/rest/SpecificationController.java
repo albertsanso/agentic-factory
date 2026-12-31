@@ -37,7 +37,8 @@ public class SpecificationController {
     }
 
     /**
-     * {@code change} is what a decision about this version names. {@code coverage} is in the words of an agent, one
+     * {@code change} is what a decision about this version names. {@code stage} and {@code runId} are null for the brief of
+     * a campaign. {@code coverage} is in the words of an agent, one
      * entry per criterion; it is null for a version that is not approved or that nobody tested yet.
      */
     public record SpecificationResponse(
@@ -62,7 +63,7 @@ public class SpecificationController {
                     specification.number(),
                     specification.stage(),
                     specification.agentRole(),
-                    specification.runId().value(),
+                    specification.runId() == null ? null : specification.runId().value(),
                     specification.createdAt(),
                     specification.sha256(),
                     specification.summary(),

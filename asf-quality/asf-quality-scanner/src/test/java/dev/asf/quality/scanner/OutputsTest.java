@@ -51,12 +51,23 @@ class OutputsTest {
     }
 
     @Test
+    void findsTheRecordedVulnerabilitiesByTheirAdvisory() throws IOException {
+        var first = Outputs.vulnerabilities(recorded("osv.json"), PATHS).getFirst();
+
+        var matches = Outputs.advisory(recorded("osv.json"), first.id(), PATHS);
+
+        assertTrue(matches.contains(new FindDocument.Match(first.path(), first.name(), first.version())));
+        assertEquals(List.of(), Outputs.advisory(recorded("osv.json"), "CVE-1999-0000", PATHS));
+    }
+
+    @Test
     void aBrokenResultIsAFailureAndNeverEmpty() {
         for (var broken : List.of("", "{", "null", "{\"results\": 1}", "[{}]")) {
             var bytes = broken.getBytes(StandardCharsets.UTF_8);
             assertThrows(ToolFailure.class, () -> Outputs.gitleaks(bytes, PATHS), broken);
             assertThrows(ToolFailure.class, () -> Outputs.opengrep(bytes, "", PATHS), broken);
             assertThrows(ToolFailure.class, () -> Outputs.vulnerabilities(bytes, PATHS), broken);
+            assertThrows(ToolFailure.class, () -> Outputs.advisory(bytes, "CVE-2021-1", PATHS), broken);
         }
     }
 

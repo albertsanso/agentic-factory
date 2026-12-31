@@ -57,6 +57,8 @@ Depends on the five `-runtime` modules and `asf-execution-egress-proxy` only to 
 `./mvnw clean verify -pl asf-e2e-tests -am`; needs Docker or Podman (`ClusterIT`: `scripts/verify.sh cluster`, with `kind` and `kubectl`) (`UpgradeIT`: `-Pupgrade`, which builds images and takes about five minutes). `MeteredClaudeTest` and `SignInCheckTest` run against a local server and need neither.
 
 - `ExternalToolsIT`: a tool of a `FakeMcpServer` is configured, approved, called with a placeholder in place of a secret, changed while the Coder works, and approved again; the credential is in no table, log, transcript or sandbox
+- `CampaignIT`: a campaign over four repositories on `FakeGitHub` in two projects (`Factory.campaignRepositories`), with the search of the stub scanner: a pilot that is merged, the others within the limit of a project, one that is blocked and cancelled, the end; and a campaign that stops after its pilot
+
 - `VerificationIT`: the review stages and checks of `simple@1.2.0`, with a stub of the scanner image that `Factory` builds. `ScannerIT` (profile `scanner`, nightly with the upgrade test): the real image of the scanners.
 
 - `TestGenerationIT`: requests for tests against `FakeGitHub`: tests that raise the coverage, a changed product file, a failing test, a reported defect, and a round after a person pushed product code; `FakeClaude` plays the Test Writer and Test Reviewer, and a script in the repository stands for the coverage build

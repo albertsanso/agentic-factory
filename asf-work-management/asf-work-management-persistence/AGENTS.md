@@ -16,6 +16,8 @@ JPA implementation of `WorkItemRepository`.
 - `V13` adds the project, `default` for rows from before; the default stays, so that the previous release can insert
 - Packages `planning` (`PlanningTransactionsJdbc`: the lock on `project_planning`), `requirement` and `iteration`: plain JDBC. `V15` adds the tables of requirements and what a work item implements, `V16` the urgent reason, `V17` iterations, with at most one planned and one running per project, `V18` the reports, `V19` changes of a scope, `V20` proposals
 
+- Package `campaign`: `CampaignRepositoryJdbc` (plain JDBC, `V25`), one advisory lock for all campaigns; `V24` adds the campaign of a work item
+
 ## Rules
 
 - Owns the `work_management` schema. Add a new `V<n>__*.sql`; never edit an applied migration.

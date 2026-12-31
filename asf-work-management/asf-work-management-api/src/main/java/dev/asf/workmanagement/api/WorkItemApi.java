@@ -13,6 +13,11 @@ public interface WorkItemApi {
 
     Optional<WorkItemView> find(WorkItemId id);
 
+    /** The brief of the campaign of a work item; empty for work that belongs to none. */
+    default Optional<BriefView> brief(WorkItemId id) {
+        return Optional.empty();
+    }
+
     /**
      * Starts {@code stage} with the run {@code runId}, after the run {@code after}, which is null for the first
      * stage. Returns whether that run may be requested: not if the work item is paused or cancelled, or waits

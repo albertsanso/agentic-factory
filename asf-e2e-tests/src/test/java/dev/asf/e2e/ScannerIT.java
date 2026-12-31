@@ -52,6 +52,8 @@ class ScannerIT {
     private static SandboxService sandboxes;
     private static JsonNode document;
     private static String output;
+    private static JsonNode advisory;
+    private static JsonNode dependency;
 
     @BeforeAll
     static void scan() throws Exception {
@@ -96,6 +98,16 @@ class ScannerIT {
         assertThat(result.exitCode()).as(result.stderr()).isZero();
         output = result.stdout();
         document = new JsonMapper().readTree(output);
+        advisory = find("{\"kind\":\"advisory\",\"id\":\"CVE-2021-44228\"}");
+        dependency = find("{\"kind\":\"dependency\",\"ecosystem\":\"Maven\","
+                + "\"name\":\"org.apache.logging.log4j:log4j-core\",\"version\":\"2.25.0\"}");
+    }
+
+    private static JsonNode find(String criterion) throws Exception {
+        var result = sandboxes.run(KEY, new Program(
+                List.of("asf-scan", "find", criterion), null, Duration.ofMinutes(10), 2_000_000));
+        assertThat(result.exitCode()).as(result.stderr()).isZero();
+        return new JsonMapper().readTree(result.stdout());
     }
 
     @AfterAll
@@ -131,6 +143,17 @@ class ScannerIT {
     void findsAVulnerablePackage() {
         assertThat(document.path("vulnerabilities").findValuesAsString("name"))
                 .contains("org.apache.logging.log4j:log4j-core");
+    }
+
+    @Test
+    void searchesForAKnownAdvisoryAndADependency() {
+        for (var found : List.of(advisory, dependency)) {
+            assertThat(found.path("format").asString()).isEqualTo("asf-find/1");
+            assertThat(found.path("failed").size()).as(found.toString()).isZero();
+            assertThat(found.path("matches").findValuesAsString("path")).containsExactly("pom.xml");
+            assertThat(found.path("matches").findValuesAsString("version")).containsExactly("2.14.1");
+        }
+        assertThat(advisory.path("vulnerabilityData").asString()).isNotBlank();
     }
 
     /**

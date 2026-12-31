@@ -4,7 +4,8 @@ import java.time.Instant;
 import java.util.List;
 
 /** The open work of the projects that somebody may see, and what they can act on. */
-public record Overview(StageCounts stages, Blocked blocked, List<ActiveIteration> iterations) {
+public record Overview(
+        StageCounts stages, Blocked blocked, List<ActiveIteration> iterations, List<CampaignSummary> campaigns) {
 
     /** Those that the caller can answer or retry: how many there are, and those that wait the longest. */
     public record Blocked(int count, List<Waiting> longest) {}

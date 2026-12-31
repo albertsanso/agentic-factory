@@ -3,6 +3,7 @@ package dev.asf.workmanagement.persistence.workitem;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.platform.kernel.WorkflowRef;
+import dev.asf.workmanagement.core.domain.model.CampaignLink;
 import dev.asf.workmanagement.core.domain.model.Clarification;
 import dev.asf.workmanagement.core.domain.model.RequirementLink;
 import dev.asf.workmanagement.core.domain.model.WorkItem;
@@ -40,6 +41,9 @@ class WorkItemJPAToWorkItemMapper implements Function<WorkItemJPA, WorkItem> {
                         .urgent(jpa.urgentReason)
                         .reviewing(jpa.reviewNumber, jpa.reviewUrl)
                         .diagnosing(jpa.diagnosisCommit)
+                        .inCampaign(jpa.campaign == null
+                                ? null
+                                : new CampaignLink(jpa.campaign, Boolean.TRUE.equals(jpa.fromBrief)))
                         .implementing(jpa.requirement == null
                                 ? null
                                 : new RequirementLink(

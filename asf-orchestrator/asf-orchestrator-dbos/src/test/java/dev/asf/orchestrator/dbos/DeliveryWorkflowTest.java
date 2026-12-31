@@ -4,6 +4,7 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import dev.asf.agentexecution.api.Plan;
+import dev.asf.workmanagement.api.BriefView;
 import dev.asf.workmanagement.api.TaskApi;
 import dev.asf.workmanagement.api.TaskView;
 import dev.asf.workmanagement.api.TaskWork;
@@ -17,6 +18,7 @@ import dev.asf.platform.kernel.Severity;
 import dev.asf.projectworkflow.api.CompiledWorkflow.Exit;
 import dev.asf.quality.api.Criteria;
 import dev.asf.quality.api.VerificationApi;
+import java.time.Instant;
 import java.util.Set;
 import dev.asf.platform.kernel.RiskTier;
 import dev.asf.orchestrator.core.application.chooseaction.ChooseActionQueryHandler;
@@ -241,7 +243,7 @@ class DeliveryWorkflowTest {
 
         assertEquals(
                 List.of(
-                        "findWorkflow", "enterStage", "requestRun",
+                        "readBrief", "findWorkflow", "enterStage", "requestRun",
                         "assessRisk", "findWorkflow", "enterStage", "requestRun",
                         "findWorkflow", "enterStage", "requestRun",
                         "findWorkflow", "countReworkRounds", "findWorkflow", "rework", "requestRun",
@@ -467,6 +469,34 @@ class DeliveryWorkflowTest {
         order.verify(workflows).find(SIMPLE.ref());
         order.verify(dbos).runStep(any(ThrowingSupplier.class), argThat(named("enterStage")));
         order.verify(workItems).enterStage(ID, "implement", RUN, null);
+    }
+
+    @Test
+    void workFromABriefStartsAfterTheSpecificationAndARepeatDecidesTheSame() {
+        var specifying = new CompiledWorkflow(
+                "specified",
+                "1.0.0",
+                List.of(
+                        new Stage(
+                                "specify",
+                                "analyst",
+                                null,
+                                new CompiledWorkflow.Gate("specify", Map.of("requester", new RiskTier(0))),
+                                null),
+                        new Stage("implement", "coder")));
+        var item = view(WorkItemStatus.IN_PROGRESS, 0, specifying.ref());
+        when(workItems.find(ID)).thenReturn(item);
+        when(workflows.find(specifying.ref())).thenReturn(Optional.of(specifying));
+        when(workItems.brief(ID))
+                .thenReturn(Optional.of(new BriefView(
+                        UUID.randomUUID(), true, "Title", "Do it", List.of(), "digest", "operator", Instant.EPOCH)));
+        when(workItems.enterStage(ID, "implement", RUN, null)).thenReturn(true);
+
+        delivery.started(EVENT.toString(), ID.toString());
+        delivery.started(EVENT.toString(), ID.toString());
+
+        verify(workItems, times(2)).enterStage(ID, "implement", RUN, null);
+        verify(workItems, never()).enterStage(ID, "specify", RUN, null);
     }
 
     @Test
@@ -736,6 +766,22 @@ class DeliveryWorkflowTest {
                 && task.instructions().contains("your last version of the specification")
                 && task.instructions().contains("agreed")
                 && !task.instructions().contains("rejected")));
+    }
+
+    @Test
+    void tellsACoderThatTheBriefOfACampaignIsTheApprovedSpecification() {
+        when(workflows.find(SPECIFIED.ref())).thenReturn(Optional.of(SPECIFIED));
+        when(workItems.find(ID)).thenReturn(view(WorkItemStatus.IN_PROGRESS, 0, SPECIFIED.ref()));
+        when(stageResults.specifications(ID))
+                .thenReturn(List.of(new Specification(
+                        1, null, "", null, Instant.EPOCH, "digest", "Update the library",
+                        List.of(new Specification.Criterion("C1", "It is updated")), List.of(), List.of(), "", null)));
+        when(workItems.enterStage(ID, "implement", RUN, TESTED)).thenReturn(true);
+
+        delivery.gateDecided(EVENT.toString(), ID.toString(), "specify", TESTED.value().toString(), true, null);
+
+        verify(runs).request(eq(RUN), argThat(task -> task.instructions().contains("approved this specification")
+                && task.instructions().contains("It is updated")));
     }
 
     @Test
