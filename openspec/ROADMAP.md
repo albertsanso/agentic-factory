@@ -8,7 +8,6 @@ Phases are those of the [technical overview](../docs/requirements/initial/techni
 
 | Change | Unblocks | Waits for |
 | --- | --- | --- |
-| [detect-duplicate-intents](changes/detect-duplicate-intents/proposal.md) | 0 | nothing |
 | [run-maintenance-campaigns](changes/run-maintenance-campaigns/proposal.md) | 0 | nothing |
 | [sync-issue-trackers](changes/sync-issue-trackers/proposal.md) | 0 | nothing |
 
