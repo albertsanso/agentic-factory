@@ -266,7 +266,8 @@ class FindProvenanceTest {
         complete();
         release = new ReleaseRecords.WorkItemRelease(
                 3, "1.2.0", "SIGNED", "release-digest",
-                List.of(new ReleaseRecords.Decision("qa-lead", "cal", true, T, true)));
+                List.of(new ReleaseRecords.Decision("qa-lead", "cal", true, T, true)),
+                List.of(new ReleaseRecords.Deployment("production", T, null)));
 
         var found = ask().release();
 

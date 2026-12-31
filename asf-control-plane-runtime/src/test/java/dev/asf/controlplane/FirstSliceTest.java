@@ -1086,6 +1086,7 @@ class FirstSliceTest {
                 Map.entry("POST /projects/{key}/releases/{number}/statements", users),
                 Map.entry("DELETE /projects/{key}/releases/{number}/statements/{id}", users),
                 Map.entry("POST /projects/{key}/releases/{number}/submit", users),
+                Map.entry("POST /projects/{key}/releases/{number}/deployments", users),
                 Map.entry("POST /projects/{key}/releases/{number}/tags", operators),
                 Map.entry("POST /projects/{key}/releases/{number}/take-back", users),
                 Map.entry("POST /projects/{key}/releases/{number}/approve", users),
@@ -7676,7 +7677,7 @@ class FirstSliceTest {
         for (var query : List.of("", "?figure=speed")) {
             var refused = reply(http.get().uri("/delivery-figures/work-items" + query));
             assertThat(refused.status()).as(query).isEqualTo(400);
-            assertThat(refused.body()).as(query).contains("figure: must be one of [acceptance, cost, lead-time]");
+            assertThat(refused.body()).as(query).contains("figure: must be one of [acceptance, cost, lead-time, time-to-production]");
         }
         assertThat(asked(operatorToken, "/delivery-figures").path("days").asInt()).isEqualTo(30);
     }

@@ -115,6 +115,14 @@ class AuditEventsTest {
         var tagged = AuditEvents.of(new dev.asf.changedelivery.api.ReleaseTagged("shop", 1, "1.0", "digest", "api"))
                 .orElseThrow();
         assertThat(tagged.detail().keySet()).containsOnly("project", "release", "version", "digest", "repository");
+        var reported = AuditEvents.of(new dev.asf.changedelivery.api.DeploymentRecorded(
+                        "shop", 1, "1.0", "digest", "api", "production", "pipeline"))
+                .orElseThrow();
+        assertThat(reported.detail()).containsEntry("environment", "production").containsEntry("source", "reported");
+        var found = AuditEvents.of(new dev.asf.changedelivery.api.DeploymentRecorded(
+                        "shop", 1, "1.0", null, "api", "production", null))
+                .orElseThrow();
+        assertThat(found.detail()).containsEntry("source", "platform");
     }
 
     @Test

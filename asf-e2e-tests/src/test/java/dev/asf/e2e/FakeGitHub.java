@@ -388,6 +388,17 @@ final class FakeGitHub implements AutoCloseable {
                     && permissions.path("checks").asString().equals("read")
                     && permissions.path("statuses").asString().equals("read")
                     && permissions.path("actions").asString().equals("read");
+            // The token that reads deployments can do nothing else.
+            var deploys = permissions.size() == 1 && permissions.path("deployments").asString("").equals("read");
+            if (deploys && repositories.size() == 1) {
+                var owned = "acme/" + repositories.get(0).asString();
+                var deploymentToken = "ghs_" + UUID.randomUUID().toString().replace("-", "") + tokenCount.incrementAndGet();
+                var until = Instant.now().plusSeconds(3600);
+                tokens.put(deploymentToken, new Token(owned, until, false));
+                issued.add(deploymentToken);
+                send(exchange, 201, Map.of("token", deploymentToken, "expires_at", until.toString()));
+                return;
+            }
             if (repositories.size() != 1 || (permissions.size() != 2 && !reads)
                     || !permissions.path("contents").asString().equals("write")
                     || !permissions.path("pull_requests").asString().equals("write")) {

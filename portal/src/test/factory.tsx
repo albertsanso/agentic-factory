@@ -111,7 +111,7 @@ export class FakeFactory {
     this.on(`GET ${path}/pull-request`, () => refusal(404, 'Delivery was not requested for this work item'));
     this.on(`GET ${path}/preview`, () => answer(NO_PREVIEW));
     this.on(`GET ${path}/release`, () =>
-      answer({ releasing: false, project: 'default', number: null, version: null, status: null }),
+      answer({ releasing: false, project: 'default', number: null, version: null, status: null, deployments: [] }),
     );
     return this;
   }

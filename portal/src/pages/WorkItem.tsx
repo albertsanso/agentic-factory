@@ -258,6 +258,17 @@ function TheRelease({ release, status }: { release: WorkItemRelease | undefined;
           <div>
             <Status kind="release" value={release.status ?? ''} />
           </div>
+          {release.deployments.length === 0 ? (
+            <p className={ui.muted}>No deployment of it is known.</p>
+          ) : (
+            <ul className={ui.list}>
+              {release.deployments.map((one) => (
+                <li key={`${one.environment} ${one.at}`}>
+                  Deployed to <Untrusted text={one.environment} />, <Moment at={one.at} />
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       )}
     </Card>

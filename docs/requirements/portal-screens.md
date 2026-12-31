@@ -33,8 +33,8 @@ The work item screen fills up as other changes arrive. Until then the portal lea
 | Cost and budget | Exists today in the portal and the API, from `meter-model-usage` and `add-run-budgets`; changing a budget needs the API |
 | Pull request: number, link and status | Exists today in the portal and the API (`GET /work-items/{id}/pull-request`), from `deliver-pull-requests` |
 | CI, reviews and merge of the pull request | Exists today in the portal and the API (`GET /work-items/{id}/pull-request`: status, head, merge commit, last check and the feedback returned), from `follow-pull-requests` |
-| Requirement and iteration | Exists today in the portal and the API, from `plan-iterations`: backlog, requirements, iterations with scope, capacity, changes and report. *Verified* waits for `sign-off-releases`: a requirement is *Delivered* when its work is merged and tests cover its criteria |
-| Deployment | `sign-off-releases` |
+| Requirement and iteration | Exists today in the portal and the API, from `plan-iterations`: backlog, requirements, iterations with scope, capacity, changes and report. A requirement is *Delivered* when its work is merged and tests cover its criteria, and *In production* (`DEPLOYED`) once that work is deployed, from `sign-off-releases`. *Verified* waits for `respond-to-incidents`, as somebody has to look at production |
+| Deployment | Exists today in the portal and the API, from `sign-off-releases`: of releases, work items and requirements, read from GitHub or reported by a pipeline |
 | Check after the deployment | `respond-to-incidents` |
 
 The dashboard exists today in the portal and the API (`GET /overview`, `GET /delivery-figures`), from `add-factory-dashboard`. What it leaves out waits for other changes:
@@ -53,8 +53,8 @@ The specs follow the third column. Rows marked **open** are also open questions 
 
 | Where | Contradiction | Assumed in the specs |
 | --- | --- | --- |
-| 02, 03, 05 | The Regulated template has 12 stages on its card, 10 in the editor and 9 in the work item, where Design is missing | **Open**, `sign-off-releases`, which ships that template |
-| 02, 03 | The card promises a signature at every stage; the editor has 3 signed gates, 2 unsigned ones and 5 automatic stages | **Open**, `sign-off-releases` |
+| 02, 03, 05 | The Regulated template has 12 stages on its card, 10 in the editor and 9 in the work item, where Design is missing | Decided (`sign-off-releases`): `regulated@1.0.0` has six stages. *Merge*, *Release* and *Intake* are no stages here, as people merge, a release has many work items and the intent is the intake; design and risk analysis can come with a later version |
+| 02, 03 | The card promises a signature at every stage; the editor has 3 signed gates, 2 unsigned ones and 5 automatic stages | Decided (`sign-off-releases`): what a person approves is signed (scope, specification, change, release); the other stages are automatic and have checks |
 | 07, overview | At tier 3 the overview asks for a code owner and security; one code owner approves here | Decided: a code owner at tier 2, a code owner and security at tier 3, each another person. The shipped `simple@1.1.0` says so |
 | 03 | The editor publishes a version that a person numbers, such as 3.3.0 | Decided (`edit-workflow-definitions`): the factory numbers portal versions from 1000 on, so that no file of a later release has the same number |
 | 03 | A definition inherits from another one (`extends`) | Decided: a draft is a copy, and there is no inheritance |

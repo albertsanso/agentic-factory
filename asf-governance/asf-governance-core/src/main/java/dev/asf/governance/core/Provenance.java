@@ -172,12 +172,18 @@ public record Provenance(
      * The release that holds the change. {@code state} is {@code NOT_RELEASED} for merged work of a project with releases
      * that is in none yet, and then only that is known.
      */
-    public record Release(String state, Integer number, String version, String digest, List<Decision> approvals) {
+    public record Release(
+            String state, Integer number, String version, String digest, List<Decision> approvals,
+            List<Deployment> deployments) {
 
         public Release {
             approvals = List.copyOf(approvals);
+            deployments = List.copyOf(deployments);
         }
     }
+
+    /** Of the repository of the change. {@code reportedBy} is null for one that the platform knows. */
+    public record Deployment(String environment, Instant at, String reportedBy) {}
 
     /** {@code link} is one of JOURNAL, MODEL_CALLS, CONTENT_HASH, ARTIFACT and MERGED_BY. */
     public record Missing(String link, String reason, RunId runId) {}

@@ -4,5 +4,6 @@ package dev.asf.workmanagement.core;
 public enum DeliveryFigure {
     LEAD_TIME,
     ACCEPTANCE,
-    COST
+    COST,
+    TIME_TO_PRODUCTION
 }

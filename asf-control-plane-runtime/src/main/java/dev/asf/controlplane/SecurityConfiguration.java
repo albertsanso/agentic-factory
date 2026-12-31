@@ -203,7 +203,8 @@ class SecurityConfiguration {
                         "/projects/*/releases/*/approve",
                         "/projects/*/releases/*/refuse",
                         "/projects/*/releases/*/drafts",
-                        "/projects/*/releases/*/drafts/*/take")
+                        "/projects/*/releases/*/drafts/*/take",
+                        "/projects/*/releases/*/deployments")
                 .hasAnyAuthority(requester, operator)
                 .requestMatchers(HttpMethod.POST, "/projects/*/releases/*/tags").hasAuthority(operator)
                 .requestMatchers(HttpMethod.PATCH, "/projects/*/releases/*").hasAnyAuthority(requester, operator)

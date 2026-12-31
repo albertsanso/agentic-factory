@@ -24,6 +24,9 @@ import dev.asf.changedelivery.core.application.statestatement.StateStatementComm
 import dev.asf.changedelivery.core.application.takereleasedraft.TakeReleaseDraftCommand;
 import dev.asf.changedelivery.core.application.submitrelease.SubmitReleaseCommand;
 import dev.asf.changedelivery.core.application.takebackrelease.TakeBackReleaseCommand;
+import dev.asf.changedelivery.core.application.finddeployments.FindDeploymentsQuery;
+import dev.asf.changedelivery.core.application.reportdeployment.ReportDeploymentCommand;
+import dev.asf.changedelivery.core.ReleaseDeployments;
 import dev.asf.changedelivery.core.application.tagrelease.TagReleaseCommand;
 import dev.asf.changedelivery.core.application.withdrawstatement.WithdrawStatementCommand;
 import dev.asf.changedelivery.core.domain.model.OpenPoint;
@@ -94,7 +97,9 @@ public class ReleaseController {
         }
         return new ReleasesResponse(
                 response.getResponse().releasing(),
-                response.getResponse().releases().stream().map(ReleaseResponse::of).toList());
+                response.getResponse().releases().stream()
+                        .map(release -> ReleaseResponse.of(release, null))
+                        .toList());
     }
 
     @GetMapping("/projects/{key}/releases/{number}")
@@ -195,6 +200,19 @@ public class ReleaseController {
     @PostMapping("/projects/{key}/releases/{number}/tags")
     public ReleaseResponse tag(@PathVariable String key, @PathVariable int number) {
         commands.push(new TagReleaseCommand(key, number));
+        return read(key, number);
+    }
+
+    /** For pipelines that the platform does not know. */
+    @PostMapping("/projects/{key}/releases/{number}/deployments")
+    public ReleaseResponse deployed(
+            @PathVariable String key,
+            @PathVariable int number,
+            @RequestBody DeploymentRequest request,
+            Principal user) {
+        commands.push(new ReportDeploymentCommand(
+                key, number, request.repository(), request.environment(), request.deployedAt(), request.url(),
+                user.getName()));
         return read(key, number);
     }
 
@@ -327,7 +345,7 @@ public class ReleaseController {
         var record = response.getResponse();
         return new WorkItemReleaseResponse(
                 record.releases(), project, record.number(), record.version(),
-                record.state() == null ? null : record.state().name());
+                record.state() == null ? null : record.state().name(), record.deployments());
     }
 
     private ReleaseResponse read(String key, int number) {
@@ -335,7 +353,8 @@ public class ReleaseController {
         if (!response.isSuccess()) {
             throw notFound("There is no release " + number);
         }
-        return ReleaseResponse.of(response.getResponse());
+        DomainQueryResponse<ReleaseDeployments> deployed = queries.push(new FindDeploymentsQuery(key, number));
+        return ReleaseResponse.of(response.getResponse(), deployed.getResponse());
     }
 
     /** Answered here, as everything about a release is, so that a hidden project answers as an unknown one. */
@@ -383,6 +402,8 @@ public class ReleaseController {
 
     public record RevisionRequest(Integer revision) {}
 
+    public record DeploymentRequest(String repository, String environment, Instant deployedAt, String url) {}
+
     public record StatementRequest(Integer revision, String text, List<String> covers) {}
 
     /** {@code signature} is the confirmation of a signed approval, and null without one. */
@@ -394,7 +415,8 @@ public class ReleaseController {
 
     /** {@code releasing} says that the project releases; the rest is null as long as no release holds the work. */
     public record WorkItemReleaseResponse(
-            boolean releasing, String project, Integer number, String version, String status) {}
+            boolean releasing, String project, Integer number, String version, String status,
+            List<ReleaseRecord.Deployed> deployments) {}
 
     public record ReleaseResponse(
             int number,
@@ -415,9 +437,11 @@ public class ReleaseController {
             List<ReleaseSubmission> submissions,
             ChangesResponse changes,
             String changesText,
-            DraftResponse draft) {
+            DraftResponse draft,
+            List<ReleaseDeployments.Deployed> deployments,
+            List<String> awaitingProduction) {
 
-        static ReleaseResponse of(ReleaseDetails release) {
+        static ReleaseResponse of(ReleaseDetails release, ReleaseDeployments deployed) {
             return new ReleaseResponse(
                     release.number(), release.version(), release.state().name(), release.revision(),
                     release.createdBy(), release.createdAt(), release.reading(), release.notes(),
@@ -425,7 +449,9 @@ public class ReleaseController {
                     release.items().stream().map(ItemResponse::of).toList(), release.openPoints(), release.signOff(),
                     release.signOff() == null ? List.of() : release.signOff().missingRoles(),
                     release.submissions(), ChangesResponse.of(release.changes()),
-                    release.changes() == null ? null : release.changes().text(), DraftResponse.of(release.draft()));
+                    release.changes() == null ? null : release.changes().text(), DraftResponse.of(release.draft()),
+                    deployed == null ? List.of() : deployed.deployments(),
+                    deployed == null ? List.of() : deployed.awaiting());
         }
     }
 

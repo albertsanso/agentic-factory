@@ -14,4 +14,9 @@ public record ReleaseRecord(
         String version,
         ReleaseState state,
         String digest,
-        List<SignOff> decisions) {}
+        List<SignOff> decisions,
+        List<Deployed> deployments) {
+
+    /** Of the repository of the work item. {@code reportedBy} is null for one that the platform knows. */
+    public record Deployed(String environment, java.time.Instant at, String reportedBy) {}
+}

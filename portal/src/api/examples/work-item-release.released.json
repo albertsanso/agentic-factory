@@ -3,5 +3,12 @@
   "project": "shop",
   "number": 4,
   "version": "1.4.0",
-  "status": "SIGNED"
+  "status": "SIGNED",
+  "deployments": [
+    {
+      "environment": "production",
+      "at": "2026-12-15T13:00:00Z",
+      "reportedBy": "pipeline"
+    }
+  ]
 }

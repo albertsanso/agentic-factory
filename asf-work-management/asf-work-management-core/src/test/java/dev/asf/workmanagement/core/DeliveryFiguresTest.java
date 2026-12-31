@@ -275,4 +275,24 @@ class DeliveryFiguresTest {
                 new ChangeWork(id, "Work " + ids, "shop", "api", end.minus(Duration.ofHours(hours))),
                 end, done, returned, pullRequest, cost);
     }
+
+    @Test
+    void theTimeToProductionIsThatOfWhatReachedItAndIsNotAvailableWithoutDeployments() {
+        var merged = done(5, CLEAN, "2");
+        var deployed = new EndedChange(
+                merged.work(), merged.endedAt().plusSeconds(3600), true, false, merged.pullRequest(), merged.cost());
+
+        var none = DeliveryFigures.of(List.of(merged), List.of());
+        assertEquals(1, none.leadTime().count());
+        assertEquals(0, none.timeToProduction().count());
+        assertNull(none.timeToProduction().median());
+
+        var figures = DeliveryFigures.of(List.of(merged), List.of(), List.of(deployed), List.of());
+        assertEquals(merged.leadTime(), figures.leadTime().median());
+        assertEquals(merged.leadTime().plusSeconds(3600), figures.timeToProduction().median());
+        assertEquals(List.of(deployed), DeliveryFigures.behind(DeliveryFigure.TIME_TO_PRODUCTION, List.of(deployed))
+                .stream()
+                .map(DeliveryFigures.Contribution::change)
+                .toList());
+    }
 }

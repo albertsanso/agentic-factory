@@ -24,6 +24,7 @@ const STATUSES = {
     IN_PROGRESS: ['In progress', 'blue'],
     PARTIALLY_DELIVERED: ['Partially delivered', 'purple'],
     DELIVERED: ['Delivered', 'green'],
+    DEPLOYED: ['In production', 'green'],
   },
   iteration: {
     PLANNED: ['Being planned', 'purple'],

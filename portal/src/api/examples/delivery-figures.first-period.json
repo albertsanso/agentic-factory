@@ -38,5 +38,14 @@
       "verdict": null,
       "reason": "NO_PREVIOUS_DATA"
     }
+  },
+  "timeToProduction": {
+    "count": 1,
+    "medianSeconds": 5400,
+    "change": {
+      "previous": null,
+      "verdict": null,
+      "reason": "NO_PREVIOUS_DATA"
+    }
   }
 }

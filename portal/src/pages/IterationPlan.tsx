@@ -232,7 +232,7 @@ export function ScopeAndBacklog({
             <Loaded query={backlog}>
               {(data) => {
                 const rest = data.requirements.filter(
-                  ({ number, level, status }) => level !== 'epic' && status !== 'DELIVERED' && !inScope.has(number),
+                  ({ number, level, status }) => level !== 'epic' && status !== 'DELIVERED' && status !== 'DEPLOYED' && !inScope.has(number),
                 );
                 return rest.length === 0 ? (
                   <p>Nothing else is open.</p>

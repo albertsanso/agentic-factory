@@ -242,6 +242,19 @@ class DeliveryConfiguration {
         return new BuildWatchPoller(commands, watched(environment, targets), lease, interval);
     }
 
+    @Bean
+    DeploymentPoller deploymentPoller(
+            CommandBus commands,
+            Environment environment,
+            DeliveryTargets targets,
+            Lease lease,
+            @Value("${asf.github.poll-interval}") Duration interval) {
+        var deploying = withGithub(environment).stream()
+                .filter(name -> targets.find(name).orElseThrow().production() != null)
+                .toList();
+        return new DeploymentPoller(commands, deploying, lease, interval);
+    }
+
     /** The factory itself is named as the requester of the diagnoses of watched branches: no user may be. */
     @Bean
     SmartInitializingSingleton factoryIsNoUser(ApiUsers users, Environment environment, DeliveryTargets targets) {

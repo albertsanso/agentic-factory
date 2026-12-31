@@ -402,9 +402,16 @@ class FakeClaude implements AutoCloseable {
         if (step == 0) {
             return use(model, "run_command", Map.of("command", "echo notes > " + PLANNER_FILE));
         }
-        var tasks = List.of(planned("T1", List.of()), planned("T2", List.of()), planned("T3", List.of("T1", "T2")));
+        // A plan has to serve every criterion that the specification names.
+        var named = CRITERION.matcher(task).results().map(match -> match.group(1)).distinct().toList();
+        var criteria = named.isEmpty() ? List.of("AC-1", "AC-2") : named;
+        var tasks = List.of(
+                planned("T1", List.of(), criteria), planned("T2", List.of(), criteria),
+                planned("T3", List.of("T1", "T2"), criteria));
         if (task.contains("Independent plan")) {
-            tasks = List.of(planned("T1", List.of()), planned("T2", List.of()), planned("T3", List.of()));
+            tasks = List.of(
+                    planned("T1", List.of(), criteria), planned("T2", List.of(), criteria),
+                    planned("T3", List.of(), criteria));
         }
         return stream(
                 model,
@@ -418,13 +425,13 @@ class FakeClaude implements AutoCloseable {
                         "risk_reason", ""))));
     }
 
-    private static Map<String, Object> planned(String id, List<String> dependsOn) {
+    private static Map<String, Object> planned(String id, List<String> dependsOn, List<String> criteria) {
         return Map.of(
                 "id", id,
                 "title", "Write the file of " + id,
                 "description", "Write " + id + ".txt",
                 "dependsOn", dependsOn,
-                "criteria", List.of("AC-1", "AC-2"),
+                "criteria", criteria,
                 "areas", List.of(id + ".txt"));
     }
 
@@ -440,6 +447,10 @@ class FakeClaude implements AutoCloseable {
             return use(model, "run_command", Map.of("command", "grep -q '<<<<<<<' " + SHARED_FILE
                     + " && grep -q 'T1 was here' " + SHARED_FILE + " && grep -q 'T2 was here' " + SHARED_FILE
                     + " && echo '" + RESOLVED + "' > " + SHARED_FILE));
+        }
+        if (task.contains("Documented plan")) {
+            // Only documentation: a change that the policy asks nobody about.
+            return use(model, "run_command", Map.of("command", "mkdir -p docs && echo " + id + " > docs/" + id + ".md"));
         }
         // What was there before, so that a test sees what the task started from.
         var command = "before=$(ls T*.txt 2>/dev/null | tr '\\n' ' '); { echo \"started with $before\"; echo from " + id

@@ -275,6 +275,19 @@ class AuditJournalTest {
             assertThat(types).contains(
                     "ReleasePrepared", "ReleaseStatementMade", "ReleaseChanged", "ReleaseSubmitted",
                     "ReleaseDecided", "ReleaseSigned");
+            context.getBean(dev.asf.changedelivery.core.domain.port.DeploymentRepository.class)
+                    .add(dev.asf.changedelivery.core.domain.model.Deployment.of(
+                            release, "api", "production", at, null, null, "pipeline"));
+            var reported = Instant.now().plusSeconds(30);
+            var deployments = List.<String>of();
+            while (deployments.isEmpty() && Instant.now().isBefore(reported)) {
+                deployments = jdbc.sql(
+                                "select detail from governance.audit_entry where detail like ? and type = ?")
+                        .params("%" + project + "%", "DeploymentRecorded")
+                        .query(String.class)
+                        .list();
+            }
+            assertThat(deployments).singleElement().asString().contains("production", "reported");
             var details = jdbc.sql("select detail from governance.audit_entry where detail like ?")
                     .param("%" + project + "%")
                     .query(String.class)

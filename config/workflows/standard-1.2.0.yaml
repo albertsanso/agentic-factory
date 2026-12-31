@@ -1,0 +1,54 @@
+# The stages, gates and iterations of standard 1.1.0. New is that projects release: a release manager signs off what was
+# merged since the last release. The default project has no releases, so for it this is standard 1.1.0.
+workflow: standard
+version: 1.2.0
+description:
+  title: Standard
+  use: >-
+    For products where a mistake is expensive. As Simple, and people approve every change that is more than harmless. A product owner approves the scope of an
+    iteration, in projects that work in iterations.
+feedback-to: implement
+iterations:
+  # Projects choose: true would leave them no continuous flow.
+  required: false
+  scope-approvers: [product-owner]
+  change-approvers: [product-owner]
+stages:
+  - id: specify
+    agent: analyst
+    gate:
+      return-to: specify
+      approvers:
+        # The person who submitted the intent, at every tier. Nobody else can decide it, and they decide nothing else.
+        requester: 0
+  - id: implement
+    agent: coder
+  - id: test
+    agent: tester
+    rework:
+      stage: implement
+      max-rounds: 3
+    exit:
+      checks: [secrets, code, dependencies, tests]
+      fail-on: high
+  - id: review
+    agent: reviewer
+    rework:
+      stage: implement
+      max-rounds: 3
+    exit:
+      fail-on: high
+  - id: security
+    agent: security
+    rework:
+      stage: implement
+      max-rounds: 3
+    exit:
+      fail-on: high
+    gate:
+      return-to: implement
+      approvers:
+        code-owner: 1
+        security: 2
+release:
+  approvers: [release-manager]
