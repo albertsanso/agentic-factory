@@ -1,6 +1,9 @@
 package dev.asf.changedelivery.core.application.findreleaserecord;
 
 import dev.asf.changedelivery.core.ReleaseRecord;
+import dev.asf.changedelivery.core.domain.model.Release;
+import dev.asf.changedelivery.core.domain.model.ReleaseRange;
+import dev.asf.changedelivery.core.domain.port.DeploymentRepository;
 import dev.asf.changedelivery.core.domain.model.ReleaseState;
 import dev.asf.changedelivery.core.domain.port.ReleaseRepository;
 import dev.asf.projectworkflow.api.Projects;
@@ -15,7 +18,11 @@ public class FindReleaseRecordQueryHandler extends DomainQueryHandler<FindReleas
     private final Projects projects;
     private final Workflows workflows;
 
-    public FindReleaseRecordQueryHandler(ReleaseRepository releases, Projects projects, Workflows workflows) {
+    private final DeploymentRepository deployments;
+
+    public FindReleaseRecordQueryHandler(
+            ReleaseRepository releases, Projects projects, Workflows workflows, DeploymentRepository deployments) {
+        this.deployments = deployments;
         this.releases = releases;
         this.projects = projects;
         this.workflows = workflows;
@@ -40,9 +47,23 @@ public class FindReleaseRecordQueryHandler extends DomainQueryHandler<FindReleas
                     return new ReleaseRecord(
                             true, release.number(), release.version(), release.state(),
                             submission == null ? null : submission.digest(),
-                            submission == null ? List.of() : submission.decisions());
+                            submission == null ? List.of() : submission.decisions(),
+                            deployed(release, query));
                 })
-                .orElseGet(() -> new ReleaseRecord(has, null, null, null, null, List.of()));
+                .orElseGet(() -> new ReleaseRecord(has, null, null, null, null, List.of(), List.of()));
         return DomainQueryResponse.sucessResponse(record);
+    }
+
+    /** Those of the repository that the release holds the work item in. */
+    private List<ReleaseRecord.Deployed> deployed(Release release, FindReleaseRecordQuery query) {
+        var repositories = release.ranges().stream()
+                .filter(range -> range.contents() != null && range.contents().work().stream()
+                        .anyMatch(work -> work.workItemId().equals(query.workItemId())))
+                .map(ReleaseRange::repository)
+                .toList();
+        return deployments.of(release.project(), release.number()).stream()
+                .filter(one -> repositories.contains(one.repository()))
+                .map(one -> new ReleaseRecord.Deployed(one.environment(), one.at(), one.reportedBy()))
+                .toList();
     }
 }

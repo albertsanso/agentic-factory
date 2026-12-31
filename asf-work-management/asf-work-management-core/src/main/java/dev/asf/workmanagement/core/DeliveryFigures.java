@@ -17,7 +17,8 @@ import java.util.function.Predicate;
  * those of which it is not known. Cost counts merged pull requests; what was cancelled is next to it in
  * {@code cameToNothing}.
  */
-public record DeliveryFigures(LeadTime leadTime, Acceptance acceptance, MergedCost cost) {
+public record DeliveryFigures(
+        LeadTime leadTime, Acceptance acceptance, MergedCost cost, LeadTime timeToProduction) {
 
     /** Whether a change is good, by the direction of the figure. */
     public enum Verdict {
@@ -97,8 +98,21 @@ public record DeliveryFigures(LeadTime leadTime, Acceptance acceptance, MergedCo
     private static final int SHARE_DIGITS = 4;
     private static final int COST_DIGITS = 6;
 
+    /** Without deployments: the time to production is then not available. */
     public static DeliveryFigures of(List<EndedChange> period, List<EndedChange> before) {
-        return new DeliveryFigures(leadTime(period, before), acceptance(period, before), cost(period, before));
+        return of(period, before, List.of(), List.of());
+    }
+
+    /**
+     * {@code produced} are the work items that first reached production in the period, each ending then, and
+     * {@code producedBefore} those of the period before.
+     */
+    public static DeliveryFigures of(
+            List<EndedChange> period, List<EndedChange> before, List<EndedChange> produced,
+            List<EndedChange> producedBefore) {
+        return new DeliveryFigures(
+                leadTime(period, before), acceptance(period, before), cost(period, before),
+                leadTime(produced, producedBefore));
     }
 
     /** Exactly the work items that the figure counts, the last to end first. */
@@ -116,7 +130,7 @@ public record DeliveryFigures(LeadTime leadTime, Acceptance acceptance, MergedCo
     private static List<EndedChange> counted(DeliveryFigure figure, List<EndedChange> period) {
         Predicate<EndedChange> counts =
                 switch (figure) {
-                    case LEAD_TIME -> EndedChange::done;
+                    case LEAD_TIME, TIME_TO_PRODUCTION -> EndedChange::done;
                     case ACCEPTANCE -> change -> decided(change) && accepted(change) != null;
                     case COST -> EndedChange::merged;
                 };

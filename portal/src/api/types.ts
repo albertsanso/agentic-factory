@@ -92,6 +92,8 @@ export interface DeliveryFigures {
   from: string;
   until: string;
   leadTime: { count: number; medianSeconds: number | null; change: FigureChange };
+  /** Of the work items that first reached production in the period. */
+  timeToProduction: { count: number; medianSeconds: number | null; change: FigureChange };
   /** {@code share} is from 0 to 1; {@code unknown} ones are left out. */
   acceptance: { count: number; accepted: number; unknown: number; share: number | null; change: FigureChange };
   cost: {
@@ -234,6 +236,8 @@ export interface RequirementWork {
   live: boolean;
   tests: string[];
   pullRequest: { number: number | null; url: string } | null;
+  /** The release in which it first reached production, or null. */
+  deployedIn: string | null;
 }
 
 export interface Requirement {
@@ -1442,6 +1446,21 @@ export interface Release {
   changes: ReleaseChanges | null;
   changesText: string | null;
   draft: ReleaseDraft | null;
+  deployments: ReleaseDeployment[];
+  /** The repositories that name a production environment and are not in it yet. */
+  awaitingProduction: string[];
+}
+
+export interface ReleaseDeployment {
+  repository: string;
+  environment: string;
+  at: string;
+  url: string | null;
+  /** Null for one that the platform knows. */
+  reportedBy: string | null;
+  production: boolean;
+  /** It reached production before the last signature. */
+  beforeSignOff: boolean;
 }
 
 export interface ReleaseRepository {
@@ -1554,4 +1573,5 @@ export interface WorkItemRelease {
   number: number | null;
   version: string | null;
   status: string | null;
+  deployments: { environment: string; at: string; reportedBy: string | null }[];
 }

@@ -1,5 +1,7 @@
 package dev.asf.controlplane;
 
+import dev.asf.changedelivery.api.ReleaseDeployed;
+import dev.asf.workmanagement.core.application.recorddeployment.RecordDeploymentCommand;
 import dev.asf.agentexecution.api.RunCosts;
 import dev.asf.execution.api.SandboxApi;
 import dev.asf.governance.core.domain.model.BudgetAmounts;
@@ -184,6 +186,18 @@ class PlanningConfiguration {
             throw new IllegalArgumentException("asf.iterations.sweep-interval must be above zero: " + interval);
         }
         return new IterationSweep(commands);
+    }
+
+    /** A repeat changes nothing, as the first deployment of each work item is kept. */
+    @Bean
+    Subscription<ReleaseDeployed> onReleaseDeployed(CommandBus commands) {
+        return new Subscription<>(ReleaseDeployed.class, (_, event) -> {
+            var response = commands.push(
+                    new RecordDeploymentCommand(event.workItems(), event.version(), event.deployedAt()));
+            if (!response.isSuccess()) {
+                throw new IllegalStateException(String.valueOf(response.getResponse()));
+            }
+        });
     }
 
     /** Both can be repeated. What covers the criteria is recorded first, as nothing counts as done before. */

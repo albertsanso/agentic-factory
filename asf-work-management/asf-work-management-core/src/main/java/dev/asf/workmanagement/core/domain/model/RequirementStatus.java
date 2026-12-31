@@ -8,5 +8,12 @@ public enum RequirementStatus {
     IN_PROGRESS,
     /** Some work is done and none runs, and at least one criterion is open. */
     PARTIALLY_DELIVERED,
-    DELIVERED
+    DELIVERED,
+    /** Delivered, and all its work that was not cancelled is in production. A later rollback does not change it. */
+    DEPLOYED;
+
+    /** Whether nothing of it is left to do. */
+    public boolean delivered() {
+        return this == DELIVERED || this == DEPLOYED;
+    }
 }

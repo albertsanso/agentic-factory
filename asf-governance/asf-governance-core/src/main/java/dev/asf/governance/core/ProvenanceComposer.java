@@ -217,10 +217,13 @@ public class ProvenanceComposer {
                             .map(decision -> new Provenance.Decision(
                                     decision.role(), decision.person(), decision.approved(), decision.decidedAt(),
                                     decision.signed()))
+                            .toList(),
+                    found.deployments().stream()
+                            .map(one -> new Provenance.Deployment(one.environment(), one.at(), one.reportedBy()))
                             .toList());
         }
         return merged && releases.releases(project)
-                ? new Provenance.Release("NOT_RELEASED", null, null, null, List.of())
+                ? new Provenance.Release("NOT_RELEASED", null, null, null, List.of(), List.of())
                 : null;
     }
 

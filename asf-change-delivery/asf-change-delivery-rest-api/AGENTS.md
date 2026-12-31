@@ -1,6 +1,6 @@
 # asf-change-delivery-rest-api
 
-`ReleaseController` also takes statements, submits, takes back, approves and refuses releases, and answers `GET /release-approvals`. `POST .../tags` (operators) tries missing tags again. Every work item ID in an answer is a plain UUID. `GET /work-items/{id}/release` answers for every work item that the caller sees, with `releasing` false for a project without releases. It redeems the signature of an approval; a core never sees a password. It streams an audit pack as a ZIP one file at a time, uncompressed and with a fixed time, so that downloads are identical.
+`ReleaseController` also takes statements, submits, takes back, approves and refuses releases, and answers `GET /release-approvals`. `POST .../tags` (operators) tries missing tags again, and `POST .../deployments` takes a report of a pipeline. Every work item ID in an answer is a plain UUID. `GET /work-items/{id}/release` answers for every work item that the caller sees, with `releasing` false for a project without releases. It redeems the signature of an approval; a core never sees a password. It streams an audit pack as a ZIP one file at a time, uncompressed and with a fixed time, so that downloads are identical.
 
 HTTP side of pull requests and releases.
 

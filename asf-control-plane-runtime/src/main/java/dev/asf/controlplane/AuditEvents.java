@@ -44,6 +44,8 @@ import dev.asf.changedelivery.api.ReleaseDecided;
 import dev.asf.changedelivery.api.ReleasePrepared;
 import dev.asf.changedelivery.api.ReleaseSigned;
 import dev.asf.changedelivery.api.ReleaseTagged;
+import dev.asf.changedelivery.api.DeploymentRecorded;
+import dev.asf.changedelivery.api.ReleaseDeployed;
 import dev.asf.changedelivery.api.ReleaseStatementMade;
 import dev.asf.changedelivery.api.ReleaseStatementWithdrawn;
 import dev.asf.changedelivery.api.ReleaseSubmitted;
@@ -95,6 +97,7 @@ import dev.asf.workmanagement.api.WorkItemBlocked;
 import dev.asf.workmanagement.api.WorkItemCancelled;
 import dev.asf.workmanagement.api.WorkItemDone;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -176,6 +179,13 @@ final class AuditEvents {
                 e, null, e.project(), e.number(), e.version(), "digest", e.digest()));
         map(ReleaseTagged.class, e -> release(
                 e, null, e.project(), e.number(), e.version(), "digest", e.digest(), "repository", e.repository()));
+        map(DeploymentRecorded.class, e -> release(
+                e, e.actor(), e.project(), e.number(), e.version(), "digest", e.digest(),
+                "repository", e.repository(), "environment", e.environment(),
+                "source", e.actor() == null ? "platform" : "reported"));
+        map(ReleaseDeployed.class, e -> release(
+                e, null, e.project(), e.number(), e.version(),
+                "repository", e.repository(), "environment", e.environment()));
         map(ReleaseCancelled.class, e -> release(e, e.actor(), e.project(), e.number(), e.version()));
         map(ReviewPosted.class, e -> entry(
                 e, e.workItemId(), e.runId(), null, null,
@@ -378,7 +388,8 @@ final class AuditEvents {
     private static Mapped release(
             DomainEvent event, String actor, String project, int number, String version, Object... more) {
         var fields = new ArrayList<>(List.<Object>of("project", project, "release", number, "version", version));
-        fields.addAll(List.of(more));
+        // A value that is not known is null, and left out of the entry.
+        fields.addAll(Arrays.asList(more));
         return entry(event, null, null, actor, actor == null ? null : ActorSource.API, fields.toArray());
     }
 

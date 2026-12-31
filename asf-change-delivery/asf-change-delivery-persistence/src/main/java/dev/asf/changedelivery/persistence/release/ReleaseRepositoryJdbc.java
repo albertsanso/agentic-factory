@@ -76,6 +76,15 @@ public class ReleaseRepositoryJdbc implements ReleaseRepository {
     }
 
     @Override
+    @Transactional(propagation = Propagation.REQUIRES_NEW, readOnly = true)
+    public List<Release> holding(String repository) {
+        return jdbc.sql(SELECT + "where state <> 'CANCELLED' and ranges @> cast(? as jsonb) order by number")
+                .param(JSON.writeValueAsString(List.of(java.util.Map.of("repository", repository))))
+                .query((row, _) -> release(row))
+                .list();
+    }
+
+    @Override
     @Transactional
     public boolean insert(Release release) {
         var inserted = jdbc.sql("""

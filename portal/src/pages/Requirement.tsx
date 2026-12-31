@@ -250,6 +250,12 @@ function Work({ requirement }: { requirement: Requirement }) {
               <p className={ui.muted}>
                 {work.slice} of version {work.version}, for {work.criteria.join(', ')}
                 {work.iteration !== null && `, in iteration ${String(work.iteration)}`}
+                {requirement.deploymentsRecorded && work.status === 'DONE' && (
+                  <>
+                    {' · '}
+                    {work.deployedIn === null ? 'not in production' : <>in production with {work.deployedIn}</>}
+                  </>
+                )}
               </p>
             </div>
             <div className={ui.chips}>

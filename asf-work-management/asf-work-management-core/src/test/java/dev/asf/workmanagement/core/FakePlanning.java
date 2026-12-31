@@ -51,7 +51,7 @@ import java.util.function.Supplier;
  */
 public class FakePlanning
         implements RequirementRepository, IterationRepository, PlanningTransactions, CoverageRepository,
-                WorkItemRepository {
+                WorkItemRepository, dev.asf.workmanagement.core.domain.port.ProductionRepository {
 
     public final Map<Integer, Requirement> requirements = new TreeMap<>();
     public final Map<WorkItemId, WorkItem> workItems = new LinkedHashMap<>();
@@ -364,8 +364,22 @@ public class FakePlanning
                         item.requirement(),
                         item.description().lines().findFirst().orElse(""),
                         item.status(),
-                        coverage.getOrDefault(item.id(), Map.of())))
+                        coverage.getOrDefault(item.id(), Map.of()),
+                        deployed.get(item.id())))
                 .toList();
+    }
+
+    /** The release in which each work item first reached production. */
+    public final Map<WorkItemId, String> deployed = new HashMap<>();
+
+    @Override
+    public List<Produced> deployed(Instant from, Instant until) {
+        return List.of();
+    }
+
+    @Override
+    public void record(java.util.Collection<WorkItemId> items, String version, Instant at) {
+        items.forEach(item -> deployed.putIfAbsent(item, version));
     }
 
     @Override

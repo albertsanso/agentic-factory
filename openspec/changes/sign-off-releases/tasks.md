@@ -31,7 +31,7 @@ Read the `java-ddd-toolkit` skill and the `AGENTS.md` of each module before chan
 
 - [x] 4.1 Write `ReleaseReadiness` (pure) with the points of decision 4, and statements. Verify with unit tests each scenario of "Incomplete releases are held", a flaky build, and a statement that covers several changes
 - [x] 4.2 Write submitting, approving, refusing and taking back, with the digest and with signatures where the definition asks for them, and `GET /release-approvals`. Verify in handler tests each scenario of "Releases need their sign-off", another person per role, an outdated digest, two last signatures at once, and that each part of decision 5 changes the digest
-- [ ] 4.3 Record the events in `AuditEvents`, and add release and deployment to provenance. Verify in `AuditEventsTest` and `AuditJournalTest` the scenarios of "Releases are recorded", and that no text of a person or agent is in the journal
+- [x] 4.3 Record the events in `AuditEvents`, and add release and deployment to provenance. Verify in `AuditEventsTest` and `AuditJournalTest` the scenarios of "Releases are recorded", and that no text of a person or agent is in the journal
 - [x] 4.4 Add the notice for releases to channels, with reminders. Verify in `NoticeKeeperTest` and `NoticeTextTest` the scenarios of "Approvers are told about releases"
 
 ## 5. Tags
@@ -44,17 +44,17 @@ Read the `java-ddd-toolkit` skill and the `AGENTS.md` of each module before chan
 ## 6. Deployments
 
 - [x] 6.1 Add a credential that can only read deployments, and read them. Verify in `GitHubSourceHostTest` the permissions of each token that is asked for, that a missing one is logged once and leaves the reading of checks alone, and that unchanged answers use the ETag
-- [ ] 6.2 Write `Deployment`, its table, `DeploymentPoller` under a `Lease` and the endpoint that reports one. Verify in handler tests on a fixed clock each scenario of "Deployments are recorded", and that a failing repository does not hold up the others
-- [ ] 6.3 Store deployments for work items on `ReleaseDeployed`, with `RequirementStatus.DEPLOYED`. Verify in `BacklogTest` each scenario of the `requirements-management` delta, and that a repeated event changes nothing
-- [ ] 6.4 Add the figure for time to production, and releases to the pending decisions. Verify in `DeliveryFiguresTest` and `FindOverviewQueryHandlerTest` the scenarios of the `factory-reporting` delta
-- [ ] 6.5 Extend `ReleaseIT` with a deployment to production, a rollback and one from before the sign-off. Verify what the work items and the release show
+- [x] 6.2 Write `Deployment`, its table, `DeploymentPoller` under a `Lease` and the endpoint that reports one. Verify in handler tests on a fixed clock each scenario of "Deployments are recorded", and that a failing repository does not hold up the others
+- [x] 6.3 Store deployments for work items on `ReleaseDeployed`, with `RequirementStatus.DEPLOYED`. Verify in `BacklogTest` each scenario of the `requirements-management` delta, and that a repeated event changes nothing
+- [x] 6.4 Add the figure for time to production, and releases to the pending decisions. Verify in `DeliveryFiguresTest` and `FindOverviewQueryHandlerTest` the scenarios of the `factory-reporting` delta
+- [x] 6.5 Extend `ReleaseIT` with a deployment to production, a rollback and one from before the sign-off. Verify what the work items and the release show
 
 ## 7. Release notes and portal
 
 - [x] 7.1 Ship `config/artifact-types/release-notes/1.0.0.json` and `config/agents/release-writer/1.0.0`, and take the result in `FinishRunCommandHandler`. Verify in `ArtifactTypeFilesTest`, `AgentFilesTest`, `AgentTest` and the tests of that handler that a malformed result fails the run, and in handler tests of both contexts that `ProposalEnded` of one kind leaves the other alone
 - [x] 7.2 Write the list of changes, requesting a draft and taking it. Verify in handler tests each scenario of "Release notes are drafted and edited", an unknown work item in a draft included, and with a title that holds fences and addresses the agent
-- [ ] 7.3 Build the pages of releases, their part in approvals, dashboard and work items. Verify in `releases.test.tsx`, with examples that `PortalExamplesTest` compares, each scenario of the `web-portal` delta about releases, and in `PortalIT` a release from its preparation to its signature
-- [ ] 7.4 Describe releases in the README: preparing, what holds one, statements, tags, how to deploy on tags only, deployments with their permission, and reporting one from a pipeline. Verify that `ReadmeChecksTest` passes
+- [x] 7.3 Build the pages of releases, their part in approvals, dashboard and work items. Verify in `releases.test.tsx`, with examples that `PortalExamplesTest` compares, each scenario of the `web-portal` delta about releases, and in `PortalIT` a release from its preparation to its signature
+- [x] 7.4 Describe releases in the README: preparing, what holds one, statements, tags, how to deploy on tags only, deployments with their permission, and reporting one from a pipeline. Verify that `ReadmeChecksTest` passes
 
 ## 8. Audit packs
 
@@ -66,15 +66,15 @@ Read the `java-ddd-toolkit` skill and the `AGENTS.md` of each module before chan
 
 ## 9. The templates
 
-- [ ] 9.1 Ship `config/workflows/standard-1.2.0.yaml` and `regulated-1.0.0.yaml`. Verify in `WorkflowFilesTest` that 1.2.0 differs from 1.1.0 only in `release`, in `WorkflowWalkTest` that no way through `regulated` delivers without a signed approval, and in startup tests that an upgrade changes no project
-- [ ] 9.2 Verify in a new `RegulatedIT` with real sandboxes the whole way: a requirement, a signed scope, a signed specification, tasks, a signed change of tier 0, merge, a release with two signatures, its pack and its deployment
-- [ ] 9.3 Extend `UpgradeIT`: work that is open at a gate before the upgrade is approved afterwards without a signature
-- [ ] 9.4 Describe the template in the README, and settle the open rows of `docs/requirements/portal-screens.md`. Update "First slice" in `docs/requirements/project-structure-and-modules.md` and the root `AGENTS.md`. Verify that `ReadmeChecksTest` passes, and that every key and endpoint named exists
+- [x] 9.1 Ship `config/workflows/standard-1.2.0.yaml` and `regulated-1.0.0.yaml`. Verify in `WorkflowFilesTest` that 1.2.0 differs from 1.1.0 only in `release`, in `WorkflowWalkTest` that no way through `regulated` delivers without a signed approval, and in startup tests that an upgrade changes no project
+- [x] 9.2 Verify in a new `RegulatedIT` with real sandboxes the whole way: a requirement, a signed scope, a signed specification, tasks, a signed change of tier 0, merge, a release with two signatures, its pack and its deployment
+- [x] 9.3 Extend `UpgradeIT`: work that is open at a gate before the upgrade is approved afterwards without a signature
+- [x] 9.4 Describe the template in the README, and settle the open rows of `docs/requirements/portal-screens.md`. Update "First slice" in `docs/requirements/project-structure-and-modules.md` and the root `AGENTS.md`. Verify that `ReadmeChecksTest` passes, and that every key and endpoint named exists
 
 ## 10. Final check
 
-- [ ] 10.1 Try the way back of the design once by hand on a Compose installation: a project with a finished release, then the release from before this change. Verify that it starts and finishes an intent, and that the README names what it cannot show
-- [ ] 10.2 Run `scripts/verify.sh all RecoveryIT UpgradeIT` and `openspec validate --all --strict`, and verify that both pass
+- [x] 10.1 Try the way back of the design once by hand on a Compose installation: a project with a finished release, then the release from before this change. Verify that it starts and finishes an intent, and that the README names what it cannot show
+- [x] 10.2 Run `scripts/verify.sh all RecoveryIT UpgradeIT` and `openspec validate --all --strict`, and verify that both pass
 - [ ] 10.3 **(owner)** Make one release of a real repository with real Claude, which is billed, whose pipeline deploys on the tag. Verify that the notes are usable, that the deployment is recorded, and that somebody who did not build this finds the answer to "who approved this change, and which tests cover it" in the pack
 
 ## Workflow follow-up

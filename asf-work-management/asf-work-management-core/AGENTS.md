@@ -45,6 +45,7 @@ Reporting:
 ## Rules
 
 - A figure and the list behind it come from the same filter in `DeliveryFigures`. Never decide elsewhere what counts.
+- Production: `RecordDeploymentCommand` keeps the first deployment of each work item with its release (port `ProductionRepository`); from it follow `RequirementStatus.DEPLOYED`, which counts as delivered wherever that is asked (`delivered()`), and the time to production, which is measured as the lead time, ending at that deployment.
 - What is not known is left out and counted (`unknown`), or a lower bound (`complete`); without data a value is null. Never report zero for any of them, nor a verdict.
 - `StageCounts` groups exactly as the list of work items filters. A new status needs a place in both, and in the filters of the dashboard in the portal.
 - Figures ask each context once, however many work items there are.

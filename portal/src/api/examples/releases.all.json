@@ -188,7 +188,9 @@
         ]
       },
       "changesText": "Requirement 3: Payments are checked\n- Validate the IBAN checksum (#12)",
-      "draft": null
+      "draft": null,
+      "deployments": [],
+      "awaitingProduction": []
     },
     {
       "number": 3,
@@ -349,7 +351,30 @@
         "text": null,
         "notMentioned": [],
         "failure": "It named work that is not in the release"
-      }
+      },
+      "deployments": [
+        {
+          "repository": "payments",
+          "environment": "staging",
+          "at": "2026-12-15T12:00:00Z",
+          "url": "https://staging.example.test",
+          "reportedBy": null,
+          "production": false,
+          "beforeSignOff": false
+        },
+        {
+          "repository": "payments",
+          "environment": "production",
+          "at": "2026-12-15T13:00:00Z",
+          "url": null,
+          "reportedBy": "pipeline",
+          "production": true,
+          "beforeSignOff": true
+        }
+      ],
+      "awaitingProduction": [
+        "ledger"
+      ]
     },
     {
       "number": 2,
@@ -512,7 +537,9 @@
           "2b1f0c3a-8d55-4a0e-9a11-0c7b7b2d9e11"
         ],
         "failure": null
-      }
+      },
+      "deployments": [],
+      "awaitingProduction": []
     }
   ]
 }

@@ -1,6 +1,10 @@
 package dev.asf.controlplane;
 
 import dev.asf.changedelivery.core.ReleaseReader;
+import dev.asf.changedelivery.core.domain.port.DeploymentRepository;
+import dev.asf.changedelivery.core.application.checkdeployments.CheckDeploymentsCommandHandler;
+import dev.asf.changedelivery.core.application.reportdeployment.ReportDeploymentCommandHandler;
+import dev.asf.changedelivery.core.application.finddeployments.FindDeploymentsQueryHandler;
 import dev.asf.changedelivery.core.ReleaseTags;
 import dev.asf.changedelivery.core.application.tagrelease.TagReleaseCommandHandler;
 import dev.asf.changedelivery.core.AuditPackComposer;
@@ -569,6 +573,7 @@ class BusConfiguration {
             WatchedBranchRepository watchedBranches,
             @Lazy ProvenanceRecords provenanceRecords,
             ReleaseRepository releaseRepository,
+            DeploymentRepository deploymentRepository,
             AuditPackRepository auditPacks,
             ReleaseDraftRepository releaseDrafts,
             @Lazy ReleaseTraces releaseTraces,
@@ -602,6 +607,7 @@ class BusConfiguration {
             TaskPlanRepository taskPlans,
             RequirementRepository requirements,
             CoverageRepository criterionCoverage,
+            dev.asf.workmanagement.core.domain.port.ProductionRepository productionRepository,
             PlanningTransactions planning,
             PlannedProjects plannedProjects,
             Backlogs backlogs,
@@ -675,6 +681,8 @@ class BusConfiguration {
                         planning, plannedProjects, backlogs, iterationPlans, iterationClosing),
                 new EndOverdueIterationsCommandHandler(iterations, iterationEnds, planning, clock),
                 new RecordCoverageCommandHandler(workItems, stageResults, criterionCoverage),
+                new dev.asf.workmanagement.core.application.recorddeployment.RecordDeploymentCommandHandler(
+                        productionRepository),
                 new EnterStageCommandHandler(workItems),
                 new EnterTasksCommandHandler(new TaskPlans(taskPlans)),
                 new RecordTaskOutcomeCommandHandler(new TaskPlans(taskPlans)),
@@ -817,6 +825,9 @@ class BusConfiguration {
                 new ChangeReleaseCommandHandler(releaseRepository),
                 new CancelReleaseCommandHandler(
                         releaseRepository, auditPacks, new ReleaseTags(deliveryTargets, sourceHost), clock),
+                new CheckDeploymentsCommandHandler(
+                        releaseRepository, deploymentRepository, deliveryTargets, sourceHost),
+                new ReportDeploymentCommandHandler(releaseRepository, deploymentRepository, deliveryTargets, clock),
                 new TagReleaseCommandHandler(releaseRepository, new ReleaseTags(deliveryTargets, sourceHost)),
                 new OpenReviewCommandHandler(reviews, deliveryTargets, clock),
                 new ImportPullRequestCommandHandler(
@@ -861,6 +872,7 @@ class BusConfiguration {
             WorkItemCounts workItemCounts,
             WorkItemList workItemList,
             WorkFigures workFigures,
+            dev.asf.workmanagement.core.domain.port.ProductionRepository productionRepository,
             EndedChanges endedChanges,
             ActiveIterations activeIterations,
             @Lazy WorkHistory workHistory,
@@ -919,6 +931,7 @@ class BusConfiguration {
             BuildFailureRepository buildFailures,
             DiagnosisRepository diagnoses,
             ReleaseRepository releaseRepository,
+            DeploymentRepository deploymentRepository,
             AuditPackRepository auditPacks,
             ReleaseDraftRepository releaseDrafts,
             @Lazy ReleaseTraces releaseTraces,
@@ -974,8 +987,10 @@ class BusConfiguration {
                 new FindWorkItemsQueryHandler(workItemList, riskTiers, costs, projectApi),
                 new CountWorkItemsQueryHandler(workItemCounts),
                 new FindOverviewQueryHandler(workFigures, workflows, projectApi, workHistory, activeIterations),
-                new FindDeliveryFiguresQueryHandler(endedChanges),
-                new FindFigureWorkQueryHandler(endedChanges),
+                new FindDeliveryFiguresQueryHandler(
+                        endedChanges, productionRepository),
+                new FindFigureWorkQueryHandler(
+                        endedChanges, productionRepository),
                 new FindWorkOutcomesQueryHandler(endedChanges, workHistory),
                 new FindReleaseTracesQueryHandler(workItems, requirementRepository, iterations),
                 new FindArtifactQueryHandler(artifacts, artifactContents),
@@ -1104,11 +1119,13 @@ class BusConfiguration {
                 new FindReviewabilityQueryHandler(deliveryTargets, changeSets, reviews, sourceHost),
                 new FindReleasesQueryHandler(releaseRepository, new ReleaseReader(projectApi, workflows,
                         new ReleaseEvidence(stageResults, releaseTraces), releaseDrafts), projectApi, workflows),
+                new FindDeploymentsQueryHandler(releaseRepository, deploymentRepository, deliveryTargets),
                 new FindReleaseApprovalsQueryHandler(releaseRepository, projectApi),
                 new FindAuditPackQueryHandler(releaseRepository, auditPacks, projectApi),
                 new FindAuditPackFileQueryHandler(auditPacks),
                 new FindReleaseSignOffQueryHandler(releaseRepository, projectApi),
-                new FindReleaseRecordQueryHandler(releaseRepository, projectApi, workflows),
+                new FindReleaseRecordQueryHandler(
+                        releaseRepository, projectApi, workflows, deploymentRepository),
                 new FindReleaseQueryHandler(releaseRepository, new ReleaseReader(projectApi, workflows,
                         new ReleaseEvidence(stageResults, releaseTraces), releaseDrafts)),
                 new FindProjectRepositoriesQueryHandler(projects),

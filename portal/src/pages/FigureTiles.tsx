@@ -37,7 +37,7 @@ export function FigureTiles({ scope }: { scope: Scope }) {
 }
 
 function Tiles({ found, scope }: { found: DeliveryFigures; scope: Scope }) {
-  const { leadTime, acceptance, cost } = found;
+  const { leadTime, acceptance, cost, timeToProduction } = found;
   const common = { found, scope };
   return (
     <div className={styles.tiles}>
@@ -50,6 +50,19 @@ function Tiles({ found, scope }: { found: DeliveryFigures; scope: Scope }) {
         value={leadTime.medianSeconds === null ? null : duration(leadTime.medianSeconds)}
         change={leadTime.change}
         now={leadTime.medianSeconds}
+        show={duration}
+        less="shorter"
+        more="longer"
+      />
+      <Tile
+        {...common}
+        figure="time-to-production"
+        count={timeToProduction.count}
+        counted={plural(timeToProduction.count, 'work item in production', 'work items in production')}
+        none="No deployment to production is known"
+        value={timeToProduction.medianSeconds === null ? null : duration(timeToProduction.medianSeconds)}
+        change={timeToProduction.change}
+        now={timeToProduction.medianSeconds}
         show={duration}
         less="shorter"
         more="longer"

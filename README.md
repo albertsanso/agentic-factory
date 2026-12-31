@@ -1804,7 +1804,7 @@ asf:
 
 **Create the GitHub App.** Only the control plane gets credentials, and they are short-lived:
 
-1. Create a GitHub App for your account or organisation, with exactly these repository permissions: *Contents: read and write*, *Pull requests: read and write*, *Checks: read-only*, *Commit statuses: read-only* and *Actions: read-only*. Nothing else, and no webhook. The last three let the factory read the checks of a pull request and the logs of failed ones. An App that lacks them still delivers and follows reviews, conflicts, merges and closings, but not checks, and the control plane logs once for each repository which permission is missing. **An App that exists already** needs the three permissions added, and an owner of each installation must accept them, before checks are followed.
+1. Create a GitHub App for your account or organisation, with exactly these repository permissions: *Contents: read and write*, *Pull requests: read and write*, *Checks: read-only*, *Commit statuses: read-only* and *Actions: read-only*, and *Deployments: read-only* if a repository has [releases with a production environment](#deployments). Nothing else, and no webhook. The last three let the factory read the checks of a pull request and the logs of failed ones. An App that lacks them still delivers and follows reviews, conflicts, merges and closings, but not checks, and the control plane logs once for each repository which permission is missing. **An App that exists already** needs the three permissions added, and an owner of each installation must accept them, before checks are followed.
 2. Install it only on the repositories that you list with `github`.
 3. Download its private key (PEM) and put it where only the control plane can read it, such as `chmod 600`. Set `ASF_GITHUB_APP_ID` and `ASF_GITHUB_APP_KEY_FILE` for the control plane, and `ASF_PUBLIC_URL` for the link in the description. The control plane does not start with `github` and no valid App, and says which setting is missing. Nor does it start with `github` where it cannot run Git, with which it pushes.
 4. Protect the default branch of each repository, so that nothing can be merged without a review. The App cannot merge, and the factory never does.
@@ -1908,6 +1908,93 @@ A review, a comment or check output may tell the agents what to do, but it is da
 podman exec asf-db psql -U asf -d asf -c "select count(*) from work_management.work_item where status in ('DELIVERING', 'IN_REVIEW') or in_review"
 podman exec asf-db psql -U asf -d asf -c "select count(*) from change_delivery.change_set where status in ('REVISING')"
 ```
+
+## Releases
+
+A release collects what was merged since the last one, asks the approver roles of the project to sign it off, tags the signed commits and records where they are deployed. A [project](#projects) has releases if its workflow has a `release` block; the default project has none. Two shipped versions have one, for projects that choose them:
+
+| | `standard@1.2.0` | `regulated@1.0.0` |
+| --- | --- | --- |
+| Stages | as `standard@1.1.0`: specify, implement, test, review, security | specify, plan, implement (with [tasks](#tasks-that-run-in-parallel)), test, review, security |
+| Specification | approved by the requester | approved by the requester, [signed](#signed-approvals) |
+| Change | a code owner from tier 1, security from tier 2 | a code owner at every tier, security from tier 2, signed |
+| [Iterations](#iterations) | as projects choose; a product owner approves the scope | required; a product owner signs the scope, and a change of it also needs a QA lead |
+| Release | a release manager | a release manager and a QA lead, signed, with an [audit pack](#audit-packs) |
+
+A project of `regulated` names members with the roles `code-owner`, `security`, `product-owner`, `release-manager` and `qa-lead`, and each needs a password. With `ASF_WORKFLOW=standard`, new work of the default project follows `standard@1.2.0`, which for it is `1.1.0`. It gives evidence; whether that is enough for a regulation is for the people who use it.
+
+```yaml
+release:
+  approvers: [release-manager, qa-lead]   # each role another person
+  signature: true                         # with the password, see Signed approvals
+  audit-pack: true                        # see Audit packs
+```
+
+Only a definition that results in a change and has a stage for the specification can have releases, as the criteria come from there. A project is complete only if each role has a member who holds it and, with `signature`, a password.
+
+**Preparing.** A requester or operator with access prepares it under *Releases* of the project in the [portal](#web-portal), or over the API, with a version and, for each repository, the commit that it ends at (without one, the head of the base branch):
+
+```bash
+curl -H "Authorization: Bearer $ASF_TOKEN" -H 'Content-Type: application/json' localhost:8080/projects/<key>/releases -d '{"version": "1.4.0", "from": {"my-service": "v1.3.0"}}'
+```
+
+The first release of a repository needs `from`, a commit or tag to start after; later ones start at the last signed release. A version has letters, digits, `.`, `-` and `+`. A project has one release that is not signed or cancelled at a time. The factory reads the commits from GitHub and counts each along the first parents as work of the factory or as a **change from outside**, such as a pull request of a person or a direct push. More than 2,000 commits are refused, never cut.
+
+**What holds the sign-off** is listed first on the page and in `openPoints`:
+
+| Point | Closed by |
+| --- | --- |
+| A criterion without a test that the Tester named as passing | A *statement* that says how it was verified |
+| A change from outside, or, with an audit pack, a work item without requirement or urgent reason | A statement, likewise |
+| A build of the released commit that runs or is broken | A passing build, or another commit. A flaky one counts as passed; a commit without any check holds nothing |
+| A merge that the factory has not recorded yet | Reading the release again |
+
+A statement has an author, a time and up to 4,000 characters, and can speak for several points. **Whoever made one cannot sign that release.** The Tester's word that a test covers a criterion is shown as that; the factory does not prove it.
+
+**Notes.** The list of changes is computed by the factory and is always shown. You can write notes, which at first are that list, and ask an agent for a draft; a draft never replaces what a person wrote unless somebody takes it.
+
+**Signing off.** `submit` fixes the content under a digest, and each approver role approves or refuses that digest, each by another person, in the portal or over `POST .../approve` and `.../refuse`. A refusal needs a comment and returns the release to a draft, as does taking it back; earlier decisions no longer count and stay on record. Who can decide sees the release under *Approvals*, `GET /release-approvals` and, where configured, in [Slack](#notifications-in-slack).
+
+### Tags
+
+After the last signature the factory creates an annotated tag on exactly the signed commit of each repository: `releases.tag-prefix` of the repository (`v` if it has none) and the version. It starts no deployment.
+
+```yaml
+asf:
+  sandbox:
+    repositories:
+      my-service:
+        github: acme/my-service
+        releases:
+          tag-prefix: v            # the default
+          production: production   # the environment that counts
+```
+
+A tag is never moved or removed. Submitting is refused where one of that name is on another commit; prepare the release under another version. What GitHub refuses, such as a rule that protects tags, is shown on the release, and an operator tries again with `POST .../tags` or the button. A release with a tag can no longer be cancelled. The App's *Contents: read and write* covers tags, and a tag of the App starts workflows that listen for tags.
+
+**To deploy what was signed, and only that,** let the pipeline start on the tag and on nothing else, and protect the tags so that only the App creates them:
+
+```yaml
+on:
+  push:
+    tags: ['v*']
+```
+
+The factory cannot prevent a deployment that does not wait for its tag. It records it and marks it.
+
+### Deployments
+
+For a repository with `releases.production` the control plane reads the deployments that GitHub records, at `ASF_GITHUB_POLL_INTERVAL`, once a release of it is tagged. Give the GitHub App the permission *Deployments: read-only* and accept it in the installation; without it nothing is read, the control plane says so once in its log, and everything else works. A deployment of a release's commit that succeeded is recorded, also an earlier one again, which shows a rollback; failed ones are not.
+
+A pipeline that GitHub does not know reports its deployments itself, with the token of a requester or operator. The same report twice is recorded once, so give the time of the deployment:
+
+```bash
+curl -H "Authorization: Bearer $ASF_TOKEN" -H 'Content-Type: application/json' localhost:8080/projects/<key>/releases/<number>/deployments -d '{"repository": "my-service", "environment": "production", "deployedAt": "2026-01-02T03:04:05Z"}'
+```
+
+A repository is in production with its first successful deployment there, and the release once all of those that name one are. A deployment to production from before the last signature says so. Work items show their release and deployments, a requirement is `DEPLOYED` once all its work is in production, and the dashboard shows the [time from intent to production](#see-how-delivery-goes). The journal and the provenance of a change name the release and its deployments, without any text of a person or agent.
+
+**Upgrade and going back.** Replace the control plane, with its portal; the other processes need no change. The first start adds tables and columns. To go back, finish or cancel open releases, decide open gates that need a signature, let projects choose a workflow version without `signature` or `release`, and remove `config/workflows/standard-1.2.0.yaml` and `regulated-1.0.0.yaml`, which the release before cannot read. It ignores the new tables; tags stay on GitHub. What it cannot show is everything about releases: their records, signatures, audit packs and deployments are there again after the next upgrade.
 
 ## Review a pull request of a person
 
@@ -2232,11 +2319,17 @@ compares the last `days` (7, 14, 30 or 90; 30 if you name none) with the same ti
     "complete": false,
     "cameToNothing": { "count": 2, "cost": { "usd": 3.15, "complete": true } },
     "change": { "previous": 4.9, "verdict": null, "reason": "LOWER_BOUND" }
+  },
+  "timeToProduction": {
+    "count": 8,
+    "medianSeconds": 266400,
+    "change": { "previous": null, "verdict": null, "reason": "NO_PREVIOUS_DATA" }
   }
 }
 ```
 
 - **Lead time** is the median time from the intent to the merge of the pull request, or to the end of the work in a repository without pull requests. It includes the time that work waited for people.
+- **Time to production** is the median time from the intent to the first [deployment](#deployments) to production, for the work items that reached production in this time. A later deployment of the same work does not count, and without recorded deployments the value is null.
 - **Acceptance** is the share of the pull requests that people merged or closed in this time that were accepted without changes: merged, and nobody asked for changes at a gate about the change, asked for them in a review that returned the work, or committed to the branch. Failed checks, conflicts and a specification that its requester returned do not count against it. Neither does a merge commit that only brings in the base branch, also if a person resolved a conflict in it and kept the lines of the factory as they were. A merge commit in which a person rewrote, dropped or added anything counts as a commit, also if the conflict left them no other way than to combine both edits in one line. `unknown` merged pull requests are left out, as it is not known whether people committed to them: they are from before the factory recorded that, GitHub did not answer after the merge, or a merge commit could not be compared.
 - **Cost** is the average cost of the work items whose pull request was merged, over all their runs. `cameToNothing` is the work that was cancelled, also by closing its pull request. With `complete` false, a model call had no known price, and the amount is a lower bound.
 
@@ -2246,7 +2339,7 @@ Each figure says how many work items it counts. Without any, its value is null, 
 curl -H "Authorization: Bearer $ASF_TOKEN" "localhost:8080/delivery-figures/work-items?figure=acceptance&days=14&until=2026-12-15T09:10:00Z"
 ```
 
-lists the work items that a figure counts: `lead-time`, `acceptance` or `cost`. Send the `until` of the figures, and work that ends meanwhile changes nothing.
+lists the work items that a figure counts: `lead-time`, `time-to-production`, `acceptance` or `cost`. Send the `until` of the figures, and work that ends meanwhile changes nothing.
 
 <!-- example: GET /delivery-figures/work-items -->
 ```json

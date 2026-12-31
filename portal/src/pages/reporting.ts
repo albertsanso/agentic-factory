@@ -29,6 +29,11 @@ export const FIGURES: Record<string, { name: string; measures: string }> = {
     measures:
       'The median time from the intent to the merge of its pull request, or to the end of the work in a repository without pull requests. It includes the time that work waited for people.',
   },
+  'time-to-production': {
+    name: 'Time to production',
+    measures:
+      'The median time from the intent to the first deployment to production, for the work items that reached production in the period. Lead time ends earlier, with the merge.',
+  },
   acceptance: {
     name: 'Accepted without changes',
     measures:

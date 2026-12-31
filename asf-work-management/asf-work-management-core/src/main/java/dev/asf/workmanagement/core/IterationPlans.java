@@ -48,7 +48,7 @@ public class IterationPlans {
                 throw PlanningRefusedException.invalid(
                         "Requirement %d is an epic: commit its features or stories".formatted(number), subject);
             }
-            if (backlog.status(number) == RequirementStatus.DELIVERED) {
+            if (backlog.status(number).delivered()) {
                 throw PlanningRefusedException.conflict(
                         "Requirement %d is delivered already".formatted(number), subject);
             }

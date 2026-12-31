@@ -231,7 +231,8 @@
       "pullRequest": {
         "number": 57,
         "url": "https://github.com/acme/billing/pull/57"
-      }
+      },
+      "deployedIn": "1.4.0"
     },
     {
       "id": "1f0c6f0e-2b51-4c57-9c0a-6f8f1f8f2b11",
@@ -246,7 +247,8 @@
       "status": "IN_PROGRESS",
       "live": true,
       "tests": [],
-      "pullRequest": null
+      "pullRequest": null,
+      "deployedIn": null
     }
   ],
   "children": [],

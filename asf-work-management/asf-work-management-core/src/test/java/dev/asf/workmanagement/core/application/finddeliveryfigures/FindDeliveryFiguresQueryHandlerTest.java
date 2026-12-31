@@ -1,5 +1,7 @@
 package dev.asf.workmanagement.core.application.finddeliveryfigures;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
@@ -37,6 +39,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import dev.asf.workmanagement.core.domain.port.ProductionRepository;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -63,6 +66,24 @@ class FindDeliveryFiguresQueryHandlerTest {
     private final Map<WorkItemId, PullRequestOutcome> outcomes = new HashMap<>();
 
     private final WorkHistory history = new History();
+
+    /** When each work item first reached production. */
+    private final Map<WorkItemId, Instant> inProduction = new HashMap<>();
+
+    private final ProductionRepository production = new ProductionRepository() {
+        @Override
+        public void record(java.util.Collection<WorkItemId> workItems, String version, Instant deployedAt) {
+            workItems.forEach(item -> inProduction.putIfAbsent(item, deployedAt));
+        }
+
+        @Override
+        public List<Produced> deployed(Instant from, Instant until) {
+            return inProduction.entrySet().stream()
+                    .filter(entry -> !entry.getValue().isBefore(from) && entry.getValue().isBefore(until))
+                    .map(entry -> new Produced(entry.getKey(), entry.getValue()))
+                    .toList();
+        }
+    };
 
     private final EndedChanges changes = new EndedChanges(
             answering(Projects.class, "accessOf", arguments -> arguments[0].equals("ops")
@@ -248,14 +269,36 @@ class FindDeliveryFiguresQueryHandlerTest {
                 .collect(Collectors.toMap(WorkResult::workItemId, Function.identity()));
     }
 
+    @Test
+    void workCountsForTheTimeToProductionFromItsIntentToItsFirstDeployment() {
+        var merged = work("shop", 3);
+        var deployed = work("shop", 2);
+        production.record(List.of(deployed), "1.0", UNTIL.minus(Duration.ofDays(1)));
+        production.record(List.of(deployed), "1.0", UNTIL);
+
+        var figures = figures("ops");
+
+        assertEquals(2, figures.leadTime().count());
+        assertEquals(1, figures.timeToProduction().count());
+        assertEquals(
+                List.of(deployed),
+                listed("ops", DeliveryFigure.TIME_TO_PRODUCTION).stream()
+                        .map(one -> one.change().work().id())
+                        .toList());
+        assertTrue(listed("ops", DeliveryFigure.TIME_TO_PRODUCTION).getFirst().change().leadTime()
+                .compareTo(Duration.ZERO) > 0);
+        assertFalse(listed("ops", DeliveryFigure.TIME_TO_PRODUCTION).stream()
+                .anyMatch(one -> one.change().work().id().equals(merged)));
+    }
+
     private DeliveryFigures figures(String user, String... projects) {
-        return new FindDeliveryFiguresQueryHandler(changes)
+        return new FindDeliveryFiguresQueryHandler(changes, production)
                 .handle(new FindDeliveryFiguresQuery(user, Set.of(projects), WEEK))
                 .getResponse();
     }
 
     private List<Contribution> listed(String user, DeliveryFigure figure, String... projects) {
-        return new FindFigureWorkQueryHandler(changes)
+        return new FindFigureWorkQueryHandler(changes, production)
                 .handle(new FindFigureWorkQuery(user, Set.of(projects), WEEK, figure))
                 .getResponse();
     }

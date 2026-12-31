@@ -24,6 +24,9 @@ public interface ReleaseRepository {
     /** Stores a change. False if the stored release is not of the revision that this one was read with. */
     boolean update(Release release);
 
+    /** The releases that were not cancelled and hold this repository, of any project. */
+    List<Release> holding(String repository);
+
     /**
      * As {@link #update(Release)}, committed at once also inside a transaction of the caller. For what has happened
      * outside the factory and stays so whatever becomes of that transaction, and for a caller that reads the release

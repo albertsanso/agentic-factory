@@ -157,6 +157,11 @@ class UpgradeIT {
         deleteTree(install.resolve("config/agents/build-analyst"));
         deleteTree(install.resolve("config/artifact-types/diagnosis"));
         deleteTree(install.resolve("config/agents/tester/1.3.0"));
+        // Nor releases and signatures, with the templates that have them and the agent that writes release notes.
+        Files.delete(install.resolve("config/workflows/standard-1.2.0.yaml"));
+        Files.delete(install.resolve("config/workflows/regulated-1.0.0.yaml"));
+        deleteTree(install.resolve("config/agents/release-writer"));
+        deleteTree(install.resolve("config/artifact-types/release-notes"));
         var quality = install.resolve("config/quality.yaml");
         var rules = Files.readString(quality);
         var older = rules.replaceAll("(?m)^test-code:.*\n", "");
@@ -621,6 +626,14 @@ class UpgradeIT {
         // The database as the previous release leaves it, with a pull request that people merged: it did not record
         // whether they had committed to it.
         compose("stop", "control-plane");
+        // What came later has to go first: a migration that is missing below an applied one stops the start.
+        sql("alter table governance.gate drop column needs_signature");
+        sql("alter table governance.gate_decision drop column meaning");
+        sql("delete from governance.flyway_schema_history where version = '9'");
+        sql("drop table change_delivery.release, change_delivery.release_draft, change_delivery.audit_pack_file, "
+                + "change_delivery.deployment");
+        sql("drop function change_delivery.refuse_change_of_audit_pack()");
+        sql("delete from change_delivery.flyway_schema_history where version in ('10', '11', '12', '13', '14')");
         sql("drop index governance.audit_entry_by_type");
         sql("delete from governance.flyway_schema_history where version = '8'");
         sql("alter table change_delivery.change_set drop column people_committed, drop column seen_head, "
@@ -870,6 +883,11 @@ class UpgradeIT {
         assertThat(version).isEqualTo("simple@2.0.1000");
 
         compose("stop", "control-plane");
+        // Signatures and releases came after the drafts.
+        sql("alter table project_workflow.workflow_stage drop column gate_signature");
+        sql("alter table project_workflow.workflow_definition drop column scope_signature, "
+                + "drop column release_approvers, drop column release_signature, drop column release_audit_pack");
+        sql("delete from project_workflow.flyway_schema_history where version in ('10', '11')");
         sql("alter table project_workflow.project drop column next_workflow_name, "
                 + "drop column next_workflow_version, drop column next_workflow_by");
         sql("drop table project_workflow.workflow_draft, project_workflow.workflow_publication");
@@ -987,6 +1005,36 @@ class UpgradeIT {
         assertThat(images(PROXY)).isEmpty();
         assertThat(publishedPorts("control-plane")).contains("127.0.0.1:" + apiPort + "->8080");
         awaitDone(submit("One control plane again"), Duration.ofMinutes(8));
+    }
+
+    @Test
+    @Order(21)
+    void workThatIsOpenAtAGateIsApprovedWithoutASignatureAfterSignaturesArrive() throws Exception {
+        var item = submit("Open at a gate when signatures arrive");
+        await().atMost(Duration.ofMinutes(5)).until(() -> api.get().uri("/work-items/{id}/gates", item)
+                .retrieve()
+                .body(JsonNode.class)
+                .valueStream()
+                .anyMatch(gate -> gate.path("status").asString().equals("OPEN")));
+
+        for (var file : List.of("standard-1.2.0.yaml", "regulated-1.0.0.yaml")) {
+            Files.copy(ROOT.resolve("config/workflows").resolve(file), install.resolve("config/workflows").resolve(file));
+        }
+        copy(ROOT.resolve("config/artifact-types/release-notes"), install.resolve("config/artifact-types/release-notes"));
+        copy(ROOT.resolve("config/agents/release-writer"), install.resolve("config/agents/release-writer"));
+        compose("stop", "agent-worker");
+        compose("restart", "control-plane");
+        await().atMost(Duration.ofMinutes(3)).pollInterval(Duration.ofSeconds(2)).until(() -> ready("control-plane"));
+        compose("start", "agent-worker");
+
+        // Approves what is open with tokens and no signature.
+        awaitDone(item, Duration.ofMinutes(8));
+        var gates = api.get().uri("/work-items/{id}/gates", item).retrieve().body(JsonNode.class);
+        assertThat(gates).isNotEmpty();
+        for (var gate : gates) {
+            assertThat(gate.path("decisions")).isNotEmpty().allSatisfy(
+                    decision -> assertThat(decision.path("meaning").isNull()).isTrue());
+        }
     }
 
     private static String proxyStarted() throws Exception {

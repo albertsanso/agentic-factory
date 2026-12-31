@@ -54,6 +54,39 @@ class ShippedWorkflowsWalkTest {
         assertThat(walked).isPositive();
     }
 
+    @Test
+    void standardOneTwoIsStandardOneOneWithReleases() throws IOException {
+        var before = shipped("standard-1.1.0.yaml");
+        var after = shipped("standard-1.2.0.yaml");
+
+        assertThat(after.stages()).isEqualTo(before.stages());
+        assertThat(after.feedbackTo()).isEqualTo(before.feedbackTo());
+        assertThat(after.iterations()).isEqualTo(before.iterations());
+        assertThat(before.release()).isNull();
+        assertThat(after.release().approvers()).containsExactly("release-manager");
+    }
+
+    /** Every way to deliver passes the last gate, which asks a code owner at every tier and wants a signature. */
+    @Test
+    void nothingOfRegulatedIsDeliveredWithoutASignedApproval() throws IOException {
+        var regulated = shipped("regulated-1.0.0.yaml");
+
+        var last = regulated.stages().getLast().gate();
+        assertThat(last.signature()).isTrue();
+        assertThat(last.approvers()).containsEntry("code-owner", dev.asf.platform.kernel.RiskTier.LOWEST);
+        assertThat(regulated.stages().getFirst().gate().signature()).isTrue();
+        assertThat(regulated.iterations().signature()).isTrue();
+        assertThat(regulated.release().signature()).isTrue();
+        assertThat(regulated.release().auditPack()).isTrue();
+    }
+
+    private static DeclaredWorkflow shipped(String file) throws IOException {
+        return WorkflowFiles.read(Path.of("../config/workflows")).stream()
+                .filter(declared -> declared.file().equals(file))
+                .findFirst()
+                .orElseThrow();
+    }
+
     private static WorkflowDefinition definition(DeclaredWorkflow declared) {
         return new WorkflowDefinition(
                 new WorkflowRef(declared.name(), declared.version()),
