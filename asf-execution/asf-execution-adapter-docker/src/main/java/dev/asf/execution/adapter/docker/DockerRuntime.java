@@ -256,12 +256,18 @@ public class DockerRuntime implements ContainerRuntime {
             throw new SandboxFailure(Reason.LOST, "The sandbox no longer exists");
         }
         var port = ports.get(name);
-        if (port == null) {
-            port = portLabel(name);
+        String address;
+        try {
+            if (port == null) {
+                port = portLabel(name);
+            }
+            address = address(name, name, "sandbox");
+        } catch (SandboxFailure e) {
+            throw lostOr(name, e);
         }
         var opened = DoorChannel.open(List.of(
                 cli, "exec", "-i", doorName(name), "java", "-Xmx48m", "-jar", "/app/app.jar", "door",
-                address(name, name, "sandbox"), "" + port));
+                address, "" + port));
         doors.put(name, opened);
         return opened;
     }
@@ -332,7 +338,11 @@ public class DockerRuntime implements ContainerRuntime {
         if (isolation.ownsKernel()) {
             requireOwnKernel(name);
         }
-        must(MARGIN, "exec", name, "mkdir", WORKSPACE);
+        try {
+            must(MARGIN, "exec", name, "mkdir", WORKSPACE);
+        } catch (SandboxFailure e) {
+            throw lostOr(name, e);
+        }
     }
 
     /** Removes the sandbox unless it is known not to have the kernel of the host. */
@@ -434,15 +444,34 @@ public class DockerRuntime implements ContainerRuntime {
 
     @Override
     public Optional<String> baseCommit(String name) {
-        // "ps" succeeds when nothing matches, which tells a missing container from a broken runtime.
-        var found = must(MARGIN, "ps", "--filter", "name=^" + name + "$", "--format", "{{.Names}}");
-        if (found.isBlank()) {
+        if (!isRunning(name)) {
             return Optional.empty();
         }
-        return Optional.of(must(
-                        MARGIN, "inspect", "--type", "container",
-                        "--format", "{{index .Config.Labels \"" + BASE_LABEL + "\"}}", name)
-                .strip());
+        try {
+            return Optional.of(must(
+                            MARGIN, "inspect", "--type", "container",
+                            "--format", "{{index .Config.Labels \"" + BASE_LABEL + "\"}}", name)
+                    .strip());
+        } catch (SandboxFailure e) {
+            // A container removes itself when its lifetime is over, also between these two commands.
+            if (!isRunning(name)) {
+                return Optional.empty();
+            }
+            throw e;
+        }
+    }
+
+    /** "ps" succeeds when nothing matches, which tells a missing container from a broken runtime. */
+    private boolean isRunning(String name) {
+        return !must(MARGIN, "ps", "--filter", "name=^" + name + "$", "--format", "{{.Names}}")
+                .isBlank();
+    }
+
+    /** What to report for a command about a sandbox that failed: that it is lost, if it ended meanwhile. */
+    private SandboxFailure lostOr(String name, SandboxFailure failure) {
+        return isRunning(name)
+                ? failure
+                : new SandboxFailure(Reason.LOST, "The sandbox no longer exists", failure);
     }
 
     @Override
@@ -457,8 +486,8 @@ public class DockerRuntime implements ContainerRuntime {
             processes = ProcessBuilder.startPipeline(List.of(pack, unpack));
             for (var process : processes) {
                 if (!process.waitFor(10, TimeUnit.MINUTES) || process.exitValue() != 0) {
-                    throw new SandboxFailure(
-                            Reason.UNAVAILABLE, "Could not copy the repository; it may not fit in the workspace");
+                    throw lostOr(name, new SandboxFailure(
+                            Reason.UNAVAILABLE, "Could not copy the repository; it may not fit in the workspace"));
                 }
             }
         } catch (IOException e) {
