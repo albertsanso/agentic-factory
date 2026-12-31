@@ -7,6 +7,7 @@ import dev.asf.workmanagement.core.IntentRejection;
 import dev.asf.workmanagement.core.IntentRejection.RepositoriesUnavailable;
 import dev.asf.workmanagement.core.IntentRejection.UnknownRepository;
 import dev.asf.workmanagement.core.IntentRejection.UrgentReasonMissing;
+import dev.asf.workmanagement.core.OpenWork;
 import dev.asf.workmanagement.core.ReviewRejection;
 import dev.asf.workmanagement.core.TestsRejection;
 import dev.asf.workmanagement.core.StagePosition;
@@ -17,6 +18,7 @@ import dev.asf.workmanagement.core.WorkItemRejection.NotFound;
 import dev.asf.workmanagement.core.application.answerworkitem.AnswerWorkItemCommand;
 import dev.asf.workmanagement.core.application.cancelworkitem.CancelWorkItemCommand;
 import dev.asf.workmanagement.core.application.findrepositories.FindRepositoriesQuery;
+import dev.asf.workmanagement.core.application.findsimilarwork.FindSimilarWorkQuery;
 import dev.asf.workmanagement.core.application.findworkitemprogress.FindWorkItemProgressQuery;
 import dev.asf.workmanagement.core.application.pauseworkitem.PauseWorkItemCommand;
 import dev.asf.workmanagement.core.application.requestreview.RequestReviewCommand;
@@ -70,6 +72,24 @@ public class WorkItemController {
         }
         var id = (WorkItemId) response.getResponse();
         return ResponseEntity.accepted().location(URI.create("/work-items/" + id)).body(get(id.value()));
+    }
+
+    /**
+     * The open work that seems to ask for the same as an intent would, best first. It stores nothing, and is a POST so
+     * that the text stays out of addresses and access logs.
+     */
+    @PostMapping("/intents/similar")
+    public ResponseEntity<?> similar(@RequestBody SimilarRequest request, Principal caller) {
+        if (isBlank(request.repository()) || isBlank(request.text())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "repository and text are required");
+        }
+        DomainQueryResponse<Object> response =
+                queries.push(new FindSimilarWorkQuery(caller.getName(), request.repository(), request.text()));
+        if (!response.isSuccess()) {
+            return rejected((IntentRejection) response.getResponse());
+        }
+        return ResponseEntity.ok(((List<?>) response.getResponse())
+                .stream().map(work -> SimilarWorkResponse.of((OpenWork) work)).toList());
     }
 
     /** Nothing but this request starts a review. */
@@ -259,6 +279,23 @@ public class WorkItemController {
 
         public IntentRequest(String repository, String text) {
             this(repository, text, null);
+        }
+    }
+
+    public record SimilarRequest(String repository, String text) {}
+
+    /** Open work that seems to ask for the same. {@code stage} is null before the first one. */
+    public record SimilarWorkResponse(
+            UUID id, String title, String status, String stage, String requester, Instant receivedAt) {
+
+        static SimilarWorkResponse of(OpenWork work) {
+            return new SimilarWorkResponse(
+                    work.id().value(),
+                    work.title(),
+                    work.status().name(),
+                    work.stage(),
+                    work.requester(),
+                    work.receivedAt());
         }
     }
 

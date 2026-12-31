@@ -5,6 +5,7 @@ Public HTTP entry point of the factory.
 ## Contents
 
 - `WorkItemController`: `POST /intents` (202 with `Location`), `GET /work-items/{id}`, `GET /repositories`, and `POST /work-items/{id}/answer`, `/retry`, `/cancel`, `/pause`, `/resume` (200, 404, 409 with the status; 400 for an empty answer). `GET` shows `inReview`; answers and retries of work in review are 409
+- `POST /intents/similar` (`repository`, `text`; 200 with at most three open work items, best first; 400 and 503 as for an intent): stores nothing, and is a POST so that the text stays out of addresses
 - `TaskController`: `GET /work-items/{id}/tasks`, in the order of the plan; an empty list without one, 404 for an unknown work item
 - `WorkItemListController`: `GET /work-items` with `project` and `status` (repeatable), `repository`, `stage`, `started`, `before` and `limit`; its `next` is opaque
 - `OverviewController`: `GET /overview`; `DeliveryFiguresController`: `GET /delivery-figures` and `GET /delivery-figures/work-items`; 400 names the parameter that is wrong. They filter by the projects of the caller, and a project that they may not see adds nothing

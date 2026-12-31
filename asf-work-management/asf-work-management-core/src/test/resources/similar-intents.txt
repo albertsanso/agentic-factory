@@ -1,0 +1,71 @@
+# Pairs of texts: what an open work item says, and a new intent. "duplicate" pairs must match and "different" ones must
+# not. The limits of IntentSimilarity come from them: add a pair when people report a match that is missing or wrong.
+=== duplicate: the same words in another order
+Validate the IBAN checksum in the payment form
+---
+In the payment form, validate the checksum of the IBAN.
+=== duplicate: a line that asks for what a long text describes
+Export invoices as CSV
+
+Accountants copy the invoices by hand into their own programs today. Give the list of invoices a button that
+downloads what the filter shows, one line for each invoice, with number, date, customer and total.
+---
+Export invoices as a CSV file
+=== duplicate: a long text that asks for what a line says
+Show the order history on the customer page
+---
+Customer page: show the order history
+
+Support has to open three pages to see what somebody bought. The newest orders come first, and twenty are enough.
+=== duplicate: singular and plural
+Cache the answers of slow database queries
+---
+Cache the answer of a slow database query
+=== duplicate: accents and capitals
+Añade la validación del código postal al formulario
+---
+AÑADE LA VALIDACION DEL CODIGO POSTAL AL FORMULARIO DE ENVÍO
+=== duplicate: one word
+Hotfix
+---
+hotfix!
+=== duplicate: two words
+Fix login
+---
+fix  LOGIN.
+=== duplicate: stop words only
+Do it
+---
+Do it
+=== different: one common word
+Validate the IBAN checksum in the payment form
+---
+Sort the payment list by date
+=== different: two common words
+Send a reminder for unpaid invoices
+---
+Send a receipt after a refund of unpaid orders
+=== different: a short intent whose words all occur in a long text about something else
+Move the shop to the new payment provider
+
+The old provider ends its service in March. Refunds, the export of payments and the monthly report keep working. Test
+the login of the new provider with both accounts, and write down how to rotate its keys. The report shows which
+provider was used.
+---
+Export the monthly report of refunds
+=== different: the same place and another change
+Validate the IBAN checksum in the payment form
+---
+Translate the labels of the payment form into French
+=== different: stop words only
+Do it
+---
+Do that for all of them
+=== different: no word at all
+???
+---
+!!!
+=== different: two words among others
+Fix login
+---
+Fix the broken link below the login form

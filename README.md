@@ -2151,6 +2151,14 @@ Submit an intent, then follow the `Location` header until the status is `DONE`, 
 curl -i localhost:8080/intents -H "Authorization: Bearer $ASF_TOKEN" -H 'Content-Type: application/json' -d '{"repository": "my-service", "text": "Validate the IBAN checksum in the payment form"}'
 ```
 
+Ask first whether somebody has already asked for the same. The answer lists at most three open work items of the repository, the most similar first, or none:
+
+```bash
+curl localhost:8080/intents/similar -H "Authorization: Bearer $ASF_TOKEN" -H 'Content-Type: application/json' -d '{"repository": "my-service", "text": "Validate the IBAN checksum in the payment form"}'
+```
+
+It compares words, so it misses what is worded differently, and it leaves out reviews, diagnoses and requests for tests. It stores nothing, and `POST /intents` accepts an intent whatever it says. The portal asks by itself when you submit an intent, and shows what it finds before it submits anything.
+
 The requester of the intent is the user of the token. The commands below need it too, in the shell where `ASF_TOKEN` is set.
 
 Get the result as a patch, with the commit it applies to in the `X-Base-Commit` header:

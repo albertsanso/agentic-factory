@@ -1,5 +1,9 @@
 package dev.asf.workmanagement.core;
 
+import dev.asf.platform.kernel.QualityCheck;
+import dev.asf.projectworkflow.api.CompiledWorkflow.Stage;
+import java.util.List;
+
 /** What a work item was asked for. */
 public enum WorkItemKind {
     /** A change that an intent describes. */
@@ -8,5 +12,17 @@ public enum WorkItemKind {
     REVIEW,
     DIAGNOSIS,
     /** Tests only. */
-    TESTS
+    TESTS;
+
+    /**
+     * The kind of work that is neither a review nor a diagnosis, by the stages of its workflow version: only a workflow
+     * for requests for tests checks that nothing but tests changed.
+     */
+    public static WorkItemKind ofStages(List<Stage> stages) {
+        return stages.stream()
+                        .anyMatch(stage -> stage.exit() != null
+                                && stage.exit().checks().contains(QualityCheck.TEST_ONLY))
+                ? TESTS
+                : CHANGE;
+    }
 }

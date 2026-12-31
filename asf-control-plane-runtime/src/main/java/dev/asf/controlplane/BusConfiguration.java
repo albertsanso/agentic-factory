@@ -449,6 +449,7 @@ import dev.asf.workmanagement.core.application.findtasks.FindTasksQueryHandler;
 import dev.asf.workmanagement.core.application.recordtaskoutcome.RecordTaskOutcomeCommandHandler;
 import dev.asf.workmanagement.core.domain.port.TaskPlanRepository;
 import dev.asf.workmanagement.core.application.findrepositories.FindRepositoriesQueryHandler;
+import dev.asf.workmanagement.core.application.findsimilarwork.FindSimilarWorkQueryHandler;
 import dev.asf.workmanagement.core.application.findworkitem.FindWorkItemQueryHandler;
 import dev.asf.workmanagement.core.application.findworkitemprogress.FindWorkItemProgressQueryHandler;
 import dev.asf.workmanagement.core.application.findworkitems.FindWorkItemsQueryHandler;
@@ -463,6 +464,7 @@ import dev.asf.workmanagement.core.application.retryworkitem.RetryWorkItemComman
 import dev.asf.workmanagement.core.application.revisework.ReviseWorkCommandHandler;
 import dev.asf.workmanagement.core.application.rework.ReworkCommandHandler;
 import dev.asf.workmanagement.core.application.submitintent.SubmitIntentCommandHandler;
+import dev.asf.workmanagement.core.domain.port.OpenWorkList;
 import dev.asf.workmanagement.core.domain.port.WorkItemCounts;
 import dev.asf.workmanagement.core.domain.port.WorkFigures;
 import dev.asf.workmanagement.core.domain.port.WorkItemList;
@@ -871,6 +873,7 @@ class BusConfiguration {
             WorkItemRepository workItems,
             WorkItemCounts workItemCounts,
             WorkItemList workItemList,
+            OpenWorkList openWorkList,
             WorkFigures workFigures,
             dev.asf.workmanagement.core.domain.port.ProductionRepository productionRepository,
             EndedChanges endedChanges,
@@ -985,6 +988,7 @@ class BusConfiguration {
                 new FindTaskPassQueryHandler(taskPlans),
                 new FindWorkItemProgressQueryHandler(workItems, workflows),
                 new FindWorkItemsQueryHandler(workItemList, riskTiers, costs, projectApi),
+                new FindSimilarWorkQueryHandler(openWorkList, sandboxes, projectApi, workflows),
                 new CountWorkItemsQueryHandler(workItemCounts),
                 new FindOverviewQueryHandler(workFigures, workflows, projectApi, workHistory, activeIterations),
                 new FindDeliveryFiguresQueryHandler(

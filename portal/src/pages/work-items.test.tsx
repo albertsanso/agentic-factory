@@ -232,7 +232,7 @@ describe('the page of a work item', () => {
     await openWorkItem();
     expect(factory.count(`GET ${PAGE}/changes`)).toBe(0);
 
-    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(screen.getByRole('button', { name: 'Show the change' }));
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Show the change' }));
     expect(await screen.findByText('new line')).toBeVisible();
     await pass(20_000);
     expect(factory.count(`GET ${PAGE}/changes`)).toBe(1);
@@ -319,7 +319,7 @@ describe('the page of a work item', () => {
 
       factory.on(`GET ${PAGE}/tasks`, () => answer(tasks));
       await pass(6_000);
-      await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(screen.getByRole('button', { name: 'Show the change' }));
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Show the change' }));
       expect(await screen.findByText('new line')).toBeVisible();
       const usage = example<Usage>('usage.planned');
       factory.on(`GET ${PAGE}/usage`, () =>
@@ -370,12 +370,116 @@ describe('acting', () => {
     submit.click();
     submit.click();
     await user.click(submit);
-    expect(factory.sent('POST /intents').map((call) => call.body)).toEqual([
-      { repository: 'my-service', text: 'Validate the IBAN' },
-    ]);
+    await waitFor(() => {
+      expect(factory.sent('POST /intents').map((call) => call.body)).toEqual([
+        { repository: 'my-service', text: 'Validate the IBAN' },
+      ]);
+    });
+    expect(factory.count('POST /intents/similar')).toBe(1);
     accept(answer(example('work-item.running'), 202));
     await waitFor(() => {
       expect(page.address()).toBe(PAGE);
+    });
+  });
+
+  describe('an intent like open work', () => {
+    async function submitted(factory: FakeFactory, text = 'Validate the IBAN') {
+      factory.workItem('running').on('POST /intents', () => answer(example('work-item.running'), 202));
+      const page = open('/new');
+      const user = userEvent.setup();
+      await user.selectOptions(await screen.findByLabelText('Repository'), await screen.findByText('my-service'));
+      await user.type(screen.getByLabelText('What should change?'), text);
+      await user.click(screen.getByRole('button', { name: 'Submit' }));
+      return { page, user };
+    }
+
+    const HEADING = 'Somebody may have asked for this already';
+
+    it('is shown before anything is submitted, and can be submitted anyway', async () => {
+      const factory = new FakeFactory().on('POST /intents/similar', () => answer(example('similar-work')));
+      const { page, user } = await submitted(factory);
+
+      const found = within(await screen.findByRole('region', { name: HEADING }));
+      expect(screen.getByRole('heading', { name: HEADING })).toHaveFocus();
+      expect(factory.sent('POST /intents/similar')[0]?.body).toEqual({
+        repository: 'my-service',
+        text: 'Validate the IBAN',
+      });
+      const link = found.getByRole('link', { name: 'Validate the IBAN checksum in the payment form' });
+      expect(link).toHaveAttribute('href', PAGE);
+      expect(link).toHaveAttribute('target', '_blank');
+      expect(found.getByText(/No stage yet · ben/)).toBeVisible();
+      expect(screen.queryByRole('button', { name: 'Submit' })).toBeNull();
+      expect(factory.count('POST /intents')).toBe(0);
+      await expectAccessible(page.container);
+
+      await user.dblClick(screen.getByRole('button', { name: 'Submit anyway' }));
+      await waitFor(() => {
+        expect(page.address()).toBe(PAGE);
+      });
+      expect(factory.count('POST /intents')).toBe(1);
+      expect(factory.count('POST /intents/similar')).toBe(1);
+    });
+
+    it.each([
+      ['text', async (user: ReturnType<typeof userEvent.setup>) => {
+        await user.type(screen.getByLabelText('What should change?'), ' twice');
+      }],
+      ['repository', async (user: ReturnType<typeof userEvent.setup>) => {
+        await user.selectOptions(screen.getByLabelText('Repository'), 'billing');
+      }],
+    ])('is looked for again after a change of the %s', async (_, change) => {
+      const factory = new FakeFactory().on('POST /intents/similar', () => answer(example('similar-work')));
+      const { user } = await submitted(factory);
+      await screen.findByRole('region', { name: HEADING });
+
+      await change(user);
+      expect(screen.queryByRole('region', { name: HEADING })).toBeNull();
+      await user.click(screen.getByRole('button', { name: 'Submit' }));
+      await screen.findByRole('region', { name: HEADING });
+      expect(factory.count('POST /intents/similar')).toBe(2);
+      expect(factory.count('POST /intents')).toBe(0);
+    });
+
+    it.each([
+      ['is refused', () => refusal(503, 'The configured repositories cannot be read at the moment.')],
+      ['gets no answer', () => new TypeError('Failed to fetch')],
+    ])('is submitted at once if the question %s', async (_, respond) => {
+      const { page } = await submitted(new FakeFactory().on('POST /intents/similar', respond));
+      await waitFor(() => {
+        expect(page.address()).toBe(PAGE);
+      });
+    });
+
+    it('is submitted after 3 seconds without an answer, and cannot be changed until then', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const factory = new FakeFactory().on('POST /intents/similar', () => new Promise(() => undefined));
+      const { page } = await submitted(factory);
+      expect(screen.getByRole('button', { name: 'Looking for similar work…' })).toBeDisabled();
+      expect(screen.getByLabelText('Repository')).toBeDisabled();
+      expect(screen.getByLabelText('What should change?')).toHaveAttribute('readonly');
+      await pass(2_000);
+      expect(factory.count('POST /intents')).toBe(0);
+      await pass(1_100);
+      expect(factory.sent('POST /intents').map((call) => call.body)).toEqual([
+        { repository: 'my-service', text: 'Validate the IBAN' },
+      ]);
+      await waitFor(() => {
+        expect(page.address()).toBe(PAGE);
+      });
+    });
+
+    it('is not submitted if the page is left before the answer', async () => {
+      let found: (response: Response) => void = () => undefined;
+      const factory = new FakeFactory().on(
+        'POST /intents/similar',
+        () => new Promise((resolve) => { found = resolve; }),
+      );
+      const { page } = await submitted(factory);
+      page.unmount();
+      found(answer([]));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(factory.count('POST /intents')).toBe(0);
     });
   });
 

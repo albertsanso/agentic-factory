@@ -27,7 +27,9 @@
 
 `POST /intents/similar` takes `repository` and `text`, stores nothing and returns at most 3 matches, best first: ID, title, status, stage, requester and time of receipt. It is a `POST` so that the text stays out of URLs and access logs.
 
-The portal asks it on submit. Without matches, or if the check fails or takes longer than 3 seconds, it submits at once. With matches it shows them and waits for the person to open one or submit anyway. What is submitted is what was checked: the form cannot be edited or sent again while the check runs, and a change of repository or text afterwards drops the matches, so that the next submit asks again.
+The portal asks it on submit. Without matches, or if the check fails or takes longer than 3 seconds, it submits at once. With matches it shows them and waits for the person to open one or submit anyway. The links open in a new tab, so that the text is not lost while the person looks at a match. If the person leaves the page during the check, nothing is submitted. What is submitted is what was checked: the form cannot be edited or sent again while the check runs, and a change of repository or text afterwards drops the matches, so that the next submit asks again.
+
+The button that submits anyway is another one, below the matches: the second click of a double click must not meet it.
 
 The check does not go through `useSend`, which reloads every query of the page after each call and is meant for changes.
 
@@ -45,7 +47,7 @@ A pure class in work-management core reduces each text to its set of words: with
 
 A match needs a minimum score and a minimum number of shared words, so that one common word does not make a match. Both limits come from labelled pairs of duplicates and near-misses that are a test resource. Among the near-misses are short intents whose words all occur in a long, different text, which this score favours.
 
-Two texts that are equal apart from case, accents, punctuation and white space always match, whatever the limits say. Otherwise a repeated "Fix login" would have too few words to be found. Equal scores are ordered by time, newest first.
+Two texts that are equal apart from case, accents, punctuation and white space always match, whatever the limits say. Otherwise a repeated "Fix login" would have too few words to be found. They come before every other match. Equal scores are ordered by time, newest first.
 
 Alternatives: a model through a run, which is slower, costs money for every submission and needs the check to become asynchronous; `pg_trgm` or full-text search, which would put the rule in SQL, where it is harder to test, with no better understanding of the words.
 

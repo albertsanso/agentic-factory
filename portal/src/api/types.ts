@@ -35,6 +35,16 @@ export interface WorkItemPage {
   next: string | null;
 }
 
+/** Open work whose words say that it asks for the same as an intent. */
+export interface SimilarWork {
+  id: string;
+  title: string;
+  status: string;
+  stage: string | null;
+  requester: string;
+  receivedAt: string;
+}
+
 /** How much open work is in one place, by what happens to it. */
 export interface StageCount {
   /** NOT_STARTED, STAGE, DELIVERY or REVIEW. */

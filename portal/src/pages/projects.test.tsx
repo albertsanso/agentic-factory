@@ -559,17 +559,21 @@ describe('an intent to a project with iterations', () => {
     await expectAccessible(page.container);
     await user.type(reason, 'The shop is down');
     await user.click(screen.getByRole('button', { name: 'Submit' }));
-    expect(factory.sent('POST /intents')[0]?.body).toEqual({
-      repository: 'billing',
-      text: 'Fix it',
-      urgentReason: 'The shop is down',
+    await waitFor(() => {
+      expect(factory.sent('POST /intents')[0]?.body).toEqual({
+        repository: 'billing',
+        text: 'Fix it',
+        urgentReason: 'The shop is down',
+      });
     });
   });
 
   it('sends none where it is optional and left out', async () => {
     const { factory, user } = await form(false);
     await user.click(screen.getByRole('button', { name: 'Submit' }));
-    expect(factory.sent('POST /intents')[0]?.body).toEqual({ repository: 'billing', text: 'Fix it' });
+    await waitFor(() => {
+      expect(factory.sent('POST /intents')[0]?.body).toEqual({ repository: 'billing', text: 'Fix it' });
+    });
   });
 });
 

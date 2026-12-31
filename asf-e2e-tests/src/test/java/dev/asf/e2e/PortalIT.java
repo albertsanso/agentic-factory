@@ -215,6 +215,7 @@ class PortalIT {
                     AriaRole.REGION, new Page.GetByRoleOptions().setName(Pattern.compile("^Blocked")));
             assertThat(blocked).isVisible(slow());
             accessible(page);
+            aRepeatedIntentShowsTheOpenOne(context, page.url());
             claude.blockedText = null;
             page.getByLabel("Your answer").fill("In the greeting service");
             button(page, "Answer and continue").click();
@@ -238,6 +239,33 @@ class PortalIT {
             claude.blockedText = null;
         }
         factory.api().post().uri("/work-items/{id}/cancel", item).retrieve().toBodilessEntity();
+    }
+
+    /** The same words in another order, so that the list tells the two apart. */
+    private void aRepeatedIntentShowsTheOpenOne(BrowserContext context, String address) {
+        var page = signedIn(context, null, "/portal/new");
+        page.getByLabel("Repository").selectOption("demo");
+        page.getByLabel("What should change?").fill("Greet people: a question of the portal");
+        // The second click must not submit what the first one found similar work for.
+        button(page, "Submit").dblclick();
+        assertThat(heading(page, "Somebody may have asked for this already")).isFocused();
+        assertThat(button(page, "Submit anyway")).isEnabled();
+        assertThat(page).hasURL(Pattern.compile("/portal/new$"));
+        page.setViewportSize(360, 800);
+        fits(page);
+        accessible(page);
+
+        var existing = page.waitForPopup(() -> link(page, "Portal question: greet people").click());
+        assertThat(existing).hasURL(address);
+        assertThat(heading(existing, "Portal question: greet people")).isVisible();
+        existing.close();
+
+        button(page, "Submit anyway").click();
+        assertThat(heading(page, "Greet people: a question of the portal")).isVisible();
+        assertThat(page).hasURL(Pattern.compile("/work-items/[0-9a-f-]{36}$"));
+        var item = page.url().substring(page.url().lastIndexOf('/') + 1);
+        factory.api().post().uri("/work-items/{id}/cancel", item).retrieve().toBodilessEntity();
+        page.close();
     }
 
     @Test
@@ -524,13 +552,13 @@ class PortalIT {
 
             var submitting = signedIn(member, factory.requesterToken(), "/portal/new");
             submitting.getByLabel("Repository").selectOption("pr");
-            submitting.getByLabel("What should change?").fill("Pull request intent: for the new project");
+            submitting.getByLabel("What should change?").fill("Settle refunds every month\n\nPull request intent");
             button(submitting, "Submit").click();
             assertThat(submitting.getByText("Project payments")).isVisible();
             assertThat(submitting).hasURL(Pattern.compile("/work-items/[0-9a-f-]{36}$"));
             item = submitting.url().substring(submitting.url().lastIndexOf('/') + 1);
             submitting.navigate("/portal/work-items?project=payments");
-            assertThat(link(submitting, "Pull request intent: for the new project")).isVisible();
+            assertThat(link(submitting, "Settle refunds every month")).isVisible();
             submitting.navigate("/portal/project-setup");
             assertThat(submitting.getByText("Operators set up projects")).isVisible();
         }

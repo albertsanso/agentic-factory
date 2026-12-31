@@ -91,8 +91,8 @@ class SecurityConfiguration {
                 // Only with a session, which the endpoint checks: a token does not sign.
                 .requestMatchers(HttpMethod.POST, "/signatures").hasAnyAuthority(requester, operator, auditor)
                 // The public API.
-                .requestMatchers(HttpMethod.POST, "/intents", "/pull-request-reviews", "/test-generations",
-                        "/build-diagnoses")
+                .requestMatchers(HttpMethod.POST, "/intents", "/intents/similar", "/pull-request-reviews",
+                        "/test-generations", "/build-diagnoses")
                 .hasAnyAuthority(requester, operator)
                 .requestMatchers(
                         HttpMethod.GET,

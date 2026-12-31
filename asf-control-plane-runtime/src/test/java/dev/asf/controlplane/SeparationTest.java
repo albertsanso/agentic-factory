@@ -16,6 +16,7 @@ class SeparationTest {
 
     private static final Map<String, String> SEPARATE_OTHERWISE = Map.ofEntries(
             Map.entry("POST /intents", "refuses a repository of another project like an unknown one"),
+            Map.entry("POST /intents/similar", "refuses like POST /intents, and leaves out work of other projects"),
             Map.entry("POST /pull-request-reviews", "refuses a repository of another project like an unknown one"),
             Map.entry("POST /test-generations", "refuses a repository of another project like an unknown one"),
             Map.entry("GET /repositories", "leaves out those of other projects"),

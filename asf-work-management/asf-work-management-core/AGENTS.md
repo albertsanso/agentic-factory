@@ -15,6 +15,8 @@ Domain model and use cases of work items.
 - `WorkItemDetails`, `WorkItemStatus`: what a query answers
 - `FindWorkItemProgressQuery` with `WorkItemProgress` (`WorkItemKind`, `StagePosition`): a work item with its position in its workflow version and the allowed actions, for people; the orchestrator asks with `FindWorkItemQuery`, which reads no workflow
 - `FindWorkItemsQuery` with `WorkItemPage` (`WorkItemSummary`, `PageStart`): the list, read through the port `WorkItemList`, with tier and cost from one lookup each per page
+- `FindSimilarWorkQuery`: the open changes of a repository that ask for the same as a text (`OpenWork`, read through the port `OpenWorkList`), or the `IntentRejection` that an intent would get. It stores nothing
+- `IntentSimilarity` (pure): compares words, not meaning. A word of the first line weighs 2, any other 1; the score is the weight of the shared words in that of the lighter text. A match needs a minimum score and three shared words, or the same text. At most three, best first
 - `IntentRejection`: why an intent was refused
 - `WorkItemActions`: carries out an action of a person and turns `ActionNotAllowedException` into a `WorkItemRejection`
 - `WorkItemRepository`: outbound port, in package `domain.port`
@@ -52,6 +54,9 @@ Reporting:
 - `WorkItemDone`, `WorkItemCancelled`, `WorkItemBlocked` and `ReworkRoundStarted` are recorded only on a change of state, for the metrics. A block names where it happened (`BlockCause`) and the agent roles whose rework rounds were used up, not its reason. `WorkItemCounts` is the port of `CountWorkItemsQuery`.
 - Does not depend on `asf-work-management-api`; adapters translate.
 - A new handler must be registered in `BusConfiguration` (`asf-control-plane-runtime`).
+- Similar work never stops an intent: `SubmitIntentCommand` does not look for it.
+- The limits of `IntentSimilarity` come from the pairs in `src/test/resources/similar-intents.txt`. Add a pair before you change them.
+- `WorkItemKind.ofStages` alone decides which work is a request for tests.
 - An intent is accepted only if `SandboxApi` names its repository; if that cannot be asked, it is refused.
 - `Projects` says which project a repository belongs to, which workflow version an intent to it follows, and what the caller may see. A repository of a project that they have no access to is answered like an unknown one, for reviews and requests for tests too. The list filters in the database, so that its pages stay full.
 - A work item keeps the project and the workflow version that it got when its intent was accepted.

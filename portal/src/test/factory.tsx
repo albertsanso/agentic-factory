@@ -78,6 +78,7 @@ export class FakeFactory {
     }
     this.on('GET /repositories', () => answer(['billing', 'my-service']));
     this.on('GET /projects', () => answer({ projects: [], setup: null }));
+    this.on('POST /intents/similar', () => answer([]));
     this.on('GET /gates', () => answer(example('gates')));
     this.on('GET /scope-approvals', () => answer([]));
     this.on('GET /release-approvals', () => answer({ approvals: [] }));
