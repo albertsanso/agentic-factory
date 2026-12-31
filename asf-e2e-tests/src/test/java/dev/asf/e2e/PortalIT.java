@@ -77,7 +77,8 @@ class PortalIT {
                         "ASF_AGENTS_DIR", agentsWithARule().toString(),
                         // One work item is enough for people to decide about a canary.
                         "ASF_CANARY_MIN_WORK_ITEMS", "1",
-                        "ASF_CANARY_SWEEP_INTERVAL", "1s")));
+                        "ASF_CANARY_SWEEP_INTERVAL", "1s",
+                        "ASF_CAMPAIGN_INTERVAL", "1s")));
         factory.start();
     }
 
@@ -1182,6 +1183,48 @@ class PortalIT {
                 assertThat(page.getByText("Signed", new Page.GetByTextOptions().setExact(true))).isVisible();
                 assertThat(button(page, "Download the audit pack")).isVisible();
             }
+        }
+    }
+
+    @Test
+    void anOperatorDescribesACampaignChoosesTheRepositoryAndStartsItFromItsPage() {
+        try (var context = context(360)) {
+            var page = signedIn(context, factory.operatorToken(), "/portal/campaigns");
+            link(page, "New campaign").click();
+            page.getByLabel("Title").fill("Rename the demo");
+            page.getByLabel("Instructions").fill("Call it an example.");
+            page.getByLabel("Acceptance criteria").fill("No file calls it a demo");
+            page.getByLabel("What makes a repository affected").selectOption("text");
+            page.getByLabel("Text", new Page.GetByLabelOptions().setExact(true)).fill("A demo");
+            accessible(page);
+            fits(page);
+            button(page, "Create and search").click();
+
+            assertThat(heading(page, "Rename the demo")).isVisible(slow());
+            var choose = page.getByRole(AriaRole.CHECKBOX, new Page.GetByRoleOptions().setName("Choose pr"));
+            assertThat(page.getByText("Searching:")).isHidden(hiddenSlow());
+            choose.check();
+            page.getByRole(AriaRole.CHECKBOX, new Page.GetByRoleOptions().setName("In the pilot: pr")).check();
+            button(page, "Save the choice").click();
+            button(page, "Start the campaign").click();
+            var dialog = page.getByRole(AriaRole.DIALOG);
+            assertThat(dialog).containsText("Starting approves the brief");
+            accessible(page);
+            button(dialog, "Start the campaign").click();
+
+            assertThat(link(page, "Work item of pr")).isVisible(slow());
+            accessible(page);
+            fits(page);
+            link(page, "Work item of pr").click();
+            assertThat(link(page, "Rename the demo")).isVisible(slow());
+
+            var campaign = factory.api().get().uri("/campaigns").retrieve().body(JsonNode.class).get(0);
+            var id = campaign.path("id").asString();
+            var revision = factory.api().get().uri("/campaigns/{id}", id).retrieve()
+                    .body(JsonNode.class).path("revision").asInt();
+            factory.api().post().uri("/campaigns/{id}/end", id)
+                    .body(Map.of("revision", revision, "cancelWork", true))
+                    .retrieve().toBodilessEntity();
         }
     }
 

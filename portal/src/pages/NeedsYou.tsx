@@ -1,7 +1,7 @@
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { queries } from '../api/queries';
-import type { AgentDecision, BlockedWork, OpenGate, Overview, ReleaseApproval, ScopeApproval } from '../api/types';
+import type { AgentDecision, BlockedWork, CampaignSummary, OpenGate, Overview, ReleaseApproval, ScopeApproval } from '../api/types';
 import { Card } from '../components/Card';
 import { Problem } from '../components/Problem';
 import { projectName } from '../components/project';
@@ -42,6 +42,8 @@ export function NeedsYou({ overview }: { overview: UseQueryResult<Overview> }) {
     ...(scopes.data ?? []).map(ofScope),
     ...(releases.data?.approvals ?? []).map(ofRelease),
     ...(blocked?.items ?? []).map(ofBlocked),
+    // Only an operator can resume a campaign.
+    ...(operator ? (overview.data?.campaigns ?? []).filter(({ status }) => status === 'STOPPED').map(ofCampaign) : []),
     ...(operator ? (agents.data ?? []).map(ofAgent) : []),
   ].sort((one, other) => Date.parse(one.since) - Date.parse(other.since));
   const loading = sources.some((source) => source.data === undefined && source.error === null);
@@ -124,6 +126,19 @@ function ofRelease(release: ReleaseApproval): Todo {
     reason: null,
     since: release.submittedAt,
     exact: true,
+  };
+}
+
+function ofCampaign(campaign: CampaignSummary): Todo {
+  return {
+    key: `campaign ${campaign.id}`,
+    to: `/campaigns/${campaign.id}`,
+    doing: 'Look at a stopped campaign',
+    about: campaign.title,
+    where: campaign.stopCause === null ? 'stopped' : describe('stopCause', campaign.stopCause).words,
+    reason: null,
+    since: campaign.createdAt,
+    exact: false,
   };
 }
 

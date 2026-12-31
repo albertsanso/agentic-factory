@@ -32,14 +32,19 @@ export function SpecificationText({
   specification: Specification;
   criteria: React.ReactNode;
 }) {
-  const { agentRole } = specification;
+  // The brief of a campaign has no agent: a person wrote it.
+  const agentRole = specification.runId === null ? null : specification.agentRole;
   return (
     <>
       <Words text={specification.summary} agent={agentRole} />
       <h3>Acceptance criteria</h3>
       {criteria}
       <h3>Assumptions</h3>
-      <Entries entries={specification.assumptions} none="None: the agent decided nothing without asking." attention />
+      <Entries
+        entries={specification.assumptions}
+        none={agentRole === null ? 'None.' : 'None: the agent decided nothing without asking.'}
+        attention
+      />
       <h3>Out of scope</h3>
       <Entries entries={specification.outOfScope} none="Nothing is named." />
       {specification.designNotes.trim() !== '' && (

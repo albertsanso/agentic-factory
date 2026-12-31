@@ -5,6 +5,10 @@ import dev.asf.platform.kernel.WorkflowRef;
 import dev.asf.projectworkflow.api.CompiledWorkflow;
 import dev.asf.projectworkflow.api.Projects;
 import dev.asf.projectworkflow.api.Workflows;
+import dev.asf.workmanagement.core.CampaignReader;
+import dev.asf.workmanagement.core.CampaignSummary;
+import dev.asf.workmanagement.core.domain.model.CampaignStatus;
+import dev.asf.workmanagement.core.domain.port.CampaignRepository;
 import dev.asf.workmanagement.core.ActiveIterations;
 import dev.asf.workmanagement.core.BlockedWork;
 import dev.asf.workmanagement.core.Overview;
@@ -31,18 +35,24 @@ public class FindOverviewQueryHandler extends DomainQueryHandler<FindOverviewQue
     private final Projects projects;
     private final WorkHistory history;
     private final ActiveIterations iterations;
+    private final CampaignRepository campaigns;
+    private final CampaignReader campaignReader;
 
     public FindOverviewQueryHandler(
             WorkFigures workItems,
             Workflows workflows,
             Projects projects,
             WorkHistory history,
-            ActiveIterations iterations) {
+            ActiveIterations iterations,
+            CampaignRepository campaigns,
+            CampaignReader campaignReader) {
         this.workItems = workItems;
         this.workflows = workflows;
         this.projects = projects;
         this.history = history;
         this.iterations = iterations;
+        this.campaigns = campaigns;
+        this.campaignReader = campaignReader;
     }
 
     @Override
@@ -51,7 +61,20 @@ public class FindOverviewQueryHandler extends DomainQueryHandler<FindOverviewQue
         return DomainQueryResponse.sucessResponse(new Overview(
                 StageCounts.of(workItems.open(visible), this::stages),
                 blocked(query.user(), visible),
-                iterations.of(visible)));
+                iterations.of(visible),
+                campaigns(query.user())));
+    }
+
+    /** Those that have started and not ended, for who sees every project: campaigns reach across them. */
+    private List<CampaignSummary> campaigns(String user) {
+        if (!projects.accessOf(user).every()) {
+            return List.of();
+        }
+        return campaigns.findAll().stream()
+                .filter(campaign -> campaign.status() == CampaignStatus.RUNNING
+                        || campaign.status() == CampaignStatus.STOPPED)
+                .map(campaignReader::summary)
+                .toList();
     }
 
     private List<String> stages(WorkflowRef workflow) {

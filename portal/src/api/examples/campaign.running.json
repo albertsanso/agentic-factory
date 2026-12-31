@@ -1,0 +1,135 @@
+{
+  "id": "4f1c2a7e-9b3d-4c5e-8f10-2a6b7c8d9e01",
+  "title": "Move to log4j 2.25",
+  "status": "RUNNING",
+  "stopCause": null,
+  "stopReason": null,
+  "revision": 4,
+  "instructions": "Move every build file to the new version and keep the tests green.",
+  "criteria": [
+    {
+      "id": "C1",
+      "text": "No build file names an older version."
+    },
+    {
+      "id": "C2",
+      "text": "The tests pass."
+    }
+  ],
+  "search": {
+    "kind": "dependency",
+    "id": null,
+    "ecosystem": "Maven",
+    "name": "org.apache.logging.log4j:log4j-core",
+    "version": "2.25.0",
+    "text": null,
+    "paths": null
+  },
+  "limits": {
+    "maxOpenPerProject": 3,
+    "maxOpen": 10,
+    "maxFailedPercent": 30
+  },
+  "budgetUsd": 50,
+  "urgentReason": null,
+  "createdBy": "olga",
+  "createdAt": "2026-12-18T08:00:00Z",
+  "startedBy": "olga",
+  "startedAt": "2026-12-18T09:00:00Z",
+  "costUsd": 4.2,
+  "costComplete": true,
+  "failedCounted": 0,
+  "endedCounted": 1,
+  "pilotOver": true,
+  "done": 1,
+  "open": 1,
+  "failed": 0,
+  "waiting": 1,
+  "projectsRequiringReason": [],
+  "repositories": [
+    {
+      "name": "billing",
+      "delivers": true,
+      "project": "default",
+      "search": "FOUND",
+      "searchReason": null,
+      "matches": [
+        {
+          "path": "pom.xml",
+          "name": "org.apache.logging.log4j:log4j-core",
+          "version": "2.14.1"
+        }
+      ],
+      "moreMatches": false,
+      "vulnerabilityData": null,
+      "chosen": true,
+      "pilot": true,
+      "addedByHand": false,
+      "excused": false,
+      "state": "MERGED",
+      "ownSpecification": false,
+      "workItemId": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+      "waitingReason": null,
+      "blockedReason": null,
+      "pullRequest": {
+        "number": 7,
+        "url": "https://github.com/acme/billing/pull/7"
+      }
+    },
+    {
+      "name": "my-service",
+      "delivers": true,
+      "project": "payments",
+      "search": "FOUND",
+      "searchReason": null,
+      "matches": [
+        {
+          "path": "pom.xml",
+          "name": "org.apache.logging.log4j:log4j-core",
+          "version": "2.14.1"
+        }
+      ],
+      "moreMatches": false,
+      "vulnerabilityData": null,
+      "chosen": true,
+      "pilot": false,
+      "addedByHand": false,
+      "excused": false,
+      "state": "IN_REVIEW",
+      "ownSpecification": false,
+      "workItemId": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+      "waitingReason": null,
+      "blockedReason": null,
+      "pullRequest": {
+        "number": 12,
+        "url": "https://github.com/acme/my-service/pull/12"
+      }
+    },
+    {
+      "name": "web",
+      "delivers": true,
+      "project": "payments",
+      "search": "FOUND",
+      "searchReason": null,
+      "matches": [
+        {
+          "path": "pom.xml",
+          "name": "org.apache.logging.log4j:log4j-core",
+          "version": "2.14.1"
+        }
+      ],
+      "moreMatches": false,
+      "vulnerabilityData": null,
+      "chosen": true,
+      "pilot": false,
+      "addedByHand": false,
+      "excused": false,
+      "state": "WAITING",
+      "ownSpecification": false,
+      "workItemId": null,
+      "waitingReason": null,
+      "blockedReason": null,
+      "pullRequest": null
+    }
+  ]
+}

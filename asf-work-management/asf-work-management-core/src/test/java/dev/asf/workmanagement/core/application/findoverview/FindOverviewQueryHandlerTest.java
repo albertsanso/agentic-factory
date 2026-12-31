@@ -6,6 +6,19 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.asf.governance.api.WorkHistory;
 import dev.asf.platform.kernel.WorkItemId;
+import dev.asf.projectworkflow.api.ProjectAccess;
+import dev.asf.projectworkflow.api.Projects;
+import dev.asf.workmanagement.core.CampaignReader;
+import dev.asf.workmanagement.core.CampaignStates;
+import dev.asf.workmanagement.core.CampaignSummary;
+import dev.asf.workmanagement.core.domain.model.Campaign;
+import dev.asf.workmanagement.core.domain.model.CampaignLimits;
+import dev.asf.workmanagement.core.domain.model.CampaignMember;
+import dev.asf.workmanagement.core.domain.model.SearchCriterion;
+import dev.asf.workmanagement.core.domain.model.StopCause;
+import dev.asf.workmanagement.core.domain.port.CampaignRepository;
+import java.lang.reflect.Proxy;
+import java.math.BigDecimal;
 import dev.asf.workmanagement.core.ActiveIterations;
 import dev.asf.workmanagement.core.Backlogs;
 import dev.asf.workmanagement.core.BlockedWork;
@@ -35,6 +48,38 @@ class FindOverviewQueryHandlerTest {
     private final FakePlanning shop = new FakePlanning();
     private final List<BlockedWork> blocked = new ArrayList<>();
     private final Map<WorkItemId, Instant> times = new HashMap<>();
+    private final List<Campaign> campaigns = new ArrayList<>();
+
+    @Test
+    void showsTheCampaignsThatRunOrAreStoppedToWhoSeesEveryProject() {
+        var running = campaign("Running");
+        running.start("ann", ARRIVED);
+        var stopped = campaign("Stopped");
+        stopped.start("ann", ARRIVED);
+        stopped.stop(StopCause.PERSON, "ann", null, new Campaign.Figures(0, 0, BigDecimal.ZERO));
+        campaign("Preparing");
+
+        var found = overview("auditor").campaigns();
+
+        assertEquals(List.of("Stopped", "Running"), found.stream().map(CampaignSummary::title).toList());
+        assertEquals(1, found.getFirst().waiting());
+        assertEquals(StopCause.PERSON, found.getFirst().stopCause());
+        assertEquals(List.of(), overview("requester").campaigns());
+    }
+
+    private Campaign campaign(String title) {
+        var campaign = Campaign.create(
+                UUID.randomUUID(),
+                new Campaign.Description(
+                        title, "Do it", List.of("Done"), new SearchCriterion.Text("x", List.of()), null, null, null),
+                new CampaignLimits(1, 1, 30),
+                List.of(CampaignMember.of("api", true)),
+                "ann",
+                ARRIVED);
+        campaign.choose(Set.of("api"), Set.of("api"));
+        campaigns.add(0, campaign);
+        return campaign;
+    }
 
     @Test
     void anAuditorCanActOnNothing() {
@@ -126,9 +171,22 @@ class FindOverviewQueryHandlerTest {
                 return blocked;
             }
         };
+        // A requester sees only their projects; the others here see all of them.
+        var projects = (Projects) Proxy.newProxyInstance(
+                Projects.class.getClassLoader(), new Class<?>[] {Projects.class},
+                (_, method, arguments) -> method.getName().equals("accessOf") && arguments[0].equals("requester")
+                        ? new ProjectAccess(false, Set.of("shop"))
+                        : method.invoke(shop.projectApi, arguments));
+        var stored = (CampaignRepository) Proxy.newProxyInstance(
+                CampaignRepository.class.getClassLoader(), new Class<?>[] {CampaignRepository.class},
+                (_, method, _) -> {
+                    assertEquals("findAll", method.getName());
+                    return campaigns;
+                });
+        var reader = new CampaignReader(new CampaignStates(null, null, projects, null), projects, null);
         return new FindOverviewQueryHandler(
-                        workItems, shop.workflowApi, shop.projectApi, history,
-                        new ActiveIterations(shop, new Backlogs(shop, shop)))
+                        workItems, shop.workflowApi, projects, history,
+                        new ActiveIterations(shop, new Backlogs(shop, shop)), stored, reader)
                 .handle(new FindOverviewQuery(user, Set.of()))
                 .getResponse();
     }

@@ -1,6 +1,8 @@
 package dev.asf.workmanagement.rest;
 
 import dev.asf.platform.kernel.WorkItemId;
+import dev.asf.workmanagement.core.WorkItemBrief;
+import dev.asf.workmanagement.core.application.findworkitembrief.FindWorkItemBriefQuery;
 import dev.asf.workmanagement.core.DiagnosisRejection;
 import dev.asf.workmanagement.core.application.requestdiagnosis.RequestDiagnosisCommand;
 import dev.asf.workmanagement.core.IntentRejection;
@@ -207,7 +209,17 @@ public class WorkItemController {
                 progress.actions().stream().map(Enum::name).toList(),
                 progress.stages().stream().map(StageResponse::of).toList(),
                 ImplementedRequirement.of(workItem.requirement()),
-                workItem.urgentReason());
+                workItem.urgentReason(),
+                campaign(id));
+    }
+
+    /** The campaign that the work item belongs to, with its title and nothing else of it; null for other work. */
+    private CampaignReference campaign(UUID id) {
+        DomainQueryResponse<WorkItemBrief> response = queries.push(new FindWorkItemBriefQuery(new WorkItemId(id)));
+        return response.isSuccess()
+                ? new CampaignReference(
+                        response.getResponse().link().campaign(), response.getResponse().brief().brief().title())
+                : null;
     }
 
     @PostMapping("/work-items/{id}/answer")
@@ -330,7 +342,10 @@ public class WorkItemController {
             List<String> actions,
             List<StageResponse> stages,
             ImplementedRequirement requirement,
-            String urgentReason) {}
+            String urgentReason,
+            CampaignReference campaign) {}
+
+    public record CampaignReference(UUID id, String title) {}
 
     /** The piece of a requirement of its project that a work item implements; {@code iteration} started it, or is null. */
     public record ImplementedRequirement(

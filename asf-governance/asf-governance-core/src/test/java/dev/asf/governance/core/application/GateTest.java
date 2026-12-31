@@ -706,6 +706,11 @@ class GateTest {
                     if (method.getName().equals("find")) {
                         return Optional.of(view);
                     }
+                    if (method.getName().equals("brief")) {
+                        return Optional.of(new dev.asf.workmanagement.api.BriefView(
+                                UUID.randomUUID(), true, "Title", "Do it", List.of(), "digest", "ops",
+                                Instant.EPOCH));
+                    }
                     throw new UnsupportedOperationException(method.getName());
                 });
     }
@@ -797,6 +802,21 @@ class GateTest {
     private UUID openForSpecification() {
         specifications = List.of(specification(1, EARLIER_RUN, null), specification(2, RUN, null));
         return open("requester");
+    }
+
+    @Test
+    void theGateAfterWorkFromABriefIsAboutTheChangeAndShowsItsCriteria() {
+        specifications = List.of(new Specification(
+                1, null, "", null, Instant.EPOCH, "digest", "Update",
+                List.of(new Specification.Criterion("C1", "It is updated")), List.of(), List.of(), "", null));
+
+        var gate = gates.gate(open("code-owner"));
+
+        assertEquals(GateSubject.CHANGE, gate.subject());
+        assertTrue(gate.evidence().items().stream().anyMatch(item -> item.toString().contains("It is updated")));
+        var version = versions().getFirst();
+        assertEquals("ops", version.approvedBy());
+        assertEquals(Instant.EPOCH, version.approvedAt());
     }
 
     @Test

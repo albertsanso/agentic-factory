@@ -122,6 +122,16 @@ export function replaysRuns(session: Session): boolean {
   return session.role === 'operator';
 }
 
+/** Whether the role reads campaigns, which reach across projects. The server checks it again. */
+export function readsCampaigns(session: Session): boolean {
+  return session.role === 'operator' || session.role === 'auditor';
+}
+
+/** Whether the role creates and steers campaigns. The server checks it again. */
+export function steersCampaigns(session: Session): boolean {
+  return session.role === 'operator';
+}
+
 /** Whether the role decides about agent versions. The server checks it again. */
 export function decidesAgents(session: Session): boolean {
   return session.role === 'operator';

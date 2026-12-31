@@ -588,6 +588,7 @@ mkdir -p deploy/build/scanner && cp asf-quality/asf-quality-scanner/target/asf-q
 
 The build downloads about 500 MB: Gitleaks, Opengrep, OSV-Scanner and the rules, each pinned by checksum, and the vulnerability data of Maven and npm. The rules are under the LGPL 2.1 with the Commons Clause, which forbids selling a product or service whose value comes substantially from them; the image is built where it runs and not distributed.
 
+- **Build it again after an upgrade.** The image holds `asf-scan` of its release. One from before searches were added cannot search a repository: campaigns then list every repository as not known.
 - **Renew the vulnerability data** by building the image again; `build.sh` does so on each new day. From the age that `config/quality.yaml` sets, every scan has a finding that says that the data is old.
 - **A scan has no network.** Licences then come only from the change itself (`package-lock.json`), and the others are unknown. Setting `asf.sandbox.scanner-egress: [api.deps.dev]` for the execution process, which also needs the egress proxy image, lets the scan ask that service for licences, and **tells it the names of your packages, internal ones too**.
 - **Transitive dependencies** of a `pom.xml` are not resolved: a scan sees the ones that the file names. Other build files, such as `build.gradle`, have no reader, and a change of one is a finding that the source is unknown.
@@ -1382,6 +1383,52 @@ With the API, the calls are below `/projects/<key>/iterations`:
 | `POST .../changes` | submits it: the same with the `digest` of the impact |
 | `POST .../changes/<id>/approve`, `/refuse` | as for the scope |
 | `POST .../close` | `decisions` with `requirement` and `decision`, `carry-over` or `return` |
+
+## Maintenance campaigns
+
+A *campaign* makes one change across many repositories, such as the fix of a vulnerability or the update of a library. An operator describes it once, confirms the repositories and starts it. Each repository then gets an ordinary work item, which keeps every stage, check, gate and budget of its project. Operators create and steer campaigns; auditors read them; requesters see only the title of a campaign, on their work items.
+
+1. **Describe it**: a title, instructions, at least one acceptance criterion, what makes a repository affected, and the limits. All of it can change until the start, and only the budget afterwards.
+2. **Search.** The factory searches every configured repository that delivers pull requests, without a model, in sandboxes of the [scanner image](#the-scanner-image). One of three criteria:
+   - `advisory`: a CVE or GHSA ID, looked up by OSV-Scanner in `pom.xml` and `package-lock.json`. The answer names the date of its data: a newer advisory needs a newer image.
+   - `dependency`: ecosystem (`Maven` or `npm`), name and, optionally, the version that is not affected. Versions are compared for equality. A version that the file alone does not tell is listed as unknown and counts as affected. Transitive Maven dependencies are not resolved.
+   - `text`: one fixed line, optionally in files that match glob patterns. It is not a pattern.
+
+   A repository that could not be searched completely, such as one with `build.gradle` files in a search for a dependency, is *not known*, and never *not affected*. Each repository shows at most 50 matches.
+3. **Choose** the repositories and the *pilot*, which is tried first. A repository can be added by hand, or left out.
+4. **Start.** This approves the brief: the person who starts is the requester of every work item, and no specification is written for each repository. Projects whose risk class requires a specification, or whose workflow requires a signature for it, write and approve one as usual, which must keep the criteria of the brief; the page marks them before the start. A campaign that starts in a project that requires iterations says why it cannot wait.
+5. **Follow it.** The other repositories start once the pilot is done, cancelled or blocked. A campaign stops when more than the limit of the repositories that ended or are blocked have failed (blocked or cancelled), or when its budget is reached. A person resumes it with a reason, after which the failures so far no longer count. It is done when every repository has ended.
+
+| Limit | Default | Counts |
+| --- | --- | --- |
+| `maxOpenPerProject` | 3 | open work of all campaigns in one project |
+| `maxOpen` | 10 | open work of this campaign |
+| `maxFailedPercent` | 30 | failed of ended or blocked repositories |
+| `budgetUsd` | none | recorded model cost of its work items |
+
+Blocked work without an open pull request takes no place of a limit.
+
+| Endpoint | Who |
+| --- | --- |
+| `GET /campaigns`, `GET /campaigns/{id}` | operator, auditor |
+| `POST /campaigns`, `PUT /campaigns/{id}` (`title`, `instructions`, `criteria`, `search`, `limits`, `budgetUsd`, `urgentReason`) | operator |
+| `PUT /campaigns/{id}/targets` (`targets`, `pilot`) | operator |
+| `POST /campaigns/{id}/search`, `/start`, `/stop` (`reason`), `/resume` (`reason`), `/end` (`cancelWork`), `/leave-out` (`repository`) | operator |
+
+Whatever changes a campaign names the `revision` that the caller saw and is refused with 409 for another one. `search` is `{"kind": "advisory", "id": "CVE-2021-44228"}`, `{"kind": "dependency", "ecosystem": "Maven", "name": "org.apache.logging.log4j:log4j-core", "version": "2.25.0"}` or `{"kind": "text", "text": "needle", "paths": ["**/*.java"]}`. The journal records who started, stopped, resumed and ended a campaign and left out a repository, and that the factory stopped one, with no text of a brief or reason.
+
+Settings of the control plane:
+
+| Setting | Default |
+| --- | --- |
+| `asf.campaigns.interval` (`ASF_CAMPAIGN_INTERVAL`) | `15s` |
+| `asf.campaigns.search-interval` | `2s` |
+| `asf.campaigns.search-parallelism` (`ASF_CAMPAIGN_SEARCH_PARALLELISM`) | `2` |
+| `asf.campaigns.search-lease` (above 10 minutes, the longest search) | `15m` |
+| `asf.campaigns.search-retry-delay` | `1m` |
+| `asf.campaigns.default-max-open-per-project`, `-max-open`, `-max-failed-percent` | `3`, `10`, `30` |
+
+**Upgrade.** Build the scanner image again: an earlier one cannot search, so every repository is then not known and must be chosen by hand. The migrations only add tables and columns, and `dbos.application.version` changes, so open workflows finish first (`deploy/upgrade.sh` waits). Going back is possible while no campaign has started.
 
 ## Tool calls
 
@@ -2220,6 +2267,7 @@ lists the work items, newest first, filtered by `project`, `repository`, `stage`
   "kind": "CHANGE",
   "requirement": null,
   "urgentReason": null,
+  "campaign": null,
   "reworkRounds": 0,
   "clarifications": [
     { "stage": "implement", "kind": "ANSWER", "question": "Which country codes are allowed?", "answer": "All of SEPA" }
@@ -2287,13 +2335,14 @@ counts the open work items of the projects that you may see, or of those among t
       "committed": 5,
       "finished": 2
     }
-  ]
+  ],
+  "campaigns": []
 }
 ```
 
 Each open work item is counted once: before its first stage (`NOT_STARTED`), in its `STAGE`, while the factory opens its pull request (`DELIVERY`), or while people look at that (`REVIEW`). Work that is blocked or paused in delivery or in review is counted at its last stage. Places without work are left out. In each place, `working` counts what agents or the factory work on, and `waiting` what waits for a person. `awaitingDecision` is how many wait at a gate, whoever may decide it; [`GET /gates`](#gates-and-approvals) lists those that you can decide.
 
-`blocked` has the work that you can answer or retry: how many there are, and the 20 that have waited the longest since they were blocked the last time. It is empty for an auditor. With `exact` false that time is not known, as the work was blocked before the [audit journal](#audit-trail) existed, and `since` is when its intent arrived. `iterations` has the active ones, with how many of their committed requirements are delivered.
+`blocked` has the work that you can answer or retry: how many there are, and the 20 that have waited the longest since they were blocked the last time. It is empty for an auditor. With `exact` false that time is not known, as the work was blocked before the [audit journal](#audit-trail) existed, and `since` is when its intent arrived. `iterations` has the active ones, with how many of their committed requirements are delivered. `campaigns` has the [campaigns](#maintenance-campaigns) that run or are stopped, for operators and auditors, and is empty for others.
 
 ### See how delivery goes
 

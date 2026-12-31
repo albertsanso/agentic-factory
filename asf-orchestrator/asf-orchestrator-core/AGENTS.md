@@ -15,6 +15,7 @@ Plain Java interpreter of a compiled workflow.
 
 - Keep it pure: no I/O, no engine code, no state.
 - A failed stage blocks the work item.
+- Work that starts from the brief of a campaign (`Started.fromBrief`) begins after the stage that specifies, if its workflow has one.
 - A stage with exit criteria gives `VerifyStage` when it succeeds; `StageVerified` then leads to the gate or the next stage if passed, to rework or a block like defects if failed (they share the rounds), and to a block if broken.
 - Defects lead back to the stage that the definition names while rounds are left; otherwise they block the work item with the findings. The work item counts the rounds, not the interpreter.
 - Feedback of the pull request returns to the stage that the workflow names (`feedback-to`), or else the first one, with every stage and gate after it. Failed checks count as a round and block when the rounds are used up (the limit is the highest `max-rounds` of the definition, 0 without rework); a review and a conflict never block.

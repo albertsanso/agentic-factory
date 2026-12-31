@@ -782,7 +782,7 @@ describe('agents in what needs the reader', () => {
       .on('GET /overview', () => {
         const overview = example<{ blocked: { count: number; items: object[] } }>('overview');
         const items = overview.blocked.items.slice(0, 1).map((item) => ({ ...item, since: '2026-12-24T12:00:00Z' }));
-        return answer({ ...overview, blocked: { count: 1, items } });
+        return answer({ ...overview, blocked: { count: 1, items }, campaigns: [] });
       })
       .on('GET /agent-decisions', () => answer([ready, waits, fellBack]));
     open('/');
@@ -806,7 +806,7 @@ describe('agents in what needs the reader', () => {
   it('are there for an operator also while there is no work', async () => {
     factory()
       .on('GET /overview', () =>
-        answer({ open: 0, awaitingDecision: 0, stages: [], blocked: { count: 0, items: [] }, iterations: [] }),
+        answer({ open: 0, awaitingDecision: 0, stages: [], blocked: { count: 0, items: [] }, iterations: [], campaigns: [] }),
       )
       .on('GET /work-items?limit=1', () => answer({ items: [], next: null }))
       .on('GET /gates', () => answer([]))

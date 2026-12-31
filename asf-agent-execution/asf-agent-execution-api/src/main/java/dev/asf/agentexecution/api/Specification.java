@@ -7,7 +7,8 @@ import java.util.List;
 /**
  * One version of the specification of a work item, written by the agent with the role {@code agentRole} in the run
  * {@code runId}. {@code number} counts the specifications of the work item from 1. Whether its requester approved it
- * is up to governance. {@code coverage} is null while nobody tested work against this version. All of it is what
+ * is up to governance. {@code runId} and {@code stage} are null, and {@code agentRole} empty, for the brief of a
+ * campaign, which no agent wrote and which its start approved. {@code coverage} is null while nobody tested work against this version. All of it is what
  * agents wrote.
  */
 public record Specification(

@@ -295,6 +295,11 @@ public final class ArtifactContents {
      * @return what is wrong with it, or empty
      */
     public static Optional<String> specificationProblem(String report, List<String> required) {
+        return specificationProblem(report, required, "requirement");
+    }
+
+    /** As {@link #specificationProblem(String, List)}, for the criteria that the {@code source} demands. */
+    public static Optional<String> specificationProblem(String report, List<String> required, String source) {
         var problem = specificationProblem(report);
         if (problem.isPresent() || required.isEmpty()) {
             return problem;
@@ -310,7 +315,8 @@ public final class ArtifactContents {
         var missing = required.stream().filter(id -> !ids.contains(id)).toList();
         return missing.isEmpty()
                 ? Optional.empty()
-                : Optional.of("The specification leaves out criteria of the requirement: " + String.join(", ", missing));
+                : Optional.of("The specification leaves out criteria of the %s: %s"
+                        .formatted(source, String.join(", ", missing)));
     }
 
     /** A report taken apart; content that is no report of this shape gives its text alone. */

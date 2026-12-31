@@ -63,6 +63,7 @@ import dev.asf.governance.api.ProvenanceRecords;
 import dev.asf.workmanagement.api.WorkOutcomes;
 import dev.asf.workmanagement.api.WorkItemApi;
 import io.micrometer.observation.ObservationRegistry;
+import java.util.Optional;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.nio.file.Path;

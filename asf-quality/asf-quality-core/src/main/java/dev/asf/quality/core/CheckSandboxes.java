@@ -13,6 +13,7 @@ import java.util.UUID;
 public final class CheckSandboxes {
 
     static final String SCAN = "scan";
+    static final String FIND = "find";
     static final String COVERAGE_BASE = "coverage/base";
     static final String COVERAGE_CHANGE = "coverage/change";
     static final String END_TO_END_BASE = "end-to-end/base";

@@ -2,7 +2,10 @@ package dev.asf.workmanagement.adapter.api;
 
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
+import dev.asf.workmanagement.api.BriefView;
 import dev.asf.workmanagement.api.WorkItemApi;
+import dev.asf.workmanagement.core.WorkItemBrief;
+import dev.asf.workmanagement.core.application.findworkitembrief.FindWorkItemBriefQuery;
 import dev.asf.workmanagement.api.WorkItemStatus;
 import dev.asf.workmanagement.api.WorkItemView;
 import dev.asf.workmanagement.core.WorkItemDetails;
@@ -43,6 +46,27 @@ public class WorkItemApiAdapter implements WorkItemApi {
     public Optional<WorkItemView> find(WorkItemId id) {
         DomainQueryResponse<WorkItemDetails> response = queries.push(new FindWorkItemQuery(id));
         return response.isSuccess() ? Optional.of(view(response.getResponse())) : Optional.empty();
+    }
+
+    @Override
+    public Optional<BriefView> brief(WorkItemId id) {
+        DomainQueryResponse<WorkItemBrief> response = queries.push(new FindWorkItemBriefQuery(id));
+        if (!response.isSuccess()) {
+            return Optional.empty();
+        }
+        var found = response.getResponse();
+        var brief = found.brief().brief();
+        return Optional.of(new BriefView(
+                found.link().campaign(),
+                found.link().fromBrief(),
+                brief.title(),
+                brief.instructions(),
+                brief.criteria().stream()
+                        .map(criterion -> new BriefView.Criterion(criterion.id(), criterion.text()))
+                        .toList(),
+                brief.sha256(),
+                found.brief().approvedBy(),
+                found.brief().approvedAt()));
     }
 
     @Override

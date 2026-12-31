@@ -44,7 +44,7 @@ The dashboard exists today in the portal and the API (`GET /overview`, `GET /del
 | Lead time, pull requests accepted without changes, cost per merged pull request, each compared with the period before and with its work items | Exists today. Lead time ends with the merge; the time to the deployment comes with `sign-off-releases`. Cost has no target yet |
 | Work by stage, newest open work, what needs the user, active iterations | Exists today; ready items of iterations stay on the page of the iteration |
 | Escaped defects | `respond-to-incidents` |
-| Campaigns | `run-maintenance-campaigns` |
+| Campaigns | Exists today, for operators and auditors, from `run-maintenance-campaigns`: running and stopped ones on the dashboard, and stopped ones among what needs an operator |
 | Canaries and agent versions among the things to act on | Exists today, for operators (`GET /agent-decisions`), from `add-agent-console` |
 
 ## Contradictions
@@ -83,7 +83,7 @@ The specs follow the third column. Rows marked **open** are also open questions 
 | Steps 1 and 3 to 5 of the project setup | `set-up-projects`, without a mockup; the step about iterations from `plan-iterations` |
 | Review and closing of an iteration: only the finished report is shown | `plan-iterations`, without a design |
 | The change itself: approvers see figures and a pull request number | `add-web-portal` shows the difference |
-| Managing campaigns, incidents, policies and the audit trail | Not planned as screens |
+| Managing incidents, policies and the audit trail | Not planned as screens. Campaigns have screens without a mockup, from `run-maintenance-campaigns` |
 
 Two details have no requirement on purpose. "Agent response" in the run trace would need someone to interpret the following steps, which are visible anyway. "Run eval replay" is the check before publishing, not a feature of its own.
 

@@ -97,6 +97,13 @@ class WorkItemJPA {
     @Column(name = "requirement_iteration")
     Integer requirementIteration;
 
+    /** The campaign that it belongs to, or null. */
+    @Column(name = "campaign")
+    UUID campaign;
+
+    @Column(name = "from_brief")
+    Boolean fromBrief;
+
     /** When the intent arrived: read from it, never written here. */
     @Formula("(select i.received_at from work_management.intent i where i.id = intent_id)")
     Instant receivedAt;

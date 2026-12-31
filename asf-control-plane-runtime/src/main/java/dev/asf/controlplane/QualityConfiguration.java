@@ -2,7 +2,9 @@ package dev.asf.controlplane;
 
 import dev.asf.agentexecution.api.StageResults;
 import dev.asf.knowledge.api.ArtifactStore;
+import dev.asf.quality.adapter.api.RepositorySearchAdapter;
 import dev.asf.quality.adapter.api.VerificationAdapter;
+import dev.asf.quality.core.RepositoryFind;
 import dev.asf.quality.core.domain.port.FactoryCheck;
 import dev.asf.quality.core.TestsCheck;
 import dev.asf.quality.core.TestOnlyCheck;
@@ -61,6 +63,16 @@ class QualityConfiguration {
     @Bean
     FactoryCheck scanCheck(SandboxApi sandboxes, SandboxCleanup cleanup, QualityRules rules, Clock clock) {
         return new ScanCheck(sandboxes, cleanup, rules, clock);
+    }
+
+    @Bean
+    RepositoryFind repositoryFind(SandboxApi sandboxes, SandboxCleanup cleanup) {
+        return new RepositoryFind(sandboxes, cleanup);
+    }
+
+    @Bean
+    RepositorySearchAdapter repositorySearchAdapter(QueryBus queries) {
+        return new RepositorySearchAdapter(queries);
     }
 
     @Bean

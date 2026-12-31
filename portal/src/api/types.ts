@@ -87,6 +87,8 @@ export interface Overview {
   /** What the reader can answer or retry: how many, and those that wait the longest. */
   blocked: { count: number; items: BlockedWork[] };
   iterations: ActiveIteration[];
+  /** Those that run or are stopped, for who sees every project; empty for the others. */
+  campaigns: CampaignSummary[];
 }
 
 /** Compared with the period before. Without a {@code verdict} (BETTER, WORSE or EQUAL) there is a {@code reason}. */
@@ -177,6 +179,83 @@ export interface WorkItem {
   requirement: ImplementedRequirement | null;
   /** Why it could not wait for the next iteration, in the words of its requester, or null. */
   urgentReason: string | null;
+  /** The campaign that it belongs to, or null. */
+  campaign: { id: string; title: string } | null;
+}
+
+export interface CampaignSummary {
+  id: string;
+  title: string;
+  status: string;
+  /** Why it starts nothing more, for a stopped one. */
+  stopCause: string | null;
+  createdAt: string;
+  done: number;
+  open: number;
+  failed: number;
+  waiting: number;
+}
+
+export interface CampaignSearch {
+  /** advisory, dependency or text. */
+  kind: string;
+  id: string | null;
+  ecosystem: string | null;
+  name: string | null;
+  version: string | null;
+  text: string | null;
+  paths: string[] | null;
+}
+
+export interface CampaignLimits {
+  maxOpenPerProject: number;
+  maxOpen: number;
+  maxFailedPercent: number;
+}
+
+export interface CampaignRepository {
+  name: string;
+  delivers: boolean;
+  project: string;
+  /** WAITING, FOUND, NOT_FOUND or UNKNOWN. */
+  search: string;
+  searchReason: string | null;
+  matches: { path: string; name: string; version: string }[];
+  moreMatches: boolean;
+  vulnerabilityData: string | null;
+  chosen: boolean;
+  pilot: boolean;
+  addedByHand: boolean;
+  excused: boolean;
+  /** Where its work stands; null for one that is not chosen. */
+  state: string | null;
+  ownSpecification: boolean;
+  workItemId: string | null;
+  waitingReason: string | null;
+  blockedReason: string | null;
+  pullRequest: { number: number; url: string } | null;
+}
+
+export interface Campaign extends CampaignSummary {
+  stopReason: string | null;
+  /** What a change names, so that it is refused if somebody else changed the campaign meanwhile. */
+  revision: number;
+  instructions: string;
+  criteria: Criterion[];
+  search: CampaignSearch;
+  limits: CampaignLimits;
+  budgetUsd: number | null;
+  urgentReason: string | null;
+  createdBy: string;
+  startedBy: string | null;
+  startedAt: string | null;
+  costUsd: number;
+  costComplete: boolean;
+  failedCounted: number;
+  endedCounted: number;
+  pilotOver: boolean;
+  projectsRequiringReason: string[];
+  repositories: CampaignRepository[];
 }
 
 export interface ImplementedRequirement {
@@ -567,9 +646,10 @@ export interface Coverage {
 /** One version, written by an agent. {@code coverage} is null until it was approved and tested. */
 export interface Specification {
   version: number;
-  stage: string;
+  /** Null, like {@code runId}, for the brief of a campaign, which no agent wrote. */
+  stage: string | null;
   agentRole: string;
-  runId: string;
+  runId: string | null;
   createdAt: string;
   change: string;
   summary: string;

@@ -1,0 +1,187 @@
+{
+  "id": "6b3e4c90-1d5f-4e70-a132-4c8d9e0f1a23",
+  "title": "Update jackson",
+  "status": "PREPARING",
+  "stopCause": null,
+  "stopReason": null,
+  "revision": 2,
+  "instructions": "Move every build file to the new version and keep the tests green.",
+  "criteria": [
+    {
+      "id": "C1",
+      "text": "No build file names an older version."
+    },
+    {
+      "id": "C2",
+      "text": "The tests pass."
+    }
+  ],
+  "search": {
+    "kind": "text",
+    "id": null,
+    "ecosystem": null,
+    "name": null,
+    "version": null,
+    "text": "log4j",
+    "paths": [
+      "**/*.xml"
+    ]
+  },
+  "limits": {
+    "maxOpenPerProject": 3,
+    "maxOpen": 10,
+    "maxFailedPercent": 30
+  },
+  "budgetUsd": 50,
+  "urgentReason": "The vulnerability is exploited",
+  "createdBy": "olga",
+  "createdAt": "2026-12-18T08:00:00Z",
+  "startedBy": null,
+  "startedAt": null,
+  "costUsd": 0,
+  "costComplete": true,
+  "failedCounted": 0,
+  "endedCounted": 0,
+  "pilotOver": false,
+  "done": 0,
+  "open": 0,
+  "failed": 0,
+  "waiting": 0,
+  "projectsRequiringReason": [
+    "payments"
+  ],
+  "repositories": [
+    {
+      "name": "billing",
+      "delivers": true,
+      "project": "default",
+      "search": "FOUND",
+      "searchReason": null,
+      "matches": [
+        {
+          "path": "pom.xml",
+          "name": "org.apache.logging.log4j:log4j-core",
+          "version": "2.14.1"
+        }
+      ],
+      "moreMatches": false,
+      "vulnerabilityData": "2026-12-18",
+      "chosen": false,
+      "pilot": false,
+      "addedByHand": false,
+      "excused": false,
+      "state": null,
+      "ownSpecification": false,
+      "workItemId": null,
+      "waitingReason": null,
+      "blockedReason": null,
+      "pullRequest": null
+    },
+    {
+      "name": "my-service",
+      "delivers": true,
+      "project": "payments",
+      "search": "FOUND",
+      "searchReason": null,
+      "matches": [
+        {
+          "path": "pom.xml",
+          "name": "org.apache.logging.log4j:log4j-core",
+          "version": "2.14.1"
+        }
+      ],
+      "moreMatches": false,
+      "vulnerabilityData": null,
+      "chosen": true,
+      "pilot": true,
+      "addedByHand": false,
+      "excused": false,
+      "state": null,
+      "ownSpecification": true,
+      "workItemId": null,
+      "waitingReason": null,
+      "blockedReason": null,
+      "pullRequest": null
+    },
+    {
+      "name": "web",
+      "delivers": true,
+      "project": "default",
+      "search": "UNKNOWN",
+      "searchReason": "These build files cannot be read: build.gradle",
+      "matches": [],
+      "moreMatches": false,
+      "vulnerabilityData": null,
+      "chosen": false,
+      "pilot": false,
+      "addedByHand": false,
+      "excused": false,
+      "state": null,
+      "ownSpecification": false,
+      "workItemId": null,
+      "waitingReason": null,
+      "blockedReason": null,
+      "pullRequest": null
+    },
+    {
+      "name": "docs",
+      "delivers": true,
+      "project": "default",
+      "search": "NOT_FOUND",
+      "searchReason": null,
+      "matches": [],
+      "moreMatches": false,
+      "vulnerabilityData": null,
+      "chosen": false,
+      "pilot": false,
+      "addedByHand": false,
+      "excused": false,
+      "state": null,
+      "ownSpecification": false,
+      "workItemId": null,
+      "waitingReason": null,
+      "blockedReason": null,
+      "pullRequest": null
+    },
+    {
+      "name": "legacy",
+      "delivers": false,
+      "project": "default",
+      "search": "UNKNOWN",
+      "searchReason": "It does not deliver pull requests",
+      "matches": [],
+      "moreMatches": false,
+      "vulnerabilityData": null,
+      "chosen": false,
+      "pilot": false,
+      "addedByHand": false,
+      "excused": false,
+      "state": null,
+      "ownSpecification": false,
+      "workItemId": null,
+      "waitingReason": null,
+      "blockedReason": null,
+      "pullRequest": null
+    },
+    {
+      "name": "mobile",
+      "delivers": true,
+      "project": "default",
+      "search": "WAITING",
+      "searchReason": null,
+      "matches": [],
+      "moreMatches": false,
+      "vulnerabilityData": null,
+      "chosen": false,
+      "pilot": false,
+      "addedByHand": false,
+      "excused": false,
+      "state": null,
+      "ownSpecification": false,
+      "workItemId": null,
+      "waitingReason": null,
+      "blockedReason": null,
+      "pullRequest": null
+    }
+  ]
+}

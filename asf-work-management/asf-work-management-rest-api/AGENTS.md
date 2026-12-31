@@ -12,6 +12,7 @@ Public HTTP entry point of the factory.
 - `GET /work-items/{id}` also answers requester, time, kind, rework rounds, clarifications, `actions` and `stages`
 - `POST /test-generations` (`repository`, `path`, optional `notes`; 202; 400, 409 or 503 with the reason)
 - `POST /pull-request-reviews` (202; 400, 409 or 503 with the reason), and `pullRequest` of a work item that reviews one
+- `CampaignController`: `GET /campaigns` and `/campaigns/{id}` (operators, auditors), and for operators `POST /campaigns`, `PUT /campaigns/{id}` and `/targets`, `POST /campaigns/{id}/{search,start,stop,resume,end,leave-out}`; a change names the `revision` (409 for another one)
 - `RequirementController`: everything below `/projects/{key}/requirements`; `IterationController`: everything below `/projects/{key}/iterations`, and `GET /scope-approvals`; `PlanningAnswers`: from a refusal to 400, 404, 409 or 503 with `subject`
 
 ## Rules

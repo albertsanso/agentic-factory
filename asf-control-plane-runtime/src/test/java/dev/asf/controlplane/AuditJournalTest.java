@@ -191,6 +191,68 @@ class AuditJournalTest {
     }
 
     @Test
+    void aCampaignLeavesWhoActedAndItsFiguresAndNoTextOfItsBriefOrReasons() {
+        try (var context = new SpringApplicationBuilder(ControlPlaneApplication.class)
+                .run(Identities.in(identities).and(
+                        "--server.port=0",
+                        "--spring.datasource.url=" + POSTGRES.getJdbcUrl(),
+                        "--spring.datasource.username=" + POSTGRES.getUsername(),
+                        "--spring.datasource.password=" + POSTGRES.getPassword(),
+                        "--asf.campaigns.interval=PT1H",
+                        "--asf.campaigns.search-interval=PT1H",
+                        "--asf.workflows-dir=../config/workflows",
+                        "--asf.agents-dir=../config/agents",
+                        "--asf.artifact-types-dir=../config/artifact-types",
+                        "--asf.policies-dir=../config/policies",
+                        "--asf.quality-file=../config/quality.yaml"))) {
+            var campaigns = context.getBean(dev.asf.workmanagement.core.domain.port.CampaignRepository.class);
+            var id = UUID.randomUUID();
+            var campaign = dev.asf.workmanagement.core.domain.model.Campaign.create(
+                    id,
+                    new dev.asf.workmanagement.core.domain.model.Campaign.Description(
+                            "SECRET title", "SECRET instructions", List.of("SECRET criterion"),
+                            new dev.asf.workmanagement.core.domain.model.SearchCriterion.Text("SECRET", List.of()),
+                            null, null, null),
+                    new dev.asf.workmanagement.core.domain.model.CampaignLimits(3, 10, 30),
+                    List.of(
+                            dev.asf.workmanagement.core.domain.model.CampaignMember.of("a", true),
+                            dev.asf.workmanagement.core.domain.model.CampaignMember.of("b", true)),
+                    "olga",
+                    Instant.parse("2026-12-19T10:00:00Z"));
+            campaign.choose(Set.of("a", "b"), Set.of("a"));
+            campaign.start("olga", Instant.parse("2026-12-19T10:00:00Z"));
+            campaigns.save(campaign);
+            var running = campaigns.find(id).orElseThrow();
+            running.stop(
+                    dev.asf.workmanagement.core.domain.model.StopCause.FAILURES, null, "SECRET reason",
+                    new dev.asf.workmanagement.core.domain.model.Campaign.Figures(1, 2, java.math.BigDecimal.ONE));
+            campaigns.save(running);
+            var stopped = campaigns.find(id).orElseThrow();
+            stopped.resume("olga", "SECRET resume", java.math.BigDecimal.ONE, Set.of("a"));
+            stopped.leaveOut("b", "olga");
+            stopped.end("olga", false);
+            campaigns.save(stopped);
+
+            var jdbc = context.getBean(JdbcClient.class);
+            org.awaitility.Awaitility.await().untilAsserted(() -> {
+                var stored = jdbc.sql("""
+                                select type, actor, actor_source, detail from governance.audit_entry
+                                where type like 'Campaign%' order by seq""")
+                        .query()
+                        .listOfRows();
+                assertThat(stored).extracting(row -> row.get("type"))
+                        .containsExactlyInAnyOrder("CampaignStarted", "CampaignStopped", "CampaignResumed",
+                                "CampaignRepositoryLeftOut", "CampaignEnded");
+                assertThat(stored).noneMatch(row -> row.get("detail").toString().contains("SECRET"));
+                var stop = stored.stream().filter(row -> row.get("type").equals("CampaignStopped")).findFirst();
+                assertThat(stop.orElseThrow().get("actor")).isNull();
+                assertThat(stop.orElseThrow().get("detail").toString())
+                        .contains("\"cause\":\"FAILURES\"", "\"failed\":\"1\"", "\"ended\":\"2\"");
+            });
+        }
+    }
+
+    @Test
     void aBuildAndItsDiagnosisLeaveTheCommitAndNothingOfAnyOutput() {
         try (var context = new SpringApplicationBuilder(ControlPlaneApplication.class)
                 .run(Identities.in(identities).and(

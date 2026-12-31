@@ -151,6 +151,11 @@ class SecurityConfiguration {
                         "/policy-activations")
                 .hasAnyAuthority(requester, operator, auditor)
                 // Projects: read by those who have access to them, set up and changed by operators.
+                .requestMatchers(HttpMethod.GET, "/campaigns", "/campaigns/*").hasAnyAuthority(operator, auditor)
+                .requestMatchers(HttpMethod.POST, "/campaigns", "/campaigns/*/search", "/campaigns/*/start",
+                        "/campaigns/*/stop", "/campaigns/*/resume", "/campaigns/*/end", "/campaigns/*/leave-out")
+                .hasAuthority(operator)
+                .requestMatchers(HttpMethod.PUT, "/campaigns/*", "/campaigns/*/targets").hasAuthority(operator)
                 .requestMatchers(HttpMethod.GET, "/projects", "/projects/*", "/workflow-templates")
                 .hasAnyAuthority(requester, operator, auditor)
                 .requestMatchers(HttpMethod.POST, "/projects", "/project-checks").hasAuthority(operator)

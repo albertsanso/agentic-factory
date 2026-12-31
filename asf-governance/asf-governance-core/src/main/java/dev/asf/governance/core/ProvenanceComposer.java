@@ -168,6 +168,11 @@ public class ProvenanceComposer {
                 workItem.description(),
                 workItem.requester(),
                 requirement(workItem.requirement()),
+                workItems.brief(id)
+                        .map(brief -> new Provenance.Campaign(
+                                brief.campaign(), brief.sha256(), brief.approvedBy(), brief.approvedAt(),
+                                brief.fromBrief()))
+                        .orElse(null),
                 workItem.status().name(),
                 runs,
                 plan(id, runs),

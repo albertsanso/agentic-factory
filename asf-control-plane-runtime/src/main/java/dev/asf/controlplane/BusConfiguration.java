@@ -45,6 +45,25 @@ import dev.asf.changedelivery.core.application.opendiagnosis.OpenDiagnosisComman
 import dev.asf.changedelivery.core.application.preparediagnosis.PrepareDiagnosisCommandHandler;
 import dev.asf.changedelivery.core.domain.port.DiagnosisRepository;
 import java.util.Optional;
+import dev.asf.workmanagement.core.application.createcampaign.CreateCampaignCommandHandler;
+import dev.asf.workmanagement.core.application.changecampaign.ChangeCampaignCommandHandler;
+import dev.asf.workmanagement.core.application.choosecampaigntargets.ChooseCampaignTargetsCommandHandler;
+import dev.asf.workmanagement.core.application.searchcampaign.SearchCampaignCommandHandler;
+import dev.asf.workmanagement.core.application.startcampaign.StartCampaignCommandHandler;
+import dev.asf.workmanagement.core.application.stopcampaign.StopCampaignCommandHandler;
+import dev.asf.workmanagement.core.application.resumecampaign.ResumeCampaignCommandHandler;
+import dev.asf.workmanagement.core.application.endcampaign.EndCampaignCommandHandler;
+import dev.asf.workmanagement.core.application.leaveoutrepository.LeaveOutRepositoryCommandHandler;
+import dev.asf.workmanagement.core.application.advancecampaigns.AdvanceCampaignsCommandHandler;
+import dev.asf.workmanagement.core.application.claimcampaignsearch.ClaimCampaignSearchCommandHandler;
+import dev.asf.workmanagement.core.application.storecampaignsearch.StoreCampaignSearchCommandHandler;
+import dev.asf.workmanagement.core.application.findcampaign.FindCampaignQueryHandler;
+import dev.asf.workmanagement.core.application.findcampaigns.FindCampaignsQueryHandler;
+import dev.asf.workmanagement.core.BriefRule;
+import dev.asf.workmanagement.core.CampaignReader;
+import dev.asf.workmanagement.core.CampaignStates;
+import dev.asf.workmanagement.core.ConfiguredRepositories;
+import dev.asf.workmanagement.core.domain.port.CampaignRepository;
 import dev.asf.workmanagement.core.Proposals;
 import dev.asf.agentexecution.core.ExternalToolOffers;
 import dev.asf.agentexecution.core.domain.port.ExternalTools;
@@ -393,6 +412,8 @@ import dev.asf.quality.api.AgentEvaluations;
 import dev.asf.quality.api.CoverageSupport;
 import dev.asf.quality.api.VerificationRecords;
 import dev.asf.quality.core.EvaluationReports;
+import dev.asf.quality.core.RepositoryFind;
+import dev.asf.quality.core.application.searchrepository.SearchRepositoryQueryHandler;
 import dev.asf.quality.core.SandboxCleanup;
 import dev.asf.quality.core.SuiteCatalogue;
 import dev.asf.quality.core.TrialGrader;
@@ -451,6 +472,7 @@ import dev.asf.workmanagement.core.domain.port.TaskPlanRepository;
 import dev.asf.workmanagement.core.application.findrepositories.FindRepositoriesQueryHandler;
 import dev.asf.workmanagement.core.application.findsimilarwork.FindSimilarWorkQueryHandler;
 import dev.asf.workmanagement.core.application.findworkitem.FindWorkItemQueryHandler;
+import dev.asf.workmanagement.core.application.findworkitembrief.FindWorkItemBriefQueryHandler;
 import dev.asf.workmanagement.core.application.findworkitemprogress.FindWorkItemProgressQueryHandler;
 import dev.asf.workmanagement.core.application.findworkitems.FindWorkItemsQueryHandler;
 import dev.asf.workmanagement.core.application.mergeworkitem.MergeWorkItemCommandHandler;
@@ -500,6 +522,11 @@ class BusConfiguration {
 
     @Bean
     CommandBus commandBus(
+            CampaignRepository campaigns,
+            CampaignStates campaignStates,
+            ConfiguredRepositories configuredRepositories,
+            BriefRule campaignBriefRule,
+            CampaignSettings campaignSettings,
             NoticeRepository notices,
             NoticeKeeper noticeKeeper,
             Contacts chatContacts,
@@ -631,9 +658,26 @@ class BusConfiguration {
         var cleaner = new SandboxCleaner(sandboxes, sandboxRemovals, egressRequests);
         var stageReports = new StageReports(artifactStore);
         var runArtifacts = new RunArtifacts(artifactStore);
-        var specifications = new Specifications(artifactStore, agentVersions);
+        var specifications = new Specifications(artifactStore, agentVersions, workItemApi);
         var releaseRule = new ReleaseRule(publishedVersions, releases, agentEvaluations);
         return new SynchronousCommandBus(List.of(
+                new CreateCampaignCommandHandler(
+                        campaigns, configuredRepositories, clock, campaignSettings.defaultLimits()),
+                new ChangeCampaignCommandHandler(campaigns),
+                new ChooseCampaignTargetsCommandHandler(campaigns),
+                new SearchCampaignCommandHandler(campaigns, configuredRepositories),
+                new StartCampaignCommandHandler(campaigns, configuredRepositories, projectApi, clock),
+                new StopCampaignCommandHandler(campaigns, campaignStates),
+                new ResumeCampaignCommandHandler(campaigns, campaignStates),
+                new EndCampaignCommandHandler(campaigns, workItems),
+                new LeaveOutRepositoryCommandHandler(campaigns),
+                new AdvanceCampaignsCommandHandler(
+                        campaigns, campaignStates, workItems, projectApi, configuredRepositories, campaignBriefRule,
+                        clock),
+                new ClaimCampaignSearchCommandHandler(campaigns, campaignSettings.searchLease(), clock),
+                new StoreCampaignSearchCommandHandler(
+                        campaigns, campaignSettings.searchRetryDelay(),
+                        ClaimCampaignSearchCommandHandler.MAX_ATTEMPTS, clock),
                 new PublishArtifactTypesCommandHandler(artifactTypes),
                 new StoreArtifactCommandHandler(artifacts, artifactTypes),
                 new PublishWorkflowsCommandHandler(definitions),
@@ -862,6 +906,9 @@ class BusConfiguration {
 
     @Bean
     QueryBus queryBus(
+            CampaignReader campaignReader,
+            CampaignRepository campaignBriefs,
+            @Lazy RepositoryFind repositoryFind,
             Contacts chatContacts,
             @Lazy GateDecisions gateDecisions,
             NoticeText noticeText,
@@ -976,6 +1023,9 @@ class BusConfiguration {
         var gateReader = new GateReader(approvers, workItemApi, changeDelivery, assessments);
         return new SynchronousQueryBus(List.of(
                 new FindWorkItemQueryHandler(workItems),
+                new FindWorkItemBriefQueryHandler(workItems, campaignBriefs),
+                new FindCampaignQueryHandler(campaignBriefs, campaignReader),
+                new FindCampaignsQueryHandler(campaignBriefs, campaignReader),
                 new FindTasksQueryHandler(workItems, taskPlans),
                 new FindIterationsQueryHandler(plannedProjects, iterationReader),
                 new FindIterationQueryHandler(plannedProjects, backlogs, iterationPlans, iterationReader),
@@ -990,7 +1040,9 @@ class BusConfiguration {
                 new FindWorkItemsQueryHandler(workItemList, riskTiers, costs, projectApi),
                 new FindSimilarWorkQueryHandler(openWorkList, sandboxes, projectApi, workflows),
                 new CountWorkItemsQueryHandler(workItemCounts),
-                new FindOverviewQueryHandler(workFigures, workflows, projectApi, workHistory, activeIterations),
+                new FindOverviewQueryHandler(
+                        workFigures, workflows, projectApi, workHistory, activeIterations, campaignBriefs,
+                        campaignReader),
                 new FindDeliveryFiguresQueryHandler(
                         endedChanges, productionRepository),
                 new FindFigureWorkQueryHandler(
@@ -1020,7 +1072,7 @@ class BusConfiguration {
                 new FindChangesQueryHandler(stageReports),
                 new FindStageResultsQueryHandler(runs, stageReports),
                 new FindReleaseNotesQueryHandler(stageReports),
-                new FindSpecificationsQueryHandler(new Specifications(artifactStore, agentVersions)),
+                new FindSpecificationsQueryHandler(new Specifications(artifactStore, agentVersions, workItemApi)),
                 new FindDiagnosisQueryHandler(new Diagnoses(artifactStore)),
                 new FindImportedChangesQueryHandler(stageReports),
                 new FindAgentReportsQueryHandler(stageReports, workItemApi),
@@ -1063,6 +1115,7 @@ class BusConfiguration {
                 new FindWorkItemCostsQueryHandler(modelCalls),
                 new FindCoverageSupportQueryHandler(coverageRules),
                 new FindEndToEndSupportQueryHandler(endToEndRules),
+                new SearchRepositoryQueryHandler(repositoryFind),
                 new FindCurrentWorkflowQueryHandler(catalogue, definitions),
                 new FindWorkflowDraftQueryHandler(
                         workflowDrafts, definitions, workflowText, workflowRoles, activePolicy, people, projects),

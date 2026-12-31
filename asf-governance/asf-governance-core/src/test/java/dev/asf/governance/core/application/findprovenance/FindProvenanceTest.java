@@ -93,6 +93,21 @@ class FindProvenanceTest {
     }
 
     @Test
+    void aChangeOfACampaignLeadsToItAndToWhoApprovedItsBrief() {
+        var campaign = UUID.randomUUID();
+        brief = new dev.asf.workmanagement.api.BriefView(
+                campaign, true, "Title", "Do it", List.of(), "digest", "olga", java.time.Instant.EPOCH);
+        complete();
+
+        var provenance = ask();
+
+        assertEquals(
+                new Provenance.Campaign(campaign, "digest", "olga", java.time.Instant.EPOCH, true),
+                provenance.campaign());
+        assertTrue(provenance.missing().isEmpty(), provenance.missing().toString());
+    }
+
+    @Test
     void plannedWorkNamesThePlanItsTasksAndTheRunsThatResolvedConflicts() {
         complete();
         assertNull(ask().plan());
@@ -380,6 +395,9 @@ class FindProvenanceTest {
 
     // ---------------------------------------------------------------------------------------------- fakes
 
+    /** The brief of the campaign of the work item, or null. */
+    private dev.asf.workmanagement.api.BriefView brief;
+
     private WorkItemApi workItems(boolean known) {
         var view = new WorkItemView(
                 ID, "demo", "default", "Add a health check", status, "test", null, List.of(), 0,
@@ -388,6 +406,9 @@ class FindProvenanceTest {
                 WorkItemApi.class.getClassLoader(), new Class<?>[] {WorkItemApi.class}, (proxy, method, arguments) -> {
                     if (method.getName().equals("find")) {
                         return known ? Optional.of(view) : Optional.empty();
+                    }
+                    if (method.getName().equals("brief")) {
+                        return Optional.ofNullable(brief);
                     }
                     throw new UnsupportedOperationException(method.getName());
                 });

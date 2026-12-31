@@ -1,0 +1,35 @@
+[
+  {
+    "id": "6b3e4c90-1d5f-4e70-a132-4c8d9e0f1a23",
+    "title": "Update jackson",
+    "status": "PREPARING",
+    "stopCause": null,
+    "createdAt": "2026-12-18T08:00:00Z",
+    "done": 0,
+    "open": 0,
+    "failed": 0,
+    "waiting": 0
+  },
+  {
+    "id": "5a2d3b8f-0c4e-4d6f-9021-3b7c8d9e0f12",
+    "title": "Replace the old TLS setting",
+    "status": "STOPPED",
+    "stopCause": "FAILURES",
+    "createdAt": "2026-12-18T08:00:00Z",
+    "done": 0,
+    "open": 0,
+    "failed": 2,
+    "waiting": 3
+  },
+  {
+    "id": "4f1c2a7e-9b3d-4c5e-8f10-2a6b7c8d9e01",
+    "title": "Move to log4j 2.25",
+    "status": "RUNNING",
+    "stopCause": null,
+    "createdAt": "2026-12-18T08:00:00Z",
+    "done": 1,
+    "open": 1,
+    "failed": 0,
+    "waiting": 1
+  }
+]

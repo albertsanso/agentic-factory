@@ -2,6 +2,9 @@ import { type QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { type createBrowserRouter, RouterProvider, type RouteObject } from 'react-router';
 import { AgentCompare } from './pages/AgentCompare';
 import { AgentRolePage } from './pages/AgentRole';
+import { CampaignPage } from './pages/Campaign';
+import { NewCampaign } from './pages/CampaignForm';
+import { Campaigns } from './pages/Campaigns';
 import { Agents } from './pages/Agents';
 import { NewAgentVersion } from './pages/NewAgentVersion';
 import { Approval } from './pages/Approval';
@@ -62,6 +65,9 @@ export const routes: RouteObject[] = [
       { path: '/projects/:key/requirements/:number/split', element: <SplitRequirement /> },
       { path: '/projects/:key/releases', element: <Releases /> },
       { path: '/projects/:key/releases/:number', element: <ReleasePage /> },
+      { path: '/campaigns', element: <Campaigns /> },
+      { path: '/campaigns/new', element: <NewCampaign /> },
+      { path: '/campaigns/:id', element: <CampaignPage /> },
       { path: '/project-setup', element: <ProjectSetup /> },
       { path: '/new', element: <NewIntent /> },
       { path: '*', element: <NotFound /> },

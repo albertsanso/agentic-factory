@@ -52,6 +52,18 @@ final class BuildFiles {
     }
 
     static List<Document.Dependency> pom(String path, byte[] content) {
+        return pom(path, content, false);
+    }
+
+    /**
+     * What the {@code pom.xml} only manages, in the {@code dependencyManagement} of itself and its profiles: a version
+     * that a search has to see, and no dependency that a change would add to the software.
+     */
+    static List<Document.Dependency> managed(String path, byte[] content) {
+        return pom(path, content, true);
+    }
+
+    private static List<Document.Dependency> pom(String path, byte[] content, boolean managed) {
         Element project;
         try {
             var factory = DocumentBuilderFactory.newInstance();
@@ -92,7 +104,12 @@ final class BuildFiles {
         }
         var found = new ArrayList<Document.Dependency>();
         for (var scope : scopes) {
-            for (var list : children(scope, "dependencies")) {
+            var declaring = managed
+                    ? children(scope, "dependencyManagement").stream()
+                            .flatMap(management -> children(management, "dependencies").stream())
+                            .toList()
+                    : children(scope, "dependencies");
+            for (var list : declaring) {
                 for (var dependency : children(list, "dependency")) {
                     var name = resolve(text(dependency, "groupId"), properties) + ":"
                             + resolve(text(dependency, "artifactId"), properties);

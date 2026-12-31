@@ -101,6 +101,28 @@ final class Outputs {
         return findings;
     }
 
+    /** The packages that OSV-Scanner reports with this advisory, by the ID that it gives it or one of its aliases. */
+    static List<FindDocument.Match> advisory(byte[] output, String id, UnaryOperator<String> paths) {
+        var matches = new ArrayList<FindDocument.Match>();
+        for (var result : array("osv-scanner", read("osv-scanner", output), "results")) {
+            var path = paths.apply(text("osv-scanner", result.path("source"), "path"));
+            for (var entry : array("osv-scanner", result, "packages")) {
+                var found = entry.path("package");
+                for (var vulnerability : entry.path("vulnerabilities")) {
+                    var names = new ArrayList<String>();
+                    names.add(text("osv-scanner", vulnerability, "id"));
+                    vulnerability.path("aliases").forEach(alias -> names.add(alias.asString("")));
+                    if (names.stream().anyMatch(id::equalsIgnoreCase)) {
+                        matches.add(new FindDocument.Match(
+                                path, text("osv-scanner", found, "name"), text("osv-scanner", found, "version")));
+                        break;
+                    }
+                }
+            }
+        }
+        return matches;
+    }
+
     /** The licences that OSV-Scanner was told by deps.dev, by ecosystem, name and version. */
     static java.util.Map<String, String> licences(byte[] output) {
         var licences = new HashMap<String, String>();

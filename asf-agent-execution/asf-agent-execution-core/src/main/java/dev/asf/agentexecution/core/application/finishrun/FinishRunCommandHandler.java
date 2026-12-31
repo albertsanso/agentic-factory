@@ -30,6 +30,7 @@ import dev.asf.execution.api.SandboxId;
 import dev.asf.knowledge.api.ArtifactRejectedException;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
+import dev.asf.workmanagement.api.BriefView;
 import dev.asf.workmanagement.api.IterationApi;
 import dev.asf.workmanagement.api.WorkItemApi;
 import dev.asf.workmanagement.api.WorkItemView;
@@ -243,7 +244,13 @@ public class FinishRunCommandHandler extends DomainCommandHandler<FinishRunComma
                 .map(WorkItemView::requirement)
                 .map(WorkItemView.Requirement::criteria)
                 .orElse(List.of());
-        return ArtifactContents.specificationProblem(report, required);
+        // A project that needs a specification of its own for work of a campaign still keeps the criteria of the brief.
+        var brief = workItems.brief(workItemOf(run))
+                .filter(found -> !found.fromBrief())
+                .map(found -> found.criteria().stream().map(BriefView.Criterion::id).toList())
+                .orElse(List.of());
+        return ArtifactContents.specificationProblem(report, required)
+                .or(() -> ArtifactContents.specificationProblem(report, brief, "brief"));
     }
 
     private Optional<String> planProblem(Run run, String plan, RunOutcome outcome, String baseCommit) {

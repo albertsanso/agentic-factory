@@ -32,6 +32,7 @@ public class OpenWorkListJdbc implements OpenWorkList {
         var statement = jdbc.sql("""
                         select w.id, split_part(ltrim(w.description, E' \\t\\r\\n'), E'\\n', 1) as title,
                                coalesce(
+                                   c.title || E'\\n\\n' || c.instructions,
                                    case when v.is_split then s.title || E'\\n\\n' || s.text
                                         else v.title || E'\\n\\n' || v.description end,
                                    w.description) as text,
@@ -43,6 +44,7 @@ public class OpenWorkListJdbc implements OpenWorkList {
                         left join work_management.requirement_slice s
                             on s.project = v.project and s.number = v.number and s.version = v.version
                             and s.id = w.requirement_slice
+                        left join work_management.campaign c on c.id = w.campaign
                         where w.repository = :repository
                           and w.status not in ('DONE', 'CANCELLED')
                           and w.review_number is null

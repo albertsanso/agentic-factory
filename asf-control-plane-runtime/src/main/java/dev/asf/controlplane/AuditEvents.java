@@ -78,6 +78,11 @@ import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.platform.messaging.EventTypes;
 import dev.asf.workmanagement.api.DeliveryRequested;
 import dev.asf.workmanagement.api.IntentReceived;
+import dev.asf.workmanagement.api.CampaignEnded;
+import dev.asf.workmanagement.api.CampaignRepositoryLeftOut;
+import dev.asf.workmanagement.api.CampaignResumed;
+import dev.asf.workmanagement.api.CampaignStarted;
+import dev.asf.workmanagement.api.CampaignStopped;
 import dev.asf.workmanagement.api.IterationClosed;
 import dev.asf.workmanagement.api.IterationEnded;
 import dev.asf.workmanagement.api.IterationPlanned;
@@ -349,6 +354,22 @@ final class AuditEvents {
                 e, null, null, e.actor(), ActorSource.API,
                 "project", e.project(), "iteration", e.iteration(),
                 "carriedOver", e.carriedOver(), "returned", e.returned()));
+        // Campaigns: IDs, names of repositories, causes and figures, and neither a brief nor a reason. The factory stops and
+        // ends without a person.
+        map(CampaignStarted.class, e -> entry(
+                e, null, null, e.actor(), ActorSource.API,
+                "campaign", e.campaign(), "repositories", e.repositories(), "briefSha256", e.briefSha256()));
+        map(CampaignStopped.class, e -> entry(
+                e, null, null, e.actor(), e.actor() == null ? null : ActorSource.API,
+                "campaign", e.campaign(), "cause", e.cause(), "failed", e.failed(), "ended", e.ended(),
+                "costUsd", e.costUsd(), "budgetUsd", e.budgetUsd()));
+        map(CampaignResumed.class, e -> entry(
+                e, null, null, e.actor(), ActorSource.API, "campaign", e.campaign(), "excused", e.excused()));
+        map(CampaignEnded.class, e -> entry(
+                e, null, null, e.actor(), e.actor() == null ? null : ActorSource.API,
+                "campaign", e.campaign(), "cancelledWork", e.cancelledWork()));
+        map(CampaignRepositoryLeftOut.class, e -> entry(
+                e, null, null, e.actor(), ActorSource.API, "campaign", e.campaign(), "repository", e.repository()));
         map(BudgetChanged.class, e -> entry(
                 e, e.workItemId(), null, e.actor(), ActorSource.API,
                 "workItemBudgetUsd", e.workItemBudgetUsd(), "runBudgetUsd", e.runBudgetUsd()));

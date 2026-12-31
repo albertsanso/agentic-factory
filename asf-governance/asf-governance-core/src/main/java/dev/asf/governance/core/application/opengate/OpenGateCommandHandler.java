@@ -54,7 +54,7 @@ public class OpenGateCommandHandler extends DomainCommandHandler<OpenGateCommand
             var assessment = assessments.find(command.runId()).orElseThrow();
             var specifications = results.specifications(command.workItemId());
             var written = specifications.stream()
-                    .filter(specification -> specification.runId().equals(command.runId()))
+                    .filter(specification -> command.runId().equals(specification.runId()))
                     .reduce((_, later) -> later);
             var subject = written.isPresent() ? GateSubject.SPECIFICATION : GateSubject.CHANGE;
             var collected = results.of(command.workItemId());

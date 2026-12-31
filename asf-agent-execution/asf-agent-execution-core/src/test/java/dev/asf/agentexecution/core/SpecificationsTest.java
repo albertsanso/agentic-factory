@@ -7,6 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.asf.workmanagement.api.BriefView;
+import dev.asf.workmanagement.api.WorkItemApi;
 import dev.asf.agentexecution.core.CriteriaCoverage.Entry;
 import dev.asf.agentexecution.core.application.findrunhistory.FindRunHistoryQuery;
 import dev.asf.agentexecution.core.application.findrunhistory.FindRunHistoryQueryHandler;
@@ -30,9 +32,51 @@ class SpecificationsTest {
 
     private final FakeArtifacts artifacts = new FakeArtifacts();
     private final FakeAgents agents = new FakeAgents();
-    private final Specifications specifications = new Specifications(artifacts, agents);
+    private final Specifications specifications = new Specifications(artifacts, agents, workItems());
 
     private int runs;
+
+    /** The brief that the work item starts from, or null. */
+    private BriefView brief;
+
+    private WorkItemApi workItems() {
+        return (WorkItemApi) java.lang.reflect.Proxy.newProxyInstance(
+                getClass().getClassLoader(),
+                new Class<?>[] {WorkItemApi.class},
+                (_, _, _) -> java.util.Optional.ofNullable(brief));
+    }
+
+    @Test
+    void theBriefIsTheFirstVersionWithNeitherRunNorStageAndATesterReportsOnIt() {
+        brief = new BriefView(
+                UUID.randomUUID(), true, "Update log4j", "Move to 2.25", List.of(new BriefView.Criterion("C1", "Updated")),
+                "digest", "ops", Instant.EPOCH);
+        report("tester", "4.0.0", "\"defectsFound\":false," + criteria("C1", true));
+
+        var versions = specifications.of(WORK_ITEM);
+
+        var first = versions.getFirst();
+        assertEquals(1, versions.size());
+        assertEquals(null, first.runId());
+        assertEquals(null, first.stage());
+        assertEquals("digest", first.sha256());
+        assertEquals("Update log4j\n\nMove to 2.25", first.content().summary());
+        assertEquals("tester", first.coverage().agentRole());
+
+        // What an agent writes after the work returned to the specification follows the brief.
+        var second = specification("another", "C1");
+        assertEquals(
+                java.util.Arrays.asList((RunId) null, second),
+                specifications.of(WORK_ITEM).stream().map(SpecificationDetails::runId).toList());
+    }
+
+    @Test
+    void theBriefOfWorkThatNeedsASpecificationOfItsOwnIsNoVersion() {
+        brief = new BriefView(
+                UUID.randomUUID(), false, "t", "i", List.of(), "digest", "ops", Instant.EPOCH);
+
+        assertEquals(List.of(), specifications.of(WORK_ITEM));
+    }
 
     @Test
     void hasNoneWithoutTheStage() {
