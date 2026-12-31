@@ -74,6 +74,11 @@ public class PlannedProjects {
                 settings.reviewHours(), settings.agentBudgetUsd(), settings.reviewMinutesPerWorkItem(), cost);
     }
 
+    /** Whether work that follows this version is released, so that its deployments are recorded. */
+    public boolean releases(WorkflowRef workflow) {
+        return workflows.find(workflow).map(flow -> flow.release() != null).orElse(false);
+    }
+
     /** The roles that approve the scope of an iteration that follows this version; none if it says nothing. */
     public List<String> scopeApprovers(WorkflowRef workflow) {
         return workflows.find(workflow)

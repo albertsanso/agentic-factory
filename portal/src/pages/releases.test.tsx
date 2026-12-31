@@ -142,6 +142,17 @@ describe('the page of a release', () => {
     expect(screen.getByLabelText('Comment')).toHaveValue('Looks right');
   });
 
+  it('shows deployments, what is not in production and what came before the sign-off', async () => {
+    const factory = new FakeFactory();
+    factory.on(`GET ${PATH}`, () => answer(example('release.problem')));
+    open(PAGE);
+
+    const deployments = await region('Deployments');
+    expect(deployments).toHaveTextContent('Not in production yet: ledger.');
+    expect(deployments).toHaveTextContent('Reported by pipeline');
+    expect(deployments).toHaveTextContent('This came before the sign-off.');
+  });
+
   it('lets an auditor download the pack and change nothing', async () => {
     releaseOf('in-sign-off', {}, { name: 'aud', role: 'auditor', approves: [] });
     open(PAGE);
@@ -175,16 +186,17 @@ describe('the release of a work item', () => {
     workItem(example('work-item-release.released'));
 
     expect(await region('Release')).toHaveTextContent('In release 1.4.0');
+    expect(screen.getByRole('region', { name: 'Release' })).toHaveTextContent('Deployed to production');
   });
 
   it('is said to be missing where the project releases', async () => {
-    workItem(example('work-item-release.released', { number: null, version: null, status: null }));
+    workItem(example('work-item-release.released', { number: null, version: null, status: null, deployments: [] }));
 
     expect(await region('Release')).toHaveTextContent('merged and in no release yet');
   });
 
   it('is not spoken of in a project without releases', async () => {
-    workItem({ releasing: false, project: 'default', number: null, version: null, status: null });
+    workItem({ releasing: false, project: 'default', number: null, version: null, status: null, deployments: [] });
 
     await region('Approvals');
     expect(screen.queryByRole('region', { name: 'Release' })).toBeNull();

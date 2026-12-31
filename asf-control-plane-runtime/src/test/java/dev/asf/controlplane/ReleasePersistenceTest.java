@@ -21,6 +21,8 @@ import dev.asf.changedelivery.core.domain.model.SignOff;
 import dev.asf.platform.kernel.WorkflowRef;
 import java.util.Optional;
 import org.springframework.transaction.support.TransactionTemplate;
+import dev.asf.changedelivery.core.domain.model.Deployment;
+import dev.asf.changedelivery.core.domain.port.DeploymentRepository;
 import dev.asf.platform.kernel.WorkItemId;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -196,6 +198,25 @@ class ReleasePersistenceTest {
         var stored = releases.find("tags", 1).orElseThrow();
         assertThat(stored.state()).isEqualTo(ReleaseState.RELEASED);
         assertThat(stored.ranges()).extracting(ReleaseRange::tag).containsExactly("v1.0", "v1.0");
+    }
+
+    @Autowired
+    private DeploymentRepository deployments;
+
+    @Test
+    void storesADeploymentThatIsKnownTwiceOnce() {
+        var release = release("deployed", 1, "1.0.0");
+
+        assertThat(deployments.add(Deployment.of(release, "api", "production", AT, null, 7L, null))).isTrue();
+        assertThat(deployments.add(Deployment.of(release, "api", "production", AT.plusSeconds(1), null, 7L, null)))
+                .isFalse();
+        assertThat(deployments.add(Deployment.of(release, "api", "production", AT, "https://shop", null, "ann")))
+                .isTrue();
+        assertThat(deployments.add(Deployment.of(release, "api", "production", AT, null, null, "bob"))).isFalse();
+
+        assertThat(deployments.of("deployed", 1)).extracting(Deployment::reportedBy).containsExactlyInAnyOrder(
+                null, "ann");
+        assertThat(deployments.platformIds("api")).containsExactly(7L);
     }
 
     @Autowired

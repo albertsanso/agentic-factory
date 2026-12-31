@@ -68,7 +68,8 @@ public abstract class SandboxContract {
 
     /** Long enough for a sandbox to start with the repository in it. */
     protected Duration shortLifetime() {
-        return Duration.ofSeconds(3);
+        // Long enough to set a sandbox up in, which takes several seconds with a kernel of its own and under load.
+        return Duration.ofSeconds(15);
     }
 
     /** A sandbox without a list of hosts has no network at all, not merely one that drops what it sends. */

@@ -8,6 +8,8 @@ import dev.asf.agentexecution.api.Specification;
 import dev.asf.agentexecution.api.StageResults;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
+import dev.asf.workmanagement.core.application.recorddeployment.RecordDeploymentCommandHandler;
+import dev.asf.workmanagement.core.application.recorddeployment.RecordDeploymentCommand;
 import dev.asf.workmanagement.core.application.recordcoverage.RecordCoverageCommand;
 import dev.asf.workmanagement.core.application.recordcoverage.RecordCoverageCommandHandler;
 import dev.asf.workmanagement.core.application.startdueslices.StartDueSlicesCommand;
@@ -285,6 +287,45 @@ class BacklogTest {
         assertFalse(recorded.get("AC-2").covered());
         assertFalse(recorded.get("AC-3").covered(), "the Tester said nothing about it");
         assertEquals(List.of("AC-2", "AC-3"), backlog().works(1).open());
+    }
+
+    @Test
+    void aDeliveredRequirementIsDeployedOnceAllItsWorkIsInProduction() {
+        requirement(1, List.of(), "AC-1", "AC-2");
+        shop.requirements.get(1).split(1, 1, List.of(
+                        new Slice("S1", "One", "", List.of("AC-1"), List.of()),
+                        new Slice("S2", "Two", "", List.of("AC-2"), List.of())),
+                List.of("AC-1", "AC-2"), false, "ann");
+        start(1);
+        var one = shop.workOf(1, "S1");
+        var two = shop.workOf(1, "S2");
+        shop.finish(one, "AC-1");
+        shop.finish(two, "AC-2");
+        var handler = new RecordDeploymentCommandHandler(shop);
+        var at = Instant.parse("2026-12-24T12:00:00Z");
+
+        handler.handle(new RecordDeploymentCommand(List.of(one.id()), "1.0", at));
+        assertEquals(RequirementStatus.DELIVERED, backlog().status(1), "one is not in production");
+
+        handler.handle(new RecordDeploymentCommand(List.of(two.id()), "1.1", at));
+        handler.handle(new RecordDeploymentCommand(List.of(two.id()), "1.1", at));
+        assertEquals(RequirementStatus.DEPLOYED, backlog().status(1));
+        assertEquals(
+                List.of("1.0", "1.1"),
+                backlog().works(1).all().stream().map(RequirementWork::deployedIn).toList());
+    }
+
+    @Test
+    void workInProductionThatLeavesACriterionOpenDoesNotDeployTheRequirement() {
+        requirement(1, List.of(), "AC-1", "AC-2");
+        start(1);
+        var work = shop.workOf(1, Slice.WHOLE);
+        shop.finish(work, "AC-1");
+
+        new RecordDeploymentCommandHandler(shop)
+                .handle(new RecordDeploymentCommand(List.of(work.id()), "1.0", Instant.EPOCH));
+
+        assertEquals(RequirementStatus.PARTIALLY_DELIVERED, backlog().status(1));
     }
 
     // ----------------------------------------------------------------------------------------------- the text

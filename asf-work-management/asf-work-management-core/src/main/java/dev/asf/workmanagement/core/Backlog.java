@@ -83,13 +83,16 @@ public class Backlog {
             return works.get(number).status(planned.contains(number));
         }
         var children = children(number).stream().map(child -> status(child.number())).toList();
-        if (!children.isEmpty() && children.stream().allMatch(RequirementStatus.DELIVERED::equals)) {
+        if (!children.isEmpty() && children.stream().allMatch(RequirementStatus.DEPLOYED::equals)) {
+            return RequirementStatus.DEPLOYED;
+        }
+        if (!children.isEmpty() && children.stream().allMatch(RequirementStatus::delivered)) {
             return RequirementStatus.DELIVERED;
         }
         if (children.contains(RequirementStatus.IN_PROGRESS)) {
             return RequirementStatus.IN_PROGRESS;
         }
-        if (children.contains(RequirementStatus.DELIVERED)
+        if (children.stream().anyMatch(RequirementStatus::delivered)
                 || children.contains(RequirementStatus.PARTIALLY_DELIVERED)) {
             return RequirementStatus.PARTIALLY_DELIVERED;
         }

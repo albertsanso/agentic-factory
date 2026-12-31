@@ -38,5 +38,14 @@
       "verdict": "WORSE",
       "reason": null
     }
+  },
+  "timeToProduction": {
+    "count": 4,
+    "medianSeconds": 7200,
+    "change": {
+      "previous": 7200,
+      "verdict": "EQUAL",
+      "reason": null
+    }
   }
 }

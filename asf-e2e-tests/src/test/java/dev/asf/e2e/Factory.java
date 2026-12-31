@@ -105,6 +105,8 @@ final class Factory implements AutoCloseable {
     private String leadToken;
     private String committerToken;
     private String productOwnerToken;
+    private String releaseManagerToken;
+    private String qaLeadToken;
 
     /** The member IDs that the users of {@link #slack} have in Slack. The operator of {@link #api} has none. */
     static final String REQUESTER_ACCOUNT = "U0REQUESTER";
@@ -391,6 +393,8 @@ final class Factory implements AutoCloseable {
             case "code-owner" -> codeOwnerToken;
             case "security" -> securityToken;
             case "product-owner" -> productOwnerToken;
+            case "release-manager" -> releaseManagerToken;
+            case "qa-lead" -> qaLeadToken;
             // Whoever calls api() submitted the work, and decides about its specification.
             case "requester" -> operatorToken;
             default -> throw new IllegalArgumentException("No approver with the role " + role);
@@ -627,7 +631,8 @@ final class Factory implements AutoCloseable {
             for (var file : files) {
                 // All of them need the Analyst, which some tests leave out.
                 if (!file.endsWith("simple-2.0.0.yaml") && !file.endsWith("planned-1.0.0.yaml")
-                        && !file.endsWith("standard-1.0.0.yaml") && !file.endsWith("standard-1.1.0.yaml")) {
+                        && !file.endsWith("standard-1.0.0.yaml") && !file.endsWith("standard-1.1.0.yaml")
+                        && !file.endsWith("standard-1.2.0.yaml") && !file.endsWith("regulated-1.0.0.yaml")) {
                     Files.copy(file, workflows.resolve(file.getFileName()));
                 }
             }
@@ -774,6 +779,9 @@ final class Factory implements AutoCloseable {
         leadToken = user("e2e-lead", "requester", "security");
         // Approves the scope of iterations.
         productOwnerToken = user("e2e-product-owner", "requester", "product-owner");
+        // Sign off releases.
+        releaseManagerToken = user("e2e-release-manager", "requester", "release-manager");
+        qaLeadToken = user("e2e-qa-lead", "requester", "qa-lead");
         committerToken = user(
                 "e2e-committer",
                 withSlack(COMMITTER_ACCOUNT, "requester", "code-owner", "--github", "committer-gh"));

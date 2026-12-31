@@ -1,0 +1,63 @@
+# For work that has to be shown to somebody later: who asked for it, who approved it and which tests cover it. People
+# sign every approval with their password, iterations are required, and a release has an audit pack. It gives evidence;
+# whether that is enough for a regulation is for the people who use it.
+workflow: regulated
+version: 1.0.0
+description:
+  title: Regulated
+  use: >-
+    For products that are audited. As Standard, with work split into tasks, a code owner who decides about every change,
+    signed approvals, iterations, and releases that a release manager and a QA lead sign with an audit pack.
+feedback-to: implement
+iterations:
+  required: true
+  scope-approvers: [product-owner]
+  change-approvers: [product-owner, qa-lead]
+  signature: true
+stages:
+  - id: specify
+    agent: analyst
+    gate:
+      return-to: specify
+      signature: true
+      approvers:
+        # The person who submitted the intent, at every tier. Nobody else can decide it, and they decide nothing else.
+        requester: 0
+  - id: plan
+    agent: planner
+  - id: implement
+    agent: coder
+    tasks:
+      max-parallel: 3
+  - id: test
+    agent: tester
+    rework:
+      stage: implement
+      max-rounds: 3
+    exit:
+      checks: [secrets, code, dependencies, tests]
+      fail-on: high
+  - id: review
+    agent: reviewer
+    rework:
+      stage: implement
+      max-rounds: 3
+    exit:
+      fail-on: high
+  - id: security
+    agent: security
+    rework:
+      stage: implement
+      max-rounds: 3
+    exit:
+      fail-on: high
+    gate:
+      return-to: implement
+      signature: true
+      approvers:
+        code-owner: 0
+        security: 2
+release:
+  approvers: [release-manager, qa-lead]
+  signature: true
+  audit-pack: true

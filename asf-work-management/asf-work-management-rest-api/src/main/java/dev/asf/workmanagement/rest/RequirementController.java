@@ -370,7 +370,7 @@ public class RequirementController {
                     details.dependencies().stream().map(SummaryResponse::of).toList(),
                     details.actions().stream().sorted().map(Enum::name).toList(),
                     details.obstacle(),
-                    false);
+                    details.deploymentsRecorded());
         }
     }
 
@@ -438,7 +438,8 @@ public class RequirementController {
             String status,
             boolean live,
             List<String> tests,
-            PullRequestResponse pullRequest) {
+            PullRequestResponse pullRequest,
+            String deployedIn) {
 
         static WorkResponse of(RequirementDetails.Work work) {
             var item = work.item();
@@ -454,7 +455,8 @@ public class RequirementController {
                     work.tests(),
                     work.pullRequestUrl() == null
                             ? null
-                            : new PullRequestResponse(work.pullRequest(), work.pullRequestUrl()));
+                            : new PullRequestResponse(work.pullRequest(), work.pullRequestUrl()),
+                    item.deployedIn());
         }
     }
 

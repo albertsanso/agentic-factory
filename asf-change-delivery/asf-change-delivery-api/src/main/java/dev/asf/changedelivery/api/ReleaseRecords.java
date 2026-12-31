@@ -18,12 +18,18 @@ public interface ReleaseRecords {
     boolean releases(String project);
 
     /** {@code digest} and {@code decisions} are those of the submission, and empty before the sign-off opened. */
-    record WorkItemRelease(int number, String version, String state, String digest, List<Decision> decisions) {
+    record WorkItemRelease(
+            int number, String version, String state, String digest, List<Decision> decisions,
+            List<Deployment> deployments) {
 
         public WorkItemRelease {
             decisions = List.copyOf(decisions);
+            deployments = List.copyOf(deployments);
         }
     }
 
     record Decision(String role, String person, boolean approved, Instant decidedAt, boolean signed) {}
+
+    /** Of the repository of the work item. {@code reportedBy} is null for one that the platform knows. */
+    record Deployment(String environment, Instant at, String reportedBy) {}
 }

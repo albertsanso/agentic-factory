@@ -284,9 +284,11 @@ public class RequirementRepositoryJdbc implements RequirementRepository {
                 .list();
         return jdbc.sql("""
                         select w.id, w.requirement, w.requirement_version, w.requirement_slice, w.requirement_criteria,
-                               w.requirement_iteration, w.status, split_part(w.description, E'\\n', 1) as title
+                               w.requirement_iteration, w.status, split_part(w.description, E'\\n', 1) as title,
+                               p.version as deployed_in
                         from work_management.work_item w
                         join work_management.intent i on i.id = w.intent_id
+                        left join work_management.work_item_production p on p.work_item_id = w.id
                         where w.project = ? and w.requirement is not null
                         order by i.received_at, w.requirement, w.requirement_slice""")
                 .param(project)
@@ -302,7 +304,8 @@ public class RequirementRepositoryJdbc implements RequirementRepository {
                                     row.getObject("requirement_iteration", Integer.class)),
                             row.getString("title"),
                             WorkItemStatus.valueOf(row.getString("status")),
-                            coverage.getOrDefault(id, Map.of()));
+                            coverage.getOrDefault(id, Map.of()),
+                            row.getString("deployed_in"));
                 })
                 .list();
     }

@@ -54,6 +54,14 @@ class ReleaseIT {
                 Map.of(Factory.Service.CONTROL_PLANE, Map.of(
                         "ASF_WORKFLOWS_DIR", workflows.toString(), "ASF_WORKFLOW", "releasing")));
         factory.start();
+        // The environment of the repository whose deployments count.
+        var configured = Files.writeString(
+                directory.resolve("with-production.yaml"),
+                Files.readString(directory.resolve("repositories.yaml")) + """
+
+                        asf.sandbox.repositories.pr.releases.production: production
+                        """);
+        factory.restart(Factory.Service.CONTROL_PLANE, Map.of("ASF_REPOSITORIES_FILE", configured.toString()));
         http = factory.api();
         // The file that the Coder writes is there already, so that its change is an edit.
         factory.github().commit("acme/pr", "main", "src/main/Note.java", "class Note {}\n", "maintainer");
@@ -124,12 +132,51 @@ class ReleaseIT {
         assertThat(github.tagMessage("acme/pr", "v1.0")).contains("Release 1.0 of project released", digest);
         assertPackIsWhole(number, List.of(first, second));
 
+        assertThat(release(number).path("awaitingProduction").valueStream().map(JsonNode::asString))
+                .containsExactly("pr");
+        github.deployment("acme/pr", head, "production", "success");
+        var live = awaitDeployments(number, 1);
+        assertThat(live.path("deployments").get(0).path("beforeSignOff").asBoolean()).isFalse();
+        assertThat(live.path("deployments").get(0).path("reportedBy").isNull()).isTrue();
+        assertThat(live.path("awaitingProduction")).isEmpty();
+        await().atMost(Duration.ofSeconds(30)).until(() -> !http.get()
+                .uri("/work-items/{id}/release", first)
+                .retrieve()
+                .body(JsonNode.class)
+                .path("deployments")
+                .isEmpty());
+        await().atMost(Duration.ofSeconds(30)).until(() -> http.get()
+                        .uri("/delivery-figures?days=7")
+                        .retrieve()
+                        .body(JsonNode.class)
+                        .path("timeToProduction")
+                        .path("count")
+                        .asInt()
+                == 2);
+
         var next = post("/projects/released/releases", Map.of("version", "1.1"));
         var following = read(next.path("number").asInt()).path("repositories").get(0);
         assertThat(following.path("from").asString()).isEqualTo(head);
         assertThat(following.path("outside").valueStream().map(other -> other.path("pullRequest").asInt()))
                 .containsExactly(meanwhile);
         assertThat(following.path("work")).isEmpty();
+        var later = next.path("number").asInt();
+
+        // Deployed by a pipeline before anybody signed it off.
+        var reported = post(later, "deployments", Map.of(
+                "repository", "pr", "environment", "production", "deployedAt", java.time.Instant.now().toString()), 200);
+        assertThat(reported.path("deployments").get(0).path("beforeSignOff").asBoolean()).isTrue();
+        assertThat(reported.path("status").asString()).isNotEqualTo("RELEASED");
+
+        // The earlier release is deployed again: a rollback.
+        github.deployment("acme/pr", head, "production", "success");
+        var rolledBack = awaitDeployments(number, 2);
+        assertThat(rolledBack.path("status").asString()).isEqualTo("RELEASED");
+    }
+
+    private static JsonNode awaitDeployments(int number, int count) {
+        return await().atMost(Duration.ofSeconds(60))
+                .until(() -> release(number), found -> found.path("deployments").size() == count);
     }
 
     /** The files of the pack have the hashes that its manifest says, and name each work item and the statement. */

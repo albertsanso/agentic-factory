@@ -185,5 +185,7 @@
     ]
   },
   "changesText": "Requirement 3: Payments are checked\n- Validate the IBAN checksum (#12)",
-  "draft": null
+  "draft": null,
+  "deployments": [],
+  "awaitingProduction": []
 }

@@ -37,7 +37,8 @@ public class DeliveryFiguresController {
     private static final Map<String, DeliveryFigure> FIGURES = Map.of(
             "lead-time", DeliveryFigure.LEAD_TIME,
             "acceptance", DeliveryFigure.ACCEPTANCE,
-            "cost", DeliveryFigure.COST);
+            "cost", DeliveryFigure.COST,
+            "time-to-production", DeliveryFigure.TIME_TO_PRODUCTION);
 
     private final QueryBus queries;
     private final Clock clock;
@@ -126,7 +127,8 @@ public class DeliveryFiguresController {
             Instant until,
             LeadTimeResponse leadTime,
             AcceptanceResponse acceptance,
-            MergedCostResponse cost) {
+            MergedCostResponse cost,
+            LeadTimeResponse timeToProduction) {
 
         static FiguresResponse of(Period period, DeliveryFigures figures) {
             var lead = figures.leadTime();
@@ -146,7 +148,11 @@ public class DeliveryFiguresController {
                             cost.count(), cost.average(), cost.complete(),
                             new NothingResponse(
                                     cost.cameToNothing().count(), CostResponse.of(cost.cameToNothing().cost())),
-                            ChangeResponse.of(cost.change(), Function.identity())));
+                            ChangeResponse.of(cost.change(), Function.identity())),
+                    new LeadTimeResponse(
+                            figures.timeToProduction().count(), seconds(figures.timeToProduction().median()),
+                            ChangeResponse.of(
+                                    figures.timeToProduction().change(), DeliveryFiguresController::seconds)));
         }
     }
 

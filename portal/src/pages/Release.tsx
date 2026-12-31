@@ -147,6 +147,11 @@ function Details({ project, release }: { project: string; release: Release }) {
       {release.status === 'SIGNED' && release.repositories.some(({ tagProblem }) => tagProblem !== null) && (
         <TagAgain path={path} />
       )}
+      {(release.deployments.length > 0 || release.awaitingProduction.length > 0) && (
+        <Card title="Deployments">
+          <Deployments release={release} />
+        </Card>
+      )}
       <Card title="Commits">
         <Repositories release={release} path={path} editable={editable} />
       </Card>
@@ -196,6 +201,37 @@ function Details({ project, release }: { project: string; release: Release }) {
       )}
       <Earlier release={release} />
     </>
+  );
+}
+
+function Deployments({ release }: { release: Release }) {
+  return (
+    <div className={ui.stack}>
+      {release.awaitingProduction.length > 0 && release.deployments.some(({ production }) => production) && (
+        <p>Not in production yet: {release.awaitingProduction.join(', ')}.</p>
+      )}
+      {release.deployments.length === 0 ? (
+        <p>No deployment is known.</p>
+      ) : (
+        <ul className={ui.list}>
+          {release.deployments.map((one) => (
+            <li key={`${one.repository} ${one.environment} ${one.at}`}>
+              {one.repository} to <Untrusted text={one.environment} />, <Moment at={one.at} />
+              <div className={ui.muted}>
+                {one.reportedBy === null ? 'Known from the platform' : `Reported by ${one.reportedBy}`}
+                {one.url !== null && (
+                  <>
+                    {' · '}
+                    <OutsideLink url={one.url}>Open</OutsideLink>
+                  </>
+                )}
+              </div>
+              {one.beforeSignOff && <p className={ui.wrong}>This came before the sign-off.</p>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 

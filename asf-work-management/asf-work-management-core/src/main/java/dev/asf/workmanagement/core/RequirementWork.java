@@ -11,10 +11,23 @@ import java.util.Map;
  * its coverage was recorded, and is empty before.
  */
 public record RequirementWork(
-        WorkItemId id, RequirementLink link, String title, WorkItemStatus status, Map<String, CriterionCoverage> coverage) {
+        WorkItemId id, RequirementLink link, String title, WorkItemStatus status, Map<String, CriterionCoverage> coverage,
+        String deployedIn) {
 
     public RequirementWork {
         coverage = Map.copyOf(coverage);
+    }
+
+    /** Work that is not known to be in production. */
+    public RequirementWork(
+            WorkItemId id, RequirementLink link, String title, WorkItemStatus status,
+            Map<String, CriterionCoverage> coverage) {
+        this(id, link, title, status, coverage, null);
+    }
+
+    /** Whether it reached production, in the release that {@code deployedIn} names. */
+    public boolean inProduction() {
+        return deployedIn != null;
     }
 
     public boolean cancelled() {

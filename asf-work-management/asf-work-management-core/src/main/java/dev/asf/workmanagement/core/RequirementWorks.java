@@ -166,9 +166,12 @@ public class RequirementWorks {
             return RequirementStatus.IN_PROGRESS;
         }
         if (works.stream().anyMatch(RequirementWork::done)) {
-            return !ids.isEmpty() && open().isEmpty()
-                    ? RequirementStatus.DELIVERED
-                    : RequirementStatus.PARTIALLY_DELIVERED;
+            if (ids.isEmpty() || !open().isEmpty()) {
+                return RequirementStatus.PARTIALLY_DELIVERED;
+            }
+            return works.stream().filter(work -> !work.cancelled()).allMatch(RequirementWork::inProduction)
+                    ? RequirementStatus.DEPLOYED
+                    : RequirementStatus.DELIVERED;
         }
         return planned ? RequirementStatus.PLANNED : RequirementStatus.OPEN;
     }

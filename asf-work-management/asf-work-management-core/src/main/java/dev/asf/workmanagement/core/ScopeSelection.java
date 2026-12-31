@@ -35,7 +35,7 @@ public final class ScopeSelection {
                 .filter(requirement -> requirement.level() != RequirementLevel.EPIC && requirement.priority() != null)
                 .filter(requirement -> !iteration.removed().containsKey(requirement.number()))
                 .filter(requirement -> !kept(iteration, requirement.number()))
-                .filter(requirement -> backlog.status(requirement.number()) != RequirementStatus.DELIVERED)
+                .filter(requirement -> !backlog.status(requirement.number()).delivered())
                 .filter(requirement -> !IterationPlans.busy(backlog, requirement.number()))
                 .toList();
     }

@@ -108,7 +108,7 @@ The system SHALL change no branch other than the branch of the work item, and SH
 
 ### Requirement: Credentials are short-lived
 
-The system SHALL use credentials that are limited to one repository, to pushing and pull requests, and to reading checks, commit statuses and the logs of checks, and that expire within an hour. To run failed jobs again it SHALL use a separate credential that can do nothing else, only for a repository that allows it. It SHALL keep them out of sandboxes, prompts, logs, error messages, URLs and files.
+The system SHALL use credentials that are limited to one repository, to pushing and pull requests, and to reading checks, commit statuses and the logs of checks, and that expire within an hour. To run failed jobs again and to read deployments it SHALL use separate credentials that can each do nothing else, only for a repository whose settings ask for it. It SHALL keep them out of sandboxes, prompts, logs, error messages, URLs and files.
 
 #### Scenario: Push
 
@@ -144,3 +144,8 @@ The system SHALL use credentials that are limited to one repository, to pushing 
 
 - **WHEN** no repository allows repetitions
 - **THEN** the system never asks for a credential that can run jobs
+
+#### Scenario: Deployments not permitted
+
+- **WHEN** the installation has not accepted the permission to read deployments
+- **THEN** pull requests and their checks are followed as before, the log names the permission once, and deployments can still be reported

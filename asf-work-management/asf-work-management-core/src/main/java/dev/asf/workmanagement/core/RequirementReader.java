@@ -57,7 +57,8 @@ public class RequirementReader {
                 projects.maySubmit(user, project.key())
                         ? actions(project, requirement, works, obstacle)
                         : Set.of(),
-                obstacle);
+                obstacle,
+                projects.releases(project.workflow()));
     }
 
     private String obstacle(ProjectView project, Backlog backlog, Requirement requirement) {

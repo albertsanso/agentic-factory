@@ -54,6 +54,25 @@ public class EndedChanges {
         return collect(ended, workItems.changes(ended.keySet(), visible));
     }
 
+    /** What ended in a span, and what reached production, which may have ended long before. */
+    public record Ends(List<EndedChange> ended, List<EndedChange> produced) {}
+
+    /**
+     * As {@link #of(String, Set, Instant, Instant)}, and each work item of {@code produced} that asked for a change and
+     * that the user may see, ending when its entry says. Each context is still asked once for all of them.
+     */
+    public Ends of(String user, Set<String> asked, Instant from, Instant until, List<EndedWork> produced) {
+        var visible = VisibleProjects.of(projects.accessOf(user), asked);
+        var ended = history.ended(from, until).stream()
+                .collect(Collectors.toMap(EndedWork::workItemId, Function.identity(), (first, _) -> first));
+        var reached = produced.stream().collect(Collectors.toMap(EndedWork::workItemId, Function.identity()));
+        var all = new java.util.HashSet<>(ended.keySet());
+        all.addAll(reached.keySet());
+        var found = workItems.changes(all, visible);
+        var lookups = lookups(found);
+        return new Ends(collect(ended, found, lookups), collect(reached, found, lookups));
+    }
+
     /** Those of these work items that ended and asked for a change, whoever may see them. */
     public List<EndedChange> of(List<EndedWork> ended) {
         var byId = ended.stream().collect(Collectors.toMap(EndedWork::workItemId, Function.identity()));
@@ -61,20 +80,32 @@ public class EndedChanges {
     }
 
     private List<EndedChange> collect(Map<WorkItemId, EndedWork> ended, List<ChangeWork> found) {
+        return collect(ended, found, lookups(found));
+    }
+
+    private record Lookups(
+            Set<WorkItemId> returned,
+            Map<WorkItemId, PullRequestOutcome> outcomes,
+            Map<WorkItemId, RunCosts.Cost> spent) {}
+
+    private Lookups lookups(List<ChangeWork> found) {
         var ids = found.stream().map(ChangeWork::id).toList();
-        var returned = gates.returned(ids);
-        var outcomes = delivery.outcomes(ids);
-        var spent = costs.ofWorkItems(ids);
+        return new Lookups(Set.copyOf(gates.returned(ids)), delivery.outcomes(ids), costs.ofWorkItems(ids));
+    }
+
+    private List<EndedChange> collect(
+            Map<WorkItemId, EndedWork> ended, List<ChangeWork> found, Lookups lookups) {
         return found.stream()
+                .filter(work -> ended.containsKey(work.id()))
                 .map(work -> {
                     var end = ended.get(work.id());
-                    var cost = spent.get(work.id());
+                    var cost = lookups.spent().get(work.id());
                     return new EndedChange(
                             work,
                             end.at(),
                             end.done(),
-                            returned.contains(work.id()),
-                            pullRequest(outcomes.get(work.id())),
+                            lookups.returned().contains(work.id()),
+                            pullRequest(lookups.outcomes().get(work.id())),
                             cost == null ? Cost.NONE : new Cost(cost.costUsd(), cost.complete()));
                 })
                 .toList();

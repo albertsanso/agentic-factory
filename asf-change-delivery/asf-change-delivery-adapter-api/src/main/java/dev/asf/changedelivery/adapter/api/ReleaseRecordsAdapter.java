@@ -27,6 +27,9 @@ public class ReleaseRecordsAdapter implements ReleaseRecords {
                                 .map(decision -> new Decision(
                                         decision.role(), decision.person(), decision.approved(), decision.decidedAt(),
                                         decision.signed()))
+                                .toList(),
+                        record.deployments().stream()
+                                .map(one -> new Deployment(one.environment(), one.at(), one.reportedBy()))
                                 .toList()));
     }
 

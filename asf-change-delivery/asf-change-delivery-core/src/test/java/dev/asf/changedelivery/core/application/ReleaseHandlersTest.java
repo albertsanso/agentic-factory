@@ -81,6 +81,17 @@ import dev.asf.changedelivery.core.ReleaseTags;
 import dev.asf.changedelivery.core.application.tagrelease.TagReleaseCommand;
 import dev.asf.changedelivery.core.application.tagrelease.TagReleaseCommandHandler;
 import dev.asf.changedelivery.core.domain.model.ReleaseRange;
+import dev.asf.changedelivery.core.ReleaseDeployments;
+import dev.asf.changedelivery.core.application.checkdeployments.CheckDeploymentsCommand;
+import dev.asf.changedelivery.core.application.checkdeployments.CheckDeploymentsCommandHandler;
+import dev.asf.changedelivery.core.application.finddeployments.FindDeploymentsQuery;
+import dev.asf.changedelivery.core.application.finddeployments.FindDeploymentsQueryHandler;
+import dev.asf.changedelivery.core.application.reportdeployment.ReportDeploymentCommand;
+import dev.asf.changedelivery.core.application.reportdeployment.ReportDeploymentCommandHandler;
+import dev.asf.changedelivery.core.domain.event.ReleaseDeployedEvent;
+import dev.asf.changedelivery.core.domain.model.Deployment;
+import dev.asf.changedelivery.core.domain.port.DeploymentRepository;
+import dev.asf.changedelivery.core.domain.port.SourceHost;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.platform.kernel.WorkflowRef;
@@ -113,7 +124,8 @@ class ReleaseHandlersTest {
     private CompiledWorkflow.Release rules = new CompiledWorkflow.Release(List.of("release-manager"), false, false);
     private final DeliveryTargets targets = name -> name.equals("docs")
             ? Optional.empty()
-            : Optional.of(new DeliveryTarget("acme/" + name, "main"));
+            : Optional.of(new DeliveryTarget(
+                    "acme/" + name, "main", List.of(), false, false, "v", "production"));
 
     private final InMemoryBuildFailures failures = new InMemoryBuildFailures();
     private final ReleaseBuilds builds = new ReleaseBuilds(host, new BuildJudge(host, failures, CLOCK));
@@ -219,6 +231,15 @@ class ReleaseHandlersTest {
                 alongside.run();
             }
             return stored;
+        }
+
+        @Override
+        public List<Release> holding(String repository) {
+            return rows.stream()
+                    .filter(row -> row.state() != ReleaseState.CANCELLED)
+                    .filter(row -> row.ranges().stream().anyMatch(range -> range.repository().equals(repository)))
+                    .map(row -> copy(row, row.revision()))
+                    .toList();
         }
 
         @Override
@@ -703,6 +724,169 @@ class ReleaseHandlersTest {
         tag(number);
 
         assertEquals(ReleaseState.RELEASED, state(number));
+    }
+
+    private final List<Deployment> recorded = new ArrayList<>();
+    /** What recorded deployments published. */
+    private final List<Object> published = new ArrayList<>();
+
+    private final DeploymentRepository deployments = new DeploymentRepository() {
+        @Override
+        public boolean add(Deployment deployment) {
+            var known = recorded.stream().anyMatch(one -> one.number() == deployment.number()
+                    && one.repository().equals(deployment.repository())
+                    && (deployment.platformId() != null
+                            ? deployment.platformId().equals(one.platformId())
+                            : one.platformId() == null
+                                    && one.environment().equals(deployment.environment())
+                                    && one.at().equals(deployment.at())));
+            if (!known) {
+                recorded.add(deployment);
+                published.addAll(deployment.getEvents());
+            }
+            return !known;
+        }
+
+        @Override
+        public List<Deployment> of(String project, int number) {
+            return recorded.stream()
+                    .filter(one -> one.number() == number)
+                    .sorted(java.util.Comparator.comparing(Deployment::at))
+                    .toList();
+        }
+
+        @Override
+        public Set<Long> platformIds(String repository) {
+            return recorded.stream()
+                    .filter(one -> one.repository().equals(repository) && one.platformId() != null)
+                    .map(Deployment::platformId)
+                    .collect(java.util.stream.Collectors.toSet());
+        }
+    };
+
+    private void check(String repository) {
+        new CheckDeploymentsCommandHandler(releases, deployments, targets, host)
+                .handle(new CheckDeploymentsCommand(repository));
+    }
+
+    private void report(int number, String repository, String environment, Instant at) {
+        new ReportDeploymentCommandHandler(releases, deployments, targets, CLOCK)
+                .handle(new ReportDeploymentCommand("shop", number, repository, environment, at, null, "ann"));
+    }
+
+    private ReleaseDeployments deploymentsOf(int number) {
+        return new FindDeploymentsQueryHandler(releases, deployments, targets)
+                .handle(new FindDeploymentsQuery("shop", number))
+                .getResponse();
+    }
+
+    private void platformDeploys(long id, String repository, String commit, String environment, String... states) {
+        var list = new ArrayList<>(host.deployed.getOrDefault(repository, List.of()));
+        list.addFirst(new SourceHost.Deployment(id, commit, environment, AT));
+        host.deployed.put(repository, list);
+        host.statuses.put(id, java.util.Arrays.stream(states)
+                .map(state -> new SourceHost.DeploymentStatus(state, AT.plusSeconds(id), null))
+                .toList());
+    }
+
+    private long inProduction() {
+        return published.stream().filter(ReleaseDeployedEvent.class::isInstance).count();
+    }
+
+    @Test
+    void aDeploymentOfThePlatformIsRecordedOnceAndBringsTheWorkIntoProduction() {
+        var item = delivered("c1", 1, ChangeSetStatus.MERGED);
+        merged("v0", "c1");
+        var number = prepare("1.0", Map.of("api", "v0"), Map.of());
+        read(number);
+        sign(number);
+        tag(number);
+        // A later status says that another deployment took its place.
+        platformDeploys(7, "acme/api", "c1", "production", "inactive", "success");
+        platformDeploys(8, "acme/api", "unrelated", "production", "success");
+
+        check("api");
+        check("api");
+
+        assertEquals(1, recorded.size());
+        assertEquals(1L, inProduction());
+        var event = (ReleaseDeployedEvent) published.stream()
+                .filter(ReleaseDeployedEvent.class::isInstance)
+                .findFirst()
+                .orElseThrow();
+        assertEquals(List.of(item), event.workItems());
+        assertEquals(List.of(), deploymentsOf(number).awaiting());
+    }
+
+    @Test
+    void aDeploymentThatFailedIsNoneAndOneToStagingDoesNotReachProduction() {
+        var number = signedOfTwo();
+        tag(number);
+        platformDeploys(1, "acme/api", "c1", "production", "failure", "in_progress");
+        platformDeploys(2, "acme/api", "c1", "staging", "success");
+
+        check("api");
+
+        assertEquals(List.of("staging"), recorded.stream().map(Deployment::environment).toList());
+        assertEquals(0L, inProduction());
+        assertEquals(List.of("api", "web"), deploymentsOf(number).awaiting());
+    }
+
+    @Test
+    void oneOfTwoRepositoriesInProductionNamesTheOther() {
+        var number = signedOfTwo();
+
+        report(number, "api", "production", AT);
+
+        assertEquals(List.of("web"), deploymentsOf(number).awaiting());
+        assertEquals(1L, inProduction());
+    }
+
+    @Test
+    void aReportedDeploymentIsRecordedOnceWithTheCaller() {
+        var number = signedOfTwo();
+
+        report(number, "api", "production", AT);
+        report(number, "api", "production", AT);
+
+        assertEquals(1, recorded.size());
+        var shown = deploymentsOf(number).deployments().getFirst();
+        assertEquals("ann", shown.reportedBy());
+        assertFalse(shown.beforeSignOff());
+    }
+
+    @Test
+    void aDeploymentBeforeTheSignOffIsRecordedAndMarked() {
+        merged("v0", "c1");
+        var number = prepare("1.0", Map.of("api", "v0"), Map.of());
+        read(number);
+
+        report(number, "api", "production", AT.minusSeconds(60));
+        assertTrue(deploymentsOf(number).deployments().getFirst().beforeSignOff());
+
+        sign(number);
+        assertTrue(deploymentsOf(number).deployments().getFirst().beforeSignOff());
+    }
+
+    @Test
+    void aRollbackIsRecordedAndBringsNothingIntoProductionAnew() {
+        var number = signedOfTwo();
+        report(number, "api", "production", AT.minusSeconds(3600));
+
+        report(number, "api", "production", AT);
+
+        assertEquals(2, recorded.size());
+        assertEquals(1L, inProduction());
+    }
+
+    @Test
+    void refusesAReportWithoutATimeOfAnotherRepositoryOrOfACancelledRelease() {
+        var number = signedOfTwo();
+
+        assertTrue(refused(() -> report(number, "api", "production", null)).contains("when it happened"));
+        assertTrue(refused(() -> report(number, "app", "production", AT)).contains("nothing of the repository"));
+        assertTrue(refused(() -> report(number, "api", " ", AT)).contains("environment"));
+        assertEquals(List.of(), recorded);
     }
 
     private void takeBack(int number) {

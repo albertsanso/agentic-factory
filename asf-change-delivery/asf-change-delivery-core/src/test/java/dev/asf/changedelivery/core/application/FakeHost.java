@@ -165,14 +165,18 @@ final class FakeHost implements SourceHost {
         return java.util.Optional.of(new Token());
     }
 
+    /** By {@code owner/name}, the newest first as the platform lists them. */
+    public final java.util.Map<String, List<Deployment>> deployed = new java.util.HashMap<>();
+    public final java.util.Map<Long, List<DeploymentStatus>> statuses = new java.util.HashMap<>();
+
     @Override
     public List<Deployment> deployments(Credential credential, String repository) {
-        return List.of();
+        return deployed.getOrDefault(repository, List.of());
     }
 
     @Override
     public List<DeploymentStatus> deploymentStatuses(Credential credential, String repository, long deployment) {
-        return List.of();
+        return statuses.getOrDefault(deployment, List.of());
     }
 
     @Override
