@@ -1,4 +1,4 @@
-import type { Change, SetupProblem } from './types';
+import type { Change, SetupProblem, SimilarWork } from './types';
 
 /** An answer of the API that is not the one asked for. {@code message} is what the API says, for people to read. */
 export class ApiProblem extends Error {
@@ -90,6 +90,28 @@ export async function getIfAny<T>(path: string): Promise<T | null> {
 
 export async function post<T>(path: string, body?: unknown): Promise<T> {
   return sendAndRead('POST', path, body);
+}
+
+const SIMILAR_TIMEOUT_MILLIS = 3_000;
+
+/**
+ * The open work that seems to ask for the same as an intent. It changes nothing, so it does not go through useSend,
+ * and it is only a help: none if the factory does not say so in time.
+ */
+export async function similarWork(intent: { repository: string; text: string }): Promise<SimilarWork[]> {
+  let timer: number | undefined;
+  const late = new Promise<SimilarWork[]>((resolve) => {
+    timer = window.setTimeout(() => {
+      resolve([]);
+    }, SIMILAR_TIMEOUT_MILLIS);
+  });
+  try {
+    return await Promise.race([post<SimilarWork[]>('/intents/similar', intent), late]);
+  } catch {
+    return [];
+  } finally {
+    window.clearTimeout(timer);
+  }
 }
 
 /** With {@code undefined} for an answer without content. */

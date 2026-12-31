@@ -49,6 +49,7 @@ class PortalExamplesTest {
             Map.entry("session", SessionResponse.class),
             Map.entry("work-items", PageResponse.class),
             Map.entry("work-item", WorkItemResponse.class),
+            Map.entry("similar-work", dev.asf.workmanagement.rest.WorkItemController.SimilarWorkResponse.class),
             Map.entry("overview", dev.asf.workmanagement.rest.OverviewController.OverviewResponse.class),
             Map.entry("delivery-figures", dev.asf.workmanagement.rest.DeliveryFiguresController.FiguresResponse.class),
             Map.entry("figure-work", dev.asf.workmanagement.rest.DeliveryFiguresController.FigureWorkResponse.class),

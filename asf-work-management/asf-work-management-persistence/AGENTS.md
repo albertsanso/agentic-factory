@@ -10,6 +10,7 @@ JPA implementation of `WorkItemRepository`.
 - Package `taskplan`: `TaskPlanRepositoryJdbc` (plain JDBC) on the tables `task_plan` and `plan_task` (V14); the lock on the row of the work item protects the plan too
 - `WorkItemRepositoryHelper`, `IntentRepositoryHelper`: Spring Data, used only here
 - `WorkItemListJdbc`: the list of work items in plain SQL, ordered by the arrival of the intent and the ID; `V12` has its indexes
+- `OpenWorkListJdbc`: the open changes of a repository with the text to compare: for work from a requirement, the title and text of its slice if the version is split, and otherwise the title and description of the version
 - `WorkFiguresJdbc`: what the overview and the figures read of many work items, in plain SQL
 - `V11` adds the pull request that a work item reviews
 - `V13` adds the project, `default` for rows from before; the default stays, so that the previous release can insert

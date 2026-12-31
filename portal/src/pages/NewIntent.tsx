@@ -1,9 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
-import { useRef, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useNavigate } from 'react-router';
+import { similarWork } from '../api/client';
 import { queries, useSend } from '../api/queries';
-import type { WorkItem } from '../api/types';
+import type { SimilarWork, WorkItem } from '../api/types';
 import { Problem } from '../components/Problem';
+import { Status } from '../components/Status';
+import { Untrusted } from '../components/Untrusted';
+import { Moment } from '../components/values';
 import ui from '../components/ui.module.css';
 import { PageHeader } from '../shell/Page';
 import { mayAct, useSession } from '../shell/session';
@@ -28,6 +32,17 @@ export function NewIntent() {
     () => '/intents',
     (intent) => intent,
   );
+  const [checking, setChecking] = useState(false);
+  /** What was found for the repository and the text as they are now. */
+  const [similar, setSimilar] = useState<SimilarWork[]>([]);
+  /** The check that runs, if the page still waits for it. */
+  const check = useRef<object | null>(null);
+  useEffect(
+    () => () => {
+      check.current = null;
+    },
+    [],
+  );
 
   if (!mayAct(session)) {
     return (
@@ -38,7 +53,10 @@ export function NewIntent() {
     );
   }
 
-  function submit() {
+  async function submit(anyway: boolean) {
+    if (check.current !== null) {
+      return;
+    }
     if (repository === '') {
       setMissing('repository');
       repositoryField.current?.focus();
@@ -50,6 +68,22 @@ export function NewIntent() {
       reasonField.current?.focus();
     } else {
       setMissing(null);
+      if (!anyway) {
+        const own = {};
+        check.current = own;
+        setChecking(true);
+        const found = await similarWork({ repository, text });
+        // Whoever left the page meanwhile could not see what was found.
+        if (check.current !== own) {
+          return;
+        }
+        check.current = null;
+        setChecking(false);
+        setSimilar(found);
+        if (found.length > 0) {
+          return;
+        }
+      }
       submission.send({ repository, text, ...(urgentReason.trim() === '' ? {} : { urgentReason }) }, (workItem) => {
         void navigate(`/work-items/${workItem.id}`);
       });
@@ -64,7 +98,10 @@ export function NewIntent() {
         noValidate
         onSubmit={(event) => {
           event.preventDefault();
-          submit();
+          // While matches are shown, only their own button goes on.
+          if (similar.length === 0) {
+            void submit(false);
+          }
         }}
       >
         <Problem error={repositories.error} doing="The repositories cannot be listed." />
@@ -74,10 +111,12 @@ export function NewIntent() {
             id="intent-repository"
             ref={repositoryField}
             value={repository}
+            disabled={checking}
             aria-invalid={missing === 'repository'}
             aria-describedby="repository-missing"
             onChange={(event) => {
               setRepository(event.target.value);
+              setSimilar([]);
             }}
           >
             <option value="">Choose one</option>
@@ -96,10 +135,12 @@ export function NewIntent() {
             ref={textField}
             value={text}
             rows={8}
+            readOnly={checking}
             aria-invalid={missing === 'text'}
             aria-describedby="text-missing text-hint"
             onChange={(event) => {
               setText(event.target.value);
+              setSimilar([]);
             }}
           />
           <span id="text-missing" className={ui.wrong} aria-live="polite">
@@ -117,6 +158,7 @@ export function NewIntent() {
               ref={reasonField}
               value={urgentReason}
               rows={2}
+              readOnly={checking}
               aria-invalid={missing === 'reason'}
               aria-describedby="reason-missing reason-hint"
               onChange={(event) => {
@@ -132,15 +174,64 @@ export function NewIntent() {
             </span>
           </div>
         )}
+        {similar.length > 0 && <SimilarWorkItems works={similar} />}
         <Problem error={submission.problem} doing="The intent was not submitted." />
         <div className={ui.actions}>
-          <button type="submit" className={ui.primary} disabled={submission.pending}>
-            {submission.pending ? 'Submitting…' : 'Submit'}
-          </button>
+          {similar.length === 0 ? (
+            <button key="submit" type="submit" className={ui.primary} disabled={checking || submission.pending}>
+              {checking ? 'Looking for similar work…' : submission.pending ? 'Submitting…' : 'Submit'}
+            </button>
+          ) : (
+            <button
+              key="anyway"
+              type="button"
+              className={ui.button}
+              disabled={submission.pending}
+              onClick={() => {
+                void submit(true);
+              }}
+            >
+              {submission.pending ? 'Submitting…' : 'Submit anyway'}
+            </button>
+          )}
           <span className={ui.muted}>Work starts at once, under your name. If its workflow begins with a specification, you approve that before any
             code is written.</span>
         </div>
       </form>
     </>
+  );
+}
+
+/** Above the button that goes on, so that the second click of a double click does not meet it. */
+function SimilarWorkItems({ works }: { works: SimilarWork[] }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    heading.current?.focus();
+  }, []);
+  return (
+    <section className={ui.notice} aria-labelledby="similar-work">
+      <h2 id="similar-work" ref={heading} tabIndex={-1}>
+        Somebody may have asked for this already
+      </h2>
+      <p>
+        Nothing is submitted yet. This open work has much the same words. If it does what you want, you need no new one.
+        The links open in a new tab, so your text stays here.
+      </p>
+      <ul className={ui.list}>
+        {works.map((work) => (
+          <li key={work.id}>
+            <div className={ui.row}>
+              <Link to={`/work-items/${work.id}`} target="_blank" rel="noopener">
+                <Untrusted text={work.title} />
+              </Link>
+              <Status kind="workItem" value={work.status} />
+            </div>
+            <div className={ui.muted}>
+              {work.stage ?? 'No stage yet'} · {work.requester} · <Moment at={work.receivedAt} />
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

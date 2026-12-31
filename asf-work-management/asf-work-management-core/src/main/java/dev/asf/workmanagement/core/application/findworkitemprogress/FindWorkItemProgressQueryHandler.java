@@ -1,6 +1,5 @@
 package dev.asf.workmanagement.core.application.findworkitemprogress;
 
-import dev.asf.platform.kernel.QualityCheck;
 import dev.asf.projectworkflow.api.CompiledWorkflow;
 import dev.asf.projectworkflow.api.CompiledWorkflow.Stage;
 import dev.asf.projectworkflow.api.Workflows;
@@ -49,7 +48,6 @@ public class FindWorkItemProgressQueryHandler
                 positions(workItem, stages));
     }
 
-    /** Only a workflow for requests for tests checks that nothing but tests changed. */
     private static WorkItemKind kind(WorkItem workItem, List<Stage> stages) {
         if (workItem.diagnosisCommit() != null) {
             return WorkItemKind.DIAGNOSIS;
@@ -57,11 +55,7 @@ public class FindWorkItemProgressQueryHandler
         if (workItem.reviewNumber() != null) {
             return WorkItemKind.REVIEW;
         }
-        return stages.stream()
-                        .anyMatch(stage -> stage.exit() != null
-                                && stage.exit().checks().contains(QualityCheck.TEST_ONLY))
-                ? WorkItemKind.TESTS
-                : WorkItemKind.CHANGE;
+        return WorkItemKind.ofStages(stages);
     }
 
     /** The stages before the current one are done and the later ones upcoming, also after work has returned. */

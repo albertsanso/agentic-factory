@@ -1004,6 +1004,7 @@ class FirstSliceTest {
                 Map.entry("PUT /runs/{id}/attempts/{attempt}/tool-calls/{toolCallId}/outcome", tools),
                 Map.entry("POST /runs/{id}/budget-checks", model),
                 Map.entry("POST /intents", users),
+                Map.entry("POST /intents/similar", users),
                 Map.entry("POST /pull-request-reviews", users),
                 Map.entry("POST /build-diagnoses", users),
                 Map.entry("POST /test-generations", users),
@@ -1683,6 +1684,9 @@ class FirstSliceTest {
                 var refused = reply(outsider.post().uri("/intents").body(new IntentRequest(text, "Do it")));
                 assertThat(refused.status()).isEqualTo(400);
                 assertThat(refused.body()).contains("repository: '" + text + "' is not configured");
+                var notCompared = similar(outsider, text, "Work of a project");
+                assertThat(notCompared.status()).isEqualTo(400);
+                assertThat(notCompared.body()).isEqualTo(refused.body().replace("/intents", "/intents/similar"));
             }
 
             // Who has the role and is not named by the project does not approve, though an operator sees the gate.
@@ -2281,6 +2285,8 @@ class FirstSliceTest {
         var id = UUID.fromString(body.path("id").asString());
         assertThat(body.path("workflow").asString()).isEqualTo("tests@1.0.0");
         assertThat(body.path("description").asString()).isEqualTo("Raise the test coverage of src/main/java");
+        // It asks for tests, and an intent with its words does not.
+        assertThat(similar(http, "pr", "Raise the test coverage of src/main/java").body()).isEqualTo("[]");
         // So that no later test claims its run.
         claim(id);
         act(id, "cancel");
@@ -2300,6 +2306,24 @@ class FirstSliceTest {
             executionDown = false;
         }
         assertThat(countWorkItems()).isEqualTo(before);
+    }
+
+    @Test
+    void answersAQuestionForSimilarWorkWithWhatIsWrongWithIt() {
+        for (var wrong : List.of(Map.of("repository", "demo"), Map.of("text", "Do it"),
+                Map.of("repository", "demo", "text", " "))) {
+            assertThat(reply(http.post().uri("/intents/similar").body(wrong)).status()).isEqualTo(400);
+        }
+        executionDown = true;
+        try {
+            assertThat(similar(http, "demo", "Do it").status()).isEqualTo(503);
+        } finally {
+            executionDown = false;
+        }
+    }
+
+    private static Reply similar(RestClient caller, String repository, String text) {
+        return reply(caller.post().uri("/intents/similar").body(Map.of("repository", repository, "text", text)));
     }
 
     private ResponseEntity<String> requestTests(Map<String, String> request) {

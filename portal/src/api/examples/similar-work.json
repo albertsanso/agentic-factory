@@ -1,0 +1,18 @@
+[
+  {
+    "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+    "title": "Validate the IBAN checksum in the payment form",
+    "status": "BLOCKED",
+    "stage": "implement",
+    "requester": "ann",
+    "receivedAt": "2026-12-15T09:10:00Z"
+  },
+  {
+    "id": "b1c2d3e4-0000-4000-8000-000000000002",
+    "title": "Check IBANs in the payment form",
+    "status": "RECEIVED",
+    "stage": null,
+    "requester": "ben",
+    "receivedAt": "2026-12-15T09:00:00Z"
+  }
+]
