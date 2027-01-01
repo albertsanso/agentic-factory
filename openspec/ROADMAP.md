@@ -8,6 +8,5 @@ Phases are those of the [technical overview](../docs/requirements/initial/techni
 
 | Change | Unblocks | Waits for |
 | --- | --- | --- |
-| [merge-low-risk-changes](changes/merge-low-risk-changes/proposal.md) | 0 | nothing |
 | [modernise-legacy-code](changes/modernise-legacy-code/proposal.md) | 0 | nothing |
 | [respond-to-incidents](changes/respond-to-incidents/proposal.md) | 0 | nothing |
