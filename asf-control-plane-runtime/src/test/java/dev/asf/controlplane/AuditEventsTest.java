@@ -1,5 +1,10 @@
 package dev.asf.controlplane;
 
+import dev.asf.changedelivery.api.PullRequestMerged;
+import dev.asf.governance.api.AutomaticMergingResumed;
+import dev.asf.governance.api.AutomaticMergingStopped;
+import dev.asf.governance.api.MergeDrawn;
+import dev.asf.governance.api.MergeReviewed;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -270,6 +275,36 @@ class AuditEventsTest {
 
             assertThat(mapped.detail()).containsEntry("signed", signed);
         }
+    }
+
+    @Test
+    void aMergeByTheFactoryNamesNoPersonAndWhatItRestedOnAndOneByAPersonNamesThem() {
+        var grounds = new PullRequestMerged.Grounds("head", 0, "1.1.0", java.util.List.of("build", "test"));
+        var factory = AuditEvents.of(new PullRequestMerged(WORK_ITEM, "abc", "asf[bot]", true, grounds))
+                .orElseThrow();
+        var person = AuditEvents.of(new PullRequestMerged(WORK_ITEM, "abc", "alice")).orElseThrow();
+
+        assertThat(factory.actor()).isNull();
+        assertThat(factory.detail()).isEqualTo(java.util.Map.of(
+                "mergeCommit", "abc", "automatic", true, "head", "head", "tier", 0, "policyVersion", "1.1.0",
+                "checks", "build, test"));
+        assertThat(person.actor()).isEqualTo("alice");
+        assertThat(person.detail()).isEqualTo(java.util.Map.of("mergeCommit", "abc"));
+    }
+
+    @Test
+    void theSwitchAndTheReviewsNameWhoActedAndNoReasonOrDescription() {
+        var stopped = AuditEvents.of(new AutomaticMergingStopped("guard")).orElseThrow();
+        var resumed = AuditEvents.of(new AutomaticMergingResumed("olga")).orElseThrow();
+        var reviewed = AuditEvents.of(new MergeReviewed(WORK_ITEM, true, "bob")).orElseThrow();
+
+        assertThat(stopped.actor()).isEqualTo("guard");
+        assertThat(resumed.actor()).isEqualTo("olga");
+        assertThat(resumed.detail()).isEmpty();
+        assertThat(reviewed.actor()).isEqualTo("bob");
+        assertThat(reviewed.detail()).isEqualTo(java.util.Map.of("result", "DEFECT"));
+        assertThat(AuditEvents.of(new MergeDrawn(WORK_ITEM, true)).orElseThrow().detail())
+                .isEqualTo(java.util.Map.of("drawn", true));
     }
 
     @Test

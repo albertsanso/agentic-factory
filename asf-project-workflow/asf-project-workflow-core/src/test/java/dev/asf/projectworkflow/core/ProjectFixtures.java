@@ -283,6 +283,29 @@ public final class ProjectFixtures {
         /** The configured agent roles; a test can take one away. */
         public Set<String> agents = Set.of("analyst", "coder", "tester", "reviewer");
 
+        /** The repositories whose settings name the checks that count. */
+        public Set<String> named = new HashSet<>();
+
+        /**
+         * reviewed@1.0.0, with every check that automatic merging needs and a last stage that only judges, which this
+         * adds to the versions that projects can choose.
+         */
+        public WorkflowDefinition reviewed() {
+            var reviewed = new WorkflowDefinition(
+                    new WorkflowRef("reviewed", "1.0.0"),
+                    List.of(
+                            simple.stages().get(0),
+                            simple.stages().get(1),
+                            new Stage("test", "tester", new Rework("implement", 3), null,
+                                    new Exit(List.of("secrets", "code", "dependencies", "tests"), "high", null)),
+                            new Stage("review", "reviewer", new Rework("implement", 3), null,
+                                    new Exit(List.of(), "high", null))));
+            published.add(reviewed);
+            files = new ArrayList<>(files);
+            files.add(file(reviewed));
+            return reviewed;
+        }
+
         public AgentRoles roles() {
             return new AgentRoles(agents, Set.of("coder", "tester"), Set.of("analyst"), Set.of());
         }
@@ -342,7 +365,7 @@ public final class ProjectFixtures {
         public ProjectChecks checks() {
             return new ProjectChecks(
                     projects, versions(), definitions(), people, () -> policy, sandboxes(), name -> measured.contains(name),
-                    name -> tested.contains(name), delivery());
+                    name -> tested.contains(name), delivery(), roles());
         }
 
         /** The repositories whose changes become pull requests. */
@@ -352,10 +375,11 @@ public final class ProjectFixtures {
             return (ChangeDeliveryApi) java.lang.reflect.Proxy.newProxyInstance(
                     ChangeDeliveryApi.class.getClassLoader(), new Class<?>[] {ChangeDeliveryApi.class},
                     (_, method, arguments) -> {
-                        if (!method.getName().equals("delivers")) {
-                            throw new UnsupportedOperationException(method.getName());
-                        }
-                        return delivering.contains((String) arguments[0]);
+                        return switch (method.getName()) {
+                            case "delivers" -> delivering.contains((String) arguments[0]);
+                            case "namesChecks" -> named.contains((String) arguments[0]);
+                            default -> throw new UnsupportedOperationException(method.getName());
+                        };
                     });
         }
 
@@ -386,6 +410,7 @@ public final class ProjectFixtures {
         public BigDecimal workItemBudget;
         public BigDecimal runBudget;
         public ProposedIterations iterations;
+        public ProposedAutomaticMerge automaticMerge;
 
         public Proposal with(java.util.function.Consumer<Proposal> change) {
             change.accept(this);
@@ -395,7 +420,7 @@ public final class ProjectFixtures {
         public ProposedProject build() {
             return new ProposedProject(
                     name, riskClass, workflow, repositories, members, approvers, approvals, workItemBudget, runBudget,
-                    iterations);
+                    iterations, automaticMerge);
         }
     }
 }

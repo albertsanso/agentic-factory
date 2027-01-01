@@ -1,5 +1,6 @@
 package dev.asf.controlplane;
 
+import dev.asf.governance.api.MergeSamples;
 import dev.asf.changedelivery.api.ReleaseDeployed;
 import dev.asf.workmanagement.core.application.recorddeployment.RecordDeploymentCommand;
 import dev.asf.agentexecution.api.RunCosts;
@@ -104,8 +105,9 @@ class PlanningConfiguration {
             WorkFigures workItems,
             @Lazy GateRecords gates,
             @Lazy ChangeDeliveryApi delivery,
-            @Lazy RunCosts costs) {
-        return new EndedChanges(projects, history, workItems, gates, delivery, costs);
+            @Lazy RunCosts costs,
+            @Lazy MergeSamples samples) {
+        return new EndedChanges(projects, history, workItems, gates, delivery, costs, samples);
     }
 
     @Bean

@@ -1,5 +1,17 @@
 package dev.asf.changedelivery.core.application;
 
+import dev.asf.changedelivery.core.domain.model.MergeHold;
+import dev.asf.changedelivery.core.domain.model.MergeState;
+import dev.asf.changedelivery.core.domain.port.SourceHost.MergeAnswer;
+import dev.asf.governance.api.AutomaticMerges;
+import dev.asf.governance.api.MergeDecision;
+import dev.asf.governance.api.MergeReason;
+import dev.asf.projectworkflow.api.ProjectView;
+import dev.asf.projectworkflow.api.Projects;
+import java.lang.reflect.Proxy;
+import java.time.Duration;
+import java.time.ZoneId;
+import java.util.Map;
 import dev.asf.platform.kernel.Patch;
 import dev.asf.agentexecution.api.AgentTask;
 import dev.asf.agentexecution.api.CodeChange;
@@ -66,6 +78,11 @@ class CheckPullRequestTest {
     private DeliveryTarget target = new DeliveryTarget("acme/demo", "main");
     private int maxChars = 32_000;
     private CheckPullRequestCommandHandler check;
+    /** Null where people merge everything. */
+    private ProjectView.AutomaticMerge automaticMerge;
+    private MergeDecision decision = new MergeDecision(List.of(), 0, "1.0.0");
+    private RuntimeException governanceFails;
+    private final TickingClock clock = new TickingClock();
 
     @BeforeEach
     void handler() {
@@ -73,8 +90,59 @@ class CheckPullRequestTest {
         host.writers.add("alice");
         changeSets.rows.put(ID, existing(ChangeSetStatus.OPEN, Follow.NONE));
         check = new CheckPullRequestCommandHandler(
-                changeSets, _ -> Optional.of(target), new WorkItems(), new Runs(), host, workspace, CLOCK, maxChars,
-                new BuildJudge(host, failures, CLOCK));
+                changeSets, _ -> Optional.of(target), new WorkItems(), new Runs(), host, workspace, clock, maxChars,
+                new BuildJudge(host, failures, clock), projects(), merges());
+    }
+
+    private static final class TickingClock extends Clock {
+
+        private Instant now = NOW;
+
+        @Override
+        public Instant instant() {
+            return now;
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return this;
+        }
+    }
+
+    private Projects projects() {
+        return (Projects) Proxy.newProxyInstance(
+                Projects.class.getClassLoader(), new Class<?>[] {Projects.class}, (_, method, _) -> {
+                    if (!method.getName().equals("find")) {
+                        throw new UnsupportedOperationException(method.getName());
+                    }
+                    return Optional.of(new ProjectView(
+                            "default", "Default", null, new WorkflowRef("simple", "2.0.0"), null, null, Map.of(), null,
+                            automaticMerge));
+                });
+    }
+
+    private AutomaticMerges merges() {
+        return new AutomaticMerges() {
+            @Override
+            public MergeDecision decide(WorkItemId workItemId, RunId runId, String changeDigest) {
+                assertEquals(RUN, runId);
+                assertEquals("digest", changeDigest);
+                if (governanceFails != null) {
+                    throw governanceFails;
+                }
+                return decision;
+            }
+
+            @Override
+            public Optional<Stop> stop() {
+                return Optional.empty();
+            }
+        };
     }
 
     private void checkNow() {
@@ -787,6 +855,181 @@ class CheckPullRequestTest {
         public Optional<CodeChange> changes(WorkItemId workItemId) {
             throw new UnsupportedOperationException();
         }
+    }
+
+    // ---------------------------------------------------------------- merging without a person
+
+    /** A project that allows it, a repository with one named check that passed, and an untouched branch. */
+    private void mayMerge() {
+        automaticMerge = new ProjectView.AutomaticMerge(0, 100);
+        target = new DeliveryTarget("acme/demo", "main", List.of("test"));
+        changeSets.rows.put(ID, existing(ChangeSetStatus.OPEN, Follow.NONE.withDeliveredHead("head-1")));
+        buildOfHead("head-1", 1, jobOf("success"));
+    }
+
+    private MergeState.Outlook outlook() {
+        return changeSets.stored().merging().outlook();
+    }
+
+    private List<String> codes() {
+        return outlook().holds().stream().map(MergeHold::code).toList();
+    }
+
+    @Test
+    void mergesWhatNothingIsAgainstAtTheDeliveredHeadAndRecordsItAsTheFactorys() {
+        mayMerge();
+        host.whileMerging = () -> {
+            // The grounds are stored before the request goes out.
+            var grounds = changeSets.stored().merging().grounds();
+            assertEquals("head-1", grounds.head());
+            assertEquals(List.of("test"), grounds.checks());
+        };
+
+        checkNow();
+
+        assertEquals(List.of("head-1 merge Add an endpoint (#1) | ASF-Work-Item: " + ID), host.merges);
+        assertEquals(ChangeSetStatus.MERGED, changeSets.stored().status());
+        assertEquals(true, changeSets.stored().merging().automatic());
+        assertEquals(false, changeSets.stored().follow().peopleCommitted());
+        var merged = assertInstanceOf(PullRequestMergedEvent.class, changeSets.published.getFirst());
+        assertTrue(merged.automatic());
+        assertEquals("merge-9", merged.mergeCommit());
+        assertEquals(0, merged.grounds().tier());
+        assertEquals("1.0.0", merged.grounds().policyVersion());
+        assertEquals(MergeState.Standing.MERGED, outlook().standing());
+    }
+
+    @Test
+    void asksNothingOfThePlatformWhereThePeopleMergeEverything() {
+        mayMerge();
+        automaticMerge = null;
+
+        checkNow();
+
+        assertTrue(host.merges.isEmpty());
+        assertNull(outlook());
+    }
+
+    @Test
+    void holdsWithTheReasonsOfBothSidesAndWaitsWhereOnlyAChecksIsMissing() {
+        mayMerge();
+        decision = new MergeDecision(List.of(new MergeReason("FINDINGS", "1 finding is open")), 0, "1.0.0");
+        host.reviews = List.of(new Review(5, "alice", "COMMENTED", "hm", List.of()));
+
+        checkNow();
+
+        assertEquals(MergeState.Standing.HELD, outlook().standing());
+        assertEquals(List.of("PEOPLE_REVIEWED", "FINDINGS"), codes());
+
+        decision = new MergeDecision(List.of(), 0, "1.0.0");
+        host.reviews = new ArrayList<>();
+        buildOfHead("head-1", 1, jobOf(null));
+        checkNow();
+
+        assertEquals(MergeState.Standing.WAITING, outlook().standing());
+        assertEquals(List.of("CHECK_WAITING"), codes());
+        assertTrue(host.merges.isEmpty());
+        assertTrue(changeSets.published.isEmpty(), "The outlook is no event");
+    }
+
+    @Test
+    void feedbackGoesFirstAndAPausedWorkItemIsLeftAlone() {
+        mayMerge();
+        host.reviews = List.of(changes(5, "alice"));
+        checkNow();
+        assertEquals(ChangeSetStatus.REVISING, changeSets.stored().status());
+
+        mayMerge();
+        host.reviews = new ArrayList<>();
+        inReview = false;
+        checkNow();
+
+        assertTrue(host.merges.isEmpty());
+    }
+
+    @Test
+    void aHeadThatMovedIsNotMergedAndWaitsForAPerson() {
+        mayMerge();
+        host.state = new PullRequestState(true, false, null, "head-2", "main", "clean", null);
+        buildOfHead("head-2", 1, jobOf("success"));
+
+        checkNow();
+
+        assertTrue(host.merges.isEmpty());
+        assertEquals(List.of("HEAD_MOVED"), codes());
+
+        mayMerge();
+        host.state = new PullRequestState(true, false, null, "head-1", "main", "clean", null);
+        host.mergeAnswer = new MergeAnswer.HeadMoved();
+        checkNow();
+
+        assertEquals(List.of("HEAD_MOVED"), codes());
+        assertEquals(ChangeSetStatus.OPEN, changeSets.stored().status());
+    }
+
+    @Test
+    void aRefusalIsAskedAboutAgainOnlyAfterAnHourOrOnceSomethingChanged() {
+        mayMerge();
+        host.mergeAnswer = new MergeAnswer.Refused("A required status check is expected");
+
+        checkNow();
+        checkNow();
+
+        assertEquals(1, host.merges.size());
+        assertEquals(MergeState.Standing.HELD, outlook().standing());
+        assertEquals("A required status check is expected", outlook().holds().getFirst().detail());
+
+        clock.now = NOW.plus(Duration.ofHours(1));
+        checkNow();
+        assertEquals(2, host.merges.size());
+
+        host.state = new PullRequestState(true, false, null, "head-1", "main", "blocked", null);
+        checkNow();
+        assertEquals(3, host.merges.size());
+        assertEquals(ChangeSetStatus.OPEN, changeSets.stored().status());
+    }
+
+    @Test
+    void aLostAnswerIsFoundByTheNextLookAsAMergeOfTheFactory() {
+        mayMerge();
+        host.mergeFails = new IllegalStateException("no answer");
+
+        checkNow();
+
+        assertEquals(ChangeSetStatus.OPEN, changeSets.stored().status());
+        host.state = new PullRequestState(false, true, "merge-9", "head-1", "main", "clean", host.ownLogin());
+        checkNow();
+
+        var merged = assertInstanceOf(PullRequestMergedEvent.class, changeSets.published.getFirst());
+        assertTrue(merged.automatic());
+        assertEquals("head-1", merged.grounds().head());
+        assertEquals(1, changeSets.published.size());
+    }
+
+    @Test
+    void aMergeByAPersonWhoWasFasterIsNotAutomatic() {
+        mayMerge();
+        host.mergeFails = new IllegalStateException("405");
+        checkNow();
+        host.state = new PullRequestState(false, true, "merge-2", "head-1", "main", "clean", "alice");
+
+        checkNow();
+
+        var merged = assertInstanceOf(PullRequestMergedEvent.class, changeSets.published.getFirst());
+        assertFalse(merged.automatic());
+        assertNull(merged.grounds());
+        assertNull(outlook());
+    }
+
+    @Test
+    void aFailureOfGovernanceMergesNothing() {
+        mayMerge();
+        governanceFails = new IllegalStateException("The switch cannot be read");
+
+        checkNow();
+
+        assertTrue(host.merges.isEmpty());
+        assertEquals(ChangeSetStatus.OPEN, changeSets.stored().status());
     }
 
     // ---------------------------------------------------------------- flaky and broken builds

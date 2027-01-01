@@ -15,6 +15,7 @@
     "count": 1,
     "accepted": 1,
     "unknown": 0,
+    "notReviewed": 0,
     "share": 1,
     "change": {
       "previous": null,

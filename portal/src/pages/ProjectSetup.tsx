@@ -10,7 +10,7 @@ import ui from '../components/ui.module.css';
 import { Moment } from '../components/values';
 import { PageHeader } from '../shell/Page';
 import { setsUpProjects, useSession } from '../shell/session';
-import { Basics, Iterations, People, StepProblems, Template } from './ProjectFields';
+import { Basics, Iterations, Merging, People, StepProblems, Template } from './ProjectFields';
 import { type Entries, entriesOfDraft, isRecord, NOTHING, settingsOf, shown, type Step, unreadable } from './projectForm';
 import { Settings } from './Projects';
 import styles from './Projects.module.css';
@@ -250,7 +250,12 @@ function Steps({ draft }: { draft: ProjectDraft }) {
         </h2>
         {step === 0 && <Basics entries={entries} change={change} />}
         {step === 1 && <Template entries={entries} change={change} />}
-        {step === 2 && <People entries={entries} change={change} />}
+        {step === 2 && (
+          <>
+            <People entries={entries} change={change} />
+            <Merging entries={entries} change={change} />
+          </>
+        )}
         {step === 3 && <Iterations entries={entries} change={change} />}
         {review && (
           <Review

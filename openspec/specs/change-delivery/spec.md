@@ -92,9 +92,9 @@ The system SHALL block a work item, with the reason, when delivery fails in a wa
 - **WHEN** the platform does not answer or answers with a server error
 - **THEN** delivery is tried again later and the work item stays in delivery
 
-### Requirement: The system does not merge
+### Requirement: The system changes only its own branch
 
-The system SHALL change no branch other than the branch of the work item, and SHALL NOT merge pull requests. It SHALL force a push only before the pull request is open.
+The system SHALL push to no branch other than the branch of the work item, and SHALL force a push only before the pull request is open. It SHALL change a base branch only by merging a pull request of its own, and only as `automatic-merge` allows. It SHALL never merge or approve a pull request that a person opened.
 
 #### Scenario: Push
 
@@ -105,6 +105,16 @@ The system SHALL change no branch other than the branch of the work item, and SH
 
 - **WHEN** the branch of an open pull request gets a new commit from the factory
 - **THEN** the previous head of the branch is an ancestor of the new one
+
+#### Scenario: Automatic merging is off
+
+- **WHEN** no project allows automatic merging
+- **THEN** the system never asks the platform to merge
+
+#### Scenario: Pull request of a person
+
+- **WHEN** the factory has reviewed the pull request of a person without finding anything
+- **THEN** it neither approves nor merges it
 
 ### Requirement: Credentials are short-lived
 

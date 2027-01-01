@@ -8,6 +8,7 @@ import { Dialog } from '../components/Dialog';
 import { Problem } from '../components/Problem';
 import { clock, plural } from '../components/values';
 import ui from '../components/ui.module.css';
+import { AutomaticMerging } from './AutomaticMerging';
 import { Logo } from './Logo';
 import { isSignedOut, readsAgents, readsCampaigns, readsRuns, readsWorkflows, useExpired, useOutOfDateSince } from './session';
 import styles from './Shell.module.css';
@@ -50,6 +51,9 @@ export function Shell() {
       </aside>
       <main id="content" className={styles.content} tabIndex={-1}>
         <OutOfDate />
+        <Suspense fallback={null}>
+          <AutomaticMerging />
+        </Suspense>
         <Suspense fallback={<p role="status">Loading…</p>}>
           <Outlet />
         </Suspense>

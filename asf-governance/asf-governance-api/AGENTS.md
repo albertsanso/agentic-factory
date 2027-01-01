@@ -19,6 +19,10 @@ Contracts of the budget check, the risk assessment and the gates.
 - `BudgetExceeded`, `BudgetScope`: the event, once per run whose budget is used up
 - `GateRequested`, `GateDecided`: the events of a gate; the orchestrator subscribes to the second
 
+## Automatic merging
+
+`AutomaticMerges` (`MergeDecision` with its `MergeReason`s, and the stop), `MergeSamples` (`MergeReview`), and the events `AutomaticMergingStopped`, `AutomaticMergingResumed`, `MergeDrawn` and `MergeReviewed`.
+
 ## Rules
 
 - The answers of `WorkHistory` come from the journal and reach back as far as it does. A work item without an entry is missing, never guessed.

@@ -29,6 +29,34 @@ public interface SourceHost {
      */
     void withdraw(Credential credential, String repository, String branch, boolean deleteBranch);
 
+    /**
+     * Asks the platform once to merge the pull request, only if its head is still {@code head}, with the method
+     * {@code method} ({@code merge}, {@code squash} or {@code rebase}). It is never repeated by itself: a failure
+     * that leaves unknown whether it merged is thrown, and a later look finds out.
+     */
+    default MergeAnswer merge(
+            Credential credential,
+            String repository,
+            int number,
+            String head,
+            String method,
+            String title,
+            String message) {
+        throw new UnsupportedOperationException();
+    }
+
+    /** What the platform said when asked to merge. */
+    sealed interface MergeAnswer {
+
+        record Merged(String commit) implements MergeAnswer {}
+
+        /** The head is not the one that was named. */
+        record HeadMoved() implements MergeAnswer {}
+
+        /** The platform does not merge, for {@code reason} in its words. */
+        record Refused(String reason) implements MergeAnswer {}
+    }
+
     /** The state of the pull request. */
     PullRequestState pullRequest(Credential credential, String repository, int number);
 
@@ -220,7 +248,26 @@ public interface SourceHost {
             String author,
             String title,
             String body,
-            String url) {
+            String url,
+            boolean draft) {
+
+        /** A pull request that is no draft. */
+        public PullRequestState(
+                boolean open,
+                boolean merged,
+                String mergeCommit,
+                String head,
+                String baseBranch,
+                String mergeableState,
+                String mergedBy,
+                String headRepository,
+                String author,
+                String title,
+                String body,
+                String url) {
+            this(open, merged, mergeCommit, head, baseBranch, mergeableState, mergedBy, headRepository, author, title,
+                    body, url, false);
+        }
 
         /** A pull request of which only its state matters. */
         public PullRequestState(

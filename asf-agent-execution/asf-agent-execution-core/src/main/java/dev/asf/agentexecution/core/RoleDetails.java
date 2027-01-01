@@ -1,5 +1,6 @@
 package dev.asf.agentexecution.core;
 
+import dev.asf.agentexecution.core.domain.model.ReviewCounts;
 import java.util.List;
 
 /**
@@ -18,13 +19,15 @@ public record RoleDetails(
     /**
      * {@code additionalTools} are those for which it needs or needed a second person, as things are now. {@code actions}
      * is null for a person who decides nothing. {@code withheldTools} are its external tools that no run gets now.
+     * {@code reviews} is what reviews of automatic merges said of the changes that it wrote, null if none was reviewed.
      */
     public record Version(
             VersionSettings settings,
             VersionScore score,
             List<String> additionalTools,
             Actions actions,
-            List<WithheldTool> withheldTools) {}
+            List<WithheldTool> withheldTools,
+            ReviewCounts reviews) {}
 
     public record WithheldTool(String name, String reason) {}
 

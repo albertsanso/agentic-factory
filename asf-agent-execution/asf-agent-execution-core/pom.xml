@@ -25,6 +25,11 @@
     <dependency>
       <groupId>dev.asf</groupId>
       <artifactId>asf-work-management-api</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>dev.asf</groupId>
+      <artifactId>asf-project-workflow-api</artifactId>
     </dependency>
     <dependency>
       <groupId>dev.asf</groupId>

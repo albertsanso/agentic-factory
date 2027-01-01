@@ -6,6 +6,7 @@ import dev.asf.projectworkflow.core.ProjectFindings;
 import dev.asf.projectworkflow.core.ProjectProblem;
 import dev.asf.projectworkflow.core.ProjectRefusal;
 import dev.asf.projectworkflow.core.ProjectsOverview;
+import dev.asf.projectworkflow.core.ProposedAutomaticMerge;
 import dev.asf.projectworkflow.core.ProposedIterations;
 import dev.asf.projectworkflow.core.ProposedProject;
 import dev.asf.projectworkflow.core.application.changeproject.ChangeProjectCommand;
@@ -14,6 +15,7 @@ import dev.asf.projectworkflow.core.application.findpeople.FindPeopleQuery;
 import dev.asf.projectworkflow.core.application.findproject.FindProjectQuery;
 import dev.asf.projectworkflow.core.application.findprojects.FindProjectsQuery;
 import dev.asf.projectworkflow.core.application.setupproject.SetUpProjectCommand;
+import dev.asf.projectworkflow.core.domain.model.AutomaticMerge;
 import dev.asf.projectworkflow.core.domain.model.IterationSettings;
 import dev.asf.projectworkflow.core.domain.model.Person;
 import dev.asf.projectworkflow.core.domain.model.ProjectKey;
@@ -139,7 +141,8 @@ public class ProjectController {
     /**
      * {@code revision} is null for a new project. {@code approvers} has the members who approve for each role, and
      * {@code approvals} the lowest tier of each role that the project asks for in addition. A budget that is left out
-     * follows the default. Without {@code iterations} a project keeps how it iterates, and a new one has continuous flow.
+     * follows the default. Without {@code iterations} a project keeps how it iterates, and a new one has continuous flow;
+     * without {@code automaticMerge} it keeps what it has about that, and in a new one people merge everything.
      */
     public record ProjectRequest(
             String key,
@@ -153,7 +156,8 @@ public class ProjectController {
             Map<String, Integer> approvals,
             BigDecimal workItemBudgetUsd,
             BigDecimal runBudgetUsd,
-            IterationsBody iterations) {
+            IterationsBody iterations,
+            AutomaticMergeBody automaticMerge) {
 
         ProposedProject proposed() {
             var approving = new HashMap<String, Set<String>>();
@@ -174,7 +178,8 @@ public class ProjectController {
                     tiers,
                     workItemBudgetUsd,
                     runBudgetUsd,
-                    iterations == null ? null : iterations.proposed());
+                    iterations == null ? null : iterations.proposed(),
+                    automaticMerge == null ? null : automaticMerge.proposed());
         }
 
         private static Set<String> names(List<String> values, String field) {
@@ -212,6 +217,23 @@ public class ProjectController {
                             ProjectResponse.plain(settings.agentBudgetUsd()),
                             settings.reviewMinutesPerWorkItem(),
                             ProjectResponse.plain(settings.costPerWorkItemUsd()));
+        }
+    }
+
+    /**
+     * In a request, {@code enabled} false turns automatic merging off, and otherwise {@code highestTier} is needed and
+     * a share that is left out is 100. In a response it is there with {@code enabled} true, or null.
+     */
+    public record AutomaticMergeBody(Boolean enabled, Integer highestTier, Integer reviewShare) {
+
+        ProposedAutomaticMerge proposed() {
+            return new ProposedAutomaticMerge(enabled, highestTier, reviewShare);
+        }
+
+        static AutomaticMergeBody of(AutomaticMerge merging) {
+            return merging == null
+                    ? null
+                    : new AutomaticMergeBody(true, merging.highestTier(), merging.reviewShare());
         }
     }
 
@@ -280,7 +302,8 @@ public class ProjectController {
             List<ProblemResponse> lacks,
             List<ProblemResponse> warnings,
             IterationsBody iterations,
-            WaitingResponse waiting) {
+            WaitingResponse waiting,
+            AutomaticMergeBody automaticMerge) {
 
         static ProjectResponse of(ProjectDetails project) {
             var settings = project.settings();
@@ -308,7 +331,8 @@ public class ProjectController {
                             : new WaitingResponse(
                                     project.waiting().workflow().toString(),
                                     project.waiting().publishedBy(),
-                                    project.waiting().reasons()));
+                                    project.waiting().reasons()),
+                    AutomaticMergeBody.of(settings.automaticMerge()));
         }
 
         /** 40 and not 4E+1. */

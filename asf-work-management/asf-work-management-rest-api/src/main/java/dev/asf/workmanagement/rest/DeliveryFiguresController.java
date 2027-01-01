@@ -142,7 +142,8 @@ public class DeliveryFiguresController {
                             lead.count(), seconds(lead.median()),
                             ChangeResponse.of(lead.change(), DeliveryFiguresController::seconds)),
                     new AcceptanceResponse(
-                            acceptance.count(), acceptance.accepted(), acceptance.unknown(), acceptance.share(),
+                            acceptance.count(), acceptance.accepted(), acceptance.unknown(), acceptance.notReviewed(),
+                            acceptance.share(),
                             ChangeResponse.of(acceptance.change(), Function.identity())),
                     new MergedCostResponse(
                             cost.count(), cost.average(), cost.complete(),
@@ -163,9 +164,12 @@ public class DeliveryFiguresController {
     /** {@code medianSeconds} is null if there is nothing to count. */
     public record LeadTimeResponse(int count, Long medianSeconds, ChangeResponse change) {}
 
-    /** {@code share} is from 0 to 1, and null if there is nothing to count. {@code unknown} were left out. */
+    /**
+     * {@code share} is from 0 to 1, and null if there is nothing to count. {@code unknown} were left out, and so were
+     * {@code notReviewed}, which the factory merged and nobody reviewed.
+     */
     public record AcceptanceResponse(
-            int count, int accepted, int unknown, BigDecimal share, ChangeResponse change) {}
+            int count, int accepted, int unknown, int notReviewed, BigDecimal share, ChangeResponse change) {}
 
     /** {@code averageUsd} is null if nothing was merged, and a lower bound if not {@code complete}. */
     public record MergedCostResponse(

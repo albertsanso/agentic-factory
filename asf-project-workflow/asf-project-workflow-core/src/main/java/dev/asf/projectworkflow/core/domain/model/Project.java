@@ -103,7 +103,7 @@ public class Project extends Entity {
         var after = described(to);
         var changes = new ArrayList<ProjectChange>();
         for (var setting : List.of("name", "riskClass", "workflow", "repositories", "members", "approvers",
-                "approvals", "workItemBudgetUsd", "runBudgetUsd", "iterations")) {
+                "approvals", "workItemBudgetUsd", "runBudgetUsd", "iterations", "automaticMerge")) {
             if (!Objects.equals(before.get(setting), after.get(setting))) {
                 changes.add(new ProjectChange(setting, before.get(setting), after.get(setting)));
             }
@@ -128,6 +128,8 @@ public class Project extends Entity {
         words.put("workItemBudgetUsd", amount(settings.budget().workItemUsd()));
         words.put("runBudgetUsd", amount(settings.budget().runUsd()));
         words.put("iterations", settings.iterations() == null ? null : settings.iterations().toString());
+        words.put("automaticMerge",
+                settings.automaticMerge() == null ? null : settings.automaticMerge().toString());
         words.values().removeIf(value -> value == null || value.isEmpty());
         return words;
     }

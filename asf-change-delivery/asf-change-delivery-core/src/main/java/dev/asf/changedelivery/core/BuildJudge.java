@@ -41,9 +41,17 @@ public class BuildJudge {
 
     /**
      * {@code failed} are the checks that fail now, with their logs; {@code repeated} says for a broken build
-     * whether it failed again.
+     * whether it failed again, and {@code checks} are all those that count and were seen.
      */
-    public record Judgement(Outcome outcome, List<Check> failed, boolean repeated) {
+    public record Judgement(Outcome outcome, List<Check> failed, boolean repeated, List<Check> checks) {
+
+        public Judgement(Outcome outcome, List<Check> failed, boolean repeated) {
+            this(outcome, failed, repeated, List.of());
+        }
+
+        private Judgement seeing(List<Check> seen) {
+            return new Judgement(outcome, failed, repeated, seen);
+        }
 
         private static Judgement of(Outcome outcome) {
             return new Judgement(outcome, List.of(), false);
@@ -72,6 +80,17 @@ public class BuildJudge {
         var checks = host.checks(credential, github, commit, log).stream()
                 .filter(check -> target.checks().isEmpty() || target.checks().contains(check.name()))
                 .toList();
+        return verdict(credential, target, commit, wholeBuild, stored, checks).seeing(checks);
+    }
+
+    private Judgement verdict(
+            Credential credential,
+            DeliveryTarget target,
+            String commit,
+            boolean wholeBuild,
+            BuildFailure stored,
+            List<Check> checks) {
+        var github = target.github();
         List<Build> builds = wholeBuild || target.rerunBuilds()
                 ? host.builds(credential, github, commit)
                 : List.of();

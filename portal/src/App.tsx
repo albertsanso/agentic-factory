@@ -1,3 +1,4 @@
+import { MergeSample } from './pages/MergeSample';
 import { type QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { type createBrowserRouter, RouterProvider, type RouteObject } from 'react-router';
 import { AgentCompare } from './pages/AgentCompare';
@@ -42,6 +43,7 @@ export const routes: RouteObject[] = [
       { path: '/figures', element: <Figures /> },
       { path: '/work-items', element: <WorkItems /> },
       { path: '/work-items/:id', element: <WorkItemPage /> },
+      { path: '/work-items/:id/merge-sample', element: <MergeSample /> },
       { path: '/runs', element: <Runs /> },
       { path: '/runs/:id', element: <RunDetail /> },
       { path: '/approvals', element: <Approvals /> },

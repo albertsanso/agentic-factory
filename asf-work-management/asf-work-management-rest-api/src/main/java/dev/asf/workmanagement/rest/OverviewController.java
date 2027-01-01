@@ -30,14 +30,20 @@ public class OverviewController {
         return OverviewResponse.of(response.getResponse());
     }
 
-    /** {@code awaitingDecision} is how many of the {@code open} work items wait at a gate, whoever may decide it. */
+    /**
+     * {@code awaitingDecision} is how many of the {@code open} work items wait at a gate, whoever may decide it.
+     * {@code reviews} are the automatic merges that the caller can review, and {@code automaticMergingStopped} is null
+     * while it runs and for those who see only some projects.
+     */
     public record OverviewResponse(
             int open,
             int awaitingDecision,
             List<StageResponse> stages,
             BlockedResponse blocked,
             List<IterationResponse> iterations,
-            List<CampaignController.SummaryResponse> campaigns) {
+            List<CampaignController.SummaryResponse> campaigns,
+            List<ReviewResponse> reviews,
+            StopResponse automaticMergingStopped) {
 
         static OverviewResponse of(Overview overview) {
             return new OverviewResponse(
@@ -54,9 +60,22 @@ public class OverviewController {
                                     one.project(), one.number(), one.goal(), one.endsAt(), one.committed(),
                                     one.finished()))
                             .toList(),
-                    overview.campaigns().stream().map(CampaignController.SummaryResponse::of).toList());
+                    overview.campaigns().stream().map(CampaignController.SummaryResponse::of).toList(),
+                    overview.reviews().stream()
+                            .map(one -> new ReviewResponse(
+                                    one.work().id().value(), one.work().title(), one.work().project(),
+                                    one.work().repository(), one.since()))
+                            .toList(),
+                    overview.stop() == null
+                            ? null
+                            : new StopResponse(overview.stop().actor(), overview.stop().since()));
         }
     }
+
+    /** A merged change that waits for the caller's review since {@code since}. */
+    public record ReviewResponse(UUID id, String title, String project, String repository, Instant since) {}
+
+    public record StopResponse(String actor, Instant since) {}
 
     /** {@code place} is NOT_STARTED, STAGE (the only one with a {@code stage}), DELIVERY or REVIEW. */
     public record StageResponse(String place, String stage, int working, int waiting, int blocked, int paused) {

@@ -18,6 +18,11 @@ public interface Approvers {
     /** All approver roles of this user, for what concerns every project; none for an unknown one. */
     Set<String> rolesOf(String user);
 
+    /** Whether this user operates the factory. */
+    default boolean isOperator(String user) {
+        return false;
+    }
+
     /** The login of this user on the platform that holds the repositories, or null if it is not known. */
     default String loginOf(String user) {
         return null;

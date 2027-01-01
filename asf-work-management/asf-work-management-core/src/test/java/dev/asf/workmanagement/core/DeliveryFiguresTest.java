@@ -1,5 +1,7 @@
 package dev.asf.workmanagement.core;
 
+import dev.asf.governance.api.MergeReview;
+import dev.asf.workmanagement.core.DeliveryFigures.Judgement;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -274,6 +276,26 @@ class DeliveryFiguresTest {
         return new EndedChange(
                 new ChangeWork(id, "Work " + ids, "shop", "api", end.minus(Duration.ofHours(hours))),
                 end, done, returned, pullRequest, cost);
+    }
+
+    @Test
+    void aMergeOfTheFactoryCountsAsAcceptedOnlyOnceAReviewPassedIt() {
+        var passed = done(1, byTheFactory(MergeReview.PASSED), "1");
+        var waiting = done(1, byTheFactory(MergeReview.WAITING), "1");
+        var defect = done(1, byTheFactory(MergeReview.DEFECT), "1");
+
+        var acceptance = DeliveryFigures.of(List.of(passed, waiting, defect), List.of()).acceptance();
+
+        assertEquals(2, acceptance.count());
+        assertEquals(1, acceptance.accepted());
+        assertEquals(1, acceptance.notReviewed());
+        assertEquals(Judgement.ACCEPTED, DeliveryFigures.judgement(passed));
+        assertEquals(Judgement.NOT_REVIEWED, DeliveryFigures.judgement(waiting));
+        assertEquals(Judgement.CHANGED, DeliveryFigures.judgement(defect));
+    }
+
+    private static PullRequest byTheFactory(MergeReview review) {
+        return new PullRequest(EndedChange.Ending.MERGED, false, false, "url", review);
     }
 
     @Test

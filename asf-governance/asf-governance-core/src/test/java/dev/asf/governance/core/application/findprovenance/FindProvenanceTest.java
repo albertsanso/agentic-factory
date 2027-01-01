@@ -1,5 +1,9 @@
 package dev.asf.governance.core.application.findprovenance;
 
+import java.util.Set;
+import dev.asf.governance.core.domain.model.MergeSample;
+import dev.asf.governance.core.application.InMemorySamples;
+import dev.asf.changedelivery.api.PullRequestMerged;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -65,6 +69,7 @@ class FindProvenanceTest {
                     });
     private RiskAssessment assessment;
     private PullRequestView pullRequest;
+    private final InMemorySamples samples = new InMemorySamples();
     private WorkItemStatus status = WorkItemStatus.DONE;
 
     @Test
@@ -281,9 +286,32 @@ class FindProvenanceTest {
     }
 
     @Test
+    void aMergeOfTheFactoryShowsWhatItRestedOnAndItsReviewAndNamesNoPersonAsMissing() {
+        complete();
+        entries.removeIf(entry -> entry.entry().type().equals("PullRequestMerged"));
+        add("PullRequestMerged", null, null, Map.of("mergeCommit", "abc"));
+        pullRequest = new PullRequestView(
+                ID, DeliveryStatus.MERGED, 7, "https://github.test/pull/7", "asf/branch", "head", null, "abc", T,
+                List.of(), true, new PullRequestMerged.Grounds("head", 0, "1.2.0", List.of("test")));
+        var sample = MergeSample.draw(ID, "default", "ann", "abc", T, true);
+        sample.review("bob", Set.of("code-owner"), "abc", false, null, T);
+        samples.insertIfAbsent(sample);
+
+        var provenance = ask();
+
+        assertEquals(List.of(), provenance.missing());
+        var automatic = provenance.delivery().automatic();
+        assertEquals(List.of("test"), automatic.checks());
+        assertEquals(0, automatic.tier());
+        assertEquals("PASSED", automatic.review());
+        assertEquals("bob", automatic.reviewedBy());
+        assertNull(provenance.delivery().mergedBy());
+    }
+
+    @Test
     void anUnknownWorkItemFails() {
         var response = new FindProvenanceQueryHandler(new ProvenanceComposer(
-                        workItems(false), tasks, history(), delivery(), releaseRecords(), assessments(), gateRepository(), journal()))
+                        workItems(false), tasks, history(), delivery(), releaseRecords(), assessments(), gateRepository(), journal(), samples))
                 .handle(new FindProvenanceQuery(ID));
 
         assertFalse(response.isSuccess());
@@ -401,7 +429,7 @@ class FindProvenanceTest {
 
     private Provenance ask() {
         return (Provenance) new FindProvenanceQueryHandler(new ProvenanceComposer(
-                        workItems(true), tasks, history(), delivery(), releaseRecords(), assessments(), gateRepository(), journal()))
+                        workItems(true), tasks, history(), delivery(), releaseRecords(), assessments(), gateRepository(), journal(), samples))
                 .handle(new FindProvenanceQuery(ID))
                 .getResponse();
     }

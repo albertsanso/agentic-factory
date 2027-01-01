@@ -12,6 +12,7 @@ import dev.asf.governance.api.PolicyDemands;
 import dev.asf.governance.api.PolicyDemands.RiskClass;
 import dev.asf.platform.kernel.RiskTier;
 import dev.asf.platform.kernel.WorkflowRef;
+import dev.asf.projectworkflow.core.domain.model.AutomaticMerge;
 import dev.asf.projectworkflow.core.domain.model.IterationSettings;
 import dev.asf.projectworkflow.core.domain.model.Person;
 import dev.asf.projectworkflow.core.domain.model.Project;
@@ -45,6 +46,9 @@ import java.util.stream.Stream;
  */
 public class ProjectChecks {
 
+    /** The approver role whose members review what merged without a person: they decide about tier 2 too. */
+    private static final String REVIEWER = "code-owner";
+
     private final ProjectRepository projects;
     private final ChoosableVersions versions;
     private final WorkflowDefinitionRepository published;
@@ -54,6 +58,7 @@ public class ProjectChecks {
     private final CoverageSupport coverage;
     private final EndToEndSupport endToEnd;
     private final ChangeDeliveryApi delivery;
+    private final AgentRoles roles;
 
     public ProjectChecks(
             ProjectRepository projects,
@@ -64,7 +69,8 @@ public class ProjectChecks {
             SandboxApi sandboxes,
             CoverageSupport coverage,
             EndToEndSupport endToEnd,
-            ChangeDeliveryApi delivery) {
+            ChangeDeliveryApi delivery,
+            AgentRoles roles) {
         this.projects = projects;
         this.versions = versions;
         this.published = published;
@@ -74,6 +80,7 @@ public class ProjectChecks {
         this.coverage = coverage;
         this.endToEnd = endToEnd;
         this.delivery = delivery;
+        this.roles = roles;
     }
 
     /**
@@ -142,6 +149,8 @@ public class ProjectChecks {
             signers(demands, riskClass, definition, settings.approvals(), settings.iterations() != null,
                     settings.members(), approving, problems, warnings);
         });
+        automaticMerging(
+                settings.automaticMerge(), workflow, settings.repositories(), approving, problems, warnings);
         return new ProjectFindings(
                 problems, warnings, problems.isEmpty() ? Optional.of(settings) : Optional.empty());
     }
@@ -180,12 +189,14 @@ public class ProjectChecks {
             signers(demands, riskClass, definition, approvals, timeboxed, proposed.members(), approving, problems,
                     warnings);
         });
+        var merging = automaticMerge(existing, proposed.automaticMerge(), problems);
+        automaticMerging(merging, workflow, proposed.repositories(), approving, problems, warnings);
 
         return new ProjectFindings(
                 problems,
                 warnings,
                 problems.isEmpty()
-                        ? settings(proposed, workflow.orElseThrow().ref(), approvals, iterations, problems)
+                        ? settings(proposed, workflow.orElseThrow().ref(), approvals, iterations, merging, problems)
                         : Optional.empty());
     }
 
@@ -195,6 +206,7 @@ public class ProjectChecks {
             WorkflowRef workflow,
             Map<String, RiskTier> approvals,
             IterationSettings iterations,
+            AutomaticMerge merging,
             List<ProjectProblem> problems) {
         try {
             return Optional.of(new ProjectSettings(
@@ -206,10 +218,70 @@ public class ProjectChecks {
                     proposed.approvers(),
                     approvals,
                     new ProjectBudget(proposed.workItemBudgetUsd(), proposed.runBudgetUsd()),
-                    iterations));
+                    iterations)
+                    .withAutomaticMerge(merging));
         } catch (IllegalArgumentException e) {
             problems.add(new ProjectProblem(PEOPLE, e.getMessage()));
             return Optional.empty();
+        }
+    }
+
+    /** What the project has after the change; null if people merge everything, and after a problem. */
+    private static AutomaticMerge automaticMerge(
+            Project existing, ProposedAutomaticMerge proposed, List<ProjectProblem> problems) {
+        if (proposed == null) {
+            return existing == null ? null : existing.settings().automaticMerge();
+        }
+        if (proposed.off()) {
+            return null;
+        }
+        if (proposed.highestTier() == null) {
+            problems.add(new ProjectProblem(PEOPLE, "Automatic merging needs the highest tier that merges"));
+            return null;
+        }
+        try {
+            return new AutomaticMerge(
+                    proposed.highestTier(),
+                    proposed.reviewShare() == null ? AutomaticMerge.WHOLE_SHARE : proposed.reviewShare());
+        } catch (IllegalArgumentException e) {
+            problems.add(new ProjectProblem(PEOPLE, e.getMessage()));
+            return null;
+        }
+    }
+
+    /**
+     * Somebody must be able to review what merges, and a change of the allowed tier must be able to merge at all. A
+     * repository in which nothing can is only named, as the others still can.
+     */
+    private void automaticMerging(
+            AutomaticMerge merging,
+            Optional<WorkflowDefinition> workflow,
+            Set<String> repositories,
+            Map<String, Set<String>> approving,
+            List<ProjectProblem> problems,
+            List<ProjectProblem> warnings) {
+        if (merging == null) {
+            return;
+        }
+        if (approving.getOrDefault(REVIEWER, Set.of()).isEmpty()) {
+            problems.add(new ProjectProblem(
+                    PEOPLE,
+                    "Nobody approves as '%s', which reviews what merges without a person: name a member who has this role"
+                            .formatted(REVIEWER)));
+        }
+        workflow.ifPresent(definition -> AutomaticMergeFit.lacking(definition, merging.highestTier(), roles)
+                .forEach(lacking -> problems.add(new ProjectProblem(
+                        TEMPLATE, "Nothing of tier %d could merge without a person: %s"
+                                .formatted(merging.highestTier(), lacking)))));
+        for (var repository : new TreeSet<>(repositories)) {
+            var reason = !delivery.delivers(repository)
+                    ? "delivers no pull requests"
+                    : !delivery.namesChecks(repository) ? "names no checks that count" : null;
+            if (reason != null) {
+                warnings.add(new ProjectProblem(
+                        PEOPLE,
+                        "Nothing in the repository '%s' merges without a person: it %s".formatted(repository, reason)));
+            }
         }
     }
 

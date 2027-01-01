@@ -68,7 +68,7 @@ class CanaryComparisonTest {
 
         assertEquals(4, comparison.canary().workItems());
         assertEquals(
-                new CanaryComparison.Accepted(2, 1, 1, new BigDecimal("0.5000")), comparison.canary().accepted());
+                new CanaryComparison.Accepted(2, 1, 1, 0, new BigDecimal("0.5000")), comparison.canary().accepted());
         assertEquals(new BigDecimal("0.75"), comparison.canary().reworkRounds());
         assertEquals(new CanaryComparison.Cost(new BigDecimal("2.000000"), true), comparison.canary().cost());
         assertEquals(new CanaryComparison.RunTime(250L, 4, 0), comparison.canary().runTime());
@@ -78,6 +78,15 @@ class CanaryComparisonTest {
                 new CanaryComparison.Difference(
                         new BigDecimal("-0.5000"), new BigDecimal("0.25"), new BigDecimal("-2.000000"), 150L),
                 comparison.difference());
+    }
+
+    @Test
+    void whatTheFactoryMergedAndNobodyReviewedIsLeftOutOfTheShare() {
+        add(work, State.DONE, Acceptance.ACCEPTED, 0, "1", 60);
+        add(work, State.DONE, Acceptance.NOT_REVIEWED, 0, "1", 60);
+
+        assertEquals(
+                new CanaryComparison.Accepted(1, 1, 0, 1, new BigDecimal("1.0000")), compare().canary().accepted());
     }
 
     @Test

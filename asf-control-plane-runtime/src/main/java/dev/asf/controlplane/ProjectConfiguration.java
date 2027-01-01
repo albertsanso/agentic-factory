@@ -56,9 +56,10 @@ class ProjectConfiguration {
             SandboxApi sandboxes,
             @Lazy CoverageSupport coverage,
             @Lazy EndToEndSupport endToEnd,
-            @Lazy ChangeDeliveryApi delivery) {
+            @Lazy ChangeDeliveryApi delivery,
+            AgentRoles roles) {
         return new ProjectChecks(
-                projects, versions, definitions, people, policy, sandboxes, coverage, endToEnd, delivery);
+                projects, versions, definitions, people, policy, sandboxes, coverage, endToEnd, delivery, roles);
     }
 
     @Bean

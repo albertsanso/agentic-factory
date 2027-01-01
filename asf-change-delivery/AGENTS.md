@@ -1,6 +1,6 @@
 # asf-change-delivery
 
-Bounded context that takes an approved change out of the factory: it pushes it to a branch `asf/<work item id>` of the repository on GitHub and opens one pull request, then follows that pull request until people merge or close it, and returns failed checks, requested changes and conflicts to the agents. Nothing merges. It also reviews pull requests that people wrote. Runs inside the control plane; it is the only context that holds the credentials of the GitHub App.
+Bounded context that takes an approved change out of the factory: it pushes it to a branch `asf/<work item id>` of the repository on GitHub and opens one pull request, then follows that pull request until it is merged or closed, and returns failed checks, requested changes and conflicts to the agents. It merges only where a project allows it and everything in the way of it is gone (see below). It also reviews pull requests that people wrote. Runs inside the control plane; it is the only context that holds the credentials of the GitHub App.
 
 ## Submodules
 
@@ -28,6 +28,10 @@ After the pull request opens, a scheduler of the control plane pushes `CheckPull
 Each check, in every followed status, also stores the head that it saw on the branch (`Follow.seenHead`, columns `seen_head` and `delivered_head` of migration `V6`). `ChangeDeliveryApi.branchHead` gives it and says whether it is the commit that the factory made of the delivered change (not a merge of what people pushed); `ChangeDeliveryApi.branchChange` imports that head, without a conflict merge and storing nothing, for previews.
 
 The description of a pull request lists the open and accepted findings of the checks (`VerificationRecords` of quality).
+
+## Merging without a person
+
+Only `CheckPullRequestCommandHandler` calls `SourceHost.merge`. `MergeReadiness` judges what the platform says, `AutomaticMerges` of governance everything else, and the change set keeps the outlook, the grounds and whether the factory merged (`V15`). `config/repositories.yaml` can name `github.merge-method`, and a repository without named `checks` takes no part.
 
 ## Builds
 

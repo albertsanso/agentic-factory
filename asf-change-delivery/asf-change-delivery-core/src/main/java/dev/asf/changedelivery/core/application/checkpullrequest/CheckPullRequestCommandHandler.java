@@ -7,6 +7,12 @@ import dev.asf.changedelivery.core.BuildJudge;
 import dev.asf.changedelivery.core.ConflictResolution;
 import dev.asf.changedelivery.core.DeliveryTarget;
 import dev.asf.changedelivery.core.FeedbackText;
+import dev.asf.changedelivery.core.MergeReadiness;
+import dev.asf.changedelivery.core.PullRequestDescription;
+import dev.asf.changedelivery.core.domain.model.MergeHold;
+import dev.asf.changedelivery.core.domain.model.MergeState;
+import dev.asf.changedelivery.core.domain.port.SourceHost.MergeAnswer;
+import dev.asf.governance.api.AutomaticMerges;
 import dev.asf.changedelivery.core.domain.model.ChangeSet;
 import dev.asf.changedelivery.core.domain.model.ChangeSetStatus;
 import dev.asf.changedelivery.core.domain.model.FeedbackRecord;
@@ -19,7 +25,11 @@ import dev.asf.changedelivery.core.domain.port.SourceHost.PullRequestState;
 import dev.asf.changedelivery.core.domain.port.SourceHost.Review;
 import dev.asf.changedelivery.core.domain.port.Workspace;
 import dev.asf.platform.kernel.WorkItemId;
+import dev.asf.projectworkflow.api.ProjectView;
+import dev.asf.projectworkflow.api.Projects;
 import dev.asf.workmanagement.api.WorkItemApi;
+import dev.asf.workmanagement.api.WorkItemView;
+import java.time.Duration;
 import java.lang.System.Logger.Level;
 import java.time.Clock;
 import java.util.ArrayList;
@@ -35,7 +45,8 @@ import org.albertsanso.commons.command.DomainCommandResponse;
 /**
  * Looks at one pull request, under the lock of its work item, in this order: merged, closed, then, if the work
  * item waits in review, the feedback that was not returned yet. A merge and a closing are recorded in any status;
- * feedback only for a pull request that is {@code OPEN}. Nothing the platform does or fails to do changes a work
+ * feedback only for a pull request that is {@code OPEN}. Where there is none to return and the project allows it, the
+ * look ends with merging the pull request, or with what is against that. Nothing the platform does or fails to do changes a work
  * item: an unavailable platform skips the check. After a merge it also records whether people changed the branch.
  */
 public class CheckPullRequestCommandHandler extends DomainCommandHandler<CheckPullRequestCommand> {
@@ -51,6 +62,11 @@ public class CheckPullRequestCommandHandler extends DomainCommandHandler<CheckPu
     private final Clock clock;
     private final int maxChars;
     private final BuildJudge judge;
+    private final Projects projects;
+    private final AutomaticMerges merges;
+
+    /** A refusal of the platform is asked about again after this long, or once head or state changed. */
+    private static final Duration REFUSAL_LASTS = Duration.ofHours(1);
 
     public CheckPullRequestCommandHandler(
             ChangeSetRepository changeSets,
@@ -61,7 +77,9 @@ public class CheckPullRequestCommandHandler extends DomainCommandHandler<CheckPu
             Workspace workspace,
             Clock clock,
             int maxChars,
-            BuildJudge judge) {
+            BuildJudge judge,
+            Projects projects,
+            AutomaticMerges merges) {
         this.changeSets = changeSets;
         this.targets = targets;
         this.workItems = workItems;
@@ -71,6 +89,8 @@ public class CheckPullRequestCommandHandler extends DomainCommandHandler<CheckPu
         this.clock = clock;
         this.maxChars = maxChars;
         this.judge = judge;
+        this.projects = projects;
+        this.merges = merges;
     }
 
     @Override
@@ -108,7 +128,11 @@ public class CheckPullRequestCommandHandler extends DomainCommandHandler<CheckPu
         // In every followed status: a preview shows what the branch holds.
         changeSets.update(id, current -> current.saw(pullRequest.head()));
         if (pullRequest.merged()) {
-            changeSets.update(id, current -> current.merged(pullRequest.mergeCommit(), pullRequest.mergedBy(), now));
+            // Also if the answer to the request was lost: the platform says who merged.
+            var automatic = pullRequest.mergedBy() != null && pullRequest.mergedBy().equalsIgnoreCase(host.ownLogin());
+            changeSets.update(
+                    id,
+                    current -> current.merged(pullRequest.mergeCommit(), pullRequest.mergedBy(), automatic, now));
             // Only once the merge is recorded, as this may fail: then it stays unknown, and is not tried again.
             var commits = host.commits(credential, repository, changeSet.number());
             var committed = changedByPeople(credential, repository, commits, changeSet.follow().factoryCommits());
@@ -125,7 +149,96 @@ public class CheckPullRequestCommandHandler extends DomainCommandHandler<CheckPu
             changeSets.update(id, current -> current.checked(now));
             return;
         }
-        collect(id, changeSet, target, credential, pullRequest);
+        if (!collect(id, changeSet, target, credential, pullRequest)) {
+            merge(id, workItem, target, credential, pullRequest);
+        }
+    }
+
+    /**
+     * Merges the pull request if the platform's side and governance have nothing against it, and stores what is
+     * against it otherwise. Governance is asked last, right before the request. Nothing here blocks a work item.
+     */
+    private void merge(
+            WorkItemId id,
+            WorkItemView workItem,
+            DeliveryTarget target,
+            Credential credential,
+            PullRequestState pullRequest) {
+        var changeSet = changeSets.find(id).orElseThrow();
+        var allows = projects.find(workItem.project())
+                .map(ProjectView::automaticMerge)
+                .isPresent();
+        if (!allows) {
+            if (changeSet.merging().outlook() != null) {
+                changeSets.update(id, current -> current.outlook(null));
+            }
+            return;
+        }
+        var repository = target.github();
+        var number = changeSet.number();
+        var follow = changeSet.follow();
+        var build = judge.judge(credential, target, pullRequest.head(), SourceHost.LogSize.FEEDBACK, false);
+        var holds = new ArrayList<>(MergeReadiness.holds(
+                target.checks(),
+                pullRequest,
+                follow.deliveredHead(),
+                follow.authors(),
+                host.reviews(credential, repository, number),
+                build));
+        var now = clock.instant();
+        var previous = changeSet.merging().outlook();
+        var refused = previous == null ? null : previous.refusal();
+        if (refused != null
+                && refused.head().equals(pullRequest.head())
+                && refused.state().equals(pullRequest.mergeableState())
+                && now.isBefore(refused.at().plus(REFUSAL_LASTS))) {
+            holds.add(new MergeHold("REFUSED", refused.reason()));
+        } else {
+            refused = null;
+        }
+        var decision = merges.decide(id, changeSet.runId(), changeSet.digest());
+        decision.reasons().forEach(reason -> holds.add(new MergeHold(reason.code(), reason.detail())));
+        if (!holds.isEmpty()) {
+            store(id, holds, refused);
+            return;
+        }
+        var grounds = new MergeState.Grounds(
+                pullRequest.head(), decision.tier(), decision.policyVersion(), target.checks(), now);
+        // Stored before the request, so that a merge whose answer is lost is recorded with what it rested on.
+        if (!changeSets.update(id, current -> current.asking(grounds), () -> {})) {
+            return;
+        }
+        var titled = PullRequestDescription.titled(workItem.description(), workItem.issue());
+        var answer = host.merge(
+                credential,
+                repository,
+                number,
+                pullRequest.head(),
+                target.mergeMethod(),
+                PullRequestDescription.title(titled, id) + " (#" + number + ")",
+                "ASF-Work-Item: " + id);
+        switch (answer) {
+            case MergeAnswer.Merged merged -> {
+                changeSets.update(id, current -> current.merged(merged.commit(), host.ownLogin(), true, now));
+                // The head was the delivered change, so nobody else is in it.
+                changeSets.update(id, current -> current.mergedWith(false));
+            }
+            case MergeAnswer.HeadMoved _ ->
+                store(id, List.of(new MergeHold(
+                        "HEAD_MOVED", "The branch is not at the commit that the factory verified", true)), null);
+            case MergeAnswer.Refused(var reason) ->
+                store(
+                        id,
+                        List.of(new MergeHold("REFUSED", reason)),
+                        new MergeState.Refusal(pullRequest.head(), pullRequest.mergeableState(), now, reason));
+        }
+    }
+
+    private void store(WorkItemId id, List<MergeHold> holds, MergeState.Refusal refusal) {
+        var standing = holds.stream().allMatch(MergeHold::waiting)
+                ? MergeState.Standing.WAITING
+                : MergeState.Standing.HELD;
+        changeSets.update(id, current -> current.outlook(new MergeState.Outlook(standing, holds, refusal)));
     }
 
     /** Whether people committed, or altered the change in a merge commit. Throws if a merge cannot be compared. */
@@ -156,7 +269,8 @@ public class CheckPullRequestCommandHandler extends DomainCommandHandler<CheckPu
                 workspace.redoMerge(credential, repository, ours, theirs, mergeBase, merge.sha()));
     }
 
-    private void collect(
+    /** Returns whether anything was found to return to the agents. */
+    private boolean collect(
             WorkItemId id,
             ChangeSet changeSet,
             DeliveryTarget target,
@@ -175,7 +289,7 @@ public class CheckPullRequestCommandHandler extends DomainCommandHandler<CheckPu
         final boolean newConflict = conflict && !baseHead.equals(follow.lastConflictBase());
         if (reviews.isEmpty() && failed.isEmpty() && !newConflict) {
             changeSets.update(id, current -> current.checked(now));
-            return;
+            return false;
         }
 
         var head = pullRequest.head();
@@ -217,6 +331,7 @@ public class CheckPullRequestCommandHandler extends DomainCommandHandler<CheckPu
                 },
                 // One transaction: the starting point of the round and the event that starts it come together.
                 () -> runs.importChange(id, returned.id(), change));
+        return true;
     }
 
     /** Requests for changes that were not returned yet, by someone who may write, and not withdrawn since. */

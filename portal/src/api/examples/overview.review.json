@@ -1,0 +1,105 @@
+{
+  "open": 9,
+  "awaitingDecision": 2,
+  "stages": [
+    {
+      "place": "NOT_STARTED",
+      "stage": null,
+      "working": 1,
+      "waiting": 0,
+      "blocked": 0,
+      "paused": 0
+    },
+    {
+      "place": "STAGE",
+      "stage": "implement",
+      "working": 3,
+      "waiting": 0,
+      "blocked": 1,
+      "paused": 1
+    },
+    {
+      "place": "STAGE",
+      "stage": "security",
+      "working": 0,
+      "waiting": 2,
+      "blocked": 0,
+      "paused": 0
+    },
+    {
+      "place": "REVIEW",
+      "stage": null,
+      "working": 0,
+      "waiting": 1,
+      "blocked": 0,
+      "paused": 0
+    }
+  ],
+  "blocked": {
+    "count": 1,
+    "items": [
+      {
+        "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+        "title": "Validate the IBAN checksum in the payment form",
+        "project": "payments",
+        "repository": "my-service",
+        "stage": "implement",
+        "reason": "Stage 'implement' failed: Which country codes are allowed?",
+        "actions": [
+          "ANSWER",
+          "CANCEL",
+          "RETRY"
+        ],
+        "since": "2026-12-15T10:30:00Z",
+        "exact": true
+      }
+    ]
+  },
+  "iterations": [
+    {
+      "project": "payments",
+      "number": 3,
+      "goal": "Customers can pay by bank transfer",
+      "endsAt": "2026-12-24T09:00:00Z",
+      "committed": 5,
+      "finished": 2
+    }
+  ],
+  "campaigns": [
+    {
+      "id": "5a2d3b8f-0c4e-4d6f-9021-3b7c8d9e0f12",
+      "title": "Replace the old TLS setting",
+      "status": "STOPPED",
+      "stopCause": "FAILURES",
+      "createdAt": "2026-12-18T08:00:00Z",
+      "done": 0,
+      "open": 0,
+      "failed": 2,
+      "waiting": 3
+    },
+    {
+      "id": "4f1c2a7e-9b3d-4c5e-8f10-2a6b7c8d9e01",
+      "title": "Move to log4j 2.25",
+      "status": "RUNNING",
+      "stopCause": null,
+      "createdAt": "2026-12-18T08:00:00Z",
+      "done": 1,
+      "open": 1,
+      "failed": 0,
+      "waiting": 1
+    }
+  ],
+  "reviews": [
+    {
+      "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+      "title": "Fix a typo in the guide",
+      "project": "payments",
+      "repository": "billing",
+      "since": "2026-12-22T09:00:00Z"
+    }
+  ],
+  "automaticMergingStopped": {
+    "actor": "guard",
+    "since": "2026-12-23T08:00:00Z"
+  }
+}

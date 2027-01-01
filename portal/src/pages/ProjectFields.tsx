@@ -406,6 +406,67 @@ export function People({ entries, change, own = [] }: { entries: Entries; change
   );
 }
 
+/** Whether the factory merges low-risk changes by itself, and what that means, said before it is saved. */
+export function Merging({ entries, change }: { entries: Entries; change: Change }) {
+  const id = useId();
+  return (
+    <fieldset className={styles.group}>
+      <legend>Merging without a person</legend>
+      <label className={styles.choice}>
+        <input
+          type="checkbox"
+          checked={entries.merges}
+          aria-describedby={`${id}-means`}
+          onChange={(event) => {
+            change({ merges: event.target.checked });
+          }}
+        />
+        Let the factory merge low-risk changes by itself
+      </label>
+      <p id={`${id}-means`} className={ui.muted}>
+        Only a change that every check passed, that has no open finding of medium severity or higher and that no person
+        touched merges, and only in a repository whose settings name its checks. Allowing it, raising the tier and
+        lowering the share need an operator who is also a security approver.
+      </p>
+      {entries.merges && (
+        <>
+          <div className={ui.field}>
+            <label htmlFor={`${id}-tier`}>Highest tier that merges</label>
+            <select
+              id={`${id}-tier`}
+              value={entries.mergeTier}
+              aria-describedby={`${id}-tiers`}
+              onChange={(event) => {
+                change({ mergeTier: Number(event.target.value) });
+              }}
+            >
+              <option value={0}>Tier 0</option>
+              <option value={1}>Tier 1</option>
+            </select>
+            <span id={`${id}-tiers`} className={ui.hint}>
+              {entries.mergeTier === 0
+                ? 'Changes that the active policy rates tier 0 merge: under the policy that ships, documentation and tests.'
+                : 'Changes that the active policy rates tier 0 or 1 merge. The policy that ships rates nothing tier 1, and a stage that only judges the change is needed.'}
+            </span>
+          </div>
+          <div className={ui.field}>
+            <label htmlFor={`${id}-share`}>Share of merges that a code owner reviews afterwards, in per cent</label>
+            <input
+              id={`${id}-share`}
+              inputMode="numeric"
+              autoComplete="off"
+              value={entries.reviewShare}
+              onChange={(event) => {
+                change({ reviewShare: event.target.value });
+              }}
+            />
+          </div>
+        </>
+      )}
+    </fieldset>
+  );
+}
+
 /** Whether the project works in iterations, and what each may take. Only what the template allows can be chosen. */
 export function Iterations({
   entries,

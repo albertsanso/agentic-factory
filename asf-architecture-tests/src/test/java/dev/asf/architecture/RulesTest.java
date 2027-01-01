@@ -42,6 +42,7 @@ class RulesTest {
                 violation(
                         ArchitectureRules.theSignInOfThePortalUsesOnlyThePlatform(), "PortalUsesAContext"),
                 violation(ArchitectureRules.clientsUseNoCore(), "UsesCore", CLIENT_SAMPLES),
+                violation(ArchitectureRules.onlyTheLookAtAPullRequestMerges(), "MergesByItself"),
                 violation(ArchitectureRules.jpaEntitiesAreNamedJpa(), "MisnamedRow"),
                 violation(ArchitectureRules.persistenceClassesAreGroupedByEntity(), "UngroupedJPA"),
                 violation(ArchitectureRules.onlyPersistenceHasJpaEntities(), "StrayJPA"));

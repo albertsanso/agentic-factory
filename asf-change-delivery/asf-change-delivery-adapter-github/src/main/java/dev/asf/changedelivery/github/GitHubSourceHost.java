@@ -7,6 +7,7 @@ import dev.asf.changedelivery.core.domain.port.Credential;
 import dev.asf.changedelivery.core.domain.port.SourceHost;
 import dev.asf.platform.github.GitHubApp;
 import dev.asf.platform.github.GitHubHttp;
+import dev.asf.platform.github.Redaction;
 import dev.asf.platform.github.PemKeys;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
@@ -145,7 +146,41 @@ public class GitHubSourceHost implements SourceHost {
                 login(node.path("user")),
                 node.path("title").asString(null),
                 node.path("body").asString(null),
-                node.path("html_url").asString(null));
+                node.path("html_url").asString(null),
+                node.path("draft").asBoolean(false));
+    }
+
+    @Override
+    public MergeAnswer merge(
+            Credential credential,
+            String repository,
+            int number,
+            String head,
+            String method,
+            String title,
+            String message) {
+        var token = token(credential);
+        var request = new LinkedHashMap<String, Object>();
+        request.put("sha", head);
+        request.put("merge_method", method);
+        request.put("commit_title", title);
+        request.put("commit_message", message);
+        var response = http.send("PUT", "/repos/" + repository + "/pulls/" + number + "/merge", token, request);
+        if (response.ok() && response.body() != null && response.body().path("merged").asBoolean(false)) {
+            return new MergeAnswer.Merged(response.body().path("sha").asString(null));
+        }
+        if (response.status() == 409) {
+            return new MergeAnswer.HeadMoved();
+        }
+        var failure = http.failure(response, "merge pull request " + number + " of " + repository, token);
+        var status = response.status();
+        if ((status == 405 || status == 403 || status == 422) && !GitHubHttp.rateLimited(response)) {
+            // GitHub names the rule that refused on the lines after the first, which alone tells people nothing.
+            var said = response.body() == null ? "" : response.body().path("message").asString("");
+            return new MergeAnswer.Refused("GitHub refused to merge pull request %d of %s (HTTP %d): %s"
+                    .formatted(number, repository, status, Redaction.summary(said, token, 5)));
+        }
+        throw failure;
     }
 
     @Override

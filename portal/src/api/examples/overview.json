@@ -88,5 +88,7 @@
       "failed": 0,
       "waiting": 1
     }
-  ]
+  ],
+  "reviews": [],
+  "automaticMergingStopped": null
 }

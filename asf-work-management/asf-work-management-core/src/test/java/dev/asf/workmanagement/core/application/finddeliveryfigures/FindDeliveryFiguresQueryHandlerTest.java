@@ -1,5 +1,7 @@
 package dev.asf.workmanagement.core.application.finddeliveryfigures;
 
+import dev.asf.governance.api.MergeReview;
+import dev.asf.governance.api.MergeSamples;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -65,6 +67,8 @@ class FindDeliveryFiguresQueryHandlerTest {
     /** How a pull request ended, if not merged without anything. */
     private final Map<WorkItemId, PullRequestOutcome> outcomes = new HashMap<>();
 
+    private final Map<WorkItemId, MergeReview> reviews = new HashMap<>();
+
     private final WorkHistory history = new History();
 
     /** When each work item first reached production. */
@@ -108,7 +112,18 @@ class FindDeliveryFiguresQueryHandlerTest {
                             Function.identity(),
                             id -> outcomes.getOrDefault(id, merged(false, false))))),
             answering(RunCosts.class, "ofWorkItems", arguments -> ((Collection<?>) arguments[0]).stream()
-                    .collect(Collectors.toMap(Function.identity(), _ -> new RunCosts.Cost(BigDecimal.TWO, true)))));
+                    .collect(Collectors.toMap(Function.identity(), _ -> new RunCosts.Cost(BigDecimal.TWO, true)))),
+            new MergeSamples() {
+                @Override
+                public Map<WorkItemId, MergeReview> of(Collection<WorkItemId> workItemIds) {
+                    return reviews;
+                }
+
+                @Override
+                public List<Pending> waitingFor(String user) {
+                    throw new UnsupportedOperationException();
+                }
+            });
 
     @Test
     void aMemberSeesTheirProjectAndTheDefaultOne() {
@@ -221,13 +236,48 @@ class FindDeliveryFiguresQueryHandlerTest {
                 switch (result.judgement()) {
                     case ACCEPTED -> true;
                     case CHANGED -> false;
-                    case UNKNOWN, NOT_DECIDED -> null;
+                    case UNKNOWN, NOT_REVIEWED, NOT_DECIDED -> null;
                 },
                 listed.get(id)));
         assertEquals(1, figures("ops").acceptance().unknown());
         assertEquals(State.CLOSED, results.get(closed).state());
         assertEquals(State.CANCELLED, results.get(withdrawn).state());
         assertEquals(State.DONE, results.get(ids.getFirst()).state());
+    }
+
+    @Test
+    void whatTheFactoryMergedIsAcceptedByItsReviewAloneAndTheListHasTheSameWork() {
+        var byTheFactory = new PullRequestOutcome(PullRequestOutcome.Ending.MERGED, false, false, "url", true);
+        var waiting = work("shop", 1);
+        var notDrawn = work("shop", 1);
+        var unrecorded = work("shop", 1);
+        var passed = work("shop", 1);
+        var defect = work("shop", 1);
+        var returnedBefore = work("shop", 1);
+        for (var id : List.of(waiting, notDrawn, unrecorded, passed, defect, returnedBefore)) {
+            outcomes.put(id, byTheFactory);
+        }
+        reviews.put(waiting, MergeReview.WAITING);
+        reviews.put(notDrawn, MergeReview.NOT_DRAWN);
+        reviews.put(passed, MergeReview.PASSED);
+        reviews.put(defect, MergeReview.DEFECT);
+        reviews.put(returnedBefore, MergeReview.PASSED);
+        returned.add(returnedBefore);
+
+        var acceptance = figures("ops").acceptance();
+        var listed = listed("ops", DeliveryFigure.ACCEPTANCE).stream()
+                .collect(Collectors.toMap(one -> one.change().work().id(), Function.identity()));
+
+        assertEquals(3, acceptance.count());
+        assertEquals(1, acceptance.accepted());
+        assertEquals(3, acceptance.notReviewed());
+        assertEquals(0, acceptance.unknown());
+        assertEquals(Set.of(passed, defect, returnedBefore), listed.keySet());
+        assertEquals(List.of(DeliveryFigures.Reason.SAMPLE_DEFECT), listed.get(defect).reasons());
+        assertEquals(List.of(DeliveryFigures.Reason.GATE), listed.get(returnedBefore).reasons());
+        assertEquals(6, figures("ops").leadTime().count());
+        assertEquals(6, figures("ops").cost().count());
+        assertEquals(Judgement.NOT_REVIEWED, results(List.of(unrecorded)).get(unrecorded).judgement());
     }
 
     @Test

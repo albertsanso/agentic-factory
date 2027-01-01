@@ -132,6 +132,14 @@ final class FakeGitHub implements AutoCloseable {
     static final String MERGER = "merger-gh";
 
     private final Map<String, String> merges = new ConcurrentHashMap<>();
+    /** Who merged each, where that was not {@link #MERGER}: the factory's App. */
+    private final Map<String, String> mergers = new ConcurrentHashMap<>();
+    /** While set, no merge is done for an App, with this message, as a protected branch refuses it. */
+    volatile String refuseMerges;
+    /** While set, a merge is done and its answer is then held back and dropped: the caller does not know. */
+    volatile java.util.concurrent.CountDownLatch holdMergeRelease;
+    /** Counted down when the answer of a merge is held. */
+    volatile java.util.concurrent.CountDownLatch holdMergeReached;
     private final Map<Long, String> logs = new ConcurrentHashMap<>();
     private final AtomicInteger ids = new AtomicInteger(1000);
 
@@ -610,6 +618,8 @@ final class FakeGitHub implements AutoCloseable {
                 exchange.getResponseHeaders().set("Location", url() + "/blob/" + job);
                 exchange.sendResponseHeaders(302, -1);
             }
+        } else if (rest.matches("/pulls/\\d+/merge") && method.equals("PUT")) {
+            mergeForTheApp(exchange, repository, Integer.parseInt(rest.split("/")[2]), json.readTree(body));
         } else if (rest.matches("/pulls/\\d+") && method.equals("PATCH")) {
             var number = Integer.parseInt(rest.substring("/pulls/".length()));
             close(exchange, repository, number, json.readTree(body));
@@ -719,7 +729,9 @@ final class FakeGitHub implements AutoCloseable {
         view.put("merged", merged != null);
         view.put("merge_commit_sha", merged);
         // The account that merged, as the platform names it.
-        view.put("merged_by", merged == null ? null : Map.of("login", MERGER));
+        view.put("merged_by", merged == null
+                ? null
+                : Map.of("login", mergers.getOrDefault(repository + "#" + number, MERGER)));
         view.put("head", Map.of(
                 "sha", String.valueOf(head), "ref", pr.head(),
                 "repo", Map.of("full_name", written.headRepository())));
@@ -1118,6 +1130,47 @@ final class FakeGitHub implements AutoCloseable {
     void runningCheck(String repository, String commit, String name) {
         checks.computeIfAbsent(repository + "@" + commit, _ -> new CopyOnWriteArrayList<>())
                 .add(new Check(ids.incrementAndGet(), name, "in_progress", null, null, null));
+    }
+
+    /** The App merges at the head that it names, and only there. */
+    private void mergeForTheApp(HttpExchange exchange, String repository, int number, JsonNode request)
+            throws IOException {
+        var refusal = refuseMerges;
+        var pr = pullRequest(repository, number);
+        if (pr == null || !pr.state().equals("open")) {
+            message(exchange, 405, "Pull Request is not mergeable");
+            return;
+        }
+        if (refusal != null) {
+            message(exchange, 405, refusal);
+            return;
+        }
+        if (!request.path("sha").asString("").equals(branchQuietly(repository, pr.head()))) {
+            message(exchange, 409, "Head branch was modified. Review and try the merge again.");
+            return;
+        }
+        String commit;
+        try {
+            synchronized (this) {
+                mergers.put(repository + "#" + number, "asf[bot]");
+                merge(repository, number);
+                commit = merges.get(repository + "#" + number);
+            }
+        } catch (Exception e) {
+            message(exchange, 405, "Pull Request is not mergeable");
+            return;
+        }
+        var release = holdMergeRelease;
+        if (release != null) {
+            holdMergeReached.countDown();
+            try {
+                release.await(120, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            throw new IOException("Dropped on purpose");
+        }
+        send(exchange, 200, Map.of("sha", commit, "merged", true, "message", "Pull Request successfully merged"));
     }
 
     /** Merges the pull request into its base branch, as a person does it on the platform. */

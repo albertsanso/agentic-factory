@@ -8,5 +8,10 @@
   "mergeCommit": null,
   "checkedAt": null,
   "feedback": [],
-  "builds": []
+  "builds": [],
+  "automaticMerge": {
+    "state": "OFF",
+    "reasons": [],
+    "grounds": null
+  }
 }

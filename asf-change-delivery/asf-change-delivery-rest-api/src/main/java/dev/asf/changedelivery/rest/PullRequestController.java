@@ -1,5 +1,6 @@
 package dev.asf.changedelivery.rest;
 
+import dev.asf.changedelivery.core.domain.model.MergeState;
 import dev.asf.changedelivery.core.BuildDetails;
 import dev.asf.changedelivery.core.PullRequestDetails;
 import dev.asf.changedelivery.core.application.findpullrequest.FindPullRequestQuery;
@@ -48,7 +49,8 @@ public class PullRequestController {
                                 feedback.summary(),
                                 feedback.countsAsRound()))
                         .toList(),
-                details.builds());
+                details.builds(),
+                AutomaticMergeResponse.of(details.merging()));
     }
 
     /**
@@ -67,7 +69,36 @@ public class PullRequestController {
             String mergeCommit,
             Instant checkedAt,
             List<FeedbackResponse> feedback,
-            List<BuildDetails> builds) {}
+            List<BuildDetails> builds,
+            AutomaticMergeResponse automaticMerge) {}
+
+    /**
+     * Whether the factory merges the pull request. {@code state} is OFF where people merge, as also after a merge by a
+     * person; WAITING for something that may pass by itself, HELD for a person, MERGED by the factory.
+     * {@code reasons} are all that the last look found, and {@code grounds} what the factory's request rested on.
+     */
+    public record AutomaticMergeResponse(String state, List<ReasonResponse> reasons, GroundsResponse grounds) {
+
+        static AutomaticMergeResponse of(MergeState merging) {
+            var outlook = merging.outlook();
+            var grounds = Boolean.TRUE.equals(merging.automatic()) ? merging.grounds() : null;
+            return new AutomaticMergeResponse(
+                    outlook == null ? "OFF" : outlook.standing().name(),
+                    outlook == null
+                            ? List.of()
+                            : outlook.holds().stream()
+                                    .map(hold -> new ReasonResponse(hold.code(), hold.detail()))
+                                    .toList(),
+                    grounds == null
+                            ? null
+                            : new GroundsResponse(
+                                    grounds.head(), grounds.tier(), grounds.policyVersion(), grounds.checks()));
+        }
+    }
+
+    public record ReasonResponse(String code, String detail) {}
+
+    public record GroundsResponse(String head, int tier, String policyVersion, List<String> checks) {}
 
     /** {@code summary} is the first 500 characters of what the agents were given. */
     public record FeedbackResponse(List<String> kinds, Instant at, String summary, boolean countsAsRound) {}

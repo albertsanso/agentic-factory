@@ -221,4 +221,16 @@ class BuildJudgeTest {
 
         assertEquals(Outcome.PASSED, judge(new DeliveryTarget(GITHUB, "main", List.of("test"))).outcome());
     }
+
+    @Test
+    void carriesTheNamedChecksThatItSawSoThatAMissingSkippedOrCancelledOneCanBeTold() {
+        var named = new DeliveryTarget(GITHUB, "main", List.of("test", "lint", "deploy"), false, false);
+        build(1, check("test", "skipped", 7), check("lint", "cancelled", 8), check("other", "success", 9));
+
+        var judged = judge(named);
+
+        assertEquals(List.of("test", "lint"), judged.checks().stream().map(Check::name).toList());
+        assertEquals(List.of("skipped", "cancelled"), judged.checks().stream().map(Check::conclusion).toList());
+        assertEquals(Outcome.UNDECIDED, judged.outcome());
+    }
 }

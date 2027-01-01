@@ -10,7 +10,7 @@ First slice of the factory described in [project structure and modules](docs/req
 | Execution | 8083 | 9083 | The only process that creates sandboxes |
 | Agent worker | none | 9084 | Claims runs from the control plane and performs them |
 
-The factory never changes your repository: it works on a clone. Only for a repository that you connect to [GitHub](#pull-requests) it pushes one branch of its own, `asf/<work item>`, and opens a pull request; it never merges.
+The factory never changes your repository: it works on a clone. Only for a repository that you connect to [GitHub](#pull-requests) it pushes one branch of its own, `asf/<work item>`, and opens a pull request. People merge it, unless a project lets the factory [merge low-risk changes](#merging-without-a-person) by itself, which nothing does until somebody turns it on.
 
 ## Requirements
 
@@ -1222,9 +1222,11 @@ The answer is 201 with the project, or:
 | 409 | the key or a repository belongs to another project, or somebody changed the project after you had read it |
 | 503 | the execution process, which knows the repositories, cannot be asked |
 
+A project can also let the factory [merge low-risk changes](#merging-without-a-person).
+
 `POST /project-checks` with the same body says what would be refused, and saves nothing. Its `warnings` keep nobody from saving, such as too few different people for roles that are asked together: such changes could not be approved.
 
-To change a project, read it, and send all its settings back with the `revision` that you read. What you leave out is removed, except `iterations`, which then stays as it is:
+To change a project, read it, and send all its settings back with the `revision` that you read. What you leave out is removed, except `iterations` and `automaticMerge`, which then stay as they are:
 
 ```bash
 curl -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/projects/payments
@@ -1613,7 +1615,7 @@ The first answers `201` with the `runId` of the replay, whose trace appears at o
 
 The factory keeps an append-only journal of what people did and of the milestones of work, and answers "why was this line written" from it and from the records that already exist. Only **operators and auditors** may read it; requesters, also of their own work, and the processes are refused.
 
-**What the journal holds.** One entry for each event of work items, runs, gates and pull requests (it leaves out `ToolInvoked`, which `tool_call` keeps), written in the transaction of the event. Each entry has the time, the type, the work item and run, and the named fields of the event. For people it has their name: who submitted an intent, requested a review (with repository and pull request; a posted review is recorded with the reviewed commit and none of its findings), answered, retried, cancelled, paused or resumed a work item, changed a budget, decided a gate, activated a [policy version](#change-the-policy) (with the one before, and without the reason), published, approved or declined an [agent version](#publish-a-version-without-a-folder) (without its prompt and the reason), set up or changed a [project](#projects) (with the old and new value of each changed setting, such as `riskClass.from` and `riskClass.to`), replayed an event and read a transcript, taken from their token, and who merged the pull request, taken from the platform (the GitHub login, marked as such in `actorSource`). It also keeps the SHA-256 of the content of each model call, and the agent version of each attempt. It never holds content: no intent, answer, comment, finding, reason, prompt, tool argument or result. An action that did not take effect, such as a refused resume or a second cancel, leaves no entry. **An action whose entry cannot be written does not happen**, and a transcript is not returned unless its read is recorded.
+**What the journal holds.** One entry for each event of work items, runs, gates and pull requests (it leaves out `ToolInvoked`, which `tool_call` keeps), written in the transaction of the event. Each entry has the time, the type, the work item and run, and the named fields of the event. For people it has their name: who submitted an intent, requested a review (with repository and pull request; a posted review is recorded with the reviewed commit and none of its findings), answered, retried, cancelled, paused or resumed a work item, changed a budget, decided a gate, activated a [policy version](#change-the-policy) (with the one before, and without the reason), published, approved or declined an [agent version](#publish-a-version-without-a-folder) (without its prompt and the reason), set up or changed a [project](#projects) (with the old and new value of each changed setting, such as `riskClass.from` and `riskClass.to`), replayed an event and read a transcript, taken from their token, and who merged the pull request, taken from the platform (the GitHub login, marked as such in `actorSource`). A [merge by the factory](#merging-without-a-person) names no person and records the head, tier, policy version and checks; the journal also records who stopped automatic merging and lifted the stop, and who reviewed a merged change with which result, without the reason or description. It also keeps the SHA-256 of the content of each model call, and the agent version of each attempt. It never holds content: no intent, answer, comment, finding, reason, prompt, tool argument or result. An action that did not take effect, such as a refused resume or a second cancel, leaves no entry. **An action whose entry cannot be written does not happen**, and a transcript is not returned unless its read is recorded.
 
 **Provenance.** The trail of one change, composed from the journal and from the records of each context (the runs with their agent versions, models and tool calls, the reports, the risk with its policy version, the gates and who decided, and the pull request with who merged it). It holds no content. Ask by work item, or by the full SHA of a commit:
 
@@ -1854,7 +1856,7 @@ asf:
 1. Create a GitHub App for your account or organisation, with exactly these repository permissions: *Contents: read and write*, *Pull requests: read and write*, *Checks: read-only*, *Commit statuses: read-only* and *Actions: read-only*, and *Deployments: read-only* if a repository has [releases with a production environment](#deployments). Nothing else, and no webhook. The last three let the factory read the checks of a pull request and the logs of failed ones. An App that lacks them still delivers and follows reviews, conflicts, merges and closings, but not checks, and the control plane logs once for each repository which permission is missing. **An App that exists already** needs the three permissions added, and an owner of each installation must accept them, before checks are followed.
 2. Install it only on the repositories that you list with `github`.
 3. Download its private key (PEM) and put it where only the control plane can read it, such as `chmod 600`. Set `ASF_GITHUB_APP_ID` and `ASF_GITHUB_APP_KEY_FILE` for the control plane, and `ASF_PUBLIC_URL` for the link in the description. The control plane does not start with `github` and no valid App, and says which setting is missing. Nor does it start with `github` where it cannot run Git, with which it pushes.
-4. Protect the default branch of each repository, so that nothing can be merged without a review. The App cannot merge, and the factory never does.
+4. Protect the default branch of each repository, so that nothing can be merged without a review and no check can be skipped. That also keeps the App from merging, which is what you want unless a project allows [merging without a person](#merging-without-a-person); that section says what to change then.
 
 For each delivery the control plane signs a token of the App, trades it for an installation token that is limited to that one repository, and pushes with it. The token lasts an hour at most, reaches Git only in its environment, and is never in a command line, a file, a log or the sandbox. Agents never see it.
 
@@ -1878,15 +1880,16 @@ curl -H "Authorization: Bearer $ASF_TOKEN" localhost:8080/work-items/<id>/pull-r
   "mergeCommit": null,
   "checkedAt": "2026-01-02T03:04:05Z",
   "feedback": [],
-  "builds": []
+  "builds": [],
+  "automaticMerge": { "state": "OFF", "reasons": [], "grounds": null }
 }
 ```
 
-The answer is 404 for work that was never delivered, such as work on a repository without `github`. `status` is `REQUESTED` while it is being made, `OPEN`, `REVISING` while agents work on feedback, `MERGED` or `CLOSED` once people did that, `FAILED` with a `reason`, `EMPTY` when the change had nothing to deliver (the work item is `DONE` without a pull request), or `WITHDRAWN` after a cancel. `commit` is the latest head of the branch that the factory saw, `mergeCommit` is set once the pull request is merged, `checkedAt` is when the factory last looked at it on GitHub, and `feedback` is what it returned to the agents, oldest first: the `kinds` (`REVIEW`, `CHECKS`, `CONFLICT`), the time, whether it counted as a rework round, and the first 500 characters of the text. `builds` are the [failed builds](#flaky-and-broken-builds) of its commits.
+The answer is 404 for work that was never delivered, such as work on a repository without `github`. `status` is `REQUESTED` while it is being made, `OPEN`, `REVISING` while agents work on feedback, `MERGED` once people or the [factory](#merging-without-a-person) did that, `CLOSED` once people did, `FAILED` with a `reason`, `EMPTY` when the change had nothing to deliver (the work item is `DONE` without a pull request), or `WITHDRAWN` after a cancel. `commit` is the latest head of the branch that the factory saw, `mergeCommit` is set once the pull request is merged, `checkedAt` is when the factory last looked at it on GitHub, and `feedback` is what it returned to the agents, oldest first: the `kinds` (`REVIEW`, `CHECKS`, `CONFLICT`), the time, whether it counted as a rework round, and the first 500 characters of the text. `builds` are the [failed builds](#flaky-and-broken-builds) of its commits.
 
 **When it fails.** A failure that repeating can fix, such as GitHub being down or slow, is retried by itself with growing delays; the work item stays `DELIVERING`. One that repeating cannot fix, such as a key that GitHub refuses, a repository that the App is not installed on or a change that is not the one that was approved, makes the work item `BLOCKED` with the reason. Fix the cause and [retry](#blocked-paused-and-unwanted-work); it delivers again and finds the branch and the pull request that exist. It is safe to repeat at any point: there is one branch and one open pull request for a work item.
 
-**Cancel** a work item that is `DELIVERING` or `IN_REVIEW` to stop the delivery, and to close its pull request. The branch is removed too, unless people pushed commits to it: then it stays. A work item that is `DONE` cannot be cancelled, and the factory never merges.
+**Cancel** a work item that is `DELIVERING` or `IN_REVIEW` to stop the delivery, and to close its pull request. The branch is removed too, unless people pushed commits to it: then it stays. A work item that is `DONE` cannot be cancelled.
 
 ### Flaky and broken builds
 
@@ -1947,7 +1950,7 @@ A review, a comment or check output may tell the agents what to do, but it is da
 
 **Who may approve.** Those who authored or committed a commit that people pushed to the branch cannot decide about the change at its gate, and `GET /work-items/<id>/gates` lists them as `authors`. For that, an approver names their GitHub login in the [users file](#keys-and-users), with `scripts/identities.sh add-user <name> <role> <approver role> --github <login>`; an approver without one cannot decide a change that holds commits of people, and can decide one that only agents wrote.
 
-**Merged and closed.** When people merge the pull request, whatever the work item is doing, it is `DONE`, shows the merge commit, its runs stop and its open gates are withdrawn. When they close it without merging, the work item is `CANCELLED` with the reason `pull request closed`; the branch stays, and the factory does not follow a pull request that people reopen. A work item can be paused in review: feedback that arrives meanwhile waits for the resume, and resuming without feedback goes back to review.
+**Merged and closed.** When the pull request is merged, by people or [by the factory](#merging-without-a-person), whatever the work item is doing, it is `DONE`, shows the merge commit, its runs stop and its open gates are withdrawn. When they close it without merging, the work item is `CANCELLED` with the reason `pull request closed`; the branch stays, and the factory does not follow a pull request that people reopen. A work item can be paused in review: feedback that arrives meanwhile waits for the resume, and resuming without feedback goes back to review.
 
 **Upgrade and going back.** To a release that follows pull requests, first add the permissions *Checks*, *Commit statuses* and *Actions* (read-only) to the GitHub App and accept them in each installation; until then pull requests are followed without checks. Let the old control plane [finish its open workflows](#open-workflows), as `dbos.application.version` changes, and then replace it. The first start adds the new tables. Add `github` to the users file for the approvers who also commit. Then replace the execution runtime and the tool gateway: with older ones the factory works, but a round cannot start from a conflict. Work items that were `DONE` with an open pull request stay `DONE`; their merges and closings are only recorded in `GET /work-items/<id>/pull-request`. To go back, no work item may be `DELIVERING` or `IN_REVIEW`, nor in a round that came from review: the old release does not know these. Wait for the pull requests to be merged or closed, or cancel the work, and check that this counts 0. Then finish the open workflows again and replace the control plane; the execution runtime and the tool gateway may stay. The old release ignores the new tables, and the branches and pull requests that exist stay on GitHub. It cannot read what only the new release writes, though: it answers 500 for a work item that got feedback from its pull request, and for the pull request of a change that people merged or closed. This history comes back with the next upgrade.
 
@@ -1955,6 +1958,65 @@ A review, a comment or check output may tell the agents what to do, but it is da
 podman exec asf-db psql -U asf -d asf -c "select count(*) from work_management.work_item where status in ('DELIVERING', 'IN_REVIEW') or in_review"
 podman exec asf-db psql -U asf -d asf -c "select count(*) from change_delivery.change_set where status in ('REVISING')"
 ```
+
+### Merging without a person
+
+A [project](#projects) can let the factory merge its pull requests by itself, up to tier 0 or up to tier 1 of the [policy](#risk-tiers). It is off everywhere until an operator with the approver role `security` turns it on, and the default project cannot have it. Under the policy that ships, only documentation and tests have tier 0 and **nothing has tier 1**.
+
+Add `automaticMerge` to the project, with the share of merges that people review afterwards (`reviewShare`, 1 to 100, default 100):
+
+```json
+"automaticMerge": { "highestTier": 0, "reviewShare": 100 }
+```
+
+A request without the field keeps the setting, and `{"enabled": false}` removes it. Allowing it, raising the tier and lowering the share need the role `security`; any operator can turn it off, lower the tier or raise the share. The project needs a member who approves as `code-owner`, and a workflow version with the checks `secrets`, `code`, `dependencies` and `tests`; for tier 1 also a last stage whose agent only judges the change. All shipped versions from `simple@1.2.0` on fit.
+
+**What a repository needs.** Only a repository whose settings name the checks that count takes part, as a check that GitHub has not created yet cannot be told from one that does not exist:
+
+```yaml
+asf.sandbox.repositories.my-service.checks: [build, test]
+asf.sandbox.repositories.my-service.github.merge-method: merge   # or squash or rebase; merge is the default
+```
+
+A merge commit keeps the commits that [provenance](#audit-trail) finds. **Let the App bypass the review rule of the branch protection, and that rule only.** Keep the required checks in a rule without exceptions, so that GitHub itself refuses a merge with a failing check. Without the bypass, each pull request waits for people with the refusal of GitHub as its reason, and nothing else happens. Do not turn this on for a repository whose CI gives secrets to pull requests.
+
+**What merges.** After each look at an open pull request without feedback, the factory merges it, at the exact commit that it delivered, if all of these hold:
+
+- each named check exists for the head and succeeded; one that is missing, skipped, cancelled or passed only when the factory repeated it does not count;
+- no person took part: no commit, no review other than an approval (in any round), not a draft, and the work item is not paused;
+- the project allows the tier, judged now by the active policy and never lower than assessed before, and each approver role that is required then or now has approved this change;
+- every verification passed, with no open finding of medium severity or higher;
+- the workflow version fits, automatic merging is not stopped, and fewer than `ASF_AUTOMATIC_MERGE_MAX_WAITING_REVIEWS` (10) reviews of the project wait.
+
+The checks ran on a merge with the base branch as it was then; [`builds.watch`](#flaky-and-broken-builds) finds a base branch that breaks afterwards, and a repository that wants more requires branches to be up to date. The factory does not update a branch that is behind, revert a merge or use GitHub's auto-merge. `automaticMerge` of `GET /work-items/<id>/pull-request` says whether it is `OFF`, `WAITING` for something that passes by itself, `HELD` for a person or `MERGED`, with every reason, and for a merge its grounds. The description of a new pull request says that the factory may merge it, and how to prevent that.
+
+**To give paths tier 1**, publish a [policy version](#change-the-policy) with a rule such as this, with an example in `tests.yaml`, and activate it:
+
+```yaml
+rules:
+  - name: internal-tools
+    tier: 1
+    paths: ["tools/**"]
+```
+
+**Stop it.** An operator or a security approver stops all automatic merging, in the portal from every page or with:
+
+```bash
+curl -i -X POST localhost:8080/automatic-merging/stop -H "Authorization: Bearer $ASF_TOKEN"
+```
+
+No further merge starts from then on; one that GitHub is carrying out ends within a minute. People merge as ever. Only an operator who also has the role `security` lifts the stop, with a reason: `POST /automatic-merging/resume` with `{"reason": "..."}`. The stop holds across restarts and for every control plane. `GET /automatic-merging` says whether it runs.
+
+**Reviews afterwards.** The factory draws the share of each project at random when it records a merge. A code owner of the project who did not request the work decides once, in the portal or with:
+
+```bash
+curl -H "Authorization: Bearer $ASF_APPROVER_TOKEN" localhost:8080/merge-samples
+curl -H "Authorization: Bearer $ASF_APPROVER_TOKEN" -H 'Content-Type: application/json' localhost:8080/work-items/<id>/merge-sample -d '{"mergeCommit": "<sha>", "defect": false}'
+```
+
+A defect needs a `description`, and counts against the version of the agent of the stage to which defects return: a [canary](#try-a-version-on-part-of-the-work) with too many of them falls back. The decision is final and reverts nothing; submit an intent to fix it. A merge counts as [accepted without changes](#see-how-delivery-goes) only once its review found no defect.
+
+**Going back.** Stop automatic merging first, wait a minute, and then deploy the earlier release, which never merges. Its figures count automatic merges as accepted.
 
 ## Work from issues
 
@@ -2380,13 +2442,15 @@ counts the open work items of the projects that you may see, or of those among t
       "finished": 2
     }
   ],
-  "campaigns": []
+  "campaigns": [],
+  "reviews": [],
+  "automaticMergingStopped": null
 }
 ```
 
 Each open work item is counted once: before its first stage (`NOT_STARTED`), in its `STAGE`, while the factory opens its pull request (`DELIVERY`), or while people look at that (`REVIEW`). Work that is blocked or paused in delivery or in review is counted at its last stage. Places without work are left out. In each place, `working` counts what agents or the factory work on, and `waiting` what waits for a person. `awaitingDecision` is how many wait at a gate, whoever may decide it; [`GET /gates`](#gates-and-approvals) lists those that you can decide.
 
-`blocked` has the work that you can answer or retry: how many there are, and the 20 that have waited the longest since they were blocked the last time. It is empty for an auditor. With `exact` false that time is not known, as the work was blocked before the [audit journal](#audit-trail) existed, and `since` is when its intent arrived. `iterations` has the active ones, with how many of their committed requirements are delivered. `campaigns` has the [campaigns](#maintenance-campaigns) that run or are stopped, for operators and auditors, and is empty for others.
+`blocked` has the work that you can answer or retry: how many there are, and the 20 that have waited the longest since they were blocked the last time. It is empty for an auditor. With `exact` false that time is not known, as the work was blocked before the [audit journal](#audit-trail) existed, and `since` is when its intent arrived. `iterations` has the active ones, with how many of their committed requirements are delivered. `campaigns` has the [campaigns](#maintenance-campaigns) that run or are stopped, for operators and auditors, and is empty for others. `reviews` are the [automatic merges](#merging-without-a-person) that you can review, and `automaticMergingStopped` names who stopped automatic merging and since when, for operators and auditors.
 
 ### See how delivery goes
 
@@ -2411,6 +2475,7 @@ compares the last `days` (7, 14, 30 or 90; 30 if you name none) with the same ti
     "count": 10,
     "accepted": 7,
     "unknown": 1,
+    "notReviewed": 0,
     "share": 0.7,
     "change": { "previous": 0.75, "verdict": "WORSE", "reason": null }
   },
@@ -2431,7 +2496,7 @@ compares the last `days` (7, 14, 30 or 90; 30 if you name none) with the same ti
 
 - **Lead time** is the median time from the intent to the merge of the pull request, or to the end of the work in a repository without pull requests. It includes the time that work waited for people.
 - **Time to production** is the median time from the intent to the first [deployment](#deployments) to production, for the work items that reached production in this time. A later deployment of the same work does not count, and without recorded deployments the value is null.
-- **Acceptance** is the share of the pull requests that people merged or closed in this time that were accepted without changes: merged, and nobody asked for changes at a gate about the change, asked for them in a review that returned the work, or committed to the branch. Failed checks, conflicts and a specification that its requester returned do not count against it. Neither does a merge commit that only brings in the base branch, also if a person resolved a conflict in it and kept the lines of the factory as they were. A merge commit in which a person rewrote, dropped or added anything counts as a commit, also if the conflict left them no other way than to combine both edits in one line. `unknown` merged pull requests are left out, as it is not known whether people committed to them: they are from before the factory recorded that, GitHub did not answer after the merge, or a merge commit could not be compared.
+- **Acceptance** is the share of the pull requests that were merged, or that people closed, in this time that were accepted without changes: merged, and nobody asked for changes at a gate about the change, asked for them in a review that returned the work, or committed to the branch. Failed checks, conflicts and a specification that its requester returned do not count against it. Neither does a merge commit that only brings in the base branch, also if a person resolved a conflict in it and kept the lines of the factory as they were. A merge commit in which a person rewrote, dropped or added anything counts as a commit, also if the conflict left them no other way than to combine both edits in one line. `unknown` merged pull requests are left out, as it is not known whether people committed to them: they are from before the factory recorded that, GitHub did not answer after the merge, or a merge commit could not be compared. What the [factory merged](#merging-without-a-person) counts as accepted only once its review found no defect, as not accepted if it found one, and is otherwise left out and counted in `notReviewed`.
 - **Cost** is the average cost of the work items whose pull request was merged, over all their runs. `cameToNothing` is the work that was cancelled, also by closing its pull request. With `complete` false, a model call had no known price, and the amount is a lower bound.
 
 Each figure says how many work items it counts. Without any, its value is null, never zero. `verdict` is `BETTER`, `WORSE` or `EQUAL`, or null for a `reason`: `NO_DATA`, `NO_PREVIOUS_DATA` or `LOWER_BOUND`. Reviews of pull requests that people wrote are not counted. The figures reach back as far as the [audit journal](#audit-trail).
@@ -2841,6 +2906,8 @@ If a workflow stays open, the script ends with an error that names it, and the f
 
 To a release that changes `config/`, change the files first; the control plane reads them at its start. The notes below say what else a release needs, and apply to the processes started by hand as well.
 
+To the release that can [merge without a person](#merging-without-a-person), replace the control plane. The first start adds tables and columns to four schemas; no workflow has to finish first, as `dbos.application.version` stays the same. Nothing merges until somebody turns it on. To go back, stop automatic merging first, wait a minute and deploy the old release, which ignores the new columns and tables.
+
 To the release with [several control planes](#scaling), use `deploy/upgrade.sh`, or replace the control plane and both gateways. No workflow has to finish first, as `dbos.application.version` stays the same; the first start adds the table `platform.lease`. `ASF_EXECUTOR_ID` can go from `deploy/.env`, where it no longer does anything. Set `ASF_CONTROL_PLANES` only after the upgrade. The script that you scale the agent workers with needs the [new command](#scaling). Events that a release does not know are kept from this release on; the one before it still marks them as delivered. To go back, first [return to one](#scaling) and then deploy the old release, which ignores the table.
 
 To the release with [external tools](#external-tools), replace the control plane first, which adds three tables, then the LLM gateway and the tool gateway, as `deploy/upgrade.sh` does; agent workers need no change. The LLM gateway must be new before the first tool is approved, as the old one puts real values into every call. To go back, withdraw the approvals and release versions without external tools first, then remove the folders of versions that name one: the older control plane does not know these tools and does not start. The tables stay.
@@ -3111,6 +3178,7 @@ Every call is authenticated with [keys and API tokens](#keys-and-users), and the
 | `ASF_ISSUE_REPORT_INTERVAL` | Control plane | `15s` | How often the comments in [issues](#work-from-issues) are brought up to date |
 | `ASF_GITHUB_POLL_INTERVAL` | Control plane | `PT2M` | How often the open pull requests are looked at, at least `PT30S` ([review](#review-on-github)) |
 | `ASF_FEEDBACK_MAX_CHARS` | Control plane | `32000` | The most characters of reviews, check output and conflicts that one round of feedback sends to the agents |
+| `ASF_AUTOMATIC_MERGE_MAX_WAITING_REVIEWS` | Control plane | `10` | How many reviews of [merged changes](#merging-without-a-person) of a project may wait before no more of it merges, at least 1 |
 | `ASF_PUBLIC_URL` | Control plane | none | The address of the factory, for the link in a pull request; without it the pull request names the work item only. With an `https` address the cookie of the [portal](#web-portal) is sent over `https` only |
 | `ASF_PORTAL_DIR` | Control plane | none | The directory of the built [portal](#web-portal), read at startup; without it only the API is served |
 | `ASF_PORTAL_SESSION` | Control plane | `12h` | How long somebody stays signed in to the [portal](#web-portal), at least `1s` |

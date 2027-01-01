@@ -94,6 +94,11 @@ class SecurityConfiguration {
                 .requestMatchers(HttpMethod.POST, "/intents", "/intents/similar", "/pull-request-reviews",
                         "/test-generations", "/build-diagnoses")
                 .hasAnyAuthority(requester, operator)
+                // Stopping is for operators and security approvers, who may be requesters, and reviewing merged
+                // changes for code owners; governance checks which of them the caller is.
+                .requestMatchers(HttpMethod.POST, "/automatic-merging/stop", "/work-items/*/merge-sample")
+                .hasAnyAuthority(requester, operator)
+                .requestMatchers(HttpMethod.POST, "/automatic-merging/resume").hasAuthority(operator)
                 .requestMatchers(
                         HttpMethod.GET,
                         "/repositories",
@@ -117,6 +122,9 @@ class SecurityConfiguration {
                         "/work-items/*/specifications",
                         "/work-items/*/verifications",
                         "/work-items/*/preview",
+                        "/work-items/*/merge-sample",
+                        "/merge-samples",
+                        "/automatic-merging",
                         "/gates",
                         "/gates/*")
                 .hasAnyAuthority(requester, operator, auditor)

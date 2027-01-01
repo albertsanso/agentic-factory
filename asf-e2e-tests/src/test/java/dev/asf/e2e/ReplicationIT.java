@@ -97,7 +97,8 @@ class ReplicationIT {
                             .doesNotContain("Run %s attempt %d: ".formatted(run, attempt));
                 }
             }
-            await().atMost(Duration.ofSeconds(30))
+            // The work can be done before the takeover: the lost one may have held the lease of the sweep, for a minute.
+            await().atMost(Duration.ofSeconds(120))
                     .untilAsserted(() -> {
                         assertThat(query(factory, """
                                         select name || ' ' || status from dbos.workflow_status

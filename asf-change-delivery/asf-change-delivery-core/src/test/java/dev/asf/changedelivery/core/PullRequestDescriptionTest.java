@@ -260,4 +260,22 @@ class PullRequestDescriptionTest {
     void theIntentOfOtherWorkStaysAsItIs() {
         assertEquals("Fixes #5", PullRequestDescription.titled("Fixes #5", null));
     }
+
+    @Test
+    void saysThatTheFactoryMayMergeOnlyWhereItCould() {
+        var checks = java.util.List.of("test");
+        var body = "## Intent\n\nx\n\n---\nWork item `1`\n";
+
+        // Something that may pass by itself, or by a person, does not keep the notice back.
+        var notice = PullRequestDescription.mergeNotice(java.util.List.of("FINDINGS", "STOPPED"), checks);
+        var with = PullRequestDescription.withNotice(body, notice);
+        assertTrue(with.contains("merges this pull request without a person once its checks pass"), with);
+        assertTrue(with.endsWith("---\nWork item `1`\n"), with);
+
+        for (var never : java.util.List.of("NOT_ALLOWED", "TIER", "NOT_ASSESSED", "WORKFLOW")) {
+            assertEquals("", PullRequestDescription.mergeNotice(java.util.List.of(never), checks), never);
+        }
+        assertEquals("", PullRequestDescription.mergeNotice(java.util.List.of(), java.util.List.of()));
+        assertEquals(body, PullRequestDescription.withNotice(body, ""));
+    }
 }

@@ -16,7 +16,7 @@ import java.util.regex.Pattern;
  * Everything about a project that can change. {@code approvers} says who approves for which role, all of them
  * members, and {@code approvals} which further roles a change needs, each from its lowest tier on. Whether the
  * settings fit the policy, the workflow and the users is not known here.
- * {@code iterations} is null for continuous flow.
+ * {@code iterations} is null for continuous flow, and {@code automaticMerge} if people merge everything.
  */
 public record ProjectSettings(
         String name,
@@ -27,7 +27,8 @@ public record ProjectSettings(
         SortedMap<String, SortedSet<String>> approvers,
         SortedMap<String, RiskTier> approvals,
         ProjectBudget budget,
-        IterationSettings iterations) {
+        IterationSettings iterations,
+        AutomaticMerge automaticMerge) {
 
     public static final int MAX_NAME = 100;
 
@@ -45,7 +46,7 @@ public record ProjectSettings(
             ProjectBudget budget,
             IterationSettings iterations) {
         this(name, riskClass, workflow, sorted(repositories), sorted(members), sortedSets(approvers),
-                new TreeMap<>(approvals), budget, iterations);
+                new TreeMap<>(approvals), budget, iterations, null);
     }
 
     /** Those of a project with continuous flow. */
@@ -94,7 +95,13 @@ public record ProjectSettings(
 
     public ProjectSettings withWorkflow(WorkflowRef version) {
         return new ProjectSettings(
-                name, riskClass, version, repositories, members, approvers, approvals, budget, iterations);
+                name, riskClass, version, repositories, members, approvers, approvals, budget, iterations,
+                automaticMerge);
+    }
+
+    public ProjectSettings withAutomaticMerge(AutomaticMerge merging) {
+        return new ProjectSettings(
+                name, riskClass, workflow, repositories, members, approvers, approvals, budget, iterations, merging);
     }
 
     /** Those who approve for this role; none if the project names nobody. */

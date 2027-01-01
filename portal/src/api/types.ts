@@ -89,6 +89,32 @@ export interface Overview {
   iterations: ActiveIteration[];
   /** Those that run or are stopped, for who sees every project; empty for the others. */
   campaigns: CampaignSummary[];
+  /** Changes that the factory merged and the reader can review, the longest waiting first. */
+  reviews: { id: string; title: string; project: string; repository: string; since: string }[];
+  /** Null while it runs, and for those who see only some projects. */
+  automaticMergingStopped: { actor: string; since: string } | null;
+}
+
+/** Whether all automatic merging is stopped; who did it, when and why is null for those who may not know. */
+export interface AutomaticMerging {
+  stopped: boolean;
+  actor: string | null;
+  at: string | null;
+  reason: string | null;
+}
+
+/** The review of a change that the factory merged. {@code state} is NOT_DRAWN, WAITING, PASSED or DEFECT. */
+export interface MergeSample {
+  workItemId: string;
+  project: string;
+  mergeCommit: string;
+  mergedAt: string;
+  state: string;
+  decidedBy: string | null;
+  decidedAt: string | null;
+  description: string | null;
+  decidable: boolean;
+  reason: string | null;
 }
 
 /** Compared with the period before. Without a {@code verdict} (BETTER, WORSE or EQUAL) there is a {@code reason}. */
@@ -107,7 +133,14 @@ export interface DeliveryFigures {
   /** Of the work items that first reached production in the period. */
   timeToProduction: { count: number; medianSeconds: number | null; change: FigureChange };
   /** {@code share} is from 0 to 1; {@code unknown} ones are left out. */
-  acceptance: { count: number; accepted: number; unknown: number; share: number | null; change: FigureChange };
+  acceptance: {
+    count: number;
+    accepted: number;
+    unknown: number;
+    notReviewed: number;
+    share: number | null;
+    change: FigureChange;
+  };
   cost: {
     count: number;
     averageUsd: number | null;
@@ -771,6 +804,15 @@ export interface PullRequest {
   checkedAt: string | null;
   feedback: { kinds: string[]; at: string; summary: string; countsAsRound: boolean }[];
   builds: Build[];
+  /**
+   * Whether the factory merges it: OFF where people merge, WAITING for what may pass by itself, HELD for a person,
+   * MERGED by the factory. The grounds are what its request rested on.
+   */
+  automaticMerge: {
+    state: string;
+    reasons: { code: string; detail: string }[];
+    grounds: { head: string; tier: number; policyVersion: string; checks: string[] } | null;
+  };
 }
 
 export interface Preview {
@@ -880,6 +922,8 @@ export interface Project {
   newerWorkflow: string | null;
   /** The version that the project gets once its iteration is closed, and what keeps it from that besides. */
   waiting: { workflow: string; publishedBy: string; reasons: string[] } | null;
+  /** Up to which tier changes merge without a person and the share that people review; null if people merge all. */
+  automaticMerge: { enabled: boolean; highestTier: number; reviewShare: number } | null;
   repositories: string[];
   members: string[];
   /** Who approves for each role. */
@@ -1041,6 +1085,8 @@ export interface AgentAction {
 export interface AgentVersion {
   settings: AgentSettings;
   score: AgentScore;
+  /** What reviews of automatic merges said of the changes that it wrote; null if none was reviewed. */
+  reviews: { reviewed: number; defects: number } | null;
   additionalTools: string[];
   /** Its external tools that no run gets now, and why. */
   withheldTools: { name: string; reason: string }[];
@@ -1128,7 +1174,7 @@ export interface ComparisonSide {
   workItems: number;
   open: number;
   cancelled: number;
-  accepted: { count: number; accepted: number; unknown: number; share: number | null };
+  accepted: { count: number; accepted: number; unknown: number; notReviewed: number; share: number | null };
   reworkRounds: number | null;
   cost: { averageUsd: number | null; complete: boolean };
   runTime: { averageSeconds: number | null; workItems: number; untimedRuns: number };

@@ -168,7 +168,7 @@ function Work({ side }: { side: ComparisonSide }) {
 }
 
 function Accepted({ side }: { side: ComparisonSide }) {
-  const { count, accepted, unknown, share } = side.accepted;
+  const { count, accepted, unknown, notReviewed, share } = side.accepted;
   return (
     <>
       {share === null ? (
@@ -177,6 +177,7 @@ function Accepted({ side }: { side: ComparisonSide }) {
         `${tenths(100 * share)}% (${String(accepted)} of ${String(count)})`
       )}
       {unknown > 0 && <div className={ui.muted}>{unknown} left out: not known whether people changed them</div>}
+      {notReviewed > 0 && <div className={ui.muted}>{notReviewed} left out: merged by the factory, not reviewed</div>}
     </>
   );
 }

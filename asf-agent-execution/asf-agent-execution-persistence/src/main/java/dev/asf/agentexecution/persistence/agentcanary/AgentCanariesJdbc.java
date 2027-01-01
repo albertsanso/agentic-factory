@@ -179,11 +179,15 @@ public class AgentCanariesJdbc implements AgentCanaries {
         return jdbc.sql("""
                         with counted as (
                             select r.id, r.work_item_id, r.status = 'FAILED' as failed,
-                                   p.rounds_used_at is not null as rounds_used
+                                   p.rounds_used_at is not null as rounds_used,
+                                   exists (select 1 from agent_execution.reviewed_change c
+                                           where c.work_item_id = p.work_item_id and c.role = p.role
+                                             and c.defect) as defective
                             from %s
                             where p.canary = ? and %s)
                         select count(distinct work_item_id) as work_items,
-                               count(distinct work_item_id) filter (where failed or rounds_used) as blocked_work_items,
+                               count(distinct work_item_id) filter (where failed or rounds_used or defective)
+                                   as blocked_work_items,
                                count(*) as runs,
                                count(*) filter (where failed) as failed_runs,
                                (select coalesce(sum(u.cost_usd), 0)

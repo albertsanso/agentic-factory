@@ -81,6 +81,12 @@ function Tiles({ found, scope }: { found: DeliveryFigures; scope: Scope }) {
         less="lower"
         more="higher"
       >
+        {acceptance.notReviewed > 0 && (
+          <p className={ui.muted}>
+            {plural(acceptance.notReviewed, 'pull request that the factory merged is', 'pull requests that the factory merged are')}{' '}
+            left out: nobody reviewed {acceptance.notReviewed === 1 ? 'it' : 'them'}.
+          </p>
+        )}
         {acceptance.unknown > 0 && (
           <p className={ui.muted}>
             {plural(acceptance.unknown, 'merged pull request is', 'merged pull requests are')} left out: it is not known

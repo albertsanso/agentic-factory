@@ -1,5 +1,7 @@
 package dev.asf.changedelivery.adapter.api;
 
+import dev.asf.changedelivery.api.PullRequestMerged;
+import dev.asf.changedelivery.core.domain.model.MergeState;
 import dev.asf.changedelivery.api.Diagnosability;
 import dev.asf.changedelivery.api.DiagnosisOpening;
 import dev.asf.changedelivery.api.DiagnosisView;
@@ -29,6 +31,7 @@ import dev.asf.changedelivery.core.PullRequestEnd;
 import dev.asf.changedelivery.core.application.finddelivers.FindDeliversQuery;
 import dev.asf.changedelivery.core.application.findauthors.FindAuthorsQuery;
 import dev.asf.changedelivery.core.application.findbycommit.FindByCommitQuery;
+import dev.asf.changedelivery.core.application.findnameschecks.FindNamesChecksQuery;
 import dev.asf.changedelivery.core.application.findpullrequest.FindPullRequestQuery;
 import dev.asf.changedelivery.core.application.findpullrequestends.FindPullRequestEndsQuery;
 import dev.asf.changedelivery.core.application.withdrawchangeset.WithdrawChangeSetCommand;
@@ -59,6 +62,12 @@ public class ChangeDeliveryApiAdapter implements ChangeDeliveryApi {
         if (!response.isSuccess()) {
             throw new IllegalStateException(String.valueOf(response.getResponse()));
         }
+        return response.getResponse();
+    }
+
+    @Override
+    public boolean namesChecks(String repository) {
+        DomainQueryResponse<Boolean> response = queries.push(new FindNamesChecksQuery(repository));
         return response.getResponse();
     }
 
@@ -205,7 +214,8 @@ public class ChangeDeliveryApiAdapter implements ChangeDeliveryApi {
                                 },
                                 end.returnedByReview(),
                                 end.peopleCommitted(),
-                                end.url())));
+                                end.url(),
+                                end.automatic())));
     }
 
     private static PullRequestView view(PullRequestDetails details) {
@@ -227,7 +237,17 @@ public class ChangeDeliveryApiAdapter implements ChangeDeliveryApi {
                                 f.at(),
                                 f.summary(),
                                 f.countsAsRound()))
-                        .toList());
+                        .toList(),
+                details.merging().automatic(),
+                grounds(details.merging()));
+    }
+
+    private static PullRequestMerged.Grounds grounds(MergeState merging) {
+        var grounds = merging.grounds();
+        return Boolean.TRUE.equals(merging.automatic()) && grounds != null
+                ? new PullRequestMerged.Grounds(
+                        grounds.head(), grounds.tier(), grounds.policyVersion(), grounds.checks())
+                : null;
     }
 
     @Override

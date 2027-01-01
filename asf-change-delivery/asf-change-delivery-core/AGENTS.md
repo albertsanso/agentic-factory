@@ -4,6 +4,8 @@ The domain of delivery. Plain Java, no framework.
 
 ## Contents
 
+- `MergeReadiness` (pure) with `domain.model.MergeHold`: what the platform and the branch say against merging; `domain.model.MergeState` (outlook, grounds, whether the factory merged)
+- `application.findnameschecks`
 - `domain.model`: `ChangeSet` (one per work item), `ChangeSetStatus`, `Follow` (what is known of the pull request after it opened: the branch as last imported, its authors, the commits of the factory, what feedback was returned, `seenHead` and `deliveredHead`) and `FeedbackRecord`, `FeedbackKind`
 - `domain.event`: `PullRequestOpenedEvent`, `DeliveryFailedEvent`, `PullRequestFeedbackEvent`, `PullRequestMergedEvent`, `PullRequestClosedEvent`
 - `domain.port`: `ChangeSetRepository` (with `exclusively`, a lock per work item), `DeliveryTargets`, `SourceHost` (the host of the repository: pull requests, commits, reviews, checks), `Workspace` (the push, the import of a branch, the update of it, and merging the parents of a merge commit again), `Credential`
@@ -23,6 +25,7 @@ The domain of delivery. Plain Java, no framework.
 ## Rules
 
 - `deliveredHead` is null after a round that had to merge what people pushed (`Workspace.Update.merged`): then the head holds more than the delivered change.
+- A merge is asked for only after the look found no feedback, with the grounds stored first, once, and again after a refusal only after an hour or when head or state changed. It is the factory's if the platform names the App as the merger.
 - `DeliveryRefused` is permanent and becomes `DeliveryFailed`; any other exception is transient and the outbox repeats the event.
 - Deliver only the change that was approved: refuse one whose digest differs from the stored one or from the approved one of the last gate about a change. The approval of a specification approves no change.
 - The description holds the approved specification with the coverage of its criteria. Agents wrote both, so mentions and closing keywords in them are put in code spans.

@@ -110,6 +110,10 @@ public class ProjectsAdapter implements Projects {
                                 project.iterations().reviewHours(),
                                 project.iterations().agentBudgetUsd(),
                                 project.iterations().reviewMinutesPerWorkItem(),
-                                project.iterations().costPerWorkItemUsd()));
+                                project.iterations().costPerWorkItemUsd()),
+                project.automaticMerge() == null
+                        ? null
+                        : new ProjectView.AutomaticMerge(
+                                project.automaticMerge().highestTier(), project.automaticMerge().reviewShare()));
     }
 }

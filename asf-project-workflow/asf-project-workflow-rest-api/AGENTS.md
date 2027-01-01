@@ -13,6 +13,7 @@ HTTP side of projects: reading them, setting them up and changing them, and comp
 ## Rules
 
 - Reaches the domain only by pushing commands and queries.
+- In a request `automaticMerge` may be left out, which keeps the setting; `{"enabled": false}` removes it. A response has it with `enabled` true, or null.
 - Who may call what is up to `SecurityConfiguration` of the control plane. The domain decides who sees which project and which change needs the approver role `security`; the caller is the authenticated one.
 - A project that the caller has no access to is answered like one that does not exist. `SeparationTest` names each operation that a requester may call.
 - `ProjectRefusal.Reason` decides the status: 400 with `problems`, 403, 404, 409 or 503. Each problem names the `step` of the setup.

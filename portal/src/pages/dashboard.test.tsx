@@ -275,7 +275,7 @@ describe('the figures', () => {
     const change = { previous: null, verdict: null, reason: 'NO_DATA' };
     figures({
       leadTime: { count: 0, medianSeconds: null, change },
-      acceptance: { count: 0, accepted: 0, unknown: 0, share: null, change },
+      acceptance: { count: 0, accepted: 0, unknown: 0, notReviewed: 0, share: null, change },
       cost: {
         count: 0, averageUsd: null, complete: true, change,
         cameToNothing: { count: 0, cost: { usd: 0, complete: true } },

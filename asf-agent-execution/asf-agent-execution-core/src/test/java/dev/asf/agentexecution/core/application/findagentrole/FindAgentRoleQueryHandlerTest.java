@@ -1,5 +1,9 @@
 package dev.asf.agentexecution.core.application.findagentrole;
 
+import java.util.Map;
+import dev.asf.agentexecution.core.domain.model.ReviewCounts;
+import dev.asf.agentexecution.core.domain.model.ReviewedChange;
+import dev.asf.agentexecution.core.domain.port.ReviewedChanges;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -236,7 +240,21 @@ class FindAgentRoleQueryHandlerTest {
     private FindAgentRoleQueryHandler handler() {
         return new FindAgentRoleQueryHandler(
                 versions, releases, canaries, evaluations, user -> !user.equals("eve"), Set.of("claude-small", "claude"),
-                new ExternalToolOffers(ToolServers.NONE, new InMemoryExternalTools()));
+                new ExternalToolOffers(ToolServers.NONE, new InMemoryExternalTools()), noReviews());
+    }
+
+    private static ReviewedChanges noReviews() {
+        return new ReviewedChanges() {
+            @Override
+            public void add(ReviewedChange change) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public Map<AgentVersionNumber, ReviewCounts> of(String role) {
+                return Map.of();
+            }
+        };
     }
 
     private static RoleDetails.Version version(RoleDetails role, String number) {

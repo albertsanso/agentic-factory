@@ -1,5 +1,6 @@
 package dev.asf.changedelivery.core;
 
+import java.util.Set;
 import dev.asf.workmanagement.api.BriefView;
 import dev.asf.workmanagement.api.WorkItemView;
 import dev.asf.agentexecution.api.Specification;
@@ -46,6 +47,30 @@ public final class PullRequestDescription {
             return "Work item " + workItemId;
         }
         return line.length() <= MAX_TITLE ? line : line.substring(0, MAX_TITLE - 1).stripTrailing() + "…";
+    }
+
+    private static final Set<String> NEVER_ALLOWED = Set.of("NOT_ALLOWED", "TIER", "NOT_ASSESSED", "WORKFLOW");
+
+    /**
+     * What a new pull request says if the factory may merge it: the project lets it merge the tier of the change at
+     * this moment, and the repository names checks. {@code reasons} are the codes of what governance has against it
+     * now. Empty otherwise.
+     */
+    public static String mergeNotice(List<String> reasons, List<String> namedChecks) {
+        return namedChecks.isEmpty() || reasons.stream().anyMatch(NEVER_ALLOWED::contains)
+                ? ""
+                : "## Merging\n\nThe factory merges this pull request without a person once its checks pass, unless "
+                        + "somebody reviews it with a comment or a request for changes, pushes to it or makes it a draft."
+                        + "\n\n";
+    }
+
+    /** As {@code body}, with a {@link #mergeNotice} before the line that names the work item. */
+    public static String withNotice(String body, String notice) {
+        var end = body.lastIndexOf("---\nWork item ");
+        if (notice.isEmpty() || end < 0) {
+            return body;
+        }
+        return cut(body.substring(0, end) + notice + body.substring(end));
     }
 
     /**

@@ -1,5 +1,15 @@
 package dev.asf.controlplane;
 
+import dev.asf.governance.api.MergeReviewed;
+import dev.asf.agentexecution.core.application.recordreviewedchange.RecordReviewedChangeCommand;
+import dev.asf.changedelivery.api.PullRequestMerged;
+import dev.asf.governance.core.application.drawmergesample.DrawMergeSampleCommand;
+import dev.asf.platform.messaging.Subscription;
+import java.util.Objects;
+import dev.asf.governance.adapter.api.AutomaticMergesAdapter;
+import dev.asf.governance.adapter.api.MergeSamplesAdapter;
+import dev.asf.governance.api.AutomaticMerges;
+import dev.asf.governance.api.MergeSamples;
 import dev.asf.agentexecution.adapter.api.AgentReleasesAdapter;
 import dev.asf.agentexecution.adapter.api.RunApiAdapter;
 import dev.asf.agentexecution.adapter.api.RunCostsAdapter;
@@ -178,6 +188,39 @@ class ContextConfiguration {
     @Bean
     ChangeDeliveryApi changeDeliveryApi(CommandBus commands, QueryBus queries) {
         return new ChangeDeliveryApiAdapter(commands, queries);
+    }
+
+    @Bean
+    AutomaticMerges automaticMerges(QueryBus queries) {
+        return new AutomaticMergesAdapter(queries);
+    }
+
+    @Bean
+    MergeSamples mergeSamples(QueryBus queries) {
+        return new MergeSamplesAdapter(queries);
+    }
+
+    /** A defect counts against the version that wrote the change. */
+    @Bean
+    Subscription<MergeReviewed> countReviewOfAMergedChange(CommandBus commands) {
+        return new Subscription<>(MergeReviewed.class, (_, event) -> {
+            var response = commands.push(new RecordReviewedChangeCommand(event.workItemId(), event.defect()));
+            if (!response.isSuccess()) {
+                throw new IllegalStateException(String.valueOf(response.getResponse()));
+            }
+        });
+    }
+
+    /** A merge by a person is passed on too: the use case says that it is never drawn. */
+    @Bean
+    Subscription<PullRequestMerged> drawSampleOfAnAutomaticMerge(CommandBus commands) {
+        return new Subscription<>(PullRequestMerged.class, (_, event) -> {
+            var response = commands.push(new DrawMergeSampleCommand(
+                    event.workItemId(), Objects.toString(event.mergeCommit(), ""), event.byTheFactory()));
+            if (!response.isSuccess()) {
+                throw new IllegalStateException(String.valueOf(response.getResponse()));
+            }
+        });
     }
 
     @Bean

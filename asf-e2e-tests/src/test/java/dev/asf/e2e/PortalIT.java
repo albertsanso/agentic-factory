@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
@@ -359,6 +360,89 @@ class PortalIT {
             link(page, title).click();
             assertThat(heading(page, title)).isVisible();
         }
+    }
+
+    /** With a factory of its own: naming checks and allowing merges would change what the other tests see. */
+    @Test
+    void aMergeOfTheFactoryIsReviewedInTheBrowserAndAutomaticMergingIsStoppedThere(@TempDir Path own)
+            throws Exception {
+        var settings = Map.of(
+                Service.CONTROL_PLANE, Map.of("ASF_PORTAL_DIR", ROOT.resolve("portal/dist").toString()));
+        try (var model = new FakeClaude();
+                var merging = new Factory(model.url(), own, Factory::writeReadme, "test-key", settings)
+                        .automaticMerge()) {
+            merging.start();
+            merging.client(Service.CONTROL_PLANE)
+                    .defaultHeaders(headers -> headers.setBearerAuth(merging.guardToken()))
+                    .build()
+                    .post()
+                    .uri("/projects")
+                    .body(Map.of(
+                            "key", "merging",
+                            "name", "Merging",
+                            "riskClass", "low",
+                            "workflow", "simple@1.2.0",
+                            "repositories", List.of("pr"),
+                            "members", List.of("e2e-requester", "e2e-code-owner", "e2e-security"),
+                            "approvers",
+                            Map.of("code-owner", List.of("e2e-code-owner"), "security", List.of("e2e-security")),
+                            "automaticMerge", Map.of("highestTier", 0)))
+                    .retrieve()
+                    .toBodilessEntity();
+            var title = "Merge intent browser: reviewed in the browser";
+            var item = merging.api().post().uri("/intents").body(Map.of("repository", "pr", "text", title))
+                    .retrieve()
+                    .body(JsonNode.class)
+                    .path("id")
+                    .asString();
+            Supplier<String> status = () -> merging.api().get().uri("/work-items/{id}", item).retrieve()
+                    .body(JsonNode.class)
+                    .path("status")
+                    .asString();
+            await().atMost(Duration.ofSeconds(150)).until(() -> {
+                if (status.get().equals("AWAITING_APPROVAL")) {
+                    merging.approve(item);
+                }
+                return status.get().equals("IN_REVIEW");
+            });
+            merging.github().checkRun(
+                    "acme/pr", merging.github().branch("acme/pr", "asf/" + item), "test", "success", "", null);
+            await().atMost(Duration.ofSeconds(90)).until(() -> status.get().equals("DONE"));
+
+            var options = new Browser.NewContextOptions()
+                    .setBaseURL(merging.url(Service.CONTROL_PLANE))
+                    .setViewportSize(1280, 800);
+            try (var owner = browser.newContext(options); var operator = browser.newContext(options)) {
+                var page = owner.newPage();
+                page.navigate("/portal/");
+                signInTo(page, merging.loginOf(merging.approverToken("code-owner")));
+                var needs = page.getByRole(AriaRole.REGION, new Page.GetByRoleOptions().setName("Needs you"));
+                assertThat(link(needs, "Review a merged change: " + title)).isVisible(slow());
+                link(needs, "Review a merged change: " + title).click();
+                assertThat(page.getByText("This change is merged already")).isVisible();
+                accessible(page);
+                button(page, "No defect").click();
+                assertThat(page.getByText("No defect, found by")).isVisible();
+
+                var stopping = operator.newPage();
+                stopping.navigate("/portal/");
+                signInTo(stopping, merging.loginOf(merging.guardToken()));
+                button(stopping, "Stop automatic merging").click();
+                button(stopping.getByRole(AriaRole.DIALOG), "Stop automatic merging").click();
+                assertThat(stopping.getByText("Automatic merging is stopped.")).isVisible();
+                accessible(stopping);
+                button(stopping, "Lift the stop").click();
+                stopping.getByLabel("Reason").fill("Looked into it");
+                button(stopping.getByRole(AriaRole.DIALOG), "Lift the stop").click();
+                assertThat(stopping.getByText("Automatic merging is stopped.")).isHidden();
+            }
+        }
+    }
+
+    private static void signInTo(Page page, Factory.Login login) {
+        page.getByLabel("User name").fill(login.name());
+        page.getByLabel("Password").fill(login.password());
+        button(page, "Sign in").click();
     }
 
     @Test

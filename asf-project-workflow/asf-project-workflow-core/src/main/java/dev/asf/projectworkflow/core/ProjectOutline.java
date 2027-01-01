@@ -2,6 +2,7 @@ package dev.asf.projectworkflow.core;
 
 import dev.asf.platform.kernel.RiskTier;
 import dev.asf.platform.kernel.WorkflowRef;
+import dev.asf.projectworkflow.core.domain.model.AutomaticMerge;
 import dev.asf.projectworkflow.core.domain.model.IterationRules;
 import dev.asf.projectworkflow.core.domain.model.IterationSettings;
 import dev.asf.projectworkflow.core.domain.model.Project;
@@ -23,7 +24,8 @@ public record ProjectOutline(
         ProjectBudget budget,
         Map<String, RiskTier> approvals,
         IterationSettings iterations,
-        boolean iterationsRequired) {
+        boolean iterationsRequired,
+        AutomaticMerge automaticMerge) {
 
     public ProjectOutline {
         approvals = Map.copyOf(approvals);
@@ -40,12 +42,14 @@ public record ProjectOutline(
                 settings.budget(),
                 settings.approvals(),
                 settings.iterations(),
-                workflow.map(WorkflowDefinition::iterations).filter(IterationRules::required).isPresent());
+                workflow.map(WorkflowDefinition::iterations).filter(IterationRules::required).isPresent(),
+                settings.automaticMerge());
     }
 
     /** The project of everything that has no other one: it follows the settings of the factory. */
     public static ProjectOutline ofDefault(WorkflowRef current) {
         return new ProjectOutline(
-                ProjectKey.DEFAULT, "Default project", null, current, ProjectBudget.DEFAULTS, Map.of(), null, false);
+                ProjectKey.DEFAULT, "Default project", null, current, ProjectBudget.DEFAULTS, Map.of(), null, false,
+                null);
     }
 }

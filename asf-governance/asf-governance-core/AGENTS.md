@@ -32,9 +32,14 @@ The `Budget`, `Gate` and `PolicyActivation` aggregates, the policy, the risk ass
 - `ProvenanceComposer`: composes the `Provenance` of a work item, for both provenance queries
 - `AuditEntry` (with `ActorSource` and `StoredAuditEntry`): one line of the journal, written once; `AuditEntryRepository`: outbound port that can only append and read; `RecordAuditEntryCommand`: the way in. It holds names and fixed fields, never content
 - `BudgetStatus`, `BudgetView`, `BudgetRejection`, `GateDetails`, `GateRejection`, `AuditEntryDetails` (in place of the `AuditEntry` aggregate): values they answer with
+- `AutomaticMergeSwitch` and `MergeSample` (aggregates, in `domain.model`), with `AutomaticMergeSwitchRepository` and `MergeSampleRepository`
+- `AutomaticMergeRule` (pure): every condition of governance for a merge without a person, all reasons at once; `DecideAutomaticMergeQuery` reads the facts for it
+- `StopAutomaticMergingCommand`, `ResumeAutomaticMergingCommand`, `FindAutomaticMergingQuery`, `DrawMergeSampleCommand`, `DecideMergeSampleCommand` (refused with a `MergeRefusal`), `FindMergeSampleQuery`, `FindMergeSamplesQuery`, `FindMergeReviewsQuery`
 
 ## Rules
 
+- The stop is read from storage at each decision, never cached. The tier of a merge is the higher one of the stored assessment and of the active policy, and no project or policy lets a tier above 1 merge. Whatever is unknown holds the merge.
+- Only a person with the approver role `code-owner` in the project, never the requester, reviews a drawn merge, once. The description of a defect never leaves governance in an event.
 - The brief of a campaign is a specification without a run: no gate is about it, and its approver and time are those of the start of the campaign.
 - Stores no cost: it asks `RunCosts` of agent execution each time.
 - The budget of a work item is stored at its first check, with those of its project or the defaults of that moment, or earlier when a person sets it. A later change of either does not reach it.

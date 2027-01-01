@@ -1,5 +1,7 @@
 package dev.asf.changedelivery.core.application.deliverchange;
 
+import dev.asf.governance.api.AutomaticMerges;
+import dev.asf.governance.api.MergeReason;
 import dev.asf.agentexecution.api.CodeChange;
 import dev.asf.agentexecution.api.StageResults;
 import dev.asf.changedelivery.core.FactoryAddress;
@@ -36,6 +38,8 @@ import org.albertsanso.commons.command.DomainCommandResponse;
  */
 public class DeliverChangeCommandHandler extends DomainCommandHandler<DeliverChangeCommand> {
 
+    private static final System.Logger LOG = System.getLogger(DeliverChangeCommandHandler.class.getName());
+
     private final ChangeSetRepository changeSets;
     private final DeliveryTargets targets;
     private final WorkItemApi workItems;
@@ -48,6 +52,8 @@ public class DeliverChangeCommandHandler extends DomainCommandHandler<DeliverCha
     private final FactoryAddress factory;
     private final ReviewPosting reviews;
 
+    private final AutomaticMerges merges;
+
     public DeliverChangeCommandHandler(
             ChangeSetRepository changeSets,
             DeliveryTargets targets,
@@ -59,7 +65,9 @@ public class DeliverChangeCommandHandler extends DomainCommandHandler<DeliverCha
             Workspace workspace,
             Clock clock,
             FactoryAddress factory,
-            ReviewPosting reviews) {
+            ReviewPosting reviews,
+            AutomaticMerges merges) {
+        this.merges = merges;
         this.changeSets = changeSets;
         this.targets = targets;
         this.workItems = workItems;
@@ -252,21 +260,36 @@ public class DeliverChangeCommandHandler extends DomainCommandHandler<DeliverCha
                 changeSet.branch(),
                 base,
                 PullRequestDescription.title(titled, id),
-                PullRequestDescription.body(
-                        workItem.description(),
-                        specifications.isEmpty() ? null : specifications.getLast(),
-                        gates,
-                        reports,
-                        verifications.latest(id),
-                        id,
-                        factory,
-                        workItems.brief(id).orElse(null),
-                        workItem.issue()));
+                PullRequestDescription.withNotice(
+                        PullRequestDescription.body(
+                                workItem.description(),
+                                specifications.isEmpty() ? null : specifications.getLast(),
+                                gates,
+                                reports,
+                                verifications.latest(id),
+                                id,
+                                factory,
+                                workItems.brief(id).orElse(null),
+                                workItem.issue()),
+                        mergeNotice(id, changeSet, target)));
         var recorded = new AtomicBoolean();
         changeSets.update(id, current -> recorded.set(current.opened(pullRequest.number(), pullRequest.url())));
         if (!recorded.get()) {
             // Cancelled in between: the pull request that people may have seen for a moment is closed again.
             host.withdraw(credential, target.github(), changeSet.branch(), true);
+        }
+    }
+
+    /** What cannot be judged is not announced: the look at the pull request judges again before it merges. */
+    private String mergeNotice(WorkItemId id, ChangeSet changeSet, DeliveryTarget target) {
+        try {
+            var decision = merges.decide(id, changeSet.runId(), changeSet.digest());
+            return PullRequestDescription.mergeNotice(
+                    decision.reasons().stream().map(MergeReason::code).toList(), target.checks());
+        } catch (RuntimeException e) {
+            LOG.log(System.Logger.Level.WARNING, "Could not tell whether work item {0} may merge: {1}", id,
+                    e.getMessage());
+            return "";
         }
     }
 

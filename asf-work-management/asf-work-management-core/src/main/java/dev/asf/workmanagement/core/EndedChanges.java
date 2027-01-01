@@ -1,5 +1,7 @@
 package dev.asf.workmanagement.core;
 
+import dev.asf.governance.api.MergeReview;
+import dev.asf.governance.api.MergeSamples;
 import dev.asf.agentexecution.api.RunCosts;
 import dev.asf.changedelivery.api.ChangeDeliveryApi;
 import dev.asf.changedelivery.api.PullRequestOutcome;
@@ -29,6 +31,7 @@ public class EndedChanges {
     private final GateRecords gates;
     private final ChangeDeliveryApi delivery;
     private final RunCosts costs;
+    private final MergeSamples samples;
 
     public EndedChanges(
             Projects projects,
@@ -36,13 +39,15 @@ public class EndedChanges {
             WorkFigures workItems,
             GateRecords gates,
             ChangeDeliveryApi delivery,
-            RunCosts costs) {
+            RunCosts costs,
+            MergeSamples samples) {
         this.projects = projects;
         this.history = history;
         this.workItems = workItems;
         this.gates = gates;
         this.delivery = delivery;
         this.costs = costs;
+        this.samples = samples;
     }
 
     /** Those from {@code from} and before {@code until}, of the projects among {@code asked} that the user may see. */
@@ -86,11 +91,13 @@ public class EndedChanges {
     private record Lookups(
             Set<WorkItemId> returned,
             Map<WorkItemId, PullRequestOutcome> outcomes,
-            Map<WorkItemId, RunCosts.Cost> spent) {}
+            Map<WorkItemId, RunCosts.Cost> spent,
+            Map<WorkItemId, MergeReview> reviews) {}
 
     private Lookups lookups(List<ChangeWork> found) {
         var ids = found.stream().map(ChangeWork::id).toList();
-        return new Lookups(Set.copyOf(gates.returned(ids)), delivery.outcomes(ids), costs.ofWorkItems(ids));
+        return new Lookups(
+                Set.copyOf(gates.returned(ids)), delivery.outcomes(ids), costs.ofWorkItems(ids), samples.of(ids));
     }
 
     private List<EndedChange> collect(
@@ -105,19 +112,21 @@ public class EndedChanges {
                             end.at(),
                             end.done(),
                             lookups.returned().contains(work.id()),
-                            pullRequest(lookups.outcomes().get(work.id())),
+                            pullRequest(lookups.outcomes().get(work.id()), lookups.reviews().get(work.id())),
                             cost == null ? Cost.NONE : new Cost(cost.costUsd(), cost.complete()));
                 })
                 .toList();
     }
 
-    private static PullRequest pullRequest(PullRequestOutcome outcome) {
+    /** A merge by the factory whose review is not recorded yet counts as one that nobody has reviewed. */
+    private static PullRequest pullRequest(PullRequestOutcome outcome, MergeReview review) {
         return outcome == null
                 ? PullRequest.NONE
                 : new PullRequest(
                         Ending.valueOf(outcome.ending().name()),
                         outcome.returnedByReview(),
                         outcome.peopleCommitted(),
-                        outcome.url());
+                        outcome.url(),
+                        !outcome.automatic() ? null : review == null ? MergeReview.NOT_DRAWN : review);
     }
 }

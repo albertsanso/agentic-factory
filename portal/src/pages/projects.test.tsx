@@ -476,6 +476,55 @@ describe('changing a project', () => {
     ]);
   });
 
+  it('allows automatic merging, says what it means, and sends it', async () => {
+    const { factory, user, container } = await openChange(factoryOf(OPERATOR));
+    factory.on('PUT /projects/payments', () => answer(example('project')));
+    const means = screen.getByRole('checkbox', { name: 'Let the factory merge low-risk changes by itself' });
+    means.focus();
+    await user.keyboard(' ');
+    expect(screen.getByText(/documentation and tests/)).toBeVisible();
+    await user.selectOptions(screen.getByLabelText('Highest tier that merges'), '1');
+    expect(screen.getByText(/rates nothing tier 1/)).toBeVisible();
+    await expectAccessible(container);
+    await user.click(screen.getByRole('button', { name: 'Review the change' }));
+
+    const rows = within(await screen.findByRole('table')).getAllByRole('row').slice(1);
+    expect(rows.map((row) => row.textContent)).toContain(
+      'Merges without a personNot setUp to tier 1, 100 % reviewed afterwards',
+    );
+    const save = screen.getByRole('button', { name: 'Save the change' });
+    await waitFor(() => {
+      expect(save).toBeEnabled();
+    });
+    await user.click(save);
+
+    await waitFor(() => {
+      expect(factory.sent('PUT /projects/payments')[0]?.body).toMatchObject({
+        automaticMerge: { enabled: true, highestTier: 1, reviewShare: 100 },
+      });
+    });
+  });
+
+  it('shows why merging is refused without the role security, and which repository cannot take part', async () => {
+    const { factory, user } = await openChange(factoryOf(OPERATOR));
+    const detail = "Allowing automatic merging needs an operator who also has the approver role 'security'";
+    const warning = "Nothing in the repository 'billing' merges without a person: it names no checks that count";
+    factory.on('POST /project-checks', () =>
+      answer({ problems: [], warnings: [{ step: 'people', message: warning }] }),
+    );
+    factory.on('PUT /projects/payments', () => refusal(403, detail));
+    await user.click(screen.getByRole('checkbox', { name: 'Let the factory merge low-risk changes by itself' }));
+    await user.click(screen.getByRole('button', { name: 'Review the change' }));
+    expect(await screen.findByText(warning)).toBeVisible();
+    const save = screen.getByRole('button', { name: 'Save the change' });
+    await waitFor(() => {
+      expect(save).toBeEnabled();
+    });
+    await user.click(save);
+
+    expect(await screen.findByText(detail)).toBeVisible();
+  });
+
   it('says when somebody else was faster and loads the project again', async () => {
     const { factory, user } = await openChange(factoryOf(OPERATOR));
     const detail = "Somebody changed the project 'payments' after you had read it: read it again";

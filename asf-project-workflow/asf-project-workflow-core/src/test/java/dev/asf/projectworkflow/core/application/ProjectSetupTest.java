@@ -1,6 +1,8 @@
 package dev.asf.projectworkflow.core.application;
 
+import dev.asf.projectworkflow.core.ProposedAutomaticMerge;
 import dev.asf.projectworkflow.core.ProposedIterations;
+import dev.asf.projectworkflow.core.domain.model.AutomaticMerge;
 import dev.asf.projectworkflow.core.ProjectFixtures;
 import org.albertsanso.commons.command.DomainCommandResponse;
 import java.util.Optional;
@@ -246,9 +248,56 @@ class ProjectSetupTest {
                 .getResponse();
     }
 
+    @Test
+    void onlyASecurityApproverAllowsAutomaticMergingAndEveryOperatorRestrictsIt() {
+        factory.people.people.add(new dev.asf.projectworkflow.core.domain.model.Person("otto", true, true, Set.of(), true));
+        factory.reviewed();
+        Consumer<Proposal> reviewed = p -> p.workflow = "reviewed@1.0.0";
+
+        assertEquals(Reason.NEEDS_SECURITY, refusal(new SetUpProjectCommandHandler(
+                        factory.projects, factory.checks(), factory.people)
+                .handle(new SetUpProjectCommand(
+                        "payments", proposal().with(reviewed.andThen(merging(0, null))).build(), "otto")))
+                .reason());
+        assertNull(setUp("payments", reviewed));
+        assertNull(merged());
+
+        assertEquals(Reason.NEEDS_SECURITY, change(1, "otto", reviewed.andThen(merging(0, null))).reason());
+        assertNull(merged());
+        factory.projects.events.clear();
+        assertNull(change(1, "olga", reviewed.andThen(merging(0, 50))));
+        assertEquals(new AutomaticMerge(0, 50), merged());
+        var event = assertInstanceOf(ProjectChangedEvent.class, factory.projects.events.getFirst());
+        assertEquals("up to tier 0, 50 % reviewed", event.changes().getFirst().to());
+
+        // A client that says nothing keeps it.
+        assertNull(change(2, "otto", reviewed));
+        assertEquals(new AutomaticMerge(0, 50), merged());
+
+        assertEquals(Reason.NEEDS_SECURITY, change(2, "otto", reviewed.andThen(merging(1, 50))).reason());
+        assertEquals(Reason.NEEDS_SECURITY, change(2, "otto", reviewed.andThen(merging(0, 20))).reason());
+        assertNull(change(2, "olga", reviewed.andThen(merging(1, 20))));
+        assertEquals(new AutomaticMerge(1, 20), merged());
+
+        // Less of it is up to every operator: a higher share, a lower tier, none at all.
+        assertNull(change(3, "otto", reviewed.andThen(merging(1, null))));
+        assertNull(change(4, "otto", reviewed.andThen(merging(0, null))));
+        assertNull(change(5, "otto", reviewed.andThen(
+                p -> p.automaticMerge = new ProposedAutomaticMerge(false, null, null))));
+        assertNull(merged());
+    }
+
+    private AutomaticMerge merged() {
+        return factory.projects.find(PAYMENTS).orElseThrow().settings().automaticMerge();
+    }
+
+    private static Consumer<Proposal> merging(int tier, Integer share) {
+        return p -> p.automaticMerge = new ProposedAutomaticMerge(null, tier, share);
+    }
+
     /** Null if it was set up. */
     private ProjectRefusal setUp(String key, Consumer<Proposal> change) {
-        return refusal(new SetUpProjectCommandHandler(factory.projects, factory.checks())
+        return refusal(new SetUpProjectCommandHandler(factory.projects, factory.checks(), factory.people)
                 .handle(new SetUpProjectCommand(key, proposal().with(change).build(), "olga")));
     }
 

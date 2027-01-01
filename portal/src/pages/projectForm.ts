@@ -18,6 +18,10 @@ export interface Entries {
   agentBudget: string;
   reviewMinutes: string;
   costPerWorkItem: string;
+  /** Whether the factory merges by itself. The tier and the share are kept when somebody goes back and forth. */
+  merges: boolean;
+  mergeTier: number;
+  reviewShare: string;
 }
 
 export const NOTHING: Entries = {
@@ -36,6 +40,9 @@ export const NOTHING: Entries = {
   agentBudget: '',
   reviewMinutes: '',
   costPerWorkItem: '',
+  merges: false,
+  mergeTier: 0,
+  reviewShare: '100',
 };
 
 export type Step = 'basics' | 'template' | 'people' | 'iterations';
@@ -57,6 +64,9 @@ export function entriesOf(project: Project): Entries {
     agentBudget: typed(project.iterations.agentBudgetUsd),
     reviewMinutes: typed(project.iterations.reviewMinutesPerWorkItem),
     costPerWorkItem: typed(project.iterations.costPerWorkItemUsd),
+    merges: project.automaticMerge !== null,
+    mergeTier: project.automaticMerge?.highestTier ?? NOTHING.mergeTier,
+    reviewShare: typed(project.automaticMerge?.reviewShare ?? null) || NOTHING.reviewShare,
   };
 }
 
@@ -91,6 +101,9 @@ export function entriesOfDraft(content: unknown): Entries {
     agentBudget: text('agentBudget'),
     reviewMinutes: text('reviewMinutes'),
     costPerWorkItem: text('costPerWorkItem'),
+    merges: stored.merges === true,
+    mergeTier: stored.mergeTier === 1 ? 1 : 0,
+    reviewShare: text('reviewShare') || NOTHING.reviewShare,
   };
 }
 
@@ -116,6 +129,9 @@ export function unreadable(entries: Entries): SetupProblem[] {
   const budget = [entries.workItemBudget, entries.runBudget].some((text) => amountOf(text) === undefined);
   const amounts = [entries.weeks, entries.reviewHours, entries.agentBudget, entries.reviewMinutes, entries.costPerWorkItem];
   return [
+    ...(entries.merges && !/^\d+$/.test(entries.reviewShare.trim())
+      ? [{ step: 'people', message: 'The share of merges that people review is a whole number of per cent.' }]
+      : []),
     ...(budget ? [{ step: 'basics', message: 'A budget must be an amount in US dollars, such as 12.50.' }] : []),
     ...(entries.timeboxed && amounts.some((text) => amountOf(text) === undefined)
       ? [{ step: 'iterations', message: 'Enter only numbers for the iterations, such as 60 or 12.50.' }]
@@ -144,8 +160,16 @@ function whole(amount: number | null): number | null {
   return amount === null || Number.isInteger(amount) ? amount : null;
 }
 
+/** What the project does about automatic merging, as the API shows it; null where people merge everything. */
+export function automaticMergeOf(entries: Entries) {
+  return entries.merges
+    ? { enabled: true, highestTier: entries.mergeTier, reviewShare: Number(entries.reviewShare.trim()) }
+    : null;
+}
+
 /** As the API takes them, for a new project or, with a revision, for one that exists. */
-export function settingsOf(key: string, entries: Entries, revision?: number) {
+export function settingsOf(key: string, entries: Entries, revision?: number, merged = false) {
+  const merging = automaticMergeOf(entries);
   return {
     key,
     ...(revision === undefined ? {} : { revision }),
@@ -159,6 +183,8 @@ export function settingsOf(key: string, entries: Entries, revision?: number) {
     workItemBudgetUsd: amountOf(entries.workItemBudget) ?? null,
     runBudgetUsd: amountOf(entries.runBudget) ?? null,
     iterations: iterationsOf(entries),
+    // Left out it keeps what the project has, so only a project that had it says that it is turned off.
+    ...(merging !== null ? { automaticMerge: merging } : merged ? { automaticMerge: { enabled: false } } : {}),
   };
 }
 
@@ -169,5 +195,6 @@ export function shown(entries: Entries) {
     workItemBudgetUsd: amountOf(entries.workItemBudget) ?? null,
     runBudgetUsd: amountOf(entries.runBudget) ?? null,
     iterations: iterationsOf(entries),
+    automaticMerge: automaticMergeOf(entries),
   };
 }

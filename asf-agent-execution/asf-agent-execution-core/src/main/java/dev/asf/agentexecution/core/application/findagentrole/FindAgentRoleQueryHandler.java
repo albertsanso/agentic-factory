@@ -1,5 +1,6 @@
 package dev.asf.agentexecution.core.application.findagentrole;
 
+import dev.asf.agentexecution.core.domain.port.ReviewedChanges;
 import dev.asf.agentexecution.core.AgentDefinitionCheck;
 import dev.asf.agentexecution.core.CanaryRule;
 import dev.asf.agentexecution.core.ExternalToolOffers;
@@ -39,6 +40,7 @@ public class FindAgentRoleQueryHandler extends DomainQueryHandler<FindAgentRoleQ
     private final Operators operators;
     private final Set<String> pricedModels;
     private final ExternalToolOffers offers;
+    private final ReviewedChanges reviews;
 
     public FindAgentRoleQueryHandler(
             PublishedVersions versions,
@@ -47,7 +49,9 @@ public class FindAgentRoleQueryHandler extends DomainQueryHandler<FindAgentRoleQ
             AgentEvaluations evaluations,
             Operators operators,
             Set<String> pricedModels,
-            ExternalToolOffers offers) {
+            ExternalToolOffers offers,
+            ReviewedChanges reviews) {
+        this.reviews = reviews;
         this.offers = offers;
         this.versions = versions;
         this.releases = releases;
@@ -69,6 +73,7 @@ public class FindAgentRoleQueryHandler extends DomainQueryHandler<FindAgentRoleQ
         var released = releases.latest(role).map(release -> release.version().toString()).orElse(null);
         var decides = operators.isOperator(query.user());
         var scores = new VersionScores(evaluations);
+        var reviewed = reviews.of(role);
         return DomainQueryResponse.sucessResponse(new RoleDetails(
                 role,
                 released,
@@ -81,7 +86,8 @@ public class FindAgentRoleQueryHandler extends DomainQueryHandler<FindAgentRoleQ
                                 scores.of(role, published.version().number().toString()),
                                 additionalTools(published, ofRole),
                                 decides ? actions(published, released, query.user()) : null,
-                                withheld(published)))
+                                withheld(published),
+                                reviewed.get(published.version().number())))
                         .toList(),
                 new Choices(
                         pricedModels.stream().sorted().toList(),

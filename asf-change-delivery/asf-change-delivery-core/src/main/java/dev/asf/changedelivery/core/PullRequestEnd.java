@@ -8,7 +8,12 @@ import dev.asf.platform.kernel.WorkItemId;
  * is not known.
  */
 public record PullRequestEnd(
-        WorkItemId workItemId, ChangeSetStatus status, String url, boolean returnedByReview, Boolean peopleCommitted) {
+        WorkItemId workItemId,
+        ChangeSetStatus status,
+        String url,
+        boolean returnedByReview,
+        Boolean peopleCommitted,
+        boolean automatic) {
 
     /**
      * {@code recorded} is what was found out at the merge, null if that failed or the merge is from before it was
@@ -20,11 +25,12 @@ public record PullRequestEnd(
             String url,
             boolean returnedByReview,
             Boolean recorded,
-            boolean knownAuthors) {
+            boolean knownAuthors,
+            boolean automatic) {
         Boolean committed = null;
         if (status == ChangeSetStatus.MERGED) {
             committed = recorded == null && knownAuthors ? Boolean.TRUE : recorded;
         }
-        return new PullRequestEnd(workItemId, status, url, returnedByReview, committed);
+        return new PullRequestEnd(workItemId, status, url, returnedByReview, committed, automatic);
     }
 }

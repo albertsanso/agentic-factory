@@ -6,9 +6,11 @@ import dev.asf.platform.kernel.WorkflowRef;
 import dev.asf.projectworkflow.api.CompiledWorkflow;
 import dev.asf.projectworkflow.api.WorkKind;
 import dev.asf.projectworkflow.api.Workflows;
+import dev.asf.projectworkflow.core.application.findautomaticmergefit.FindAutomaticMergeFitQuery;
 import dev.asf.projectworkflow.core.application.findcurrentworkflow.FindCurrentWorkflowQuery;
 import dev.asf.projectworkflow.core.application.findworkflow.FindWorkflowQuery;
 import dev.asf.projectworkflow.core.domain.model.WorkflowDefinition;
+import java.util.List;
 import java.util.Optional;
 import java.util.stream.Collectors;
 import org.albertsanso.commons.query.DomainQueryResponse;
@@ -40,6 +42,12 @@ public class WorkflowsAdapter implements Workflows {
     public Optional<CompiledWorkflow> find(WorkflowRef ref) {
         DomainQueryResponse<WorkflowDefinition> response = queries.push(new FindWorkflowQuery(ref));
         return response.isSuccess() ? Optional.of(compiled(response.getResponse())) : Optional.empty();
+    }
+
+    @Override
+    public List<String> automaticMerge(WorkflowRef ref, int tier) {
+        DomainQueryResponse<List<String>> response = queries.push(new FindAutomaticMergeFitQuery(ref, tier));
+        return response.getResponse();
     }
 
     /** The definition as the orchestrator interprets it. */
