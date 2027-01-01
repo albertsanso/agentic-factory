@@ -1,4 +1,4 @@
-package dev.asf.changedelivery.github;
+package dev.asf.platform.github;
 
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
@@ -9,6 +9,7 @@ import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -16,27 +17,10 @@ import tools.jackson.databind.json.JsonMapper;
  * is installed and asks for a token that can do only what delivery needs, in one repository. GitHub lets that token
  * expire after an hour; it is not kept.
  */
-public class GitHubApp {
+public final class GitHubApp {
 
-    /** What a token can do to deliver: write the branch and the pull request. */
-    static final Map<String, String> DELIVERY_PERMISSIONS = Map.of("contents", "write", "pull_requests", "write");
-
-    /**
-     * The only rights that a token gets: those of delivery, and reading what follows a pull request: its checks,
-     * their commit statuses and the logs of Actions.
-     */
-    static final Map<String, String> PERMISSIONS = Map.of(
-            "contents", "write",
-            "pull_requests", "write",
-            "checks", "read",
-            "statuses", "read",
-            "actions", "read");
-
-    /** The one right of the token that runs a build again. It is asked for alone, and used for nothing else. */
-    static final Map<String, String> RERUN_PERMISSIONS = Map.of("actions", "write");
-
-    /** The one right of the token that reads deployments, asked for alone for the same reason. */
-    static final Map<String, String> DEPLOYMENT_PERMISSIONS = Map.of("deployments", "read");
+    /** The one right of the token that reads and writes issues, asked for alone. */
+    static final Map<String, String> ISSUE_PERMISSIONS = Map.of("issues", "write");
 
     private final String appId;
     private final PrivateKey key;
@@ -46,7 +30,7 @@ public class GitHubApp {
 
     private volatile String login;
 
-    GitHubApp(String appId, PrivateKey key, GitHubHttp http, JsonMapper json, Clock clock) {
+    public GitHubApp(String appId, PrivateKey key, GitHubHttp http, JsonMapper json, Clock clock) {
         this.appId = appId;
         this.key = key;
         this.http = http;
@@ -55,7 +39,7 @@ public class GitHubApp {
     }
 
     /** Valid for nine minutes, with a minute allowed for clocks that differ. */
-    String jwt() {
+    public String jwt() {
         var now = clock.instant();
         var header = base64("{\"alg\":\"RS256\",\"typ\":\"JWT\"}".getBytes(java.nio.charset.StandardCharsets.UTF_8));
         var payload = base64(json.writeValueAsBytes(Map.of(
@@ -74,7 +58,7 @@ public class GitHubApp {
     }
 
     /** The login of the account under which the App acts, asked for once. */
-    String botLogin() {
+    public String botLogin() {
         var known = login;
         if (known != null) {
             return known;
@@ -86,40 +70,38 @@ public class GitHubApp {
         }
         var slug = response.body().path("slug").asString(null);
         if (slug == null) {
-            throw new TransientDeliveryException("GitHub answered without the name of the App");
+            throw new GitHubUnavailable("GitHub answered without the name of the App");
         }
         login = slug + "[bot]";
         return login;
     }
 
-    /** A credential for {@code repository} ({@code owner/name}) alone. */
-    public GitHubCredential installationToken(String repository) {
+    /**
+     * A token for {@code repository} ({@code owner/name}) alone, with the rights of {@code wanted}, or with those of
+     * {@code otherwise} if the installation did not accept all of the former.
+     */
+    public InstallationToken token(String repository, Map<String, String> wanted, Map<String, String> otherwise) {
         var jwt = jwt();
         var tokens = tokens(repository, jwt);
-        var created = create(repository, tokens, jwt, PERMISSIONS);
+        var created = create(repository, tokens, jwt, wanted);
         if (created.status() == 422) {
-            // The installation has not accepted the permissions to read checks: delivery needs no more than its own.
-            created = create(repository, tokens, jwt, DELIVERY_PERMISSIONS);
+            created = create(repository, tokens, jwt, otherwise);
         }
-        return credential(repository, created, jwt);
+        return installationToken(repository, created, jwt);
     }
 
-    /** A credential that can only run builds again, or empty if the installation did not accept that right. */
-    java.util.Optional<GitHubCredential> rerunToken(String repository) {
-        return tokenOf(repository, RERUN_PERMISSIONS);
-    }
-
-    /** A credential that can only read deployments, or empty if the installation did not accept that right. */
-    java.util.Optional<GitHubCredential> deploymentToken(String repository) {
-        return tokenOf(repository, DEPLOYMENT_PERMISSIONS);
-    }
-
-    private java.util.Optional<GitHubCredential> tokenOf(String repository, Map<String, String> permissions) {
+    /** A token with exactly these rights, or empty if the installation did not accept them. */
+    public Optional<InstallationToken> tokenIfAccepted(String repository, Map<String, String> permissions) {
         var jwt = jwt();
         var created = create(repository, tokens(repository, jwt), jwt, permissions);
         return created.status() == 422
-                ? java.util.Optional.empty()
-                : java.util.Optional.of(credential(repository, created, jwt));
+                ? Optional.empty()
+                : Optional.of(installationToken(repository, created, jwt));
+    }
+
+    /** A token that can read and write the issues of the repository and nothing else. */
+    public Optional<InstallationToken> issueToken(String repository) {
+        return tokenIfAccepted(repository, ISSUE_PERMISSIONS);
     }
 
     private String tokens(String repository, String jwt) {
@@ -136,16 +118,16 @@ public class GitHubApp {
         return http.send("POST", tokens, jwt, Map.of("repositories", List.of(name), "permissions", permissions));
     }
 
-    private GitHubCredential credential(String repository, GitHubHttp.Response created, String jwt) {
+    private InstallationToken installationToken(String repository, GitHubHttp.Response created, String jwt) {
         if (!created.ok()) {
             throw http.failure(created, "create a token for " + repository, jwt);
         }
         var token = created.body().path("token").asString(null);
         if (token == null) {
-            throw new TransientDeliveryException("GitHub answered without a token for " + repository);
+            throw new GitHubUnavailable("GitHub answered without a token for " + repository);
         }
         var expires = created.body().path("expires_at").asString(null);
-        return new GitHubCredential(token, expires == null ? null : Instant.parse(expires));
+        return new InstallationToken(token, expires == null ? null : Instant.parse(expires));
     }
 
     private static String base64(byte[] bytes) {

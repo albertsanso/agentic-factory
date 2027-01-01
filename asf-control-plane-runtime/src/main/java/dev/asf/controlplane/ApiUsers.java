@@ -207,6 +207,30 @@ final class ApiUsers implements TokenAuthenticator, PortalUsers, People {
                 .orElse(null);
     }
 
+    /** The user whose login on GitHub this is, compared without case. */
+    Optional<String> userOfLogin(String login) {
+        return users.stream()
+                .filter(user -> user.github() != null && user.github().equalsIgnoreCase(login))
+                .findFirst()
+                .map(User::name);
+    }
+
+    /** Where a login says who acts, as in issues, it can be that of one user only. */
+    void requireDistinctLogins() {
+        var owners = new java.util.HashMap<String, String>();
+        for (var user : users) {
+            if (user.github() == null) {
+                continue;
+            }
+            var other = owners.put(user.github().toLowerCase(java.util.Locale.ROOT), user.name());
+            if (other != null) {
+                throw new IllegalStateException("The users '" + other + "' and '" + user.name()
+                        + "' have the same github login. With issues in a repository, the login says who starts work, "
+                        + "so give it to the user who submits.");
+            }
+        }
+    }
+
     /** The approver roles that at least one user has. */
     Set<String> approverRoles() {
         return users.stream().flatMap(user -> user.approves().stream()).collect(Collectors.toUnmodifiableSet());

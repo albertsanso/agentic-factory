@@ -181,6 +181,8 @@ export interface WorkItem {
   urgentReason: string | null;
   /** The campaign that it belongs to, or null. */
   campaign: { id: string; title: string } | null;
+  /** The issue that asked for the work, or null. */
+  issue: { number: number; url: string } | null;
 }
 
 export interface CampaignSummary {

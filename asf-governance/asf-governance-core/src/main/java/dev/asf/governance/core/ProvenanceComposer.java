@@ -206,7 +206,14 @@ public class ProvenanceComposer {
                                         .orElse(null)))
                         .orElse(null),
                 release(id, workItem.project(), isMerged),
-                missing);
+                missing,
+                workItem.issue() == null
+                        ? null
+                        : new Provenance.Issue(
+                                workItem.issue().url(),
+                                workItem.issue().number(),
+                                workItem.issue().account(),
+                                workItem.issue().labelledAt()));
     }
 
     /**

@@ -1,11 +1,8 @@
 package dev.asf.workmanagement.core.application.submitintent;
 
 import dev.asf.execution.api.SandboxApi;
-import dev.asf.execution.api.SandboxException;
 import dev.asf.projectworkflow.api.Projects;
-import dev.asf.workmanagement.core.IntentRejection.RepositoriesUnavailable;
-import dev.asf.workmanagement.core.IntentRejection.UnknownRepository;
-import dev.asf.workmanagement.core.IntentRejection.UrgentReasonMissing;
+import dev.asf.workmanagement.core.IntentChecks;
 import dev.asf.workmanagement.core.domain.model.Intent;
 import dev.asf.workmanagement.core.domain.model.WorkItem;
 import dev.asf.workmanagement.core.domain.port.WorkItemRepository;
@@ -30,23 +27,12 @@ public class SubmitIntentCommandHandler extends DomainCommandHandler<SubmitInten
 
     @Override
     public DomainCommandResponse handle(SubmitIntentCommand command) {
-        try {
-            if (!sandboxes.repositories().contains(command.repository())) {
-                return DomainCommandResponse.failResponse(new UnknownRepository(command.repository()));
-            }
-        } catch (SandboxException e) {
-            return DomainCommandResponse.failResponse(new RepositoriesUnavailable());
+        var checked = IntentChecks.check(
+                sandboxes, projects, command.requester(), command.repository(), command.urgentReason());
+        if (checked.rejection() != null) {
+            return DomainCommandResponse.failResponse(checked.rejection());
         }
-        var project = projects.ofRepository(command.repository());
-        // The same answer as for a repository that does not exist.
-        if (!projects.accessOf(command.requester()).allows(project.key())) {
-            return DomainCommandResponse.failResponse(new UnknownRepository(command.repository()));
-        }
-        if (project.iterations() != null
-                && project.iterations().required()
-                && (command.urgentReason() == null || command.urgentReason().isBlank())) {
-            return DomainCommandResponse.failResponse(new UrgentReasonMissing(project.key()));
-        }
+        var project = checked.project();
         var intent = Intent.createNew(
                 command.channel(),
                 command.requester(),

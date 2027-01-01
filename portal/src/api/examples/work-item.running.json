@@ -56,5 +56,6 @@
   ],
   "requirement": null,
   "urgentReason": "The export for the auditors is due today",
-  "campaign": null
+  "campaign": null,
+  "issue": { "number": 42, "url": "https://github.com/acme/my-service/issues/42" }
 }

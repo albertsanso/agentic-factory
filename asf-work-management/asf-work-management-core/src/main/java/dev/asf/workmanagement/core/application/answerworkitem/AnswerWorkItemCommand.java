@@ -11,12 +11,23 @@ public class AnswerWorkItemCommand extends DomainCommand {
     private final WorkItemId workItemId;
     private final String answer;
     private final String actor;
+    private final String question;
 
     public AnswerWorkItemCommand(WorkItemId workItemId, String answer, String actor) {
+        this(workItemId, answer, actor, null);
+    }
+
+    /** {@code question} is the digest of the question that is answered, or null to answer whatever blocks the work. */
+    public AnswerWorkItemCommand(WorkItemId workItemId, String answer, String actor, String question) {
         super(ZonedDateTime.now(), UUID.randomUUID().toString());
         this.workItemId = workItemId;
         this.answer = answer;
         this.actor = java.util.Objects.requireNonNull(actor, "actor must not be null");
+        this.question = question;
+    }
+
+    public String question() {
+        return question;
     }
 
     public WorkItemId workItemId() {

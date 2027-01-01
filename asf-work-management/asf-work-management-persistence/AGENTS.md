@@ -33,3 +33,5 @@ JPA implementation of `WorkItemRepository`.
 ## Tests
 
 No tests of its own. Covered by `FirstSliceTest` (`asf-control-plane-runtime`) and `DeliveryIT` (`asf-e2e-tests`).
+
+`intent` also holds the issue that asked for the work (`V26`); `issue_text` is what the issue said, which similar work is compared with.

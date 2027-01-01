@@ -41,7 +41,10 @@ public class FindWorkItemProgressQueryHandler
         var stages = workflows.find(workItem.workflow()).map(CompiledWorkflow::stages).orElse(List.of());
         return new WorkItemProgress(
                 // Every work item comes from an intent, so there is a requester.
-                WorkItemDetails.from(workItem, repository.findRequester(workItem.intentId()).orElseThrow()),
+                WorkItemDetails.from(
+                        workItem,
+                        repository.findRequester(workItem.intentId()).orElseThrow(),
+                        repository.findIssue(workItem.intentId()).orElse(null)),
                 workItem.receivedAt(),
                 kind(workItem, stages),
                 workItem.allowedActions(),

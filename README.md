@@ -1956,6 +1956,49 @@ podman exec asf-db psql -U asf -d asf -c "select count(*) from work_management.w
 podman exec asf-db psql -U asf -d asf -c "select count(*) from change_delivery.change_set where status in ('REVISING')"
 ```
 
+## Work from issues
+
+A person sets a label on a GitHub issue, and the factory starts one work item from its title and description. **That person is the requester**, not who wrote the issue: they vouch for its text, so an issue of an outsider can become work. Nothing about the work differs from work submitted over the API: the same stages, checks, gates and budgets. Specifications and changes are approved in the portal, the API or Slack, never by a comment.
+
+```yaml
+asf:
+  sandbox:
+    repositories:
+      my-service:
+        url: https://github.com/acme/my-service
+        github: acme/my-service
+        issues:
+          label: factory
+          max-open: 5   # the default
+```
+
+**Set it up.**
+
+1. Give the [GitHub App](#pull-requests) the permission *Issues: read and write* and accept it in each installation. Without it the control plane logs the repository and the permission once, and everything else works as before. The token for issues has that right for one repository and nothing else.
+2. Set `ASF_PUBLIC_URL` and `ASF_PORTAL_DIR`: every comment leads to the portal.
+3. Give each user who may start work their `github` login in the users file. With `issues` in any repository, **two users cannot have the same login**, compared without case. If somebody has a second user to approve with, put `github` on the user that submits; a commit of theirs then no longer keeps the second one from approving.
+4. Add `issues` to a repository with `github`, and restart. Labels that are on issues already start nothing until they are set again.
+
+The control plane does not start, and names the setting, if `issues` lacks `github` or a label, has a `max-open` below 1, if `ASF_PUBLIC_URL` or `ASF_PORTAL_DIR` is missing, or if two repositories have the same `github` and label.
+
+**What a GitHub account can do.** In these repositories, a GitHub account of a user is as good as their API token for starting work and for answering questions, and never for a gate. Setting a label needs rights in the repository. An answer counts only from the account that set the label, by its numeric ID, and only if the comment was not edited.
+
+**What starts.** The title and description as they were when the label was set. If either changed afterwards and before the work started, nothing starts and the issue asks to set the label again. HTML comments and invisible characters are left out, and the description is marked for the agents as words of people that change none of their rules. Comments of the issue are not part of the work.
+
+**What is posted, and who reads it.** Everybody who can read the issue reads:
+
+- one comment about the progress, kept current, with links to the work item, the pull request and similar open work (by ID, without titles);
+- the question when work is blocked, in the words of the agent. **Your next comment is the answer**, so a remark below a question is taken as one;
+- that the specification waits for approval, that the pull request is open, and that the work ended without a merge.
+
+No costs and no findings are posted. A question can quote what an agent saw, such as an answer of an [external tool](#external-tools): do not set `issues` on a public repository whose agents have external tools. Comments are brought up to date every `ASF_ISSUE_REPORT_INTERVAL` (15 s), and issues are looked at every `ASF_GITHUB_POLL_INTERVAL`, so allow up to that long after a label or an answer.
+
+**The limit.** A label can be set on a whole page of issues with one click, and each starts work that costs money. At most `max-open` work items of the issues of a repository are open at a time; blocked work does not count. The others wait, in the order in which they were labelled.
+
+**Start again, and stop.** An issue has one piece of open work: setting the label again while it goes on starts nothing. When it has ended, remove the label and set it again for a new attempt from the present text. Removing the label or closing the issue stops work that still waits, and **does not cancel work that has started**: cancel it in the portal. The pull request begins with `Closes owner/name#12`, so merging it into the default branch closes the issue.
+
+**Upgrade and going back.** The first start adds the schema `issue_tracking` and nullable columns. Add the permission to the App first, then `issues` to repositories. To go back, remove `issues` first; the previous release runs on the new schema, and work that has started goes on without reports in its issue.
+
 ## Releases
 
 A release collects what was merged since the last one, asks the approver roles of the project to sign it off, tags the signed commits and records where they are deployed. A [project](#projects) has releases if its workflow has a `release` block; the default project has none. Two shipped versions have one, for projects that choose them:
@@ -2268,6 +2311,7 @@ lists the work items, newest first, filtered by `project`, `repository`, `stage`
   "requirement": null,
   "urgentReason": null,
   "campaign": null,
+  "issue": null,
   "reworkRounds": 0,
   "clarifications": [
     { "stage": "implement", "kind": "ANSWER", "question": "Which country codes are allowed?", "answer": "All of SEPA" }
@@ -2987,6 +3031,9 @@ The control plane publishes these, counted as the changes happen. No label names
 | `asf.gate.wait` | histogram, from opening to decision | `stage`, `decision` (`approved`, `changes_requested`) |
 | `asf.notification.sent`, `asf.notification.failed` | counter of [chat messages](#notifications-in-slack) | `kind` (`gate`, `blocked`, `budget`, `result`, `broken_branch`) |
 | `asf.notification.connected` | gauge: 1 while the connection to Slack stands; only with Slack set up | |
+| `asf.issue.started` | counter of work that a label of an [issue](#work-from-issues) started | `repository` |
+| `asf.issue.refused` | counter of labels that started nothing | `repository`, `reason` (`not_allowed`, `iteration_required`, `edited`) |
+| `asf.issue.comment_failed` | counter of comments that could not be posted or changed | `repository` |
 
 Your monitoring tool computes the two failure rates:
 
@@ -3061,6 +3108,7 @@ Every call is authenticated with [keys and API tokens](#keys-and-users), and the
 | `ASF_REPOSITORIES_FILE` | Execution, control plane | `config/repositories.yaml` | The repositories that agents may work on; the control plane reads only `github` and `base` |
 | `ASF_GITHUB_APP_ID`, `ASF_GITHUB_APP_KEY_FILE` | Control plane | none | The GitHub App of the [pull requests](#pull-requests) and its private key; needed once a repository has `github` |
 | `ASF_GITHUB_API_URL`, `ASF_GITHUB_URL` | Control plane | `https://api.github.com`, `https://github.com` | Where GitHub is; change them for GitHub Enterprise |
+| `ASF_ISSUE_REPORT_INTERVAL` | Control plane | `15s` | How often the comments in [issues](#work-from-issues) are brought up to date |
 | `ASF_GITHUB_POLL_INTERVAL` | Control plane | `PT2M` | How often the open pull requests are looked at, at least `PT30S` ([review](#review-on-github)) |
 | `ASF_FEEDBACK_MAX_CHARS` | Control plane | `32000` | The most characters of reviews, check output and conflicts that one round of feedback sends to the agents |
 | `ASF_PUBLIC_URL` | Control plane | none | The address of the factory, for the link in a pull request; without it the pull request names the work item only. With an `https` address the cookie of the [portal](#web-portal) is sent over `https` only |

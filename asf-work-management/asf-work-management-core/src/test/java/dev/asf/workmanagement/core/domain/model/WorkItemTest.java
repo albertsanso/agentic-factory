@@ -4,6 +4,7 @@ import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.platform.kernel.WorkflowRef;
 import dev.asf.workmanagement.core.ActionNotAllowedException;
+import dev.asf.workmanagement.core.AnotherQuestionException;
 import dev.asf.workmanagement.core.domain.event.DeliveryRequestedEvent;
 import dev.asf.workmanagement.core.domain.event.IntentReceivedEvent;
 import dev.asf.workmanagement.core.domain.event.ReviewRequestedEvent;
@@ -57,6 +58,27 @@ class WorkItemTest {
 
         workItem.cancel("ann");
         assertFalse(workItem.mayStartTasks(workItem.runId()));
+    }
+
+    @Test
+    void theOpenQuestionChangesWithEveryAnswerAndNotWithARetry() {
+        var workItem = WorkItem.createNew(intent, "default", WORKFLOW);
+        assertNull(workItem.openQuestion());
+        workItem.enterStage("specify", FIRST, null);
+        workItem.block(FIRST, "Which one?");
+        var question = workItem.openQuestion();
+
+        workItem.retry("ann");
+        assertNull(workItem.openQuestion());
+        workItem.block(workItem.runId(), "Which one?");
+        assertEquals(question, workItem.openQuestion());
+
+        workItem.answer("This one", "ann", question);
+        workItem.block(workItem.runId(), "Which one?");
+        assertNotEquals(question, workItem.openQuestion());
+        assertThrows(AnotherQuestionException.class, () -> workItem.answer("Too late", "ann", question));
+        assertEquals(WorkItemStatus.BLOCKED, workItem.status());
+        assertEquals(1, workItem.clarifications().size());
     }
 
     @Test

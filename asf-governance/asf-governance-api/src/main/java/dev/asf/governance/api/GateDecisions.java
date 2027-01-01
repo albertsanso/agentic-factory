@@ -18,6 +18,11 @@ public interface GateDecisions {
 
     Optional<Gate> find(UUID gateId);
 
+    /** The gate of the work item that waits for a decision, or empty. */
+    default Optional<Gate> openGate(WorkItemId workItemId) {
+        throw new UnsupportedOperationException();
+    }
+
     /**
      * Which of {@code users} can decide this gate now, each with the roles for which they can. A user who cannot is
      * not in the answer.

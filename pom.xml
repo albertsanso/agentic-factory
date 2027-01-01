@@ -16,6 +16,7 @@
     <module>asf-governance</module>
     <module>asf-quality</module>
     <module>asf-change-delivery</module>
+    <module>asf-issue-tracking</module>
     <module>asf-preview</module>
     <module>asf-channels</module>
     <module>asf-orchestrator</module>
@@ -115,6 +116,11 @@
       <dependency>
         <groupId>dev.asf</groupId>
         <artifactId>asf-platform-observability</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.asf</groupId>
+        <artifactId>asf-platform-github</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>
@@ -266,6 +272,21 @@
       <dependency>
         <groupId>dev.asf</groupId>
         <artifactId>asf-change-delivery-adapter-github</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.asf</groupId>
+        <artifactId>asf-issue-tracking-core</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.asf</groupId>
+        <artifactId>asf-issue-tracking-persistence</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.asf</groupId>
+        <artifactId>asf-issue-tracking-adapter-github</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>

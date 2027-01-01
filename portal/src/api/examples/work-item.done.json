@@ -56,5 +56,6 @@
   "campaign": {
     "id": "4f1c2a7e-9b3d-4c5e-8f10-2a6b7c8d9e01",
     "title": "Move to log4j 2.25"
-  }
+  },
+  "issue": null
 }

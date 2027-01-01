@@ -166,6 +166,25 @@ class ApiUsersTest {
     }
 
     @Test
+    void findsTheUserOfAGitHubLoginWithoutCaseAndRefusesASharedOneOnlyWhereIssuesAre() throws IOException {
+        var users = ApiUsers.read(file("users:\n"
+                + user("alice", "requester", HASH) + "    github: Alice-1\n"
+                + user("boss", "operator", OTHER) + "    github: alice-1\n"));
+        var issues = new IssueSettings(java.util.List.of(
+                new dev.asf.issuetracking.core.domain.model.TrackedRepository("demo", "acme/demo", "factory", 5)));
+        var none = new IssueSettings(java.util.List.of());
+        var configuration = new IssueConfiguration();
+
+        assertThat(users.userOfLogin("ALICE-1")).contains("alice");
+        assertThat(users.userOfLogin("nobody")).isEmpty();
+        configuration.trackerAccounts(users, none);
+        assertThatThrownBy(() -> configuration.trackerAccounts(users, issues))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("'alice'")
+                .hasMessageContaining("'boss'");
+    }
+
+    @Test
     void aUsersFileFromBeforeTheGitHubLoginStillLoads() throws IOException {
         var users = ApiUsers.read(file("users:\n" + user("alice", "operator", HASH) + "    approves: [code-owner]\n"));
 

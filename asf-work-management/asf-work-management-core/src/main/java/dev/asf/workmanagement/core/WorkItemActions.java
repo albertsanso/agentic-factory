@@ -1,6 +1,7 @@
 package dev.asf.workmanagement.core;
 
 import dev.asf.platform.kernel.WorkItemId;
+import dev.asf.workmanagement.core.WorkItemRejection.AnotherQuestion;
 import dev.asf.workmanagement.core.WorkItemRejection.NotAllowed;
 import dev.asf.workmanagement.core.WorkItemRejection.NotFound;
 import dev.asf.workmanagement.core.domain.model.WorkItem;
@@ -18,6 +19,8 @@ public final class WorkItemActions {
             return repository.update(id, action)
                     ? DomainCommandResponse.successResponse(id)
                     : DomainCommandResponse.failResponse(new NotFound());
+        } catch (AnotherQuestionException e) {
+            return DomainCommandResponse.failResponse(new AnotherQuestion());
         } catch (ActionNotAllowedException e) {
             return DomainCommandResponse.failResponse(new NotAllowed(e.status()));
         }

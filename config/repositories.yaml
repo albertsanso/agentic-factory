@@ -17,6 +17,10 @@
 #           port: 8080                                 # on all addresses, not only the loopback
 #           ready: /health                             # any answer below 400
 #           start-timeout: 2m                          # the default; at most 5m
+#         github: acme/my-service                    # optional: delivery as a pull request
+#         issues:                                     # optional, needs "github": issues with this label start work
+#           label: factory
+#           max-open: 5                               # the default; work of issues open at once, blocked work not counted
 #         end-to-end:                                  # optional, needs "preview"
 #           command: [npx, playwright, test]           # at most 10 minutes; the browser must be in the image
 asf:

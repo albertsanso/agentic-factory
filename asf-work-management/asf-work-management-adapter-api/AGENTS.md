@@ -23,3 +23,5 @@ Serves `WorkItemApi` and `TaskApi` to other contexts in the same process.
 ## Tests
 
 No tests of its own. Covered by `FirstSliceTest` (`asf-control-plane-runtime`) and `DeliveryIT` (`asf-e2e-tests`).
+
+`IntentIntakeAdapter` serves `IntentIntake`.

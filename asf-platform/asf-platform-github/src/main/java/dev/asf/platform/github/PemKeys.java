@@ -1,4 +1,4 @@
-package dev.asf.changedelivery.github;
+package dev.asf.platform.github;
 
 import java.io.ByteArrayOutputStream;
 import java.security.GeneralSecurityException;

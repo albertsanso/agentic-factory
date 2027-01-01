@@ -157,6 +157,10 @@ asf:
     # How often the open pull requests of the factory are looked at: for reviews, checks, conflicts, merges and
     # closings. At least 30 seconds, or 1 if api-url is on this machine, as in tests.
     poll-interval: ${ASF_GITHUB_POLL_INTERVAL:PT2M}
+  # Work from issues: only for repositories with issues in config/repositories.yaml. They are looked at every
+  # github.poll-interval; this is how often the comments in them are brought up to date.
+  issues:
+    report-interval: ${ASF_ISSUE_REPORT_INTERVAL:15s}
   feedback:
     # The most characters of reviews, check output and conflicts that one round of feedback sends to the agents.
     max-chars: ${ASF_FEEDBACK_MAX_CHARS:32000}

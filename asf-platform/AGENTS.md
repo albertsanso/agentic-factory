@@ -13,6 +13,7 @@ Shared kernel and technical libraries. Not a bounded context: it owns no domain 
 | [asf-platform-web](asf-platform-web/AGENTS.md) | Spring Security setup that checks the token of each request against the rules of a process. |
 | [asf-platform-portal](asf-platform-portal/AGENTS.md) | Sign-in of the web portal with name and password, its sessions, and serving its files. |
 | [asf-platform-observability](asf-platform-observability/AGENTS.md) | Traces, metrics and health that all processes share. |
+| [asf-platform-github](asf-platform-github/AGENTS.md) | The GitHub App and the REST and GraphQL calls to GitHub. |
 
 ## How it fits together
 

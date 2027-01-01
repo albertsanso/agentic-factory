@@ -164,6 +164,11 @@ function Details({ workItem }: { workItem: WorkItem }) {
             <p className={ui.muted}>
               By {workItem.requester}, <Moment at={workItem.receivedAt} />
             </p>
+            {workItem.issue !== null && (
+              <p>
+                From <OutsideLink url={workItem.issue.url}>issue #{workItem.issue.number}</OutsideLink>
+              </p>
+            )}
             {workItem.urgentReason !== null && (
               <p>
                 Outside an iteration, because: <Untrusted text={workItem.urgentReason} />

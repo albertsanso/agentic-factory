@@ -143,6 +143,19 @@ class FindProvenanceTest {
     }
 
     @Test
+    void aChangeFromAnIssueLeadsToItAndToWhoSetTheLabel() {
+        issue = new WorkItemView.Issue(
+                "https://github.com/acme/demo/issues/12", 12, "octo", Instant.parse("2026-01-02T03:04:05Z"));
+
+        var provenance = ask();
+
+        assertEquals(12, provenance.issue().number());
+        assertEquals("octo", provenance.issue().account());
+        assertEquals(issue.url(), provenance.issue().url());
+        assertEquals(issue.labelledAt(), provenance.issue().labelledAt());
+    }
+
+    @Test
     void anAssessmentFromBeforePoliciesHadVersionsShowsNone() {
         complete();
         assessment = new RiskAssessment(TEST_RUN, ID, assessment.risk(), null, null, List.of(), T);
@@ -398,10 +411,13 @@ class FindProvenanceTest {
     /** The brief of the campaign of the work item, or null. */
     private dev.asf.workmanagement.api.BriefView brief;
 
+    /** The issue that asked for the work, or null. */
+    private WorkItemView.Issue issue;
+
     private WorkItemApi workItems(boolean known) {
         var view = new WorkItemView(
                 ID, "demo", "default", "Add a health check", status, "test", null, List.of(), 0,
-                new WorkflowRef("simple", "1.1.0"), "ann", false);
+                new WorkflowRef("simple", "1.1.0"), "ann", false, false, null, issue, null);
         return (WorkItemApi) java.lang.reflect.Proxy.newProxyInstance(
                 WorkItemApi.class.getClassLoader(), new Class<?>[] {WorkItemApi.class}, (proxy, method, arguments) -> {
                     if (method.getName().equals("find")) {

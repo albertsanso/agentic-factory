@@ -18,5 +18,6 @@
     <module>asf-platform-web</module>
     <module>asf-platform-portal</module>
     <module>asf-platform-observability</module>
+    <module>asf-platform-github</module>
   </modules>
 </project>

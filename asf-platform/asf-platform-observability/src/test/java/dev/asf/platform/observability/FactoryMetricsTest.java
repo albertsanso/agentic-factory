@@ -155,6 +155,18 @@ class FactoryMetricsTest {
     }
 
     @Test
+    void whatIssuesStartAndRefuseAndCommentsThatFailedAreCounted() {
+        metrics.issueWorkStarted("demo");
+        metrics.issueRefused("demo", "edited");
+        metrics.issueCommentFailed("demo");
+
+        assertThat(meters.get("asf.issue.started").tag("repository", "demo").counter().count()).isOne();
+        assertThat(meters.get("asf.issue.refused").tags("repository", "demo", "reason", "edited").counter().count())
+                .isOne();
+        assertThat(meters.get("asf.issue.comment_failed").tag("repository", "demo").counter().count()).isOne();
+    }
+
+    @Test
     void theTimeAGateWaitedIsRecorded() {
         metrics.appended(new GateDecided(
                 UUID.randomUUID(), workItem, "test", run, false, "bob", "No", NOW.minusSeconds(120)));

@@ -29,7 +29,11 @@ public record Provenance(
         List<Action> actions,
         Delivery delivery,
         Release release,
-        List<Missing> missing) {
+        List<Missing> missing,
+        Issue issue) {
+
+    /** The issue that asked for the work: the account of the tracker that set the label, and when. */
+    public record Issue(String url, int number, String account, Instant labelledAt) {}
 
     /**
      * What the change implements: a piece of a version of the requirement {@code number} of the project, and the

@@ -215,7 +215,8 @@ public class DeliverChangeCommandHandler extends DomainCommandHandler<DeliverCha
                     change.patch(),
                     head,
                     extraParent,
-                    PullRequestDescription.roundMessage(workItem.description(), id, run),
+                    PullRequestDescription.roundMessage(
+                            PullRequestDescription.titled(workItem.description(), workItem.issue()), id, run),
                     follow.roundAt());
             changeSets.update(id, updated -> updated.updated(update.head(), update.made(), update.merged()));
         } catch (DeliveryRefused refused) {
@@ -233,13 +234,15 @@ public class DeliverChangeCommandHandler extends DomainCommandHandler<DeliverCha
         var id = workItem.id();
         Credential credential = host.credential(target.github());
         var base = target.base() != null ? target.base() : host.defaultBranch(credential, target.github());
+        // Titles and commit messages are plain text: what an issue says must not act from there.
+        var titled = PullRequestDescription.titled(workItem.description(), workItem.issue());
         var commit = workspace.push(
                 credential,
                 target.github(),
                 change.baseCommit(),
                 change.patch(),
                 changeSet.branch(),
-                PullRequestDescription.commitMessage(workItem.description(), id),
+                PullRequestDescription.commitMessage(titled, id),
                 changeSet.createdAt());
         changeSets.update(id, current -> current.pushed(commit));
         var specifications = stageResults.specifications(id);
@@ -248,7 +251,7 @@ public class DeliverChangeCommandHandler extends DomainCommandHandler<DeliverCha
                 target.github(),
                 changeSet.branch(),
                 base,
-                PullRequestDescription.title(workItem.description(), id),
+                PullRequestDescription.title(titled, id),
                 PullRequestDescription.body(
                         workItem.description(),
                         specifications.isEmpty() ? null : specifications.getLast(),
@@ -257,7 +260,8 @@ public class DeliverChangeCommandHandler extends DomainCommandHandler<DeliverCha
                         verifications.latest(id),
                         id,
                         factory,
-                        workItems.brief(id).orElse(null)));
+                        workItems.brief(id).orElse(null),
+                        workItem.issue()));
         var recorded = new AtomicBoolean();
         changeSets.update(id, current -> recorded.set(current.opened(pullRequest.number(), pullRequest.url())));
         if (!recorded.get()) {

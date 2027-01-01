@@ -67,6 +67,8 @@ import java.util.Optional;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.nio.file.Path;
+import dev.asf.workmanagement.adapter.api.IntentIntakeAdapter;
+import dev.asf.workmanagement.api.IntentIntake;
 import java.time.Clock;
 import java.time.Duration;
 import org.albertsanso.commons.command.CommandBus;
@@ -85,6 +87,11 @@ class ContextConfiguration {
     @Bean
     WorkItemApi workItemApi(CommandBus commands, QueryBus queries) {
         return new WorkItemApiAdapter(commands, queries);
+    }
+
+    @Bean
+    IntentIntake intentIntake(CommandBus commands, QueryBus queries) {
+        return new IntentIntakeAdapter(commands, queries);
     }
 
     @Bean

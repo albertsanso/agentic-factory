@@ -30,3 +30,5 @@ A gate is about a change or about a specification (`GateSubject`). Only the requ
 `WorkHistory` tells work management when work items ended and were blocked, from the journal, and `GateRecords.returned` which of many had their change returned at a gate: both for the figures and the overview of work.
 
 The evidence of a gate holds the findings of the latest verification of each stage (`VerificationRecords` of quality).
+
+The provenance names the issue that asked for the work, the account that set the label and when. `GateDecisions.openGate` gives the gate of a work item that waits.

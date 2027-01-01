@@ -340,6 +340,50 @@ final class FakeGitHub implements AutoCloseable {
 
     // ---- REST
 
+    final FakeIssues issues = new FakeIssues();
+    /** The tokens that can read and write issues and do nothing else, with the repository of each. */
+    private final Map<String, String> issueTokens = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** Answers the calls about issues; false for any other call. */
+    private boolean issues(HttpExchange exchange, String path, String query, byte[] body, String bearer)
+            throws IOException {
+        var method = exchange.getRequestMethod();
+        var graphql = path.equals("/graphql") && method.equals("POST");
+        var matches = path.matches("/repos/[^/]+/[^/]+/issues(/\\d+(/comments)?|/comments/\\d+)?");
+        if (!graphql && !matches) {
+            return false;
+        }
+        var owned = issueTokens.get(bearer);
+        if (owned == null) {
+            message(exchange, 403, "Resource not accessible by integration");
+            return true;
+        }
+        FakeIssues.Answer answer;
+        if (graphql) {
+            answer = issues.graphql(json.readTree(body));
+        } else {
+            var segments = path.substring(1).split("/");
+            var repository = segments[1] + "/" + segments[2];
+            if (!repository.equals(owned)) {
+                message(exchange, 404, "Not Found");
+                return true;
+            }
+            if (segments.length == 4) {
+                answer = issues.list(repository, param(query, "labels"));
+            } else if (segments.length == 5 && !segments[4].equals("comments")) {
+                answer = new FakeIssues.Answer(200, Map.of("locked", false));
+            } else if (segments[4].equals("comments")) {
+                answer = issues.edit(repository, Long.parseLong(segments[5]), json.readTree(body));
+            } else if (method.equals("GET")) {
+                answer = issues.comments(repository, Integer.parseInt(segments[4]));
+            } else {
+                answer = issues.post(repository, Integer.parseInt(segments[4]), json.readTree(body));
+            }
+        }
+        send(exchange, answer.status(), answer.body());
+        return true;
+    }
+
     private void rest(HttpExchange exchange, String path, String query, byte[] body, String authorization)
             throws IOException {
         var method = exchange.getRequestMethod();
@@ -381,6 +425,14 @@ final class FakeGitHub implements AutoCloseable {
                 }
                 var token = "ghs_rerun" + tokenCount.incrementAndGet();
                 rerunTokens.add(token);
+                send(exchange, 201, Map.of("token", token, "expires_at", Instant.now().plusSeconds(3600).toString()));
+                return;
+            }
+            if (repositories.size() == 1 && permissions.size() == 1
+                    && permissions.path("issues").asString("").equals("write")) {
+                var token = "ghs_issues" + tokenCount.incrementAndGet();
+                issueTokens.put(token, "acme/" + repositories.get(0).asString());
+                issued.add(token);
                 send(exchange, 201, Map.of("token", token, "expires_at", Instant.now().plusSeconds(3600).toString()));
                 return;
             }
@@ -429,6 +481,9 @@ final class FakeGitHub implements AutoCloseable {
         }
         if (isJwt) {
             message(exchange, 401, "Bad credentials");
+            return;
+        }
+        if (issues(exchange, path, query, body, bearer)) {
             return;
         }
         var segments = path.substring(1).split("/");

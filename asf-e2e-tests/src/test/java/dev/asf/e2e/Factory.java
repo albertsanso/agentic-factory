@@ -100,6 +100,7 @@ final class Factory implements AutoCloseable {
     private String operatorToken;
     private String secondOperatorToken;
     private String requesterToken;
+    private boolean issues;
     private String codeOwnerToken;
     private String securityToken;
     private String leadToken;
@@ -138,6 +139,12 @@ final class Factory implements AutoCloseable {
     }
 
     private Map<String, Map<String, String>> campaigned = Map.of();
+
+    /** Issues of the repository {@code pr} with the label {@code factory} start work, at most two at a time. */
+    Factory issues() {
+        issues = true;
+        return this;
+    }
 
     Factory slack(FakeSlack fake) {
         slack = fake;
@@ -732,6 +739,16 @@ final class Factory implements AutoCloseable {
             }
             environments.put(service, environment);
         }
+        if (issues) {
+            var environment = new HashMap<>(environments.get(Service.CONTROL_PLANE));
+            // Every comment leads to the portal, which these tests do not use: one page stands for it.
+            var portal = Files.createDirectory(directory.resolve("portal-issues"));
+            Files.writeString(portal.resolve("index.html"), "<!doctype html><title>Portal</title>");
+            environment.put("ASF_PUBLIC_URL", url(Service.CONTROL_PLANE));
+            environment.put("ASF_PORTAL_DIR", portal.toString());
+            environment.put("ASF_ISSUE_REPORT_INTERVAL", "1s");
+            environments.put(Service.CONTROL_PLANE, environment);
+        }
         if (slack != null) {
             var environment = new HashMap<>(environments.get(Service.CONTROL_PLANE));
             var botToken = Files.writeString(directory.resolve("slack-bot-token"), FakeSlack.BOT_TOKEN);
@@ -800,7 +817,11 @@ final class Factory implements AutoCloseable {
                 asf.sandbox.repositories.pr.builds.rerun: true
                 %s%s""".formatted(
                         repository, directory.resolve("notes"), github.url(),
-                        watching ? "asf.sandbox.repositories.pr.builds.watch: true\n" : "", further));
+                        watching ? "asf.sandbox.repositories.pr.builds.watch: true\n" : "", further)
+                        + (issues
+                                ? "asf.sandbox.repositories.pr.issues.label: factory\n"
+                                        + "asf.sandbox.repositories.pr.issues.max-open: 2\n"
+                                : ""));
     }
 
     /** Keys, one user of each role and an approver for each role of the gates, as an installation creates them. */
@@ -808,7 +829,9 @@ final class Factory implements AutoCloseable {
         identities("", "init");
         operatorToken = user("e2e", "operator");
         secondOperatorToken = user("e2e-operator", withSlack(OPERATOR_ACCOUNT, "operator"));
-        requesterToken = user("e2e-requester", withSlack(REQUESTER_ACCOUNT, "requester"));
+        requesterToken = user("e2e-requester", issues
+                ? withSlack(REQUESTER_ACCOUNT, "requester", "--github", "requester-gh")
+                : withSlack(REQUESTER_ACCOUNT, "requester"));
         // With the logins that the approvers have on the platform: needed when people committed to a pull request.
         codeOwnerToken = user(
                 "e2e-code-owner",

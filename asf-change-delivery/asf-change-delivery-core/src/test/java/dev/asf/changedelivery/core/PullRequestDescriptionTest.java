@@ -235,4 +235,29 @@ class PullRequestDescriptionTest {
         assertTrue(without.equals(PullRequestDescription.body(
                 "x", null, null, List.of(), List.of(new VerificationRecord("test", Verdict.PASSED, List.of())), ID, NOWHERE)));
     }
+
+    @Test
+    void thePullRequestOfAnIssueClosesThatIssueAloneAndMentionsNobody() {
+        var issue = new dev.asf.workmanagement.api.WorkItemView.Issue(
+                "https://github.com/acme/demo/issues/12", 12, "octo", java.time.Instant.EPOCH);
+        var intent = "Fixes #5 for @ann, closes acme/demo#6\n\n```\nresolves #7 @bob\n```";
+
+        var body = PullRequestDescription.body(
+                intent, null, null, java.util.List.of(), java.util.List.of(),
+                new WorkItemId(new UUID(0, 1)), NOWHERE, null, issue);
+
+        assertTrue(body.startsWith("Closes acme/demo#12\n\n## Intent\n\n````\n" + intent + "\n````\n"), body);
+
+        var title = PullRequestDescription.title(
+                PullRequestDescription.titled(intent, issue), new dev.asf.platform.kernel.WorkItemId(new java.util.UUID(0, 1)));
+        assertEquals("Fixes # 5 for @ ann, closes acme/demo# 6", title);
+        assertEquals(
+                "see https://github.com/o/r/issues/ 5 and GH- 4",
+                PullRequestDescription.titled("see https://github.com/o/r/issues/5 and GH-4", issue));
+    }
+
+    @Test
+    void theIntentOfOtherWorkStaysAsItIs() {
+        assertEquals("Fixes #5", PullRequestDescription.titled("Fixes #5", null));
+    }
 }

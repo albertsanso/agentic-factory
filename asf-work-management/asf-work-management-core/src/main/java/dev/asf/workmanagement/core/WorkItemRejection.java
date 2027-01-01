@@ -8,4 +8,7 @@ public sealed interface WorkItemRejection {
     record NotFound() implements WorkItemRejection {}
 
     record NotAllowed(WorkItemStatus status) implements WorkItemRejection {}
+
+    /** The answer is to a question that the work item does not ask any more. */
+    record AnotherQuestion() implements WorkItemRejection {}
 }

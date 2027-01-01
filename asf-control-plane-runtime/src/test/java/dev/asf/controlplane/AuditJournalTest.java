@@ -64,6 +64,56 @@ class AuditJournalTest {
     }
 
     @Test
+    void anAnswerGivenInAnIssueIsAnActionOfThePersonWithoutItsText() throws InterruptedException {
+        var users = Identities.in(identities);
+        users.addUser("requester", "requester");
+        try (var context = new SpringApplicationBuilder(ControlPlaneApplication.class)
+                .run(users.and(
+                        "--server.port=0",
+                        "--spring.datasource.url=" + POSTGRES.getJdbcUrl(),
+                        "--spring.datasource.username=" + POSTGRES.getUsername(),
+                        "--spring.datasource.password=" + POSTGRES.getPassword(),
+                        "--asf.outbox.poll-interval=PT0.1S",
+                        "--asf.workflows-dir=../config/workflows",
+                        "--asf.agents-dir=../config/agents",
+                        "--asf.artifact-types-dir=../config/artifact-types",
+                        "--asf.policies-dir=../config/policies",
+                        "--asf.quality-file=../config/quality.yaml"))) {
+            var workItems = context.getBean(dev.asf.workmanagement.core.domain.port.WorkItemRepository.class);
+            var intake = context.getBean(dev.asf.workmanagement.api.IntentIntake.class);
+            var intent = dev.asf.workmanagement.core.domain.model.Intent.createNew(
+                    "issue", "requester", "answered", "Add it", java.time.Instant.now());
+            var id = new dev.asf.platform.kernel.WorkItemId(java.util.UUID.randomUUID());
+            var workItem = dev.asf.workmanagement.core.domain.model.WorkItem.createForIssue(
+                    id, intent, "default", new dev.asf.platform.kernel.WorkflowRef("simple", "2.0.0"));
+            workItems.create(intent, workItem);
+            var run = new dev.asf.platform.kernel.RunId(java.util.UUID.randomUUID());
+            workItems.update(id, found -> {
+                found.enterStage("specify", run, found.runId());
+                found.block(found.runId(), "Which one?");
+            });
+            var question = workItems.find(id).orElseThrow().openQuestion();
+
+            assertThat(intake.answer(id, "requester", question, "SECRET answer"))
+                    .isEqualTo(dev.asf.workmanagement.api.IntentIntake.Answered.TAKEN);
+
+            var jdbc = context.getBean(JdbcClient.class);
+            var sql = "select count(*) from governance.audit_entry where type = 'WorkItemActionTaken' "
+                    + "and actor = 'requester' and work_item_id = :id";
+            var entries = 0L;
+            for (var attempt = 0; attempt < 100 && entries == 0; attempt++) {
+                Thread.sleep(100);
+                entries = jdbc.sql(sql).param("id", id.value()).query(Long.class).single();
+            }
+            assertThat(entries).isEqualTo(1);
+            assertThat(jdbc.sql("select count(*) from governance.audit_entry e where e::text like '%SECRET%'")
+                            .query(Long.class)
+                            .single())
+                    .isZero();
+        }
+    }
+
+    @Test
     void entriesComeBackInOrderAndCannotBeChanged() {
         try (var context = new SpringApplicationBuilder(ControlPlaneApplication.class)
                 .run(Identities.in(identities).and(

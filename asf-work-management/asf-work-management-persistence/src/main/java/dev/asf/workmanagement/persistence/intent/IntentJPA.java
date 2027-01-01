@@ -32,4 +32,21 @@ public class IntentJPA {
 
     @Column(name = "urgent_reason")
     String urgentReason;
+
+    /* The issue that asked for the work: all null for other work. */
+    @Column(name = "issue_url")
+    String issueUrl;
+
+    @Column(name = "issue_number")
+    Integer issueNumber;
+
+    @Column(name = "issue_account")
+    String issueAccount;
+
+    @Column(name = "issue_labelled_at")
+    Instant issueLabelledAt;
+
+    /** What the issue said, without the text of the factory around it. */
+    @Column(name = "issue_text")
+    String issueText;
 }

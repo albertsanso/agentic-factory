@@ -60,6 +60,7 @@ import dev.asf.workmanagement.core.domain.event.IterationEndedEvent;
 import dev.asf.workmanagement.api.IterationClosed;
 import dev.asf.workmanagement.core.domain.event.IterationClosedEvent;
 import dev.asf.workmanagement.core.domain.model.Intent;
+import dev.asf.workmanagement.core.domain.model.IssueLink;
 import dev.asf.workmanagement.core.domain.model.WorkItem;
 import dev.asf.workmanagement.core.domain.port.WorkItemRepository;
 import dev.asf.workmanagement.persistence.intent.IntentRepositoryHelper;
@@ -119,6 +120,11 @@ public class WorkItemRepositoryJpa implements WorkItemRepository {
     @Override
     public Optional<String> findRequester(UUID intentId) {
         return intents.findRequester(intentId);
+    }
+
+    @Override
+    public Optional<IssueLink> findIssue(UUID intentId) {
+        return intents.findIssue(intentId);
     }
 
     @Override

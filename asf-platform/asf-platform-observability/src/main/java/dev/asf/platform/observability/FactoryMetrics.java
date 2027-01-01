@@ -163,6 +163,24 @@ public class FactoryMetrics implements OutboxListener {
         Counter.builder("asf.notification.failed").tags("kind", kind).register(meters).increment();
     }
 
+    /** A label of an issue started work. */
+    public void issueWorkStarted(String repository) {
+        Counter.builder("asf.issue.started").tags("repository", repository).register(meters).increment();
+    }
+
+    /** A label of an issue started nothing, and the issue says why. */
+    public void issueRefused(String repository, String reason) {
+        Counter.builder("asf.issue.refused")
+                .tags("repository", repository, "reason", reason)
+                .register(meters)
+                .increment();
+    }
+
+    /** A comment in an issue could not be posted or changed. */
+    public void issueCommentFailed(String repository) {
+        Counter.builder("asf.issue.comment_failed").tags("repository", repository).register(meters).increment();
+    }
+
     /** Whether the connection to the chat system stands: 1 or 0. */
     public void chatConnection(BooleanSupplier connected) {
         Gauge.builder("asf.notification.connected", () -> connected.getAsBoolean() ? 1 : 0)

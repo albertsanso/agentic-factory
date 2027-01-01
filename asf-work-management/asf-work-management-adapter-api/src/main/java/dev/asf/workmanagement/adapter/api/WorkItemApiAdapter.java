@@ -176,7 +176,15 @@ public class WorkItemApiAdapter implements WorkItemApi {
                 workItem.requester(),
                 workItem.delivering(),
                 workItem.inReview(),
-                requirement(workItem.requirement()));
+                requirement(workItem.requirement()),
+                workItem.issue() == null
+                        ? null
+                        : new WorkItemView.Issue(
+                                workItem.issue().url(),
+                                workItem.issue().number(),
+                                workItem.issue().account(),
+                                workItem.issue().labelledAt()),
+                workItem.question());
     }
 
     private static WorkItemView.Requirement requirement(RequirementLink link) {
