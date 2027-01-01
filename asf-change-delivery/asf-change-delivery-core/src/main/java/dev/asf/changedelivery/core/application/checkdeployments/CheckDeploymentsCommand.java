@@ -4,7 +4,7 @@ import java.time.ZonedDateTime;
 import java.util.UUID;
 import org.albertsanso.commons.command.DomainCommand;
 
-/** Looks for deployments of releases in one repository that names its production environment. */
+/** Looks for deployments in one repository that names its production environment. */
 public class CheckDeploymentsCommand extends DomainCommand {
 
     private final String repository;

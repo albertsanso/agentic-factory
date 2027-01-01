@@ -180,6 +180,7 @@
         "RoundingTest.halvesRoundUp"
       ],
       "pullRequest": null,
+      "inProduction": true,
       "deployedIn": "1.4.0"
     },
     {
@@ -199,6 +200,7 @@
         "number": 61,
         "url": "https://github.com/acme/billing/pull/61"
       },
+      "inProduction": false,
       "deployedIn": null
     }
   ],

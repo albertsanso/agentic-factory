@@ -18,6 +18,7 @@
     <module>asf-change-delivery</module>
     <module>asf-issue-tracking</module>
     <module>asf-preview</module>
+    <module>asf-operations</module>
     <module>asf-channels</module>
     <module>asf-orchestrator</module>
     <module>asf-llm-gateway</module>
@@ -287,6 +288,36 @@
       <dependency>
         <groupId>dev.asf</groupId>
         <artifactId>asf-issue-tracking-adapter-github</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.asf</groupId>
+        <artifactId>asf-operations-api</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.asf</groupId>
+        <artifactId>asf-operations-core</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.asf</groupId>
+        <artifactId>asf-operations-persistence</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.asf</groupId>
+        <artifactId>asf-operations-adapter-api</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.asf</groupId>
+        <artifactId>asf-operations-adapter-prometheus</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.asf</groupId>
+        <artifactId>asf-operations-rest-api</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>

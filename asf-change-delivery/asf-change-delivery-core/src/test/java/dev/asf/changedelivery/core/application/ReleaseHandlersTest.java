@@ -6,6 +6,11 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.asf.changedelivery.core.domain.event.ChangesDeployedEvent;
+import dev.asf.changedelivery.core.application.reportproductiondeployment.ReportProductionDeploymentCommandHandler;
+import dev.asf.changedelivery.core.application.reportproductiondeployment.ReportProductionDeploymentCommand;
+import dev.asf.changedelivery.core.application.readdeployedwork.ReadDeployedWorkCommandHandler;
+import dev.asf.changedelivery.core.application.readdeployedwork.ReadDeployedWorkCommand;
 import dev.asf.changedelivery.core.DeliveryTarget;
 import dev.asf.agentexecution.api.AgentReport;
 import dev.asf.changedelivery.core.AuditPackComposer;
@@ -106,6 +111,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -140,6 +146,8 @@ class ReleaseHandlersTest {
     private final java.util.Set<WorkItemId> briefs = new java.util.HashSet<>();
 
     private boolean everyProject = true;
+    /** The project that the caller sees when they do not see every one. */
+    private String mine = "shop";
     private final Map<UUID, Map<String, byte[]>> packFiles = new HashMap<>();
     private final AuditPackRepository packs = new AuditPackRepository() {
         @Override
@@ -283,11 +291,14 @@ class ReleaseHandlersTest {
                             case "find" -> Optional.of(new ProjectView(
                                     (String) arguments[0], "Shop", "low", new WorkflowRef("signed", "1.0.0"), null,
                                     null, Map.of()));
+                            case "ofRepository" -> new ProjectView(
+                                    "shop", "Shop", "low", new WorkflowRef("signed", "1.0.0"), null, null,
+                                    Map.of());
                             case "repositoriesOf" -> repositories;
                             case "approverRolesOf" -> roles.getOrDefault((String) arguments[0], Set.of());
                             case "accessOf" -> everyProject
                                     ? ProjectAccess.EVERY
-                                    : new ProjectAccess(false, Set.of("shop"));
+                                    : new ProjectAccess(false, Set.of(mine));
                             default -> throw new UnsupportedOperationException(method.getName());
                         });
     }
@@ -737,26 +748,64 @@ class ReleaseHandlersTest {
     private final DeploymentRepository deployments = new DeploymentRepository() {
         @Override
         public boolean add(Deployment deployment) {
-            var known = recorded.stream().anyMatch(one -> one.number() == deployment.number()
+            var known = recorded.stream().anyMatch(one -> Objects.equals(one.number(), deployment.number())
                     && one.repository().equals(deployment.repository())
                     && (deployment.platformId() != null
                             ? deployment.platformId().equals(one.platformId())
                             : one.platformId() == null
                                     && one.environment().equals(deployment.environment())
-                                    && one.at().equals(deployment.at())));
+                                    && one.at().equals(deployment.at())
+                                    && (deployment.number() != null
+                                            || Objects.equals(one.commit(), deployment.commit()))));
             if (!known) {
                 recorded.add(deployment);
-                published.addAll(deployment.getEvents());
+                publish(deployment);
             }
             return !known;
         }
 
         @Override
+        public boolean claim(Deployment deployment) {
+            publish(deployment);
+            return true;
+        }
+
+        @Override
+        public void publish(Deployment deployment) {
+            deployment.getEvents().stream()
+                    .filter(event -> !published.contains(event))
+                    .forEach(published::add);
+        }
+
+        @Override
         public List<Deployment> of(String project, int number) {
-            return recorded.stream()
-                    .filter(one -> one.number() == number)
-                    .sorted(java.util.Comparator.comparing(Deployment::at))
+            return sorted().filter(one -> Objects.equals(one.number(), number)).toList();
+        }
+
+        @Override
+        public List<Deployment> unclaimed(String repository, String commit) {
+            return sorted()
+                    .filter(one -> one.project() == null && one.repository().equals(repository)
+                            && commit.equals(one.commit()))
                     .toList();
+        }
+
+        @Override
+        public Optional<Deployment> find(UUID id) {
+            return recorded.stream().filter(one -> one.id().equals(id)).findFirst();
+        }
+
+        @Override
+        public Optional<Deployment> before(Deployment deployment) {
+            return sorted()
+                    .filter(one -> one.repository().equals(deployment.repository())
+                            && one.environment().equals(deployment.environment())
+                            && one.at().isBefore(deployment.at()))
+                    .reduce((_, later) -> later);
+        }
+
+        private java.util.stream.Stream<Deployment> sorted() {
+            return recorded.stream().sorted(java.util.Comparator.comparing(Deployment::at));
         }
 
         @Override
@@ -812,7 +861,9 @@ class ReleaseHandlersTest {
         check("api");
         check("api");
 
-        assertEquals(1, recorded.size());
+        // The unrelated commit reached production too, and no release claims it.
+        assertEquals(2, recorded.size());
+        assertEquals(1, deploymentsOf(number).deployments().size());
         assertEquals(1L, inProduction());
         var event = (ReleaseDeployedEvent) published.stream()
                 .filter(ReleaseDeployedEvent.class::isInstance)
@@ -1417,5 +1468,101 @@ class ReleaseHandlersTest {
         assertTrue(handler.handle(new FindAuditPackQuery("shop", number, "zed", false)).isSuccess());
         everyProject = true;
         assertTrue(handler.handle(new FindAuditPackQuery("shop", number, "zed", true)).isSuccess());
+    }
+
+    private static final String FIRST = "1".repeat(40);
+    private static final String SECOND = "2".repeat(40);
+
+    private void reportProduction(String commit, Instant at) {
+        new ReportProductionDeploymentCommandHandler(releases, deployments, targets, projects(), CLOCK)
+                .handle(new ReportProductionDeploymentCommand("api", commit, null, at, null, "ann"));
+    }
+
+    private void readDeployedWork() {
+        List.copyOf(recorded).forEach(deployment ->
+                new ReadDeployedWorkCommandHandler(deployments, changeSets, targets, host)
+                        .handle(new ReadDeployedWorkCommand(deployment.id())));
+    }
+
+    private List<ChangesDeployedEvent> brought() {
+        return published.stream()
+                .filter(ChangesDeployedEvent.class::isInstance)
+                .map(ChangesDeployedEvent.class::cast)
+                .toList();
+    }
+
+    @Test
+    void aDeploymentWithoutAReleaseBringsTheWorkSinceTheOneBeforeIt() {
+        var item = delivered(SECOND, 1, ChangeSetStatus.MERGED);
+        merged(FIRST, SECOND);
+
+        reportProduction(FIRST, AT.minusSeconds(60));
+        reportProduction(SECOND, AT);
+        reportProduction(SECOND, AT);
+        readDeployedWork();
+
+        assertEquals(2, recorded.size());
+        assertEquals(List.of(item), brought().getFirst().workItems());
+        assertEquals(1, brought().stream().map(ChangesDeployedEvent::deployment).distinct().count());
+    }
+
+    @Test
+    void theFirstDeploymentThatIsKnownHoldsNoWork() {
+        delivered(FIRST, 1, ChangeSetStatus.MERGED);
+
+        reportProduction(FIRST, AT);
+        readDeployedWork();
+
+        assertEquals(1, recorded.size());
+        assertEquals(List.of(), brought());
+    }
+
+    @Test
+    void aSignedReleaseClaimsWhatWasDeployedBeforeIt() {
+        var item = delivered("c1", 1, ChangeSetStatus.MERGED);
+        merged("v0", "c1");
+        platformDeploys(7, "acme/api", "c1", "production", "success");
+        check("api");
+        assertEquals(0L, inProduction());
+
+        var number = prepare("1.0", Map.of("api", "v0"), Map.of());
+        read(number);
+        assertEquals(1, deploymentsOf(number).deployments().size());
+        sign(number);
+        check("api");
+        check("api");
+
+        assertEquals(1, recorded.size());
+        assertEquals(number, recorded.getFirst().number());
+        assertEquals(1L, inProduction());
+        assertEquals(1, deploymentsOf(number).deployments().size());
+        var event = (ReleaseDeployedEvent) published.stream()
+                .filter(ReleaseDeployedEvent.class::isInstance)
+                .findFirst()
+                .orElseThrow();
+        assertEquals(List.of(item), event.workItems());
+    }
+
+    @Test
+    void aReportForARepositoryThatTheCallerCannotSeeIsRefusedLikeAnUnknownOne() {
+        var unknown = assertThrows(ReleaseRefusedException.class, () -> reportProduction("docs", FIRST));
+        everyProject = false;
+        mine = "other";
+        var hidden = assertThrows(ReleaseRefusedException.class, () -> reportProduction("api", FIRST));
+
+        assertEquals(unknown.getMessage(), hidden.getMessage());
+        assertEquals(unknown.reason(), hidden.reason());
+        assertEquals(List.of(), recorded);
+    }
+
+    private void reportProduction(String repository, String commit) {
+        new ReportProductionDeploymentCommandHandler(releases, deployments, targets, projects(), CLOCK)
+                .handle(new ReportProductionDeploymentCommand(repository, commit, null, AT, null, "ann"));
+    }
+
+    @Test
+    void aReportWithoutAReleaseNamesAFullCommit() {
+        assertThrows(ReleaseRefusedException.class, () -> reportProduction("c1", AT));
+        assertEquals(List.of(), recorded);
     }
 }

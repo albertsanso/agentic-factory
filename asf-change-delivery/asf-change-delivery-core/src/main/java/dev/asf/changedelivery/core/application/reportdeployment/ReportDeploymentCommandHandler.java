@@ -1,5 +1,6 @@
 package dev.asf.changedelivery.core.application.reportdeployment;
 
+import dev.asf.changedelivery.core.DeploymentReport;
 import dev.asf.changedelivery.core.Deployments;
 import dev.asf.changedelivery.core.ReleaseRefusedException;
 import dev.asf.changedelivery.core.domain.model.Deployment;
@@ -8,18 +9,11 @@ import dev.asf.changedelivery.core.domain.port.DeliveryTargets;
 import dev.asf.changedelivery.core.domain.port.DeploymentRepository;
 import dev.asf.changedelivery.core.domain.port.ReleaseRepository;
 import java.time.Clock;
-import java.time.Duration;
-import java.util.regex.Pattern;
 import org.albertsanso.commons.command.DomainCommandHandler;
 import org.albertsanso.commons.command.DomainCommandResponse;
 
 /** Also of a release that is not signed: the factory cannot prevent a deployment, only show it. */
 public class ReportDeploymentCommandHandler extends DomainCommandHandler<ReportDeploymentCommand> {
-
-    /** For a clock of a pipeline that is ahead. */
-    private static final Duration AHEAD = Duration.ofMinutes(5);
-
-    private static final Pattern ADDRESS = Pattern.compile("https?://\\S{1,500}");
 
     private final ReleaseRepository releases;
     private final DeploymentRepository deployments;
@@ -46,12 +40,7 @@ public class ReportDeploymentCommandHandler extends DomainCommandHandler<ReportD
         if (environment.isEmpty() || environment.length() > 100) {
             throw ReleaseRefusedException.invalid("A deployment names its environment");
         }
-        if (command.deployedAt() == null || command.deployedAt().isAfter(clock.instant().plus(AHEAD))) {
-            throw ReleaseRefusedException.invalid("A deployment says when it happened, which is not in the future");
-        }
-        if (command.url() != null && !ADDRESS.matcher(command.url()).matches()) {
-            throw ReleaseRefusedException.invalid("The address of a deployment starts with http:// or https://");
-        }
+        DeploymentReport.check(command.deployedAt(), command.url(), clock);
         var holds = release.ranges().stream().anyMatch(range -> range.repository().equals(command.repository())
                 && range.head() != null
                 && !range.nothingNew());

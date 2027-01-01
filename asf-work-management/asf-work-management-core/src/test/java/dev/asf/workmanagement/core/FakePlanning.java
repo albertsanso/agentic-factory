@@ -365,6 +365,7 @@ public class FakePlanning
                         item.description().lines().findFirst().orElse(""),
                         item.status(),
                         coverage.getOrDefault(item.id(), Map.of()),
+                        deployed.containsKey(item.id()),
                         deployed.get(item.id())))
                 .toList();
     }

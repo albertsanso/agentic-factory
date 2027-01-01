@@ -13,5 +13,7 @@ public enum NoticeKind {
     /** A watched branch is broken, and its diagnosis is posted. */
     BROKEN_BRANCH,
     /** A release waits for its sign-off. It is about no work item. */
-    RELEASE
+    RELEASE,
+    /** A deployment made the telemetry worse. It has no work item. */
+    REGRESSION
 }

@@ -19,6 +19,8 @@ class SeparationTest {
             Map.entry("POST /intents/similar", "refuses like POST /intents, and leaves out work of other projects"),
             Map.entry("POST /pull-request-reviews", "refuses a repository of another project like an unknown one"),
             Map.entry("POST /test-generations", "refuses a repository of another project like an unknown one"),
+            Map.entry("POST /deployments", "refuses a repository of another project like an unknown one"),
+            Map.entry("GET /deployment-checks", "leaves out repositories of other projects"),
             Map.entry("GET /repositories", "leaves out those of other projects"),
             Map.entry("GET /work-items", "leaves out those of other projects"),
             Map.entry("GET /overview", "counts and names the work and iterations of the caller's projects only"),

@@ -2136,7 +2136,7 @@ The factory cannot prevent a deployment that does not wait for its tag. It recor
 
 ### Deployments
 
-For a repository with `releases.production` the control plane reads the deployments that GitHub records, at `ASF_GITHUB_POLL_INTERVAL`, once a release of it is tagged. Give the GitHub App the permission *Deployments: read-only* and accept it in the installation; without it nothing is read, the control plane says so once in its log, and everything else works. A deployment of a release's commit that succeeded is recorded, also an earlier one again, which shows a rollback; failed ones are not.
+For a repository with `releases.production` the control plane reads the deployments that GitHub records, at `ASF_GITHUB_POLL_INTERVAL`. Give the GitHub App the permission *Deployments: read-only* and accept it in the installation; without it nothing is read, the control plane says so once in its log, and everything else works. Every successful deployment to production is recorded, with or without a release, and so is one of a release's commit to another environment once a release of the repository is tagged; an earlier commit deployed again shows a rollback, and failed ones are not recorded. A signed release claims the deployments of its commit that were recorded before it.
 
 A pipeline that GitHub does not know reports its deployments itself, with the token of a requester or operator. The same report twice is recorded once, so give the time of the deployment:
 
@@ -2144,9 +2144,40 @@ A pipeline that GitHub does not know reports its deployments itself, with the to
 curl -H "Authorization: Bearer $ASF_TOKEN" -H 'Content-Type: application/json' localhost:8080/projects/<key>/releases/<number>/deployments -d '{"repository": "my-service", "environment": "production", "deployedAt": "2026-01-02T03:04:05Z"}'
 ```
 
+A repository without releases, such as one of the default project, reports the same way, with the full ID of the commit. Only its production environment is accepted, and `environment` may be left out:
+
+```
+curl -H "Authorization: Bearer $ASF_TOKEN" -H 'Content-Type: application/json' localhost:8080/deployments -d '{"repository": "my-service", "commit": "<40 characters>", "deployedAt": "2026-01-02T03:04:05Z"}'
+```
+
+For each deployment to production, the work items merged since the deployment before it are deployed, also without a release, which then have no version. The first deployment that the factory knows has nothing to compare with and counts no work.
+
 A repository is in production with its first successful deployment there, and the release once all of those that name one are. A deployment to production from before the last signature says so. Work items show their release and deployments, a requirement is `DEPLOYED` once all its work is in production, and the dashboard shows the [time from intent to production](#see-how-delivery-goes). The journal and the provenance of a change name the release and its deployments, without any text of a person or agent.
 
-**Upgrade and going back.** Replace the control plane, with its portal; the other processes need no change. The first start adds tables and columns. To go back, finish or cancel open releases, decide open gates that need a signature, let projects choose a workflow version without `signature` or `release`, and remove `config/workflows/standard-1.2.0.yaml` and `regulated-1.0.0.yaml`, which the release before cannot read. It ignores the new tables; tags stay on GitHub. What it cannot show is everything about releases: their records, signatures, audit packs and deployments are there again after the next upgrade.
+### Checking deployments
+
+The factory can tell whether a deployment made things worse. Name the signals of a repository in `config/repositories.yaml`, next to its production environment:
+
+```yaml
+releases: { production: production }
+telemetry:
+  window: 30m        # measured on each side of the deployment; from 1m to 6h
+  settle: 5m         # left out after it; up to 6h
+  signals:
+    - name: error-rate
+      query: 'sum(rate(http_requests_total{job="shop",code=~"5.."}[5m])) / sum(rate(http_requests_total{job="shop"}[5m]))'
+      worse: higher  # or lower
+      by: 50%        # the relative change that counts
+      floor: 0.01    # values below this never count
+```
+
+Set `ASF_TELEMETRY_URL` of the control plane to a server with the HTTP API of Prometheus, and `ASF_TELEMETRY_TOKEN_FILE` to a file with a bearer token if it asks for one. The deployment in containers passes `ASF_TELEMETRY_URL` on and mounts no token file yet. A query must give one series. Without the server, or with a setting that is wrong, the control plane does not start.
+
+After `settle` and `window`, the factory compares the median of each signal over the window before the deployment with the one after it. No model is involved. The answer is `PASSED`, `REGRESSED`, `SUPERSEDED` if another deployment of the repository fell within the window, or `UNKNOWN`: less than half of the samples on either side, a query that the server refuses, or a server that cannot be read for an hour. `UNKNOWN` never counts as passed. Deployments that are more than a day old when the factory learns of them are recorded and not checked.
+
+`GET /deployment-checks`, with `?repository=` for one, shows the last checks with both values of each signal, of the repositories whose project you see. A regression is journaled, and with [Slack](#notifications) the people with the approver role `on-call` in the project are told, or the operators if there is nobody.
+
+**Upgrade and going back.** Replace the control plane, with its portal; the other processes need no change. The first start adds tables and columns. To go back from a release that records deployments without a release, first remove them: `delete from change_delivery.deployment where project is null; delete from work_management.work_item_production where version is null;`. Then, to go back further, finish or cancel open releases, decide open gates that need a signature, let projects choose a workflow version without `signature` or `release`, and remove `config/workflows/standard-1.2.0.yaml` and `regulated-1.0.0.yaml`, which the release before cannot read. It ignores the new tables; tags stay on GitHub. What it cannot show is everything about releases: their records, signatures, audit packs and deployments are there again after the next upgrade.
 
 ## Review a pull request of a person
 

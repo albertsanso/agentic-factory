@@ -4,7 +4,7 @@ The `Notice` aggregate with its `Message`s, what is sent, and the use cases.
 
 ## Contents
 
-- `Notice` (`GATE`, `BLOCKED`, `BUDGET` or `RESULT`) with `Message`s (first, reminder, operators); `MessageContent`: what a message says, for any chat system; in `domain.model`
+- `Notice` (`GATE`, `BLOCKED`, `BUDGET`, `RESULT`, `BROKEN_BRANCH`, `RELEASE` or `REGRESSION`, which has no work item and goes to those on call, asked through `DeploymentRegressions`) with `Message`s (first, reminder, operators); `MessageContent`: what a message says, for any chat system; in `domain.model`
 - Ports: `NoticeRepository`, `Chat` (post and update, failing with a `ChatFailure`), `Contacts` (who has a chat account), `ChatMeter`
 - `NoticeKeeper`: brings the messages of one notice in line with what is true now
 - `NoticeText`: writes everything that is sent

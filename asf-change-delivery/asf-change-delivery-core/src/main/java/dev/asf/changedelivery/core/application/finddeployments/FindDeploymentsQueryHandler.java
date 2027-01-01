@@ -1,6 +1,7 @@
 package dev.asf.changedelivery.core.application.finddeployments;
 
 import dev.asf.changedelivery.core.DeliveryTarget;
+import dev.asf.changedelivery.core.Deployments;
 import dev.asf.changedelivery.core.ReleaseDeployments;
 import dev.asf.changedelivery.core.domain.model.Release;
 import dev.asf.changedelivery.core.domain.model.ReleaseSubmission;
@@ -34,7 +35,7 @@ public class FindDeploymentsQueryHandler extends DomainQueryHandler<FindDeployme
             return DomainQueryResponse.failResponse(null);
         }
         var signed = signedAt(release);
-        var found = deployments.of(query.project(), query.number()).stream()
+        var found = Deployments.of(deployments, release).stream()
                 .map(one -> {
                     var production = one.environment().equals(production(one.repository()));
                     return new ReleaseDeployments.Deployed(

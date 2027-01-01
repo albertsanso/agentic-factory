@@ -151,4 +151,18 @@ class NoticeTextTest {
         }
         assertTrue(all.getFirst().facts().getFirst().contains("signature"));
     }
+
+    @Test
+    void aMessageAboutARegressionHoldsNumbersAndNamesOfTheConfigurationOnly() {
+        var regression = world.regressions.find(java.util.UUID.randomUUID(), java.util.Set.of()).orElseThrow();
+
+        var content = world.text.regression(regression);
+
+        assertEquals("A deployment to production made things worse", content.headline());
+        assertTrue(content.title() == null && content.decide() == null, content.toString());
+        assertEquals(
+                List.of("Repository: shop", "Commit: aaaaaaaaaaaa", "errors: 1.0 before, 2.0 after"),
+                content.facts());
+        assertEquals("https://factory.example/portal/", content.links().getFirst().url());
+    }
 }

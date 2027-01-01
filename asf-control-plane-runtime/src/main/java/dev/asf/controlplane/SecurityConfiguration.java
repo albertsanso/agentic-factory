@@ -203,6 +203,7 @@ class SecurityConfiguration {
                 // Releases: as requirements. Who may sign them off is up to the approver roles of the project.
                 .requestMatchers(
                         HttpMethod.GET, "/projects/*/releases", "/projects/*/releases/*", "/release-approvals",
+                        "/deployment-checks",
                         "/projects/*/releases/*/audit-pack", "/projects/*/releases/*/traceability")
                 .hasAnyAuthority(requester, operator, auditor)
                 .requestMatchers(
@@ -217,7 +218,8 @@ class SecurityConfiguration {
                         "/projects/*/releases/*/refuse",
                         "/projects/*/releases/*/drafts",
                         "/projects/*/releases/*/drafts/*/take",
-                        "/projects/*/releases/*/deployments")
+                        "/projects/*/releases/*/deployments",
+                        "/deployments")
                 .hasAnyAuthority(requester, operator)
                 .requestMatchers(HttpMethod.POST, "/projects/*/releases/*/tags").hasAuthority(operator)
                 .requestMatchers(HttpMethod.PATCH, "/projects/*/releases/*").hasAnyAuthority(requester, operator)

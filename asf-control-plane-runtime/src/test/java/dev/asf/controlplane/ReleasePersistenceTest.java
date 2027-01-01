@@ -3,6 +3,7 @@ package dev.asf.controlplane;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import dev.asf.workmanagement.core.domain.port.ProductionRepository;
 import dev.asf.changedelivery.core.domain.model.PackFile;
 import dev.asf.changedelivery.core.domain.model.Release;
 import dev.asf.changedelivery.core.domain.model.ReleaseContents;
@@ -217,6 +218,48 @@ class ReleasePersistenceTest {
         assertThat(deployments.of("deployed", 1)).extracting(Deployment::reportedBy).containsExactlyInAnyOrder(
                 null, "ann");
         assertThat(deployments.platformIds("api")).containsExactly(7L);
+    }
+
+    @Test
+    void aDeploymentThatNoReleaseClaimsIsStoredOnceAndClaimedOnce() {
+        var commit = "a".repeat(40);
+        var first = Deployment.unclaimed("unclaimed", commit, "production", AT, null, 9L, null);
+        assertThat(deployments.add(first)).isTrue();
+        assertThat(deployments.add(Deployment.unclaimed("unclaimed", commit, "production", AT, null, 9L, null)))
+                .isFalse();
+        var later = Deployment.unclaimed("unclaimed", commit, "production", AT.plusSeconds(60), null, null, "ann");
+        assertThat(deployments.add(later)).isTrue();
+        assertThat(deployments.add(Deployment.unclaimed(
+                        "unclaimed", commit, "production", AT.plusSeconds(60), null, null, "bob")))
+                .isFalse();
+        assertThat(deployments.before(later)).hasValueSatisfying(one -> assertThat(one.id()).isEqualTo(first.id()));
+
+        var release = release("claiming", 1, "1.0.0");
+        var claimed = deployments.find(first.id()).orElseThrow();
+        var again = deployments.find(first.id()).orElseThrow();
+        claimed.claimedBy(release);
+        again.claimedBy(release);
+        assertThat(deployments.claim(claimed)).isTrue();
+        assertThat(deployments.claim(again)).isFalse();
+
+        assertThat(deployments.of("claiming", 1)).extracting(Deployment::commit).containsExactly(commit);
+        assertThat(deployments.unclaimed("unclaimed", commit)).extracting(Deployment::id)
+                .containsExactly(later.id());
+    }
+
+    @Autowired
+    private ProductionRepository production;
+
+    @Test
+    void aReleaseAddsItsVersionToWorkThatWasDeployedBefore() {
+        var item = new WorkItemId(UUID.randomUUID());
+        var from = Instant.parse("2031-01-01T00:00:00Z");
+        production.record(List.of(item), null, from.plusSeconds(10));
+        production.record(List.of(item), "1.0.0", from.plusSeconds(20));
+        production.record(List.of(item), null, from.plusSeconds(5));
+
+        assertThat(production.deployed(from, from.plusSeconds(60)))
+                .containsExactly(new ProductionRepository.Produced(item, from.plusSeconds(5)));
     }
 
     @Autowired

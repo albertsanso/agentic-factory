@@ -1,7 +1,10 @@
 package dev.asf.controlplane;
 
 import dev.asf.governance.api.MergeSamples;
+import dev.asf.changedelivery.api.ChangesDeployed;
+import dev.asf.changedelivery.api.ProductionDeployed;
 import dev.asf.changedelivery.api.ReleaseDeployed;
+import dev.asf.changedelivery.core.application.readdeployedwork.ReadDeployedWorkCommand;
 import dev.asf.workmanagement.core.application.recorddeployment.RecordDeploymentCommand;
 import dev.asf.agentexecution.api.RunCosts;
 import dev.asf.execution.api.SandboxApi;
@@ -191,6 +194,18 @@ class PlanningConfiguration {
     }
 
     /** A repeat changes nothing, as the first deployment of each work item is kept. */
+    @Bean
+    Subscription<ProductionDeployed> onProductionDeployed(CommandBus commands) {
+        return new Subscription<>(ProductionDeployed.class, (_, event) ->
+                commands.push(new ReadDeployedWorkCommand(event.deploymentId())));
+    }
+
+    @Bean
+    Subscription<ChangesDeployed> onChangesDeployed(CommandBus commands) {
+        return new Subscription<>(ChangesDeployed.class, (_, event) ->
+                commands.push(new RecordDeploymentCommand(event.workItems(), null, event.deployedAt())));
+    }
+
     @Bean
     Subscription<ReleaseDeployed> onReleaseDeployed(CommandBus commands) {
         return new Subscription<>(ReleaseDeployed.class, (_, event) -> {

@@ -165,6 +165,12 @@ asf:
   # of a project wait for their review, nothing more merges there.
   automatic-merge:
     max-waiting-reviews: ${ASF_AUTOMATIC_MERGE_MAX_WAITING_REVIEWS:10}
+  # Checks of deployments: only for repositories with telemetry in config/repositories.yaml. The server speaks the
+  # HTTP API of Prometheus.
+  telemetry:
+    url: ${ASF_TELEMETRY_URL:}
+    token-file: ${ASF_TELEMETRY_TOKEN_FILE:}
+    sweep-interval: ${ASF_TELEMETRY_SWEEP_INTERVAL:1m}
   feedback:
     # The most characters of reviews, check output and conflicts that one round of feedback sends to the agents.
     max-chars: ${ASF_FEEDBACK_MAX_CHARS:32000}

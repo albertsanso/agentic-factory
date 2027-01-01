@@ -10,6 +10,7 @@ import dev.asf.channels.core.domain.port.Chat;
 import dev.asf.channels.core.domain.port.ChatMeter;
 import dev.asf.channels.core.domain.port.Contacts;
 import dev.asf.channels.core.domain.port.NoticeRepository;
+import dev.asf.operations.api.DeploymentRegressions;
 import dev.asf.governance.api.GateDecisions;
 import dev.asf.platform.kernel.RiskTier;
 import dev.asf.platform.kernel.WorkItemId;
@@ -160,6 +161,14 @@ class World {
                     .filter(user -> releaseWaits && releaseDeciders.contains(user))
                     .collect(Collectors.toSet())));
 
+    // ------------------------------------------------------------------------------------------ the regression
+
+    final Set<String> onCall = new LinkedHashSet<>();
+
+    final DeploymentRegressions regressions = (check, users) -> Optional.of(new DeploymentRegressions.Regression(
+            "shop", "default", "a".repeat(40), openedAt, List.of("errors: 1.0 before, 2.0 after"),
+            users.stream().filter(onCall::contains).collect(Collectors.toSet())));
+
     // ------------------------------------------------------------------------------------------ the chat
 
     /** What each account got, and what its message says now: keyed by the ID of the message. */
@@ -278,7 +287,7 @@ class World {
     final NoticeText text = new NoticeText("https://factory.example/");
 
     final NoticeKeeper keeper = new NoticeKeeper(
-            repository, chat, meter, directory, gates, releases, workItems, projects, text, REMINDER, clock);
+            repository, chat, meter, directory, gates, releases, regressions, workItems, projects, text, REMINDER, clock);
 
     /** One round of the sweep. */
     void sweep() {

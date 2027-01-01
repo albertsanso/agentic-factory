@@ -1,5 +1,6 @@
 package dev.asf.changedelivery.core.application.findreleaserecord;
 
+import dev.asf.changedelivery.core.Deployments;
 import dev.asf.changedelivery.core.ReleaseRecord;
 import dev.asf.changedelivery.core.domain.model.Release;
 import dev.asf.changedelivery.core.domain.model.ReleaseRange;
@@ -61,7 +62,7 @@ public class FindReleaseRecordQueryHandler extends DomainQueryHandler<FindReleas
                         .anyMatch(work -> work.workItemId().equals(query.workItemId())))
                 .map(ReleaseRange::repository)
                 .toList();
-        return deployments.of(release.project(), release.number()).stream()
+        return Deployments.of(deployments, release).stream()
                 .filter(one -> repositories.contains(one.repository()))
                 .map(one -> new ReleaseRecord.Deployed(one.environment(), one.at(), one.reportedBy()))
                 .toList();

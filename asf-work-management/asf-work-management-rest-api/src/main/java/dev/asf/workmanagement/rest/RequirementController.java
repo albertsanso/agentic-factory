@@ -439,6 +439,7 @@ public class RequirementController {
             boolean live,
             List<String> tests,
             PullRequestResponse pullRequest,
+            boolean inProduction,
             String deployedIn) {
 
         static WorkResponse of(RequirementDetails.Work work) {
@@ -456,6 +457,7 @@ public class RequirementController {
                     work.pullRequestUrl() == null
                             ? null
                             : new PullRequestResponse(work.pullRequest(), work.pullRequestUrl()),
+                    item.inProduction(),
                     item.deployedIn());
         }
     }
