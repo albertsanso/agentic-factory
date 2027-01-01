@@ -183,6 +183,11 @@ function Version({
       </p>
       <p>
         <Score score={version.score} />
+        <p className={ui.muted}>
+          {version.reviews === null
+            ? 'No change of it was reviewed after an automatic merge.'
+            : `${plural(version.reviews.reviewed, 'change')} reviewed after an automatic merge, ${plural(version.reviews.defects, 'with a defect', 'with a defect')}.`}
+        </p>
       </p>
       {version.withheldTools.length > 0 && (
         <div>

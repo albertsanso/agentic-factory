@@ -112,7 +112,7 @@ final class InMemoryChangeSets implements ChangeSetRepository {
     static ChangeSet copy(ChangeSet c) {
         return ChangeSet.createExisting(
                 c.workItemId(), c.runId(), c.repository(), c.baseCommit(), c.digest(), c.branch(), c.commit(),
-                c.number(), c.url(), c.status(), c.reason(), c.createdAt(), c.follow());
+                c.number(), c.url(), c.status(), c.reason(), c.createdAt(), c.follow(), c.merging());
     }
 
     @Override

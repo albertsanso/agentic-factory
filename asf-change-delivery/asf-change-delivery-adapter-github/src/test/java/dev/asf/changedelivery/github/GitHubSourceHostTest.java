@@ -993,4 +993,48 @@ class GitHubSourceHostTest {
 
         assertEquals(sha(5), host.commit(host.credential("acme/demo"), "acme/demo", "v1.0"));
     }
+
+    private SourceHost.MergeAnswer merge() {
+        return host.merge(credential(), "acme/demo", 7, "head1", "squash", "Title (#7)", "ASF-Work-Item: 1");
+    }
+
+    @Test
+    void mergesAtTheNamedHeadWithTheMethodInOneRequest() throws Exception {
+        answers = _ -> new Answer(200, "{\"merged\":true,\"sha\":\"m1\"}");
+
+        assertEquals(new SourceHost.MergeAnswer.Merged("m1"), merge());
+
+        assertEquals(1, calls.size());
+        assertEquals("PUT", calls.getFirst().method());
+        assertEquals("/repos/acme/demo/pulls/7/merge", calls.getFirst().path());
+        var sent = JSON.readTree(calls.getFirst().body());
+        assertEquals("head1", sent.path("sha").asString());
+        assertEquals("squash", sent.path("merge_method").asString());
+        assertEquals("Title (#7)", sent.path("commit_title").asString());
+        assertEquals("ASF-Work-Item: 1", sent.path("commit_message").asString());
+    }
+
+    @Test
+    void tellsAHeadThatMovedAndARefusalFromAFailureThatLeavesItUnknownAndNeverAsksTwice() {
+        answers = _ -> new Answer(409, "{\"message\":\"Head branch was modified\"}");
+        assertEquals(new SourceHost.MergeAnswer.HeadMoved(), merge());
+
+        for (var status : List.of(405, 403, 422)) {
+            answers = _ -> new Answer(status, """
+                    {"message":"Repository rule violations found\\n\\nRequired status check ghs_tok is expected.\\n\\n"}""");
+            var refused = assertInstanceOf(SourceHost.MergeAnswer.Refused.class, merge(), "HTTP " + status);
+            assertTrue(refused.reason().contains("Required status check"), refused.reason());
+            assertFalse(refused.reason().contains("ghs_tok"), refused.reason());
+        }
+
+        for (var answer : List.of(
+                new Answer(500, "{}"), new Answer(429, "{}"),
+                new Answer(403, "{\"message\":\"API rate limit exceeded\"}"), new Answer(-1, ""))) {
+            calls.clear();
+            answers = _ -> answer;
+            var failure = assertThrows(RuntimeException.class, this::merge);
+            assertFalse(failure.getMessage().contains("ghs_tok"), failure.getMessage());
+            assertEquals(1, calls.size(), answer.toString());
+        }
+    }
 }

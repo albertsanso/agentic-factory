@@ -57,5 +57,10 @@
     "reasons": [
       "Nobody approves as 'security'"
     ]
+  },
+  "automaticMerge": {
+    "enabled": true,
+    "highestTier": 0,
+    "reviewShare": 100
   }
 }

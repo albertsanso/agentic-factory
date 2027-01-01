@@ -214,4 +214,22 @@ class DeliveryTargetsTest {
         assertThatThrownBy(() -> start.apply(true).afterSingletonsInstantiated())
                 .hasMessageContaining("user 'factory'");
     }
+
+    @Test
+    void readsTheMergeMethodAndRefusesAnUnknownOneWithTheRepository() throws Exception {
+        assertThat(target(Map.of("asf.sandbox.repositories.api.github", "acme/api")).mergeMethod()).isEqualTo("merge");
+        assertThat(fromYaml("""
+                asf:
+                  sandbox:
+                    repositories:
+                      api:
+                        github: acme/api
+                        github.merge-method: squash
+                """).mergeMethod()).isEqualTo("squash");
+        assertThatThrownBy(() -> target(Map.of(
+                        "asf.sandbox.repositories.api.github", "acme/api",
+                        "asf.sandbox.repositories.api.github.merge-method", "fast-forward")))
+                .hasMessageContaining("Repository 'api'")
+                .hasMessageContaining("merge, squash or rebase");
+    }
 }

@@ -31,6 +31,9 @@ Projects:
 - `SetUpProjectCommand`, `ChangeProjectCommand` (refused with a `ProjectRefusal`), `CheckProjectQuery`, `FindProjectQuery`, `FindProjectsQuery` (`ProjectsOverview`), `FindPeopleQuery`, `FindWorkflowTemplatesQuery`, `SaveProjectDraftCommand` (`DraftRejection`), `DeleteProjectDraftCommand`, `FindProjectDraftQuery`: for people
 - `FindProjectOfRepositoryQuery`, `FindProjectOutlineQuery` (`ProjectOutline`), `FindProjectAccessQuery`, `FindApproverRolesQuery`, `FindRiskClassesInUseQuery`: for other contexts
 - `IterationRules` and `ReleaseRules` (of a definition), `IterationSettings` (of a project) and `ProposedIterations`; `FindMaySubmitQuery`
+- `AutomaticMerge` (the setting of a project: highest tier 0 or 1, share of merges that people review) and `ProposedAutomaticMerge`
+- `AutomaticMergeFit`: the one rule about which versions a change can be merged with without a person (the checks `secrets`, `code`, `dependencies` and `tests`, and for tier 1 a last stage whose agent keeps no changes); `FindAutomaticMergeFitQuery` for other contexts
+- `WeakeningRight`: the refusal of a change that weakens a project to somebody without the approver role `security`
 
 ## Rules
 
@@ -47,6 +50,7 @@ Projects:
 - What a project lacks later (another policy, a removed user) is shown and logged, and never enforced: work waits at its gate.
 - While an iteration of a project runs or is in review (`IterationApi`), `ChangeProjectCommandHandler` refuses another workflow version or mode. Other settings can change.
 - A change without `iterations` keeps what the project has, so that a client from before changes nothing.
+- A change without `automaticMerge` keeps it too, and `enabled: false` removes it. Allowing it, raising its tier and lowering the share weaken the project; the setup needs the same right. It needs a member who approves as `code-owner` and a version that fits its tier; a repository in which nothing can merge is a warning.
 - Does not depend on `asf-project-workflow-api`; the adapter translates.
 - A new handler must be registered in `BusConfiguration` (`asf-control-plane-runtime`).
 - A definition has a `result` (`change`, the default, or `review`). A review has no `rework`, `exit` or `gate`, and no agent that keeps its changes. The catalogue picks the current workflow of each `WorkKind` (only that of intents must have a file) and refuses one with the wrong result. That of requests for tests must require the check `test-only` in a stage and have no agent that keeps its changes after it.

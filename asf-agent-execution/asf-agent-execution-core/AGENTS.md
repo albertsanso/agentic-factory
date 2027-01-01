@@ -55,6 +55,7 @@ The agent registry, and the `Run`, `ModelCall` and `ToolCall` aggregates with th
 
 ## Rules
 
+- `application.recordreviewedchange` stores the review of an automatic merge for the version of the role of `feedbackStage` of the work item (port `ReviewedChanges`); canary figures count its defects as blocked work.
 - For work that starts from the brief of a campaign (`WorkItemApi.brief`), `Specifications` answers with the brief as version 1, with neither run nor stage. A specification of work of a campaign that is not `fromBrief` must keep the criteria of the brief.
 - Does not depend on `asf-agent-execution-api`; adapters translate. It uses `asf-knowledge-api` (`ArtifactStore`, `ArtifactTypes`) for what runs produce, and `asf-quality-api` to ask before a release.
 - A report and a change set are artifacts: `FinishRunCommandHandler` stores them (`RunArtifacts`) before it ends the run, with an ID that follows from run, attempt and type, so a repeated report stores nothing twice. A report that the store rejects fails the run with the schema error as its reason and stores no change set. `ImportChangeCommandHandler` stores an imported change as a change set of the stage `delivery`, without a run. A change set is written as `change-set@2.0.0` (the content is the patch, `baseCommit` and `threeWay` are attributes); `ArtifactContents` also reads `1.0.0`, JSON that earlier releases stored. A `Run` holds no changes.

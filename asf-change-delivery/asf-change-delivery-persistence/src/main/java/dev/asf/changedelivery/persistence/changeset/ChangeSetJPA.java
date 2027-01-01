@@ -98,6 +98,15 @@ class ChangeSetJPA {
     @Column(name = "round_at")
     Instant roundAt;
 
+    @Column(name = "merge_outlook")
+    String mergeOutlook;
+
+    @Column(name = "merge_grounds")
+    String mergeGrounds;
+
+    @Column(name = "merged_automatically")
+    Boolean mergedAutomatically;
+
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(
             name = "change_set_author",

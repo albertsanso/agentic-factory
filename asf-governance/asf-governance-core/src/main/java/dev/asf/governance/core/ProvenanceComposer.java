@@ -1,5 +1,8 @@
 package dev.asf.governance.core;
 
+import dev.asf.changedelivery.api.PullRequestView;
+import dev.asf.governance.core.domain.model.MergeSample;
+import dev.asf.governance.core.domain.port.MergeSampleRepository;
 import dev.asf.agentexecution.api.RunHistory;
 import dev.asf.changedelivery.api.ChangeDeliveryApi;
 import dev.asf.changedelivery.api.DeliveryStatus;
@@ -46,6 +49,7 @@ public class ProvenanceComposer {
     private final RiskAssessmentRepository assessments;
     private final GateRepository gates;
     private final AuditEntryRepository journal;
+    private final MergeSampleRepository samples;
 
     public ProvenanceComposer(
             WorkItemApi workItems,
@@ -55,7 +59,8 @@ public class ProvenanceComposer {
             ReleaseRecords releases,
             RiskAssessmentRepository assessments,
             GateRepository gates,
-            AuditEntryRepository journal) {
+            AuditEntryRepository journal,
+            MergeSampleRepository samples) {
         this.workItems = workItems;
         this.tasks = tasks;
         this.history = history;
@@ -64,6 +69,20 @@ public class ProvenanceComposer {
         this.assessments = assessments;
         this.gates = gates;
         this.journal = journal;
+        this.samples = samples;
+    }
+
+    private Provenance.Automatic automatic(WorkItemId id, PullRequestView merge) {
+        var grounds = merge.grounds();
+        var sample = samples.find(id);
+        return new Provenance.Automatic(
+                grounds == null ? null : grounds.head(),
+                grounds == null ? null : grounds.tier(),
+                grounds == null ? null : grounds.policyVersion(),
+                grounds == null ? List.of() : grounds.checks(),
+                sample.map(drawn -> drawn.state().name()).orElse(null),
+                sample.map(MergeSample::decidedBy).orElse(null),
+                sample.map(MergeSample::decidedAt).orElse(null));
     }
 
     /** Empty if there is no such work item. */
@@ -156,7 +175,10 @@ public class ProvenanceComposer {
                 .filter(entry -> PULL_REQUEST_MERGED.equals(entry.entry().type()))
                 .reduce((first, second) -> second);
         var isMerged = pullRequest.map(view -> view.status() == DeliveryStatus.MERGED).orElse(false);
-        if (hasJournal && isMerged && merged.map(entry -> entry.entry().actor() == null).orElse(true)) {
+        var automatic = pullRequest.filter(view -> Boolean.TRUE.equals(view.automatic()));
+        // A merge by the factory has no person, which is no link that is missing.
+        if (hasJournal && isMerged && automatic.isEmpty()
+                && merged.map(entry -> entry.entry().actor() == null).orElse(true)) {
             missing.add(new Provenance.Missing(
                     "MERGED_BY", "The platform did not say who merged the pull request", null));
         }
@@ -203,7 +225,8 @@ public class ProvenanceComposer {
                                 merged.map(entry -> entry.entry().actor()).orElse(null),
                                 merged.map(entry -> entry.entry().actorSource())
                                         .map(Enum::name)
-                                        .orElse(null)))
+                                        .orElse(null),
+                                automatic.map(merge -> automatic(id, merge)).orElse(null)))
                         .orElse(null),
                 release(id, workItem.project(), isMerged),
                 missing,

@@ -17,5 +17,18 @@
       "countsAsRound": false
     }
   ],
-  "builds": []
+  "builds": [],
+  "automaticMerge": {
+    "state": "MERGED",
+    "reasons": [],
+    "grounds": {
+      "head": "4f1c2a9",
+      "tier": 0,
+      "policyVersion": "1.1.0",
+      "checks": [
+        "build",
+        "test"
+      ]
+    }
+  }
 }

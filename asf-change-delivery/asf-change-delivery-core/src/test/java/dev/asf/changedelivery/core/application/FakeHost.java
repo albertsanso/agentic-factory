@@ -92,6 +92,29 @@ final class FakeHost implements SourceHost {
 
     record PostedReview(int number, String commit, String body, List<LineComment> comments) {}
 
+    /** What the platform answers to a request to merge, and every request, as head and method. */
+    MergeAnswer mergeAnswer = new MergeAnswer.Merged("merge-9");
+    final List<String> merges = new ArrayList<>();
+    RuntimeException mergeFails;
+    Runnable whileMerging = () -> {};
+
+    @Override
+    public MergeAnswer merge(
+            Credential credential,
+            String repository,
+            int number,
+            String head,
+            String method,
+            String title,
+            String message) {
+        merges.add(head + " " + method + " " + title + " | " + message);
+        whileMerging.run();
+        if (mergeFails != null) {
+            throw mergeFails;
+        }
+        return mergeAnswer;
+    }
+
     @Override
     public String ownLogin() {
         return "asf[bot]";

@@ -1,5 +1,10 @@
 package dev.asf.workmanagement.core.application.findoverview;
 
+import dev.asf.governance.api.AutomaticMerges;
+import dev.asf.governance.api.MergeSamples;
+import dev.asf.workmanagement.core.ChangeWork;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import dev.asf.governance.api.WorkHistory;
 import dev.asf.platform.kernel.WorkflowRef;
 import dev.asf.projectworkflow.api.CompiledWorkflow;
@@ -37,6 +42,8 @@ public class FindOverviewQueryHandler extends DomainQueryHandler<FindOverviewQue
     private final ActiveIterations iterations;
     private final CampaignRepository campaigns;
     private final CampaignReader campaignReader;
+    private final MergeSamples samples;
+    private final AutomaticMerges merges;
 
     public FindOverviewQueryHandler(
             WorkFigures workItems,
@@ -45,7 +52,9 @@ public class FindOverviewQueryHandler extends DomainQueryHandler<FindOverviewQue
             WorkHistory history,
             ActiveIterations iterations,
             CampaignRepository campaigns,
-            CampaignReader campaignReader) {
+            CampaignReader campaignReader,
+            MergeSamples samples,
+            AutomaticMerges merges) {
         this.workItems = workItems;
         this.workflows = workflows;
         this.projects = projects;
@@ -53,6 +62,8 @@ public class FindOverviewQueryHandler extends DomainQueryHandler<FindOverviewQue
         this.iterations = iterations;
         this.campaigns = campaigns;
         this.campaignReader = campaignReader;
+        this.samples = samples;
+        this.merges = merges;
     }
 
     @Override
@@ -62,7 +73,9 @@ public class FindOverviewQueryHandler extends DomainQueryHandler<FindOverviewQue
                 StageCounts.of(workItems.open(visible), this::stages),
                 blocked(query.user(), visible),
                 iterations.of(visible),
-                campaigns(query.user())));
+                campaigns(query.user()),
+                reviews(query.user(), visible),
+                stop(query.user())));
     }
 
     /** Those that have started and not ended, for who sees every project: campaigns reach across them. */
@@ -75,6 +88,30 @@ public class FindOverviewQueryHandler extends DomainQueryHandler<FindOverviewQue
                         || campaign.status() == CampaignStatus.STOPPED)
                 .map(campaignReader::summary)
                 .toList();
+    }
+
+    /** Governance says which the user can review; of those, the ones in the projects that are asked for. */
+    private List<Overview.WaitingReview> reviews(String user, Optional<Set<String>> visible) {
+        var waiting = samples.waitingFor(user);
+        if (waiting.isEmpty()) {
+            return List.of();
+        }
+        var works = workItems.changes(waiting.stream().map(MergeSamples.Pending::workItemId).toList(), visible)
+                .stream()
+                .collect(Collectors.toMap(ChangeWork::id, Function.identity()));
+        return waiting.stream()
+                .filter(pending -> works.containsKey(pending.workItemId()))
+                .map(pending -> new Overview.WaitingReview(works.get(pending.workItemId()), pending.since()))
+                .toList();
+    }
+
+    /** Operators and auditors, who see every project, see a stop with who made it. */
+    private Overview.AutomaticStop stop(String user) {
+        return projects.accessOf(user).every()
+                ? merges.stop()
+                        .map(stop -> new Overview.AutomaticStop(stop.actor(), stop.at()))
+                        .orElse(null)
+                : null;
     }
 
     private List<String> stages(WorkflowRef workflow) {

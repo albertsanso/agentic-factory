@@ -42,6 +42,7 @@ export function NeedsYou({ overview }: { overview: UseQueryResult<Overview> }) {
     ...(scopes.data ?? []).map(ofScope),
     ...(releases.data?.approvals ?? []).map(ofRelease),
     ...(blocked?.items ?? []).map(ofBlocked),
+    ...(overview.data?.reviews ?? []).map(ofReview),
     // Only an operator can resume a campaign.
     ...(operator ? (overview.data?.campaigns ?? []).filter(({ status }) => status === 'STOPPED').map(ofCampaign) : []),
     ...(operator ? (agents.data ?? []).map(ofAgent) : []),
@@ -125,6 +126,19 @@ function ofRelease(release: ReleaseApproval): Todo {
     where: projectName(release.project),
     reason: null,
     since: release.submittedAt,
+    exact: true,
+  };
+}
+
+function ofReview(review: Overview['reviews'][number]): Todo {
+  return {
+    key: `review of ${review.id}`,
+    to: `/work-items/${review.id}/merge-sample`,
+    doing: 'Review a merged change',
+    about: review.title,
+    where: `${review.repository} · ${projectName(review.project)}`,
+    reason: null,
+    since: review.since,
     exact: true,
   };
 }

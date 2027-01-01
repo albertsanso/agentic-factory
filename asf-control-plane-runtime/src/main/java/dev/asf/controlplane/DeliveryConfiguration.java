@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.regex.Pattern;
@@ -69,7 +70,12 @@ class DeliveryConfiguration {
             var github = settings.get("github");
             var builds = builds(name, settings);
             var releases = releases(name, settings);
+            var mergeMethod = mergeMethod(name, settings);
             if (github == null) {
+                if (mergeMethod != null) {
+                    throw new IllegalStateException("Repository '" + name + "': asf.sandbox.repositories." + name
+                            + ".github.merge-method needs github, as only pull requests on GitHub are merged.");
+                }
                 if (!releases.isEmpty()) {
                     throw new IllegalStateException("Repository '" + name + "': asf.sandbox.repositories." + name
                             + ".releases needs github, as only repositories on GitHub are released.");
@@ -101,9 +107,27 @@ class DeliveryConfiguration {
             }
             targets.put(name, new DeliveryTarget(
                     github, base, checks(name, checks.apply(name)), watch, builds.getOrDefault("rerun", false),
-                    releases.getOrDefault("tag-prefix", DeliveryTarget.TAG_PREFIX), releases.get("production")));
+                    releases.getOrDefault("tag-prefix", DeliveryTarget.TAG_PREFIX), releases.get("production"),
+                    Objects.toString(mergeMethod, DeliveryTarget.MERGE_METHOD)));
         });
         return repository -> Optional.ofNullable(targets.get(repository));
+    }
+
+    /** The setting {@code github.merge-method} of one repository, or null if it is not there. */
+    private static String mergeMethod(String repository, Map<String, String> settings) {
+        var unknown = settings.keySet().stream()
+                .filter(key -> key.startsWith("github.") && !key.equals("github.merge-method"))
+                .findFirst();
+        if (unknown.isPresent()) {
+            throw new IllegalStateException("Repository '" + repository + "': asf.sandbox.repositories." + repository
+                    + "." + unknown.get() + " is not known: github has the key merge-method.");
+        }
+        var method = settings.get("github.merge-method");
+        if (method != null && !Set.of("merge", "squash", "rebase").contains(method)) {
+            throw new IllegalStateException("Repository '" + repository + "': asf.sandbox.repositories." + repository
+                    + ".github.merge-method must be merge, squash or rebase, not '" + method + "'.");
+        }
+        return method;
     }
 
     /** The settings {@code builds.watch} and {@code builds.rerun} of one repository, those that are there. */

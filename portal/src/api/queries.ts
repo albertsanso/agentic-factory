@@ -14,6 +14,8 @@ import type {
   AgentInUse,
   AgentRelease,
   AgentRole,
+  AutomaticMerging,
+  MergeSample,
   AgentVersionDetails,
   Backlog,
   Budget,
@@ -122,6 +124,11 @@ export const queries = {
       queryKey: ['campaign', campaignId],
       queryFn: () => get<Campaign>(`/campaigns/${id(campaignId)}`),
     }),
+  automaticMerging: queryOptions({
+    queryKey: ['automatic-merging'],
+    queryFn: () => get<AutomaticMerging>('/automatic-merging'),
+  }),
+  mergeSample: (workItem: string) => optionalPart<MergeSample>(workItem, 'merge-sample'),
   repositories: queryOptions({
     queryKey: ['repositories'],
     queryFn: () => get<string[]>('/repositories'),

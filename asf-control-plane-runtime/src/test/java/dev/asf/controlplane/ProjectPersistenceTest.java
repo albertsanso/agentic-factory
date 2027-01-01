@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.asf.platform.kernel.RiskTier;
 import dev.asf.platform.kernel.WorkflowRef;
+import dev.asf.projectworkflow.core.domain.model.AutomaticMerge;
 import dev.asf.projectworkflow.core.domain.model.IterationSettings;
 import dev.asf.projectworkflow.core.domain.model.Project;
 import dev.asf.projectworkflow.core.domain.model.ProjectBudget;
@@ -102,6 +103,25 @@ class ProjectPersistenceTest {
         assertThat(projects.ofMember("ann")).containsExactly(ONE);
         assertThat(projects.ofMember("carol")).isEmpty();
         assertThat(projects.all()).hasSize(1);
+    }
+
+    @Test
+    void automaticMergingComesBackAndRowsFromBeforeHaveNone() {
+        projects.add(Project.createNew(
+                ONE, settings("api").withAutomaticMerge(new AutomaticMerge(1, 25)), "olga"));
+        jdbc.sql("""
+                        insert into project_workflow.project
+                            (key, name, risk_class, workflow_name, workflow_version, revision)
+                        values ('two', 'Two', 'high', 'simple', '2.0.0', 1)""")
+                .update();
+
+        var one = projects.find(ONE).orElseThrow();
+        assertThat(one.settings().automaticMerge()).isEqualTo(new AutomaticMerge(1, 25));
+        assertThat(projects.find(TWO).orElseThrow().settings().automaticMerge()).isNull();
+
+        one.change(settings("api"), "olga");
+        assertThat(projects.update(one)).isEqualTo(Saved.SAVED);
+        assertThat(projects.find(ONE).orElseThrow().settings().automaticMerge()).isNull();
     }
 
     @Test

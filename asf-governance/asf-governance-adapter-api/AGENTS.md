@@ -11,6 +11,8 @@ Serves `GateApi`, `GateRecords`, `WorkHistory` and others to other contexts in t
 - `RiskTiersAdapter`: implements `RiskTiers`
 - `ActivePolicyAdapter`: implements `ActivePolicy`
 
+- `AutomaticMergesAdapter`, `MergeSamplesAdapter`
+
 ## Rules
 
 - Reaches the domain only by pushing commands and queries; translates its answers to the types in `api`.

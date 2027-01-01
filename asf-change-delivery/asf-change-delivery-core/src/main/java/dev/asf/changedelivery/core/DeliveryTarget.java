@@ -17,7 +17,22 @@ public record DeliveryTarget(
         boolean watchBuilds,
         boolean rerunBuilds,
         String tagPrefix,
-        String production) {
+        String production,
+        String mergeMethod) {
+
+    /** How the factory merges where a repository names no method: a merge commit keeps the commits findable. */
+    public static final String MERGE_METHOD = "merge";
+
+    public DeliveryTarget(
+            String github,
+            String base,
+            List<String> checks,
+            boolean watchBuilds,
+            boolean rerunBuilds,
+            String tagPrefix,
+            String production) {
+        this(github, base, checks, watchBuilds, rerunBuilds, tagPrefix, production, MERGE_METHOD);
+    }
 
     public DeliveryTarget {
         checks = List.copyOf(checks);

@@ -32,5 +32,19 @@
       "judgedAt": "2026-01-02T03:14:05Z",
       "workItemId": "7c9e6679-7425-40de-944b-e07fc1f90ae7"
     }
-  ]
+  ],
+  "automaticMerge": {
+    "state": "HELD",
+    "reasons": [
+      {
+        "code": "PEOPLE_REVIEWED",
+        "detail": "bob reviewed without approving"
+      },
+      {
+        "code": "FINDINGS",
+        "detail": "1 finding of medium severity or higher is open"
+      }
+    ],
+    "grounds": null
+  }
 }

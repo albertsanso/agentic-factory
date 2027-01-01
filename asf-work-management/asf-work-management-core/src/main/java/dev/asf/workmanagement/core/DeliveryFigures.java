@@ -1,5 +1,6 @@
 package dev.asf.workmanagement.core;
 
+import dev.asf.governance.api.MergeReview;
 import dev.asf.workmanagement.core.IterationReport.Cost;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -47,9 +48,11 @@ public record DeliveryFigures(
 
     /**
      * {@code share} is that of {@code accepted} in {@code count}, from 0 to 1, and null if there is none.
-     * {@code unknown} is how many merged pull requests were left out.
+     * {@code unknown} is how many merged pull requests were left out, and {@code notReviewed} how many that the factory
+     * merged were left out because nobody reviewed them.
      */
-    public record Acceptance(int count, int accepted, int unknown, BigDecimal share, Change<BigDecimal> change) {}
+    public record Acceptance(
+            int count, int accepted, int unknown, int notReviewed, BigDecimal share, Change<BigDecimal> change) {}
 
     /** {@code average} is null if {@code count} is 0, and a lower bound unless {@code complete}. */
     public record MergedCost(
@@ -67,7 +70,9 @@ public record DeliveryFigures(
         /** People committed to the branch. */
         COMMITS,
         /** People closed it without merging it. */
-        CLOSED
+        CLOSED,
+        /** The review of what the factory merged found a defect. */
+        SAMPLE_DEFECT
     }
 
     /**
@@ -82,6 +87,8 @@ public record DeliveryFigures(
         CHANGED,
         /** Merged, and nothing speaks against it but that something is not known. */
         UNKNOWN,
+        /** The factory merged it, nothing speaks against it, and nobody has reviewed it. */
+        NOT_REVIEWED,
         /** People neither merged nor closed a pull request of it. */
         NOT_DECIDED
     }
@@ -92,7 +99,10 @@ public record DeliveryFigures(
             return Judgement.NOT_DECIDED;
         }
         var accepted = accepted(change);
-        return accepted == null ? Judgement.UNKNOWN : accepted ? Judgement.ACCEPTED : Judgement.CHANGED;
+        if (accepted != null) {
+            return accepted ? Judgement.ACCEPTED : Judgement.CHANGED;
+        }
+        return change.pullRequest().review() == null ? Judgement.UNKNOWN : Judgement.NOT_REVIEWED;
     }
 
     private static final int SHARE_DIGITS = 4;
@@ -142,10 +152,17 @@ public record DeliveryFigures(
         return change.merged() || change.closed();
     }
 
-    /** One reason is enough, also if something else is not known. Null if nothing speaks against it but that. */
+    /**
+     * One reason is enough, also if something else is not known. Null if nothing speaks against it but that. What the
+     * factory merged is accepted by its review alone.
+     */
     private static Boolean accepted(EndedChange change) {
         if (!reasons(change).isEmpty()) {
             return false;
+        }
+        var review = change.pullRequest().review();
+        if (review != null) {
+            return review == MergeReview.PASSED ? true : null;
         }
         return change.pullRequest().peopleCommitted() == null ? null : true;
     }
@@ -163,6 +180,9 @@ public record DeliveryFigures(
         }
         if (Boolean.TRUE.equals(change.pullRequest().peopleCommitted())) {
             reasons.add(Reason.COMMITS);
+        }
+        if (change.pullRequest().review() == MergeReview.DEFECT) {
+            reasons.add(Reason.SAMPLE_DEFECT);
         }
         return List.copyOf(reasons);
     }
@@ -194,10 +214,17 @@ public record DeliveryFigures(
     private static Acceptance acceptance(List<EndedChange> period, List<EndedChange> before) {
         var counted = counted(DeliveryFigure.ACCEPTANCE, period);
         var share = share(counted);
+        var leftOut = period.stream()
+                .filter(change -> decided(change) && accepted(change) == null)
+                .toList();
+        var notReviewed = (int) leftOut.stream()
+                .filter(change -> change.pullRequest().review() != null)
+                .count();
         return new Acceptance(
                 counted.size(),
                 accepted(counted),
-                (int) period.stream().filter(DeliveryFigures::decided).count() - counted.size(),
+                leftOut.size() - notReviewed,
+                notReviewed,
                 share,
                 change(share, share(counted(DeliveryFigure.ACCEPTANCE, before)), false, false));
     }

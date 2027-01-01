@@ -1,5 +1,7 @@
 package dev.asf.changedelivery.persistence.changeset;
 
+import dev.asf.changedelivery.core.domain.model.MergeState;
+import tools.jackson.databind.json.JsonMapper;
 import java.util.UUID;
 import java.util.Collection;
 import dev.asf.changedelivery.core.domain.model.ChangeSetStatus;
@@ -47,6 +49,8 @@ public class ChangeSetRepositoryJpa implements ChangeSetRepository {
 
     private final ChangeSetRepositoryHelper changeSets;
     private final Outbox outbox;
+    private static final JsonMapper JSON = JsonMapper.shared();
+
     private final JdbcClient jdbc;
     private final TransactionTemplate transaction;
 
@@ -176,7 +180,7 @@ public class ChangeSetRepositoryJpa implements ChangeSetRepository {
     @Transactional(propagation = Propagation.REQUIRES_NEW, readOnly = true)
     public List<PullRequestEnd> ends(Collection<WorkItemId> workItemIds) {
         return jdbc.sql("""
-                        select c.work_item_id, c.status, c.url, c.people_committed,
+                        select c.work_item_id, c.status, c.url, c.people_committed, c.merged_automatically,
                                exists (select 1 from change_delivery.feedback f
                                        where f.work_item_id = c.work_item_id
                                          and 'REVIEW' = any(string_to_array(f.kinds, ','))) as returned,
@@ -191,7 +195,8 @@ public class ChangeSetRepositoryJpa implements ChangeSetRepository {
                         rs.getString("url"),
                         rs.getBoolean("returned"),
                         rs.getObject("people_committed", Boolean.class),
-                        rs.getBoolean("authors")))
+                        rs.getBoolean("authors"),
+                        rs.getBoolean("merged_automatically")))
                 .list();
     }
 
@@ -218,6 +223,10 @@ public class ChangeSetRepositoryJpa implements ChangeSetRepository {
         jpa.seenHead = follow.seenHead();
         jpa.deliveredHead = follow.deliveredHead();
         jpa.roundAt = follow.roundAt();
+        var merging = changeSet.merging();
+        jpa.mergeOutlook = merging.outlook() == null ? null : JSON.writeValueAsString(merging.outlook());
+        jpa.mergeGrounds = merging.grounds() == null ? null : JSON.writeValueAsString(merging.grounds());
+        jpa.mergedAutomatically = merging.automatic();
         jpa.authors.clear();
         jpa.authors.addAll(follow.authors());
         jpa.factoryCommits.clear();
@@ -273,7 +282,15 @@ public class ChangeSetRepositoryJpa implements ChangeSetRepository {
                 jpa.status,
                 jpa.reason,
                 jpa.createdAt,
-                follow);
+                follow,
+                new MergeState(
+                        jpa.mergeOutlook == null
+                                ? null
+                                : JSON.readValue(jpa.mergeOutlook, MergeState.Outlook.class),
+                        jpa.mergeGrounds == null
+                                ? null
+                                : JSON.readValue(jpa.mergeGrounds, MergeState.Grounds.class),
+                        jpa.mergedAutomatically));
     }
 
     /** What other contexts see. The outbox stores these records, so their shape and name must stay stable. */
@@ -288,7 +305,16 @@ public class ChangeSetRepositoryJpa implements ChangeSetRepository {
                     e.kinds().stream().map(kind -> FeedbackKind.valueOf(kind.name())).toList(),
                     e.text(),
                     e.countsAsRound());
-            case PullRequestMergedEvent e -> new PullRequestMerged(e.workItemId(), e.mergeCommit(), e.mergedBy());
+            case PullRequestMergedEvent e -> new PullRequestMerged(
+                    e.workItemId(),
+                    e.mergeCommit(),
+                    e.mergedBy(),
+                    e.automatic(),
+                    e.grounds() == null
+                            ? null
+                            : new PullRequestMerged.Grounds(
+                                    e.grounds().head(), e.grounds().tier(), e.grounds().policyVersion(),
+                                    e.grounds().checks()));
             case PullRequestClosedEvent e -> new PullRequestClosed(e.workItemId());
             default -> throw new IllegalStateException("No published form of " + event.getClass());
         };

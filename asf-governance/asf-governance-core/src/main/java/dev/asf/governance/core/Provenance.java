@@ -170,7 +170,11 @@ public record Provenance(
         }
     }
 
-    /** {@code mergedBy} and its source come from the journal, so they are null for work from before it. */
+    /**
+     * {@code mergedBy} and its source come from the journal, so they are null for work from before it, and for a
+     * merge by the factory. {@code automatic} is what the factory's own merge rested on and its review, or null where
+     * people merged.
+     */
     public record Delivery(
             String status,
             Integer number,
@@ -178,7 +182,21 @@ public record Provenance(
             String branch,
             String mergeCommit,
             String mergedBy,
-            String mergedBySource) {}
+            String mergedBySource,
+            Automatic automatic) {}
+
+    /**
+     * A merge without a person. {@code review} is NOT_DRAWN, WAITING, PASSED or DEFECT, null before the merge was
+     * recorded there; {@code reviewedBy} and {@code reviewedAt} are null until somebody decided.
+     */
+    public record Automatic(
+            String head,
+            Integer tier,
+            String policyVersion,
+            List<String> checks,
+            String review,
+            String reviewedBy,
+            Instant reviewedAt) {}
 
     /**
      * The release that holds the change. {@code state} is {@code NOT_RELEASED} for merged work of a project with releases

@@ -36,7 +36,25 @@ final class ArchitectureRules {
     private static final String INBOUND = "AGENTS.md \"Architecture\", inbound adapters reach a core through the buses";
     private static final String PERSISTENCE = "AGENTS.md \"Architecture\", persistence";
 
+    private static final String MERGING = "AGENTS.md \"Architecture\", one place merges pull requests";
+
     private ArchitectureRules() {}
+
+    /** The GitHub App may merge anything that a rule of the platform does not keep from it, so one place asks. */
+    static ArchRule onlyTheLookAtAPullRequestMerges() {
+        return noClasses()
+                .that()
+                .doNotHaveFullyQualifiedName(
+                        "dev.asf.changedelivery.core.application.checkpullrequest.CheckPullRequestCommandHandler")
+                .should()
+                .callMethodWhere(DescribedPredicate.describe(
+                        "is SourceHost.merge",
+                        (com.tngtech.archunit.core.domain.JavaMethodCall call) -> call.getName().equals("merge")
+                                && call.getTargetOwner()
+                                        .isAssignableTo(
+                                                "dev.asf.changedelivery.core.domain.port.SourceHost")))
+                .because(MERGING);
+    }
 
     // ------------------------------------------------------------------------------------------ places in a core
 

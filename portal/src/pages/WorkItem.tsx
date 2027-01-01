@@ -580,12 +580,26 @@ function Chain({
           )}
         </Step>
       )}
-      {pullRequest !== null && <PullRequestLinks pullRequest={pullRequest} ended={workItem.status === 'CANCELLED'} />}
+      {pullRequest !== null && (
+        <PullRequestLinks
+          workItem={workItem.id}
+          pullRequest={pullRequest}
+          ended={workItem.status === 'CANCELLED'}
+        />
+      )}
     </ol>
   );
 }
 
-function PullRequestLinks({ pullRequest, ended }: { pullRequest: PullRequest; ended: boolean }) {
+function PullRequestLinks({
+  workItem,
+  pullRequest,
+  ended,
+}: {
+  workItem: string;
+  pullRequest: PullRequest;
+  ended: boolean;
+}) {
   const merged = pullRequest.status === 'MERGED';
   return (
     <>
@@ -604,19 +618,83 @@ function PullRequestLinks({ pullRequest, ended }: { pullRequest: PullRequest; en
       </Step>
       {merged && (
         <Step>
-          <strong>Merged</strong>
+          <strong>
+            {pullRequest.automaticMerge.state === 'MERGED' ? 'Merged by the factory' : 'Merged by a person'}
+          </strong>
           {pullRequest.mergeCommit !== null && (
             <>
               {' '}
               as <span className={ui.code}>{pullRequest.mergeCommit}</span>
             </>
           )}
+          {pullRequest.automaticMerge.state === 'MERGED' && (
+            <MergedByTheFactory workItem={workItem} grounds={pullRequest.automaticMerge.grounds} />
+          )}
         </Step>
       )}
       {!merged && !ended && !['CLOSED', 'EMPTY', 'WITHDRAWN'].includes(pullRequest.status) && (
-        <Step outstanding>Merge outstanding: people merge it, not the factory</Step>
+        <Step outstanding>
+          <Outlook merge={pullRequest.automaticMerge} />
+        </Step>
       )}
     </>
+  );
+}
+
+/** Whether the factory will merge the open pull request, what it waits for, or why a person has to. */
+function Outlook({ merge }: { merge: PullRequest['automaticMerge'] }) {
+  if (merge.state !== 'WAITING' && merge.state !== 'HELD') {
+    return <>Merge outstanding: people merge it, not the factory</>;
+  }
+  return (
+    <>
+      {merge.state === 'WAITING'
+        ? 'Merge outstanding: the factory merges it once what it waits for has passed'
+        : 'Merge outstanding: a person has to merge it'}
+      <ul>
+        {merge.reasons.map((reason) => (
+          <li key={`${reason.code} ${reason.detail}`}>
+            <Untrusted text={reason.detail} />
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+function MergedByTheFactory({
+  workItem,
+  grounds,
+}: {
+  workItem: string;
+  grounds: PullRequest['automaticMerge']['grounds'];
+}) {
+  const sample = useQuery(queries.mergeSample(workItem));
+  return (
+    <div>
+      {grounds !== null && (
+        <div>
+          Tier {grounds.tier} by the policy {grounds.policyVersion}
+          {grounds.checks.length > 0 && (
+            <>
+              , with the checks <Untrusted text={grounds.checks.join(', ')} /> passed
+            </>
+          )}
+          .
+        </div>
+      )}
+      {sample.data != null && sample.data.state !== 'NOT_DRAWN' && (
+        <div>
+          <Link to={`/work-items/${workItem}/merge-sample`}>
+            {sample.data.state === 'WAITING'
+              ? 'Waits for its review'
+              : sample.data.state === 'PASSED'
+                ? 'Reviewed: no defect'
+                : 'Reviewed: a defect'}
+          </Link>
+        </div>
+      )}
+    </div>
   );
 }
 

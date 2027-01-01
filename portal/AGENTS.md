@@ -19,6 +19,8 @@ The web portal: an npm project, not a Maven module. React, TypeScript in strict 
 - `src/pages`, runs: `Runs.tsx` (all runs, filters in the address), `Run.tsx` (totals, steps by attempt, replays, download, replay and stop) and `RunStep.tsx` (the selected step). The content of a step is asked for only when it is opened, as each read is recorded: `queries.runStep` is never renewed by itself, and `useSend` leaves it alone. `RunId.tsx` links to a run for those who may follow it
 - `src/test`: `FakeFactory` stands in for the control plane, `git.ts` makes patches with a real `git`
 
+- `src/shell/AutomaticMerging.tsx`: the switch of automatic merging on every page; `src/pages/MergeSample.tsx`: the review of a change that the factory merged, reached from `NeedsYou` and the work item
+
 ## Commands
 
 `npm ci --ignore-scripts`, then `npm run typecheck`, `lint`, `test`, `build` or `dev`. `scripts/verify.sh portal` runs all of them and then `PortalIT` (`asf-e2e-tests`) in a browser.

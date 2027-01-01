@@ -56,6 +56,23 @@ class ProjectTest {
     }
 
     @Test
+    void automaticMergingHasLimitsAndIsRecorded() {
+        for (var tier : List.of(-1, 2)) {
+            assertThrows(IllegalArgumentException.class, () -> new AutomaticMerge(tier, 100));
+        }
+        for (var share : List.of(0, 101)) {
+            assertThrows(IllegalArgumentException.class, () -> new AutomaticMerge(0, share));
+        }
+        var project = Project.createExisting(PAYMENTS, settings("api"), 4);
+
+        project.change(settings("api").withAutomaticMerge(new AutomaticMerge(1, 100)), "olga");
+
+        var event = assertInstanceOf(ProjectChangedEvent.class, project.getEvents().iterator().next());
+        assertEquals(
+                List.of(new ProjectChange("automaticMerge", null, "up to tier 1, 100 % reviewed")), event.changes());
+    }
+
+    @Test
     void refusesKeysThatAreNoKeysAndTheOneOfTheDefaultProject() {
         for (var key : List.of("", "Payments", "a b", "-a", "a-", "a--b", "1a", "a/b", "a".repeat(41))) {
             assertThrows(IllegalArgumentException.class, () -> new ProjectKey(key), key);

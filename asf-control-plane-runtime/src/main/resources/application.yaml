@@ -161,6 +161,10 @@ asf:
   # github.poll-interval; this is how often the comments in them are brought up to date.
   issues:
     report-interval: ${ASF_ISSUE_REPORT_INTERVAL:15s}
+  # Merging low-risk changes without a person, which each project allows for itself. While this many merged changes
+  # of a project wait for their review, nothing more merges there.
+  automatic-merge:
+    max-waiting-reviews: ${ASF_AUTOMATIC_MERGE_MAX_WAITING_REVIEWS:10}
   feedback:
     # The most characters of reviews, check output and conflicts that one round of feedback sends to the agents.
     max-chars: ${ASF_FEEDBACK_MAX_CHARS:32000}

@@ -53,7 +53,7 @@ The specs follow the third column. Rows marked **open** are also open questions 
 
 | Where | Contradiction | Assumed in the specs |
 | --- | --- | --- |
-| 02, 03, 05 | The Regulated template has 12 stages on its card, 10 in the editor and 9 in the work item, where Design is missing | Decided (`sign-off-releases`): `regulated@1.0.0` has six stages. *Merge*, *Release* and *Intake* are no stages here, as people merge, a release has many work items and the intent is the intake; design and risk analysis can come with a later version |
+| 02, 03, 05 | The Regulated template has 12 stages on its card, 10 in the editor and 9 in the work item, where Design is missing | Decided (`sign-off-releases`): `regulated@1.0.0` has six stages. *Merge*, *Release* and *Intake* are no stages here, as a merge is the end of delivery, by a person or, for low-risk changes of a project that allows it, by the factory, a release has many work items and the intent is the intake; design and risk analysis can come with a later version |
 | 02, 03 | The card promises a signature at every stage; the editor has 3 signed gates, 2 unsigned ones and 5 automatic stages | Decided (`sign-off-releases`): what a person approves is signed (scope, specification, change, release); the other stages are automatic and have checks |
 | 07, overview | At tier 3 the overview asks for a code owner and security; one code owner approves here | Decided: a code owner at tier 2, a code owner and security at tier 3, each another person. The shipped `simple@1.1.0` says so |
 | 03 | The editor publishes a version that a person numbers, such as 3.3.0 | Decided (`edit-workflow-definitions`): the factory numbers portal versions from 1000 on, so that no file of a later release has the same number |

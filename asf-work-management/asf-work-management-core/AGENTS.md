@@ -52,6 +52,7 @@ Reporting:
 
 ## Rules
 
+- What the factory merged counts as accepted only by its review (`DeliveryFigures`, `MergeSamples` of governance, one lookup); the overview lists the reviews that the caller can give and shows a stop to those who see every project.
 - A campaign never keeps the state of work: it is read from the work item each time.
 - The ID of a work item of a campaign follows from campaign and repository, so that a repeated start finds it.
 - The limit of a project counts the open work of all campaigns, ended ones too; work counts from its start until it ends, except while blocked without an open pull request.

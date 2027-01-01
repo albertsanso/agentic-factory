@@ -3,6 +3,7 @@ package dev.asf.controlplane;
 import dev.asf.governance.core.domain.port.Approvers;
 import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.projectworkflow.api.Projects;
+import dev.asf.projectworkflow.core.domain.model.Person;
 import dev.asf.quality.core.domain.port.SecurityApprovers;
 import dev.asf.workmanagement.api.WorkItemApi;
 import dev.asf.workmanagement.api.WorkItemView;
@@ -34,6 +35,11 @@ final class ProjectApprovers implements Approvers, SecurityApprovers {
     @Override
     public Set<String> rolesOf(String user) {
         return users.rolesOf(user);
+    }
+
+    @Override
+    public boolean isOperator(String user) {
+        return users.find(user).filter(Person::operator).isPresent();
     }
 
     @Override

@@ -215,6 +215,7 @@ const STATUSES = {
     GATE: ['Changes were requested at an approval', 'neutral'],
     REVIEW: ['A review requested changes', 'neutral'],
     COMMITS: ['People committed to the branch', 'neutral'],
+    SAMPLE_DEFECT: ['A review of the merged change found a defect', 'neutral'],
   },
   agentState: {
     RELEASED: ['Released', 'green'],

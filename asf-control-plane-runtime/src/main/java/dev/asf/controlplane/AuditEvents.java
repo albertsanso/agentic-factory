@@ -56,6 +56,10 @@ import dev.asf.governance.api.BudgetChanged;
 import dev.asf.governance.api.BudgetExceeded;
 import dev.asf.governance.api.GateDecided;
 import dev.asf.governance.api.GateRequested;
+import dev.asf.governance.api.AutomaticMergingResumed;
+import dev.asf.governance.api.AutomaticMergingStopped;
+import dev.asf.governance.api.MergeDrawn;
+import dev.asf.governance.api.MergeReviewed;
 import dev.asf.governance.api.PolicyActivated;
 import dev.asf.governance.core.domain.model.ActorSource;
 import dev.asf.knowledge.api.ArtifactStored;
@@ -306,6 +310,12 @@ final class AuditEvents {
                 e, null, null,
                 e.previous() == null ? null : e.actor(), e.previous() == null ? null : ActorSource.API,
                 "version", e.version(), "previous", e.previous()));
+        // Automatic merging: who used the switch, what was drawn and who decided, and no reason or description.
+        map(AutomaticMergingStopped.class, e -> entry(e, null, null, e.actor(), ActorSource.API));
+        map(AutomaticMergingResumed.class, e -> entry(e, null, null, e.actor(), ActorSource.API));
+        map(MergeDrawn.class, e -> entry(e, e.workItemId(), null, null, null, "drawn", e.drawn()));
+        map(MergeReviewed.class, e -> entry(
+                e, e.workItemId(), null, e.actor(), ActorSource.API, "result", e.defect() ? "DEFECT" : "PASSED"));
         // Projects bind people, repositories and limits: names and amounts, and no content.
         map(ProjectSetUp.class, e -> entry(
                 e, null, null, e.actor(), ActorSource.API, settings(e.project(), e.changes())));
@@ -386,9 +396,17 @@ final class AuditEvents {
                 e, e.workItemId(), e.runId(), null, null,
                 "feedbackId", e.feedbackId(), "kinds", e.kinds(), "countsAsRound", e.countsAsRound()));
         // The account of the source host, not a user of the factory: the entry says so.
+        // A merge by the factory names no person, and says what it rested on.
         map(PullRequestMerged.class, e -> entry(
-                e, e.workItemId(), null, e.mergedBy(), e.mergedBy() == null ? null : ActorSource.GITHUB,
-                "mergeCommit", e.mergeCommit()));
+                e, e.workItemId(), null,
+                e.byTheFactory() ? null : e.mergedBy(),
+                e.byTheFactory() || e.mergedBy() == null ? null : ActorSource.GITHUB,
+                "mergeCommit", e.mergeCommit(),
+                "automatic", e.byTheFactory() ? true : null,
+                "head", e.grounds() == null ? null : e.grounds().head(),
+                "tier", e.grounds() == null ? null : e.grounds().tier(),
+                "policyVersion", e.grounds() == null ? null : e.grounds().policyVersion(),
+                "checks", e.grounds() == null ? null : String.join(", ", e.grounds().checks())));
         map(PullRequestClosed.class, e -> entry(e, e.workItemId(), null, null, null));
         map(DeliveryFailed.class, e -> entry(e, e.workItemId(), e.runId(), null, null));
         map(ReworkRoundStarted.class, e -> entry(e, e.workItemId(), null, null, null, "cause", e.cause()));

@@ -6,6 +6,7 @@ import dev.asf.platform.messaging.Outbox;
 import dev.asf.projectworkflow.api.ProjectChanged;
 import dev.asf.projectworkflow.api.ProjectSetUp;
 import dev.asf.projectworkflow.api.ProjectSettingChange;
+import dev.asf.projectworkflow.core.domain.model.AutomaticMerge;
 import dev.asf.projectworkflow.core.domain.event.ProjectChangedEvent;
 import dev.asf.projectworkflow.core.domain.event.ProjectSetUpEvent;
 import dev.asf.projectworkflow.core.domain.model.IterationSettings;
@@ -38,7 +39,8 @@ public class ProjectRepositoryJdbc implements ProjectRepository {
     private static final String PROJECTS = """
             select key, name, risk_class, workflow_name, workflow_version, work_item_usd, run_usd, revision,
                    iteration_weeks, iteration_review_hours, iteration_agent_budget_usd, review_minutes_per_work_item,
-                   cost_per_work_item_usd, next_workflow_name, next_workflow_version, next_workflow_by
+                   cost_per_work_item_usd, next_workflow_name, next_workflow_version, next_workflow_by,
+                   automatic_merge_tier, automatic_merge_share
             from project_workflow.project
             """;
 
@@ -58,8 +60,9 @@ public class ProjectRepositoryJdbc implements ProjectRepository {
                         insert into project_workflow.project
                             (key, name, risk_class, workflow_name, workflow_version, work_item_usd, run_usd, revision,
                              iteration_weeks, iteration_review_hours, iteration_agent_budget_usd,
-                             review_minutes_per_work_item, cost_per_work_item_usd)
-                        values (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)
+                             review_minutes_per_work_item, cost_per_work_item_usd, automatic_merge_tier,
+                             automatic_merge_share)
+                        values (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)
                         on conflict (key) do nothing""")
                 .params(
                         project.key().value(),
@@ -73,7 +76,9 @@ public class ProjectRepositoryJdbc implements ProjectRepository {
                         of(settings, IterationSettings::reviewHours),
                         of(settings, IterationSettings::agentBudgetUsd),
                         of(settings, IterationSettings::reviewMinutesPerWorkItem),
-                        of(settings, IterationSettings::costPerWorkItemUsd))
+                        of(settings, IterationSettings::costPerWorkItemUsd),
+                        settings.automaticMerge() == null ? null : settings.automaticMerge().highestTier(),
+                        settings.automaticMerge() == null ? null : settings.automaticMerge().reviewShare())
                 .update();
         if (added == 0) {
             return Saved.KEY_TAKEN;
@@ -96,7 +101,8 @@ public class ProjectRepositoryJdbc implements ProjectRepository {
                             work_item_usd = ?, run_usd = ?, iteration_weeks = ?, iteration_review_hours = ?,
                             iteration_agent_budget_usd = ?, review_minutes_per_work_item = ?,
                             cost_per_work_item_usd = ?, next_workflow_name = ?, next_workflow_version = ?,
-                            next_workflow_by = ?, revision = revision + 1
+                            next_workflow_by = ?, automatic_merge_tier = ?, automatic_merge_share = ?,
+                            revision = revision + 1
                         where key = ? and revision = ?""")
                 .params(
                         settings.name(),
@@ -113,6 +119,8 @@ public class ProjectRepositoryJdbc implements ProjectRepository {
                         project.next() == null ? null : project.next().ref().name(),
                         project.next() == null ? null : project.next().ref().version(),
                         project.next() == null ? null : project.next().by(),
+                        settings.automaticMerge() == null ? null : settings.automaticMerge().highestTier(),
+                        settings.automaticMerge() == null ? null : settings.automaticMerge().reviewShare(),
                         project.key().value(),
                         project.revision())
                 .update();
@@ -243,7 +251,11 @@ public class ProjectRepositoryJdbc implements ProjectRepository {
                                         row.getBigDecimal("iteration_review_hours"),
                                         row.getBigDecimal("iteration_agent_budget_usd"),
                                         row.getInt("review_minutes_per_work_item"),
-                                        row.getBigDecimal("cost_per_work_item_usd"))),
+                                        row.getBigDecimal("cost_per_work_item_usd")))
+                        .withAutomaticMerge(row.getObject("automatic_merge_tier") == null
+                                ? null
+                                : new AutomaticMerge(
+                                        row.getInt("automatic_merge_tier"), row.getInt("automatic_merge_share"))),
                 row.getInt("revision"),
                 row.getString("next_workflow_name") == null
                         ? null

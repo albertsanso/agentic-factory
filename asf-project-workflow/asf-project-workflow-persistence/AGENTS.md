@@ -13,6 +13,7 @@ Implementation of `WorkflowDefinitionRepository` with JPA, and of `ProjectReposi
 - `V8` adds the rules about iterations to definitions and their settings to projects, null for those from before
 
 - `V9` adds `workflow_publication`, `workflow_draft` and the columns of a project's waiting version
+- `V12` adds the setting of automatic merging to projects, both columns null where people merge everything
 - Package `workflowpublication`: `WorkflowPublicationRepositoryJdbc`, and `WorkflowPublicationsJdbc`, which publishes and retires in one transaction with its events
 - Package `workflowdraft`: `WorkflowDraftRepositoryJdbc`, the content as JSON
 

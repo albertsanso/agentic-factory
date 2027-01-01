@@ -12,7 +12,7 @@ import ui from '../components/ui.module.css';
 import { Untrusted } from '../components/Untrusted';
 import { PageHeader } from '../shell/Page';
 import { setsUpProjects, useSession } from '../shell/session';
-import { Basics, Iterations, People, StepProblems, Template } from './ProjectFields';
+import { Basics, Iterations, Merging, People, StepProblems, Template } from './ProjectFields';
 import { type Entries, entriesOf, settingsOf, shown, unreadable } from './projectForm';
 import { described } from './Projects';
 import styles from './Projects.module.css';
@@ -57,7 +57,7 @@ function Form({ project, startAgain }: { project: Project; startAgain: () => voi
   const [entries, setEntries] = useState<Entries>(() => entriesOf(project));
   const [reviewing, setReviewing] = useState(false);
   const navigate = useNavigate();
-  const settings = settingsOf(before.key, entries, before.revision);
+  const settings = settingsOf(before.key, entries, before.revision, before.automaticMerge !== null);
   const checks = useQuery({ ...queries.projectChecks(settings), enabled: reviewing });
   const saving = useSend<object, Project>(
     () => `/projects/${encodeURIComponent(before.key)}`,
@@ -159,6 +159,7 @@ function Form({ project, startAgain }: { project: Project; startAgain: () => voi
           <Card title="Repositories and people">
             <div className={ui.form}>
               <People entries={entries} change={change} own={before.repositories} />
+              <Merging entries={entries} change={change} />
             </div>
           </Card>
           <Card title="Iterations">

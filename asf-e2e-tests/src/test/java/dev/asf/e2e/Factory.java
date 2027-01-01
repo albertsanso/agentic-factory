@@ -98,6 +98,8 @@ final class Factory implements AutoCloseable {
     private IdleProxy proxy;
     private Path appKeyFile;
     private String operatorToken;
+    private boolean merging;
+    private String guardToken;
     private String secondOperatorToken;
     private String requesterToken;
     private boolean issues;
@@ -122,6 +124,20 @@ final class Factory implements AutoCloseable {
      * {@link #start()}. The caller closes it.
      */
     /** The repository "pr" also has {@code builds.watch}: its main branch is diagnosed when it breaks. */
+    /**
+     * The repository "pr" names the check "test", which automatic merging needs, and there is an operator with the
+     * approver role security, who can let a project merge ({@link #guardToken}).
+     */
+    Factory automaticMerge() {
+        this.merging = true;
+        return this;
+    }
+
+    /** The API token of the operator with the role security; only with {@link #automaticMerge}. */
+    String guardToken() {
+        return guardToken;
+    }
+
     Factory watchBuilds() {
         watching = true;
         return this;
@@ -818,6 +834,7 @@ final class Factory implements AutoCloseable {
                 %s%s""".formatted(
                         repository, directory.resolve("notes"), github.url(),
                         watching ? "asf.sandbox.repositories.pr.builds.watch: true\n" : "", further)
+                        + (merging ? "asf.sandbox.repositories.pr.checks[0]: test\n" : "")
                         + (issues
                                 ? "asf.sandbox.repositories.pr.issues.label: factory\n"
                                         + "asf.sandbox.repositories.pr.issues.max-open: 2\n"
@@ -829,6 +846,9 @@ final class Factory implements AutoCloseable {
         identities("", "init");
         operatorToken = user("e2e", "operator");
         secondOperatorToken = user("e2e-operator", withSlack(OPERATOR_ACCOUNT, "operator"));
+        if (merging) {
+            guardToken = user("e2e-guard", "operator", "security");
+        }
         requesterToken = user("e2e-requester", issues
                 ? withSlack(REQUESTER_ACCOUNT, "requester", "--github", "requester-gh")
                 : withSlack(REQUESTER_ACCOUNT, "requester"));

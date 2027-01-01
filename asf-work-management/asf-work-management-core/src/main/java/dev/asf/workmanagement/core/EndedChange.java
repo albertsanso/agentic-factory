@@ -1,5 +1,6 @@
 package dev.asf.workmanagement.core;
 
+import dev.asf.governance.api.MergeReview;
 import dev.asf.workmanagement.core.IterationReport.Cost;
 import java.time.Duration;
 import java.time.Instant;
@@ -19,10 +20,19 @@ public record EndedChange(
         NONE
     }
 
-    /** {@code peopleCommitted} is null if it is not known. */
-    public record PullRequest(Ending ending, boolean returnedByReview, Boolean peopleCommitted, String url) {
+    /**
+     * {@code peopleCommitted} is null if it is not known. {@code review} is null unless the factory merged it, and then
+     * what became of the review of that merge.
+     */
+    public record PullRequest(
+            Ending ending, boolean returnedByReview, Boolean peopleCommitted, String url, MergeReview review) {
 
         public static final PullRequest NONE = new PullRequest(Ending.NONE, false, null, null);
+
+        /** One that the factory did not merge. */
+        public PullRequest(Ending ending, boolean returnedByReview, Boolean peopleCommitted, String url) {
+            this(ending, returnedByReview, peopleCommitted, url, null);
+        }
     }
 
     public boolean merged() {

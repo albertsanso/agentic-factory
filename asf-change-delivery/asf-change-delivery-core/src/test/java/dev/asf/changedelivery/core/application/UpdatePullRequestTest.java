@@ -91,7 +91,7 @@ class UpdatePullRequestTest {
                         return now;
                     }
                 },
-                new FactoryAddress(null, false), new ReviewPosting(new InMemoryReviews(), _ -> Optional.empty(), null, null, null, host));
+                new FactoryAddress(null, false), new ReviewPosting(new InMemoryReviews(), _ -> Optional.empty(), null, null, null, host), NoMerges.INSTANCE);
     }
 
     private void revising(Follow follow, ChangeSetStatus status) {

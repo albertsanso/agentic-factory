@@ -1,5 +1,6 @@
 package dev.asf.controlplane;
 
+import dev.asf.projectworkflow.core.AutomaticMergeFit;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.asf.agentexecution.core.AgentCatalogue;
@@ -52,6 +53,28 @@ class ShippedWorkflowsWalkTest {
             }
         }
         assertThat(walked).isPositive();
+    }
+
+    /** Which shipped versions a change can be merged with without a person, at tier 0 as at tier 1. */
+    @Test
+    void everyShippedVersionWithTheFourChecksAndAJudgeFitsAutomaticMerging() throws IOException {
+        var priced = new HashSet<>(PricedModelsFile.read(Path.of("../config/model-prices.yaml")));
+        priced.add("claude");
+        var agents = new AgentCatalogue(AgentFiles.read(Path.of("../config/agents")), priced);
+        var roles = new AgentRoles(agents.roles(), agents.rolesThatKeepChanges());
+        var without = java.util.Set.of(
+                "simple@1.0.0", "simple@1.1.0", "review@1.0.0", "diagnosis@1.0.0");
+
+        for (var file : WorkflowFiles.read(Path.of("../config/workflows"))) {
+            var definition = definition(file);
+            for (var tier : new int[] {0, 1}) {
+                var lacking = AutomaticMergeFit.lacking(definition, tier, roles);
+
+                assertThat(lacking.isEmpty())
+                        .as("%s at tier %d: %s", definition.ref(), tier, lacking)
+                        .isEqualTo(!without.contains(definition.ref().toString()));
+            }
+        }
     }
 
     @Test

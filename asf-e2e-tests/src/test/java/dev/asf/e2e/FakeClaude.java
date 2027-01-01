@@ -300,6 +300,13 @@ class FakeClaude implements AutoCloseable {
                     ? use(model, "write_file", Map.of("path", "secret/key.txt", "content", "1234\n"))
                     : finish(model, "done", "Finished", "left it alone");
         }
+        var merging = java.util.regex.Pattern.compile("Merge intent ([a-z]+)").matcher(task);
+        if (merging.find()) {
+            // A file of its own, so that a change is not empty after another one was merged.
+            return coder && step == 0
+                    ? use(model, "write_file", Map.of("path", "docs/" + merging.group(1) + ".md", "content", "Text\n"))
+                    : finish(model, "done", "Finished", "documented");
+        }
         if (task.contains("Documentation intent")) {
             return coder && step == 0
                     ? use(model, "write_file", Map.of("path", "docs/guide.md", "content", "How to use it\n"))

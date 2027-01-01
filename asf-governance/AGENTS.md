@@ -31,4 +31,6 @@ A gate is about a change or about a specification (`GateSubject`). Only the requ
 
 The evidence of a gate holds the findings of the latest verification of each stage (`VerificationRecords` of quality).
 
+Governance also says whether the factory may merge a change without a person (`AutomaticMerges`, asked by change delivery right before it merges), keeps the switch that stops all automatic merging, and draws and takes the reviews of what merged that way (`MergeSamples`).
+
 The provenance names the issue that asked for the work, the account that set the label and when. `GateDecisions.openGate` gives the gate of a work item that waits.

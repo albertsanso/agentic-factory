@@ -1,5 +1,10 @@
 package dev.asf.controlplane;
 
+import dev.asf.changedelivery.api.PullRequestMerged;
+import dev.asf.governance.core.domain.model.AutomaticMergeSwitch;
+import dev.asf.governance.core.domain.model.MergeSample;
+import dev.asf.governance.core.domain.port.AutomaticMergeSwitchRepository;
+import dev.asf.governance.core.domain.port.MergeSampleRepository;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -165,6 +170,61 @@ class AuditJournalTest {
                             .query(Long.class)
                             .single())
                     .isEqualTo(3);
+        }
+    }
+
+    @Test
+    void automaticMergesTheSwitchAndReviewsAreRecordedWithoutReasonOrDescription() {
+        try (var context = new SpringApplicationBuilder(ControlPlaneApplication.class)
+                .run(Identities.in(identities).and(
+                        "--server.port=0",
+                        "--spring.datasource.url=" + POSTGRES.getJdbcUrl(),
+                        "--spring.datasource.username=" + POSTGRES.getUsername(),
+                        "--spring.datasource.password=" + POSTGRES.getPassword(),
+                        "--asf.workflows-dir=../config/workflows",
+                        "--asf.agents-dir=../config/agents",
+                        "--asf.artifact-types-dir=../config/artifact-types",
+                        "--asf.policies-dir=../config/policies",
+                        "--asf.quality-file=../config/quality.yaml"))) {
+            var switches = context.getBean(AutomaticMergeSwitchRepository.class);
+            var samples = context.getBean(MergeSampleRepository.class);
+            var outbox = context.getBean(dev.asf.platform.messaging.Outbox.class);
+            var transaction = context.getBean(TransactionTemplate.class);
+            var jdbc = context.getBean(JdbcClient.class);
+            var id = new WorkItemId(UUID.randomUUID());
+
+            var stop = AutomaticMergeSwitch.stop(
+                    switches.latest().map(AutomaticMergeSwitch::sequence).orElse(0) + 1, "guard", Instant.now());
+            assertThat(switches.add(stop)).isTrue();
+            assertThat(switches.add(stop.lift("olga", "SECRET reason", Instant.now()))).isTrue();
+            transaction.executeWithoutResult(_ -> outbox.append(new PullRequestMerged(
+                    id, "abc", "asf[bot]", true,
+                    new PullRequestMerged.Grounds("head", 0, "1.1.0", List.of("test")))));
+            samples.insertIfAbsent(MergeSample.draw(id, "default", "ann", "abc", Instant.now(), true));
+            samples.update(id, sample -> sample.review(
+                    "bob", java.util.Set.of("code-owner"), "abc", true, "SECRET description", Instant.now()));
+
+            var merged = jdbc.sql("""
+                            select actor, detail from governance.audit_entry
+                            where type = 'PullRequestMerged' and work_item_id = ?""")
+                    .param(id.value())
+                    .query()
+                    .singleRow();
+            assertThat(merged.get("actor")).isNull();
+            assertThat(merged.get("detail").toString())
+                    .contains("\"automatic\":\"true\"", "\"policyVersion\":\"1.1.0\"", "\"checks\":\"test\"");
+            assertThat(jdbc.sql("""
+                                    select type || ' ' || actor from governance.audit_entry
+                                    where type in ('AutomaticMergingStopped', 'AutomaticMergingResumed', 'MergeReviewed')
+                                    order by seq""")
+                            .query(String.class)
+                            .list())
+                    .containsExactly(
+                            "AutomaticMergingStopped guard", "AutomaticMergingResumed olga", "MergeReviewed bob");
+            assertThat(jdbc.sql("select count(*) from governance.audit_entry e where e::text like '%SECRET%'")
+                            .query(Long.class)
+                            .single())
+                    .isZero();
         }
     }
 

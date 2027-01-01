@@ -1031,6 +1031,12 @@ class FirstSliceTest {
                 Map.entry("POST /work-items/{id}/resume", users),
                 Map.entry("GET /work-items/{id}/risk", readers),
                 Map.entry("GET /work-items/{id}/pull-request", readers),
+                Map.entry("GET /work-items/{id}/merge-sample", readers),
+                Map.entry("POST /work-items/{id}/merge-sample", users),
+                Map.entry("GET /merge-samples", readers),
+                Map.entry("GET /automatic-merging", readers),
+                Map.entry("POST /automatic-merging/stop", users),
+                Map.entry("POST /automatic-merging/resume", operators),
                 Map.entry("GET /build-failures", readers),
                 Map.entry("GET /work-items/{id}/gates", readers),
                 Map.entry("GET /work-items/{id}/specifications", readers),
@@ -1166,6 +1172,14 @@ class FirstSliceTest {
                 Map.entry("POST /transitions/{id}/retry", operators));
     }
 
+    /**
+     * Stopping takes no body that could be refused first: the requester of these tests has no approver role, so
+     * governance refuses them where a requester who is a security approver may stop.
+     */
+    private static boolean needsAnApproverRole(String caller, String operation) {
+        return caller.equals("requester") && operation.equals("POST /automatic-merging/stop");
+    }
+
     /** The status of an operation on things that do not exist, with a body that asks for nothing. */
     private static int status(RestClient client, String operation) {
         var parts = operation.split(" ");
@@ -1262,7 +1276,7 @@ class FirstSliceTest {
                 "llm-gateway", as(ServiceName.LLM_GATEWAY));
 
         ALLOWED.forEach((operation, allowed) -> callers.forEach((caller, client) -> {
-            if (allowed.contains(caller)) {
+            if (allowed.contains(caller) && !needsAnApproverRole(caller, operation)) {
                 assertThat(status(client, operation)).as(caller + " " + operation).isNotIn(401, 403);
             } else {
                 assertThat(status(client, operation)).as(caller + " " + operation).isEqualTo(403);
@@ -1660,7 +1674,8 @@ class FirstSliceTest {
                 // Members and those who work for the whole factory see it.
                 if (method.equals(HttpMethod.GET) && !path.endsWith("/pull-request") && !path.endsWith("/review")
                         && !path.endsWith("/release")
-                        && !path.endsWith("/diagnosis")) {
+                        && !path.endsWith("/diagnosis")
+                        && !path.endsWith("/merge-sample")) {
                     for (var token : List.of(requesterToken, opsToken, auditorToken)) {
                         assertThat(reply(asUser(token).get().uri(path.replace("{id}", real))).status())
                                 .as(operation)
@@ -7906,7 +7921,7 @@ class FirstSliceTest {
                             return;
                         }
                         var status = assertThat(status(session, operation)).as(role + " " + operation);
-                        if (allowed.contains(role)) {
+                        if (allowed.contains(role) && !needsAnApproverRole(role, operation)) {
                             status.isNotIn(401, 403);
                         } else {
                             status.isEqualTo(403);

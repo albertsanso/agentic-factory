@@ -52,9 +52,10 @@ public record CanaryComparison(
 
     /**
      * Of the pull requests that people merged or closed: {@code share}, from 0 to 1 and null without any, is that of
-     * {@code accepted} in {@code count}. {@code unknown} were left out.
+     * {@code accepted} in {@code count}. {@code unknown} were left out, and so were {@code notReviewed}, which the factory
+     * merged and nobody reviewed.
      */
-    public record Accepted(int count, int accepted, int unknown, BigDecimal share) {}
+    public record Accepted(int count, int accepted, int unknown, int notReviewed, BigDecimal share) {}
 
     /** Per work item: null without any, and a lower bound unless {@code complete}. */
     public record Cost(BigDecimal averageUsd, boolean complete) {}
@@ -149,6 +150,7 @@ public record CanaryComparison(
                 count,
                 accepted,
                 count(counted, outcomes, Acceptance.UNKNOWN),
+                count(counted, outcomes, Acceptance.NOT_REVIEWED),
                 average(BigDecimal.valueOf(accepted), count, SHARE_DIGITS));
     }
 

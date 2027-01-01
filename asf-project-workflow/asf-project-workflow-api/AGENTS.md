@@ -14,6 +14,7 @@ Contracts of the workflow definitions and of projects.
 - `CompiledWorkflow.iterations`: whether projects must work in iterations and who approves their scope, null for versions without it; `specifies()`: whether the first stage writes a specification
 - `CompiledWorkflow.release`: who signs off releases, whether they sign, and whether an audit pack is made; null for versions whose projects have no releases
 - `ProjectView.iterations`: the length and capacity of iterations, null for continuous flow; `Projects.maySubmit`: whether a user may submit intents to a project
+- `ProjectView.automaticMerge`: up to which tier changes merge without a person and the share that people review, null where people merge everything; `Workflows.automaticMerge(ref, tier)`: what a version lacks for that, empty if it fits
 
 ## Rules
 

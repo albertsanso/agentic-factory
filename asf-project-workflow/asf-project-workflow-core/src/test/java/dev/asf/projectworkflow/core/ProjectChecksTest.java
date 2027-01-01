@@ -438,6 +438,50 @@ class ProjectChecksTest {
                 + "role needs a password", problem.message());
     }
 
+    @Test
+    void automaticMergingNeedsAReviewerAndAVersionThatFits() {
+        factory.reviewed();
+
+        var lacking = messages(check(p -> p.automaticMerge = new ProposedAutomaticMerge(null, 1, null)));
+        assertTrue(lacking.stream().anyMatch(message -> message.contains("'code'")), lacking.toString());
+
+        var nobody = messages(check(p -> {
+            p.riskClass = "low";
+            p.workflow = "reviewed@1.0.0";
+            p.approvers = Map.of("security", Set.of("dave"));
+            p.automaticMerge = new ProposedAutomaticMerge(null, 0, null);
+        }));
+        assertTrue(nobody.stream().anyMatch(message -> message.startsWith("Nobody approves as 'code-owner', which "
+                + "reviews")), nobody.toString());
+
+        var invalid = messages(check(p -> {
+            p.workflow = "reviewed@1.0.0";
+            p.automaticMerge = new ProposedAutomaticMerge(null, 2, null);
+        }));
+        assertTrue(invalid.stream().anyMatch(message -> message.contains("tier 0 or tier 1")), invalid.toString());
+    }
+
+    @Test
+    void automaticMergingWarnsOfEachRepositoryInWhichNothingMerges() {
+        factory.reviewed();
+        factory.delivering.addAll(Set.of("app", "web"));
+        factory.named.add("web");
+
+        var findings = check(p -> {
+            p.workflow = "reviewed@1.0.0";
+            p.repositories = Set.of("api", "app", "web");
+            p.automaticMerge = new ProposedAutomaticMerge(null, 1, null);
+        });
+
+        assertEquals(List.of(), findings.problems());
+        assertEquals(
+                List.of("Nothing in the repository 'api' merges without a person: it delivers no pull requests",
+                        "Nothing in the repository 'app' merges without a person: it names no checks that count"),
+                findings.warnings().stream().map(ProjectProblem::message).toList());
+        assertEquals(1, findings.settings().orElseThrow().automaticMerge().highestTier());
+        assertEquals(100, findings.settings().orElseThrow().automaticMerge().reviewShare());
+    }
+
     private static void nameQuinn(Proposal proposal) {
         proposal.members = new java.util.HashSet<>(proposal.members);
         proposal.members.add("quinn");

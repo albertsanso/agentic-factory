@@ -1,5 +1,9 @@
 package dev.asf.controlplane;
 
+import java.time.Instant;
+import dev.asf.platform.kernel.WorkItemId;
+import dev.asf.governance.core.domain.port.MergeSampleRepository;
+import dev.asf.governance.core.domain.model.MergeSample;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
@@ -76,6 +80,25 @@ class SpecificationSliceTest {
                   approvers: { code-owner: 2 }
             """;
 
+    private static final String REVIEWED = """
+            workflow: reviewed
+            version: 1.0.0
+            stages:
+              - id: implement
+                agent: coder
+              - id: test
+                agent: tester
+                rework: { stage: implement, max-rounds: 3 }
+                exit:
+                  checks: [secrets, code, dependencies, tests]
+                  fail-on: high
+              - id: review
+                agent: reviewer
+                rework: { stage: implement, max-rounds: 3 }
+                exit:
+                  fail-on: high
+            """;
+
     private static final JsonMapper JSON = JsonMapper.shared();
 
     @TestConfiguration
@@ -99,6 +122,7 @@ class SpecificationSliceTest {
     private static String owner;
     private static String operator;
     private static String auditor;
+    private static String guard;
 
     private static synchronized Identities identities() {
         if (identities == null) {
@@ -108,6 +132,7 @@ class SpecificationSliceTest {
             owner = identities.addUser("owner", "requester", "code-owner", "security");
             operator = identities.addUser("ops", "operator");
             auditor = identities.addUser("auditor", "auditor");
+            guard = identities.addUser("guard", "operator", "security");
         }
         return identities;
     }
@@ -137,6 +162,8 @@ class SpecificationSliceTest {
     static void settings(DynamicPropertyRegistry registry) throws IOException {
         var workflows = Files.createDirectories(directory.resolve("workflows"));
         Files.writeString(workflows.resolve("simple-2.0.0.yaml"), WORKFLOW);
+        // For projects that allow automatic merging: every check that it needs, and a last stage that only judges.
+        Files.writeString(workflows.resolve("reviewed-1.0.0.yaml"), REVIEWED);
         registry.add("asf.workflows-dir", workflows::toString);
         registry.add("asf.service-key-file", () -> identities().keyFile(ServiceName.CONTROL_PLANE).toString());
         registry.add("asf.service-public-keys-dir", () -> identities().publicKeys().toString());
@@ -146,6 +173,9 @@ class SpecificationSliceTest {
 
     @LocalServerPort
     int port;
+
+    @Autowired
+    MergeSampleRepository samples;
 
     @Autowired
     JdbcClient jdbc;
@@ -159,6 +189,95 @@ class SpecificationSliceTest {
                 .baseUrl("http://localhost:" + port)
                 .requestInterceptor(identities().as(ServiceName.AGENT_WORKER, ServiceName.CONTROL_PLANE))
                 .build());
+    }
+
+    @Test
+    void theApiKeepsAutomaticMergingUnlessARequestSaysSomethingAboutIt() {
+        var project = new java.util.HashMap<String, Object>(Map.of(
+                "key", "shop",
+                "name", "Shop",
+                "riskClass", "low",
+                "workflow", "reviewed@1.0.0",
+                "repositories", List.of("demo"),
+                "members", List.of("owner"),
+                "approvers", Map.of("code-owner", List.of("owner"), "security", List.of("owner")),
+                "automaticMerge", Map.of("highestTier", 1)));
+        try {
+            var refused = post(operator, "/projects", project);
+            assertThat(refused.status()).isEqualTo(403);
+            assertThat(refused.body()).contains("Allowing automatic merging");
+
+            var created = post(guard, "/projects", project);
+            assertThat(created.status()).as(created.body()).isEqualTo(201);
+            var stored = JSON.readTree(created.body());
+            assertThat(stored.path("automaticMerge").toString())
+                    .isEqualTo("{\"enabled\":true,\"highestTier\":1,\"reviewShare\":100}");
+            assertThat(stored.path("warnings")).extracting(w -> w.path("message").asString())
+                    .contains("Nothing in the repository 'demo' merges without a person: it delivers no pull requests");
+
+            project.remove("automaticMerge");
+            project.put("revision", 1);
+            project.put("name", "Shop and cart");
+            var kept = reply(client(operator).put().uri("/projects/shop").body(project));
+            assertThat(kept.status()).as(kept.body()).isEqualTo(200);
+            assertThat(JSON.readTree(kept.body()).path("automaticMerge").path("highestTier").asInt()).isEqualTo(1);
+
+            project.put("revision", 2);
+            project.put("automaticMerge", Map.of("enabled", false));
+            var off = reply(client(operator).put().uri("/projects/shop").body(project));
+            assertThat(off.status()).as(off.body()).isEqualTo(200);
+            assertThat(JSON.readTree(off.body()).path("automaticMerge").isNull()).isTrue();
+        } finally {
+            jdbc.sql("truncate project_workflow.project cascade").update();
+        }
+    }
+
+    @Test
+    void automaticMergingIsStoppedByThoseWhoMayAndLiftedOnlyWithTheRoleSecurity() {
+        assertThat(JSON.readTree(get(colleague, "/automatic-merging").body()).path("stopped").asBoolean()).isFalse();
+        assertThat(post(colleague, "/automatic-merging/stop", Map.of()).status()).isEqualTo(403);
+        assertThat(post(auditor, "/automatic-merging/stop", Map.of()).status()).isEqualTo(403);
+
+        assertThat(post(guard, "/automatic-merging/stop", Map.of()).status()).isEqualTo(200);
+
+        var seen = JSON.readTree(get(auditor, "/automatic-merging").body());
+        assertThat(seen.path("stopped").asBoolean()).isTrue();
+        assertThat(seen.path("actor").asString()).isEqualTo("guard");
+        var ofARequester = JSON.readTree(get(colleague, "/automatic-merging").body());
+        assertThat(ofARequester.path("stopped").asBoolean()).isTrue();
+        assertThat(ofARequester.path("actor").isNull()).isTrue();
+
+        assertThat(post(operator, "/automatic-merging/resume", Map.of("reason", "Fixed")).status()).isEqualTo(403);
+        assertThat(post(guard, "/automatic-merging/resume", Map.of()).status()).isEqualTo(400);
+        var lifted = post(guard, "/automatic-merging/resume", Map.of("reason", "Fixed"));
+        assertThat(lifted.status()).as(lifted.body()).isEqualTo(200);
+        assertThat(JSON.readTree(lifted.body()).path("stopped").asBoolean()).isFalse();
+    }
+
+    @Test
+    void aMergedChangeIsReviewedOnceByACodeOwnerWhoDidNotRequestIt() {
+        var id = submit("Round the totals");
+        var path = "/work-items/" + id + "/merge-sample";
+        assertThat(get(owner, path).status()).isEqualTo(404);
+        samples.insertIfAbsent(MergeSample.draw(
+                new WorkItemId(id), "default", "ann", "abc", Instant.parse("2026-12-23T10:00:00Z"), true));
+        var decision = Map.of("mergeCommit", "abc", "defect", false);
+
+        assertThat(get(owner, "/merge-samples").body()).contains(id.toString(), "\"decidable\":true");
+        assertThat(post(colleague, path, decision).status()).isEqualTo(403);
+        assertThat(post(requester, path, decision).status()).isEqualTo(403);
+        assertThat(post(auditor, path, decision).status()).isEqualTo(403);
+        assertThat(post(owner, path, Map.of()).status()).isEqualTo(400);
+        assertThat(post(owner, path, Map.of("mergeCommit", "abc", "defect", true)).status()).isEqualTo(400);
+        assertThat(post(owner, path, Map.of("mergeCommit", "def", "defect", false)).status()).isEqualTo(409);
+
+        var decided = post(owner, path, decision);
+        assertThat(decided.status()).as(decided.body()).isEqualTo(200);
+        assertThat(JSON.readTree(decided.body()).path("state").asString()).isEqualTo("PASSED");
+        var again = post(owner, path, decision);
+        assertThat(again.status()).isEqualTo(409);
+        assertThat(get(owner, "/merge-samples").body()).isEqualTo("[]");
+        cancel(id);
     }
 
     @Test

@@ -15,6 +15,7 @@
     "count": 4,
     "accepted": 3,
     "unknown": 0,
+    "notReviewed": 0,
     "share": 0.75,
     "change": {
       "previous": 0.5,

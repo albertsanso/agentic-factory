@@ -12,6 +12,11 @@ public interface ChangeDeliveryApi {
     /** Whether work on {@code repository} ends with a pull request. Repositories without one end with the patch. */
     boolean delivers(String repository);
 
+    /** Whether the settings of {@code repository} name the checks of a pull request that count. */
+    default boolean namesChecks(String repository) {
+        throw new UnsupportedOperationException();
+    }
+
     /**
      * The work item was cancelled. Closes its pull request and deletes its branch, if it has any. Repeating it
      * has no further effect.

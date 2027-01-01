@@ -3,8 +3,10 @@ package dev.asf.projectworkflow.core.application.setupproject;
 import dev.asf.execution.api.SandboxException;
 import dev.asf.projectworkflow.core.ProjectChecks;
 import dev.asf.projectworkflow.core.ProjectRefusal;
+import dev.asf.projectworkflow.core.WeakeningRight;
 import dev.asf.projectworkflow.core.domain.model.Project;
 import dev.asf.projectworkflow.core.domain.model.ProjectKey;
+import dev.asf.projectworkflow.core.domain.port.People;
 import dev.asf.projectworkflow.core.domain.port.ProjectRepository;
 import org.albertsanso.commons.command.DomainCommandHandler;
 import org.albertsanso.commons.command.DomainCommandResponse;
@@ -14,14 +16,23 @@ public class SetUpProjectCommandHandler extends DomainCommandHandler<SetUpProjec
 
     private final ProjectRepository projects;
     private final ProjectChecks checks;
+    private final People people;
 
-    public SetUpProjectCommandHandler(ProjectRepository projects, ProjectChecks checks) {
+    public SetUpProjectCommandHandler(ProjectRepository projects, ProjectChecks checks, People people) {
         this.projects = projects;
         this.checks = checks;
+        this.people = people;
     }
 
     @Override
     public DomainCommandResponse handle(SetUpProjectCommand command) {
+        var merging = command.proposed().automaticMerge();
+        if (merging != null && !merging.off()) {
+            var refusal = WeakeningRight.refusal(people, command.actor(), "Allowing automatic merging");
+            if (refusal.isPresent()) {
+                return DomainCommandResponse.failResponse(refusal.get());
+            }
+        }
         try {
             var findings = checks.checkNew(command.key(), command.proposed());
             if (findings.settings().isEmpty()) {

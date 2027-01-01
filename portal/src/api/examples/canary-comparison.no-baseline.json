@@ -15,6 +15,7 @@
       "count": 11,
       "accepted": 8,
       "unknown": 0,
+      "notReviewed": 0,
       "share": 0.7273
     },
     "reworkRounds": 0.42,
@@ -40,6 +41,7 @@
       "count": 0,
       "accepted": 0,
       "unknown": 0,
+      "notReviewed": 0,
       "share": null
     },
     "reworkRounds": null,

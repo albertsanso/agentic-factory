@@ -34,6 +34,7 @@ public class ChangeSet extends Entity {
     private String reason;
     private final Instant createdAt;
     private Follow follow;
+    private MergeState merging = MergeState.NONE;
 
     private ChangeSet(
             WorkItemId workItemId,
@@ -114,6 +115,49 @@ public class ChangeSet extends Entity {
         return new ChangeSet(
                 workItemId, runId, repository, baseCommit, digest, branch, commit, number, url, status, reason,
                 createdAt, follow);
+    }
+
+    /** A change set loaded from storage, with what is known about merging it: no events. */
+    public static ChangeSet createExisting(
+            WorkItemId workItemId,
+            RunId runId,
+            String repository,
+            String baseCommit,
+            String digest,
+            String branch,
+            String commit,
+            Integer number,
+            String url,
+            ChangeSetStatus status,
+            String reason,
+            Instant createdAt,
+            Follow follow,
+            MergeState merging) {
+        var changeSet = createExisting(
+                workItemId, runId, repository, baseCommit, digest, branch, commit, number, url, status, reason,
+                createdAt, follow);
+        changeSet.merging = Objects.requireNonNull(merging, "merging must not be null");
+        return changeSet;
+    }
+
+    /** What the last look found about merging without a person; null where the project does not allow it. */
+    public void outlook(MergeState.Outlook outlook) {
+        if (followed()) {
+            merging = new MergeState(outlook, merging.grounds(), merging.automatic());
+        }
+    }
+
+    /** The factory is about to ask for the merge. Returns false unless the pull request is open. */
+    public boolean asking(MergeState.Grounds grounds) {
+        if (status != ChangeSetStatus.OPEN) {
+            return false;
+        }
+        merging = new MergeState(merging.outlook(), grounds, merging.automatic());
+        return true;
+    }
+
+    public MergeState merging() {
+        return merging;
     }
 
     /** The branch holds the commit. A withdrawn change set remembers it too, as there is a branch to delete. */
@@ -230,13 +274,27 @@ public class ChangeSet extends Entity {
 
     /** People merged the pull request. Returns whether this recorded it. */
     public boolean merged(String mergeCommitId, String mergedBy, Instant at) {
+        return merged(mergeCommitId, mergedBy, false, at);
+    }
+
+    /**
+     * The pull request was merged, by the factory if {@code automatic}: then with the grounds of its request. Returns
+     * whether this recorded it.
+     */
+    public boolean merged(String mergeCommitId, String mergedBy, boolean automatic, Instant at) {
         if (!followed()) {
             return false;
         }
         status = ChangeSetStatus.MERGED;
         reason = null;
         follow = follow.withMergeCommit(mergeCommitId).withCheckedAt(at);
-        publishEvent(PullRequestMergedEvent.of(workItemId, mergeCommitId, mergedBy));
+        // What a request rested on says nothing about a merge by a person.
+        var grounds = automatic ? merging.grounds() : null;
+        merging = new MergeState(
+                automatic ? new MergeState.Outlook(MergeState.Standing.MERGED, List.of(), null) : null,
+                grounds,
+                automatic);
+        publishEvent(PullRequestMergedEvent.of(workItemId, mergeCommitId, mergedBy, automatic, grounds));
         return true;
     }
 

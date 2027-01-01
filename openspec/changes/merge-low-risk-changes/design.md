@@ -170,3 +170,13 @@ Events for the journal: `AutomaticMergingStopped`, `AutomaticMergingResumed`, `M
 1. Replace the control plane. The migrations only add: `governance` `V10`, `project_workflow` `V12`, `change_delivery` `V15`, `agent_execution` `V28`. `dbos.application.version` stays, so no workflow has to finish first.
 2. Nothing merges. An operator with `security` names `checks` for the repositories, lets the App bypass the review rule, and allows tier 0 in one project with a share of 100 per cent.
 3. To go back, stop automatic merging first, wait a minute and replace the control plane. The earlier release ignores the new columns and never merges. Its figures then count automatic merges as accepted.
+
+## Tried on GitHub (task 7.3, 2027-01-01)
+
+On `albertsanso/demo-app-1-repository`, with one ruleset that requires a review and lets the App bypass it, and one that requires the check `readme` with no bypass. The model was the fake one of the tests; GitHub and the App were real.
+
+- A documentation change at tier 0 was merged by itself (pull requests 20 and 21). GitHub names `asanso-demo-app-1[bot]` as the one who merged.
+- `mergeable_state` is `blocked` while the required review is missing: with the required check passed, with it failing, and with one that never reports. It does not tell these apart, so asking the platform is right.
+- With `readme` failing, the factory held the merge itself (`CHECK_NOT_PASSED`) and returned the work. The same merge request, sent as the App, was refused with HTTP 405, `Required status check "readme" is failing`.
+- With a required check that the factory does not name and that never reports, the factory asked, GitHub answered 405 and the pull request was `HELD` (`REFUSED`).
+- What differed: the message has the rule on lines after `Repository rule violations found`, and the factory showed only the first. The GitHub adapter now keeps up to 5 lines of a refusal of a merge.

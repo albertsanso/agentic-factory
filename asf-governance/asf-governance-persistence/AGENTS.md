@@ -17,6 +17,8 @@ Implementation of `BudgetRepository`, `RiskAssessmentRepository` and `GateReposi
 - `V7` adds the risk classes of a policy version, with the examples for them, in a column of their own (`RiskClassContent`), and the class of an assessment; both are null without a class
 - `V8` adds the index of the journal by type and time, for `workEnded`
 
+- `V10` adds `automatic_merge_switch` (rows only added) and `merge_sample`; `automaticmergeswitch` and `mergesample` are plain JDBC, and a lock on the row of a sample decides who reviewed first
+
 ## Rules
 
 - Owns the `governance` schema. Add a new `V<n>__*.sql`; never edit an applied migration.

@@ -1,5 +1,6 @@
 package dev.asf.changedelivery.core;
 
+import dev.asf.changedelivery.core.domain.model.MergeState;
 import dev.asf.changedelivery.core.domain.model.FeedbackKind;
 import dev.asf.changedelivery.core.domain.model.ChangeSet;
 import dev.asf.changedelivery.core.domain.model.ChangeSetStatus;
@@ -19,7 +20,8 @@ public record PullRequestDetails(
         String mergeCommit,
         Instant checkedAt,
         List<Feedback> feedback,
-        List<BuildDetails> builds) {
+        List<BuildDetails> builds,
+        MergeState merging) {
 
     /** {@code summary} is the start of the text that the agents got. */
     public record Feedback(List<FeedbackKind> kinds, Instant at, String summary, boolean countsAsRound) {}
@@ -46,6 +48,7 @@ public record PullRequestDetails(
                                 f.text().length() <= SUMMARY_CHARS ? f.text() : f.text().substring(0, SUMMARY_CHARS),
                                 f.countsAsRound()))
                         .toList(),
-                builds);
+                builds,
+                changeSet.merging());
     }
 }

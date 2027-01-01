@@ -74,7 +74,7 @@ class DeliverChangeTest {
         GateRecords records = _ -> gates;
         DeliveryTargets targets = _ -> target;
         deliver = new DeliverChangeCommandHandler(
-                changeSets, targets, workItems, results, records, _ -> List.of(), host, workspace, CLOCK, new FactoryAddress(null, false), new ReviewPosting(new InMemoryReviews(), _ -> Optional.empty(), null, null, null, host));
+                changeSets, targets, workItems, results, records, _ -> List.of(), host, workspace, CLOCK, new FactoryAddress(null, false), new ReviewPosting(new InMemoryReviews(), _ -> Optional.empty(), null, null, null, host), NoMerges.INSTANCE);
         withdraw = new WithdrawChangeSetCommandHandler(changeSets, targets, host, new InMemoryReviews());
     }
 
@@ -248,7 +248,7 @@ class DeliverChangeTest {
         other.transientFailure = true;
         var again = new DeliverChangeCommandHandler(
                 new InMemoryChangeSets(ID), _ -> target, new WorkItems(() -> status), results(
-                        () -> new StageResults.Results(change, List.of(), Optional.empty()), List::of), _ -> Optional.empty(), _ -> List.of(), host, other, CLOCK, new FactoryAddress(null, false), new ReviewPosting(new InMemoryReviews(), _ -> Optional.empty(), null, null, null, host));
+                        () -> new StageResults.Results(change, List.of(), Optional.empty()), List::of), _ -> Optional.empty(), _ -> List.of(), host, other, CLOCK, new FactoryAddress(null, false), new ReviewPosting(new InMemoryReviews(), _ -> Optional.empty(), null, null, null, host), NoMerges.INSTANCE);
         assertThrows(IllegalStateException.class, () -> again.handle(new DeliverChangeCommand(ID, RUN)));
     }
 

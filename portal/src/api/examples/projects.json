@@ -53,7 +53,8 @@
         "reviewMinutesPerWorkItem": 180,
         "costPerWorkItemUsd": 40
       },
-      "waiting": null
+      "waiting": null,
+      "automaticMerge": null
     }
   ],
   "setup": {

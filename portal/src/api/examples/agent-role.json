@@ -69,6 +69,10 @@
         },
         "approve": null,
         "decline": null
+      },
+      "reviews": {
+        "reviewed": 4,
+        "defects": 1
       }
     },
     {
@@ -130,7 +134,8 @@
         },
         "approve": null,
         "decline": null
-      }
+      },
+      "reviews": null
     },
     {
       "settings": {
@@ -191,7 +196,8 @@
         },
         "approve": null,
         "decline": null
-      }
+      },
+      "reviews": null
     }
   ],
   "choices": {

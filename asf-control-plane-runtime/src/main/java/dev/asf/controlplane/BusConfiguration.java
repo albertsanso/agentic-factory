@@ -1,5 +1,19 @@
 package dev.asf.controlplane;
 
+import dev.asf.agentexecution.core.application.recordreviewedchange.RecordReviewedChangeCommandHandler;
+import dev.asf.agentexecution.core.domain.port.ReviewedChanges;
+import dev.asf.governance.core.application.stopautomaticmerging.StopAutomaticMergingCommandHandler;
+import dev.asf.governance.core.application.resumeautomaticmerging.ResumeAutomaticMergingCommandHandler;
+import dev.asf.governance.core.application.drawmergesample.DrawMergeSampleCommandHandler;
+import dev.asf.governance.core.application.decidemergesample.DecideMergeSampleCommandHandler;
+import dev.asf.governance.core.application.findautomaticmerging.FindAutomaticMergingQueryHandler;
+import dev.asf.governance.core.application.findmergesample.FindMergeSampleQueryHandler;
+import dev.asf.governance.core.application.findmergesamples.FindMergeSamplesQueryHandler;
+import dev.asf.governance.core.application.findmergereviews.FindMergeReviewsQueryHandler;
+import dev.asf.governance.core.application.decideautomaticmerge.DecideAutomaticMergeQueryHandler;
+import dev.asf.governance.core.domain.port.AutomaticMergeSwitchRepository;
+import dev.asf.governance.core.domain.port.MergeSampleRepository;
+import java.security.SecureRandom;
 import dev.asf.issuetracking.core.IssueCommentText;
 import dev.asf.issuetracking.core.application.findunfinishedissues.FindUnfinishedIssuesQueryHandler;
 import dev.asf.issuetracking.core.application.forgetfirstlooks.ForgetFirstLooksCommandHandler;
@@ -272,6 +286,7 @@ import dev.asf.changedelivery.core.application.findbranchhead.FindBranchHeadQuer
 import dev.asf.changedelivery.core.application.findbycommit.FindByCommitQueryHandler;
 import dev.asf.changedelivery.core.application.finddelivers.FindDeliversQueryHandler;
 import dev.asf.changedelivery.core.application.findfollowed.FindFollowedQueryHandler;
+import dev.asf.changedelivery.core.application.findnameschecks.FindNamesChecksQueryHandler;
 import dev.asf.changedelivery.core.application.findpullrequest.FindPullRequestQueryHandler;
 import dev.asf.changedelivery.core.application.findpullrequestends.FindPullRequestEndsQueryHandler;
 import dev.asf.changedelivery.core.application.findreview.FindReviewQueryHandler;
@@ -417,6 +432,7 @@ import dev.asf.projectworkflow.core.application.findprojectofrepository.FindProj
 import dev.asf.projectworkflow.core.application.findprojectoutline.FindProjectOutlineQueryHandler;
 import dev.asf.projectworkflow.core.application.findriskclassesinuse.FindRiskClassesInUseQueryHandler;
 import dev.asf.projectworkflow.core.application.findworkflow.FindWorkflowQueryHandler;
+import dev.asf.projectworkflow.core.application.findautomaticmergefit.FindAutomaticMergeFitQueryHandler;
 import dev.asf.projectworkflow.core.application.publishworkflows.PublishWorkflowsCommandHandler;
 import dev.asf.projectworkflow.core.domain.port.People;
 import dev.asf.projectworkflow.core.domain.port.ProjectRepository;
@@ -672,7 +688,13 @@ class BusConfiguration {
             @Value("${asf.task-merges.retry-delay}") Duration mergeRetryDelay,
             @Value("${asf.task-merges.max-attempts}") int mergeMaxAttempts,
             @Value("${asf.run-lease}") Duration lease,
-            @Value("${asf.run-max-attempts}") int maxAttempts) {
+            @Value("${asf.run-max-attempts}") int maxAttempts,
+            AutomaticMergeSwitchRepository mergeSwitches,
+            MergeSampleRepository mergeSamples,
+            @Lazy dev.asf.governance.api.AutomaticMerges automaticMerges,
+            ReviewedChanges reviewedChanges,
+            AgentPinRepository reviewPins,
+            @Lazy Workflows reviewWorkflows) {
         var cleaner = new SandboxCleaner(sandboxes, sandboxRemovals, egressRequests);
         var stageReports = new StageReports(artifactStore);
         var runArtifacts = new RunArtifacts(artifactStore);
@@ -699,7 +721,7 @@ class BusConfiguration {
                 new PublishArtifactTypesCommandHandler(artifactTypes),
                 new StoreArtifactCommandHandler(artifacts, artifactTypes),
                 new PublishWorkflowsCommandHandler(definitions),
-                new SetUpProjectCommandHandler(projects, projectChecks),
+                new SetUpProjectCommandHandler(projects, projectChecks, people),
                 new ChangeProjectCommandHandler(projects, projectChecks, people, iterationApi),
                 new SaveProjectDraftCommandHandler(projectDrafts, clock),
                 new SaveWorkflowDraftCommandHandler(workflowDrafts, definitions, clock),
@@ -835,6 +857,13 @@ class BusConfiguration {
                         assessments, stageResults, policies, riskAssessor, workItemApi, projectApi, clock),
                 new PublishPoliciesCommandHandler(policies, policyEngine, clock),
                 new ActivatePolicyCommandHandler(policies, approvers, projectApi, clock),
+                new RecordReviewedChangeCommandHandler(
+                        reviewedChanges, reviewPins, workItemApi, reviewWorkflows, clock),
+                new StopAutomaticMergingCommandHandler(mergeSwitches, approvers, clock),
+                new ResumeAutomaticMergingCommandHandler(mergeSwitches, approvers, clock),
+                new DrawMergeSampleCommandHandler(
+                        mergeSamples, workItemApi, projectApi, new SecureRandom(), clock),
+                new DecideMergeSampleCommandHandler(mergeSamples, approvers, clock),
                 new OpenGateCommandHandler(
                         gates, assessments, stageResults, workItemApi, verificationRecords, workflows, clock),
                 new WithdrawGatesCommandHandler(gates),
@@ -860,7 +889,8 @@ class BusConfiguration {
                         workspace,
                         clock, new FactoryAddress(publicUrl, portal.served()),
                         new ReviewPosting(
-                                reviews, deliveryTargets, workItemApi, stageResults, gateRecords, sourceHost))
+                                reviews, deliveryTargets, workItemApi, stageResults, gateRecords, sourceHost),
+                                automaticMerges)
                         .posting(diagnosisPosting(
                                 diagnoses, deliveryTargets, workItemApi, stageResults, buildFailures, sourceHost,
                                 watchedBranches)),
@@ -907,7 +937,7 @@ class BusConfiguration {
                         reviews, changeSets, deliveryTargets, workItemApi, runApi, sourceHost, workspace),
                 new CheckPullRequestCommandHandler(
                         changeSets, deliveryTargets, workItemApi, runApi, sourceHost, workspace, clock,
-                        feedbackMaxChars, new BuildJudge(sourceHost, buildFailures, clock)),
+                        feedbackMaxChars, new BuildJudge(sourceHost, buildFailures, clock), projectApi, automaticMerges),
                 new ForgetBuildsCommandHandler(buildFailures, clock),
                 new CheckBranchCommandHandler(
                         watchedBranches, deliveryTargets, sourceHost,
@@ -1042,11 +1072,23 @@ class BusConfiguration {
             IterationPlans iterationPlans,
             IterationReader iterationReader,
             ScopeChanges scopeChanges,
-            @Lazy EvaluationReports evaluationReports) {
+            @Lazy EvaluationReports evaluationReports,
+            AutomaticMergeSwitchRepository mergeSwitches,
+            MergeSampleRepository mergeSamples,
+            GateRepository mergeGates,
+            PolicyEngine mergePolicyEngine,
+            @Lazy VerificationRecords mergeVerifications,
+            @Lazy WorkItemApi mergeWorkItems,
+            @Lazy Workflows mergeWorkflows,
+            Approvers mergeApprovers,
+            @Value("${asf.automatic-merge.max-waiting-reviews:10}") int maxWaitingReviews,
+            ReviewedChanges reviewedChanges,
+            @Lazy dev.asf.governance.api.MergeSamples overviewSamples,
+            @Lazy dev.asf.governance.api.AutomaticMerges overviewMerges) {
         var stageReports = new StageReports(artifactStore);
         var provenance = new ProvenanceComposer(
                 workItemApi, taskApi, runHistoryApi, changeDelivery, releaseRecords, assessments, gates,
-                auditEntries);
+                auditEntries, mergeSamples);
         var projectAccess = new ProjectAccessPolicy(projects, people);
         var gateReader = new GateReader(approvers, workItemApi, changeDelivery, assessments);
         return new SynchronousQueryBus(List.of(
@@ -1072,7 +1114,7 @@ class BusConfiguration {
                 new CountWorkItemsQueryHandler(workItemCounts),
                 new FindOverviewQueryHandler(
                         workFigures, workflows, projectApi, workHistory, activeIterations, campaignBriefs,
-                        campaignReader),
+                        campaignReader, overviewSamples, overviewMerges),
                 new FindDeliveryFiguresQueryHandler(
                         endedChanges, productionRepository),
                 new FindFigureWorkQueryHandler(
@@ -1129,7 +1171,7 @@ class BusConfiguration {
                         publishedVersions, releases, agentCanaries, new VersionScores(agentEvaluations), clock),
                 new FindAgentRoleQueryHandler(
                         publishedVersions, releases, agentCanaries, agentEvaluations, operators, pricedModels.names(),
-                        externalToolOffers),
+                        externalToolOffers, reviewedChanges),
                 new FindCanaryComparisonQueryHandler(agentCanaries, releases, workOutcomes, clock),
                 new FindAgentDecisionsQueryHandler(
                         agentCanaries, publishedVersions, releases, externalTools, toolServers, clock),
@@ -1158,6 +1200,7 @@ class BusConfiguration {
                 new CheckWorkflowDraftQueryHandler(workflowDrafts, draftChecks),
                 new WalkWorkflowQueryHandler(),
                 new FindWorkflowQueryHandler(definitions),
+                new FindAutomaticMergeFitQueryHandler(definitions, workflowRoles),
                 new ChooseActionQueryHandler(),
                 new ComposeInstructionsQueryHandler(),
                 new FindBudgetQueryHandler(
@@ -1200,9 +1243,18 @@ class BusConfiguration {
                 new FindProjectDraftQueryHandler(projectDrafts),
                 new FindWorkflowTemplatesQueryHandler(templateReader),
                 new FindActivePolicyQueryHandler(policies),
+                new FindAutomaticMergingQueryHandler(mergeSwitches, mergeApprovers, projectApi),
+                new FindMergeSampleQueryHandler(mergeSamples, mergeApprovers),
+                new FindMergeSamplesQueryHandler(mergeSamples, mergeApprovers, projectApi),
+                new FindMergeReviewsQueryHandler(mergeSamples),
+                new DecideAutomaticMergeQueryHandler(
+                        mergeSwitches, assessments, policies, new RiskAssessor(mergePolicyEngine), mergeGates,
+                        mergeSamples, mergeWorkItems, projectApi, mergeWorkflows, mergeVerifications,
+                        positive(maxWaitingReviews)),
                 new FindVerificationsQueryHandler(verificationHistory, workItemApi),
                 new FindLatestVerificationsQueryHandler(verificationHistory),
                 new FindDeliversQueryHandler(deliveryTargets),
+                new FindNamesChecksQueryHandler(deliveryTargets),
                 new FindReviewabilityQueryHandler(deliveryTargets, changeSets, reviews, sourceHost),
                 new FindReleasesQueryHandler(releaseRepository, new ReleaseReader(projectApi, workflows,
                         new ReleaseEvidence(stageResults, releaseTraces), releaseDrafts), projectApi, workflows),
@@ -1247,4 +1299,13 @@ class BusConfiguration {
                                         && !watched.lastPassed().equals(diagnosis.commit()))
                                 .map(_ -> "A later commit of the branch has passed since."));
     }
+    /** Without it, no change could ever merge without a person, or nobody need ever review one. */
+    static int positive(int maxWaitingReviews) {
+        if (maxWaitingReviews < 1) {
+            throw new IllegalStateException(
+                    "asf.automatic-merge.max-waiting-reviews must be at least 1, not " + maxWaitingReviews);
+        }
+        return maxWaitingReviews;
+    }
+
 }

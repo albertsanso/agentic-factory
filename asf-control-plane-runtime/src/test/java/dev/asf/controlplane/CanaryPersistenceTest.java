@@ -1,5 +1,8 @@
 package dev.asf.controlplane;
 
+import dev.asf.agentexecution.core.domain.model.ReviewCounts;
+import dev.asf.agentexecution.core.domain.model.ReviewedChange;
+import dev.asf.agentexecution.core.domain.port.ReviewedChanges;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.asf.agentexecution.core.CanaryRecord;
@@ -95,6 +98,9 @@ class CanaryPersistenceTest {
     private AgentCanaries canaries;
 
     @Autowired
+    private ReviewedChanges reviews;
+
+    @Autowired
     private AgentPinRepository pins;
 
     @Autowired
@@ -115,6 +121,7 @@ class CanaryPersistenceTest {
     @BeforeEach
     void onlyTheFirstReleaseOfTheCoder() {
         jdbc.sql("truncate agent_execution.agent_canary cascade").update();
+        jdbc.sql("truncate agent_execution.reviewed_change").update();
         jdbc.sql("delete from agent_execution.agent_release where sequence > 1").update();
         jdbc.sql("truncate platform.outbox").update();
         assertThat(releases.latest("coder").orElseThrow().version()).isEqualTo(IN_USE);
@@ -315,6 +322,44 @@ class CanaryPersistenceTest {
         item.call(null);
 
         assertFigures(canary, 1, 0, 1, 0, "1.50");
+    }
+
+    @Test
+    void aDefectFoundAfterTheMergeCountsTheWorkOfTheWritingRoleAsBlockedOnce() {
+        var canary = start("demo");
+        var defective = workItem(canary).run("SUCCEEDED", null);
+        var blocked = workItem(canary).run("FAILED", "AGENT");
+        var clean = workItem(canary).run("SUCCEEDED", null);
+        var others = workItem(canary).run("SUCCEEDED", null);
+        review(defective, "coder", true);
+        review(blocked, "coder", true);
+        review(clean, "coder", false);
+        review(others, "tester", true);
+
+        assertFigures(canary, 4, 2, 4, 1, "0");
+        assertThat(reviews.of("coder"))
+                .containsExactly(java.util.Map.entry(CANARY, new ReviewCounts(3, 2)));
+    }
+
+    @Test
+    void aCanaryFallsBackBecauseOfDefectsInWhatItWrote() {
+        start("demo");
+        var canary = canaries.running("coder").orElseThrow();
+        var one = workItem(canary).run("SUCCEEDED", null);
+        var other = workItem(canary).run("SUCCEEDED", null);
+        commands.push(new JudgeCanariesCommand());
+        assertThat(canaries.running("coder")).isPresent();
+
+        review(one, "coder", true);
+        review(other, "coder", false);
+        commands.push(new JudgeCanariesCommand());
+
+        assertThat(record().status()).isEqualTo("FELL_BACK");
+        assertThat(record().exceeded()).isEqualTo("BLOCKED_WORK_ITEMS");
+    }
+
+    private void review(Item item, String role, boolean defect) {
+        reviews.add(new ReviewedChange(item.id, role, CANARY, defect, Instant.EPOCH));
     }
 
     @Test

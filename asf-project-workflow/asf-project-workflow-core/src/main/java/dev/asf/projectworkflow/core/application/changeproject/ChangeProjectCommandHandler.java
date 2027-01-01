@@ -5,6 +5,8 @@ import dev.asf.projectworkflow.core.ProjectChecks;
 import dev.asf.projectworkflow.core.ProjectRefusal;
 import dev.asf.projectworkflow.core.ProjectRefusal.Reason;
 import dev.asf.projectworkflow.core.ProposedProject;
+import dev.asf.projectworkflow.core.WeakeningRight;
+import dev.asf.projectworkflow.core.domain.model.AutomaticMerge;
 import dev.asf.projectworkflow.core.domain.model.Project;
 import dev.asf.projectworkflow.core.domain.model.ProjectKey;
 import dev.asf.projectworkflow.core.domain.port.People;
@@ -20,9 +22,6 @@ import org.albertsanso.commons.command.DomainCommandResponse;
 
 /** A change that can weaken the project needs a person who also decides about policies. */
 public class ChangeProjectCommandHandler extends DomainCommandHandler<ChangeProjectCommand> {
-
-    /** Fixed, as for the activation of a policy: a setting for it would be a way around it. */
-    private static final String SECURITY = "security";
 
     private static final DateTimeFormatter DAY =
             DateTimeFormatter.ofPattern("d MMMM uuuu", Locale.ENGLISH).withZone(ZoneOffset.UTC);
@@ -49,13 +48,10 @@ public class ChangeProjectCommandHandler extends DomainCommandHandler<ChangeProj
         if (project.revision() != command.revision()) {
             return outdated(command.key());
         }
-        var weakening = weakening(project, command.proposed());
-        // By the user configuration, not by the project: nobody gives themselves this right.
-        if (weakening.isPresent() && people.find(command.actor())
-                .filter(person -> person.approverRoles().contains(SECURITY))
-                .isEmpty()) {
-            return refuse(Reason.NEEDS_SECURITY, weakening.get()
-                    + " needs an operator who also has the approver role '%s'".formatted(SECURITY));
+        var refusal = weakening(project, command.proposed())
+                .flatMap(weakening -> WeakeningRight.refusal(people, command.actor(), weakening));
+        if (refusal.isPresent()) {
+            return DomainCommandResponse.failResponse(refusal.get());
         }
         try {
             var findings = checks.checkChange(project, command.proposed());
@@ -95,9 +91,24 @@ public class ChangeProjectCommandHandler extends DomainCommandHandler<ChangeProj
         if (proposed.riskClass() != null && !proposed.riskClass().equals(settings.riskClass())) {
             return Optional.of("Changing the risk class of a project");
         }
-        return proposed.repositories().containsAll(settings.repositories())
-                ? Optional.empty()
-                : Optional.of("Taking a repository out of a project");
+        if (!proposed.repositories().containsAll(settings.repositories())) {
+            return Optional.of("Taking a repository out of a project");
+        }
+        var merging = proposed.automaticMerge();
+        if (merging == null || merging.off()) {
+            return Optional.empty();
+        }
+        var current = settings.automaticMerge();
+        if (current == null) {
+            return Optional.of("Allowing automatic merging");
+        }
+        if (merging.highestTier() != null && merging.highestTier() > current.highestTier()) {
+            return Optional.of("Raising the tier up to which changes merge without a person");
+        }
+        var share = merging.reviewShare() == null ? AutomaticMerge.WHOLE_SHARE : merging.reviewShare();
+        return share < current.reviewShare()
+                ? Optional.of("Lowering the share of merges that people review")
+                : Optional.empty();
     }
 
     /**

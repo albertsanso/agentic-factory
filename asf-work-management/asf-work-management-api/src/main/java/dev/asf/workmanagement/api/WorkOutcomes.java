@@ -25,12 +25,14 @@ public interface WorkOutcomes {
     }
 
     enum Acceptance {
-        /** People merged its pull request and changed nothing. */
+        /** People merged its pull request and changed nothing, or a review of the factory's merge found no defect. */
         ACCEPTED,
-        /** People asked for changes, committed to the branch or closed the pull request. */
+        /** People asked for changes, committed, closed the pull request or found a defect in what was merged. */
         CHANGED,
         /** Merged, and it is not known whether people committed to the branch. */
         UNKNOWN,
+        /** The factory merged it, and nobody has reviewed it. */
+        NOT_REVIEWED,
         /** No pull request of it that people merged or closed. */
         NOT_DECIDED
     }

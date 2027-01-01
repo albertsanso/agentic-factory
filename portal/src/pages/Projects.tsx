@@ -204,6 +204,7 @@ export function Settings({
     | 'workItemBudgetUsd'
     | 'runBudgetUsd'
     | 'iterations'
+    | 'automaticMerge'
   > & { required?: Record<string, number> };
 }) {
   return (
@@ -246,6 +247,13 @@ export function described(
     ['Budget of a work item', amount(settings.workItemBudgetUsd), 'The default of the factory'],
     ['Budget of a run', amount(settings.runBudgetUsd), 'The default of the factory'],
     ['Way to iterate', iterating(settings.iterations), 'Continuous flow'],
+    [
+      'Merges without a person',
+      settings.automaticMerge === null
+        ? ''
+        : `Up to tier ${String(settings.automaticMerge.highestTier)}, ${String(settings.automaticMerge.reviewShare)} % reviewed afterwards`,
+      'None: people merge everything',
+    ],
   ];
 }
 

@@ -1,5 +1,11 @@
 package dev.asf.workmanagement.core.application.findoverview;
 
+import dev.asf.governance.api.AutomaticMerges;
+import dev.asf.governance.api.MergeDecision;
+import dev.asf.governance.api.MergeReview;
+import dev.asf.governance.api.MergeSamples;
+import dev.asf.platform.kernel.RunId;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -81,6 +87,28 @@ class FindOverviewQueryHandlerTest {
         return campaign;
     }
 
+    /** What waits for the review of "owner", who is the only code owner here but the requester. */
+    private final List<MergeSamples.Pending> waitingReviews = new java.util.ArrayList<>();
+
+    private AutomaticMerges.Stop stopped;
+
+    @Test
+    void namesTheReviewsThatTheCallerCanGiveAndTheStopToThoseWhoSeeEverything() {
+        var id = new WorkItemId(UUID.randomUUID());
+        waitingReviews.add(new MergeSamples.Pending(id, ARRIVED));
+        stopped = new AutomaticMerges.Stop("guard", ARRIVED);
+
+        assertEquals(List.of(id), overview("owner").reviews().stream().map(one -> one.work().id()).toList());
+        assertEquals(ARRIVED, overview("owner").reviews().getFirst().since());
+        assertEquals(List.of(), overview("requester").reviews());
+        assertNull(overview("requester").stop());
+        for (var everything : List.of("ann", "auditor")) {
+            assertEquals(new Overview.AutomaticStop("guard", ARRIVED), overview(everything).stop());
+        }
+        stopped = null;
+        assertNull(overview("auditor").stop());
+    }
+
     @Test
     void anAuditorCanActOnNothing() {
         blocked(ARRIVED.plusSeconds(60));
@@ -158,7 +186,9 @@ class FindOverviewQueryHandlerTest {
         }
             @Override
             public List<ChangeWork> changes(Collection<WorkItemId> workItemIds, Optional<Set<String>> projects) {
-                throw new UnsupportedOperationException();
+                return workItemIds.stream()
+                        .map(id -> new ChangeWork(id, "Merged work", "shop", "api", ARRIVED))
+                        .toList();
             }
 
             @Override
@@ -184,9 +214,31 @@ class FindOverviewQueryHandlerTest {
                     return campaigns;
                 });
         var reader = new CampaignReader(new CampaignStates(null, null, projects, null), projects, null);
+        var samples = new MergeSamples() {
+            @Override
+            public Map<WorkItemId, MergeReview> of(Collection<WorkItemId> workItemIds) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public List<Pending> waitingFor(String who) {
+                return who.equals("owner") ? waitingReviews : List.of();
+            }
+        };
+        var merges = new AutomaticMerges() {
+            @Override
+            public MergeDecision decide(WorkItemId workItemId, RunId runId, String changeDigest) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public Optional<Stop> stop() {
+                return Optional.ofNullable(stopped);
+            }
+        };
         return new FindOverviewQueryHandler(
                         workItems, shop.workflowApi, projects, history,
-                        new ActiveIterations(shop, new Backlogs(shop, shop)), stored, reader)
+                        new ActiveIterations(shop, new Backlogs(shop, shop)), stored, reader, samples, merges)
                 .handle(new FindOverviewQuery(user, Set.of()))
                 .getResponse();
     }

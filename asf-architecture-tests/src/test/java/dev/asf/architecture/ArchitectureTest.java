@@ -41,6 +41,11 @@ class ArchitectureTest {
     }
 
     @TestFactory
+    Stream<DynamicTest> merging() {
+        return check(Stream.of(Role.values()), ArchitectureRules.onlyTheLookAtAPullRequestMerges());
+    }
+
+    @TestFactory
     Stream<DynamicTest> inboundAdapters() {
         return check(
                 Stream.of(REST_API, ADAPTER_API, MCP_SERVER, DBOS),
