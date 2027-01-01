@@ -21,13 +21,18 @@ The factory stops before deployment. It does not check whether a change works in
 ### Modified Capabilities
 
 - `factory-reporting`: escaped defects, which `add-factory-dashboard` leaves out as nothing records them yet
+- `release-management`: deployments are recorded also for work that is in no release
+- `human-gates`: a gate about an action on production
 
 ## Impact
 
-- **Affected:** SRE agent, incident workflow, observability adapters.
+- **Affected:** new context `asf-operations`, agent `sre`, incident workflow, deployments of change delivery, gates, dashboard and portal.
 - **Roadmap phase:** 4
 - **Depends on:** `deliver-pull-requests`, `connect-external-mcp-tools`, `add-chat-notifications`, `add-factory-dashboard`
 
-## Open Questions
+## Decisions
 
-- What counts as an escaped defect: a rollback, a bug linked to a delivered work item, or both?
+- An escaped defect is a delivered work item that a person names as the cause of a rollback or of a bug in production, counted once.
+- Telemetry comes from a Prometheus-compatible server; agents read logs and traces through external tools.
+- An action of a runbook starts a workflow of the repository; the factory deploys nothing itself.
+- Not included: automatic rollback, faster gates for hotfixes, postmortem drafts.
