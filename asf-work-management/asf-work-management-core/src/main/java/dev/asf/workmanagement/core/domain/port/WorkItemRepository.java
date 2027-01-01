@@ -2,6 +2,7 @@ package dev.asf.workmanagement.core.domain.port;
 
 import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.workmanagement.core.domain.model.Intent;
+import dev.asf.workmanagement.core.domain.model.IssueLink;
 import dev.asf.workmanagement.core.domain.model.WorkItem;
 import java.util.Optional;
 import java.util.UUID;
@@ -20,6 +21,11 @@ public interface WorkItemRepository {
 
     /** Who submitted the intent {@code intentId}. */
     Optional<String> findRequester(UUID intentId);
+
+    /** The issue that asked for the work of the intent {@code intentId}, if one did. */
+    default Optional<IssueLink> findIssue(UUID intentId) {
+        return Optional.empty();
+    }
 
     /** Loads, changes and stores the work item in one transaction, holding a lock on it. Returns false if there is none. */
     boolean update(WorkItemId id, Consumer<WorkItem> change);

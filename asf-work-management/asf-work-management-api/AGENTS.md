@@ -33,3 +33,7 @@ What other projects may call and consume.
 ## Tests
 
 No tests of its own. Covered by `FirstSliceTest` (`asf-control-plane-runtime`) and `DeliveryIT` (`asf-e2e-tests`).
+
+## Work from issues
+
+`IntentIntake` is how another context submits and answers for a user: access is checked behind it, in use cases. `WorkItemView.issue` is the issue that asked for the work and `question` the digest of the open question; both are null in results that an earlier release stored.

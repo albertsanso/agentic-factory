@@ -210,7 +210,10 @@ public class WorkItemController {
                 progress.stages().stream().map(StageResponse::of).toList(),
                 ImplementedRequirement.of(workItem.requirement()),
                 workItem.urgentReason(),
-                campaign(id));
+                campaign(id),
+                workItem.issue() == null
+                        ? null
+                        : new TrackedIssueReference(workItem.issue().number(), workItem.issue().url()));
     }
 
     /** The campaign that the work item belongs to, with its title and nothing else of it; null for other work. */
@@ -257,6 +260,9 @@ public class WorkItemController {
         }
         var problem = switch ((WorkItemRejection) response.getResponse()) {
             case NotFound() -> ProblemDetail.forStatus(HttpStatus.NOT_FOUND);
+            // A request over HTTP names no question.
+            case WorkItemRejection.AnotherQuestion() -> ProblemDetail.forStatusAndDetail(
+                    HttpStatus.CONFLICT, "The work item asks another question");
             case NotAllowed(var status) -> ProblemDetail.forStatusAndDetail(
                     HttpStatus.CONFLICT, "The work item is %s, so it cannot be %s".formatted(status, action));
         };
@@ -343,7 +349,11 @@ public class WorkItemController {
             List<StageResponse> stages,
             ImplementedRequirement requirement,
             String urgentReason,
-            CampaignReference campaign) {}
+            CampaignReference campaign,
+            TrackedIssueReference issue) {}
+
+    /** The issue that asked for the work; null for other work. */
+    public record TrackedIssueReference(int number, String url) {}
 
     public record CampaignReference(UUID id, String title) {}
 

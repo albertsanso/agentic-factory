@@ -20,6 +20,13 @@ public class IntentToIntentJPAMapper implements Function<Intent, IntentJPA> {
         jpa.text = intent.text();
         jpa.receivedAt = intent.receivedAt();
         jpa.urgentReason = intent.urgentReason();
+        if (intent.issue() != null) {
+            jpa.issueUrl = intent.issue().url();
+            jpa.issueNumber = intent.issue().number();
+            jpa.issueAccount = intent.issue().account();
+            jpa.issueLabelledAt = intent.issue().labelledAt();
+            jpa.issueText = intent.issueText();
+        }
         return jpa;
     }
 }

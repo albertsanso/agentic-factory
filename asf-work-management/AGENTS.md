@@ -22,7 +22,7 @@ A requirement becomes work items through `RequirementWorkStarter`, which works o
 
 This context also reports on the work of all projects that a person may see: the overview (open work by stage, blocked work, active iterations) and the figures of delivery (lead time, acceptance, cost), with the work items behind each. Both are computed on request from its own rows and one lookup each in governance, change delivery and agent execution; nothing is stored for them.
 
-Planned but not present yet: classifier and Jira adapters.
+Planned but not present yet: the classifier adapter. Issues of a tracker are not an adapter of this context: [asf-issue-tracking](../asf-issue-tracking/AGENTS.md) is one of its own and reaches work management through `IntentIntake`.
 
 ## Campaigns
 

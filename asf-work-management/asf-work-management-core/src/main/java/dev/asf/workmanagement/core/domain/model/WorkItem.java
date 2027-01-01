@@ -4,6 +4,7 @@ import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.platform.kernel.WorkflowRef;
 import dev.asf.workmanagement.core.ActionNotAllowedException;
+import dev.asf.workmanagement.core.AnotherQuestionException;
 import dev.asf.workmanagement.core.domain.event.DeliveryRequestedEvent;
 import dev.asf.workmanagement.core.domain.event.IntentReceivedEvent;
 import dev.asf.workmanagement.core.domain.event.DiagnosisRequestedEvent;
@@ -14,9 +15,13 @@ import dev.asf.workmanagement.core.domain.event.WorkItemActionTakenEvent;
 import dev.asf.workmanagement.core.domain.event.WorkItemBlockedEvent;
 import dev.asf.workmanagement.core.domain.event.WorkItemCancelledEvent;
 import dev.asf.workmanagement.core.domain.event.WorkItemDoneEvent;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -159,6 +164,13 @@ public class WorkItem extends Entity {
             WorkItemId id, Intent intent, String project, WorkflowRef workflow, CampaignLink campaign) {
         var workItem = create(id, intent, project, workflow);
         workItem.campaign = Objects.requireNonNull(campaign, "campaign must not be null");
+        workItem.publishEvent(IntentReceivedEvent.of(workItem.id, intent.requester()));
+        return workItem;
+    }
+
+    /** The work that the label of an issue asks for. It follows its workflow as any other. */
+    public static WorkItem createForIssue(WorkItemId id, Intent intent, String project, WorkflowRef workflow) {
+        var workItem = create(id, intent, project, workflow);
         workItem.publishEvent(IntentReceivedEvent.of(workItem.id, intent.requester()));
         return workItem;
     }
@@ -612,6 +624,31 @@ public class WorkItem extends Entity {
         blockedReason = null;
         reworkRounds = 0;
         requestStage(stage);
+    }
+
+    /**
+     * The digest of the question that an answer would answer now, or null if none can be given. It is the same for the
+     * same block, also after a retry that ends with it again, and another one after every answer.
+     */
+    public String openQuestion() {
+        if (status != WorkItemStatus.BLOCKED || !allowedActions().contains(WorkItemAction.ANSWER)) {
+            return null;
+        }
+        var question = stage.length() + ":" + stage + clarifications.size() + ":" + blockedReason;
+        try {
+            return HexFormat.of().formatHex(
+                    MessageDigest.getInstance("SHA-256").digest(question.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** As {@link #answer(String, String)}, only if {@code question} is still the {@link #openQuestion}. */
+    public void answer(String answer, String actor, String question) {
+        if (question != null && !question.equals(openQuestion())) {
+            throw new AnotherQuestionException();
+        }
+        answer(answer, actor);
     }
 
     /** Keeps what a person says about the block, and runs the blocked stage again. */

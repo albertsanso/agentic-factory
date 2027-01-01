@@ -9,7 +9,7 @@ This document proposes a Maven multi-module structure on Java 25 for the factory
 1. **By function.** Each main project is one functional boundary: the seven bounded contexts of the domain model, plus the orchestrator, the agent worker, the two gateways, the execution plane and the channels.
 2. **By implementation role.** Inside each main project, submodules separate the contract (`api`), the business logic (`core`), the technical adapters (`rest-api`, `persistence`, `adapter-*`) and the deployable process (`runtime`).
 
-The complete structure has 17 top-level entries and 78 leaf modules, packaged into **six deployable processes**. Phase 1 of the roadmap needs 53 of those modules. A first slice of 83 modules is already implemented in this repository; see [First slice](#first-slice).
+The complete structure has 18 top-level entries and 81 leaf modules, packaged into **six deployable processes**. Phase 1 of the roadmap needs 53 of those modules. A first slice of 87 modules is already implemented in this repository; see [First slice](#first-slice).
 
 Three decisions shape everything else:
 
@@ -153,6 +153,7 @@ asf/
     asf-platform-messaging/                     # outbox, event log, subscriptions
     asf-platform-web/                           # errors, authentication, idempotency headers
     asf-platform-observability/                 # OpenTelemetry, trace propagation
+    asf-platform-github/                        # [3] the GitHub App and calls to GitHub, for its adapters
     asf-platform-portal/                        # Sign-in of the web portal and serving of its files
     asf-platform-security/                      # run tokens, workload identity, vault access
 
@@ -169,7 +170,6 @@ asf/
     asf-work-management-persistence/
     asf-work-management-rest-api/
     asf-work-management-adapter-classifier/     # [3] intent classification through the LLM gateway
-    asf-work-management-adapter-jira/           # [3]
   asf-agent-execution/
     asf-agent-execution-api/
     asf-agent-execution-adapter-api/            # in-process RunApi
@@ -189,6 +189,10 @@ asf/
     asf-change-delivery-persistence/            # [2]
     asf-change-delivery-rest-api/               # [2] includes SCM and CI webhooks
     asf-change-delivery-adapter-github/         # [2] pull requests and GitHub Actions
+  asf-issue-tracking/                           # [3]
+    asf-issue-tracking-core/                    # [3] work from labelled issues and what is told in them
+    asf-issue-tracking-persistence/             # [3]
+    asf-issue-tracking-adapter-github/          # [3] GitHub Issues; another tracker, such as Jira, is another adapter
   asf-knowledge/
     asf-knowledge-api/
     asf-knowledge-core/                         # packages: artifact, codeindex, kb, context, memory
@@ -630,14 +634,15 @@ Some dependencies listed under [Dependencies between projects](#dependencies-bet
 
 ### First slice
 
-The first slice of phase 1 is implemented: 83 modules, packaged as five processes. An intent names a repository. An Analyst agent asks what is unclear and writes a specification with acceptance criteria, which the requester approves before any code is written. The work then goes through a Coder and a Tester agent, who follow the criteria to the tests, scans and checks that the factory runs itself, a Reviewer and a Security agent that cannot change the code, and through the approval of a person where the change is risky, to done. The agents read and change the code and run commands in a sandbox, and the result is a Git patch. For a repository on GitHub the approved change is also pushed to a branch and opened as a pull request, which the factory then follows until people merge or close it: failed checks, requested changes and conflicts go back to the agents. On request it also reviews a pull request that a person wrote: two agents that cannot change it report findings, which the factory posts as one comment review, with the risk tier and suggested tests. On request it explains why the build of a person's pull request failed, and for a repository that opts in it does so by itself when the main branch breaks: an agent that cannot change anything names the cause, and the factory posts one comment. Where a repository allows it, failed jobs are run again once, so that a flaky failure costs no work. On request it also raises the test coverage of a path: one agent writes tests and a second judges them, the factory checks itself that only test code changed and that the line coverage of the repository rose, and defects that the tests show are reported and not repaired. For a repository that says how its application starts, people can start a preview of a change that waits for approval or whose pull request is open and open it in the browser, and a workflow can require that the repository's end-to-end tests pass against the running change. They reach Claude only through the LLM gateway, and the sandbox only through the tool gateway.
+The first slice of phase 1 is implemented: 87 modules, packaged as five processes. An intent names a repository, and comes from the API, the portal or a label that a person sets on a GitHub issue. An Analyst agent asks what is unclear and writes a specification with acceptance criteria, which the requester approves before any code is written. The work then goes through a Coder and a Tester agent, who follow the criteria to the tests, scans and checks that the factory runs itself, a Reviewer and a Security agent that cannot change the code, and through the approval of a person where the change is risky, to done. The agents read and change the code and run commands in a sandbox, and the result is a Git patch. For a repository on GitHub the approved change is also pushed to a branch and opened as a pull request, which the factory then follows until people merge or close it: failed checks, requested changes and conflicts go back to the agents. On request it also reviews a pull request that a person wrote: two agents that cannot change it report findings, which the factory posts as one comment review, with the risk tier and suggested tests. On request it explains why the build of a person's pull request failed, and for a repository that opts in it does so by itself when the main branch breaks: an agent that cannot change anything names the cause, and the factory posts one comment. Where a repository allows it, failed jobs are run again once, so that a flaky failure costs no work. On request it also raises the test coverage of a path: one agent writes tests and a second judges them, the factory checks itself that only test code changed and that the line coverage of the repository rose, and defects that the tests show are reported and not repaired. For a repository that says how its application starts, people can start a preview of a change that waits for approval or whose pull request is open and open it in the browser, and a workflow can require that the repository's end-to-end tests pass against the running change. They reach Claude only through the LLM gateway, and the sandbox only through the tool gateway.
 
 | Project | Modules present |
 | --- | --- |
-| `asf-platform` | kernel, messaging, messaging-rest-api, security, web, observability |
+| `asf-platform` | kernel, messaging, messaging-rest-api, security, web, observability, github |
 | `asf-project-workflow` | api, core, adapter-api, persistence, rest-api; definitions, drafts and publication of workflow versions, and projects with their setup and the settings of their iterations |
 | `asf-work-management` | api, core, adapter-api, persistence, rest-api; work items, the requirements, backlog and iterations of projects, and the overview and figures of the work |
 | `asf-agent-execution` | api, core, adapter-api, persistence, rest-api, client |
+| `asf-issue-tracking` | core, persistence, adapter-github; work from GitHub issues, with their progress and questions in them |
 | `asf-knowledge` | api, core, adapter-api, persistence; the artifact store, with the types and schemas of artifacts, inside the control plane |
 | `asf-governance` | api, core, adapter-api, persistence, rest-api, client; budgets, risk tiers, gates about changes and about specifications |
 | `asf-quality` | api, core, adapter-api, persistence, rest-api, scanner; findings, exit criteria and accepted findings, and the suites, trials, grading and comparison of agent evaluations, inside the control plane, and the program of the scanner image |

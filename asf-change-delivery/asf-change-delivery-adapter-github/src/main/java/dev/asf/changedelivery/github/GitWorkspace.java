@@ -1,5 +1,6 @@
 package dev.asf.changedelivery.github;
 
+import dev.asf.platform.github.Redaction;
 import java.io.OutputStream;
 import dev.asf.platform.kernel.Patch;
 import dev.asf.changedelivery.core.DeliveryRefused;

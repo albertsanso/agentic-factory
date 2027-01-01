@@ -1,5 +1,18 @@
 package dev.asf.controlplane;
 
+import dev.asf.issuetracking.core.IssueCommentText;
+import dev.asf.issuetracking.core.application.findunfinishedissues.FindUnfinishedIssuesQueryHandler;
+import dev.asf.issuetracking.core.application.forgetfirstlooks.ForgetFirstLooksCommandHandler;
+import dev.asf.issuetracking.core.application.lookatissues.LookAtIssuesCommandHandler;
+import dev.asf.issuetracking.core.application.reportissue.ReportIssueCommandHandler;
+import dev.asf.issuetracking.core.application.takeanswers.TakeAnswersCommandHandler;
+import dev.asf.issuetracking.core.domain.port.IssueTracker;
+import dev.asf.issuetracking.core.domain.port.TrackedIssueRepository;
+import dev.asf.issuetracking.core.domain.port.TrackerAccounts;
+import dev.asf.workmanagement.api.IntentIntake;
+import dev.asf.workmanagement.core.application.findissuework.FindIssueWorkQueryHandler;
+import dev.asf.workmanagement.core.application.answerasrequester.AnswerAsRequesterCommandHandler;
+import dev.asf.workmanagement.core.application.submitissueintent.SubmitIssueIntentCommandHandler;
 import dev.asf.changedelivery.core.ReleaseReader;
 import dev.asf.changedelivery.core.domain.port.DeploymentRepository;
 import dev.asf.changedelivery.core.application.checkdeployments.CheckDeploymentsCommandHandler;
@@ -542,6 +555,11 @@ class BusConfiguration {
             @Value("${asf.preview.max}") int maxPreviews,
             @Value("${asf.preview.lease}") Duration previewLease,
             WorkItemRepository workItems,
+            IssueTracker issueTracker,
+            TrackedIssueRepository trackedIssues,
+            TrackerAccounts trackerAccounts,
+            IssueCommentText issueCommentText,
+            @Lazy IntentIntake intentIntake,
             ArtifactRepository artifacts,
             ArtifactTypeRepository artifactTypes,
             ExternalTools externalTools,
@@ -745,6 +763,15 @@ class BusConfiguration {
                 new BlockWorkItemCommandHandler(workItems),
                 new RetryWorkItemCommandHandler(workItems),
                 new AnswerWorkItemCommandHandler(workItems),
+                new LookAtIssuesCommandHandler(
+                        issueTracker, trackedIssues, trackerAccounts, intentIntake, workItemApi, clock),
+                new TakeAnswersCommandHandler(issueTracker, trackedIssues, trackerAccounts, intentIntake, workItemApi),
+                new ReportIssueCommandHandler(
+                        issueTracker, trackedIssues, workItemApi, gateDecisions, changeDelivery, issueCommentText,
+                        clock),
+                new ForgetFirstLooksCommandHandler(trackedIssues),
+                new SubmitIssueIntentCommandHandler(workItems, sandboxes, projectApi, clock),
+                new AnswerAsRequesterCommandHandler(workItems, projectApi),
                 new CancelWorkItemCommandHandler(workItems),
                 new PauseWorkItemCommandHandler(workItems),
                 new ResumeWorkItemCommandHandler(workItems),
@@ -918,6 +945,7 @@ class BusConfiguration {
             PreviewAddressSettings previewAddresses,
             Workspace workspace,
             WorkItemRepository workItems,
+            TrackedIssueRepository trackedIssues,
             WorkItemCounts workItemCounts,
             WorkItemList workItemList,
             OpenWorkList openWorkList,
@@ -1023,6 +1051,8 @@ class BusConfiguration {
         var gateReader = new GateReader(approvers, workItemApi, changeDelivery, assessments);
         return new SynchronousQueryBus(List.of(
                 new FindWorkItemQueryHandler(workItems),
+                new FindIssueWorkQueryHandler(workItems),
+                new FindUnfinishedIssuesQueryHandler(trackedIssues),
                 new FindWorkItemBriefQueryHandler(workItems, campaignBriefs),
                 new FindCampaignQueryHandler(campaignBriefs, campaignReader),
                 new FindCampaignsQueryHandler(campaignBriefs, campaignReader),

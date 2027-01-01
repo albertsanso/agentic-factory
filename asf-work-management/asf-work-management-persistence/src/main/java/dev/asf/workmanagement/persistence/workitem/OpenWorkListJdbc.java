@@ -35,6 +35,7 @@ public class OpenWorkListJdbc implements OpenWorkList {
                                    c.title || E'\\n\\n' || c.instructions,
                                    case when v.is_split then s.title || E'\\n\\n' || s.text
                                         else v.title || E'\\n\\n' || v.description end,
+                                   i.issue_text,
                                    w.description) as text,
                                w.status, w.stage, w.workflow_name, w.workflow_version, i.requester, i.received_at
                         from work_management.work_item w

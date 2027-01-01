@@ -2,7 +2,7 @@
 
 This file provides guidance to coding agents when working with code in this repository. Add guidance here: [CLAUDE.md](CLAUDE.md) only imports this file.
 
-First slice of an agentic software factory: an intent goes through an outbox and durable DBOS workflows to an Analyst agent, whose specification the requester approves, and then to a Coder and a Tester agent, which change a Git repository inside a sandbox. The result is a patch, and for a repository on GitHub also a pull request. Java 25, Maven multi-module, Spring Boot 4, PostgreSQL. [README.md](README.md) says how to run the processes and lists their environment variables.
+First slice of an agentic software factory: an intent, from the API, the portal or a labelled GitHub issue, goes through an outbox and durable DBOS workflows to an Analyst agent, whose specification the requester approves, and then to a Coder and a Tester agent, which change a Git repository inside a sandbox. The result is a patch, and for a repository on GitHub also a pull request. Java 25, Maven multi-module, Spring Boot 4, PostgreSQL. [README.md](README.md) says how to run the processes and lists their environment variables.
 
 ## Build and test
 
@@ -93,6 +93,7 @@ Before you change a module, read its `AGENTS.md`, and its parent's. Claude Code 
 | [asf-governance](asf-governance/AGENTS.md) | Cost budgets of work items and runs; versions of the policy about changes, and the risk tiers and approvals that follow from the active one; gates and their decisions; the audit journal and the provenance of changes |
 | [asf-quality](asf-quality/AGENTS.md) | Verification of the exit criteria of stages: findings, the checks that the factory runs itself, accepted findings; evaluations of agent versions with suites of golden tasks |
 | [asf-change-delivery](asf-change-delivery/AGENTS.md) | Pushing an approved change to a branch and opening a pull request; reviews of pull requests that people wrote; releases, their sign-off, tags, deployments and audit packs |
+| [asf-issue-tracking](asf-issue-tracking/AGENTS.md) | Work from labelled issues on GitHub, and its progress and questions in them |
 | [asf-preview](asf-preview/AGENTS.md) | Temporary, running instances of a change that people start and open |
 | [asf-channels](asf-channels/AGENTS.md) | Telling people in Slack about gates, blocked work, budgets and results, and taking their decisions about gates |
 | [asf-orchestrator](asf-orchestrator/AGENTS.md) | Stage transitions as durable workflows |
@@ -127,6 +128,10 @@ A *campaign* (aggregate `Campaign` of work management) makes one change across t
 ### Notifications
 
 Channels keeps a `Notice` for each thing that people should know, and its `Message`s. Event handlers only insert it; `NotificationSweep` asks governance and work management what is true now, sends what is missing, corrects what is over and reminds, so no event is needed for a withdrawn gate or a new approver, and no transition waits for Slack. Nothing is kept without Slack. Who may decide is answered by governance alone (`GateDecisions`), access to the project included. Only `NoticeText` writes what is sent, and takes no words of an agent.
+
+### Work from issues
+
+`asf-issue-tracking` starts one work item for a label on an issue of a repository with `issues`, under the name of the user whose `github` login set it, through `IntentIntake` of work management: every right, stage and gate is that of the API. The issue shows one comment about the progress, the question of blocked work (the requester's next comment answers it), and links to the specification, the pull request and the end. All of it is computed from the present state, without events. Only the question holds words of agents, in a fence. Nothing is approved in an issue. The App code that both GitHub adapters use is in `asf-platform-github`.
 
 ### Overview and figures
 

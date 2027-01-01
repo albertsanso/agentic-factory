@@ -1,6 +1,7 @@
 package dev.asf.changedelivery.core;
 
 import dev.asf.workmanagement.api.BriefView;
+import dev.asf.workmanagement.api.WorkItemView;
 import dev.asf.agentexecution.api.Specification;
 import dev.asf.agentexecution.api.StageOutput;
 import dev.asf.governance.api.GateRecord;
@@ -30,6 +31,12 @@ public final class PullRequestDescription {
                     + "|(?<![\\w`/])@[\\w][\\w-]*(?:/[\\w][\\w-]*)?"
                     + "|(?<![\\w`])(?:[\\w.-]+/[\\w.-]+)?#\\d+");
 
+    private static final Pattern BACKTICKS = Pattern.compile("`+");
+
+    /** After each of these a space keeps the platform from acting: before a number or a name. */
+    private static final Pattern ACTS =
+            Pattern.compile("(?i)#(?=\\d)|\\bGH-(?=\\d)|@(?=\\w)|(?<=/issues)/(?=\\d)|(?<=/pull)/(?=\\d)");
+
     private PullRequestDescription() {}
 
     /** The first line of the intent, at most 72 characters. */
@@ -39,6 +46,34 @@ public final class PullRequestDescription {
             return "Work item " + workItemId;
         }
         return line.length() <= MAX_TITLE ? line : line.substring(0, MAX_TITLE - 1).stripTrailing() + "…";
+    }
+
+    /**
+     * The intent as titles and commit messages may hold it. Both are plain text, in which a closing keyword acts, so for
+     * the work of an issue the references and mentions are broken apart.
+     */
+    public static String titled(String intent, WorkItemView.Issue issue) {
+        if (issue == null || intent == null) {
+            return intent;
+        }
+        return ACTS.matcher(intent).replaceAll("$0 ");
+    }
+
+    /** {@code owner/name#12}, from the address of the issue. */
+    private static String reference(WorkItemView.Issue issue) {
+        var parts = java.net.URI.create(issue.url()).getPath().split("/");
+        return parts.length < 3 ? "#" + issue.number() : parts[1] + "/" + parts[2] + "#" + issue.number();
+    }
+
+    /** Its fence is longer than any run of backticks in the text. */
+    private static String fenced(String content) {
+        var longest = 0;
+        var matcher = BACKTICKS.matcher(content);
+        while (matcher.find()) {
+            longest = Math.max(longest, matcher.group().length());
+        }
+        var fence = "`".repeat(Math.max(3, longest + 1));
+        return fence + "\n" + content + "\n" + fence;
     }
 
     /** The title and the trailer that names the work item, and nothing that an agent wrote. */
@@ -76,8 +111,30 @@ public final class PullRequestDescription {
             WorkItemId workItemId,
             FactoryAddress factory,
             BriefView brief) {
+        return body(intent, specification, gates, reports, verifications, workItemId, factory, brief, null);
+    }
+
+    /**
+     * As above; {@code issue} is that which asked for the work, or null. The description of the pull request of such
+     * work closes it, and shows the intent in a fence, as anybody may have written what the issue says.
+     */
+    public static String body(
+            String intent,
+            Specification specification,
+            GateRecord gates,
+            List<StageOutput> reports,
+            List<VerificationRecord> verifications,
+            WorkItemId workItemId,
+            FactoryAddress factory,
+            BriefView brief,
+            WorkItemView.Issue issue) {
         var body = new StringBuilder();
-        body.append("## Intent\n\n").append(intent == null ? "" : intent.strip()).append("\n\n");
+        var asked = intent == null ? "" : intent.strip();
+        if (issue != null) {
+            body.append("Closes ").append(reference(issue)).append("\n\n");
+            asked = fenced(asked);
+        }
+        body.append("## Intent\n\n").append(asked).append("\n\n");
         if (specification != null) {
             specification(body, specification, gates, brief);
         }

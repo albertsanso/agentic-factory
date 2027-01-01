@@ -3,6 +3,10 @@ package dev.asf.governance.adapter.api;
 import dev.asf.governance.api.GateDecisions;
 import dev.asf.governance.core.GateOutline;
 import dev.asf.governance.core.GateRejection;
+import dev.asf.governance.core.OpenGate;
+import dev.asf.governance.core.application.findopengate.FindOpenGateQuery;
+import dev.asf.platform.kernel.WorkItemId;
+import org.albertsanso.commons.query.DomainQueryResponse;
 import dev.asf.governance.core.application.approvegate.ApproveGateCommand;
 import dev.asf.governance.core.application.checkgateaccess.CheckGateAccessQuery;
 import dev.asf.governance.core.application.findgatedeciders.FindGateDecidersQuery;
@@ -53,6 +57,12 @@ public class GateDecisionsAdapter implements GateDecisions {
                         .toList(),
                 gate.attention(),
                 gate.needsSignature()));
+    }
+
+    @Override
+    public Optional<Gate> openGate(WorkItemId workItemId) {
+        DomainQueryResponse<OpenGate> response = queries.push(new FindOpenGateQuery(workItemId));
+        return response.isSuccess() ? find(response.getResponse().id()) : Optional.empty();
     }
 
     @Override

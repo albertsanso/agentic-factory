@@ -15,6 +15,9 @@ public class Intent extends Entity {
     private final String text;
     private final Instant receivedAt;
     private final String urgentReason;
+    /** The issue that asked, and what it said without the text of the factory around it; both null otherwise. */
+    private IssueLink issue;
+    private String issueText;
 
     private Intent(UUID id, String channel, String requester, String repository, String text, Instant receivedAt,
             String urgentReason) {
@@ -59,6 +62,33 @@ public class Intent extends Entity {
             Instant receivedAt,
             String urgentReason) {
         return new Intent(id, channel, requester, repository, text, receivedAt, urgentReason);
+    }
+
+    /**
+     * The intent that the label of an issue asks for, whose {@code id} follows from the label. {@code issueText} is
+     * what the issue said, without what the factory added.
+     */
+    public static Intent ofIssue(
+            UUID id,
+            String requester,
+            String repository,
+            String text,
+            String issueText,
+            IssueLink issue,
+            Instant receivedAt) {
+        var intent = new Intent(id, "issue", requester, repository, text, receivedAt, null);
+        intent.issue = Objects.requireNonNull(issue, "issue must not be null");
+        intent.issueText = required(issueText, "issueText");
+        return intent;
+    }
+
+    /** Null unless an issue asked for the work. */
+    public IssueLink issue() {
+        return issue;
+    }
+
+    public String issueText() {
+        return issueText;
     }
 
     public UUID id() {

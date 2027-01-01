@@ -140,6 +140,26 @@ describe('the page of a work item', () => {
     expect(card('From the intent to the result').getByText('nothing was checked')).toBeVisible();
   });
 
+  it('shows the issue that asked for the work, with a link, and the text that was taken', async () => {
+    new FakeFactory().workItem('running');
+    const { container } = await openWorkItem();
+
+    const asked = card('What was asked for');
+    expect(asked.getByRole('link', { name: 'issue #42' })).toHaveAttribute(
+      'href',
+      'https://github.com/acme/my-service/issues/42',
+    );
+    expect(asked.getByText(/IBAN/)).toBeVisible();
+    await expectAccessible(container);
+  });
+
+  it('mentions no issue for work that none asked for', async () => {
+    new FakeFactory().workItem('blocked');
+    await openWorkItem();
+
+    expect(card('What was asked for').queryByText(/issue/i)).toBeNull();
+  });
+
   it('shows the reason of a block and the actions first', async () => {
     new FakeFactory().workItem('blocked');
     const { container } = await openWorkItem();

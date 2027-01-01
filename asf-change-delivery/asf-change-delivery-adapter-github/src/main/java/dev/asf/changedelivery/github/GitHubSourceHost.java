@@ -5,6 +5,9 @@ import dev.asf.changedelivery.core.FeedbackText;
 import dev.asf.changedelivery.core.LinesRefused;
 import dev.asf.changedelivery.core.domain.port.Credential;
 import dev.asf.changedelivery.core.domain.port.SourceHost;
+import dev.asf.platform.github.GitHubApp;
+import dev.asf.platform.github.GitHubHttp;
+import dev.asf.platform.github.PemKeys;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
@@ -30,12 +33,12 @@ public class GitHubSourceHost implements SourceHost {
     private static final System.Logger LOG = System.getLogger(GitHubSourceHost.class.getName());
     private static final int MAX_PAGES = 5;
 
-    private final GitHubApp app;
-    private final GitHubHttp http;
+    private final DeliveryApp app;
+    private final DeliveryHttp http;
     /** The permissions that were reported missing, per repository: once is enough. */
     private final java.util.Set<String> reported = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
-    GitHubSourceHost(GitHubApp app, GitHubHttp http) {
+    GitHubSourceHost(DeliveryApp app, DeliveryHttp http) {
         this.app = app;
         this.http = http;
     }
@@ -54,8 +57,9 @@ public class GitHubSourceHost implements SourceHost {
     public static GitHubSourceHost create(String apiUrl, String appId, java.security.PrivateKey key, Clock clock) {
         var json = JsonMapper.builder().build();
         var client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
-        var http = new GitHubHttp(apiUrl, client, json, Duration.ofSeconds(30));
-        return new GitHubSourceHost(new GitHubApp(appId, key, http, json, clock), http);
+        var http = new GitHubHttp(apiUrl, client, json, Duration.ofSeconds(30), "asf-change-delivery");
+        return new GitHubSourceHost(
+                new DeliveryApp(new GitHubApp(appId, key, http, json, clock)), new DeliveryHttp(http));
     }
 
     @Override

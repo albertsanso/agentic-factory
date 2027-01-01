@@ -20,6 +20,17 @@ public class FakeProjects implements Projects {
     /** How the project {@code mine} iterates, or null. */
     public ProjectView.Iterations iterations;
 
+    /** Those who see every project and submit nothing. */
+    public final Set<String> auditors = new java.util.HashSet<>();
+
+    /** Those whom the factory does not know. */
+    public final Set<String> unknown = new java.util.HashSet<>();
+
+    @Override
+    public boolean maySubmit(String user, String project) {
+        return !unknown.contains(user) && !auditors.contains(user) && access.allows(project);
+    }
+
     @Override
     public ProjectView ofRepository(String repository) {
         var key = ofRepositories.getOrDefault(repository, ProjectView.DEFAULT);

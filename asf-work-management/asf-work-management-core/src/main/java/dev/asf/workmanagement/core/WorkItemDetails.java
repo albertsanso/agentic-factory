@@ -3,6 +3,7 @@ package dev.asf.workmanagement.core;
 import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.platform.kernel.WorkflowRef;
 import dev.asf.workmanagement.core.domain.model.Clarification;
+import dev.asf.workmanagement.core.domain.model.IssueLink;
 import dev.asf.workmanagement.core.domain.model.RequirementLink;
 import dev.asf.workmanagement.core.domain.model.WorkItem;
 import dev.asf.workmanagement.core.domain.model.WorkItemStatus;
@@ -26,9 +27,12 @@ public record WorkItemDetails(
         Integer reviewNumber,
         String reviewUrl,
         RequirementLink requirement,
-        String urgentReason) {
+        String urgentReason,
+        IssueLink issue,
+        String question) {
 
-    public static WorkItemDetails from(WorkItem workItem, String requester) {
+    /** {@code issue} is null unless an issue asked for the work. */
+    public static WorkItemDetails from(WorkItem workItem, String requester, IssueLink issue) {
         return new WorkItemDetails(
                 workItem.id(),
                 workItem.repository(),
@@ -46,6 +50,8 @@ public record WorkItemDetails(
                 workItem.reviewNumber(),
                 workItem.reviewUrl(),
                 workItem.requirement(),
-                workItem.urgentReason());
+                workItem.urgentReason(),
+                issue,
+                workItem.openQuestion());
     }
 }

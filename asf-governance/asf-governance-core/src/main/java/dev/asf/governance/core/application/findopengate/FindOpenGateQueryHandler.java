@@ -20,7 +20,7 @@ public class FindOpenGateQueryHandler extends DomainQueryHandler<FindOpenGateQue
         return gates.findByWorkItem(query.workItemId()).stream()
                 .filter(gate -> gate.status() == GateStatus.OPEN)
                 .findFirst()
-                .map(gate -> DomainQueryResponse.sucessResponse(new OpenGate(gate.subject(), gate.changeDigest())))
+                .map(gate -> DomainQueryResponse.sucessResponse(new OpenGate(gate.id(), gate.subject(), gate.changeDigest())))
                 .orElseGet(() -> DomainQueryResponse.failResponse(null));
     }
 }
