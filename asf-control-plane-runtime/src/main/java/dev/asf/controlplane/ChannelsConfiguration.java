@@ -23,6 +23,8 @@ import dev.asf.channels.core.domain.port.NoticeRepository;
 import dev.asf.governance.api.BudgetExceeded;
 import dev.asf.governance.api.GateDecisions;
 import dev.asf.governance.api.GateRequested;
+import dev.asf.operations.api.DeploymentRegressed;
+import dev.asf.operations.api.DeploymentRegressions;
 import dev.asf.platform.messaging.Subscription;
 import dev.asf.platform.observability.FactoryMetrics;
 import dev.asf.projectworkflow.api.Projects;
@@ -104,13 +106,14 @@ class ChannelsConfiguration {
             Contacts contacts,
             @Lazy GateDecisions gates,
             @Lazy ReleaseSignOffs releases,
+            @Lazy DeploymentRegressions regressions,
             @Lazy WorkItemApi workItems,
             @Lazy Projects projects,
             NoticeText text,
             ChannelsSettings settings,
             Clock clock) {
         return new NoticeKeeper(
-                notices, chat, meter, contacts, gates, releases, workItems, projects, text, settings.reminder(),
+                notices, chat, meter, contacts, gates, releases, regressions, workItems, projects, text, settings.reminder(),
                 clock);
     }
 
@@ -127,6 +130,12 @@ class ChannelsConfiguration {
     Subscription<ReleaseSubmitted> notifyOfReleases(ChannelsSettings settings, CommandBus commands) {
         return notice(ReleaseSubmitted.class, settings, commands, (id, event) ->
                 RecordNoticeCommand.release(id, event.project(), event.number()));
+    }
+
+    @Bean
+    Subscription<DeploymentRegressed> notifyOfRegressions(ChannelsSettings settings, CommandBus commands) {
+        return notice(DeploymentRegressed.class, settings, commands, (id, event) ->
+                RecordNoticeCommand.regression(id, event.checkId()));
     }
 
     @Bean

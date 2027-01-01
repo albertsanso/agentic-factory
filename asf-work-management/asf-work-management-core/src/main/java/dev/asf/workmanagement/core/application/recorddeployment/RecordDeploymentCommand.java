@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.UUID;
 import org.albertsanso.commons.command.DomainCommand;
 
-/** A release with these work items is in production. */
+/** These work items are in production, with the release {@code version} or, if that is null, without one. */
 public class RecordDeploymentCommand extends DomainCommand {
 
     private final List<WorkItemId> workItems;

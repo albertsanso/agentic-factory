@@ -7,12 +7,14 @@ import dev.asf.workmanagement.core.domain.model.WorkItemStatus;
 import java.util.Map;
 
 /**
- * A work item of a requirement. {@code coverage} has an entry for each criterion that it serves once it is done and
+ * A work item of a requirement. {@code inProduction} says that it reached production, and {@code deployedIn} with which
+ * release, or null for work that no release holds.
+ * {@code coverage} has an entry for each criterion that it serves once it is done and
  * its coverage was recorded, and is empty before.
  */
 public record RequirementWork(
         WorkItemId id, RequirementLink link, String title, WorkItemStatus status, Map<String, CriterionCoverage> coverage,
-        String deployedIn) {
+        boolean inProduction, String deployedIn) {
 
     public RequirementWork {
         coverage = Map.copyOf(coverage);
@@ -22,12 +24,7 @@ public record RequirementWork(
     public RequirementWork(
             WorkItemId id, RequirementLink link, String title, WorkItemStatus status,
             Map<String, CriterionCoverage> coverage) {
-        this(id, link, title, status, coverage, null);
-    }
-
-    /** Whether it reached production, in the release that {@code deployedIn} names. */
-    public boolean inProduction() {
-        return deployedIn != null;
+        this(id, link, title, status, coverage, false, null);
     }
 
     public boolean cancelled() {

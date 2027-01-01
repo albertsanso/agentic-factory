@@ -1,6 +1,7 @@
 package dev.asf.channels.core;
 
 import dev.asf.changedelivery.api.ReleaseSignOffs;
+import dev.asf.operations.api.DeploymentRegressions;
 import dev.asf.channels.core.domain.model.BudgetSpent;
 import dev.asf.channels.core.domain.model.MessageContent;
 import dev.asf.channels.core.domain.model.MessageKind;
@@ -168,6 +169,17 @@ public class NoticeText {
         return new MessageContent(
                 headline, project + " " + version, facts,
                 List.of(new MessageContent.Link("Open the release", link)), null);
+    }
+
+    /** Names the repository, the commit and the numbers of the signals: nothing that anybody wrote. */
+    public MessageContent regression(DeploymentRegressions.Regression regression) {
+        var facts = new ArrayList<String>();
+        facts.add("Repository: " + regression.repository());
+        facts.add("Commit: " + regression.commit().substring(0, Math.min(12, regression.commit().length())));
+        facts.addAll(regression.signals());
+        return new MessageContent(
+                "A deployment to production made things worse", null, facts,
+                List.of(new MessageContent.Link("Open the factory", publicUrl + "/portal/")), null);
     }
 
     /** Of the diagnosis it names only where to read it. */

@@ -253,7 +253,13 @@ function Work({ requirement }: { requirement: Requirement }) {
                 {requirement.deploymentsRecorded && work.status === 'DONE' && (
                   <>
                     {' · '}
-                    {work.deployedIn === null ? 'not in production' : <>in production with {work.deployedIn}</>}
+                    {!work.inProduction ? (
+                      'not in production'
+                    ) : work.deployedIn === null ? (
+                      'in production'
+                    ) : (
+                      <>in production with {work.deployedIn}</>
+                    )}
                   </>
                 )}
               </p>

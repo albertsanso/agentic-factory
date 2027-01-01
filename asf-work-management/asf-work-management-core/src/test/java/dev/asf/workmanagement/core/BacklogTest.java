@@ -316,6 +316,29 @@ class BacklogTest {
     }
 
     @Test
+    void workThatNoReleaseHoldsIsDeployedWithoutAVersion() {
+        requirement(1, List.of(), "AC-1", "AC-2");
+        shop.requirements.get(1).split(1, 1, List.of(
+                        new Slice("S1", "One", "", List.of("AC-1"), List.of()),
+                        new Slice("S2", "Two", "", List.of("AC-2"), List.of())),
+                List.of("AC-1", "AC-2"), false, "ann");
+        start(1);
+        var one = shop.workOf(1, "S1");
+        var two = shop.workOf(1, "S2");
+        shop.finish(one, "AC-1");
+        shop.finish(two, "AC-2");
+        var handler = new RecordDeploymentCommandHandler(shop);
+        var at = Instant.parse("2026-12-24T12:00:00Z");
+
+        handler.handle(new RecordDeploymentCommand(List.of(one.id(), two.id()), null, at));
+
+        assertEquals(RequirementStatus.DEPLOYED, backlog().status(1));
+        assertEquals(
+                List.of(true, true),
+                backlog().works(1).all().stream().map(RequirementWork::inProduction).toList());
+    }
+
+    @Test
     void workInProductionThatLeavesACriterionOpenDoesNotDeployTheRequirement() {
         requirement(1, List.of(), "AC-1", "AC-2");
         start(1);

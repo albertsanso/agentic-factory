@@ -41,6 +41,7 @@ public class Notice extends Entity {
     private String author;
     private String project;
     private Integer release;
+    private UUID check;
 
     private Notice(
             UUID id,
@@ -74,7 +75,7 @@ public class Notice extends Entity {
         if ((kind == NoticeKind.GATE) != (gateId != null)
                 || (kind == NoticeKind.RESULT) != (result != null)
                 || (kind == NoticeKind.BUDGET) != (budget != null)
-                || (kind == NoticeKind.RELEASE) != (workItemId == null)) {
+                || (kind == NoticeKind.RELEASE || kind == NoticeKind.REGRESSION) != (workItemId == null)) {
             throw new IllegalArgumentException("What a notice is about does not fit its kind " + kind);
         }
     }
@@ -115,6 +116,20 @@ public class Notice extends Entity {
 
     public static Notice release(String project, int number, Instant now) {
         return open(NoticeKind.RELEASE, null, null, null, null, null, now).of(project, number);
+    }
+
+    public static Notice regression(UUID checkId, Instant now) {
+        return open(NoticeKind.REGRESSION, null, null, null, null, null, now).of(checkId);
+    }
+
+    /** Sets which deployment check a stored notice is about. */
+    public Notice of(UUID deploymentCheck) {
+        check = deploymentCheck;
+        return this;
+    }
+
+    public UUID check() {
+        return check;
     }
 
     /** Sets which release a stored notice is about. */
@@ -180,6 +195,7 @@ public class Notice extends Entity {
             case BUDGET -> "budget:" + workItemId.value();
             case BROKEN_BRANCH -> "broken:" + workItemId.value();
             case RELEASE -> "release:" + project + "/" + release;
+            case REGRESSION -> "regression:" + check;
         };
     }
 
@@ -190,7 +206,7 @@ public class Notice extends Entity {
 
     /** Whether its messages are sent once and never changed: it says what has happened. */
     public boolean toldOnce() {
-        return kind == NoticeKind.RESULT || kind == NoticeKind.BROKEN_BRANCH;
+        return kind == NoticeKind.RESULT || kind == NoticeKind.BROKEN_BRANCH || kind == NoticeKind.REGRESSION;
     }
 
     /**

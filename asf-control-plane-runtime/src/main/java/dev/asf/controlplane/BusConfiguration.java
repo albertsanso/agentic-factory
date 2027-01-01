@@ -630,6 +630,9 @@ class BusConfiguration {
             GateRepository gates,
             AuditEntryRepository auditEntries,
             Approvers approvers,
+            dev.asf.operations.core.domain.port.DeploymentCheckRepository deploymentChecks,
+            dev.asf.operations.core.domain.port.TelemetryTargets telemetryTargets,
+            dev.asf.operations.core.domain.port.Telemetry telemetry,
             ChangeSetRepository changeSets,
             BuildFailureRepository buildFailures,
             DiagnosisRepository diagnoses,
@@ -931,6 +934,15 @@ class BusConfiguration {
                 new CheckDeploymentsCommandHandler(
                         releaseRepository, deploymentRepository, deliveryTargets, sourceHost),
                 new ReportDeploymentCommandHandler(releaseRepository, deploymentRepository, deliveryTargets, clock),
+                new dev.asf.changedelivery.core.application.reportproductiondeployment
+                        .ReportProductionDeploymentCommandHandler(
+                        releaseRepository, deploymentRepository, deliveryTargets, projectApi, clock),
+                new dev.asf.operations.core.application.opencheck.OpenCheckCommandHandler(
+                        deploymentChecks, telemetryTargets, clock),
+                new dev.asf.operations.core.application.evaluatecheck.EvaluateCheckCommandHandler(
+                        deploymentChecks, telemetryTargets, telemetry, clock),
+                new dev.asf.changedelivery.core.application.readdeployedwork.ReadDeployedWorkCommandHandler(
+                        deploymentRepository, changeSets, deliveryTargets, sourceHost),
                 new TagReleaseCommandHandler(releaseRepository, new ReleaseTags(deliveryTargets, sourceHost)),
                 new OpenReviewCommandHandler(reviews, deliveryTargets, clock),
                 new ImportPullRequestCommandHandler(
@@ -1035,6 +1047,8 @@ class BusConfiguration {
             PolicyComparer policyComparer,
             GateRepository gates,
             Approvers approvers,
+            dev.asf.operations.core.domain.port.DeploymentCheckRepository deploymentChecks,
+            dev.asf.operations.core.domain.port.TelemetryTargets telemetryTargets,
             ChangeSetRepository changeSets,
             BuildFailureRepository buildFailures,
             DiagnosisRepository diagnoses,
@@ -1259,6 +1273,10 @@ class BusConfiguration {
                 new FindReleasesQueryHandler(releaseRepository, new ReleaseReader(projectApi, workflows,
                         new ReleaseEvidence(stageResults, releaseTraces), releaseDrafts), projectApi, workflows),
                 new FindDeploymentsQueryHandler(releaseRepository, deploymentRepository, deliveryTargets),
+                new dev.asf.operations.core.application.findpendingchecks.FindPendingChecksQueryHandler(deploymentChecks),
+                new dev.asf.operations.core.application.findregression.FindRegressionQueryHandler(
+                        deploymentChecks, projectApi),
+                new dev.asf.operations.core.application.findchecks.FindChecksQueryHandler(deploymentChecks, telemetryTargets, projectApi),
                 new FindReleaseApprovalsQueryHandler(releaseRepository, projectApi),
                 new FindAuditPackQueryHandler(releaseRepository, auditPacks, projectApi),
                 new FindAuditPackFileQueryHandler(auditPacks),

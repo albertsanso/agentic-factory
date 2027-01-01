@@ -361,6 +361,7 @@ export interface RequirementWork {
   tests: string[];
   pullRequest: { number: number | null; url: string } | null;
   /** The release in which it first reached production, or null. */
+  inProduction: boolean;
   deployedIn: string | null;
 }
 

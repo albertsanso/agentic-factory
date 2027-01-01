@@ -13,6 +13,7 @@ import dev.asf.channels.core.domain.port.ChatMeter;
 import dev.asf.channels.core.domain.port.Contacts;
 import dev.asf.channels.core.domain.port.NoticeRepository;
 import dev.asf.governance.api.GateDecisions;
+import dev.asf.operations.api.DeploymentRegressions;
 import dev.asf.projectworkflow.api.Projects;
 import dev.asf.workmanagement.api.WorkItemApi;
 import dev.asf.workmanagement.api.WorkItemStatus;
@@ -53,6 +54,7 @@ public class NoticeKeeper {
     private final Contacts contacts;
     private final GateDecisions gates;
     private final ReleaseSignOffs releases;
+    private final DeploymentRegressions regressions;
     private final WorkItemApi workItems;
     private final Projects projects;
     private final NoticeText text;
@@ -66,6 +68,7 @@ public class NoticeKeeper {
             Contacts contacts,
             GateDecisions gates,
             ReleaseSignOffs releases,
+            DeploymentRegressions regressions,
             WorkItemApi workItems,
             Projects projects,
             NoticeText text,
@@ -77,6 +80,7 @@ public class NoticeKeeper {
         this.contacts = contacts;
         this.gates = gates;
         this.releases = releases;
+        this.regressions = regressions;
         this.workItems = workItems;
         this.projects = projects;
         this.text = text;
@@ -85,7 +89,8 @@ public class NoticeKeeper {
     }
 
     /**
-     * What is true now about a notice. {@code work} is null for a release, {@code project} is that of either,
+     * What is true now about a notice. {@code work} is null for a release and a regression, {@code project} is that of
+     * each,
      * {@code gate} is that of a gate, {@code release} that of a release, and {@code deciders} are those of both.
      */
     private record Now(
@@ -94,6 +99,7 @@ public class NoticeKeeper {
             Map<String, Contact> contacts,
             GateDecisions.Gate gate,
             ReleaseSignOffs.SignOff release,
+            DeploymentRegressions.Regression regression,
             Set<String> deciders) {}
 
     public void advance(UUID noticeId) {
@@ -101,9 +107,9 @@ public class NoticeKeeper {
         if (notice == null || notice.settled()) {
             return;
         }
-        var release = notice.kind() == NoticeKind.RELEASE;
-        var work = release ? null : workItems.find(notice.workItemId()).orElse(null);
-        if (work == null && !release) {
+        var withoutWork = notice.workItemId() == null;
+        var work = withoutWork ? null : workItems.find(notice.workItemId()).orElse(null);
+        if (work == null && !withoutWork) {
             // A trial or a replay: the business of whoever started it.
             notices.update(noticeId, changed -> {
                 changed.messages().forEach(message -> changed.drop(message.user(), message.kind()));
@@ -142,8 +148,13 @@ public class NoticeKeeper {
                 deciders = release.deciders();
             }
         }
-        var project = work == null ? notice.project() : work.project();
-        return new Now(work, project, byUser, gate, release, deciders);
+        DeploymentRegressions.Regression regression = null;
+        if (notice.kind() == NoticeKind.REGRESSION) {
+            regression = regressions.find(notice.check(), byUser.keySet()).orElse(null);
+        }
+        var project = work != null ? work.project()
+                : regression != null ? regression.project() : notice.project();
+        return new Now(work, project, byUser, gate, release, regression, deciders);
     }
 
     private void plan(Notice notice, Now now, Instant instant) {
@@ -195,6 +206,17 @@ public class NoticeKeeper {
                     notice.plan(work.requester(), MessageKind.FIRST, instant);
                 }
                 // There is one result, and it is told once.
+                notice.end();
+            }
+            case REGRESSION -> {
+                if (now.regression() != null) {
+                    var onCall = now.regression().tell().stream().filter(user -> mayBeTold(user, now)).toList();
+                    if (onCall.isEmpty()) {
+                        planForOperators(notice, now, MessageKind.FIRST, instant);
+                    } else {
+                        onCall.forEach(user -> notice.plan(user, MessageKind.FIRST, instant));
+                    }
+                }
                 notice.end();
             }
             case BROKEN_BRANCH -> {
@@ -257,7 +279,8 @@ public class NoticeKeeper {
     }
 
     private boolean hasAccess(String user, Now now) {
-        return projects.accessOf(user).allows(now.project());
+        // Without a project there is nothing to tell: the check of a regression is gone.
+        return now.project() != null && projects.accessOf(user).allows(now.project());
     }
 
     /** What the message of this person should say now; null if it is not to be sent. */
@@ -274,6 +297,7 @@ public class NoticeKeeper {
             case RESULT -> text.result(work, notice.result(), notice.pullRequestUrl());
             case BROKEN_BRANCH -> text.brokenBranch(work, notice.commit(), notice.pullRequestUrl());
             case RELEASE -> releaseContent(notice, message, now, sent);
+            case REGRESSION -> text.regression(now.regression());
         };
     }
 
@@ -328,7 +352,7 @@ public class NoticeKeeper {
                 return;
             }
             if (notice.toldOnce() && instant.isAfter(message.createdAt().plus(RESULT_WITHIN))) {
-                log.warn("Gave up telling {} the result of work item {}", user, notice.workItemId().value());
+                log.warn("Gave up telling {}: {}", user, notice.subject());
                 notices.update(id, changed -> changed.failed(user, kind));
                 meter.failed(notice.kind());
                 return;

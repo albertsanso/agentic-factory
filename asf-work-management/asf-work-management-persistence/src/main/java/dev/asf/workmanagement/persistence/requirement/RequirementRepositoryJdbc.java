@@ -285,7 +285,7 @@ public class RequirementRepositoryJdbc implements RequirementRepository {
         return jdbc.sql("""
                         select w.id, w.requirement, w.requirement_version, w.requirement_slice, w.requirement_criteria,
                                w.requirement_iteration, w.status, split_part(w.description, E'\\n', 1) as title,
-                               p.version as deployed_in
+                               p.version as deployed_in, p.work_item_id is not null as in_production
                         from work_management.work_item w
                         join work_management.intent i on i.id = w.intent_id
                         left join work_management.work_item_production p on p.work_item_id = w.id
@@ -305,6 +305,7 @@ public class RequirementRepositoryJdbc implements RequirementRepository {
                             row.getString("title"),
                             WorkItemStatus.valueOf(row.getString("status")),
                             coverage.getOrDefault(id, Map.of()),
+                            row.getBoolean("in_production"),
                             row.getString("deployed_in"));
                 })
                 .list();

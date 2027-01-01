@@ -20,6 +20,7 @@ import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 /** The scenarios of the spec {@code notifications} that the keeper decides. */
@@ -50,6 +51,31 @@ class NoticeKeeperTest {
                 WORK, "0123456789abcdef", author, "https://example.test/commit/1", world.now));
         world.sweep();
         world.sweep();
+    }
+
+    private void regressed() {
+        world.record(Notice.regression(UUID.randomUUID(), world.now));
+        world.sweep();
+        world.sweep();
+    }
+
+    @Test
+    void thoseOnCallAreToldOnceOfARegression() {
+        world.onCall.add("cora");
+
+        regressed();
+
+        assertEquals(List.of("A deployment to production made things worse"), world.headlines("cora"));
+        assertTrue(world.to("olga").isEmpty());
+        assertTrue(world.to("cora").getFirst().facts().contains("errors: 1.0 before, 2.0 after"));
+    }
+
+    @Test
+    void theOperatorsAreToldOfARegressionWhenNobodyIsOnCall() {
+        regressed();
+
+        assertEquals(1, world.to("olga").size());
+        assertTrue(world.to("cora").isEmpty());
     }
 
     @Test

@@ -44,7 +44,9 @@ import dev.asf.changedelivery.api.ReleaseDecided;
 import dev.asf.changedelivery.api.ReleasePrepared;
 import dev.asf.changedelivery.api.ReleaseSigned;
 import dev.asf.changedelivery.api.ReleaseTagged;
+import dev.asf.changedelivery.api.ChangesDeployed;
 import dev.asf.changedelivery.api.DeploymentRecorded;
+import dev.asf.changedelivery.api.ProductionDeployed;
 import dev.asf.changedelivery.api.ReleaseDeployed;
 import dev.asf.changedelivery.api.ReleaseStatementMade;
 import dev.asf.changedelivery.api.ReleaseStatementWithdrawn;
@@ -63,6 +65,7 @@ import dev.asf.governance.api.MergeReviewed;
 import dev.asf.governance.api.PolicyActivated;
 import dev.asf.governance.core.domain.model.ActorSource;
 import dev.asf.knowledge.api.ArtifactStored;
+import dev.asf.operations.api.DeploymentRegressed;
 import dev.asf.platform.kernel.DomainEvent;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.messaging.EventReplayed;
@@ -129,7 +132,9 @@ final class AuditEvents {
     /** Events without an entry, each with its reason. */
     static final Map<Class<? extends DomainEvent>, String> EXCLUDED = Map.of(
             ToolInvoked.class,
-            "Up to two events for each of up to 500 calls per attempt, and tool_call keeps the same facts");
+            "Up to two events for each of up to 500 calls per attempt, and tool_call keeps the same facts",
+            ChangesDeployed.class,
+            "Worked out from the commits of a deployment, which ProductionDeployed records");
 
     /**
      * The simple names of events that an earlier release recorded and this one has removed or renamed. Without its
@@ -192,6 +197,12 @@ final class AuditEvents {
                 e, e.actor(), e.project(), e.number(), e.version(), "digest", e.digest(),
                 "repository", e.repository(), "environment", e.environment(),
                 "source", e.actor() == null ? "platform" : "reported"));
+        map(ProductionDeployed.class, e -> entry(
+                e, null, null, e.actor(), e.actor() == null ? null : ActorSource.API,
+                "repository", e.repository(), "commit", e.commit(),
+                "source", e.actor() == null ? "platform" : "reported"));
+        map(DeploymentRegressed.class, e -> entry(
+                e, null, null, null, null, "repository", e.repository(), "commit", e.commit()));
         map(ReleaseDeployed.class, e -> release(
                 e, null, e.project(), e.number(), e.version(),
                 "repository", e.repository(), "environment", e.environment()));

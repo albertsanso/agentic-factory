@@ -27,8 +27,10 @@ public class ProductionRepositoryJdbc implements ProductionRepository {
                         insert into work_management.work_item_production as known (work_item_id, version, deployed_at)
                         values (?, ?, ?)
                         on conflict (work_item_id) do update
-                            set version = excluded.version, deployed_at = excluded.deployed_at
-                            where excluded.deployed_at < known.deployed_at""")
+                            set version = case when excluded.deployed_at < known.deployed_at
+                                    then coalesce(excluded.version, known.version)
+                                    else coalesce(known.version, excluded.version) end,
+                                deployed_at = least(known.deployed_at, excluded.deployed_at)""")
                 .params(workItem.value(), version, Timestamp.from(deployedAt))
                 .update());
     }

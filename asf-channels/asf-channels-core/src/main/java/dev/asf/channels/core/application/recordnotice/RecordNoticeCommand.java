@@ -96,6 +96,18 @@ public class RecordNoticeCommand extends DomainCommand {
     private String project;
     private int number;
 
+    public static RecordNoticeCommand regression(UUID eventId, UUID checkId) {
+        var command = new RecordNoticeCommand(eventId, NoticeKind.REGRESSION, null, null, null, null, null, null);
+        command.checkId = checkId;
+        return command;
+    }
+
+    private UUID checkId;
+
+    public UUID checkId() {
+        return checkId;
+    }
+
     public String project() {
         return project;
     }

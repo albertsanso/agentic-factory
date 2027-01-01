@@ -232,6 +232,7 @@
         "number": 57,
         "url": "https://github.com/acme/billing/pull/57"
       },
+      "inProduction": true,
       "deployedIn": "1.4.0"
     },
     {
@@ -248,6 +249,7 @@
       "live": true,
       "tests": [],
       "pullRequest": null,
+      "inProduction": false,
       "deployedIn": null
     }
   ],

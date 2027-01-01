@@ -16,6 +16,6 @@ public class RecordDeploymentCommandHandler extends DomainCommandHandler<RecordD
     @Override
     public DomainCommandResponse handle(RecordDeploymentCommand command) {
         production.record(command.workItems(), command.version(), command.deployedAt());
-        return DomainCommandResponse.successResponse(command.version());
+        return DomainCommandResponse.successResponse(command.workItems());
     }
 }

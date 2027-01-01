@@ -73,7 +73,7 @@ Processes are separated by trust level:
 
 | Runtime | Only one that |
 | --- | --- |
-| `asf-control-plane-runtime` | holds state (database), the API users, the GitHub App key and the Slack tokens; serves the web portal; hosts work management, run records, budgets, quality, change delivery and the orchestrator |
+| `asf-control-plane-runtime` | holds state (database), the API users, the GitHub App key, the Slack tokens and the telemetry token; serves the web portal; hosts work management, run records, budgets, quality, change delivery and the orchestrator |
 | `asf-llm-gateway-runtime` | has model credentials |
 | `asf-tool-gateway-runtime` | gives agents their tools (MCP), checked per run; keeps no state; has the credentials of external tool servers |
 | `asf-execution-runtime` | creates sandboxes |
@@ -95,6 +95,7 @@ Before you change a module, read its `AGENTS.md`, and its parent's. Claude Code 
 | [asf-change-delivery](asf-change-delivery/AGENTS.md) | Pushing an approved change to a branch and opening a pull request; reviews of pull requests that people wrote; releases, their sign-off, tags, deployments and audit packs |
 | [asf-issue-tracking](asf-issue-tracking/AGENTS.md) | Work from labelled issues on GitHub, and its progress and questions in them |
 | [asf-preview](asf-preview/AGENTS.md) | Temporary, running instances of a change that people start and open |
+| [asf-operations](asf-operations/AGENTS.md) | Checking deployments to production against the telemetry |
 | [asf-channels](asf-channels/AGENTS.md) | Telling people in Slack about gates, blocked work, budgets and results, and taking their decisions about gates |
 | [asf-orchestrator](asf-orchestrator/AGENTS.md) | Stage transitions as durable workflows |
 | [asf-llm-gateway](asf-llm-gateway/AGENTS.md) | The only route to Claude |
@@ -128,6 +129,10 @@ A *campaign* (aggregate `Campaign` of work management) makes one change across t
 ### Merging without a person
 
 A project can let the factory merge its pull requests up to tier 0 or 1 (`ProjectSettings.automaticMerge`, off by default, never for the default project; allowing it weakens the project). At the end of a look at an open pull request without feedback, `CheckPullRequestCommandHandler` alone calls `SourceHost.merge` (an architecture rule holds that), at the delivered head: `MergeReadiness` (change delivery, pure) judges the named checks, draft, conflicts and whether people took part, and `AutomaticMergeRule` (governance, pure) the stop, the project, the tier (the higher of the assessment and the active policy), the approvals, verifications, findings, the workflow version (`AutomaticMergeFit`) and the reviews that wait. Anything unknown leaves the merge to a person, and nothing here blocks a work item; the outcome is stored with the change set and is no event. Merging is decided again at every look. The grounds are stored before the request, so that a lost answer is recorded correctly. One switch (`AutomaticMergeSwitch`, read at every merge) stops it all. A share of the merges is drawn at random (`MergeSample`) for a code owner to review once; a defect counts against the version of the role of `feedbackStage` (`reviewed_change` of agent execution, so a canary can fall back), and the figures count an automatic merge as accepted only after its review passed.
+
+### Deployments and their checks
+
+A deployment to production is recorded with or without a release (`asf-change-delivery`). For a repository with `telemetry`, `asf-operations` then compares the signals before and after, without a model (`Comparison`), under `DeploymentCheckSweep`. What cannot be compared is `UNKNOWN`, never passed. A regression is the event `DeploymentRegressed`.
 
 ### Notifications
 

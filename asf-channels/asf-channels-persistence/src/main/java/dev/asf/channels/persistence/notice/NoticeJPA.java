@@ -42,6 +42,9 @@ class NoticeJPA {
     @Column(name = "release_number", updatable = false)
     Integer releaseNumber;
 
+    @Column(name = "check_id", updatable = false)
+    UUID checkId;
+
     @Column(name = "gate_id", updatable = false)
     UUID gateId;
 

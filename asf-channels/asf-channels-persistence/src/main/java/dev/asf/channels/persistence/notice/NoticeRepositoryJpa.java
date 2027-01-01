@@ -64,8 +64,8 @@ public class NoticeRepositoryJpa implements NoticeRepository {
                         insert into channels.notice
                             (id, kind, subject, work_item_id, gate_id, result, pull_request_url, budget_scope,
                              budget_usd, cost_usd, created_at, seen_blocked, ended, settled, next_check_at, commit_id, author,
-                             release_project, release_number)
-                        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, false, false, false, ?, ?, ?, ?, ?)""")
+                             release_project, release_number, check_id)
+                        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, false, false, false, ?, ?, ?, ?, ?, ?)""")
                 .params(
                         notice.id(), notice.kind().name(), notice.subject(),
                         notice.workItemId() == null ? null : notice.workItemId().value(),
@@ -73,7 +73,7 @@ public class NoticeRepositoryJpa implements NoticeRepository {
                         notice.pullRequestUrl(), budget == null ? null : budget.scope().name(),
                         budget == null ? null : budget.budgetUsd(), budget == null ? null : budget.costUsd(),
                         Timestamp.from(notice.createdAt()), Timestamp.from(notice.createdAt()), notice.commit(),
-                        notice.author(), notice.project(), notice.release())
+                        notice.author(), notice.project(), notice.release(), notice.check())
                 .update();
     }
 
@@ -175,7 +175,8 @@ public class NoticeRepositoryJpa implements NoticeRepository {
                                 m.shown, m.createdAt, m.sentAt, m.attempts, m.notBefore))
                         .toList())
                 .about(row.commit, row.author)
-                .of(row.releaseProject, row.releaseNumber);
+                .of(row.releaseProject, row.releaseNumber)
+                .of(row.checkId);
     }
 
     private static MessageJPA toRow(Message message) {
