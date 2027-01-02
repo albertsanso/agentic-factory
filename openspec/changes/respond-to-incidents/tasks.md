@@ -31,9 +31,9 @@ Read the `java-ddd-toolkit` skill and the `AGENTS.md` of each module before chan
 
 ## 5. Portal and documentation of incidents
 
-- [ ] 5.1 Build the pages of incidents and show action gates in approvals. Verify with component tests, `PortalExamplesTest` and `PortalIT`
-- [ ] 5.2 Add `IncidentIT`: an alert becomes a report, an approved rollback and a recovery. Verify that it passes in `other-e2e`
-- [ ] 5.3 Describe alerts, runbooks and actions in the README. Verify that `ReadmeChecksTest` passes
+- [x] 5.1 Build the pages of incidents and show action gates in approvals. Verify with component tests, `PortalExamplesTest` and `PortalIT`
+- [x] 5.2 Add `IncidentIT`: an alert becomes a report, an approved rollback and a recovery. Verify that it passes in `other-e2e`
+- [x] 5.3 Describe alerts, runbooks and actions in the README. Verify that `ReadmeChecksTest` passes
 
 ## 6. Escaped defects
 

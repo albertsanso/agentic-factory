@@ -12,6 +12,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
@@ -30,6 +31,11 @@ final class Incidents implements AutoCloseable {
     String previous;
 
     Incidents(Path directory) throws Exception {
+        this(directory, Map.of());
+    }
+
+    /** {@code settings} of the control plane besides those of the telemetry and the runbooks. */
+    Incidents(Path directory, Map<String, String> settings) throws Exception {
         telemetry = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         // Always the same: nothing regresses, and what recovers is as before.
         telemetry.createContext("/api/v1/query_range", Incidents::answer);
@@ -47,11 +53,12 @@ final class Incidents implements AutoCloseable {
                     ref: main
                     inputs: { commit: "${previousCommit}" }
                 """);
+        var environment = new HashMap<>(settings);
+        environment.put("ASF_TELEMETRY_URL", "http://127.0.0.1:" + telemetry.getAddress().getPort());
+        environment.put("ASF_TELEMETRY_SWEEP_INTERVAL", "1s");
+        environment.put("ASF_RUNBOOKS_DIR", directory.resolve("runbooks").toString());
         factory = new Factory(claude.url(), directory, Factory::writeReadme, "test-key",
-                Map.of(Factory.Service.CONTROL_PLANE, Map.of(
-                        "ASF_TELEMETRY_URL", "http://127.0.0.1:" + telemetry.getAddress().getPort(),
-                        "ASF_TELEMETRY_SWEEP_INTERVAL", "1s",
-                        "ASF_RUNBOOKS_DIR", directory.resolve("runbooks").toString())))
+                Map.of(Factory.Service.CONTROL_PLANE, environment))
                 .incidents();
         factory.start();
         var configured = Files.writeString(
@@ -68,9 +75,8 @@ final class Incidents implements AutoCloseable {
                               worse: higher
                               by: 50%
                         """);
-        factory.restart(Factory.Service.CONTROL_PLANE, Map.of(
-                "ASF_REPOSITORIES_FILE", configured.toString(),
-                "ASF_RUNBOOKS_DIR", directory.resolve("runbooks").toString()));
+        environment.put("ASF_REPOSITORIES_FILE", configured.toString());
+        factory.restart(Factory.Service.CONTROL_PLANE, environment);
         previous = factory.github().branch("acme/pr", "main");
         factory.github().commit("acme/pr", "main", "src/main/Note.java", "class Note {}\n", "maintainer");
         deployed = factory.github().branch("acme/pr", "main");

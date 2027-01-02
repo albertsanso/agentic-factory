@@ -1,6 +1,7 @@
 package dev.asf.operations.core.application.findincident;
 
 import dev.asf.operations.core.IncidentDetails;
+import dev.asf.operations.core.OnCall;
 import dev.asf.operations.core.domain.port.IncidentRepository;
 import dev.asf.projectworkflow.api.Projects;
 import dev.asf.workmanagement.api.WorkItemApi;
@@ -24,7 +25,10 @@ public class FindIncidentQueryHandler extends DomainQueryHandler<FindIncidentQue
         var access = projects.accessOf(query.person());
         return incidents.find(query.incidentId())
                 .filter(incident -> access.allows(projects.ofRepository(incident.repository()).key()))
-                .map(incident -> DomainQueryResponse.sucessResponse(IncidentDetails.of(incident, workItems)))
+                .map(incident -> DomainQueryResponse.sucessResponse(IncidentDetails.of(
+                        incident,
+                        workItems,
+                        OnCall.is(projects, query.person(), projects.ofRepository(incident.repository()).key()))))
                 .orElseGet(() -> DomainQueryResponse.failResponse(null));
     }
 }

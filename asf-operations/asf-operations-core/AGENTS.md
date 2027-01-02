@@ -13,4 +13,4 @@ Domain model and use cases. Plain Java.
 - What cannot be compared is `UNKNOWN`, never passed. No model judges a deployment. A new handler is registered in `BusConfiguration`.
 - `ActionProposals` (which action is proposed and its gate), `Proposal`, `PublishIncidentReport` (proposes, and after the approval records `ActionRequested`), `ProposeRollback` (a blocked work item after a regression). Each runs in one transaction under the lock of the repository.
 - `StartAction` (starting is stored before the platform is asked, and never repeated) with the port `ProductionWorkflows`, `CheckRecovery` under the sweep of checks, `FindActionOutcome`.
-- `OnCall` (who may act on an incident), `CloseIncident` (also ends its analysis and gate), `StartHotfix` (ordinary work in the name of the caller, with the report fenced).
+- `OnCall` (who may act on an incident; `IncidentDetails.actions` says so to the portal), `CloseIncident` (also ends its analysis and gate), `StartHotfix` (ordinary work in the name of the caller, with the report fenced).

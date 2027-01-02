@@ -130,13 +130,16 @@ class IncidentAnalysisTest {
         var id = new WorkItemId(incident.analysis().workItem());
         statuses.put(id, WorkItemStatus.BLOCKED);
 
-        var shown = IncidentDetails.of(incident, workItems);
+        var shown = IncidentDetails.of(incident, workItems, false);
 
         assertEquals("ANALYSING", shown.state());
         assertEquals("no model", shown.withoutReport());
         assertEquals(1, shown.alerts().size());
         assertEquals("abc", shown.deployments().getFirst().commit());
         assertNull(shown.report());
+        assertTrue(shown.actions().isEmpty());
+        // Without a report there is nothing to start a hotfix from.
+        assertEquals(List.of("CLOSE"), IncidentDetails.of(incident, workItems, true).actions());
     }
 
     @Test

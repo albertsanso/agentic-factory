@@ -1732,10 +1732,11 @@ Run it again to replace the password. Restart the control plane after each, whic
 | `requester` | submit intents to the [projects](#projects) that they are a member of and to the default project, read the work of those, and answer, retry, pause, resume and cancel it |
 | `operator` | all of that in every project, set up and change projects, change [budgets](#budgets), list and replay [failed events](#events-that-could-not-be-delivered), and read [transcripts](#transcripts) |
 | `auditor` | read the work of every project and [transcripts](#transcripts), and change nothing. It cannot have an approver role: the users file with one stops the start |
+| `monitor` | report [alerts](#incidents), and nothing else. It is for a monitoring system: no approver role, no password |
 
 ### Approvers
 
-Deciding a [gate](#gates-and-approvals) takes an approver role, which any user can have besides `requester` or `operator`. Neither of those two includes it. The roles are the names that the gates of your workflows and your [policy](#risk-tiers) use, `code-owner` and `security` in the shipped ones. Whoever has `security` can also [activate a policy version](#change-the-policy). In a [project](#projects), a role counts only for the members to whom the project assigns it. Give them after the role of the user:
+Deciding a [gate](#gates-and-approvals) takes an approver role, which any user can have besides `requester` or `operator`. Neither of those two includes it. The roles are the names that the gates of your workflows and your [policy](#risk-tiers) use, `code-owner` and `security` in the shipped ones. Whoever has `security` can also [activate a policy version](#change-the-policy) and approve [runbooks](#runbooks), and `on-call` decides about [actions on production](#actions-on-production). In a [project](#projects), a role counts only for the members to whom the project assigns it. Give them after the role of the user:
 
 ```bash
 export ASF_APPROVER_TOKEN=$(scripts/identities.sh add-user alice requester code-owner)
@@ -1853,7 +1854,7 @@ asf:
 
 **Create the GitHub App.** Only the control plane gets credentials, and they are short-lived:
 
-1. Create a GitHub App for your account or organisation, with exactly these repository permissions: *Contents: read and write*, *Pull requests: read and write*, *Checks: read-only*, *Commit statuses: read-only* and *Actions: read-only*, and *Deployments: read-only* if a repository has [releases with a production environment](#deployments). Nothing else, and no webhook. The last three let the factory read the checks of a pull request and the logs of failed ones. An App that lacks them still delivers and follows reviews, conflicts, merges and closings, but not checks, and the control plane logs once for each repository which permission is missing. **An App that exists already** needs the three permissions added, and an owner of each installation must accept them, before checks are followed.
+1. Create a GitHub App for your account or organisation, with exactly these repository permissions: *Contents: read and write*, *Pull requests: read and write*, *Checks: read-only*, *Commit statuses: read-only* and *Actions: read-only*, and *Deployments: read-only* if a repository has [releases with a production environment](#deployments). For a repository with [runbooks](#runbooks), *Actions* is *read and write*. Nothing else, and no webhook. The last three let the factory read the checks of a pull request and the logs of failed ones. An App that lacks them still delivers and follows reviews, conflicts, merges and closings, but not checks, and the control plane logs once for each repository which permission is missing. **An App that exists already** needs the three permissions added, and an owner of each installation must accept them, before checks are followed.
 2. Install it only on the repositories that you list with `github`.
 3. Download its private key (PEM) and put it where only the control plane can read it, such as `chmod 600`. Set `ASF_GITHUB_APP_ID` and `ASF_GITHUB_APP_KEY_FILE` for the control plane, and `ASF_PUBLIC_URL` for the link in the description. The control plane does not start with `github` and no valid App, and says which setting is missing. Nor does it start with `github` where it cannot run Git, with which it pushes.
 4. Protect the default branch of each repository, so that nothing can be merged without a review and no check can be skipped. That also keeps the App from merging, which is what you want unless a project allows [merging without a person](#merging-without-a-person); that section says what to change then.
@@ -2178,6 +2179,75 @@ After `settle` and `window`, the factory compares the median of each signal over
 `GET /deployment-checks`, with `?repository=` for one, shows the last checks with both values of each signal, of the repositories whose project you see. A regression is journaled, and with [Slack](#notifications) the people with the approver role `on-call` in the project are told, or the operators if there is nobody.
 
 **Upgrade and going back.** Replace the control plane, with its portal; the other processes need no change. The first start adds tables and columns. To go back from a release that records deployments without a release, first remove them: `delete from change_delivery.deployment where project is null; delete from work_management.work_item_production where version is null;`. Then, to go back further, finish or cancel open releases, decide open gates that need a signature, let projects choose a workflow version without `signature` or `release`, and remove `config/workflows/standard-1.2.0.yaml` and `regulated-1.0.0.yaml`, which the release before cannot read. It ignores the new tables; tags stay on GitHub. What it cannot show is everything about releases: their records, signatures, audit packs and deployments are there again after the next upgrade.
+
+## Incidents
+
+An *incident* is something wrong in production. An alert of your monitoring opens one, and so does a [check of a deployment](#checking-deployments) that finds a regression. The factory has an agent analyse it and, if a [runbook](#runbooks) allows, proposes an action that a person decides about. Nothing acts on production by itself. The web portal lists incidents under *Incidents*, and `GET /incidents`, with `?repository=` for one, and `GET /incidents/<id>` return them, of the repositories whose project you see.
+
+### Alerts
+
+Add a user for your monitoring system. It can report alerts and do nothing else. Restart the control plane afterwards:
+
+```bash
+export ASF_MONITOR_TOKEN=$(scripts/identities.sh add-user alertmanager monitor)
+```
+
+`POST /alerts` takes the body of an [Alertmanager webhook](https://prometheus.io/docs/alerting/latest/configuration/#webhook_config), at most 100 alerts. Each alert names its repository, as in `config/repositories.yaml`, in the label `repository`. In Alertmanager:
+
+```
+receivers:
+  - name: factory
+    webhook_configs:
+      - url: https://factory.example.com/alerts
+        http_config:
+          authorization:
+            credentials_file: /etc/alertmanager/factory-token
+```
+
+Or by hand:
+
+```bash
+curl -H "Authorization: Bearer $ASF_MONITOR_TOKEN" -H 'Content-Type: application/json' localhost:8080/alerts -d '{"alerts": [{"status": "firing", "fingerprint": "f1", "labels": {"repository": "my-service", "alertname": "ErrorRateHigh"}, "annotations": {"summary": "Errors are up"}, "startsAt": "2026-01-02T03:04:05Z"}]}'
+```
+
+The answer says for each alert which incident it belongs to, or why it was refused; it is 400 if all were. A repository has one open incident for each fingerprint, so a repeated alert joins it. An alert with the status `resolved` marks it there and closes nothing.
+
+The analysis is a work item of its own, requested by `factory`, by the agent `sre`. It starts from the commit that is deployed, so the factory must know a [deployment](#deployments) to production of the repository. The agent gets the alerts, the signals and what recent deployments brought, all marked as data, and can change nothing. At most `ASF_INCIDENTS_MAX_OPEN` incidents of one repository are analysed at a time, and an incident without an analysis says why. The report holds the probable causes, whether the evidence points to one, affected services and suspect changes. It is what an agent claims: it starts nothing.
+
+### Runbooks
+
+A runbook names what may be done to production. Each action starts a workflow of the repository; the factory deploys nothing itself. Put one file for each version in `config/runbooks/<name>/<version>.yaml`:
+
+```yaml
+runbook: my-service
+version: 1.0.0
+repository: my-service
+actions:
+  - id: rollback
+    kind: rollback   # or other
+    title: Deploy the previous version
+    workflow: deploy.yml
+    ref: main
+    inputs: { commit: "${previousCommit}" }
+```
+
+The repository needs `github`, its App the permission *Actions: read and write*, and the workflow a `workflow_dispatch` trigger with the inputs named. An input is a fixed text, `${previousCommit}` or `${deployedCommit}`, which the factory fills in; nothing that an alert or an agent says reaches an input. Two runbooks of one repository cannot have an action with the same ID.
+
+The control plane publishes the files at startup. A published version never changes, and a wrong file stops the start. A version counts only once a person with the approver role `security` has approved it as it is; until a newer one is approved, the approved one still counts. `GET /runbooks` shows each version with its digest, and the approval names it:
+
+```bash
+curl -H "Authorization: Bearer $ASF_APPROVER_TOKEN" -H 'Content-Type: application/json' localhost:8080/runbooks/my-service/1.0.0/approvals -d '{"digest": "<of GET /runbooks>", "reason": "Read and tried"}'
+```
+
+### Actions on production
+
+A report may name one action of an approved runbook. After a regression of a deployment, the rollback is proposed also if the analysis fails or names none. The proposal waits at a [gate](#gates-and-approvals) for a person with the approver role `on-call` in the project, in the portal or in [Slack](#notifications-in-slack), which shows the report, the action and every input. Requested changes have the incident analysed again with the comment.
+
+An approved action is started once. If the answer of GitHub is lost, for example because the control plane stopped, the outcome is *unknown*: the people on call are told, and it is **never started again by itself**. Look at the workflow runs of the repository. With [telemetry](#checking-deployments), the factory then compares the signals with those before the deployment of the incident and says whether they recovered.
+
+A person with the role `on-call` ends an incident with `POST /incidents/<id>/close`, which also ends its analysis and withdraws a waiting approval, and may start a hotfix with `POST /incidents/<id>/hotfix`: ordinary work in their name, with the report as data, and every stage, check and gate of any other work. Both are buttons in the portal. A new alert after closing opens another incident.
+
+**Upgrade and going back.** The first start adds tables. Without `telemetry`, runbooks and a `monitor` user nothing changes. To go back, first remove the `monitor` users and cancel open analyses; the release before ignores the new tables.
 
 ## Review a pull request of a person
 

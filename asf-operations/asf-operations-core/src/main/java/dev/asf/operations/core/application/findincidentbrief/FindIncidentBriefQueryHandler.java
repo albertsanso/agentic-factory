@@ -19,7 +19,7 @@ public class FindIncidentBriefQueryHandler extends DomainQueryHandler<FindIncide
     @Override
     public DomainQueryResponse<IncidentDetails> handle(FindIncidentBriefQuery query) {
         return DomainQueryResponse.sucessResponse(incidents.findByWorkItem(query.workItemId())
-                .map(incident -> IncidentDetails.of(incident, workItems))
+                .map(incident -> IncidentDetails.of(incident, workItems, false))
                 .orElse(null));
     }
 }
