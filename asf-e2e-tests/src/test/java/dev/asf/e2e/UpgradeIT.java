@@ -157,6 +157,10 @@ class UpgradeIT {
         deleteTree(install.resolve("config/agents/build-analyst"));
         deleteTree(install.resolve("config/artifact-types/diagnosis"));
         deleteTree(install.resolve("config/agents/tester/1.3.0"));
+        // Nor incidents, with their agent and type.
+        Files.delete(install.resolve("config/workflows/incident-1.0.0.yaml"));
+        deleteTree(install.resolve("config/agents/sre"));
+        deleteTree(install.resolve("config/artifact-types/incident-report"));
         // Nor releases and signatures, with the templates that have them and the agent that writes release notes.
         Files.delete(install.resolve("config/workflows/standard-1.2.0.yaml"));
         Files.delete(install.resolve("config/workflows/regulated-1.0.0.yaml"));

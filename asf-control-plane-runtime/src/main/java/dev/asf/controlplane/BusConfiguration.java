@@ -631,6 +631,10 @@ class BusConfiguration {
             AuditEntryRepository auditEntries,
             Approvers approvers,
             dev.asf.operations.core.domain.port.DeploymentCheckRepository deploymentChecks,
+            dev.asf.operations.core.domain.port.IncidentRepository incidents,
+            dev.asf.operations.core.domain.port.RepositoryNames operationsRepositories,
+            @Lazy dev.asf.workmanagement.api.IncidentWork incidentWork,
+            @Value("${asf.incidents.max-open:5}") int maxOpenIncidents,
             dev.asf.operations.core.domain.port.TelemetryTargets telemetryTargets,
             dev.asf.operations.core.domain.port.Telemetry telemetry,
             ChangeSetRepository changeSets,
@@ -739,6 +743,8 @@ class BusConfiguration {
                 new SubmitIntentCommandHandler(workItems, sandboxes, projectApi, clock),
                 new RequestReviewCommandHandler(workItems, changeDelivery, projectApi, workflows, clock),
                 new RequestDiagnosisCommandHandler(workItems, changeDelivery, projectApi, workflows, clock),
+                new dev.asf.workmanagement.core.application.requestincidentanalysis
+                        .RequestIncidentAnalysisCommandHandler(workItems, projectApi, workflows, clock),
                 new RequestTestsCommandHandler(workItems, sandboxes, projectApi, workflows, coverageSupport, clock),
                 new WriteRequirementCommandHandler(
                         requirements, planning, plannedProjects, backlogs, requirementRules, clock),
@@ -939,6 +945,12 @@ class BusConfiguration {
                         releaseRepository, deploymentRepository, deliveryTargets, projectApi, clock),
                 new dev.asf.operations.core.application.opencheck.OpenCheckCommandHandler(
                         deploymentChecks, telemetryTargets, clock),
+                new dev.asf.operations.core.application.receivealert.ReceiveAlertCommandHandler(
+                        incidents, operationsRepositories, clock),
+                new dev.asf.operations.core.application.openregressionincident.OpenRegressionIncidentCommandHandler(incidents, deploymentChecks, clock),
+                new dev.asf.operations.core.application.prepareincident.PrepareIncidentCommandHandler(
+                        incidents, changeDelivery, incidentWork, workItemApi, runApi, maxOpenIncidents),
+                new dev.asf.operations.core.application.publishincidentreport.PublishIncidentReportCommandHandler(incidents, stageResults),
                 new dev.asf.operations.core.application.evaluatecheck.EvaluateCheckCommandHandler(
                         deploymentChecks, telemetryTargets, telemetry, clock),
                 new dev.asf.changedelivery.core.application.readdeployedwork.ReadDeployedWorkCommandHandler(
@@ -1047,6 +1059,8 @@ class BusConfiguration {
             PolicyComparer policyComparer,
             GateRepository gates,
             Approvers approvers,
+            dev.asf.operations.core.domain.port.IncidentRepository incidents,
+            dev.asf.operations.core.domain.port.RepositoryNames operationsRepositories,
             dev.asf.operations.core.domain.port.DeploymentCheckRepository deploymentChecks,
             dev.asf.operations.core.domain.port.TelemetryTargets telemetryTargets,
             ChangeSetRepository changeSets,
@@ -1160,6 +1174,8 @@ class BusConfiguration {
                 new FindReleaseNotesQueryHandler(stageReports),
                 new FindSpecificationsQueryHandler(new Specifications(artifactStore, agentVersions, workItemApi)),
                 new FindDiagnosisQueryHandler(new Diagnoses(artifactStore)),
+                new dev.asf.agentexecution.core.application.findincidentreport.FindIncidentReportQueryHandler(
+                        new dev.asf.agentexecution.core.IncidentReports(artifactStore)),
                 new FindImportedChangesQueryHandler(stageReports),
                 new FindAgentReportsQueryHandler(stageReports, workItemApi),
                 new FindPreviousChangesQueryHandler(stageReports),
@@ -1273,6 +1289,12 @@ class BusConfiguration {
                 new FindReleasesQueryHandler(releaseRepository, new ReleaseReader(projectApi, workflows,
                         new ReleaseEvidence(stageResults, releaseTraces), releaseDrafts), projectApi, workflows),
                 new FindDeploymentsQueryHandler(releaseRepository, deploymentRepository, deliveryTargets),
+                new dev.asf.changedelivery.core.application.findrecentdeployments.FindRecentDeploymentsQueryHandler(
+                        deploymentRepository, changeSets, deliveryTargets, sourceHost),
+                new dev.asf.operations.core.application.findincidents.FindIncidentsQueryHandler(
+                        incidents, operationsRepositories, projectApi, workItemApi),
+                new dev.asf.operations.core.application.findincident.FindIncidentQueryHandler(incidents, projectApi, workItemApi),
+                new dev.asf.operations.core.application.findincidentbrief.FindIncidentBriefQueryHandler(incidents, workItemApi),
                 new dev.asf.operations.core.application.findpendingchecks.FindPendingChecksQueryHandler(deploymentChecks),
                 new dev.asf.operations.core.application.findregression.FindRegressionQueryHandler(
                         deploymentChecks, projectApi),

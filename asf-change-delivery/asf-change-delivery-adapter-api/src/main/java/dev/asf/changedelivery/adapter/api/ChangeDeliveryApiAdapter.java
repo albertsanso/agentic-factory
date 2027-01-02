@@ -1,5 +1,9 @@
 package dev.asf.changedelivery.adapter.api;
 
+import dev.asf.changedelivery.core.DeployedChange;
+import dev.asf.changedelivery.api.RecentDeployment;
+import dev.asf.changedelivery.core.application.findrecentdeployments.FindRecentDeploymentsQuery;
+import java.time.Instant;
 import dev.asf.changedelivery.api.PullRequestMerged;
 import dev.asf.changedelivery.core.domain.model.MergeState;
 import dev.asf.changedelivery.api.Diagnosability;
@@ -69,6 +73,24 @@ public class ChangeDeliveryApiAdapter implements ChangeDeliveryApi {
     public boolean namesChecks(String repository) {
         DomainQueryResponse<Boolean> response = queries.push(new FindNamesChecksQuery(repository));
         return response.getResponse();
+    }
+
+    @Override
+    public List<RecentDeployment> productionDeployments(String repository, Instant since, Instant until) {
+        DomainQueryResponse<List<DeployedChange>> response =
+                queries.push(new FindRecentDeploymentsQuery(repository, since, until));
+        if (!response.isSuccess()) {
+            throw new IllegalStateException(String.valueOf(response.getResponse()));
+        }
+        return response.getResponse().stream()
+                .map(change -> new RecentDeployment(
+                        change.commit(),
+                        change.deployedAt(),
+                        change.workItems(),
+                        change.commits().stream()
+                                .map(commit -> new RecentDeployment.Commit(commit.sha(), commit.subject()))
+                                .toList()))
+                .toList();
     }
 
     @Override

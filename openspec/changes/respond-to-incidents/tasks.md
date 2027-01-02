@@ -18,9 +18,9 @@ Read the `java-ddd-toolkit` skill and the `AGENTS.md` of each module before chan
 
 ## 3. Incidents and their analysis
 
-- [ ] 3.1 Add the role `monitor` and `POST /alerts`. Verify each scenario of "Alerts are received" and that a monitor may call nothing else
-- [ ] 3.2 Add the result `incident`, `incident@1.0.0`, the artifact type `incident-report` and the agent `sre`. Verify in `WorkflowFilesTest`, `AgentFilesTest`, `ArtifactTypeFilesTest` and `WorkflowInterpreterTest`
-- [ ] 3.3 Write `Incident`, its work item, the preparation and the publishing of the report, also after a regression. Verify each scenario of "Alerts are analysed" in handler tests and that alert text is fenced
+- [x] 3.1 Add the role `monitor` and `POST /alerts`. Verify each scenario of "Alerts are received" and that a monitor may call nothing else
+- [x] 3.2 Add the result `incident`, `incident@1.0.0`, the artifact type `incident-report` and the agent `sre`. Verify in `WorkflowFilesTest`, `AgentFilesTest`, `ArtifactTypeFilesTest` and `WorkflowInterpreterTest`
+- [x] 3.3 Write `Incident`, its work item, the preparation and the publishing of the report, also after a regression. Verify each scenario of "Alerts are analysed" in handler tests and that alert text is fenced
 
 ## 4. Runbooks and actions
 

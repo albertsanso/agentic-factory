@@ -134,7 +134,7 @@ public class WorkflowCatalogue {
         var result = declared.result() == null
                 ? WorkflowResult.CHANGE
                 : WorkflowResult.of(declared.result())
-                        .orElseThrow(() -> new InvalidWorkflowException("%s: 'result' must be change, review or diagnosis, not '%s'"
+                        .orElseThrow(() -> new InvalidWorkflowException("%s: 'result' must be change, review, diagnosis or incident, not '%s'"
                                 .formatted(declared.file(), declared.result())));
         WorkflowDefinition definition;
         try {

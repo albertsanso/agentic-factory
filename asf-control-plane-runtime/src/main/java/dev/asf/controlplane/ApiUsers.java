@@ -45,7 +45,9 @@ final class ApiUsers implements TokenAuthenticator, PortalUsers, People {
     enum Role {
         REQUESTER("requester"),
         OPERATOR("operator"),
-        AUDITOR("auditor");
+        AUDITOR("auditor"),
+        /** A monitoring system, which reports alerts and can do nothing else. */
+        MONITOR("monitor");
 
         private final String id;
 
@@ -72,6 +74,10 @@ final class ApiUsers implements TokenAuthenticator, PortalUsers, People {
 
         Caller caller() {
             return new Caller(name, "user " + name, List.of(role.authority()));
+        }
+
+        boolean isPerson() {
+            return role != Role.MONITOR;
         }
 
         /** Operators and auditors work for the factory as a whole. */
@@ -182,12 +188,16 @@ final class ApiUsers implements TokenAuthenticator, PortalUsers, People {
 
     @Override
     public Optional<Person> find(String name) {
-        return users.stream().filter(user -> user.name().equals(name)).findFirst().map(User::person);
+        return users.stream().filter(user -> user.name().equals(name) && user.isPerson()).findFirst().map(User::person);
     }
 
     @Override
     public List<Person> all() {
-        return users.stream().sorted(Comparator.comparing(User::name)).map(User::person).toList();
+        return users.stream()
+                .filter(User::isPerson)
+                .sorted(Comparator.comparing(User::name))
+                .map(User::person)
+                .toList();
     }
 
     /** The approver roles that the file gives to this user, wherever they count. */
@@ -278,7 +288,7 @@ final class ApiUsers implements TokenAuthenticator, PortalUsers, People {
             }
         }
         if (role == null) {
-            throw invalid(where, named + " needs the role requester, operator or auditor");
+            throw invalid(where, named + " needs the role requester, operator, auditor or monitor");
         }
         if (!(entry.get("token-sha256") instanceof String hash) || !HASH.matcher(hash).matches()) {
             throw invalid(where, named + " needs a token-sha256 of 64 hexadecimal digits");
@@ -291,6 +301,11 @@ final class ApiUsers implements TokenAuthenticator, PortalUsers, People {
         // Somebody who asked for work and became an auditor could approve its specification in chat.
         if (role == Role.AUDITOR && slack != null) {
             throw invalid(where, named + " is an auditor, who reads and decides nothing, so it cannot have slack");
+        }
+        if (role == Role.MONITOR
+                && (!approves.isEmpty() || slack != null || entry.containsKey("password") || entry.containsKey("github"))) {
+            throw invalid(where, named + " is a monitor, which only reports alerts, so it has a name, a role and a "
+                    + "token-sha256 and nothing else");
         }
         var tokenHash = HexFormat.of().parseHex(hash);
         var password = password(where, named, entry);

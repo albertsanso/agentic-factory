@@ -15,6 +15,7 @@ import dev.asf.platform.messaging.Outbox;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -95,6 +96,18 @@ public class DeploymentRepositoryJdbc implements DeploymentRepository {
                 .param(id)
                 .query((row, _) -> deployment(row))
                 .optional();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<Deployment> latest(String repository, String environment, Instant until, int limit) {
+        return jdbc.sql("""
+                        select * from change_delivery.deployment
+                        where repository = ? and environment = ? and deployed_at <= ?
+                        order by deployed_at desc limit ?""")
+                .params(repository, environment, Timestamp.from(until), limit)
+                .query((row, _) -> deployment(row))
+                .list();
     }
 
     @Override

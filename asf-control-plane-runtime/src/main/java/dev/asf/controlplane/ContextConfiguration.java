@@ -1,5 +1,7 @@
 package dev.asf.controlplane;
 
+import dev.asf.workmanagement.adapter.api.IncidentWorkAdapter;
+import dev.asf.workmanagement.api.IncidentWork;
 import dev.asf.governance.api.MergeReviewed;
 import dev.asf.agentexecution.core.application.recordreviewedchange.RecordReviewedChangeCommand;
 import dev.asf.changedelivery.api.PullRequestMerged;
@@ -93,6 +95,11 @@ import org.springframework.web.client.RestClient;
 /** What the contexts in this process offer each other, and what they use of other processes. */
 @Configuration
 class ContextConfiguration {
+
+    @Bean
+    IncidentWork incidentWork(CommandBus commands) {
+        return new IncidentWorkAdapter(commands);
+    }
 
     @Bean
     WorkItemApi workItemApi(CommandBus commands, QueryBus queries) {

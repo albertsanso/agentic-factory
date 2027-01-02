@@ -1,5 +1,7 @@
 package dev.asf.orchestrator.dbos;
 
+import dev.asf.operations.api.IncidentPrepared;
+import dev.asf.operations.api.IncidentReported;
 import dev.asf.agentexecution.api.TaskMergeConflict;
 import dev.asf.agentexecution.api.TaskMergeFailed;
 import dev.asf.agentexecution.api.TaskMerged;
@@ -61,6 +63,17 @@ public class WorkflowStarter {
         start(eventId, id -> delivery.reviewPosted(
                 id, event.workItemId().toString(),
                 event.runId() == null ? null : event.runId().value().toString()));
+    }
+
+    /** The code of an analysis is there: its stage starts, as for an intent. */
+    public void on(UUID eventId, IncidentPrepared event) {
+        start(eventId, id -> delivery.started(id, event.workItemId().toString()));
+    }
+
+    /** The report is on its incident: the work is done. */
+    public void on(UUID eventId, IncidentReported event) {
+        start(eventId, id -> delivery.reviewPosted(
+                id, event.workItemId().toString(), event.runId().value().toString()));
     }
 
     public void on(UUID eventId, ReviewPosted event) {

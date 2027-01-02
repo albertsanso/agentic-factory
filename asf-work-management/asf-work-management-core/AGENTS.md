@@ -107,3 +107,4 @@ Reporting:
 ## Work from issues
 
 `submitissueintent` starts the work of a label (the IDs follow from it, `IssueWorkIds`), `findissuework` finds it, and `answerasrequester` answers one question as a user who may submit to the project. `IssueText` removes what an issue does not show its readers, and `IntentText.ofIssue` fences the rest. `WorkItem.openQuestion` is the same for the same block and changes with every answer.
+- `requestincidentanalysis`: the work item of an incident, of the kind `INCIDENT`, which overview and figures leave out.

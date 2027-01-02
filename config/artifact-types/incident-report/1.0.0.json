@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Incident report",
+  "description": "What is probably wrong in production. The person on call reads it; no agent does.",
+  "type": "object",
+  "properties": {
+    "summary": {
+      "type": "string",
+      "description": "What is wrong and what is probably the cause, in Markdown, in a few sentences."
+    },
+    "conclusive": {
+      "type": "boolean",
+      "description": "True only if the evidence points to one cause."
+    },
+    "candidates": {
+      "type": "array",
+      "description": "The possible causes, the most probable first. Empty if none can be told.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "cause": {"type": "string"},
+          "evidence": {"type": "string", "description": "What supports it and what speaks against it."}
+        },
+        "required": ["cause", "evidence"],
+        "additionalProperties": false
+      }
+    },
+    "affectedServices": {
+      "type": "array",
+      "description": "The services that the incident affects. Empty if none can be told.",
+      "items": {"type": "string"}
+    },
+    "suspectChanges": {
+      "type": "array",
+      "description": "The commits that probably caused it, from those that the task names. Empty if none can be told.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "commit": {"type": "string", "description": "The full ID of the commit."},
+          "reason": {"type": "string"}
+        },
+        "required": ["commit", "reason"],
+        "additionalProperties": false
+      }
+    },
+    "action": {
+      "type": "string",
+      "description": "The ID of one action of a runbook that the task names, or empty."
+    },
+    "tried": {
+      "type": "string",
+      "description": "What the agent ran to check the cause, and what it could not check."
+    }
+  },
+  "required": ["summary", "conclusive", "candidates", "affectedServices", "suspectChanges", "action", "tried"],
+  "additionalProperties": false
+}

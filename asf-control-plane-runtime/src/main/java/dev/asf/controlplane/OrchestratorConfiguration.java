@@ -1,5 +1,9 @@
 package dev.asf.controlplane;
 
+import dev.asf.operations.api.IncidentAnalyses;
+import dev.asf.operations.api.IncidentPrepared;
+import dev.asf.operations.api.IncidentReported;
+import dev.asf.operations.core.application.publishincidentreport.PublishIncidentReportCommand;
 import dev.asf.changedelivery.api.BaseBranchBroken;
 import dev.asf.workmanagement.core.application.requestdiagnosis.RequestDiagnosisCommand;
 import dev.asf.platform.kernel.WorkItemId;
@@ -77,10 +81,11 @@ class OrchestratorConfiguration {
             VerificationApi verifications,
             StageResults stageResults,
             TaskApi tasks,
-            Spans spans) {
+            Spans spans,
+            IncidentAnalyses incidents) {
         return new DeliveryWorkflow(
                 dbos, queries, workItems, runs, workflows, gates, changeDelivery, verifications, stageResults,
-                tasks, spans);
+                tasks, spans, incidents);
     }
 
     @Bean
@@ -207,6 +212,16 @@ class OrchestratorConfiguration {
     }
 
     @Bean
+    Subscription<IncidentPrepared> onIncidentPrepared(WorkflowStarter starter) {
+        return new Subscription<>(IncidentPrepared.class, starter::on);
+    }
+
+    @Bean
+    Subscription<IncidentReported> onIncidentReported(WorkflowStarter starter) {
+        return new Subscription<>(IncidentReported.class, starter::on);
+    }
+
+    @Bean
     Subscription<PullRequestImported> onPullRequestImported(WorkflowStarter starter) {
         return new Subscription<>(PullRequestImported.class, starter::on);
     }
@@ -310,6 +325,15 @@ class OrchestratorConfiguration {
         return new Subscription<>(DeliveryRequested.class, (_, event) -> {
             try (var span = spans.open(Telemetry.DELIVERY_SPAN)) {
                 span.set(Telemetry.WORK_ITEM_ID, event.workItemId().value().toString());
+                // The analysis of an incident delivers a report, which operations puts on the incident.
+                var published = commands.push(new PublishIncidentReportCommand(event.workItemId().value()));
+                if (!published.isSuccess()) {
+                    span.fail();
+                    throw new IllegalStateException(String.valueOf(published.getResponse()));
+                }
+                if (Boolean.TRUE.equals(published.getResponse())) {
+                    return;
+                }
                 var response = commands.push(new DeliverChangeCommand(event.workItemId(), event.runId()));
                 if (!response.isSuccess()) {
                     span.fail();

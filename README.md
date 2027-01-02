@@ -3179,6 +3179,8 @@ Every call is authenticated with [keys and API tokens](#keys-and-users), and the
 | `ASF_WORKFLOWS_DIR` | Control plane | `config/workflows` | [Workflow definitions](#change-the-workflow), read at startup |
 | `ASF_WORKFLOW` | Control plane | `simple` | The workflow that intents follow |
 | `ASF_DIAGNOSIS_WORKFLOW` | Control plane | `diagnosis` | The workflow that [diagnoses of failed builds](#diagnose-a-failed-build) follow |
+| `ASF_INCIDENT_WORKFLOW` | Control plane | `incident` | The workflow that analyses of incidents follow |
+| `ASF_INCIDENTS_MAX_OPEN` | Control plane | `5` | How many incidents of one repository are analysed at a time |
 | `ASF_REVIEW_WORKFLOW` | Control plane | `review` | The workflow that [reviews of pull requests](#review-a-pull-request-of-a-person) follow |
 | `ASF_TESTS_WORKFLOW` | Control plane | `tests` | The workflow that [requests for tests](#raise-the-test-coverage-of-a-path) follow |
 | `ASF_QUALITY_FILE` | Control plane | `config/quality.yaml` | The policy of the [checks of a change](#checks-of-a-change), read at startup |

@@ -30,7 +30,8 @@ class WorkflowCatalogueTest {
             Set.of("drafter"),
             Set.of("planner"),
             Set.of("sketcher"),
-            Set.of("examiner"));
+            Set.of("examiner"),
+            Set.of());
     private static final Stage IMPLEMENT = new Stage("implement", "coder");
 
     @Test

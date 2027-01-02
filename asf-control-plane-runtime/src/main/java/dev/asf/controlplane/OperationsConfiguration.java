@@ -1,7 +1,16 @@
 package dev.asf.controlplane;
 
+import dev.asf.operations.adapter.api.IncidentAnalysesAdapter;
+import dev.asf.operations.api.IncidentAnalyses;
+import dev.asf.operations.api.IncidentOpened;
+import dev.asf.operations.api.DeploymentRegressed;
+import dev.asf.operations.core.application.prepareincident.PrepareIncidentCommand;
+import dev.asf.operations.core.application.openregressionincident.OpenRegressionIncidentCommand;
+import dev.asf.operations.core.domain.port.RepositoryNames;
+import java.util.Set;
 import dev.asf.changedelivery.api.ProductionDeployed;
 import dev.asf.changedelivery.core.domain.port.DeliveryTargets;
+import dev.asf.execution.api.SandboxApi;
 import dev.asf.operations.adapter.api.DeploymentRegressionsAdapter;
 import dev.asf.operations.api.DeploymentRegressions;
 import dev.asf.operations.core.domain.port.Telemetry;
@@ -30,6 +39,33 @@ class OperationsConfiguration {
     @Bean
     TelemetryTargets telemetryTargets(Environment environment, DeliveryTargets delivery) {
         return TelemetryFile.targets(DeliveryConfiguration.RepositoryFile.read(environment), delivery);
+    }
+
+    /** The execution service knows them all; the settings here name only those that have some. */
+    @Bean
+    RepositoryNames operationsRepositories(SandboxApi sandboxes) {
+        return () -> Set.copyOf(sandboxes.repositories());
+    }
+
+    @Bean
+    IncidentAnalyses incidentAnalyses(@Lazy QueryBus queries) {
+        return new IncidentAnalysesAdapter(queries);
+    }
+
+    @Bean
+    Subscription<IncidentOpened> onIncidentOpened(CommandBus commands) {
+        return new Subscription<>(IncidentOpened.class, (_, event) -> {
+            var response = commands.push(new PrepareIncidentCommand(event.incidentId()));
+            if (!response.isSuccess()) {
+                throw new IllegalStateException(String.valueOf(response.getResponse()));
+            }
+        });
+    }
+
+    @Bean
+    Subscription<DeploymentRegressed> onDeploymentRegressed(CommandBus commands) {
+        return new Subscription<>(DeploymentRegressed.class, (_, event) ->
+                commands.push(new OpenRegressionIncidentCommand(event.checkId())));
     }
 
     @Bean

@@ -1,5 +1,8 @@
 package dev.asf.controlplane;
 
+import dev.asf.operations.api.IncidentOpened;
+import dev.asf.operations.api.IncidentPrepared;
+import dev.asf.operations.api.IncidentReported;
 import dev.asf.agentexecution.api.TaskMergeConflict;
 import dev.asf.agentexecution.api.TaskMergeFailed;
 import dev.asf.agentexecution.api.TaskMerged;
@@ -203,6 +206,11 @@ final class AuditEvents {
                 "source", e.actor() == null ? "platform" : "reported"));
         map(DeploymentRegressed.class, e -> entry(
                 e, null, null, null, null, "repository", e.repository(), "commit", e.commit()));
+        map(IncidentOpened.class, e -> entry(
+                e, null, null, null, null, "incident", e.incidentId(), "repository", e.repository()));
+        map(IncidentPrepared.class, e -> entry(e, e.workItemId(), null, null, null, "incident", e.incidentId()));
+        map(IncidentReported.class, e -> entry(
+                e, e.workItemId(), e.runId(), null, null, "incident", e.incidentId()));
         map(ReleaseDeployed.class, e -> release(
                 e, null, e.project(), e.number(), e.version(),
                 "repository", e.repository(), "environment", e.environment()));

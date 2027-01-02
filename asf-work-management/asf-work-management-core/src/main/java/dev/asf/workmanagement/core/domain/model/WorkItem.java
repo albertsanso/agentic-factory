@@ -53,6 +53,8 @@ public class WorkItem extends Entity {
     private String reviewUrl;
     /** The commit whose failed build the work item diagnoses, or null. */
     private String diagnosisCommit;
+    /** The deployed commit of the incident that the work item analyses, or null. */
+    private String incidentCommit;
     /** The piece of a requirement that the work item implements, or null. */
     private RequirementLink requirement;
     /** The campaign that the work item belongs to, or null. */
@@ -137,6 +139,25 @@ public class WorkItem extends Entity {
         workItem.publishEvent(DiagnosisRequestedEvent.of(
                 workItem.id, intent.requester(), workItem.repository, number, commit));
         return workItem;
+    }
+
+    /** The analysis of an incident at the deployed {@code commit}. Its stage starts when the incident is prepared. */
+    public static WorkItem createIncident(
+            WorkItemId id, Intent intent, String project, WorkflowRef workflow, String commit) {
+        var workItem = create(id, intent, project, workflow);
+        workItem.incidentCommit = Objects.requireNonNull(commit, "commit must not be null");
+        return workItem;
+    }
+
+    /** Sets what a stored work item analyses. */
+    public WorkItem analysing(String commit) {
+        incidentCommit = commit;
+        return this;
+    }
+
+    /** The deployed commit of the incident that the work item analyses, or null. */
+    public String incidentCommit() {
+        return incidentCommit;
     }
 
     /** Sets what a stored work item diagnoses. */

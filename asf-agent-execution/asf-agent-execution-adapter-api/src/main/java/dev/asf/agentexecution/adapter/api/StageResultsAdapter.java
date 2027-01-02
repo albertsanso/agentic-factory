@@ -1,5 +1,8 @@
 package dev.asf.agentexecution.adapter.api;
 
+import dev.asf.agentexecution.api.IncidentReport;
+import dev.asf.agentexecution.core.IncidentReportDetails;
+import dev.asf.agentexecution.core.application.findincidentreport.FindIncidentReportQuery;
 import dev.asf.agentexecution.api.AgentReport;
 import dev.asf.agentexecution.api.CodeChange;
 import dev.asf.agentexecution.api.Plan;
@@ -83,6 +86,28 @@ public class StageResultsAdapter implements StageResults {
                 report.earlierFindings().stream()
                         .map(e -> new AgentReport.EarlierFinding(e.id(), e.fixed(), e.reason()))
                         .toList());
+    }
+
+    @Override
+    public Optional<IncidentReport> incidentReport(WorkItemId workItemId) {
+        DomainQueryResponse<IncidentReportDetails> response = queries.push(new FindIncidentReportQuery(workItemId));
+        if (!response.isSuccess()) {
+            throw new IllegalStateException("The incident report of work item " + workItemId.value() + " cannot be read");
+        }
+        return Optional.ofNullable(response.getResponse())
+                .map(r -> new IncidentReport(
+                        r.runId(),
+                        r.summary(),
+                        r.conclusive(),
+                        r.candidates().stream()
+                                .map(c -> new IncidentReport.Candidate(c.cause(), c.evidence()))
+                                .toList(),
+                        r.affectedServices(),
+                        r.suspectChanges().stream()
+                                .map(c -> new IncidentReport.Suspect(c.commit(), c.reason()))
+                                .toList(),
+                        r.action(),
+                        r.tried()));
     }
 
     @Override

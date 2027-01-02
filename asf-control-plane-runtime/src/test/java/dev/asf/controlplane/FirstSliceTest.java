@@ -313,6 +313,8 @@ class FirstSliceTest {
     private static String leadToken;
     private static String opsToken;
     private static String auditorToken;
+    /** A monitoring system. */
+    private static String monitorToken;
     /** Approvers on GitHub: one who writes to the pull requests of the tests, and one who does not. */
     private static String committerToken;
 
@@ -329,6 +331,7 @@ class FirstSliceTest {
             leadToken = identities.addUser("lead", "requester", "code-owner", "security");
             opsToken = identities.addUser("ops", "operator");
             auditorToken = identities.addUser("auditor", "auditor");
+            monitorToken = identities.addUserWithoutPassword("alertmanager", "monitor");
             // Who wrote commits to a pull request, and who did not.
             committerToken = identities.addUser("committer", "requester", "code-owner", "--github", "committer-gh");
             identities.addUserWithoutPassword("api-only", "requester");
@@ -1092,7 +1095,10 @@ class FirstSliceTest {
                 Map.entry("POST /projects/{key}/iterations/{number}/proposals", users),
                 Map.entry("GET /scope-approvals", readers),
                 Map.entry("GET /release-approvals", readers),
+                Map.entry("POST /alerts", Set.of("monitor")),
                 Map.entry("GET /deployment-checks", readers),
+                Map.entry("GET /incidents", readers),
+                Map.entry("GET /incidents/{id}", readers),
                 Map.entry("GET /projects/{key}/releases", readers),
                 Map.entry("GET /projects/{key}/releases/{number}", readers),
                 Map.entry("GET /projects/{key}/releases/{number}/audit-pack", readers),
@@ -1255,6 +1261,32 @@ class FirstSliceTest {
     }
 
     @Test
+    void aRepeatedAlertJoinsItsIncidentAndOneForAnUnknownRepositoryIsRefused() throws Exception {
+        var alert = Map.of("alerts", List.of(Map.of(
+                "status", "firing",
+                "fingerprint", UUID.randomUUID().toString(),
+                "labels", Map.of("repository", "demo", "alertname", "Errors"),
+                "startsAt", "2026-01-01T10:00:00Z")));
+
+        var first = reply(json(asUser(monitorToken).post().uri("/alerts"), json.writeValueAsString(alert)));
+        var second = reply(json(asUser(monitorToken).post().uri("/alerts"), json.writeValueAsString(alert)));
+        var unknown = reply(json(asUser(monitorToken).post().uri("/alerts"),
+                json.writeValueAsString(Map.of("alerts", List.of(Map.of("labels", Map.of("repository", "nowhere")))))));
+
+        var incident = json.readTree(first.body()).path("alerts").path(0).path("incident").asString();
+        assertThat(incident).as(first.status() + " " + first.body()).isNotBlank();
+        assertThat(json.readTree(second.body()).path("alerts").path(0).path("incident").asString())
+                .isEqualTo(incident);
+        assertThat(jdbc.sql("select received from operations.incident where id = ?::uuid")
+                        .param(incident)
+                        .query(Integer.class)
+                        .single())
+                .isEqualTo(2);
+        assertThat(unknown.status()).isEqualTo(400);
+        assertThat(unknown.body()).contains("not configured");
+    }
+
+    @Test
     void everyMappingHasARule() {
         var mapped = mappings.getHandlerMethods().keySet().stream()
                 .flatMap(mapping -> mapping.getPathPatternsCondition().getPatternValues().stream()
@@ -1273,6 +1305,7 @@ class FirstSliceTest {
                 "requester", asUser(requesterToken),
                 "operator", asUser(operatorToken),
                 "auditor", asUser(auditorToken),
+                "monitor", asUser(monitorToken),
                 "agent-worker", as(ServiceName.AGENT_WORKER),
                 "tool-gateway", as(ServiceName.TOOL_GATEWAY),
                 "llm-gateway", as(ServiceName.LLM_GATEWAY));
@@ -1677,7 +1710,9 @@ class FirstSliceTest {
                 if (method.equals(HttpMethod.GET) && !path.endsWith("/pull-request") && !path.endsWith("/review")
                         && !path.endsWith("/release")
                         && !path.endsWith("/diagnosis")
-                        && !path.endsWith("/merge-sample")) {
+                        && !path.endsWith("/merge-sample")
+                        // An incident has an ID of its own; it is looked at below.
+                        && !path.startsWith("/incidents/")) {
                     for (var token : List.of(requesterToken, opsToken, auditorToken)) {
                         assertThat(reply(asUser(token).get().uri(path.replace("{id}", real))).status())
                                 .as(operation)
@@ -1687,6 +1722,15 @@ class FirstSliceTest {
             });
             assertThat(awaitStatus(id, "AWAITING_APPROVAL").project()).isEqualTo("apart");
             assertThat(openGate(id).path("decisions").isEmpty()).isTrue();
+
+            // An incident of a repository of the project is, to an outsider, as one that does not exist.
+            var alert = json.writeValueAsString(Map.of("alerts", List.of(Map.of(
+                    "fingerprint", UUID.randomUUID().toString(), "labels", Map.of("repository", "demo")))));
+            var incident = json.readTree(reply(json(asUser(monitorToken).post().uri("/alerts"), alert)).body())
+                    .path("alerts").path(0).path("incident").asString();
+            assertThat(reply(asUser(requesterToken).get().uri("/incidents/{id}", incident)).status()).isEqualTo(200);
+            assertThat(reply(outsider.get().uri("/incidents/{id}", incident)).status()).isEqualTo(404);
+            assertThat(reply(outsider.get().uri("/incidents")).body()).doesNotContain(incident);
 
             // In lists nothing says that it exists.
             assertThat(listed(githubOwnerToken, id)).isNull();

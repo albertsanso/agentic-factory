@@ -78,6 +78,7 @@ const STATUSES = {
     CHANGE: ['Change', 'neutral'],
     REVIEW: ['Review of a pull request', 'neutral'],
     DIAGNOSIS: ['Diagnosis of a failed build', 'neutral'],
+    INCIDENT: ['Analysis of an incident', 'neutral'],
     TESTS: ['Tests only', 'neutral'],
   },
   run: {

@@ -49,6 +49,7 @@ asf:
   # The one that requests for tests follow. Without a file for it, they are refused.
   tests-workflow: ${ASF_TESTS_WORKFLOW:tests}
   diagnosis-workflow: ${ASF_DIAGNOSIS_WORKFLOW:diagnosis}
+  incident-workflow: ${ASF_INCIDENT_WORKFLOW:incident}
   # One folder per artifact type with a JSON Schema file per version, such as report/1.0.0.json. Published before the agents.
   artifact-types-dir: ${ASF_ARTIFACT_TYPES_DIR:config/artifact-types}
   # One folder per role and version, with agent.yaml and prompt.md. A role uses the highest version.
@@ -165,6 +166,9 @@ asf:
   # of a project wait for their review, nothing more merges there.
   automatic-merge:
     max-waiting-reviews: ${ASF_AUTOMATIC_MERGE_MAX_WAITING_REVIEWS:10}
+  # How many incidents of one repository are analysed at a time; further ones are recorded without an analysis.
+  incidents:
+    max-open: ${ASF_INCIDENTS_MAX_OPEN:5}
   # Checks of deployments: only for repositories with telemetry in config/repositories.yaml. The server speaks the
   # HTTP API of Prometheus.
   telemetry:

@@ -40,6 +40,11 @@ public interface StageResults {
         throw new UnsupportedOperationException();
     }
 
+    /** The latest incident report of the work item, or empty if no run wrote one. */
+    default Optional<IncidentReport> incidentReport(WorkItemId workItemId) {
+        return Optional.empty();
+    }
+
     /** The latest diagnosis of the work item, or empty if no run wrote one. */
     default Optional<Diagnosis> diagnosis(WorkItemId workItemId) {
         throw new UnsupportedOperationException();

@@ -5,5 +5,6 @@ public enum WorkKind {
     INTENT,
     REVIEW,
     TESTS,
-    DIAGNOSIS
+    DIAGNOSIS,
+    INCIDENT
 }

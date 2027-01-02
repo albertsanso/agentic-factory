@@ -34,6 +34,10 @@ public class WorkflowDefinitionCheck {
                     throw invalid(stage, "Stage '%s': the agent '%s' writes no diagnosis"
                             .formatted(stage.id(), stage.agentRole()));
                 }
+                if (definition.result() == WorkflowResult.INCIDENT && !roles.investigating().contains(stage.agentRole())) {
+                    throw invalid(stage, "Stage '%s': the agent '%s' writes no incident report"
+                            .formatted(stage.id(), stage.agentRole()));
+                }
                 specification(definition, stage);
             }
             plan(definition);

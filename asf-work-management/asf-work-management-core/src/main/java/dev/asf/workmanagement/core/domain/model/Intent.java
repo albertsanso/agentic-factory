@@ -46,6 +46,12 @@ public class Intent extends Entity {
         return new Intent(id, channel, requester, repository, text, receivedAt, null);
     }
 
+    /** The intent of the analysis of an incident, which the factory starts. */
+    public static Intent ofIncident(
+            UUID id, String requester, String repository, String text, Instant receivedAt) {
+        return new Intent(id, "incident", requester, repository, text, receivedAt, null);
+    }
+
     /** The intent of a diagnosis that the factory started, whose {@code id} follows from what it is for. */
     public static Intent ofDiagnosis(
             UUID id, String channel, String requester, String repository, String text, Instant receivedAt) {

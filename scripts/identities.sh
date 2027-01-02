@@ -4,7 +4,7 @@
 set -eu
 
 usage() {
-    echo "Usage: $0 init | add-user <name> <requester|operator|auditor> [<approver role>...] [--github <login>] [--slack <member ID>] | set-password <name>" >&2
+    echo "Usage: $0 init | add-user <name> <requester|operator|auditor|monitor> [<approver role>...] [--github <login>] [--slack <member ID>] | set-password <name>" >&2
     exit 2
 }
 
@@ -94,7 +94,10 @@ add_user() {
             [ -z "$approves" ] || fail "An auditor reads and decides nothing, so it cannot approve as $approves"
             [ -z "$slack" ] || fail "An auditor reads and decides nothing, so it cannot have a Slack account"
             ;;
-        *) fail "The role is requester, operator or auditor, not '$role'" ;;
+        monitor)
+            [ -z "$approves$github$slack" ] || fail "A monitor only reports alerts: it takes no approver role, --github or --slack"
+            ;;
+        *) fail "The role is requester, operator, auditor or monitor, not '$role'" ;;
     esac
     [ -f "$users" ] || fail "$users is missing. Run '$0 init' first."
     grep -q '^users:' "$users" || fail "$users has no line 'users:'"
@@ -148,6 +151,14 @@ set_password() {
     [ -f "$users" ] || fail "$users is missing. Run '$0 init' first."
     sed -n 's/^[ -]*name:[ ]*//p' "$users" | tr -d "\"'\r" | sed 's/[ ]*$//' | grep -qxF -- "$name" \
         || fail "There is no user '$name'. Add one with '$0 add-user'."
+    # A monitor with a password would keep the control plane from starting.
+    WANTED=$name awk '
+        function check() { if (mine && monitor) found = 1; mine = 0; monitor = 0 }
+        /^ *- / { check() }
+        /^[ -]*name:/ { value = $0; sub(/^[ -]*name:[ ]*/, "", value); gsub(/["\047\r]/, "", value); sub(/[ ]*$/, "", value)
+            if (value == ENVIRON["WANTED"]) mine = 1 }
+        /^[ -]*role:[ ]*["\047]?monitor/ { monitor = 1 }
+        END { check(); exit found }' "$users" || fail "'$name' is a monitor, which has no password"
     read_password
     iterations=600000
     salt=$(openssl rand -hex 8)

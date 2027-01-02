@@ -4,7 +4,7 @@ HTTP side.
 
 ## Contents
 
-- `DeploymentCheckController`.
+- `DeploymentCheckController`, `IncidentController` (`GET /incidents`, `GET /incidents/{id}`), and `AlertController` (`POST /alerts`, the body of an Alertmanager webhook, for users with the role `monitor` alone).
 
 ## Rules
 

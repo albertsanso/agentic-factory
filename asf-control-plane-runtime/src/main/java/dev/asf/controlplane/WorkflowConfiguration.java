@@ -62,7 +62,8 @@ class WorkflowConfiguration {
                 agents.rolesThatSometimesSpecify(),
                 agents.rolesThatPlan(),
                 agents.rolesThatSometimesPlan(),
-                agents.rolesThatDiagnose());
+                agents.rolesThatDiagnose(),
+                agents.rolesThatInvestigate());
     }
 
     @Bean
@@ -96,6 +97,7 @@ class WorkflowConfiguration {
             @Value("${asf.review-workflow}") String reviewWorkflow,
             @Value("${asf.tests-workflow}") String testsWorkflow,
             @Value("${asf.diagnosis-workflow}") String diagnosisWorkflow,
+            @Value("${asf.incident-workflow}") String incidentWorkflow,
             DeliveryTargets targets,
             Environment environment,
             AgentRoles roles)
@@ -103,7 +105,7 @@ class WorkflowConfiguration {
         var workflows = Path.of(workflowsDir);
         var names = Map.of(
                 WorkKind.INTENT, workflow, WorkKind.REVIEW, reviewWorkflow, WorkKind.TESTS, testsWorkflow,
-                WorkKind.DIAGNOSIS, diagnosisWorkflow);
+                WorkKind.DIAGNOSIS, diagnosisWorkflow, WorkKind.INCIDENT, incidentWorkflow);
         var catalogue = new WorkflowCatalogue(
                 WorkflowFiles.read(workflows),
                 roles,
@@ -112,8 +114,9 @@ class WorkflowConfiguration {
         var unavailable = Map.of(
                 WorkKind.REVIEW, "Reviews of pull requests are not available",
                 WorkKind.TESTS, "Tests cannot be requested",
-                WorkKind.DIAGNOSIS, "Failed builds cannot be diagnosed");
-        for (var kind : new WorkKind[] {WorkKind.REVIEW, WorkKind.TESTS, WorkKind.DIAGNOSIS}) {
+                WorkKind.DIAGNOSIS, "Failed builds cannot be diagnosed",
+                WorkKind.INCIDENT, "Incidents are not analysed");
+        for (var kind : new WorkKind[] {WorkKind.REVIEW, WorkKind.TESTS, WorkKind.DIAGNOSIS, WorkKind.INCIDENT}) {
             if (catalogue.current(kind).isEmpty()) {
                 LoggerFactory.getLogger(WorkflowConfiguration.class)
                         .info(

@@ -11,6 +11,8 @@ public enum WorkItemKind {
     /** The review of a pull request that a person wrote. */
     REVIEW,
     DIAGNOSIS,
+    /** The analysis of an incident in production. */
+    INCIDENT,
     /** Tests only. */
     TESTS;
 

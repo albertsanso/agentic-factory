@@ -50,6 +50,7 @@ public class OpenWorkListJdbc implements OpenWorkList {
                           and w.status not in ('DONE', 'CANCELLED')
                           and w.review_number is null
                           and w.diagnosis_commit is null
+                          and w.incident_commit is null
                           %s""".formatted(projects.isPresent() ? "and w.project in (:projects)" : ""))
                 .param("repository", repository);
         if (projects.isPresent()) {

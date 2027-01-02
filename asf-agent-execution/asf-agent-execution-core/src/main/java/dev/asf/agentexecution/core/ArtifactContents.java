@@ -221,6 +221,27 @@ public final class ArtifactContents {
         }
     }
 
+    static IncidentReportDetails incidentReport(RunId run, byte[] content) {
+        var report = JSON.readTree(new String(content, StandardCharsets.UTF_8));
+        var candidates = new ArrayList<IncidentReportDetails.Candidate>();
+        report.path("candidates").forEach(entry -> candidates.add(new IncidentReportDetails.Candidate(
+                entry.path("cause").asString(""), entry.path("evidence").asString(""))));
+        var services = new ArrayList<String>();
+        report.path("affectedServices").forEach(entry -> services.add(entry.asString("")));
+        var suspects = new ArrayList<IncidentReportDetails.Suspect>();
+        report.path("suspectChanges").forEach(entry -> suspects.add(new IncidentReportDetails.Suspect(
+                entry.path("commit").asString(""), entry.path("reason").asString(""))));
+        return new IncidentReportDetails(
+                run,
+                report.path("summary").asString(""),
+                report.path("conclusive").asBoolean(false),
+                candidates,
+                services,
+                suspects,
+                report.path("action").asString(""),
+                report.path("tried").asString(""));
+    }
+
     static DiagnosisDetails diagnosis(RunId run, byte[] content) {
         var diagnosis = JSON.readTree(new String(content, StandardCharsets.UTF_8));
         var evidence = new ArrayList<DiagnosisDetails.Evidence>();

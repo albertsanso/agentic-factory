@@ -52,6 +52,9 @@ public class FindWorkItemProgressQueryHandler
     }
 
     private static WorkItemKind kind(WorkItem workItem, List<Stage> stages) {
+        if (workItem.incidentCommit() != null) {
+            return WorkItemKind.INCIDENT;
+        }
         if (workItem.diagnosisCommit() != null) {
             return WorkItemKind.DIAGNOSIS;
         }

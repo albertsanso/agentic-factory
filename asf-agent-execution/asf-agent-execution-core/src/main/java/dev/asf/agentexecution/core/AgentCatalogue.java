@@ -97,6 +97,14 @@ public class AgentCatalogue {
                 .collect(Collectors.toUnmodifiableSet());
     }
 
+    /** The roles of which every version writes an incident report. */
+    public Set<String> rolesThatInvestigate() {
+        return roles().stream()
+                .filter(role -> ofRole(role)
+                        .allMatch(version -> version.produces().type().equals(ArtifactNames.INCIDENT_REPORT)))
+                .collect(Collectors.toUnmodifiableSet());
+    }
+
     private static boolean writesPlan(AgentVersion version) {
         return version.produces().type().equals(ArtifactNames.PLAN);
     }
