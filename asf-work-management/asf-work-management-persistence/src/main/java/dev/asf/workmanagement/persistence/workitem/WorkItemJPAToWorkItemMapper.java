@@ -41,6 +41,7 @@ class WorkItemJPAToWorkItemMapper implements Function<WorkItemJPA, WorkItem> {
                         .urgent(jpa.urgentReason)
                         .reviewing(jpa.reviewNumber, jpa.reviewUrl)
                         .diagnosing(jpa.diagnosisCommit)
+                        .analysing(jpa.incidentCommit)
                         .inCampaign(jpa.campaign == null
                                 ? null
                                 : new CampaignLink(jpa.campaign, Boolean.TRUE.equals(jpa.fromBrief)))

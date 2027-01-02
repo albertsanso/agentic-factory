@@ -1,0 +1,8 @@
+# The analysis of an incident in production: the SRE agent says what is probably wrong and changes nothing. What
+# happens on production is decided by people.
+workflow: incident
+version: 1.0.0
+result: incident
+stages:
+  - id: analyse
+    agent: sre

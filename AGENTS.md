@@ -95,7 +95,7 @@ Before you change a module, read its `AGENTS.md`, and its parent's. Claude Code 
 | [asf-change-delivery](asf-change-delivery/AGENTS.md) | Pushing an approved change to a branch and opening a pull request; reviews of pull requests that people wrote; releases, their sign-off, tags, deployments and audit packs |
 | [asf-issue-tracking](asf-issue-tracking/AGENTS.md) | Work from labelled issues on GitHub, and its progress and questions in them |
 | [asf-preview](asf-preview/AGENTS.md) | Temporary, running instances of a change that people start and open |
-| [asf-operations](asf-operations/AGENTS.md) | Checking deployments to production against the telemetry |
+| [asf-operations](asf-operations/AGENTS.md) | Checking deployments to production against the telemetry; incidents in production and their analysis |
 | [asf-channels](asf-channels/AGENTS.md) | Telling people in Slack about gates, blocked work, budgets and results, and taking their decisions about gates |
 | [asf-orchestrator](asf-orchestrator/AGENTS.md) | Stage transitions as durable workflows |
 | [asf-llm-gateway](asf-llm-gateway/AGENTS.md) | The only route to Claude |
@@ -133,6 +133,10 @@ A project can let the factory merge its pull requests up to tier 0 or 1 (`Projec
 ### Deployments and their checks
 
 A deployment to production is recorded with or without a release (`asf-change-delivery`). For a repository with `telemetry`, `asf-operations` then compares the signals before and after, without a model (`Comparison`), under `DeploymentCheckSweep`. What cannot be compared is `UNKNOWN`, never passed. A regression is the event `DeploymentRegressed`.
+
+### Incidents
+
+An *incident* (aggregate `Incident` of `asf-operations`) is opened by an alert (`POST /alerts`, the body of an Alertmanager webhook, by a user with the role `monitor`, who can do nothing else) or by a regression of a deployment. A repository has one open incident for each fingerprint. Its analysis is a work item requested by `factory` (`incident` workflow with `result: incident`, agent `sre`, which cannot change anything), prepared outside any workflow from the commit that is deployed; at most `asf.incidents.max-open` of one repository run, and an incident without an analysis says why. The `incident-report` is a claim that starts nothing. Every text of an alert is fenced as data. A *runbook* (`config/runbooks/<name>/<version>.yaml`, read and published by the control plane) names the actions on production, each a workflow of the repository; a version counts only once a person with the approver role `security` approved its digest. A report may name one action; after a regression the rollback is proposed also without a report. The proposal opens a gate for `on-call`, the work item waits, approval records `ActionRequested` (governance is asked, as an event can be repeated), and a request for changes returns to `analyse`. An agreed action is started once, as a `workflow_dispatch` (`asf-operations-adapter-github`): that it starts is stored before GitHub is asked, and a lost answer is `UNKNOWN`, told to those on call and never repeated. Afterwards the signals are compared with those before the deployment of the incident (`RECOVERED`, `NOT_RECOVERED`, `UNKNOWN`). A person with the role `on-call` closes the incident, which also ends its analysis, and may start a hotfix from its report: ordinary work in their name.
 
 ### Notifications
 

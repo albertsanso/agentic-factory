@@ -36,7 +36,8 @@ public interface GateDecisions {
 
     /**
      * {@code attention} counts the points of the evidence that need attention. With {@code needsSignature},
-     * {@link #approve} is refused: people sign in the portal.
+     * {@link #approve} is refused: people sign in the portal. {@code action} says what a gate about an action on
+     * production would start, in words that people wrote, and is null for other gates.
      */
     record Gate(
             UUID id,
@@ -49,7 +50,8 @@ public interface GateDecisions {
             Status status,
             List<Decision> decisions,
             int attention,
-            boolean needsSignature) {
+            boolean needsSignature,
+            String action) {
 
         public Gate {
             decisions = List.copyOf(decisions);
@@ -58,7 +60,8 @@ public interface GateDecisions {
 
     enum Subject {
         CHANGE,
-        SPECIFICATION
+        SPECIFICATION,
+        ACTION
     }
 
     enum Status {

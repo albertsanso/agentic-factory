@@ -102,6 +102,13 @@ public class RecordNoticeCommand extends DomainCommand {
         return command;
     }
 
+    /** {@code incidentId} is kept where a regression keeps its check. */
+    public static RecordNoticeCommand action(UUID eventId, UUID incidentId) {
+        var command = new RecordNoticeCommand(eventId, NoticeKind.ACTION, null, null, null, null, null, null);
+        command.checkId = incidentId;
+        return command;
+    }
+
     private UUID checkId;
 
     public UUID checkId() {

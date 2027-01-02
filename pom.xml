@@ -317,6 +317,11 @@
       </dependency>
       <dependency>
         <groupId>dev.asf</groupId>
+        <artifactId>asf-operations-adapter-github</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.asf</groupId>
         <artifactId>asf-operations-rest-api</artifactId>
         <version>${project.version}</version>
       </dependency>

@@ -1,5 +1,7 @@
 package dev.asf.controlplane;
 
+import dev.asf.operations.api.ActionNotStarted;
+import dev.asf.operations.api.ActionOutcomes;
 import dev.asf.changedelivery.api.DiagnosisPosted;
 import dev.asf.changedelivery.api.PullRequestClosed;
 import dev.asf.changedelivery.api.PullRequestOpened;
@@ -107,13 +109,14 @@ class ChannelsConfiguration {
             @Lazy GateDecisions gates,
             @Lazy ReleaseSignOffs releases,
             @Lazy DeploymentRegressions regressions,
+            @Lazy ActionOutcomes actions,
             @Lazy WorkItemApi workItems,
             @Lazy Projects projects,
             NoticeText text,
             ChannelsSettings settings,
             Clock clock) {
         return new NoticeKeeper(
-                notices, chat, meter, contacts, gates, releases, regressions, workItems, projects, text, settings.reminder(),
+                notices, chat, meter, contacts, gates, releases, regressions, actions, workItems, projects, text, settings.reminder(),
                 clock);
     }
 
@@ -136,6 +139,12 @@ class ChannelsConfiguration {
     Subscription<DeploymentRegressed> notifyOfRegressions(ChannelsSettings settings, CommandBus commands) {
         return notice(DeploymentRegressed.class, settings, commands, (id, event) ->
                 RecordNoticeCommand.regression(id, event.checkId()));
+    }
+
+    @Bean
+    Subscription<ActionNotStarted> notifyOfActions(ChannelsSettings settings, CommandBus commands) {
+        return notice(ActionNotStarted.class, settings, commands, (id, event) ->
+                RecordNoticeCommand.action(id, event.incidentId()));
     }
 
     @Bean

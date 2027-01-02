@@ -209,6 +209,9 @@ public class FinishRunCommandHandler extends DomainCommandHandler<FinishRunComma
             case ArtifactNames.DIAGNOSIS -> outcome instanceof RunOutcome.DefectsFound
                     ? Optional.of("An agent that writes a diagnosis cannot report defects")
                     : Optional.<String>empty();
+            case ArtifactNames.INCIDENT_REPORT -> outcome instanceof RunOutcome.DefectsFound
+                    ? Optional.of("An agent that writes an incident report cannot report defects")
+                    : Optional.<String>empty();
             default -> ArtifactContents.findingsProblem(report);
         };
         if (problem.isPresent()) {

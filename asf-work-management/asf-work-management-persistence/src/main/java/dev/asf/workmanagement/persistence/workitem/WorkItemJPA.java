@@ -81,6 +81,9 @@ class WorkItemJPA {
     @Column(name = "diagnosis_commit")
     String diagnosisCommit;
 
+    @Column(name = "incident_commit")
+    String incidentCommit;
+
     /** What it implements of a requirement; all null for other work. */
     @Column(name = "requirement")
     Integer requirement;

@@ -113,6 +113,17 @@ class ReadmeChecksTest {
                 .isEqualTo(PolicyFiles.read(Path.of("../config/policies")).getLast().classes());
     }
 
+    @Test
+    void theExampleOfARunbookIsRead() throws IOException {
+        Files.createDirectories(directory.resolve("my-service"));
+        Files.writeString(directory.resolve("my-service/1.0.0.yaml"), example("\n### Runbooks\n", "runbook:"));
+
+        var runbooks = RunbookFiles.read(directory, repository -> java.util.Optional.of(
+                org.mockito.Mockito.mock(dev.asf.changedelivery.core.DeliveryTarget.class)));
+
+        assertThat(runbooks).singleElement().satisfies(runbook -> assertThat(runbook.actions()).hasSize(1));
+    }
+
     /** The two requests about a project have the fields that the control plane reads, and no others. */
     @Test
     void theExamplesOfProjectsAreRead() throws IOException {

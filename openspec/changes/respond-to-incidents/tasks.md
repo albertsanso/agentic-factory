@@ -18,22 +18,22 @@ Read the `java-ddd-toolkit` skill and the `AGENTS.md` of each module before chan
 
 ## 3. Incidents and their analysis
 
-- [ ] 3.1 Add the role `monitor` and `POST /alerts`. Verify each scenario of "Alerts are received" and that a monitor may call nothing else
-- [ ] 3.2 Add the result `incident`, `incident@1.0.0`, the artifact type `incident-report` and the agent `sre`. Verify in `WorkflowFilesTest`, `AgentFilesTest`, `ArtifactTypeFilesTest` and `WorkflowInterpreterTest`
-- [ ] 3.3 Write `Incident`, its work item, the preparation and the publishing of the report, also after a regression. Verify each scenario of "Alerts are analysed" in handler tests and that alert text is fenced
+- [x] 3.1 Add the role `monitor` and `POST /alerts`. Verify each scenario of "Alerts are received" and that a monitor may call nothing else
+- [x] 3.2 Add the result `incident`, `incident@1.0.0`, the artifact type `incident-report` and the agent `sre`. Verify in `WorkflowFilesTest`, `AgentFilesTest`, `ArtifactTypeFilesTest` and `WorkflowInterpreterTest`
+- [x] 3.3 Write `Incident`, its work item, the preparation and the publishing of the report, also after a regression. Verify each scenario of "Alerts are analysed" in handler tests and that alert text is fenced
 
 ## 4. Runbooks and actions
 
-- [ ] 4.1 Publish runbooks from `config/runbooks` and approve them by digest. Verify "Runbooks are approved" and each invalid file
-- [ ] 4.2 Add the gate subject `ACTION` with the role `on-call`, in portal and Slack. Verify each scenario of the `human-gates` delta and of "Actions need an approved runbook"
-- [ ] 4.3 Start the approved workflow with `asf-operations-adapter-github`, once, and check recovery. Verify "An action runs once" and "Recovery is checked", with a kill in `RecoveryIT`
-- [ ] 4.4 Add closing and hotfixes. Verify "Hotfixes are ordinary work" and "Incidents respect project access"
+- [x] 4.1 Publish runbooks from `config/runbooks` and approve them by digest. Verify "Runbooks are approved" and each invalid file
+- [x] 4.2 Add the gate subject `ACTION` with the role `on-call`, in portal and Slack. Verify each scenario of the `human-gates` delta and of "Actions need an approved runbook"
+- [x] 4.3 Start the approved workflow with `asf-operations-adapter-github`, once, and check recovery. Verify "An action runs once" and "Recovery is checked", with a kill in `RecoveryIT`
+- [x] 4.4 Add closing and hotfixes. Verify "Hotfixes are ordinary work" and "Incidents respect project access"
 
 ## 5. Portal and documentation of incidents
 
-- [ ] 5.1 Build the pages of incidents and show action gates in approvals. Verify with component tests, `PortalExamplesTest` and `PortalIT`
-- [ ] 5.2 Add `IncidentIT`: an alert becomes a report, an approved rollback and a recovery. Verify that it passes in `other-e2e`
-- [ ] 5.3 Describe alerts, runbooks and actions in the README. Verify that `ReadmeChecksTest` passes
+- [x] 5.1 Build the pages of incidents and show action gates in approvals. Verify with component tests, `PortalExamplesTest` and `PortalIT`
+- [x] 5.2 Add `IncidentIT`: an alert becomes a report, an approved rollback and a recovery. Verify that it passes in `other-e2e`
+- [x] 5.3 Describe alerts, runbooks and actions in the README. Verify that `ReadmeChecksTest` passes
 
 ## 6. Escaped defects
 

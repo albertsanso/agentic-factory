@@ -1,6 +1,7 @@
 package dev.asf.changedelivery.api;
 
 import dev.asf.platform.kernel.WorkItemId;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -75,6 +76,14 @@ public interface ChangeDeliveryApi {
     Optional<PullRequestView> find(WorkItemId workItemId);
 
     /** The head of the branch of the open pull request as last seen, or empty without one. */
+    /**
+     * The deployments to production of a repository since {@code since} and up to {@code until}, the newest first.
+     * If there is none in that time, the last one before it; empty if the repository never had one.
+     */
+    default List<RecentDeployment> productionDeployments(String repository, Instant since, Instant until) {
+        throw new UnsupportedOperationException();
+    }
+
     default Optional<BranchHead> branchHead(WorkItemId workItemId) {
         throw new UnsupportedOperationException();
     }

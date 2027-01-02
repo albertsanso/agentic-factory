@@ -55,7 +55,7 @@ public class WorkFiguresJdbc implements WorkFigures {
                         select w.id, %s, w.project, w.repository, i.received_at
                         from work_management.work_item w
                         join work_management.intent i on i.id = w.intent_id
-                        where w.id = any(:ids) and w.review_number is null and w.diagnosis_commit is null and (:every or w.project = any(:projects))"""
+                        where w.id = any(:ids) and w.review_number is null and w.diagnosis_commit is null and w.incident_commit is null and (:every or w.project = any(:projects))"""
                         .formatted(TITLE))
                 .param("ids", workItemIds.stream().map(WorkItemId::value).toArray(UUID[]::new))
                 .param("every", projects.isEmpty())

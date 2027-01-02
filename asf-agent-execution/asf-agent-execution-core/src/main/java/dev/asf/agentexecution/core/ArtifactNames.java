@@ -38,6 +38,7 @@ public final class ArtifactNames {
      * What an agent says about a failed build. No report either: no later run reads it, and it goes to people only.
      */
     public static final String DIAGNOSIS = "diagnosis";
+    public static final String INCIDENT_REPORT = "incident-report";
 
     /** What an agent proposes for the scope of an iteration. No work item has one. */
     public static final String SCOPE_PROPOSAL = "scope-proposal";

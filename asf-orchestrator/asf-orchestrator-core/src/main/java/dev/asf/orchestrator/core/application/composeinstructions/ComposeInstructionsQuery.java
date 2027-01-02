@@ -1,6 +1,7 @@
 package dev.asf.orchestrator.core.application.composeinstructions;
 
 import dev.asf.orchestrator.core.domain.model.BrokenBuild;
+import dev.asf.orchestrator.core.domain.model.ProductionIncident;
 import dev.asf.orchestrator.core.domain.model.Clarification;
 import dev.asf.orchestrator.core.domain.model.IntentSpecification;
 import dev.asf.orchestrator.core.domain.model.ReviewedPullRequest;
@@ -23,6 +24,7 @@ public class ComposeInstructionsQuery extends DomainQuery {
     private final IntentSpecification specification;
     private final TaskAssignment task;
     private final BrokenBuild build;
+    private final ProductionIncident incident;
 
     public ComposeInstructionsQuery(String description, List<Clarification> clarifications) {
         this(description, clarifications, null);
@@ -57,13 +59,30 @@ public class ComposeInstructionsQuery extends DomainQuery {
             IntentSpecification specification,
             TaskAssignment task,
             BrokenBuild build) {
+        this(description, clarifications, review, specification, task, build, null);
+    }
+
+    public ComposeInstructionsQuery(
+            String description,
+            List<Clarification> clarifications,
+            ReviewedPullRequest review,
+            IntentSpecification specification,
+            TaskAssignment task,
+            BrokenBuild build,
+            ProductionIncident incident) {
         super(ZonedDateTime.now(), UUID.randomUUID().toString());
+        this.incident = incident;
         this.build = build;
         this.description = description;
         this.clarifications = List.copyOf(clarifications);
         this.review = review;
         this.specification = specification;
         this.task = task;
+    }
+
+    /** Null for work that analyses no incident. */
+    public ProductionIncident incident() {
+        return incident;
     }
 
     /** Null for work that diagnoses no build. */

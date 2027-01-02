@@ -78,6 +78,7 @@ const STATUSES = {
     CHANGE: ['Change', 'neutral'],
     REVIEW: ['Review of a pull request', 'neutral'],
     DIAGNOSIS: ['Diagnosis of a failed build', 'neutral'],
+    INCIDENT: ['Analysis of an incident', 'neutral'],
     TESTS: ['Tests only', 'neutral'],
   },
   run: {
@@ -245,6 +246,29 @@ const STATUSES = {
   evaluationVerdict: {
     PASSED: ['Passed', 'green'],
     FAILED: ['Failed', 'red'],
+  },
+  incident: {
+    OPEN: ['Open', 'amber'],
+    ANALYSING: ['Being analysed', 'blue'],
+    REPORTED: ['Reported', 'amber'],
+    ACTING: ['Action agreed', 'blue'],
+    CLOSED: ['Closed', 'neutral'],
+  },
+  execution: {
+    STARTING: ['Being started', 'blue'],
+    STARTED: ['Started', 'blue'],
+    FAILED: ['Could not be started', 'red'],
+    UNKNOWN: ['Not known whether it started', 'amber'],
+  },
+  recovery: {
+    RECOVERED: ['Recovered', 'green'],
+    NOT_RECOVERED: ['Did not recover', 'red'],
+    UNKNOWN: ['Recovery not known', 'amber'],
+  },
+  signal: {
+    PASSED: ['As before', 'green'],
+    REGRESSED: ['Worse', 'red'],
+    UNKNOWN: ['Not known', 'amber'],
   },
   severity: {
     high: ['High', 'red'],

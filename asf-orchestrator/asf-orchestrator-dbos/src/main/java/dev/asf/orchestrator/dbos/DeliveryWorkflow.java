@@ -1,5 +1,7 @@
 package dev.asf.orchestrator.dbos;
 
+import dev.asf.operations.api.IncidentAnalyses;
+import dev.asf.orchestrator.core.domain.model.ProductionIncident;
 import dev.asf.agentexecution.api.Plan;
 import dev.asf.orchestrator.core.domain.model.TaskAssignment;
 import dev.asf.workmanagement.api.BriefView;
@@ -61,6 +63,7 @@ public class DeliveryWorkflow {
     private final StageResults stageResults;
     private final TaskApi tasks;
     private final Spans spans;
+    private final IncidentAnalyses incidents;
 
     public DeliveryWorkflow(
             DBOS dbos,
@@ -89,6 +92,24 @@ public class DeliveryWorkflow {
             StageResults stageResults,
             TaskApi tasks,
             Spans spans) {
+        this(dbos, queries, workItems, runs, workflows, gates, changeDelivery, verifications, stageResults, tasks,
+                spans, _ -> Optional.empty());
+    }
+
+    public DeliveryWorkflow(
+            DBOS dbos,
+            QueryBus queries,
+            WorkItemApi workItems,
+            RunApi runs,
+            Workflows workflows,
+            GateApi gates,
+            ChangeDeliveryApi changeDelivery,
+            VerificationApi verifications,
+            StageResults stageResults,
+            TaskApi tasks,
+            Spans spans,
+            IncidentAnalyses incidents) {
+        this.incidents = incidents;
         this.tasks = tasks;
         this.stageResults = stageResults;
         this.spans = spans;
@@ -625,8 +646,27 @@ public class DeliveryWorkflow {
                 changeDelivery.review(id).map(review -> reviewed(review, stage.agentRole())).orElse(null),
                 specification,
                 task,
-                changeDelivery.diagnosis(id).map(DeliveryWorkflow::broken).orElse(null)));
+                changeDelivery.diagnosis(id).map(DeliveryWorkflow::broken).orElse(null),
+                incidents.brief(id).map(DeliveryWorkflow::incident).orElse(null)));
         return instructions.getResponse();
+    }
+
+    private static ProductionIncident incident(IncidentAnalyses.Brief brief) {
+        return new ProductionIncident(
+                brief.alerts().stream()
+                        .map(a -> new ProductionIncident.Alert(
+                                a.labels(), a.annotations(), a.startsAt(), a.resolved()))
+                        .toList(),
+                brief.signals(),
+                brief.deployments().stream()
+                        .map(d -> new ProductionIncident.Deployment(
+                                d.commit(),
+                                d.deployedAt(),
+                                d.workItems().stream().map(item -> item.value().toString()).toList(),
+                                d.commits().stream()
+                                        .map(c -> new ProductionIncident.Commit(c.sha(), c.subject()))
+                                        .toList()))
+                        .toList());
     }
 
     private static BrokenBuild broken(DiagnosisView view) {

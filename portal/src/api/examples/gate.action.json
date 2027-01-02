@@ -1,0 +1,44 @@
+{
+  "id": "0d0f8d2e-6f4a-3b1a-9a57-2f7f0b9d1c11",
+  "workItemId": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+  "project": "default",
+  "stage": "analyse",
+  "status": "OPEN",
+  "tier": 4,
+  "policyVersion": "1.0.0",
+  "requiredRoles": [
+    "on-call"
+  ],
+  "missingRoles": [
+    "on-call"
+  ],
+  "subject": "ACTION",
+  "change": "3333333333333333333333333333333333333333333333333333333333333333",
+  "openedAt": "2026-12-15T09:20:01Z",
+  "reasons": [],
+  "evidence": [
+    {
+      "check": "ACTION",
+      "mark": "ATTENTION",
+      "subject": "Deploy the previous version",
+      "agentRole": null,
+      "detail": "Runbook payments@1.0.0 starts the workflow deploy.yml at main with commit=1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b"
+    },
+    {
+      "check": "REPORT",
+      "mark": "PASSED",
+      "subject": "analyse",
+      "agentRole": "sre",
+      "detail": "The error rate rose right after the deployment."
+    }
+  ],
+  "decisions": [],
+  "authors": [],
+  "decidable": {
+    "roles": [
+      "on-call"
+    ],
+    "reason": null
+  },
+  "needsSignature": false
+}

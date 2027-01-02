@@ -63,7 +63,7 @@ function Details({ gate }: { gate: Gate }) {
         below={
           <div className={ui.chips}>
             <Status kind="gate" value={gate.status} />
-            {specification ? <Chip>Specification</Chip> : <Tier tier={gate.tier} />}
+            {specification ? <Chip>Specification</Chip> : gate.subject === 'ACTION' ? <Chip>Action on production</Chip> : <Tier tier={gate.tier} />}
             <span className={ui.muted}>
               {open ? (
                 <>
@@ -82,11 +82,28 @@ function Details({ gate }: { gate: Gate }) {
           Open the work item
         </Link>
       </PageHeader>
-      {specification ? (
+      {gate.subject === 'ACTION' ? (
+        <ActionApproval gate={gate} />
+      ) : specification ? (
         <SpecificationApproval gate={gate} workItem={workItem.data} />
       ) : (
         <ChangeApproval gate={gate} workItem={workItem.data} />
       )}
+    </>
+  );
+}
+
+/** What would be started on production, with every input, and what the analysis says. */
+function ActionApproval({ gate }: { gate: Gate }) {
+  return (
+    <>
+      <Card title="The action and the analysis">
+        <EvidenceList evidence={gate.evidence} />
+      </Card>
+      <Card title="Decisions">
+        <Decisions gate={gate} />
+      </Card>
+      <Decide gate={gate} shown={gate.change} />
     </>
   );
 }
@@ -204,6 +221,7 @@ const CHECKS: Record<string, string> = {
   CRITERION: 'Acceptance criterion',
   SPECIFICATION: 'Specification',
   ASSUMPTION: 'Assumption',
+  ACTION: 'Action',
 };
 
 function EvidenceList({ evidence }: { evidence: Evidence[] }) {

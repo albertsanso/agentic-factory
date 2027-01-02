@@ -12,6 +12,8 @@ import { Approval } from './pages/Approval';
 import { Approvals } from './pages/Approvals';
 import { Dashboard } from './pages/Dashboard';
 import { Figures } from './pages/Figures';
+import { IncidentPage } from './pages/Incident';
+import { Incidents } from './pages/Incidents';
 import { NewIntent } from './pages/NewIntent';
 import { NotFound } from './pages/NotFound';
 import { ProjectPage, Projects } from './pages/Projects';
@@ -44,6 +46,8 @@ export const routes: RouteObject[] = [
       { path: '/work-items', element: <WorkItems /> },
       { path: '/work-items/:id', element: <WorkItemPage /> },
       { path: '/work-items/:id/merge-sample', element: <MergeSample /> },
+      { path: '/incidents', element: <Incidents /> },
+      { path: '/incidents/:id', element: <IncidentPage /> },
       { path: '/runs', element: <Runs /> },
       { path: '/runs/:id', element: <RunDetail /> },
       { path: '/approvals', element: <Approvals /> },

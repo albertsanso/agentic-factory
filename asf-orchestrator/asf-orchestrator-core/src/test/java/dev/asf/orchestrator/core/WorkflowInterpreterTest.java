@@ -317,6 +317,17 @@ class WorkflowInterpreterTest {
     }
 
     @Test
+    void anIncidentReportIsPostedAfterItsStageAndBlocksAfterAFailure() {
+        var analysing = new WorkflowInterpreter(new CompiledWorkflow(
+                "incident", "1.0.0", List.of(new Stage("analyse", "sre")), CompiledWorkflow.Result.INCIDENT));
+
+        assertEquals(new Action.PostReview(), analysing.next(succeeded("analyse", TIER)));
+        assertEquals(
+                new Action.Block("Stage 'analyse' failed: no model"),
+                analysing.next(new Trigger.StageFailed("analyse", "no model")));
+    }
+
+    @Test
     void aDiagnosisIsPostedAfterItsStageAndBlocksAfterAFailure() {
         var diagnosing = new WorkflowInterpreter(new CompiledWorkflow(
                 "diagnosis", "1.0.0", List.of(new Stage("diagnose", "build-analyst")),

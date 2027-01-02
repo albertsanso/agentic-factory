@@ -1,6 +1,7 @@
 package dev.asf.changedelivery.core.domain.port;
 
 import dev.asf.changedelivery.core.domain.model.Deployment;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -29,6 +30,11 @@ public interface DeploymentRepository {
 
     /** The last one to the same environment of the same repository before it. */
     Optional<Deployment> before(Deployment deployment);
+
+    /** The last ones to an environment of a repository up to {@code until}, the newest first. */
+    default List<Deployment> latest(String repository, String environment, Instant until, int limit) {
+        throw new UnsupportedOperationException();
+    }
 
     /** Stores only what it publishes. */
     void publish(Deployment deployment);

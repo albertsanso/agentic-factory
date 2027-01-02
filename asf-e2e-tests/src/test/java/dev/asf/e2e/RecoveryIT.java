@@ -56,6 +56,27 @@ class RecoveryIT {
     @TempDir
     Path repositories;
 
+    /** "Answer lost": the process stops while it starts an action, which is then not started again. */
+    @Test
+    void anActionWhoseStartIsCutShortIsNotStartedAgain() throws Exception {
+        try (var incidents = new Incidents(Files.createDirectory(repositories.resolve("incidents")))) {
+            var id = incidents.alert();
+            var held = new java.util.concurrent.CountDownLatch(1);
+            incidents.factory.github().heldDispatch = held;
+            incidents.approve(id);
+            await().atMost(Duration.ofSeconds(60)).until(() -> !incidents.factory.github().dispatched.isEmpty());
+
+            incidents.factory.kill(Service.CONTROL_PLANE);
+            incidents.factory.github().heldDispatch = null;
+            held.countDown();
+            incidents.factory.start(Service.CONTROL_PLANE);
+
+            incidents.awaitIncident(
+                    id, incident -> incident.path("execution").path("state").asString("").equals("UNKNOWN"));
+            assertThat(incidents.factory.github().dispatched).hasSize(1);
+        }
+    }
+
     @Test
     void noKillLosesOrRepeatsWork() throws Exception {
         var intents = Integer.getInteger("asf.recovery.intents", 100);

@@ -37,3 +37,4 @@ Plain Java interpreter of a compiled workflow.
 ## Tests
 
 `./mvnw test -pl asf-orchestrator/asf-orchestrator-core -am` (`WorkflowInterpreterTest`, `ComposeInstructionsQueryHandlerTest`, `WorkflowWalkTest`).
+- The instructions of an analysis of an incident (`ProductionIncident`) fence every text of alerts, signals and commits as data.

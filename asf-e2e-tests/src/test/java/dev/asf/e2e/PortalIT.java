@@ -439,6 +439,42 @@ class PortalIT {
         }
     }
 
+    @Test
+    void thePersonOnCallApprovesARollbackFromTheIncidentAndSeesItRecover(@TempDir Path own) throws Exception {
+        try (var incidents = new Incidents(own, Map.of("ASF_PORTAL_DIR", ROOT.resolve("portal/dist").toString()))) {
+            var id = incidents.alert();
+            var options = new Browser.NewContextOptions()
+                    .setBaseURL(incidents.factory.url(Service.CONTROL_PLANE))
+                    .setViewportSize(360, 800);
+            try (var onCall = browser.newContext(options)) {
+                var page = onCall.newPage();
+                page.navigate("/portal/incidents");
+                signInTo(page, incidents.factory.loginOf(incidents.factory.approverToken("on-call")));
+                link(page, "Errors").click();
+                var action = page.getByRole(AriaRole.REGION, new Page.GetByRoleOptions().setName("Action on production"));
+                assertThat(action.getByText("Deploy the previous version")).isVisible(slow());
+                fits(page);
+                accessible(page);
+
+                link(action, "Open the approval").click();
+                var shown = page.getByRole(
+                        AriaRole.REGION, new Page.GetByRoleOptions().setName("The action and the analysis"));
+                assertThat(shown.getByText("starts the workflow deploy.yml")).isVisible(slow());
+                fits(page);
+                accessible(page);
+                button(page, "Approve as on-call").click();
+
+                page.navigate("/portal/incidents/" + id);
+                assertThat(action.getByText("Recovered", new Locator.GetByTextOptions().setExact(true)))
+                        .isVisible(slow());
+                accessible(page);
+                button(page, "Close the incident").click();
+                assertThat(page.getByText("closed by e2e-on-call")).isVisible(slow());
+                assertThat(button(page, "Close the incident")).isHidden();
+            }
+        }
+    }
+
     private static void signInTo(Page page, Factory.Login login) {
         page.getByLabel("User name").fill(login.name());
         page.getByLabel("Password").fill(login.password());

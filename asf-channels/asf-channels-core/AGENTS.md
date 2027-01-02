@@ -32,3 +32,4 @@ The `Notice` aggregate with its `Message`s, what is sent, and the use cases.
 ## Tests
 
 `./mvnw test -pl asf-channels/asf-channels-core -am` (`NoticeKeeperTest`, `NoticeTextTest`, `DecisionTest`, on a fixed clock that `World` moves).
+- The notice `ACTION`: an agreed action on production that failed to start or of which nobody knows, to those on call.

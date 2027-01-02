@@ -38,7 +38,7 @@ export function Approvals() {
                       </span>
                     </span>
                     <span className={ui.chips}>
-                      {gate.subject === 'SPECIFICATION' ? <Chip>Specification</Chip> : <Tier tier={gate.tier} />}
+                      {gate.subject === 'SPECIFICATION' ? <Chip>Specification</Chip> : gate.subject === 'ACTION' ? <Chip>Action on production</Chip> : <Tier tier={gate.tier} />}
                       <span className={ui.muted}>
                         waiting for <Elapsed since={gate.waitingSince} />
                       </span>

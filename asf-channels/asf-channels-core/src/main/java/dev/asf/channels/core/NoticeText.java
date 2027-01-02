@@ -1,5 +1,6 @@
 package dev.asf.channels.core;
 
+import dev.asf.operations.api.ActionOutcomes;
 import dev.asf.changedelivery.api.ReleaseSignOffs;
 import dev.asf.operations.api.DeploymentRegressions;
 import dev.asf.channels.core.domain.model.BudgetSpent;
@@ -56,8 +57,16 @@ public class NoticeText {
     }
 
     /** A gate that its reader can decide: with the buttons. */
+    private static String what(GateDecisions.Gate gate) {
+        return switch (gate.subject()) {
+            case SPECIFICATION -> "A specification";
+            case CHANGE -> "A change";
+            case ACTION -> "An action on production";
+        };
+    }
+
     public MessageContent asking(WorkItemView work, GateDecisions.Gate gate, MessageKind kind) {
-        var what = gate.subject() == GateDecisions.Subject.SPECIFICATION ? "A specification" : "A change";
+        var what = what(gate);
         var headline = switch (kind) {
             case FIRST -> what + " waits for your approval";
             case REMINDER -> "Reminder: " + lower(what) + " still waits for your approval";
@@ -76,7 +85,7 @@ public class NoticeText {
 
     /** A gate that waits, for an operator who cannot decide it. */
     public MessageContent waiting(WorkItemView work, GateDecisions.Gate gate) {
-        var what = gate.subject() == GateDecisions.Subject.SPECIFICATION ? "A specification" : "A change";
+        var what = what(gate);
         return of(what + " is waiting for somebody else to approve it", work, gateFacts(work, gate), null, null);
     }
 
@@ -182,6 +191,18 @@ public class NoticeText {
                 List.of(new MessageContent.Link("Open the factory", publicUrl + "/portal/")), null);
     }
 
+    /** Names the repository and the title that the runbook gives the action. */
+    public MessageContent action(ActionOutcomes.Outcome action) {
+        var headline = action.state().equals("FAILED")
+                ? "An approved action on production did not start"
+                : "It is unknown whether an approved action on production started";
+        return new MessageContent(
+                headline, null,
+                List.of("Repository: " + action.repository(), "Action: " + action.action(),
+                        "The factory does not start it again."),
+                List.of(new MessageContent.Link("Open the factory", publicUrl + "/portal/")), null);
+    }
+
     /** Of the diagnosis it names only where to read it. */
     public MessageContent brokenBranch(WorkItemView work, String commit, String commentUrl) {
         var links = new ArrayList<MessageContent.Link>();
@@ -210,10 +231,15 @@ public class NoticeText {
     }
 
     private static List<String> gateFacts(WorkItemView work, GateDecisions.Gate gate) {
-        return List.of(
+        var facts = new ArrayList<>(List.of(
                 "Repository: " + work.repository(),
                 "Stage: " + gate.stage(),
-                "Risk tier: " + gate.tier().level());
+                "Risk tier: " + gate.tier().level()));
+        // Written by the factory and by those who wrote the runbook, not by an agent.
+        if (gate.action() != null) {
+            facts.add("Action: " + gate.action());
+        }
+        return List.copyOf(facts);
     }
 
     private static List<String> stageFacts(WorkItemView work) {

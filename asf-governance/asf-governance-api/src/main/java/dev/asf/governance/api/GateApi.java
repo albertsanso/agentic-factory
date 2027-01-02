@@ -31,6 +31,19 @@ public interface GateApi {
      */
     void open(UUID gateId, WorkItemId workItemId, String stage, RunId runId, List<String> roles);
 
+    /** An action on production, as the person who decides is shown it. {@code report} and {@code agentRole} may be null. */
+    record ProposedAction(String digest, String role, String title, String action, String report, String agentRole) {}
+
+    /** Opens the gate {@code gateId} about an action on production. Repeating it opens none. */
+    default void openAction(UUID gateId, WorkItemId workItemId, String stage, RunId runId, ProposedAction action) {
+        throw new UnsupportedOperationException();
+    }
+
+    /** Whether the gate is approved. An event may be delivered again, so this alone says that people agreed. */
+    default boolean approved(UUID gateId) {
+        throw new UnsupportedOperationException();
+    }
+
     /** Withdraws the open gate of the work item, if it has one. */
     void withdraw(WorkItemId workItemId);
 }

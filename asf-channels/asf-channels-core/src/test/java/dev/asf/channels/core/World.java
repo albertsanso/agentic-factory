@@ -119,6 +119,7 @@ class World {
     final Set<String> deciders = new LinkedHashSet<>(List.of("cora", "sam"));
     final List<GateDecisions.Decision> decisions = new ArrayList<>();
     boolean needsSignature;
+    String action;
     final Instant openedAt = now;
     final List<String> recorded = new ArrayList<>();
 
@@ -126,7 +127,7 @@ class World {
         @Override
         public Optional<Gate> find(UUID gateId) {
             return Optional.of(new Gate(
-                    gateId, WORK, "implement", subject, new RiskTier(2), "digest", openedAt, gateStatus, decisions, 2, needsSignature));
+                    gateId, WORK, "implement", subject, new RiskTier(2), "digest", openedAt, gateStatus, decisions, 2, needsSignature, action));
         }
 
         @Override
@@ -287,7 +288,8 @@ class World {
     final NoticeText text = new NoticeText("https://factory.example/");
 
     final NoticeKeeper keeper = new NoticeKeeper(
-            repository, chat, meter, directory, gates, releases, regressions, workItems, projects, text, REMINDER, clock);
+            repository, chat, meter, directory, gates, releases, regressions, (incident, users) -> java.util.Optional.empty(), workItems, projects, text,
+            REMINDER, clock);
 
     /** One round of the sweep. */
     void sweep() {

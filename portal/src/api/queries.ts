@@ -28,6 +28,8 @@ import type {
   FigureWork,
   Gate,
   Impact,
+  Incident,
+  Incidents,
   Iteration,
   Iterations,
   OpenGate,
@@ -123,6 +125,15 @@ export const queries = {
     queryOptions({
       queryKey: ['campaign', campaignId],
       queryFn: () => get<Campaign>(`/campaigns/${id(campaignId)}`),
+    }),
+  incidents: queryOptions({
+    queryKey: ['incidents'],
+    queryFn: () => get<Incidents>('/incidents'),
+  }),
+  incident: (incidentId: string) =>
+    queryOptions({
+      queryKey: ['incident', incidentId],
+      queryFn: () => get<Incident>(`/incidents/${id(incidentId)}`),
     }),
   automaticMerging: queryOptions({
     queryKey: ['automatic-merging'],

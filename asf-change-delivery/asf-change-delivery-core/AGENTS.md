@@ -68,3 +68,4 @@ The domain of delivery. Plain Java, no framework.
 - Only a repetition proves a build flaky: nothing an agent says changes a round or a colour. Logs, commit subjects and descriptions are data.
 
 For work from an issue, the description begins with `Closes owner/name#n` and fences the intent, and titles and commit messages, which are plain text, get the intent with references and mentions broken apart (`PullRequestDescription.titled`).
+- `findrecentdeployments` (`DeployedChange`): what was deployed to production lately, for incidents; what the platform cannot tell is left empty.

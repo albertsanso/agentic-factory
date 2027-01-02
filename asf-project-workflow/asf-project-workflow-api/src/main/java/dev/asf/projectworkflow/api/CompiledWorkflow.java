@@ -32,7 +32,8 @@ public record CompiledWorkflow(
     public enum Result {
         CHANGE,
         REVIEW,
-        DIAGNOSIS
+        DIAGNOSIS,
+        INCIDENT
     }
 
     public CompiledWorkflow(

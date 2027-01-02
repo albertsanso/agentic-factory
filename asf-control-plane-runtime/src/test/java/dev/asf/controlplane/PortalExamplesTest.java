@@ -65,6 +65,8 @@ class PortalExamplesTest {
             Map.entry("reports", ReportResponse.class),
             Map.entry("verifications", VerificationResponse.class),
             Map.entry("pull-request", PullRequestResponse.class),
+            Map.entry("incidents", dev.asf.operations.rest.IncidentController.IncidentsResponse.class),
+            Map.entry("incident", dev.asf.operations.core.IncidentDetails.class),
             Map.entry("merge-sample", dev.asf.governance.rest.AutomaticMergingController.SampleResponse.class),
             Map.entry("merge-samples", dev.asf.governance.rest.AutomaticMergingController.SampleResponse.class),
             Map.entry("automatic-merging", dev.asf.governance.rest.AutomaticMergingController.SwitchResponse.class),

@@ -89,6 +89,7 @@ function Navigation({ session }: { session: Session }) {
           </span>
         )}
       </NavLink>
+      <NavLink to="/incidents">Incidents</NavLink>
       <NavLink to="/projects">Projects</NavLink>
       {readsCampaigns(session) && <NavLink to="/campaigns">Campaigns</NavLink>}
       {readsAgents(session) && <NavLink to="/agents">Agents</NavLink>}

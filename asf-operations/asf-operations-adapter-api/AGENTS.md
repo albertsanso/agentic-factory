@@ -4,7 +4,7 @@ In-process implementation of the `api`.
 
 ## Contents
 
-- `DeploymentRegressionsAdapter`, over the query bus.
+- `DeploymentRegressionsAdapter` and `IncidentAnalysesAdapter`, over the query bus.
 
 ## Rules
 

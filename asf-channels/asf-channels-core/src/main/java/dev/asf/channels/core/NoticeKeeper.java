@@ -1,5 +1,6 @@
 package dev.asf.channels.core;
 
+import dev.asf.operations.api.ActionOutcomes;
 import dev.asf.changedelivery.api.ReleaseSignOffs;
 import dev.asf.channels.core.domain.model.Contact;
 import dev.asf.channels.core.domain.model.Message;
@@ -55,6 +56,7 @@ public class NoticeKeeper {
     private final GateDecisions gates;
     private final ReleaseSignOffs releases;
     private final DeploymentRegressions regressions;
+    private final ActionOutcomes actions;
     private final WorkItemApi workItems;
     private final Projects projects;
     private final NoticeText text;
@@ -69,6 +71,7 @@ public class NoticeKeeper {
             GateDecisions gates,
             ReleaseSignOffs releases,
             DeploymentRegressions regressions,
+            ActionOutcomes actions,
             WorkItemApi workItems,
             Projects projects,
             NoticeText text,
@@ -81,6 +84,7 @@ public class NoticeKeeper {
         this.gates = gates;
         this.releases = releases;
         this.regressions = regressions;
+        this.actions = actions;
         this.workItems = workItems;
         this.projects = projects;
         this.text = text;
@@ -100,6 +104,7 @@ public class NoticeKeeper {
             GateDecisions.Gate gate,
             ReleaseSignOffs.SignOff release,
             DeploymentRegressions.Regression regression,
+            ActionOutcomes.Outcome action,
             Set<String> deciders) {}
 
     public void advance(UUID noticeId) {
@@ -152,9 +157,13 @@ public class NoticeKeeper {
         if (notice.kind() == NoticeKind.REGRESSION) {
             regression = regressions.find(notice.check(), byUser.keySet()).orElse(null);
         }
+        ActionOutcomes.Outcome action = null;
+        if (notice.kind() == NoticeKind.ACTION) {
+            action = actions.find(notice.check(), byUser.keySet()).orElse(null);
+        }
         var project = work != null ? work.project()
-                : regression != null ? regression.project() : notice.project();
-        return new Now(work, project, byUser, gate, release, regression, deciders);
+                : regression != null ? regression.project() : action != null ? action.project() : notice.project();
+        return new Now(work, project, byUser, gate, release, regression, action, deciders);
     }
 
     private void plan(Notice notice, Now now, Instant instant) {
@@ -211,6 +220,17 @@ public class NoticeKeeper {
             case REGRESSION -> {
                 if (now.regression() != null) {
                     var onCall = now.regression().tell().stream().filter(user -> mayBeTold(user, now)).toList();
+                    if (onCall.isEmpty()) {
+                        planForOperators(notice, now, MessageKind.FIRST, instant);
+                    } else {
+                        onCall.forEach(user -> notice.plan(user, MessageKind.FIRST, instant));
+                    }
+                }
+                notice.end();
+            }
+            case ACTION -> {
+                if (now.action() != null) {
+                    var onCall = now.action().tell().stream().filter(user -> mayBeTold(user, now)).toList();
                     if (onCall.isEmpty()) {
                         planForOperators(notice, now, MessageKind.FIRST, instant);
                     } else {
@@ -298,6 +318,7 @@ public class NoticeKeeper {
             case BROKEN_BRANCH -> text.brokenBranch(work, notice.commit(), notice.pullRequestUrl());
             case RELEASE -> releaseContent(notice, message, now, sent);
             case REGRESSION -> text.regression(now.regression());
+            case ACTION -> text.action(now.action());
         };
     }
 

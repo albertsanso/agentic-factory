@@ -1714,3 +1714,77 @@ export interface WorkItemRelease {
   status: string | null;
   deployments: { environment: string; at: string; reportedBy: string | null }[];
 }
+
+export interface Incident {
+  id: string;
+  repository: string;
+  state: string;
+  openedAt: string;
+  received: number;
+  alerts: Alert[];
+  signals: string[];
+  deployments: RecentChange[];
+  workItemId: string | null;
+  withoutReport: string | null;
+  report: IncidentReport | null;
+  proposal: ActionProposal | null;
+  execution: ActionExecution | null;
+  hotfixes: string[];
+  closedBy: string | null;
+  /** What this person may do: CLOSE and HOTFIX. */
+  actions: string[];
+}
+
+export interface Incidents {
+  incidents: Incident[];
+}
+
+/** Every text in it is data of a stranger. */
+export interface Alert {
+  fingerprint: string;
+  labels: Record<string, string>;
+  annotations: Record<string, string>;
+  startsAt: string | null;
+  resolvedAt: string | null;
+}
+
+export interface RecentChange {
+  commit: string;
+  previousCommit: string | null;
+  deployedAt: string;
+  workItems: string[];
+  commits: { sha: string; subject: string }[];
+}
+
+/** All of it is what an agent claims. */
+export interface IncidentReport {
+  summary: string;
+  conclusive: boolean;
+  candidates: { cause: string; evidence: string }[];
+  affectedServices: string[];
+  suspectChanges: { commit: string; reason: string }[];
+  action: string | null;
+  tried: string | null;
+}
+
+export interface ActionProposal {
+  gateId: string;
+  run: string;
+  runbook: string;
+  version: string;
+  action: string;
+  title: string;
+  workflow: string;
+  ref: string;
+  inputs: Record<string, string>;
+  digest: string;
+  requested: boolean;
+}
+
+export interface ActionExecution {
+  state: string;
+  startedAt: string;
+  reason: string | null;
+  recovery: string | null;
+  signals: { name: string; before: number | null; after: number | null; state: string }[];
+}

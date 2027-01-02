@@ -54,6 +54,7 @@ class SecurityConfiguration {
         var requester = ApiUsers.Role.REQUESTER.authority();
         var operator = ApiUsers.Role.OPERATOR.authority();
         var auditor = ApiUsers.Role.AUDITOR.authority();
+        var monitor = ApiUsers.Role.MONITOR.authority();
         return requests -> requests
                 // The processes of the factory.
                 .requestMatchers(HttpMethod.POST, "/runs/claim").hasAuthority(agentWorker)
@@ -90,6 +91,8 @@ class SecurityConfiguration {
                 .requestMatchers(HttpMethod.GET, "/session").hasAnyAuthority(requester, operator, auditor)
                 // Only with a session, which the endpoint checks: a token does not sign.
                 .requestMatchers(HttpMethod.POST, "/signatures").hasAnyAuthority(requester, operator, auditor)
+                // A monitoring system, which may call nothing else.
+                .requestMatchers(HttpMethod.POST, "/alerts").hasAuthority(monitor)
                 // The public API.
                 .requestMatchers(HttpMethod.POST, "/intents", "/intents/similar", "/pull-request-reviews",
                         "/test-generations", "/build-diagnoses")
@@ -97,6 +100,11 @@ class SecurityConfiguration {
                 // Stopping is for operators and security approvers, who may be requesters, and reviewing merged
                 // changes for code owners; governance checks which of them the caller is.
                 .requestMatchers(HttpMethod.POST, "/automatic-merging/stop", "/work-items/*/merge-sample")
+                .hasAnyAuthority(requester, operator)
+                // Who may approve a runbook is up to operations, which asks for the approver role security.
+                .requestMatchers(HttpMethod.POST, "/runbooks/*/*/approvals").hasAnyAuthority(requester, operator)
+                // Who may act on an incident is up to operations, which asks for the approver role on-call.
+                .requestMatchers(HttpMethod.POST, "/incidents/*/close", "/incidents/*/hotfix")
                 .hasAnyAuthority(requester, operator)
                 .requestMatchers(HttpMethod.POST, "/automatic-merging/resume").hasAuthority(operator)
                 .requestMatchers(
@@ -203,7 +211,7 @@ class SecurityConfiguration {
                 // Releases: as requirements. Who may sign them off is up to the approver roles of the project.
                 .requestMatchers(
                         HttpMethod.GET, "/projects/*/releases", "/projects/*/releases/*", "/release-approvals",
-                        "/deployment-checks",
+                        "/deployment-checks", "/incidents", "/incidents/*", "/runbooks",
                         "/projects/*/releases/*/audit-pack", "/projects/*/releases/*/traceability")
                 .hasAnyAuthority(requester, operator, auditor)
                 .requestMatchers(

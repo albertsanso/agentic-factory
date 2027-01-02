@@ -113,7 +113,7 @@ class WorkflowFilesTest {
                                     "For work that started before gates. Only the policy asks people. Prefer a higher "
                                             + "version.")))
                     .extracting(d -> d.name() + "@" + d.version())
-                    .containsExactly("diagnosis@1.0.0", "planned@1.0.0", "regulated@1.0.0", "review@1.0.0", "simple@1.0.0", "simple@1.1.0",
+                    .containsExactly("diagnosis@1.0.0", "incident@1.0.0", "planned@1.0.0", "regulated@1.0.0", "review@1.0.0", "simple@1.0.0", "simple@1.1.0",
                             "simple@1.2.0", "simple@2.0.0", "standard@1.0.0", "standard@1.1.0", "standard@1.2.0",
                             "tests@1.0.0");
         }

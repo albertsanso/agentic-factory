@@ -1,5 +1,6 @@
 package dev.asf.workmanagement.adapter.api;
 
+import dev.asf.workmanagement.core.application.awaitaction.AwaitActionCommand;
 import dev.asf.platform.kernel.RunId;
 import dev.asf.platform.kernel.WorkItemId;
 import dev.asf.workmanagement.api.BriefView;
@@ -82,6 +83,11 @@ public class WorkItemApiAdapter implements WorkItemApi {
     @Override
     public boolean awaitApproval(WorkItemId id, RunId runId) {
         return (Boolean) push(new AwaitApprovalCommand(id, runId));
+    }
+
+    @Override
+    public Optional<RunId> awaitAction(WorkItemId id, RunId runId) {
+        return Optional.ofNullable((RunId) push(new AwaitActionCommand(id, runId)));
     }
 
     @Override

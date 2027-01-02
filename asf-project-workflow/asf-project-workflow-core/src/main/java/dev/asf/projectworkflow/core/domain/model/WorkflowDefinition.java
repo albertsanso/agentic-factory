@@ -55,9 +55,9 @@ public record WorkflowDefinition(
             validate(stage, earlier);
             earlier.add(stage.id());
         }
-        if (result == WorkflowResult.DIAGNOSIS && stages.size() != 1) {
-            throw new IllegalArgumentException("Stage '%s': a workflow that results in a diagnosis has one stage only"
-                    .formatted(stages.get(1).id()));
+        if ((result == WorkflowResult.DIAGNOSIS || result == WorkflowResult.INCIDENT) && stages.size() != 1) {
+            throw new IllegalArgumentException("Stage '%s': a workflow that results in %s has one stage only"
+                    .formatted(stages.get(1).id(), result == WorkflowResult.INCIDENT ? "an incident" : "a diagnosis"));
         }
         if (feedbackTo != null && result != WorkflowResult.CHANGE) {
             throw new IllegalArgumentException("'feedback-to': a workflow that results in a %s gets no feedback to return"

@@ -153,7 +153,7 @@ class World {
     void openSpecificationGate(WorkItemId id, UUID gate) {
         gates.put(id, new GateDecisions.Gate(
                 gate, id, "specify", GateDecisions.Subject.SPECIFICATION, RiskTier.LOWEST, "digest", now,
-                GateDecisions.Status.OPEN, List.of(), 0, false));
+                GateDecisions.Status.OPEN, List.of(), 0, false, null));
     }
 
     void pullRequest(WorkItemId id, DeliveryStatus status) {

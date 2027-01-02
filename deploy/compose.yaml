@@ -54,6 +54,7 @@ services:
       ASF_USERS_FILE: /run/asf/users.yaml
       ASF_AGENTS_DIR: /etc/asf/agents
       ASF_SUITES_DIR: /etc/asf/suites
+      ASF_RUNBOOKS_DIR: /etc/asf/runbooks
       ASF_ARTIFACT_TYPES_DIR: /etc/asf/artifact-types
       ASF_WORKFLOWS_DIR: /etc/asf/workflows
       ASF_POLICIES_DIR: /etc/asf/policies
@@ -83,6 +84,7 @@ services:
       - ../config/artifact-types:/etc/asf/artifact-types:ro
       - ../config/workflows:/etc/asf/workflows:ro
       - ../config/policies:/etc/asf/policies:ro
+      - ../config/runbooks:/etc/asf/runbooks:ro
       - ../config/quality.yaml:/etc/asf/quality.yaml:ro
       - ../config/model-prices.yaml:/etc/asf/model-prices.yaml:ro
       - ${ASF_HOST_REPOSITORIES_FILE:-../config/repositories.yaml}:/etc/asf/repositories.yaml:ro

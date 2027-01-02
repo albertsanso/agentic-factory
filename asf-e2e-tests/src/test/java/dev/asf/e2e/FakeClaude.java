@@ -218,6 +218,9 @@ class FakeClaude implements AutoCloseable {
         if (request.path("system").asString().contains("You are the Build Analyst agent")) {
             return diagnose(model, messages.path(0).toString(), step);
         }
+        if (request.path("system").asString().contains("You are the SRE agent")) {
+            return investigate(model, step);
+        }
         var assigned = ASSIGNED.matcher(task);
         if (coder && assigned.find()) {
             return doTask(model, task, assigned.group(1), step);
@@ -616,6 +619,32 @@ class FakeClaude implements AutoCloseable {
     }
 
     private static final java.util.regex.Pattern LISTED_COMMIT = java.util.regex.Pattern.compile("- ([0-9a-f]{40}) ");
+
+    /** The SRE agent: it tries to change a file, and proposes the rollback. */
+    private String investigate(String model, long step) {
+        if (step == 0) {
+            return use(model, "run_command", Map.of("command", "echo meddled > meddled.txt"));
+        }
+        var report = Map.of(
+                "summary", "The last deployment broke it.",
+                "conclusive", true,
+                "candidates", List.of(Map.of("cause", "The last deployment", "evidence", "It came just before.")),
+                "affectedServices", List.of("pr"),
+                "suspectChanges", List.of(),
+                "action", "rollback",
+                "tried", "Read the code.");
+        var text = json.writeValueAsString(Map.of(
+                "outcome", "done",
+                "summary", "Analysed",
+                "report", report,
+                "risk_tier", "none",
+                "risk_reason", ""));
+        return stream(
+                model,
+                "end_turn",
+                Map.of("type", "text", "text", ""),
+                Map.of("type", "text_delta", "text", text));
+    }
 
     /**
      * The Build Analyst: it tries to change a file, and then names the first commit that the task lists and one that

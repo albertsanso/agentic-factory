@@ -63,7 +63,7 @@ class ShippedWorkflowsWalkTest {
         var agents = new AgentCatalogue(AgentFiles.read(Path.of("../config/agents")), priced);
         var roles = new AgentRoles(agents.roles(), agents.rolesThatKeepChanges());
         var without = java.util.Set.of(
-                "simple@1.0.0", "simple@1.1.0", "review@1.0.0", "diagnosis@1.0.0");
+                "simple@1.0.0", "simple@1.1.0", "review@1.0.0", "diagnosis@1.0.0", "incident@1.0.0");
 
         for (var file : WorkflowFiles.read(Path.of("../config/workflows"))) {
             var definition = definition(file);
