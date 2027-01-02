@@ -1,5 +1,6 @@
 package dev.asf.operations.core.application.prepareincident;
 
+import java.util.List;
 import dev.asf.agentexecution.api.CodeChange;
 import dev.asf.agentexecution.api.RunApi;
 import dev.asf.changedelivery.api.ChangeDeliveryApi;
@@ -80,7 +81,9 @@ public class PrepareIncidentCommandHandler extends DomainCommandHandler<PrepareI
                 .filter(other -> runs(other.analysis().workItem()))
                 .count();
         if (running >= maxOpen) {
-            incident.withoutAnalysis("The repository already has " + running + " analyses, as many as are allowed.");
+            var why = "The repository already has " + running + " analyses, as many as are allowed.";
+            incident.withoutAnalysis(why);
+            holdForRollback(incident, why);
             return;
         }
         if (incident.analysis().deployments().isEmpty()) {
@@ -103,6 +106,21 @@ public class PrepareIncidentCommandHandler extends DomainCommandHandler<PrepareI
         incident.analysing(id.value());
     }
 
+    /** After a regression, a blocked work item at which a rollback can be proposed also without an analysis. */
+    private void holdForRollback(Incident incident, String why) {
+        if (incident.analysis().signals().isEmpty() || incident.analysis().deployments().isEmpty()) {
+            return;
+        }
+        var id = new WorkItemId(named("incident:" + incident.id()));
+        var commit = incident.analysis().deployments().getFirst().commit();
+        if (work.open(id, incident.repository(), commit,
+                "Decide about the regression of %s, with commit %s deployed"
+                        .formatted(incident.repository(), commit)).isEmpty()) {
+            incident.heldBy(id.value());
+            workItems.block(id, null, why, List.of());
+        }
+    }
+
     /** Work that ended or is blocked costs nothing more, so it does not count against the limit. */
     private boolean runs(UUID workItem) {
         return workItems.find(new WorkItemId(workItem))
@@ -119,6 +137,7 @@ public class PrepareIncidentCommandHandler extends DomainCommandHandler<PrepareI
     private static RecentChange change(RecentDeployment deployment) {
         return new RecentChange(
                 deployment.commit(),
+                deployment.previousCommit(),
                 deployment.deployedAt(),
                 deployment.workItems().stream().map(WorkItemId::value).toList(),
                 deployment.commits().stream()

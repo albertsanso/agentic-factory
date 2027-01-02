@@ -52,8 +52,8 @@ public class FindRecentDeploymentsQueryHandler
 
     /** What cannot be asked of the platform is left empty: an incident does not wait for it. */
     private DeployedChange read(Deployment deployment) {
-        var empty = new DeployedChange(deployment.commit(), deployment.at(), List.of(), List.of());
         var previous = deployments.before(deployment).map(Deployment::commit).orElse(null);
+        var empty = new DeployedChange(deployment.commit(), previous, deployment.at(), List.of(), List.of());
         if (previous == null || previous.equals(deployment.commit())) {
             return empty;
         }
@@ -75,7 +75,7 @@ public class FindRecentDeploymentsQueryHandler
                     .limit(COMMITS)
                     .map(commit -> new DeployedChange.Commit(commit.sha(), commit.subject()))
                     .toList();
-            return new DeployedChange(deployment.commit(), deployment.at(), items, commits);
+            return new DeployedChange(deployment.commit(), previous, deployment.at(), items, commits);
         } catch (RuntimeException e) {
             return empty;
         }

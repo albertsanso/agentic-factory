@@ -11,4 +11,12 @@ public interface IncidentWork {
      * reason if there is none, and nothing if it is there, also when this is repeated.
      */
     Optional<String> open(WorkItemId id, String repository, String commit, String description);
+
+    /** Either the new work item or why there is none. */
+    record Hotfix(WorkItemId workItemId, String refusal) {}
+
+    /** Submits ordinary work in the name of {@code requester}, with every right, stage and gate of any other. */
+    default Hotfix hotfix(String requester, String repository, String text, String urgentReason) {
+        throw new UnsupportedOperationException();
+    }
 }

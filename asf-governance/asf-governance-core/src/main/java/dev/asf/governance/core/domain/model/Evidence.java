@@ -26,7 +26,9 @@ public record Evidence(RiskTier tier, List<RiskReason> reasons, List<Item> items
         /** The version of the specification that the gate is about. */
         SPECIFICATION,
         /** What the agent that wrote the specification decided without asking. */
-        ASSUMPTION
+        ASSUMPTION,
+        /** What would be started on production, with every input. */
+        ACTION
     }
 
     public enum Mark {

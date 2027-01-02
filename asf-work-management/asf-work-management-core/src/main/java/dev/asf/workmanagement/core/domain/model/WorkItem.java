@@ -409,6 +409,28 @@ public class WorkItem extends Entity {
     }
 
     /**
+     * The analysis of an incident waits for a decision about an action, also if it is blocked without one. Returns
+     * the run that the work item waits for from now on, which is {@code run} if it waits for none, or null if it
+     * cannot wait: it analyses nothing or has ended.
+     */
+    public RunId awaitAction(RunId run) {
+        if (incidentCommit == null || status == WorkItemStatus.CANCELLED || status == WorkItemStatus.DONE) {
+            return null;
+        }
+        if (runId == null) {
+            runId = run;
+        }
+        awaitingApproval = true;
+        delivering = false;
+        blockedReason = null;
+        dueStage = null;
+        if (status != WorkItemStatus.PAUSED) {
+            status = WorkItemStatus.AWAITING_APPROVAL;
+        }
+        return runId;
+    }
+
+    /**
      * As {@link #enterStage}, for the return to {@code next} because a person asked for changes to what the run
      * {@code after} produced. When the work item takes on the new run, it keeps the comment and allows the full
      * number of rework rounds again, so once however often this is repeated.

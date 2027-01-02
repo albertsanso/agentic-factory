@@ -54,6 +54,16 @@ class NoticeTextTest {
     }
 
     @Test
+    void aMessageAboutAnActionOnProductionShowsWhatAnApprovalStarts() {
+        world.action = "Go back: Runbook shop@1.0.0 starts the workflow deploy.yml at main with commit=abc";
+        var gate = world.gates.find(GATE).orElseThrow();
+
+        var content = world.text.asking(world.work(), gate, MessageKind.FIRST);
+
+        assertTrue(content.facts().contains("Action: " + world.action));
+    }
+
+    @Test
     void aGateThatNeedsSignaturesOffersNoApprovalAndLinksToThePortal() {
         world.needsSignature = true;
         var gate = world.gates.find(GATE).orElseThrow();

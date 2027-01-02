@@ -1,5 +1,15 @@
 package dev.asf.operations.persistence.incident;
 
+import dev.asf.operations.api.HotfixStarted;
+import dev.asf.operations.api.IncidentClosed;
+import dev.asf.operations.core.domain.event.HotfixStartedEvent;
+import dev.asf.operations.core.domain.event.IncidentClosedEvent;
+import dev.asf.operations.api.ActionNotStarted;
+import dev.asf.operations.core.domain.event.ActionNotStartedEvent;
+import dev.asf.operations.api.ActionRefused;
+import dev.asf.operations.api.ActionRequested;
+import dev.asf.operations.core.domain.event.ActionRefusedEvent;
+import dev.asf.operations.core.domain.event.ActionRequestedEvent;
 import dev.asf.operations.core.domain.model.Alert;
 import dev.asf.operations.core.domain.model.Incident;
 import dev.asf.operations.core.domain.model.IncidentState;
@@ -26,6 +36,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
@@ -98,6 +109,14 @@ public class IncidentRepositoryJdbc implements IncidentRepository {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public List<Incident> acting() {
+        return jdbc.sql("select * from operations.incident where state = 'ACTING' order by opened_at")
+                .query((row, _) -> incident(row))
+                .list();
+    }
+
+    @Override
     @Transactional
     public <T> T exclusively(String repository, Supplier<T> work) {
         jdbc.sql("select pg_advisory_xact_lock(hashtextextended(?, 0))")
@@ -105,6 +124,12 @@ public class IncidentRepositoryJdbc implements IncidentRepository {
                 .query((_, _) -> 0)
                 .single();
         return work.get();
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public <T> T durably(String repository, Supplier<T> work) {
+        return exclusively(repository, work);
     }
 
     @Override
@@ -162,8 +187,25 @@ public class IncidentRepositoryJdbc implements IncidentRepository {
                     e.incident().id(),
                     new WorkItemId(e.incident().analysis().workItem()),
                     new RunId(e.incident().analysis().run()));
+            case ActionRequestedEvent e -> requested(e.incident());
+            case ActionNotStartedEvent e -> new ActionNotStarted(
+                    e.incident().id(), e.incident().repository(), e.incident().analysis().proposal().action(),
+                    e.incident().analysis().execution().state().name());
+            case IncidentClosedEvent e -> new IncidentClosed(
+                    e.incident().id(), e.incident().repository(), e.incident().analysis().closedBy());
+            case HotfixStartedEvent e -> new HotfixStarted(
+                    e.incident().id(), new WorkItemId(e.workItem()), e.incident().repository(), e.person());
+            case ActionRefusedEvent e -> new ActionRefused(e.incident().id(), e.incident().repository(), e.action());
             default -> throw new IllegalStateException("No published form of " + event.getClass());
         };
+    }
+
+    private static ActionRequested requested(Incident incident) {
+        var proposal = incident.analysis().proposal();
+        return new ActionRequested(
+                incident.id(), new WorkItemId(incident.analysis().workItem()), incident.repository(),
+                proposal.runbook(), proposal.version(), proposal.action(), proposal.workflow(), proposal.ref(),
+                proposal.inputs());
     }
 
     private static Incident incident(ResultSet row) throws SQLException {

@@ -74,6 +74,12 @@ final class FakeGitHub implements AutoCloseable {
     volatile boolean acceptReadPermissions = true;
     /** Whether the installation has accepted the permission to run builds again. */
     volatile boolean acceptRerunPermission = true;
+
+    /** The requests to start a workflow, as path and body. */
+    final List<String> dispatched = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+    /** While set, a request to start a workflow is received and not answered. */
+    volatile java.util.concurrent.CountDownLatch heldDispatch;
     /** While set, a build is run again and the answer is then held back and dropped: the caller does not know. */
     volatile java.util.concurrent.CountDownLatch holdRerunRelease;
     /** Counted down when the answer of a repetition is held. */
@@ -502,6 +508,24 @@ final class FakeGitHub implements AutoCloseable {
         var repository = segments[1] + "/" + segments[2];
         if (path.matches("/repos/[^/]+/[^/]+/actions/runs/\\d+/rerun-failed-jobs") && method.equals("POST")) {
             rerun(exchange, repository, Long.parseLong(segments[5]), bearer);
+            return;
+        }
+        if (path.matches("/repos/[^/]+/[^/]+/actions/workflows/[^/]+/dispatches") && method.equals("POST")) {
+            // Only with the token that may write to Actions and nothing else.
+            if (!rerunTokens.contains(bearer)) {
+                message(exchange, 403, "Resource not accessible by integration");
+                return;
+            }
+            dispatched.add(path + " " + new String(body, StandardCharsets.UTF_8));
+            var held = heldDispatch;
+            if (held != null) {
+                try {
+                    held.await();
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            reply(exchange, 204, new byte[0], "application/json");
             return;
         }
         var problem = check(bearer, repository);

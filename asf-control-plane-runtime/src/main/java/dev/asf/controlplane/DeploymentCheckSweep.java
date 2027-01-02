@@ -1,5 +1,6 @@
 package dev.asf.controlplane;
 
+import dev.asf.operations.core.application.checkrecovery.CheckRecoveryCommand;
 import dev.asf.operations.core.application.evaluatecheck.EvaluateCheckCommand;
 import dev.asf.operations.core.application.findpendingchecks.FindPendingChecksQuery;
 import dev.asf.platform.messaging.Lease;
@@ -48,6 +49,15 @@ class DeploymentCheckSweep {
             } catch (RuntimeException e) {
                 LOG.warn("Could not evaluate the deployment check {}: {}", check, e.toString());
             }
+        }
+        if (!lease.hold(LEASE, held)) {
+            return;
+        }
+        // Whether what followed an agreed action on production is as before.
+        try {
+            commands.push(new CheckRecoveryCommand());
+        } catch (RuntimeException e) {
+            LOG.warn("Could not check the recovery of incidents: {}", e.toString());
         }
     }
 }

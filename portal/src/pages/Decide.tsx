@@ -18,6 +18,11 @@ const WORDS = {
     last: 'After your approval the agents write the code from this version.',
     changes: 'Requested changes lead to another version, which needs your approval again.',
   },
+  action: {
+    name: 'action',
+    last: 'After your approval the factory starts this action on production, once.',
+    changes: 'Nothing is started, and the incident is analysed again with your comment.',
+  },
 };
 
 /**
@@ -45,7 +50,7 @@ export function Decide({ gate, shown }: { gate: Gate; shown: string | null }) {
       signature: signed,
     }),
   );
-  const words = WORDS[gate.subject === 'SPECIFICATION' ? 'specification' : 'change'];
+  const words = WORDS[gate.subject === 'SPECIFICATION' ? 'specification' : gate.subject === 'ACTION' ? 'action' : 'change'];
   const roles = gate.decidable.roles;
   const chosen = role !== null && roles.includes(role) ? role : roles[0];
 

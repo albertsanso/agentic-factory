@@ -9,9 +9,16 @@ public class PublishIncidentReportCommand extends DomainCommand {
 
     private final UUID workItemId;
 
-    public PublishIncidentReportCommand(UUID workItemId) {
+    private final UUID runId;
+
+    public PublishIncidentReportCommand(UUID workItemId, UUID runId) {
         super(ZonedDateTime.now(), UUID.randomUUID().toString());
         this.workItemId = workItemId;
+        this.runId = runId;
+    }
+
+    public UUID runId() {
+        return runId;
     }
 
     public UUID workItemId() {

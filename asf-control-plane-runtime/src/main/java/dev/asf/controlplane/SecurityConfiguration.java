@@ -101,6 +101,11 @@ class SecurityConfiguration {
                 // changes for code owners; governance checks which of them the caller is.
                 .requestMatchers(HttpMethod.POST, "/automatic-merging/stop", "/work-items/*/merge-sample")
                 .hasAnyAuthority(requester, operator)
+                // Who may approve a runbook is up to operations, which asks for the approver role security.
+                .requestMatchers(HttpMethod.POST, "/runbooks/*/*/approvals").hasAnyAuthority(requester, operator)
+                // Who may act on an incident is up to operations, which asks for the approver role on-call.
+                .requestMatchers(HttpMethod.POST, "/incidents/*/close", "/incidents/*/hotfix")
+                .hasAnyAuthority(requester, operator)
                 .requestMatchers(HttpMethod.POST, "/automatic-merging/resume").hasAuthority(operator)
                 .requestMatchers(
                         HttpMethod.GET,
@@ -206,7 +211,7 @@ class SecurityConfiguration {
                 // Releases: as requirements. Who may sign them off is up to the approver roles of the project.
                 .requestMatchers(
                         HttpMethod.GET, "/projects/*/releases", "/projects/*/releases/*", "/release-approvals",
-                        "/deployment-checks", "/incidents", "/incidents/*",
+                        "/deployment-checks", "/incidents", "/incidents/*", "/runbooks",
                         "/projects/*/releases/*/audit-pack", "/projects/*/releases/*/traceability")
                 .hasAnyAuthority(requester, operator, auditor)
                 .requestMatchers(

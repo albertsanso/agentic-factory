@@ -10,6 +10,7 @@ Bounded context of what runs in production. It checks each deployment to product
 | [asf-operations-core](asf-operations-core/AGENTS.md) | The `DeploymentCheck` aggregate, `Comparison`, the use cases and the ports. |
 | [asf-operations-persistence](asf-operations-persistence/AGENTS.md) | The schema `operations`. |
 | [asf-operations-adapter-api](asf-operations-adapter-api/AGENTS.md) | Serves `DeploymentRegressions` in process. |
+| [asf-operations-adapter-github](asf-operations-adapter-github/AGENTS.md) | The port `ProductionWorkflows`: starts a workflow of a repository. |
 | [asf-operations-adapter-prometheus](asf-operations-adapter-prometheus/AGENTS.md) | The port `Telemetry` over the HTTP API of Prometheus. |
 | [asf-operations-rest-api](asf-operations-rest-api/AGENTS.md) | `GET /deployment-checks`, `GET /incidents` and `POST /alerts`. |
 

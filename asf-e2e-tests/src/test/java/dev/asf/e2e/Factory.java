@@ -162,6 +162,20 @@ final class Factory implements AutoCloseable {
         return this;
     }
 
+    /** Adds a monitoring system and a person on call. */
+    Factory incidents() {
+        incidents = true;
+        return this;
+    }
+
+    private boolean incidents;
+    private String monitorToken;
+    private String onCallToken;
+
+    String monitorToken() {
+        return monitorToken;
+    }
+
     Factory slack(FakeSlack fake) {
         slack = fake;
         return this;
@@ -425,6 +439,7 @@ final class Factory implements AutoCloseable {
     String approverToken(String role) {
         return switch (role) {
             case "code-owner" -> codeOwnerToken;
+            case "on-call" -> onCallToken;
             case "security" -> securityToken;
             case "product-owner" -> productOwnerToken;
             case "release-manager" -> releaseManagerToken;
@@ -852,6 +867,11 @@ final class Factory implements AutoCloseable {
         requesterToken = user("e2e-requester", issues
                 ? withSlack(REQUESTER_ACCOUNT, "requester", "--github", "requester-gh")
                 : withSlack(REQUESTER_ACCOUNT, "requester"));
+        if (incidents) {
+            // A monitor has no password.
+            monitorToken = identities("", "add-user", "e2e-monitor", "monitor");
+            onCallToken = user("e2e-on-call", "requester", "on-call");
+        }
         // With the logins that the approvers have on the platform: needed when people committed to a pull request.
         codeOwnerToken = user(
                 "e2e-code-owner",

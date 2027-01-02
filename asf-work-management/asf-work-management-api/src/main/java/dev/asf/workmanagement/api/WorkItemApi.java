@@ -50,6 +50,14 @@ public interface WorkItemApi {
      */
     boolean awaitDelivery(WorkItemId id, RunId runId);
 
+    /**
+     * The analysis of an incident waits for a decision about an action, also if it is blocked. Returns the run that
+     * it waits for, which is {@code runId} if it waits for none, or empty if it has ended.
+     */
+    default Optional<RunId> awaitAction(WorkItemId id, RunId runId) {
+        throw new UnsupportedOperationException();
+    }
+
     void complete(WorkItemId id, RunId runId);
 
     /**

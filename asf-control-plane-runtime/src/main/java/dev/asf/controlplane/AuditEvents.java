@@ -1,5 +1,11 @@
 package dev.asf.controlplane;
 
+import dev.asf.operations.api.HotfixStarted;
+import dev.asf.operations.api.IncidentClosed;
+import dev.asf.operations.api.ActionNotStarted;
+import dev.asf.operations.api.ActionRequested;
+import dev.asf.operations.api.ActionRefused;
+import dev.asf.operations.api.RunbookApproved;
 import dev.asf.operations.api.IncidentOpened;
 import dev.asf.operations.api.IncidentPrepared;
 import dev.asf.operations.api.IncidentReported;
@@ -206,6 +212,24 @@ final class AuditEvents {
                 "source", e.actor() == null ? "platform" : "reported"));
         map(DeploymentRegressed.class, e -> entry(
                 e, null, null, null, null, "repository", e.repository(), "commit", e.commit()));
+        map(RunbookApproved.class, e -> entry(
+                e, null, null, e.person(), ActorSource.API,
+                "runbook", e.runbook(), "version", e.version(), "repository", e.repository(), "digest", e.digest()));
+        map(ActionRequested.class, e -> entry(
+                e, e.workItemId(), null, null, null, "incident", e.incidentId(), "repository", e.repository(),
+                "runbook", e.runbook(), "version", e.version(), "action", e.action()));
+        map(ActionNotStarted.class, e -> entry(
+                e, null, null, null, null, "incident", e.incidentId(), "repository", e.repository(),
+                "action", e.action(), "state", e.state()));
+        map(IncidentClosed.class, e -> entry(
+                e, null, null, e.person(), ActorSource.API,
+                "incident", e.incidentId(), "repository", e.repository()));
+        map(HotfixStarted.class, e -> entry(
+                e, e.workItemId(), null, e.person(), ActorSource.API,
+                "incident", e.incidentId(), "repository", e.repository()));
+        map(ActionRefused.class, e -> entry(
+                e, null, null, null, null,
+                "incident", e.incidentId(), "repository", e.repository(), "action", e.action()));
         map(IncidentOpened.class, e -> entry(
                 e, null, null, null, null, "incident", e.incidentId(), "repository", e.repository()));
         map(IncidentPrepared.class, e -> entry(e, e.workItemId(), null, null, null, "incident", e.incidentId()));

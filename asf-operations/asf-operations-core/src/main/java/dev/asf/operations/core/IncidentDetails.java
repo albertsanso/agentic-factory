@@ -1,5 +1,7 @@
 package dev.asf.operations.core;
 
+import dev.asf.operations.core.domain.model.ActionExecution;
+import dev.asf.operations.core.domain.model.Proposal;
 import dev.asf.operations.core.domain.model.Alert;
 import dev.asf.operations.core.domain.model.Incident;
 import dev.asf.operations.core.domain.model.RecentChange;
@@ -23,7 +25,11 @@ public record IncidentDetails(
         List<RecentChange> deployments,
         UUID workItemId,
         String withoutReport,
-        Report report) {
+        Report report,
+        Proposal proposal,
+        ActionExecution execution,
+        List<UUID> hotfixes,
+        String closedBy) {
 
     public static IncidentDetails of(Incident incident, WorkItemApi workItems) {
         var analysis = incident.analysis();
@@ -46,6 +52,10 @@ public record IncidentDetails(
                 analysis.deployments(),
                 analysis.workItem(),
                 why,
-                analysis.report());
+                analysis.report(),
+                analysis.proposal(),
+                analysis.execution(),
+                analysis.hotfixes(),
+                analysis.closedBy());
     }
 }

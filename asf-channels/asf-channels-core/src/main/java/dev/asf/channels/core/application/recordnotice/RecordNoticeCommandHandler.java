@@ -35,6 +35,7 @@ public class RecordNoticeCommandHandler extends DomainCommandHandler<RecordNotic
                 case RESULT -> Notice.result(workItem, command.result(), command.pullRequestUrl(), now);
                 case RELEASE -> Notice.release(command.project(), command.number(), now);
                 case REGRESSION -> Notice.regression(command.checkId(), now);
+                case ACTION -> Notice.action(command.checkId(), now);
                 case BROKEN_BRANCH -> Notice.brokenBranch(
                         workItem, command.commit(), command.author(), command.pullRequestUrl(), now);
             };

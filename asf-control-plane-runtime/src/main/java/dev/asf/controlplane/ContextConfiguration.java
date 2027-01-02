@@ -188,8 +188,8 @@ class ContextConfiguration {
     }
 
     @Bean
-    GateApi gateApi(CommandBus commands) {
-        return new GateApiAdapter(commands);
+    GateApi gateApi(CommandBus commands, QueryBus queries) {
+        return new GateApiAdapter(commands, queries);
     }
 
     @Bean

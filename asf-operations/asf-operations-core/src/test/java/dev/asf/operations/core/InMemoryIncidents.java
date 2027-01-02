@@ -52,7 +52,17 @@ public class InMemoryIncidents implements IncidentRepository {
     }
 
     @Override
+    public List<Incident> acting() {
+        return stored.values().stream().filter(one -> one.state() == IncidentState.ACTING).toList();
+    }
+
+    @Override
     public <T> T exclusively(String repository, Supplier<T> work) {
+        return work.get();
+    }
+
+    @Override
+    public <T> T durably(String repository, Supplier<T> work) {
         return work.get();
     }
 

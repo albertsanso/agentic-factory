@@ -60,6 +60,8 @@ asf:
   tool-servers-file: ${ASF_TOOL_SERVERS_FILE:config/tool-servers.yaml}
   # The price list of the LLM gateway. Only its names are read here: an agent version must use a listed model.
   model-prices-file: ${ASF_MODEL_PRICES_FILE:config/model-prices.yaml}
+  # What may be done to production: <name>/<version>.yaml. Published at the start; approved over the API.
+  runbooks-dir: ${ASF_RUNBOOKS_DIR:config/runbooks}
   # The policy about changes: one folder per version, with policy.yaml (risk rules and required approvals) and
   # tests.yaml (examples). A new version applies once a person activated it.
   policies-dir: ${ASF_POLICIES_DIR:config/policies}

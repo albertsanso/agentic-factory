@@ -1,5 +1,10 @@
 package dev.asf.operations.core.domain.model;
 
+import dev.asf.operations.core.domain.event.HotfixStartedEvent;
+import dev.asf.operations.core.domain.event.IncidentClosedEvent;
+import dev.asf.operations.core.domain.event.ActionNotStartedEvent;
+import dev.asf.operations.core.domain.event.ActionRequestedEvent;
+import dev.asf.operations.core.domain.event.ActionRefusedEvent;
 import dev.asf.operations.core.domain.event.IncidentOpenedEvent;
 import dev.asf.operations.core.domain.event.IncidentPreparedEvent;
 import dev.asf.operations.core.domain.event.IncidentReportedEvent;
@@ -127,12 +132,93 @@ public class Incident extends Entity {
         publishEvent(new IncidentPreparedEvent(this));
     }
 
+    /** A report, or a new one after a person asked for changes. */
     public void reported(Report report, UUID run) {
-        if (state != IncidentState.ANALYSING) {
+        if (state != IncidentState.ANALYSING && state != IncidentState.REPORTED) {
             throw new IllegalStateException("The incident waits for no report");
         }
         state = IncidentState.REPORTED;
         analysis = analysis.withReport(report, run);
+    }
+
+    /** A work item without an analysis, at which a person decides about an action. */
+    public void heldBy(UUID workItem) {
+        analysis = analysis.withHolder(workItem);
+    }
+
+    /** An action that waits for a person; it takes the place of an earlier one. */
+    public void propose(Proposal proposal) {
+        if (state == IncidentState.ACTING || state == IncidentState.CLOSED) {
+            throw new IllegalStateException("The incident takes no further action");
+        }
+        analysis = analysis.withProposal(proposal);
+    }
+
+    /** A person agreed: the action is to be started, once. */
+    public void actionAgreed() {
+        var proposal = analysis.proposal();
+        if (proposal == null || proposal.requested()) {
+            throw new IllegalStateException("No action waits for an agreement");
+        }
+        state = IncidentState.ACTING;
+        analysis = analysis.withProposal(proposal.asRequested());
+        publishEvent(new ActionRequestedEvent(this));
+    }
+
+    /** Before the platform is asked. */
+    public void actionStarting(Instant now) {
+        if (state != IncidentState.ACTING || analysis.execution() != null) {
+            throw new IllegalStateException("The action is not to be started");
+        }
+        analysis = analysis.withExecution(ActionExecution.starting(now));
+    }
+
+    public void actionStarted() {
+        analysis = analysis.withExecution(analysis.execution().ended(ActionExecution.State.STARTED, null));
+    }
+
+    /** The platform refused: nothing runs. */
+    public void actionFailed(String why) {
+        analysis = analysis.withExecution(analysis.execution().ended(ActionExecution.State.FAILED, why));
+        publishEvent(new ActionNotStartedEvent(this));
+    }
+
+    /** Nobody knows whether it runs. It is never started again by itself. */
+    public void actionOutcomeUnknown(String why) {
+        analysis = analysis.withExecution(analysis.execution().ended(ActionExecution.State.UNKNOWN, why));
+        publishEvent(new ActionNotStartedEvent(this));
+    }
+
+    /** Whether the signals are as before; the incident stays open either way. */
+    public void recoveryChecked(ActionExecution.Recovery found, List<SignalResult> results, String why) {
+        if (analysis.execution() == null || analysis.execution().recovery() != null) {
+            throw new IllegalStateException("No recovery waits to be checked");
+        }
+        analysis = analysis.withExecution(analysis.execution().compared(found, results, why));
+    }
+
+    /** A person ends it; an alert of the same fingerprint opens another from then on. */
+    public void close(String person) {
+        if (state == IncidentState.CLOSED) {
+            throw new IllegalStateException("The incident is closed already");
+        }
+        state = IncidentState.CLOSED;
+        analysis = analysis.closed(person);
+        publishEvent(new IncidentClosedEvent(this));
+    }
+
+    public void hotfixStarted(UUID workItem, String person) {
+        analysis = analysis.withHotfix(workItem);
+        publishEvent(new HotfixStartedEvent(this, workItem, person));
+    }
+
+    /** A report named an action that no approved runbook has. */
+    public void actionRefused(String named) {
+        publishEvent(new ActionRefusedEvent(this, named));
+    }
+
+    /** There is nothing more to wait for in the work item of the incident. */
+    public void workDone() {
         publishEvent(new IncidentReportedEvent(this));
     }
 

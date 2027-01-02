@@ -31,7 +31,8 @@ public record GateRecord(Assessment assessment, List<DecidedGate> gates) {
     /** What was decided about at a gate. */
     public enum Subject {
         CHANGE,
-        SPECIFICATION
+        SPECIFICATION,
+        ACTION
     }
 
     /** {@code openedAt} is since when it waited. */

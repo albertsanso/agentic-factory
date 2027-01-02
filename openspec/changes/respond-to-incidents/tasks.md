@@ -24,10 +24,10 @@ Read the `java-ddd-toolkit` skill and the `AGENTS.md` of each module before chan
 
 ## 4. Runbooks and actions
 
-- [ ] 4.1 Publish runbooks from `config/runbooks` and approve them by digest. Verify "Runbooks are approved" and each invalid file
-- [ ] 4.2 Add the gate subject `ACTION` with the role `on-call`, in portal and Slack. Verify each scenario of the `human-gates` delta and of "Actions need an approved runbook"
-- [ ] 4.3 Start the approved workflow with `asf-operations-adapter-github`, once, and check recovery. Verify "An action runs once" and "Recovery is checked", with a kill in `RecoveryIT`
-- [ ] 4.4 Add closing and hotfixes. Verify "Hotfixes are ordinary work" and "Incidents respect project access"
+- [x] 4.1 Publish runbooks from `config/runbooks` and approve them by digest. Verify "Runbooks are approved" and each invalid file
+- [x] 4.2 Add the gate subject `ACTION` with the role `on-call`, in portal and Slack. Verify each scenario of the `human-gates` delta and of "Actions need an approved runbook"
+- [x] 4.3 Start the approved workflow with `asf-operations-adapter-github`, once, and check recovery. Verify "An action runs once" and "Recovery is checked", with a kill in `RecoveryIT`
+- [x] 4.4 Add closing and hotfixes. Verify "Hotfixes are ordinary work" and "Incidents respect project access"
 
 ## 5. Portal and documentation of incidents
 

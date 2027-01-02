@@ -222,7 +222,7 @@ public class Gate extends Entity {
         }
         var meaning = needsSignature
                 ? "I approve this %s as %s"
-                        .formatted(subject == GateSubject.CHANGE ? "change" : "specification", role)
+                        .formatted(subject.name().toLowerCase(java.util.Locale.ROOT), role)
                 : null;
         decisions.add(new Decision(role, approver, true, null, change, now, meaning));
         if (missingRoles().isEmpty()) {
@@ -324,7 +324,7 @@ public class Gate extends Entity {
             throw new GateRejectedException(decidable.rejection());
         }
         // The person can decide for some role: what is left is about the role and the change that they name.
-        if (subject == GateSubject.CHANGE && !approverRoles.contains(role)) {
+        if (subject != GateSubject.SPECIFICATION && !approverRoles.contains(role)) {
             throw new GateRejectedException(GateRejection.NOT_AN_APPROVER);
         }
         if (!changeDigest.equals(change)) {

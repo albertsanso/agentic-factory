@@ -1,5 +1,19 @@
 package dev.asf.controlplane;
 
+import dev.asf.operations.adapter.api.ActionOutcomesAdapter;
+import dev.asf.operations.api.ActionOutcomes;
+import dev.asf.operations.api.ActionRequested;
+import dev.asf.operations.core.WorkflowRefused;
+import dev.asf.operations.core.application.startaction.StartActionCommand;
+import dev.asf.operations.core.domain.port.ProductionWorkflows;
+import dev.asf.operations.github.GitHubProductionWorkflows;
+import java.time.Clock;
+import java.util.concurrent.atomic.AtomicReference;
+import dev.asf.operations.core.application.proposerollback.ProposeRollbackCommand;
+import dev.asf.workmanagement.api.WorkItemBlocked;
+import dev.asf.operations.core.application.publishrunbooks.PublishRunbooksCommand;
+import dev.asf.platform.messaging.StartLock;
+import org.springframework.beans.factory.SmartInitializingSingleton;
 import dev.asf.operations.adapter.api.IncidentAnalysesAdapter;
 import dev.asf.operations.api.IncidentAnalyses;
 import dev.asf.operations.api.IncidentOpened;
@@ -47,6 +61,49 @@ class OperationsConfiguration {
         return () -> Set.copyOf(sandboxes.repositories());
     }
 
+    /**
+     * The GitHub App is set if any repository has github, which the source host checks at start. Without one there is
+     * no runbook, so nothing asks.
+     */
+    @Bean
+    ProductionWorkflows productionWorkflows(
+            DeliveryTargets targets,
+            @Value("${asf.github.app-id:}") String appId,
+            @Value("${asf.github.app-key-file:}") String keyFile,
+            @Value("${asf.github.api-url}") String apiUrl,
+            Clock clock) {
+        var github = new AtomicReference<ProductionWorkflows>();
+        return repository -> {
+            var target = targets.find(repository)
+                    .orElseThrow(() -> new WorkflowRefused("The repository is not configured for pull requests."));
+            if (github.get() == null) {
+                try {
+                    github.compareAndSet(null, GitHubProductionWorkflows.create(
+                            apiUrl, appId, Files.readString(Path.of(keyFile)), clock));
+                } catch (IOException e) {
+                    throw new IllegalStateException("ASF_GITHUB_APP_KEY_FILE cannot be read: " + keyFile, e);
+                }
+            }
+            return github.get().prepare(target.github());
+        };
+    }
+
+    @Bean
+    ActionOutcomes actionOutcomes(@Lazy QueryBus queries) {
+        return new ActionOutcomesAdapter(queries);
+    }
+
+    /** The request to the platform is made outside any workflow, as a delivery is. */
+    @Bean
+    Subscription<ActionRequested> onActionRequested(CommandBus commands) {
+        return new Subscription<>(ActionRequested.class, (_, event) -> {
+            var response = commands.push(new StartActionCommand(event.incidentId()));
+            if (!response.isSuccess()) {
+                throw new IllegalStateException(String.valueOf(response.getResponse()));
+            }
+        });
+    }
+
     @Bean
     IncidentAnalyses incidentAnalyses(@Lazy QueryBus queries) {
         return new IncidentAnalysesAdapter(queries);
@@ -62,10 +119,38 @@ class OperationsConfiguration {
         });
     }
 
+    /** After a regression the rollback is proposed also if the analysis is blocked. */
+    @Bean
+    Subscription<WorkItemBlocked> onIncidentBlocked(CommandBus commands) {
+        return new Subscription<>(WorkItemBlocked.class, (_, event) -> {
+            var response = commands.push(new ProposeRollbackCommand(event.workItemId().value()));
+            if (!response.isSuccess()) {
+                throw new IllegalStateException(String.valueOf(response.getResponse()));
+            }
+        });
+    }
+
     @Bean
     Subscription<DeploymentRegressed> onDeploymentRegressed(CommandBus commands) {
         return new Subscription<>(DeploymentRegressed.class, (_, event) ->
                 commands.push(new OpenRegressionIncidentCommand(event.checkId())));
+    }
+
+    /** Publishes the runbooks once all beans exist, one replica at a time. */
+    @Bean
+    SmartInitializingSingleton publishRunbooks(
+            CommandBus commands,
+            DeliveryTargets targets,
+            StartLock lock,
+            @Value("${asf.runbooks-dir}") String directory)
+            throws IOException {
+        var runbooks = RunbookFiles.read(Path.of(directory), targets);
+        return () -> lock.run(() -> {
+            var response = commands.push(new PublishRunbooksCommand(runbooks));
+            if (!response.isSuccess()) {
+                throw new IllegalStateException(String.valueOf(response.getResponse()));
+            }
+        });
     }
 
     @Bean

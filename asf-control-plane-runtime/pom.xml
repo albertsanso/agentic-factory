@@ -180,6 +180,10 @@
     </dependency>
     <dependency>
       <groupId>dev.asf</groupId>
+      <artifactId>asf-operations-adapter-github</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>dev.asf</groupId>
       <artifactId>asf-operations-rest-api</artifactId>
     </dependency>
     <dependency>

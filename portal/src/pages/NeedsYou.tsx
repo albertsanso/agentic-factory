@@ -91,7 +91,11 @@ function ofGate(gate: OpenGate): Todo {
   return {
     key: gate.id,
     to: `/approvals/${gate.id}`,
-    doing: gate.subject === 'SPECIFICATION' ? 'Decide about the specification' : 'Decide about the change',
+    doing: gate.subject === 'SPECIFICATION'
+        ? 'Decide about the specification'
+        : gate.subject === 'ACTION'
+          ? 'Decide about an action on production'
+          : 'Decide about the change',
     about: firstLine(gate.description),
     where: `${gate.repository} · ${projectName(gate.project)}`,
     reason: null,

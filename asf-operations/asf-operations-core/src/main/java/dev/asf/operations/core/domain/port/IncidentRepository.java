@@ -22,8 +22,17 @@ public interface IncidentRepository {
     /** Those of a repository that are being analysed. */
     List<Incident> analysing(String repository);
 
+    /** Those with an agreed action whose recovery is not checked. */
+    List<Incident> acting();
+
     /** Runs one at a time for each repository, in one transaction. */
     <T> T exclusively(String repository, Supplier<T> work);
+
+    /**
+     * As {@link #exclusively}, in a transaction of its own that is committed when this returns, also if the caller
+     * runs in one that is rolled back, as the delivery of an event does.
+     */
+    <T> T durably(String repository, Supplier<T> work);
 
     /** False if there is an open one of the same repository and fingerprint, or one of the same ID, already. */
     boolean add(Incident incident);

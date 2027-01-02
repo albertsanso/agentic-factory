@@ -85,6 +85,7 @@ public class ChangeDeliveryApiAdapter implements ChangeDeliveryApi {
         return response.getResponse().stream()
                 .map(change -> new RecentDeployment(
                         change.commit(),
+                        change.previousCommit(),
                         change.deployedAt(),
                         change.workItems(),
                         change.commits().stream()

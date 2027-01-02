@@ -631,6 +631,9 @@ class BusConfiguration {
             AuditEntryRepository auditEntries,
             Approvers approvers,
             dev.asf.operations.core.domain.port.DeploymentCheckRepository deploymentChecks,
+            @Lazy dev.asf.governance.api.GateApi gateApi,
+            @Lazy dev.asf.operations.core.domain.port.ProductionWorkflows productionWorkflows,
+            dev.asf.operations.core.domain.port.RunbookRepository runbooks,
             dev.asf.operations.core.domain.port.IncidentRepository incidents,
             dev.asf.operations.core.domain.port.RepositoryNames operationsRepositories,
             @Lazy dev.asf.workmanagement.api.IncidentWork incidentWork,
@@ -783,6 +786,7 @@ class BusConfiguration {
                 new RecordTaskOutcomeCommandHandler(new TaskPlans(taskPlans)),
                 new ReworkCommandHandler(workItems),
                 new AwaitApprovalCommandHandler(workItems),
+                new dev.asf.workmanagement.core.application.awaitaction.AwaitActionCommandHandler(workItems),
                 new AwaitDeliveryCommandHandler(workItems),
                 new RequestChangesCommandHandler(workItems),
                 new CompleteWorkItemCommandHandler(workItems),
@@ -873,6 +877,8 @@ class BusConfiguration {
                 new DrawMergeSampleCommandHandler(
                         mergeSamples, workItemApi, projectApi, new SecureRandom(), clock),
                 new DecideMergeSampleCommandHandler(mergeSamples, approvers, clock),
+                new dev.asf.governance.core.application.openactiongate.OpenActionGateCommandHandler(
+                        gates, workItemApi, clock),
                 new OpenGateCommandHandler(
                         gates, assessments, stageResults, workItemApi, verificationRecords, workflows, clock),
                 new WithdrawGatesCommandHandler(gates),
@@ -950,7 +956,21 @@ class BusConfiguration {
                 new dev.asf.operations.core.application.openregressionincident.OpenRegressionIncidentCommandHandler(incidents, deploymentChecks, clock),
                 new dev.asf.operations.core.application.prepareincident.PrepareIncidentCommandHandler(
                         incidents, changeDelivery, incidentWork, workItemApi, runApi, maxOpenIncidents),
-                new dev.asf.operations.core.application.publishincidentreport.PublishIncidentReportCommandHandler(incidents, stageResults),
+                new dev.asf.operations.core.application.publishincidentreport.PublishIncidentReportCommandHandler(
+                        incidents, stageResults,
+                        new dev.asf.operations.core.ActionProposals(runbooks, gateApi, workItemApi), gateApi,
+                        workItemApi),
+                new dev.asf.operations.core.application.startaction.StartActionCommandHandler(incidents, productionWorkflows, clock),
+                new dev.asf.operations.core.application.checkrecovery.CheckRecoveryCommandHandler(incidents, telemetryTargets, telemetry, clock),
+                new dev.asf.operations.core.application.closeincident.CloseIncidentCommandHandler(
+                        incidents, new dev.asf.operations.core.OnCall(incidents, projectApi), workItemApi),
+                new dev.asf.operations.core.application.starthotfix.StartHotfixCommandHandler(
+                        incidents, new dev.asf.operations.core.OnCall(incidents, projectApi), incidentWork),
+                new dev.asf.operations.core.application.proposerollback.ProposeRollbackCommandHandler(
+                        incidents, new dev.asf.operations.core.ActionProposals(runbooks, gateApi, workItemApi),
+                        workItemApi),
+                new dev.asf.operations.core.application.publishrunbooks.PublishRunbooksCommandHandler(runbooks),
+                new dev.asf.operations.core.application.approverunbook.ApproveRunbookCommandHandler(runbooks, projectApi, clock),
                 new dev.asf.operations.core.application.evaluatecheck.EvaluateCheckCommandHandler(
                         deploymentChecks, telemetryTargets, telemetry, clock),
                 new dev.asf.changedelivery.core.application.readdeployedwork.ReadDeployedWorkCommandHandler(
@@ -1059,6 +1079,7 @@ class BusConfiguration {
             PolicyComparer policyComparer,
             GateRepository gates,
             Approvers approvers,
+            dev.asf.operations.core.domain.port.RunbookRepository runbooks,
             dev.asf.operations.core.domain.port.IncidentRepository incidents,
             dev.asf.operations.core.domain.port.RepositoryNames operationsRepositories,
             dev.asf.operations.core.domain.port.DeploymentCheckRepository deploymentChecks,
@@ -1295,6 +1316,8 @@ class BusConfiguration {
                         incidents, operationsRepositories, projectApi, workItemApi),
                 new dev.asf.operations.core.application.findincident.FindIncidentQueryHandler(incidents, projectApi, workItemApi),
                 new dev.asf.operations.core.application.findincidentbrief.FindIncidentBriefQueryHandler(incidents, workItemApi),
+                new dev.asf.operations.core.application.findrunbooks.FindRunbooksQueryHandler(runbooks, projectApi),
+                new dev.asf.operations.core.application.findactionoutcome.FindActionOutcomeQueryHandler(incidents, projectApi),
                 new dev.asf.operations.core.application.findpendingchecks.FindPendingChecksQueryHandler(deploymentChecks),
                 new dev.asf.operations.core.application.findregression.FindRegressionQueryHandler(
                         deploymentChecks, projectApi),

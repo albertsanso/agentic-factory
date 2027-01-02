@@ -23,7 +23,8 @@ public record GateOutline(
         GateStatus status,
         List<Decision> decisions,
         int attention,
-        boolean needsSignature) {
+        boolean needsSignature,
+        String action) {
 
     public static GateOutline of(Gate gate) {
         var attention = (int) gate.evidence().items().stream()
@@ -40,6 +41,11 @@ public record GateOutline(
                 gate.status(),
                 gate.decisions(),
                 attention,
-                gate.needsSignature());
+                gate.needsSignature(),
+                gate.evidence().items().stream()
+                        .filter(item -> item.check() == Evidence.Check.ACTION)
+                        .map(item -> item.subject() + ": " + item.detail())
+                        .findFirst()
+                        .orElse(null));
     }
 }

@@ -1,5 +1,14 @@
 package dev.asf.operations.core.application.prepareincident;
 
+import dev.asf.operations.core.domain.port.RunbookRepository;
+import dev.asf.operations.core.domain.model.RunbookAction;
+import dev.asf.operations.core.domain.model.Runbook;
+import dev.asf.operations.core.domain.event.ActionRequestedEvent;
+import dev.asf.operations.core.domain.event.ActionRefusedEvent;
+import dev.asf.operations.core.application.proposerollback.ProposeRollbackCommandHandler;
+import dev.asf.operations.core.application.proposerollback.ProposeRollbackCommand;
+import dev.asf.operations.core.ActionProposals;
+import dev.asf.governance.api.GateApi;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -44,7 +53,7 @@ class IncidentAnalysisTest {
     private final List<CodeChange> imported = new ArrayList<>();
     private final Map<WorkItemId, WorkItemStatus> statuses = new HashMap<>();
     private List<RecentDeployment> deployments =
-            List.of(new RecentDeployment("abc", NOW.minusSeconds(600), List.of(), List.of()));
+            List.of(new RecentDeployment("abc", "old", NOW.minusSeconds(600), List.of(), List.of()));
 
     private final ChangeDeliveryApi delivery = fake(ChangeDeliveryApi.class, (name, args) -> deployments);
     private final IncidentWork work = (id, repository, commit, description) -> {
@@ -52,7 +61,16 @@ class IncidentAnalysisTest {
         statuses.put(id, WorkItemStatus.IN_PROGRESS);
         return Optional.empty();
     };
+    private final List<UUID> openedGates = new ArrayList<>();
+    private boolean approved;
     private final WorkItemApi workItems = fake(WorkItemApi.class, (name, args) -> {
+        if (name.equals("awaitAction")) {
+            return Optional.of((RunId) args[1]);
+        }
+        if (name.equals("block")) {
+            statuses.put((WorkItemId) args[0], WorkItemStatus.BLOCKED);
+            return null;
+        }
         var status = statuses.get((WorkItemId) args[0]);
         return Optional.ofNullable(status).map(state -> view((WorkItemId) args[0], state));
     });
@@ -92,15 +110,18 @@ class IncidentAnalysisTest {
                 List.of(new IncidentReport.Candidate("a", "x"), new IncidentReport.Candidate("b", "y")),
                 List.of(), List.of(), "", "");
         var results = fake(StageResults.class, (name, args) -> Optional.of(report));
-        var publish = new PublishIncidentReportCommandHandler(incidents, results);
+        var publish = publish(results);
 
-        var answer = publish.handle(new PublishIncidentReportCommand(incident.analysis().workItem()));
+        var answer = publish.handle(published(incident, report.runId()));
 
         assertEquals(true, answer.getResponse());
         assertEquals(IncidentState.REPORTED, incident.state());
         assertFalse(incident.analysis().report().conclusive());
         assertEquals(2, incident.analysis().report().candidates().size());
-        assertEquals(false, publish.handle(new PublishIncidentReportCommand(UUID.randomUUID())).getResponse());
+        assertEquals(
+                false,
+                publish.handle(new PublishIncidentReportCommand(UUID.randomUUID(), UUID.randomUUID()))
+                        .getResponse());
     }
 
     @Test
@@ -141,6 +162,109 @@ class IncidentAnalysisTest {
 
         assertTrue(incident.analysis().note().contains("No deployment"));
         assertTrue(opened.isEmpty());
+    }
+
+    @Test
+    void anActionStartsOnlyOnceAPersonAgreed() {
+        var incident = opened();
+        var report = naming("rollback");
+        var publish = publish(fake(StageResults.class, (name, args) -> Optional.of(report)));
+
+        publish.handle(published(incident, report.runId()));
+
+        assertEquals(Map.of("commit", "old"), incident.analysis().proposal().inputs());
+        assertEquals(List.of(incident.analysis().proposal().gateId()), openedGates);
+        assertEquals(IncidentState.REPORTED, incident.state());
+
+        // The event again, before anybody decided.
+        publish.handle(published(incident, report.runId()));
+        assertFalse(incident.analysis().proposal().requested());
+
+        approved = true;
+        publish.handle(published(incident, report.runId()));
+        publish.handle(published(incident, report.runId()));
+
+        assertEquals(IncidentState.ACTING, incident.state());
+        assertTrue(incident.analysis().proposal().requested());
+        assertEquals(
+                1,
+                incident.getEvents().stream().filter(ActionRequestedEvent.class::isInstance).count());
+    }
+
+    @Test
+    void anActionThatNoRunbookHasIsRefusedAndRecorded() {
+        var incident = opened();
+        var report = naming("rm -rf /");
+
+        publish(fake(StageResults.class, (name, args) -> Optional.of(report)))
+                .handle(published(incident, report.runId()));
+
+        assertNull(incident.analysis().proposal());
+        assertTrue(openedGates.isEmpty());
+        assertTrue(incident.getEvents().stream().anyMatch(ActionRefusedEvent.class::isInstance));
+    }
+
+    @Test
+    void aNewReportAfterRequestedChangesProposesAnew() {
+        var incident = opened();
+        var first = naming("rollback");
+        var second = naming("rollback");
+        var latest = new IncidentReport[] {first};
+        var publish = publish(fake(StageResults.class, (name, args) -> Optional.of(latest[0])));
+
+        publish.handle(published(incident, first.runId()));
+        latest[0] = second;
+        publish.handle(published(incident, second.runId()));
+
+        assertEquals(2, openedGates.stream().distinct().count());
+    }
+
+    @Test
+    void theRollbackOfARegressionIsProposedAlsoIfTheAnalysisIsBlocked() {
+        var id = UUID.randomUUID();
+        incidents.add(Incident.ofRegression(id, "shop", UUID.randomUUID(), List.of("error-rate: 1 to 9"), NOW));
+        prepare.handle(new PrepareIncidentCommand(id));
+        var incident = incidents.stored.get(id);
+        var workItem = new WorkItemId(incident.analysis().workItem());
+        statuses.put(workItem, WorkItemStatus.BLOCKED);
+        var propose = new ProposeRollbackCommandHandler(incidents, proposals(), workItems);
+
+        propose.handle(new ProposeRollbackCommand(workItem.value()));
+
+        assertEquals("rollback", incident.analysis().proposal().action());
+        assertEquals(1, openedGates.size());
+    }
+
+    private IncidentReport naming(String action) {
+        return new IncidentReport(
+                new RunId(UUID.randomUUID()), "Broken", true, List.of(), List.of(), List.of(), action, "");
+    }
+
+    private ActionProposals proposals() {
+        var rollback = Runbook.of("shop", "1.0.0", "shop", List.of(new RunbookAction(
+                "rollback", RunbookAction.Kind.ROLLBACK, "Go back", "deploy.yml", "main",
+                Map.of("commit", "${previousCommit}"))));
+        rollback.approve("sam", "read", NOW);
+        var runbooks = fake(RunbookRepository.class, (name, args) -> List.of(rollback));
+        return new ActionProposals(runbooks, gates(), workItems);
+    }
+
+    private GateApi gates() {
+        return fake(GateApi.class, (name, args) -> {
+            if (name.equals("openAction")) {
+                openedGates.add((UUID) args[0]);
+                return null;
+            }
+            return approved;
+        });
+    }
+
+    private PublishIncidentReportCommandHandler publish(StageResults results) {
+        return new PublishIncidentReportCommandHandler(incidents, results, proposals(), gates(), workItems);
+    }
+
+    private static PublishIncidentReportCommand published(Incident incident, RunId run) {
+        return new PublishIncidentReportCommand(incident.analysis().workItem(), run.value());
     }
 
     private static WorkItemView view(WorkItemId id, WorkItemStatus status) {

@@ -326,7 +326,8 @@ class OrchestratorConfiguration {
             try (var span = spans.open(Telemetry.DELIVERY_SPAN)) {
                 span.set(Telemetry.WORK_ITEM_ID, event.workItemId().value().toString());
                 // The analysis of an incident delivers a report, which operations puts on the incident.
-                var published = commands.push(new PublishIncidentReportCommand(event.workItemId().value()));
+                var published = commands.push(new PublishIncidentReportCommand(
+                        event.workItemId().value(), event.runId().value()));
                 if (!published.isSuccess()) {
                     span.fail();
                     throw new IllegalStateException(String.valueOf(published.getResponse()));

@@ -15,5 +15,7 @@ public enum NoticeKind {
     /** A release waits for its sign-off. It is about no work item. */
     RELEASE,
     /** A deployment made the telemetry worse. It has no work item. */
-    REGRESSION
+    REGRESSION,
+    /** An agreed action on production that did not surely start, for those on call. */
+    ACTION
 }

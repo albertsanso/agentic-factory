@@ -16,6 +16,7 @@
     <module>asf-operations-persistence</module>
     <module>asf-operations-adapter-api</module>
     <module>asf-operations-adapter-prometheus</module>
+    <module>asf-operations-adapter-github</module>
     <module>asf-operations-rest-api</module>
   </modules>
 </project>
